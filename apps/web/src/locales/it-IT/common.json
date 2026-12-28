@@ -3637,7 +3637,8 @@
       "fixes": "correzioni",
       "applications": "applicazioni",
       "alerts": "avvisi",
-      "deviceGroups": "gruppi di dispositivi"
+      "deviceGroups": "gruppi di dispositivi",
+      "virtualMachines": "macchine virtuali"
     }
   },
   "filterBar": {

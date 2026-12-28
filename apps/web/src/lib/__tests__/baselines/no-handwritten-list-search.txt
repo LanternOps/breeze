@@ -1,7 +1,6 @@
 components/admin/ThirdPartyCatalog.tsx
 components/ai-risk/RejectionDenialLog.tsx
 components/automations/AutomationList.tsx
-components/backup/HypervDashboard.tsx
 components/backup/MssqlDashboard.tsx
 components/backup/RecoveryBootstrapTab.tsx
 components/backup/SnapshotBrowser.tsx

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupDashboard from './BackupDashboard';
@@ -25,6 +25,12 @@ const json = (payload: unknown, status = 200): Response =>
 
 // The real Hyper-V page inside the real tabs: leaving the tab takes the page away.
 describe('BackupDashboard: Hyper-V actions and the tabs', () => {
+  /** The list as a table; the phone's cards say the same once more. */
+  const table = async () => within(await screen.findByRole('table', {}, { timeout: 10_000 }));
+  const manage = async () => {
+    fireEvent.click((await table()).getByRole('button', { name: 'Manage' }));
+    await screen.findByTestId('hyperv-vm-details');
+  };
   let answerAction!: (r: Response) => void;
   beforeEach(() => {
     vi.clearAllMocks();
@@ -51,13 +57,13 @@ describe('BackupDashboard: Hyper-V actions and the tabs', () => {
     };
     const comeBack = async () => {
       fireEvent.click(screen.getByRole('button', { name: /^Hyper-V/ }));
-      fireEvent.click(await screen.findByRole('button', { name: /Manage/ }));
+      await manage();
     };
-    fireEvent.click(await screen.findByRole('button', { name: /Manage/ }, { timeout: 10_000 }));
+    await manage();
     fireEvent.click(start());
     await leave();
     await comeBack();
-    expect(screen.getByTestId('hyperv-action-running')).toBeTruthy();
+    expect((await table()).getByTestId('hyperv-action-running')).toBeTruthy();
     expect(start()).toBeDisabled();
 
     await leave();
@@ -69,7 +75,10 @@ describe('BackupDashboard: Hyper-V actions and the tabs', () => {
 
   it('shows nothing of one organization after a switch to another, and all of it on return', async () => {
     const start = () => screen.getByRole('button', { name: /^Start$/ });
-    const open = async () => fireEvent.click(await screen.findByRole('button', { name: /Manage/ }, { timeout: 10_000 }));
+    // The details of the first organization's machine close with the switch.
+    const open = async () => {
+      if (!screen.queryByTestId('hyperv-vm-details')) await manage();
+    };
     const { rerender } = render(<BackupDashboard />);
     const switchTo = async (orgId: string) => {
       current.orgId = orgId;

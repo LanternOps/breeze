@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Loader2,
   Pause,
@@ -11,10 +11,12 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import type { HypervCheckpoint } from './HypervDashboard';
+import type { VmState } from './hypervVmFilter';
 import {
   type CheckpointAction,
   flattenCheckpoints,
@@ -28,8 +30,6 @@ import {
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
-
-type VmState = 'Running' | 'Off' | 'Saved' | 'Paused' | 'Starting' | 'Stopping' | 'Unknown';
 
 /** The actions that always ask first. */
 const ASKS_FIRST: readonly VmActionKey[] = ['stop', 'force_stop', 'checkpoint-apply', 'checkpoint-delete'];
@@ -67,21 +67,32 @@ const powerActionVisibility: Record<PowerAction, VmState[]> = {
 /** What a button is called, in a sentence about it. */
 export function useVmActionLabel(): (key: VmActionKey) => string {
   const { t } = useTranslation('backup');
-  return (key) => {
+  return useCallback((key) => {
     if (key === 'checkpoint-create') return t('hypervVMActions.createConfirm');
     if (key === 'checkpoint-apply') return t('hypervVMActions.applyConfirm');
     if (key === 'checkpoint-delete') return t('hypervVMActions.deleteConfirm');
-    return powerActionConfig[key].label;
-  };
+    return powerActionLabel(t, key);
+  }, [t]);
 }
 
-const powerActionConfig: Record<PowerAction, { label: string; icon: typeof Play; destructive?: boolean }> = {
-  start: { label: 'Start', icon: Play },
-  stop: { label: 'Stop', icon: Square, destructive: true },
-  force_stop: { label: 'Force Stop', icon: Power, destructive: true },
-  pause: { label: 'Pause', icon: Pause },
-  resume: { label: 'Resume', icon: Play },
-  save: { label: 'Save', icon: Save },
+function powerActionLabel(t: TFunction<'backup'>, action: PowerAction): string {
+  switch (action) {
+    case 'start': return t('hypervVMActions.power.start');
+    case 'stop': return t('hypervVMActions.power.stop');
+    case 'force_stop': return t('hypervVMActions.power.forceStop');
+    case 'pause': return t('hypervVMActions.power.pause');
+    case 'resume': return t('hypervVMActions.power.resume');
+    case 'save': return t('hypervVMActions.power.save');
+  }
+}
+
+const powerActionConfig: Record<PowerAction, { icon: typeof Play; destructive?: boolean }> = {
+  start: { icon: Play },
+  stop: { icon: Square, destructive: true },
+  force_stop: { icon: Power, destructive: true },
+  pause: { icon: Pause },
+  resume: { icon: Play },
+  save: { icon: Save },
 };
 
 /** The time of the checkpoint with this name (in any case, as the host compares), unless none or several carry it. */
@@ -238,7 +249,7 @@ export default function HypervVMActions({
                 ) : (
                   <Icon className="h-3.5 w-3.5" />
                 )}
-                {cfg.label}
+                {powerActionLabel(t, action)}
               </button>
             );
           })}

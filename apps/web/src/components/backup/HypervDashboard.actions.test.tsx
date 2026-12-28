@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import HypervDashboard from './HypervDashboard';
@@ -6,7 +6,10 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { clearUnansweredActions, getUnanswered } from '../../lib/unansweredActions';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -38,6 +41,8 @@ describe('HypervDashboard: actions and discoveries', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearUnansweredActions();
+    window.location.hash = '#hyperv';
+    window.localStorage.clear();
     HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
     HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) { this.removeAttribute('open'); });
     action = () => json({ data: null });
@@ -56,8 +61,19 @@ describe('HypervDashboard: actions and discoveries', () => {
     });
   });
   const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part));
-  /** Opens or closes the row of a VM. */
-  const toggle = async (n: number) => fireEvent.click((await screen.findAllByRole('button', { name: /Manage/ }))[n]!);
+  /** The list as a table; the phone's cards say the same once more. */
+  const table = () => within(screen.getByRole('table'));
+  /** Opens the details of a VM, in place of those of another; closes them when they are open. */
+  const toggle = async (n: number) => {
+    await screen.findByRole('table');
+    const manage = table().getAllByRole('button', { name: 'Manage' })[n]!;
+    const open = screen.queryByTestId('hyperv-vm-details');
+    const title = open && within(open).getByRole('heading', { level: 2 }).textContent!;
+    if (open) fireEvent.click(within(open).getByRole('button', { name: /close/i }));
+    if (title && manage.closest('tr')!.textContent!.includes(title)) return;
+    fireEvent.click(manage);
+    await screen.findByTestId('hyperv-vm-details');
+  };
   const start = () => screen.getByRole('button', { name: /^Start$/ });
   const wait = (ms: number) => act(() => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
 
@@ -139,10 +155,10 @@ describe('HypervDashboard: actions and discoveries', () => {
 
     it('keeps the action off while a discovery still shows the old state', async () => {
       await lose(() => button(/^Start$/));
-      // The row says it also when it is closed.
-      const notice = screen.getByTestId('hyperv-outcome-unknown');
+      // The page says it also when the details are closed.
       await toggle(0);
-      expect(screen.getByTestId('hyperv-outcome-unknown')).toBe(notice);
+      expect(screen.queryByTestId('hyperv-vm-details')).toBeNull();
+      expect(screen.getByTestId('hyperv-outcome-unknown')).toHaveTextContent('on Alpha');
       await askHost();
       expect(screen.getByTestId('hyperv-outcome-unknown')).toHaveTextContent('until a new discovery shows its effect');
       await toggle(0);
@@ -261,6 +277,7 @@ describe('HypervDashboard: actions and discoveries', () => {
       button(/^Force Stop$/);
       expect(screen.getByTestId('hyperv-action-dialog')).not.toHaveTextContent('may still be shutting down');
       cleanup();
+      window.location.hash = '';
       await lose(() => button(/^Stop$/));
       button(/^Force Stop$/);
       expect(screen.getByTestId('hyperv-action-dialog')).toHaveTextContent('the guest may still be shutting down');
@@ -287,7 +304,7 @@ describe('HypervDashboard: actions and discoveries', () => {
       await waitFor(() => expect(calls('/checkpoints/')).toHaveLength(2));
       expect(calls('/checkpoints/')[1]![1]).toMatchObject({ body: JSON.stringify({ action: 'apply', checkpointName: 'PrePatch' }) });
       // It has an answer now, even if the new state could not be read.
-      await waitFor(() => expect(screen.queryByTestId('hyperv-outcome-unknown')).toBeNull());
+      expect(screen.queryByTestId('hyperv-outcome-unknown')).toBeNull();
     });
   });
 
@@ -298,7 +315,7 @@ describe('HypervDashboard: actions and discoveries', () => {
     await toggle(0);
     fireEvent.click(start());
     await toggle(0);
-    expect(screen.getByTestId('hyperv-action-running')).toHaveTextContent('Start');
+    expect(table().getByTestId('hyperv-action-running')).toHaveTextContent('Start');
     await toggle(1);
     expect(start()).toBeEnabled(); // the other machine is free
     fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
@@ -425,6 +442,7 @@ describe('HypervDashboard: actions and discoveries', () => {
   describe('outlives the page (one browser tab)', () => {
     const show = async (orgId: string) => {
       cleanup();
+      window.location.hash = '';
       render(<HypervDashboard orgId={orgId} />);
       await toggle(0);
     };
@@ -455,7 +473,7 @@ describe('HypervDashboard: actions and discoveries', () => {
       expect(start()).toBeEnabled();
       expect(screen.queryByTestId('hyperv-action-running')).toBeNull();
       await show('org-1');
-      expect(screen.getByTestId('hyperv-action-running')).toBeTruthy();
+      expect(table().getByTestId('hyperv-action-running')).toBeTruthy();
       expect(start()).toBeDisabled();
       await show('org-2');
       await running.settle(json({ data: null }));

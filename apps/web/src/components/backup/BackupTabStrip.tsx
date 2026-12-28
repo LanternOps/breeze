@@ -48,10 +48,10 @@ function isValidTab(hash: string): hash is BackupTab {
   return ALL_TABS.includes(hash as BackupTab);
 }
 
-// The restore tab's hash can carry a `?snapshot=…&paths=…` query (#6456), so
-// the tab match has to look only at the segment before it.
+// The restore tab's hash can carry a `?snapshot=…&paths=…` query (#6456), and a
+// list keeps its filter and the open row behind an `&`: only what is before counts.
 function tabFromHash(hash: string): BackupTab | undefined {
-  const base = hash.split('?')[0];
+  const base = hash.split(/[?&]/)[0]!;
   return isValidTab(base) ? base : undefined;
 }
 
