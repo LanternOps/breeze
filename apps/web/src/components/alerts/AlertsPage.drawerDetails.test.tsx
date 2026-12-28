@@ -123,7 +123,7 @@ describe('the drawer and the filter in the hash (#14888)', () => {
     render(<AlertsPage />);
     fireEvent.click((await screen.findByText(row.title)).closest('tr')!);
     await screen.findByRole('dialog');
-    expect(window.location.hash).toBe(FILTER);
+    expect(window.location.hash).toBe(`#${ID}&${FILTER.slice(1)}`);
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(window.location.hash).toBe(FILTER);
