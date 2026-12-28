@@ -46,14 +46,16 @@ func (l ShadowStorageList) MarshalJSON() ([]byte, error) {
 // ShadowStorageReader is a Provider that can say how much space the shadow
 // copies of volumes have and use, and why one was lost.
 type ShadowStorageReader interface {
+	// Both calls can hang for as long as Windows does, whatever happens to a
+	// context, so no backup may wait for them without a limit of its own.
+
 	// ReadShadowStorage takes the volumes with the roots of their copies
 	// (VSSSession.ShadowPaths) and answers by volume. A volume Windows says
-	// nothing useful about is missing, also next to an error. The call can hang
-	// for as long as Windows does, so no backup may wait for it.
+	// nothing useful about is missing, also next to an error.
 	ReadShadowStorage(shadows map[string]string) (map[string]ShadowStorage, error)
 
 	// ShadowCopyLoss looks up what Windows wrote down about the loss of the copy
-	// with this root since a time. It returns when ctx ends.
+	// with this root since a time.
 	ShadowCopyLoss(ctx context.Context, volume, root string, since time.Time) (ShadowLoss, error)
 }
 
@@ -64,6 +66,8 @@ const (
 	ShadowLossUnknown ShadowLoss = iota
 	ShadowLossLimit              // the limit for the space was reached
 	ShadowLossBusy               // the drive was too busy to make room in time
+	ShadowLossFull               // the drive that keeps the copies had no space left
+	ShadowLossNoRoom             // Windows could not make more room and did not say why
 )
 
 // shadowStorageRow is one Win32_ShadowStorage. The field names are those of the

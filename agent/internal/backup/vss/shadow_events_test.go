@@ -48,6 +48,14 @@ func TestShadowLossOf(t *testing.T) {
 		{"values of an own shape", []string{strings.NewReplacer(
 			"<EventData>", "<UserData><Info xmlns='urn:x'>", "</EventData>", "</Info></UserData>", "<Data>", "<Name>", "</Data>", "</Name>",
 		).Replace(volsnapEvent("Volsnap", "25", ours, "C:", "C:"))}, ShadowLossBusy},
+		// 24 names the volume whose copies are at risk before the full one.
+		{"the drive is full", []string{volsnapEvent("volsnap", "24", "", "C:", "D:")}, ShadowLossFull},
+		{"this drive is full, the copies are of another", []string{volsnapEvent("volsnap", "24", "", "D:", "C:")}, ShadowLossUnknown},
+		{"full, then the copies went", []string{volsnapEvent("volsnap", "24", "", "C:", "C:"), volsnapEvent("volsnap", "35", ours, "C:", "C:")}, ShadowLossFull},
+		{"full, then no room in time", []string{volsnapEvent("volsnap", "24", "", "C:", "C:"), volsnapEvent("volsnap", "25", ours, "C:", "C:")}, ShadowLossFull},
+		{"full, but the limit was reached", []string{volsnapEvent("volsnap", "24", "", "C:", "C:"), volsnapEvent("volsnap", "36", ours, "C:", "C:")}, ShadowLossLimit},
+		{"no more room, no reason", []string{volsnapEvent("volsnap", "35", another, "C:", "C:")}, ShadowLossNoRoom},
+		{"full only after the loss", []string{volsnapEvent("volsnap", "35", ours, "C:", "C:"), volsnapEvent("volsnap", "24", "", "C:", "C:")}, ShadowLossNoRoom},
 		{"none", nil, ShadowLossUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,7 +77,7 @@ func TestVolsnapQuery(t *testing.T) {
 	since := time.Date(2026, 12, 27, 12, 15, 0, 5e6, time.FixedZone("", 2*3600))
 	want := []string{
 		"qe", "System",
-		"/q:*[System[(EventID=25 or EventID=33 or EventID=36) and TimeCreated[@SystemTime>='2026-12-27T10:15:00.005Z']]]",
+		"/q:*[System[(EventID=24 or EventID=25 or EventID=33 or EventID=35 or EventID=36) and TimeCreated[@SystemTime>='2026-12-27T10:15:00.005Z']]]",
 		"/f:xml", "/e:Events", "/c:100",
 	}
 	if got := volsnapQuery(since); !slices.Equal(got, want) {

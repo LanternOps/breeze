@@ -14,17 +14,19 @@ import (
 // space, it says so in the System log. Told apart by number: the text of an
 // event is in the language of Windows.
 const (
-	volsnapNoTime    = 25 // all copies of a volume went, their storage could not grow in time
-	volsnapOldest    = 33 // the oldest copy went, to stay below the limit
-	volsnapUserLimit = 36 // all copies of a volume went, the limit did not let their storage grow
+	volsnapDiskFull   = 24 // too little free space for the storage to grow, all copies of a volume are at risk
+	volsnapNoTime     = 25 // all copies of a volume went, their storage could not grow in time
+	volsnapOldest     = 33 // the oldest copy went, to stay below the limit
+	volsnapGrowFailed = 35 // all copies of a volume went, their storage failed to grow
+	volsnapUserLimit  = 36 // all copies of a volume went, the limit did not let their storage grow
 )
 
 // volsnapQuery is the arguments of wevtutil for these events, oldest first.
 func volsnapQuery(since time.Time) []string {
 	return []string{
 		"qe", "System",
-		fmt.Sprintf("/q:*[System[(EventID=%d or EventID=%d or EventID=%d) and TimeCreated[@SystemTime>='%s']]]",
-			volsnapNoTime, volsnapOldest, volsnapUserLimit, since.UTC().Format("2006-01-02T15:04:05.000Z")),
+		fmt.Sprintf("/q:*[System[(EventID=%d or EventID=%d or EventID=%d or EventID=%d or EventID=%d) and TimeCreated[@SystemTime>='%s']]]",
+			volsnapDiskFull, volsnapNoTime, volsnapOldest, volsnapGrowFailed, volsnapUserLimit, since.UTC().Format("2006-01-02T15:04:05.000Z")),
 		"/f:xml", "/e:Events", "/c:100",
 	}
 }
@@ -43,7 +45,9 @@ func (v eventValue) texts() []string {
 }
 
 // shadowLossOf finds the first event that explains the loss of the copy of
-// volume ("C:") with this root.
+// volume ("C:") with this root. A full drive is only a danger to the copies. It
+// explains the loss when no other event does, and it is the reason behind a
+// storage that could not grow, unless that was for the limit.
 func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 	var log struct {
 		Events []struct {
@@ -69,6 +73,13 @@ func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 		return ShadowLossUnknown, fmt.Errorf("read volsnap events: %w", err)
 	}
 	device := strings.TrimPrefix(root, `\\?\GLOBALROOT`)
+	full := false
+	reason := func(loss ShadowLoss) ShadowLoss {
+		if full {
+			return ShadowLossFull
+		}
+		return loss
+	}
 	for _, e := range log.Events {
 		if p := e.System.Provider; !strings.EqualFold(p.Name, "volsnap") && !strings.EqualFold(p.Source, "volsnap") {
 			continue
@@ -87,8 +98,12 @@ func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 			continue
 		}
 		switch e.System.EventID {
+		case volsnapDiskFull:
+			full = true
 		case volsnapNoTime:
-			return ShadowLossBusy, nil
+			return reason(ShadowLossBusy), nil
+		case volsnapGrowFailed:
+			return reason(ShadowLossNoRoom), nil
 		case volsnapUserLimit:
 			return ShadowLossLimit, nil
 		case volsnapOldest:
@@ -98,5 +113,5 @@ func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 			}
 		}
 	}
-	return ShadowLossUnknown, nil
+	return reason(ShadowLossUnknown), nil
 }
