@@ -425,6 +425,7 @@ const TARGET_GLOBS = [
   'src/components/discovery/DiscoveredAssetList.tsx',
   'src/components/discovery/DiscoveryJobList.tsx',
   'src/components/sensitiveData/PoliciesTab.tsx',
+  'src/components/sensitiveData/CreateScanModal.tsx',
   'src/components/settings/EnrollmentKeyManager.tsx',
   'src/components/settings/UsersPage.tsx',
   'src/components/settings/MoveUserToOrgDialog.tsx',
@@ -654,6 +655,9 @@ const TARGET_GLOBS = [
   'src/components/devices/ReliabilityBaselineSection.tsx',
   // Sweep G4: peripheral policy save + config-policy partner-wide toggle toast their outcome.
   'src/components/peripherals/PeripheralPolicyForm.tsx',
+  'src/components/peripherals/PeripheralPoliciesList.tsx',
+  'src/components/peripherals/AllowPeripheralDialog.tsx',
+  'src/components/dnsSecurity/DomainRuleDialog.tsx',
   // #12306: the policy details save (name, description, status) toasts its outcome.
   'src/components/configurationPolicies/ConfigPolicyDetailPage.tsx',
   // #12469: the details save moved off the page into the details form.

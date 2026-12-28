@@ -33,7 +33,6 @@ components/layout/CommandPalette.tsx
 components/layout/Header.tsx
 components/layout/Sidebar.tsx
 components/onboarding/OnboardingTour.tsx
-components/peripherals/PeripheralPolicyForm.tsx
 components/remote/QuickSupportPage.tsx
 components/remote/RegistryEditor.tsx
 components/reports/ReportTemplates.tsx

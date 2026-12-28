@@ -1,16 +1,26 @@
 import { useState } from "react";
-import { RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import { Check, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
-import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
+import { formatDateTime } from "@/lib/dateTimeFormat";
 import { FilterSelect } from "../shared/FilterSelect";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "../shared/EmptyState";
-import { NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
+import HashLink from "../shared/HashLink";
+import { SearchBox } from "../shared/filter/SearchBox";
+import { MissingValue, NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
+import { useHashParams } from "../../lib/useHashParams";
+import { useDeviceFacts } from "../incidents/useDeviceNames";
+import { useDeviceConnect } from "../remote/useDeviceConnect";
+import { RowDevice } from "../security/RowDevice";
+import { RowOrganization, useShowRowOrganization } from "../security/RowOrganization";
+import AllowPeripheralDialog, { peripheralName, type BlockedPeripheral } from "./AllowPeripheralDialog";
+import { PERIPHERAL_TABS, policyHash, useMayChangePolicy } from "./peripheralView";
 import { rowsIn } from "../security/readListBody";
 import { useListPaging } from "../security/useListPaging";
 
 type PeripheralEvent = {
   id: string;
+  orgId?: string;
   eventType: string;
   peripheralType: string;
   vendor?: string;
@@ -25,22 +35,28 @@ type PeripheralEvent = {
 };
 
 const eventTypeBadge: Record<string, string> = {
-  connected: "bg-success/15 text-success border-success/30",
+  connected: "bg-success/15 text-success-ink border-success/30",
   disconnected: "bg-muted text-muted-foreground border-border",
-  blocked: "bg-destructive/15 text-destructive border-destructive/30",
-  mounted_read_only: "bg-warning/15 text-warning border-warning/30",
+  blocked: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  mounted_read_only: "bg-warning/15 text-warning-ink border-warning/30",
   policy_override: "bg-blue-500/20 text-blue-700 border-blue-500/40",
 };
 
-type PeripheralActivityLogProps = {
-  deviceId?: string;
-  limit?: number;
-};
+/** What the agent reports as the type of a peripheral. */
+const PERIPHERAL_TYPES = ["usb", "bluetooth"] as const;
+const LIMIT = 50;
+/** The longest period the server reads at once. */
+const MOST_DAYS = 90;
 
-function formatDateTime(value?: string) {
-  if (!value) return "—";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : formatUserDateTime(d);
+/** The period of two chosen days, both included, in the reader's own time; without a day, the last 24 hours. */
+function periodOf(from: string, to: string): { start?: string; end?: string; problem?: "order" | "tooLong" } {
+  const start = from ? new Date(`${from}T00:00:00`) : null;
+  const end = to ? new Date(`${to}T23:59:59.999`) : null;
+  if ((start && Number.isNaN(start.getTime())) || (end && Number.isNaN(end.getTime()))) return {};
+  const until = end ?? new Date();
+  if (start && start > until) return { problem: "order" };
+  if (start && until.getTime() - start.getTime() > MOST_DAYS * 86_400_000) return { problem: "tooLong" };
+  return { ...(start ? { start: start.toISOString() } : {}), ...(end ? { end: end.toISOString() } : {}) };
 }
 
 interface ActivityPage {
@@ -48,32 +64,38 @@ interface ActivityPage {
   total: number;
 }
 
-export default function PeripheralActivityLog({
-  deviceId,
-  limit: propLimit,
-}: PeripheralActivityLogProps) {
+export default function PeripheralActivityLog() {
   const { t } = useTranslation("peripherals");
-  const [offset, setOffset] = useState(0);
-  const limit = propLimit ?? 50;
+  const { mayWrite } = useMayChangePolicy();
+  const showOrg = useShowRowOrganization();
+  const connect = useDeviceConnect();
+  const [allowing, setAllowing] = useState<BlockedPeripheral | null>(null);
 
-  // Filters
-  const [filterEventType, setFilterEventType] = useState("");
-  const [filterPeripheralType, setFilterPeripheralType] = useState("");
-  const [filterVendor, setFilterVendor] = useState("");
-  const [filterFrom, setFilterFrom] = useState("");
-  const [filterTo, setFilterTo] = useState("");
+  // Filters and page are in the address: `#activity&event=blocked&page=2`.
+  const [params, setParams] = useHashParams(PERIPHERAL_TABS);
+  const value = (key: string) => params?.[key]?.[0] ?? "";
+  const filterEventType = value("event");
+  const filterPeripheralType = value("type");
+  const filterVendor = value("vendor");
+  const filterFrom = value("from");
+  const filterTo = value("to");
+  const page = Math.max(1, Math.floor(Number(value("page"))) || 1);
+  const limit = LIMIT;
+  const offset = (page - 1) * limit;
+  const setFilter = (patch: Record<string, string | null>) => setParams({ ...patch, page: null });
+  const goToPage = (next: number) => setParams({ page: next > 1 ? String(next) : null });
 
   const filters = [filterEventType, filterPeripheralType, filterVendor, filterFrom, filterTo];
-  const answer = useRead<ActivityPage>(JSON.stringify([deviceId, limit, offset, ...filters]), async (_key, signal) => {
+  // An end without a start would lie before "the last 24 hours": it means that one day.
+  const period = periodOf(filterFrom || filterTo, filterTo);
+  const answer = useRead<ActivityPage>(params && !period.problem ? JSON.stringify([offset, ...filters]) : null, async (_key, signal) => {
     const params = new URLSearchParams();
-    if (deviceId) params.set("deviceId", deviceId);
     if (filterEventType) params.set("eventType", filterEventType);
     if (filterPeripheralType)
       params.set("peripheralType", filterPeripheralType);
     if (filterVendor) params.set("vendor", filterVendor);
-    if (filterFrom) params.set("start", new Date(filterFrom).toISOString());
-    if (filterTo)
-      params.set("end", new Date(filterTo + "T23:59:59").toISOString());
+    if (period.start) params.set("start", period.start);
+    if (period.end) params.set("end", period.end);
     params.set("limit", String(limit));
     params.set("offset", String(offset));
     const body = await readBody<PeripheralEvent[] | { data?: PeripheralEvent[]; total?: number; pagination?: { total?: number } }>(
@@ -84,24 +106,18 @@ export default function PeripheralActivityLog({
     return { events, total: body.pagination?.total ?? body.total ?? events.length };
   }, { keepOnFailure: (data) => data.events.length > 0 });
   const { read, totalPages, known } = useListPaging(answer, {
-    listKey: JSON.stringify([deviceId, limit, ...filters]),
-    page: offset / limit + 1,
-    goToPage: (page) => setOffset((page - 1) * limit),
+    listKey: JSON.stringify(filters),
+    page,
+    goToPage,
     rowsOf: (data: ActivityPage) => data.events.length,
     pagesOf: (data: ActivityPage) => Math.ceil(data.total / limit),
   });
   const total = known?.total ?? 0;
-  const clearFilters = () => {
-    setFilterEventType("");
-    setFilterPeripheralType("");
-    setFilterVendor("");
-    setFilterFrom("");
-    setFilterTo("");
-    setOffset(0);
-  };
+  const clearFilters = () => setFilter({ event: null, type: null, vendor: null, from: null, to: null });
+  const factsOf = useDeviceFacts(read.data?.events.map((event) => event.deviceId) ?? [], null, read.data, true);
 
-  const handlePrev = () => setOffset(Math.max(0, offset - limit));
-  const handleNext = () => setOffset(offset + limit);
+  const handlePrev = () => goToPage(page - 1);
+  const handleNext = () => goToPage(page + 1);
   const hasPrev = offset > 0;
 
   return (
@@ -111,10 +127,7 @@ export default function PeripheralActivityLog({
         <FilterSelect
           label={t("peripheralActivityLog.eventFilterLabel")}
           value={filterEventType}
-          onChange={(e) => {
-            setFilterEventType(e.target.value);
-            setOffset(0);
-          }}
+          onChange={(e) => setFilter({ event: e.target.value || null })}
           className="h-9"
         >
           <option value="">{t("peripheralActivityLog.allEvents")}</option>
@@ -134,42 +147,38 @@ export default function PeripheralActivityLog({
             {t("peripheralActivityLog.events.policy_override")}
           </option>
         </FilterSelect>
-        <input
+        <FilterSelect
+          label={t("peripheralActivityLog.peripheralType")}
           value={filterPeripheralType}
-          onChange={(e) => {
-            setFilterPeripheralType(e.target.value);
-            setOffset(0);
-          }}
-          placeholder={t("peripheralActivityLog.peripheralType")}
-          className="h-9 w-32 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        <input
-          value={filterVendor}
-          onChange={(e) => {
-            setFilterVendor(e.target.value);
-            setOffset(0);
-          }}
-          placeholder={t("peripheralActivityLog.vendor")}
-          className="h-9 w-32 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        <input
-          type="date"
-          value={filterFrom}
-          onChange={(e) => {
-            setFilterFrom(e.target.value);
-            setOffset(0);
-          }}
-          className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        <input
-          type="date"
-          value={filterTo}
-          onChange={(e) => {
-            setFilterTo(e.target.value);
-            setOffset(0);
-          }}
-          className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
+          onChange={(e) => setFilter({ type: e.target.value || null })}
+          className="h-9"
+        >
+          <option value="">{t("peripheralActivityLog.allTypes")}</option>
+          {[...new Set([...PERIPHERAL_TYPES, filterPeripheralType].filter(Boolean))].map((type) => (
+            <option key={type} value={type}>
+              {t(/* i18n-dynamic */ `peripheralActivityLog.types.${type}`, { defaultValue: type })}
+            </option>
+          ))}
+        </FilterSelect>
+        <div className="flex h-9 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
+          <SearchBox
+            value={filterVendor}
+            onChange={(vendor) => setFilter({ vendor: vendor.trim() || null })}
+            scope={t("peripheralActivityLog.vendorExact")}
+            testId="peripheral-activity-vendor"
+          />
+        </div>
+        {([["from", filterFrom], ["to", filterTo]] as const).map(([key, day]) => (
+          <label key={key} className="flex items-center gap-2 text-sm">
+            {t(/* i18n-dynamic */ `peripheralActivityLog.${key}`)}
+            <input
+              type="date"
+              value={day}
+              onChange={(e) => setFilter({ ...(key === "to" && !filterFrom ? { from: e.target.value || null } : {}), [key]: e.target.value || null })}
+              className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            />
+          </label>
+        ))}
         <button
           type="button"
           onClick={read.reload}
@@ -180,6 +189,15 @@ export default function PeripheralActivityLog({
         </button>
       </div>
 
+      {period.problem ? (
+        <p role="alert" className="text-sm text-destructive-ink">
+          {t(/* i18n-dynamic */ `peripheralActivityLog.period.${period.problem}`, { days: MOST_DAYS })}
+        </p>
+      ) : (
+      <>
+      {params && !filterFrom && !filterTo && (
+        <p className="text-sm text-muted-foreground">{t("peripheralActivityLog.period.lastDay")}</p>
+      )}
       <ReadRegion
         read={read}
         label={t("peripheralPage.tabs.activity")}
@@ -219,14 +237,14 @@ export default function PeripheralActivityLog({
                   <th className="px-4 py-3">
                     {t("peripheralActivityLog.columns.serialNumber")}
                   </th>
-                  {!deviceId && (
-                    <th className="px-4 py-3">
-                      {t("peripheralActivityLog.columns.device")}
-                    </th>
-                  )}
+                  {showOrg && <th className="px-4 py-3">{t("common:labels.organization")}</th>}
+                  <th className="px-4 py-3">
+                    {t("peripheralActivityLog.columns.device")}
+                  </th>
                   <th className="px-4 py-3">
                     {t("peripheralActivityLog.columns.policy")}
                   </th>
+                  {mayWrite && <th className="sticky right-0 bg-muted px-4 py-3"><span className="sr-only">{t("common:labels.actions")}</span></th>}
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -240,55 +258,57 @@ export default function PeripheralActivityLog({
                         className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${eventTypeBadge[event.eventType] ?? "bg-muted text-muted-foreground"}`}
                       >
                         {t(/* i18n-dynamic */ `peripheralActivityLog.events.${event.eventType}`, {
-                          defaultValue: event.eventType.replace("_", " "),
+                          defaultValue: event.eventType.replaceAll("_", " "),
                         })}{" "}
                         {/* i18n-dynamic */}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {t(/* i18n-dynamic */ `peripheralPoliciesList.classes.${event.peripheralType}`, {
+                      {t(/* i18n-dynamic */ `peripheralActivityLog.types.${event.peripheralType}`, {
                         defaultValue: event.peripheralType,
                       })}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {event.vendor ?? "—"}
+                      {event.vendor || <MissingValue reason="notReported" />}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {event.product ?? "—"}
+                      {event.product || <MissingValue reason="notReported" />}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                      {event.serialNumber ?? "—"}
+                      {event.serialNumber || <MissingValue reason="notReported" />}
                     </td>
-                    {!deviceId && (
-                      <td className="px-4 py-3 text-xs">
-                        {event.deviceName ? (
-                          <a
-                            href={`/devices/${event.deviceId}`}
-                            className="text-primary hover:underline"
-                            data-testid="peripheral-activity-device-link"
+                    {showOrg && <td className="px-4 py-3"><RowOrganization orgId={event.orgId} /></td>}
+                    <td className="px-4 py-3">
+                      <RowDevice
+                        deviceId={event.deviceId}
+                        name={event.deviceName}
+                        facts={factsOf(event.deviceId)}
+                        onConnect={connect.open}
+                        linkTestId="peripheral-activity-device-link"
+                      />
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground">
+                      {event.policyId ? (
+                        <HashLink hash={policyHash(event.policyId)} className="text-primary hover:underline" data-testid="peripheral-activity-policy-name">
+                          {event.policyName || `${event.policyId.slice(0, 8)}...`}
+                        </HashLink>
+                      ) : event.policyName || <MissingValue reason="none" />}
+                    </td>
+                    {mayWrite && (
+                      <td className="sticky right-0 bg-card px-4 py-1.5 text-right">
+                        {event.eventType === "blocked" && event.policyId && peripheralName({ ...event, policyId: event.policyId }) && (
+                          <button
+                            type="button"
+                            onClick={() => setAllowing({ policyId: event.policyId!, vendor: event.vendor, product: event.product, serialNumber: event.serialNumber })}
+                            aria-label={t("peripheralActivityLog.allow.named", { name: peripheralName({ ...event, policyId: event.policyId }) })}
+                            data-testid={`peripheral-activity-allow-${event.id}`}
+                            className="inline-flex h-8 items-center gap-1 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
                           >
-                            {event.deviceName}
-                          </a>
-                        ) : (
-                          <span className="font-mono text-muted-foreground">
-                            {event.deviceId.slice(0, 8)}...
-                          </span>
+                            <Check className="h-3 w-3" aria-hidden="true" /> {t("peripheralPoliciesList.actions.allow")}
+                          </button>
                         )}
                       </td>
                     )}
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {event.policyName ? (
-                        <span data-testid="peripheral-activity-policy-name">
-                          {event.policyName}
-                        </span>
-                      ) : event.policyId ? (
-                        <span className="font-mono">
-                          {event.policyId.slice(0, 8)}...
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -299,9 +319,11 @@ export default function PeripheralActivityLog({
           </div>
         )}
       </ReadRegion>
+      </>
+      )}
 
       {/* Pagination */}
-      {totalPages > 1 && (
+      {!period.problem && totalPages > 1 && (
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>
             {t("peripheralActivityLog.pagination", {
@@ -331,6 +353,8 @@ export default function PeripheralActivityLog({
           </div>
         </div>
       )}
+      {allowing && <AllowPeripheralDialog blocked={allowing} onClose={() => setAllowing(null)} />}
+      {connect.dialog}
     </div>
   );
 }

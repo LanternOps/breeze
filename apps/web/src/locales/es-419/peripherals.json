@@ -19,7 +19,20 @@
       "policy_override": "Anulación de política"
     },
     "peripheralType": "tipo periférico",
+    "allTypes": "Todos los tipos",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
     "vendor": "Proveedor",
+    "vendorExact": "Proveedor (nombre completo)",
+    "from": "Desde",
+    "to": "Hasta",
+    "period": {
+      "lastDay": "Se muestran las últimas 24 horas. Elija fechas para ver otros días.",
+      "order": "El primer día es posterior al último. Elija un primer día anterior.",
+      "tooLong": "Se pueden mostrar como máximo {{days}} días a la vez. Elija un período más corto."
+    },
     "empty": "No se encontró actividad periférica.",
     "columns": {
       "occurredAt": "Ocurrió en",
@@ -28,6 +41,18 @@
       "serialNumber": "Número de serie",
       "device": "Dispositivo",
       "policy": "Política"
+    },
+    "allow": {
+      "named": "Permitir este periférico: {{name}}",
+      "title": "¿Permitir {{name}}?",
+      "explain": "Esto agrega una excepción a la política «{{policy}}». Se aplica en todos los dispositivos que cubre la política.",
+      "explainPartnerWide": "Esto agrega una excepción a la política «{{policy}}», que cubre todas las organizaciones. También se aplica en los dispositivos de ellas.",
+      "partnerWideOnly": "La política «{{policy}}» cubre todas las organizaciones. Solo quien administra políticas para todas las organizaciones puede agregarle una excepción.",
+      "which": "Qué permitir",
+      "one": "Solo este, por su número de serie ({{serial}})",
+      "model": "Todos los de esta marca y modelo ({{model}})",
+      "done": "{{name}} ahora está permitido en «{{policy}}»",
+      "failed": "No se pudo agregar la excepción"
     },
     "pagination": "Mostrando {{from}}–{{to}} de {{total}}",
     "prev": "Anterior",
@@ -51,8 +76,23 @@
       "read_only": "Solo lectura",
       "alert": "Alerta"
     },
+    "switch": {
+      "off": "Desactivar",
+      "on": "Activar",
+      "offNamed": "Desactivar {{name}}",
+      "onNamed": "Activar {{name}}",
+      "offTitle": "¿Desactivar «{{name}}»?",
+      "onTitle": "¿Activar «{{name}}»?",
+      "offMessage": "La regla «{{deviceClass}}: {{action}}» deja de aplicarse en los dispositivos que cubre esta política. La política y sus excepciones se conservan, y puede activarla de nuevo.",
+      "onMessage": "La regla «{{deviceClass}}: {{action}}» vuelve a aplicarse en los dispositivos que cubre esta política.",
+      "everyOrganization": "Esta política cubre dispositivos de todas las organizaciones.",
+      "offDone": "«{{name}}» está desactivada",
+      "onDone": "«{{name}}» está activada"
+    },
     "allStatus": "Todo el estado",
     "createPolicy": "Crear política",
+    "more": "Se muestran las primeras {{shown}} de {{total}} políticas. Use los filtros para encontrar las demás.",
+    "notListed": "La política que abrió no está en esta lista. Es posible que un filtro la oculte o que se haya eliminado.",
     "empty": "No se encontraron políticas periféricas. Cree uno para comenzar.",
     "columns": {
       "deviceClass": "Clase de dispositivo",
@@ -103,6 +143,8 @@
     "addException": "Agregar excepción",
     "noExceptions": "No hay excepciones configuradas.",
     "exceptionNumber": "Excepción {{number}}",
+    "removeException": "Quitar la excepción {{number}}",
+    "exceptionBlank": "La excepción {{number}} necesita un proveedor, un producto o un número de serie. Sin ellos no coincide con nada.",
     "vendor": "Proveedor",
     "product": "Producto",
     "serialNumber": "Número de serie",

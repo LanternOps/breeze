@@ -19,7 +19,20 @@
       "policy_override": "Override criterio"
     },
     "peripheralType": "Tipo di periferica",
+    "allTypes": "Tutti i tipi",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
     "vendor": "Fornitore",
+    "vendorExact": "Fornitore (nome completo)",
+    "from": "Dal",
+    "to": "Al",
+    "period": {
+      "lastDay": "Sono mostrate le ultime 24 ore. Scegli le date per vedere altri giorni.",
+      "order": "Il primo giorno è successivo all’ultimo. Scegli un primo giorno precedente.",
+      "tooLong": "È possibile mostrare al massimo {{days}} giorni alla volta. Scegli un periodo più breve."
+    },
     "empty": "Nessuna attività delle periferiche trovata.",
     "columns": {
       "occurredAt": "Data/ora evento",
@@ -28,6 +41,18 @@
       "serialNumber": "Numero di serie",
       "device": "Dispositivo",
       "policy": "Criterio"
+    },
+    "allow": {
+      "named": "Consenti questa periferica: {{name}}",
+      "title": "Consentire {{name}}?",
+      "explain": "Viene aggiunta un’eccezione al criterio “{{policy}}”. Si applica a tutti i dispositivi coperti dal criterio.",
+      "explainPartnerWide": "Viene aggiunta un’eccezione al criterio “{{policy}}”, che copre tutte le organizzazioni. Si applica anche ai loro dispositivi.",
+      "partnerWideOnly": "Il criterio “{{policy}}” copre tutte le organizzazioni. Solo chi gestisce i criteri di tutte le organizzazioni può aggiungervi un’eccezione.",
+      "which": "Che cosa consentire",
+      "one": "Solo questa, in base al numero di serie ({{serial}})",
+      "model": "Tutte quelle di questa marca e modello ({{model}})",
+      "done": "{{name}} è ora consentito in “{{policy}}”",
+      "failed": "Impossibile aggiungere l’eccezione"
     },
     "pagination": "Visualizzazione di {{from}}-{{to}} su {{total}}",
     "prev": "Prec.",
@@ -51,8 +76,23 @@
       "read_only": "Sola lettura",
       "alert": "Avviso"
     },
+    "switch": {
+      "off": "Disattiva",
+      "on": "Attiva",
+      "offNamed": "Disattiva {{name}}",
+      "onNamed": "Attiva {{name}}",
+      "offTitle": "Disattivare “{{name}}”?",
+      "onTitle": "Attivare “{{name}}”?",
+      "offMessage": "La regola “{{deviceClass}}: {{action}}” non si applica più ai dispositivi coperti da questo criterio. Il criterio e le sue eccezioni restano, e puoi riattivarlo.",
+      "onMessage": "La regola “{{deviceClass}}: {{action}}” si applica di nuovo ai dispositivi coperti da questo criterio.",
+      "everyOrganization": "Questo criterio copre i dispositivi di tutte le organizzazioni.",
+      "offDone": "“{{name}}” è disattivato",
+      "onDone": "“{{name}}” è attivato"
+    },
     "allStatus": "Tutti gli stati",
     "createPolicy": "Crea criterio",
+    "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. Usa i filtri per trovare gli altri.",
+    "notListed": "Il criterio aperto non è in questo elenco. Forse un filtro lo nasconde oppure è stato rimosso.",
     "empty": "Nessun criterio per periferiche trovato. Creane uno per iniziare.",
     "columns": {
       "deviceClass": "Classe dispositivo",
@@ -103,6 +143,8 @@
     "addException": "Aggiungi eccezione",
     "noExceptions": "Nessuna eccezione configurata.",
     "exceptionNumber": "Eccezione {{number}}",
+    "removeException": "Rimuovi l’eccezione {{number}}",
+    "exceptionBlank": "L’eccezione {{number}} richiede un fornitore, un prodotto o un numero di serie. Senza, non corrisponde a nulla.",
     "vendor": "Fornitore",
     "product": "Prodotto",
     "serialNumber": "Numero di serie",
