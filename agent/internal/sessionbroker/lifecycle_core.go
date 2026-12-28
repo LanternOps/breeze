@@ -474,13 +474,13 @@ func (m *HelperLifecycleManager) spawnKey(key HelperKey) uint32 {
 
 func (m *HelperLifecycleManager) watchProcess(entry *trackedHelper) {
 	exitCode, err := entry.process.Wait()
-	// The exit of a process that was terminated to be replaced starts another
-	// helper, so a failed wait must not pass for one.
-	for err != nil && m.registry.isTerminated(entry) && !waitDone(m.stopCh, terminatedWaitRetry) {
-		exitCode, err = entry.process.Wait()
-	}
 	if err != nil {
 		log.Warn("lifecycle: wait on helper process failed", "helperKey", entry.key.String(), "pid", entry.process.ProcessID(), "error", err.Error())
+	}
+	// The exit of a process that is being replaced starts another helper, so a
+	// failed wait must not pass for one.
+	for err != nil && m.registry.noteWaitFailed(entry) && !waitDone(m.stopCh, terminatedWaitRetry) {
+		exitCode, err = entry.process.Wait()
 	}
 	_ = entry.process.Close()
 	if m.registry.noteExit(entry.key, entry.generation, exitCode) {

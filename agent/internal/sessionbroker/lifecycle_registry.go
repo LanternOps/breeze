@@ -39,6 +39,10 @@ type trackedHelper struct {
 	brokerSession  *Session
 	doneOnce       sync.Once
 
+	// exitProven: a replacement will start when this process is gone, so a
+	// failed wait must not be recorded as its exit. Under the registry's lock.
+	exitProven bool
+
 	// recycle says why the process was terminated to be replaced; nil
 	// otherwise. Set under the registry's lock.
 	recycle *helperRecycle
@@ -159,9 +163,27 @@ func (r *helperRegistry) noteSpawnFailure(key HelperKey, generation uint64) {
 // had been terminated to be replaced, so the caller must start the replacement.
 func (r *helperRegistry) noteExit(key HelperKey, generation uint64, exitCode int) (wasTerminated bool) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.noteExitLocked(key, generation, exitCode)
+}
+
+// noteWaitFailed says what a failed wait for entry's process means. retry: the
+// process is to be replaced, so its exit must be proven; wait again. Otherwise
+// the entry is given up like an exited one, in the same step, so that a
+// replacement cannot come to rely on it in between.
+func (r *helperRegistry) noteWaitFailed(entry *trackedHelper) (retry bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if entry.exitProven {
+		return true
+	}
+	r.noteExitLocked(entry.key, entry.generation, -1)
+	return false
+}
+
+func (r *helperRegistry) noteExitLocked(key HelperKey, generation uint64, exitCode int) (wasTerminated bool) {
 	entry := r.generation[generation]
 	if entry == nil || entry.key != key {
-		r.mu.Unlock()
 		return false
 	}
 	wasTerminated = entry.state == helperTerminated
@@ -178,7 +200,6 @@ func (r *helperRegistry) noteExit(key HelperKey, generation uint64, exitCode int
 	} else {
 		r.current[key] = entry
 	}
-	r.mu.Unlock()
 	return wasTerminated
 }
 
@@ -193,12 +214,6 @@ func (r *helperRegistry) markTerminated(entry *trackedHelper, recycle *helperRec
 	if entry.state != helperExited {
 		entry.state = helperTerminated
 	}
-}
-
-func (r *helperRegistry) isTerminated(entry *trackedHelper) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return entry.state == helperTerminated
 }
 
 // adopt tracks a connected helper this manager did not spawn, so that its exit
@@ -216,6 +231,7 @@ func (r *helperRegistry) adopt(key HelperKey, process helperProcess, session *Se
 	entry.launchedAt = time.Now()
 	entry.executablePath = process.ExecutablePath()
 	entry.commandMode = "adopted"
+	entry.exitProven = true
 	entry.state = helperConnected
 	entry.brokerSession = session
 	return entry, previous, true
@@ -369,15 +385,26 @@ func (r *helperRegistry) processID(key HelperKey) uint32 {
 	return 0
 }
 
-// trackedByPID returns key's current entry when it is the process with pid.
-func (r *helperRegistry) trackedByPID(key HelperKey, pid uint32) *trackedHelper {
+// claimForRecycle returns key's current entry when it is the process with pid,
+// and has its exit proven from now on. An entry that is already exited does not
+// count, although its helper is connected: the wait for it failed.
+func (r *helperRegistry) claimForRecycle(key HelperKey, pid uint32) *trackedHelper {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	entry := r.current[key]
-	if entry == nil || entry.process == nil || entry.process.ProcessID() != pid {
+	if entry == nil || entry.process == nil || entry.process.ProcessID() != pid || entry.state == helperExited {
 		return nil
 	}
+	entry.exitProven = true
 	return entry
+}
+
+// successorStarting reports whether a newer entry than entry holds its slot.
+func (r *helperRegistry) successorStarting(entry *trackedHelper) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current := r.current[entry.key]
+	return current != nil && current != entry && current.state != helperExited
 }
 
 func (r *helperRegistry) keys() []HelperKey {

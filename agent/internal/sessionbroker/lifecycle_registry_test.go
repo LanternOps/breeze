@@ -70,6 +70,7 @@ type fakeHelperProcess struct {
 	terminateExits bool
 	terminateErr   error
 	aliveErr       error
+	waitFails      chan error // a value ends one Wait with it
 }
 
 func newFakeHelperProcess(pid uint32) *fakeHelperProcess {
@@ -78,6 +79,7 @@ func newFakeHelperProcess(pid uint32) *fakeHelperProcess {
 		path:           "breeze-user-helper.exe",
 		alive:          true,
 		exited:         make(chan struct{}),
+		waitFails:      make(chan error, 1),
 		terminateExits: true,
 	}
 }
@@ -173,7 +175,11 @@ func (p *fakeHelperProcess) Wait() (int, error) {
 	p.mu.Lock()
 	p.waitCount++
 	p.mu.Unlock()
-	<-p.exited
+	select {
+	case err := <-p.waitFails:
+		return -1, err
+	case <-p.exited:
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.exitCode, nil

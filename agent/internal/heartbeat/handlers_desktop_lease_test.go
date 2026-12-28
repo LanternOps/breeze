@@ -158,7 +158,7 @@ func TestHelperWaitFailureMessage(t *testing.T) {
 		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitRetriesExhausted}, "helper failed to start after repeated attempts"},
 		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitSpawnerUnavailable}, "helper spawning is unavailable on this host"},
 		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitTimeout}, "helper did not become ready in time"},
-		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitPreviousExiting}, "the previous desktop helper was ended but Windows has not finished closing it; a new one starts by itself as soon as it has, so try again in a minute"},
+		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitPreviousExiting}, "the previous desktop helper was ended but Windows has not finished closing it; try again in a minute"},
 		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitStatus("wat")}, "helper unavailable"},
 	}
 	for _, tt := range tests {

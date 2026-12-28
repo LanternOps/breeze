@@ -24,6 +24,10 @@ const (
 // cannot say whether it is gone.
 const terminatedWaitRetry = time.Second
 
+// replacementRetryDelay is just over the registry's backoff after one failed
+// spawn (2s), so the retry does not have to wait for the 30s tick.
+const replacementRetryDelay = 2100 * time.Millisecond
+
 var (
 	ErrHelperRecycleUnavailable = errors.New("this helper cannot be replaced by the lifecycle manager")
 	ErrHelperRecycleStale       = errors.New("the helper that asked to be replaced is no longer connected")
@@ -133,7 +137,7 @@ func (m *HelperLifecycleManager) RecycleHelper(session *Session, reason string, 
 // attempted.
 func (m *HelperLifecycleManager) trackForRecycle(key HelperKey, session *Session) (entry *trackedHelper, untrack func(), err error) {
 	pid := uint32(session.PID)
-	if entry := m.registry.trackedByPID(key, pid); entry != nil {
+	if entry := m.registry.claimForRecycle(key, pid); entry != nil {
 		return entry, nil, nil
 	}
 	process, err := m.openHelper(pid)
@@ -253,9 +257,14 @@ func (m *HelperLifecycleManager) startReplacement(entry *trackedHelper) error {
 			log.Info("lifecycle: helper that can no longer use DXGI capture has ended; no new one is needed", attrs...)
 			return
 		}
+		if m.registry.successorStarting(entry) {
+			log.Info("lifecycle: helper that can no longer use DXGI capture has ended; the run loop is already starting a new one", attrs...)
+			return
+		}
 		recycle.err = ErrHelperRecycleNotStarted
-		log.Warn("lifecycle: helper that can no longer use DXGI capture has ended, but this did not start a new one; the run loop will", attrs...)
-		m.kickReconcile()
+		log.Warn("lifecycle: helper that can no longer use DXGI capture has ended, but a new one could not be started yet; the run loop tries again", attrs...)
+		// After the backoff that a failed first spawn has just set.
+		time.AfterFunc(replacementRetryDelay, m.kickReconcile)
 	})
 	return recycle.err
 }

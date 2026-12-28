@@ -354,3 +354,89 @@ func waitForLogText(t *testing.T, logs func() string, want string) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// A failed wait says nothing about the process, so it must not start a second
+// helper beside it.
+func TestRecycleHelperWaitFailsWhileTheProcessLingers(t *testing.T) {
+	h := newLingeringHarness(t)
+	h.recyclePending(t)
+	h.proc.waitFails <- errors.New("wait failed")
+	time.Sleep(50 * time.Millisecond)
+	h.m.reconcile()
+	h.wantNoSecondHelper(t, "after a failed wait")
+	h.proc.markExited(1)
+	h.waitSpawns(t, 2)
+}
+
+// The wait for a running helper failed long before it is replaced. Its entry
+// reads as exited then, which proves nothing: the process is opened again.
+func TestRecycleHelperWhoseWaitHadFailed(t *testing.T) {
+	h := newLingeringHarness(t)
+	h.proc.waitFails <- errors.New("wait failed")
+	waitForState(t, h, helperExited)
+	h.proc.mu.Lock()
+	h.proc.alive = false // what a closed handle reads as
+	h.proc.mu.Unlock()
+	reopened := newFakeHelperProcess(h.proc.pid)
+	reopened.terminateExits = false
+	t.Cleanup(func() { reopened.markExited(1) })
+	h.m.openHelper = func(uint32) (helperProcess, error) { return reopened, nil }
+
+	h.recyclePending(t)
+	h.m.reconcile()
+	h.wantNoSecondHelper(t, "while the process still exists")
+	reopened.markExited(1)
+	h.waitSpawns(t, 2)
+}
+
+// A claimed entry's exit must be proven from before the kill on.
+func TestFailedWaitOfAClaimedHelperIsNotItsExit(t *testing.T) {
+	r := newHelperRegistry()
+	key := HelperKey{WindowsSessionID: 7, Role: ipc.HelperRoleSystem}
+	r.attach(key, newFakeHelperProcess(4100), "", "")
+	entry := r.claimForRecycle(key, 4100)
+	if entry == nil {
+		t.Fatal("the running helper could not be claimed")
+	}
+	if !r.noteWaitFailed(entry) || waitDone(entry.done, 0) {
+		t.Error("a failed wait was recorded as the exit of a claimed helper")
+	}
+}
+
+// The retry must come after the backoff the failed spawn has set: before it,
+// the run loop would refuse and leave the key to the 30s tick.
+func TestReplacementThatDidNotStartIsRetriedAfterTheBackoff(t *testing.T) {
+	h := newRecycleHarness(t)
+	h.m.spawner = failingSpawner{}
+	if err := h.m.RecycleHelper(h.session, "stuck", ready); !errors.Is(err, ErrHelperRecycleNotStarted) {
+		t.Fatalf("err = %v, want ErrHelperRecycleNotStarted", err)
+	}
+	h.m.spawner = h.spawner
+	for len(h.m.kickCh) > 0 {
+		<-h.m.kickCh
+		t.Error("the run loop was woken inside the backoff")
+	}
+	select {
+	case <-h.m.kickCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run loop was not woken")
+	}
+	h.m.reconcile()
+	h.waitSpawns(t, 2)
+}
+
+// The run loop may see the exit first and start the new helper itself.
+func TestReplacementTheRunLoopIsStartingIsNoFailure(t *testing.T) {
+	h := newLingeringHarness(t)
+	h.recyclePending(t)
+	h.m.registry.mu.Lock()
+	entry := h.m.registry.current[h.key]
+	h.m.registry.newEntryLocked(h.key, entry) // reserved, not attached yet
+	h.m.registry.mu.Unlock()
+	logs := captureLogs(t)
+	h.proc.markExited(1)
+	waitForLogText(t, logs.String, "already starting a new one")
+	if err := h.m.startReplacement(entry); err != nil {
+		t.Errorf("err = %v, want none", err)
+	}
+}

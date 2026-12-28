@@ -514,7 +514,9 @@ func (s *Session) OpenCommandStream(id, cmdType string, payload any) (*CommandSt
 	return cs, nil
 }
 
-// SendNotify sends a fire-and-forget message (no response expected).
+// SendNotify sends a fire-and-forget message (no response expected). Best
+// effort: unlike a command, a notification does not keep the helper from being
+// replaced, and one sent just before that ends with it.
 func (s *Session) SendNotify(id, msgType string, payload any) error {
 	if s.BeingReplaced() {
 		return ErrHelperReplacing

@@ -169,6 +169,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 
 	m.mu.Lock()
 	m.sessions[sessionID] = session
+	m.starting = "" // the id's owner is known from here on
 	m.mu.Unlock()
 
 	defer func() {
