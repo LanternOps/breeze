@@ -1,6 +1,6 @@
 ---
 discussion: LanternOps/breeze#15310
-status: draft, revised after owner review
+status: approved
 ---
 
 # File MFA-gated patch and policy actions for approval over MCP - Implementation Plan
@@ -116,7 +116,7 @@ file's comment about Tier 3 actions losing their approval path is updated.
 
 These scopes apply to MCP-origin intents only. Web chat keeps its own. `four_eyes` keeps today's
 sole-operator rule: when the requester is the only eligible approver, they approve with the same fresh
-factor. See the open question.
+factor. See decision 4.
 
 #### What the approver sees
 
@@ -209,13 +209,9 @@ something that is then refused. The same is true of a policy owned by the partne
 1. **Partner-wide authority** comes from the approver, in wave 2.
 2. **MFA reaches the handler as evidence**, bound to the intent, tool and action. `token.mfa` is never set.
 3. **No partner setting in wave 1**, because policy content that runs code cannot be filed.
-
-## Open question
-
-**Should `four_eyes` keep the sole-operator rule here?** Recommended: yes. A partner with one administrator
-has nobody else to ask, and without the rule these actions could never be approved. The approver still needs
-a fresh hardware-backed factor. If you want a second person in every case, `selfApprovalPolicy.ts` can
-forbid it for these actions, as it does for PAM elevation.
+4. **`four_eyes` keeps the sole-operator rule** for these actions, as other `four_eyes` actions do today. The
+   approver still needs a fresh hardware-backed factor. A partner with a second eligible approver still needs
+   that person.
 
 ## Tasks
 
