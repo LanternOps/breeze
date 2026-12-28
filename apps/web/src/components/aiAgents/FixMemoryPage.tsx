@@ -159,12 +159,6 @@ export default function FixMemoryPage() {
     replaceUrl(window.location.pathname + window.location.search + hashWithSort(window.location.hash, next));
     setSort(next);
   };
-  /** The first direction, the other one, and then the order of the route again. */
-  const sortBy = (key: SortKey) => {
-    const first = FIRST_DIR[key];
-    if (sort?.key !== key) changeSort({ key, dir: first });
-    else changeSort(sort.dir === first ? { key, dir: first === 'asc' ? 'desc' : 'asc' } : undefined);
-  };
   const { ready } = view;
   const { osType, status, scope } = view.filters;
   const condition = view.search.trim();
@@ -180,8 +174,21 @@ export default function FixMemoryPage() {
   /** Fixes retired since the read under way began: its answer can still have them as they were. */
   const retiredSince = useRef(new Set<string>());
   const asRetired = (r: FixMemoryRow): FixMemoryRow => (retiredSince.current.has(r.id) ? { ...r, status: 'retired' } : r);
+  /** The filters that `rows` were read with, as their `buildQuery`. */
+  const rowsOf = useRef<unknown>(null);
   /** How the read of the whole list ended, when `rows` came from one; only then can they be sorted. */
   const [whole, setWhole] = useState<WholeListRead<FixMemoryRow>['end'] | null>(null);
+
+  /** The first direction, the other one, and then the order of the route again. */
+  const sortBy = (key: SortKey) => {
+    const first = FIRST_DIR[key];
+    if (loadError && !whole) {
+      // The rows are not in the order of the last press: read again rather than turn it around.
+      changeSort({ key, dir: first });
+      setReloadKey((k) => k + 1);
+    } else if (sort?.key !== key) changeSort({ key, dir: first });
+    else changeSort(sort.dir === first ? { key, dir: first === 'asc' ? 'desc' : 'asc' } : undefined);
+  };
 
   const [steps, setSteps] = useState<ReviewedSteps[]>([]);
   const [stepsTruncated, setStepsTruncated] = useState(false);
@@ -202,6 +209,15 @@ export default function FixMemoryPage() {
     return `/fix-memory?${params.toString()}`;
   }, [osType, status, scope, condition]);
 
+  /** The rows on screen stay, unless they are those of other filters. */
+  const failed = useCallback(() => {
+    setLoadError(true);
+    if (rowsOf.current === buildQuery) return;
+    setRows([]);
+    setTotal(0);
+    setWhole(null);
+  }, [buildQuery]);
+
   const fetchPage = useCallback(async (offset: number) => {
     const seq = ++loadSeq.current;
     retiredSince.current.clear();
@@ -214,18 +230,19 @@ export default function FixMemoryPage() {
       const body = (await res.json()) as { data?: FixMemoryRow[]; total?: number };
       if (seq !== loadSeq.current) return; // a newer filter/page superseded this response
       const data = (body.data ?? []).map(asRetired);
+      rowsOf.current = buildQuery;
       setRows((prev) => (offset === 0 ? data : [...prev, ...data]));
       setTotal(body.total ?? data.length);
       setWhole(null);
     } catch {
       if (seq !== loadSeq.current) return;
       // A failed next page leaves the loaded rows on screen.
-      if (offset === 0) setLoadError(true);
+      if (offset === 0) failed();
       else setMoreError(true);
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [buildQuery]);
+  }, [buildQuery, failed]);
 
   const fetchWhole = useCallback(async () => {
     const seq = ++loadSeq.current;
@@ -241,19 +258,22 @@ export default function FixMemoryPage() {
         return { data: body.data, pagination: { total: body.total } };
       }, { id: (r) => r.id, maxPages: SORT_PAGES_MAX, wanted: () => seq === loadSeq.current });
       if (!read) return;
+      rowsOf.current = buildQuery;
       setRows(read.rows.map(asRetired));
       setTotal(read.total);
       setWhole(read.end);
     } catch {
-      if (seq === loadSeq.current) setLoadError(true);
+      if (seq === loadSeq.current) failed();
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [buildQuery]);
+  }, [buildQuery, failed]);
 
   useEffect(() => {
-    if (!ready || tab !== 'fixes') return;
+    if (!ready || tab !== 'fixes') return undefined;
     void (sorted ? fetchWhole() : fetchPage(0));
+    // Left, or for other rows: the read under way asks for no further page.
+    return () => { loadSeq.current += 1; };
   }, [ready, tab, sorted, fetchWhole, fetchPage, reloadKey]);
 
   const shownRows = useMemo(() => (sort && whole ? sortFixes(rows, sort) : rows), [rows, sort, whole]);
@@ -340,8 +360,8 @@ export default function FixMemoryPage() {
     <SortableTh
       label={label}
       sortKey={key}
-      // Not before the rows stand in that order.
-      activeSort={whole ? sort?.key : null}
+      // Also while the fixes are read, so that a second press shows what it does. Not after that failed.
+      activeSort={whole || !loadError ? sort?.key : null}
       direction={sort?.dir ?? 'asc'}
       onSort={sortBy}
       testId={`fix-memory-sort-${key}`}
@@ -402,9 +422,9 @@ export default function FixMemoryPage() {
             />
           ))}
 
-          {loadError ? (
+          {loadError && (
             <div className="flex items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm" data-testid="fix-memory-error" role="alert">
-              <span>{t('fixMemoryPage.errors.loadFailed')}</span>
+              <span>{sorted && !whole && rows.length > 0 ? t('fixMemoryPage.sort.failed') : t('fixMemoryPage.errors.loadFailed')}</span>
               {retryButton('fix-memory-retry')}
               {sorted && (
                 <button type="button" data-testid="fix-memory-sort-off" onClick={() => changeSort(undefined)} className="h-9 rounded-md border px-3 text-sm hover:bg-muted">
@@ -412,7 +432,9 @@ export default function FixMemoryPage() {
                 </button>
               )}
             </div>
-          ) : rows.length === 0 && !loading && filtered ? (
+          )}
+
+          {loadError && rows.length === 0 ? null : rows.length === 0 && !loading && filtered ? (
             <NoMatchState size="sm" object={t('stateParts.objects.fixes')} onClearFilters={view.clear} testId="fix-memory-no-match" />
           ) : rows.length === 0 && !loading ? (
             <EmptyState size="sm" headingLevel={2} testId="fix-memory-empty" icon={<BookCheck className="h-5 w-5" />} title={t('fixMemoryPage.empty')} />

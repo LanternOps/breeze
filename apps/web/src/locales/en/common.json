@@ -3433,6 +3433,7 @@
       "reading": "Reading all fixes to sort them…",
       "off": "Show without sorting",
       "partial": "Only {{shown}} of {{total}} fixes were read and sorted. Filter the list to sort the rest.",
+      "failed": "The fixes could not all be read, so they are not sorted.",
       "changed": "The list changed while it was read, so a fix can be missing."
     },
     "loadMore": "Load more",

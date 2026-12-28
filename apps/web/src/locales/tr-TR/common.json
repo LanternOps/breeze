@@ -3430,6 +3430,7 @@
       "reading": "Sıralamak için tüm düzeltmeler okunuyor…",
       "off": "Sıralamadan göster",
       "partial": "{{total}} düzeltmeden yalnızca {{shown}} tanesi okunup sıralandı. Kalanları sıralamak için listeyi filtreleyin.",
+      "failed": "Düzeltmelerin tümü okunamadı, bu nedenle sıralanmadı.",
       "changed": "Liste okunurken değişti; bu nedenle bir düzeltme eksik olabilir."
     },
     "loadMore": "Daha fazla yükle",

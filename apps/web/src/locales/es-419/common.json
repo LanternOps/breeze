@@ -3430,6 +3430,7 @@
       "reading": "Leyendo todas las correcciones para ordenarlas…",
       "off": "Mostrar sin ordenar",
       "partial": "Solo se leyeron y ordenaron {{shown}} de {{total}} correcciones. Filtre la lista para ordenar el resto.",
+      "failed": "No se pudieron leer todas las correcciones, por lo que no están ordenadas.",
       "changed": "La lista cambió mientras se leía, por lo que puede faltar una corrección."
     },
     "loadMore": "Cargar más",
