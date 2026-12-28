@@ -16,7 +16,7 @@ import { createDevice, createOrganization, createPartner, createSite } from './d
 import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
-const BACKFILL = '2027-03-02-140100-device-patches-pending-since-backfill.sql';
+const BACKFILL = '2027-03-02-140300-device-patches-pending-since-backfill.sql';
 const LONG_AGO = '2026-01-10 08:00:00';
 
 let device: { id: string; agentId: string; orgId: string };
