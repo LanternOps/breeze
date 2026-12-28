@@ -859,7 +859,7 @@
       "failing": "Abfrage schlägt fehl",
       "noAgent": "Kein Agent kann ihn erreichen",
       "noTemplate": "Keine SNMP-Vorlage",
-      "assetMoved": "Das Gerät wurde verschoben",
+      "assetMoved": "Der Drucker wurde verschoben",
       "neverPolled": "Noch nicht abgefragt"
     },
     "supply": {
@@ -868,6 +868,7 @@
       "spaceLeft": "{{percent}} % Platz frei",
       "level": "{{label}}: noch {{percent}} %"
     },
+    "asOf": "Stand {{date}}",
     "flags": {
       "lowToner": "Toner niedrig",
       "noToner": "Toner leer"
@@ -892,7 +893,11 @@
       "noMatch": "Keine Drucker entsprechen diesen Filtern",
       "runsOutUnknown": "Es ist nicht bekannt, bei welchen Druckern in 14 Tagen etwas aufgebraucht ist"
     },
-    "truncated": "Die ersten {{count}} Drucker werden angezeigt. Wählen Sie eine Organisation, um den Rest zu sehen.",
+    "truncated": "Die ersten {{count}} Drucker werden angezeigt, und die Zahlen oben zählen nur diese.",
+    "narrow": {
+      "orgOrSite": "Wählen Sie eine Organisation oder einen Standort, um alles zu sehen.",
+      "site": "Wählen Sie einen Standort, um alles zu sehen."
+    },
     "error": "Drucker konnten nicht geladen werden",
     "errors": {
       "forbidden": "Sie haben in diesem Bereich keinen Zugriff auf Drucker."
@@ -936,13 +941,17 @@
       },
       "coverage": "{{covered}} von {{days}} Tagen",
       "partial": "Messwerte ab {{date}}",
+      "withoutReadings_one": "{{count}} Drucker hat in diesem Zeitraum keine Messwerte und ist nicht aufgeführt.",
+      "withoutReadings_other": "{{count}} Drucker haben in diesem Zeitraum keine Messwerte und sind nicht aufgeführt.",
+      "withoutReadings_many": "{{count}} Drucker haben in diesem Zeitraum keine Messwerte und sind nicht aufgeführt.",
       "break": {
         "reset": "Zähler am {{date}} zurückgesetzt",
         "implausibleJump": "Zählersprung am {{date}}, nicht gezählt"
       },
       "empty": "Keine Messwerte in diesem Zeitraum",
-      "truncated": "Ein Teil dieses Berichts wird angezeigt. Wählen Sie eine Organisation, um den Rest zu sehen.",
-      "error": "Der Nutzungsbericht konnte nicht geladen werden"
+      "truncated": "Ein Teil dieses Berichts wird angezeigt.",
+      "error": "Der Nutzungsbericht konnte nicht geladen werden",
+      "tooLarge": "Dieser Bericht ist zu groß. Wählen Sie einen kürzeren Zeitraum (höchstens 366 Tage) oder beschränken Sie ihn auf eine Organisation oder einen Standort."
     },
     "csv": {
       "organization": "Organisation",
@@ -966,6 +975,6 @@
       "replaced": "Ersetztes Material",
       "notes": "Zählerhinweise"
     },
-    "estimatesMissing": "Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen, daher wird keine Schätzung zum Aufbrauchen angezeigt. Niedrige Bestände werden nur nach ihrem Füllstand gezählt. Wählen Sie eine Organisation oder einen Standort, um die Schätzungen zu sehen."
+    "estimatesMissing": "Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen, daher wird keine Schätzung zum Aufbrauchen angezeigt. Niedrige Bestände werden nur nach ihrem Füllstand gezählt."
   }
 }

@@ -5,10 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineList from './BaselineList';
 import type { Baseline } from './BaselineFormModal';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
+const authState = vi.hoisted(() => ({ user: null as null | { permissions: { resource: string; action: string }[] } }));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  handleSessionExpired: vi.fn()
+  handleSessionExpired: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authState.user, tokens: null })
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -155,6 +159,16 @@ describe('BaselineList for a caller limited to some sites', () => {
     expect(screen.queryByTitle('Edit')).toBeNull();
   });
 
+  it('says so, and offers no change, to a caller without the permission', async () => {
+    authState.user = { permissions: [{ resource: 'audit', action: 'read' }] };
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [existing], canManage: true }));
+    render(<BaselineList />);
+    expect(await screen.findByTestId('audit-baselines-read-only')).toHaveTextContent('You do not have permission to change baselines.');
+    expect(screen.getByRole('button', { name: 'Active' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'New Baseline' })).toBeNull();
+    authState.user = null;
+  });
+
   it('does not suggest creating one when there are none', async () => {
     fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [], canManage: false }));
     render(<BaselineList />);
@@ -183,5 +197,35 @@ describe('BaselineList offers no delete', () => {
 
     expect(await screen.findByTitle('Edit')).toBeInTheDocument();
     expect(screen.queryByTitle('Delete')).toBeNull();
+  });
+});
+
+describe('BaselineList makes one baseline active', () => {
+  const macOther = { ...existing, id: 'b-mac', name: 'Mac', osType: 'macos' as const };
+  const inactive = { ...existing, id: 'b-2', name: 'Windows CIS L2', isActive: false };
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (_url, init) =>
+      (init as RequestInit | undefined)?.method === 'POST' ? jsonResponse({}) : jsonResponse({ data: [existing, macOther, inactive] }));
+  });
+
+  it('asks first when that switches another one off, and names it', async () => {
+    render(<BaselineList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Inactive' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Make “Windows CIS L2” the active baseline?');
+    expect(dialog).toHaveTextContent('This switches off Windows CIS L1:');
+    expect(fetchWithAuthMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
+    await userEvent.click(screen.getByTestId('audit-baseline-activate-confirm'));
+    await waitFor(() => expect(postBody()).toEqual({ id: 'b-2', orgId: 'org-other', isActive: true }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '“Windows CIS L2” is active now.' })));
+  });
+
+  it('with all organizations in view, says whose each baseline is', async () => {
+    orgStoreState.currentOrgId = null;
+    orgStoreState.organizations = [{ id: 'org-other', name: 'Contoso' }];
+    render(<BaselineList />);
+    expect(await screen.findByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Contoso' })[0]).toHaveAttribute('href', '/organizations/org-other');
   });
 });

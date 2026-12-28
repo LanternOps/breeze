@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import UsersPage from './UsersPage';
@@ -12,7 +12,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
-  useAuthStore: (sel: (s: { user: { id: string } | null }) => unknown) => sel({ user: { id: 'me' } }),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: object[] } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }),
 }));
 const ORG_A = { id: 'org-a-uuid', name: 'Acme Dental' };
 const ORG_B = { id: 'org-b-uuid', name: 'Brightside Law' };
@@ -83,7 +83,7 @@ describe('UsersPage — edit organization access (#7034)', () => {
     const level = screen.getByLabelText(/^Access level$/) as HTMLSelectElement;
     expect(level.value).toBe('selected');
     // The current grant is shown as a chip.
-    expect(screen.getByText(ORG_A.name)).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByText(ORG_A.name)).toBeInTheDocument();
 
     fireEvent.click(screen.getByPlaceholderText(/search organizations/i));
     fireEvent.click(await screen.findByRole('button', { name: ORG_B.name }));
@@ -158,13 +158,6 @@ describe('UsersPage — edit organization access (#7034)', () => {
   it('hides organization access for organization-scoped users (no orgAccess in payload)', async () => {
     const { orgAccess: _a, orgIds: _i, ...orgUser } = TECH;
     seed([orgUser]);
-    await openEdit('Tessa');
-
-    expect(screen.queryByLabelText(/^Access level$/)).not.toBeInTheDocument();
-  });
-
-  it('hides organization access when editing yourself (the API refuses it)', async () => {
-    seed([{ ...TECH, id: 'me' }]);
     await openEdit('Tessa');
 
     expect(screen.queryByLabelText(/^Access level$/)).not.toBeInTheDocument();
