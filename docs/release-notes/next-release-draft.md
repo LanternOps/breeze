@@ -80,6 +80,15 @@ Lab checks owed before the next tag:
 - **Three new metrics and an alert rule** (#15422): `breeze_job_schedules_registered`, `breeze_job_schedules_missing`, `breeze_job_schedules_restored_total` and `BreezeRecurringJobsMissing`. Take the new `monitoring/rules/breeze-rules.yml`.
 - **Redis may use less memory** (#15422). Five internal queues that nothing read are emptied after the first start.
 
+### AI assistant and MCP permissions
+
+- **Some AI and MCP actions now need the same permission as the page or API that does the same thing** (#15523). People whose role lacks the permission can no longer do these through the AI assistant or MCP. With the built-in roles:
+  - DNS policy changes need `organizations:write`: Org Admin and Org Technician lose them.
+  - Report data needs `reports:export`: the technician and viewer roles lose it.
+  - Disk cleanup previews, IOC sweep previews and log correlation detection need `devices:execute`: the viewer and security approver roles lose them.
+  - Invoice pay links need `invoices:send`: no built-in role loses them. Check your custom roles.
+- **Check flows that use one of these actions** (#15523). If the person who enabled the flow lacks the permission, its next run fails and the flow pauses. Have someone who has the permission enable it again.
+
 ## Known issues (fold into the release body)
 
 ## Features / API
