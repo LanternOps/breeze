@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import '@/lib/i18n';
+import { getOrgScope, orgScopeKey } from '@/hooks/useOrgScope';
+import { dropFlowPrefill, flowPrefillPath, putFlowPrefill } from '@/lib/flowPrefill';
+import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
+import { useAuthStore } from '@/stores/auth';
+import { useFlowsGate } from '@/stores/featuresStore';
+import { useMayChooseRunContext } from '../../common/RunContext';
+import { readDeviceOwner } from './scheduleOwner';
+import {
+  ownerOf, prefillFor, scheduleBlock,
+  type NameTexts, type ScheduleBlock, type ScheduleRequest, type ScheduleScript, type ScheduleTarget,
+} from './scheduleRules';
+
+export type { ScheduleBlock, ScheduleRequest, ScheduleScript, ScheduleTarget } from './scheduleRules';
+
+export interface ScheduleOptions {
+  /** What the list wants back when the person returns to it (`readListSelection`). */
+  listSelection?: unknown;
+  /** Gets the key once the choice is stored, before the page is left. */
+  keepKey?: (key: string) => void;
+  /**
+   * False once the dialog that was pressed is closed, or shows something else.
+   * Asked after the organization was read: then nothing is stored or opened.
+   */
+  isCurrent?: () => boolean;
+}
+
+export interface UseScheduleScript {
+  /** False: draw no button. Flows are off, or that or the permissions are not known yet. */
+  available: boolean;
+  blockFor(script: ScheduleScript, target: ScheduleTarget): ScheduleBlock | null;
+  /** Stores the choice and opens the flow editor. False when the page was not left. */
+  schedule(request: ScheduleRequest, opts?: ScheduleOptions): Promise<boolean>;
+  /** The organization of the devices is being read. */
+  busy: boolean;
+  /** Why the last press did not leave the page. Stays until the next press. */
+  message: string | null;
+}
+
+/** The key of the header's organization, or null while it is not resolved. */
+function headerKey(): string | null {
+  const scope = getOrgScope();
+  return scope.ready ? orgScopeKey(scope) : null;
+}
+
+/** **Schedule…** of a run dialog: whether it can be pressed, and the hand-off to the flow editor (#15666). */
+export function useScheduleScript(): UseScheduleScript {
+  const { t } = useTranslation('scriptSchedule');
+  const flows = useFlowsGate();
+  const { permissions, can } = usePermissions();
+  const mayChooseIdentity = useMayChooseRunContext();
+  const userId = useAuthStore((s) => s.user?.id);
+  // As the flow editor does for a new flow: not known is not allowed.
+  const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
+  const mayWrite = can('automations', 'write');
+  // Without the list nobody can say that the permission is missing.
+  const available = flows.loaded && flows.enabled && (permissions !== undefined || mayWrite);
+
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const pressed = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const blockFor = (script: ScheduleScript, target: ScheduleTarget) =>
+    scheduleBlock(script, target, { mayWrite, managesPartnerWide, mayChooseIdentity });
+  // For the time after the read: the person and their rights can be others by then.
+  const latest = useRef({ available, blockFor, userId });
+  latest.current = { available, blockFor, userId };
+
+  const stay = (reason: string): false => {
+    setMessage(reason);
+    return false;
+  };
+
+  /** The request with every organization known; null when it stays unknown or the press no longer counts. */
+  const withOwner = async (request: ScheduleRequest, isCurrent: () => boolean): Promise<ScheduleRequest | null> => {
+    if (request.target.type !== 'devices' || request.target.devices.length === 0 || ownerOf(request.target) !== 'unknown') return request;
+    const asked = { userId, header: headerKey() };
+    setBusy(true);
+    const read = await readDeviceOwner(request.target.devices);
+    if (!mounted.current) return null;
+    setBusy(false);
+    const header = headerKey();
+    const moved = asked.header !== null && header !== null && asked.header !== header;
+    if (!isCurrent() || moved || latest.current.userId !== asked.userId || !latest.current.available) return null;
+    if (read.status === 'several') {
+      stay(t('block.several_owners'));
+      return null;
+    }
+    return read.status === 'ok' ? { ...request, target: { type: 'devices', devices: read.devices } } : request;
+  };
+
+  const handOff = async (asked: ScheduleRequest, opts: ScheduleOptions): Promise<boolean> => {
+    setMessage(null);
+    const before = blockFor(asked.script, asked.target);
+    if (before) return stay(t(/* i18n-dynamic */ `block.${before}`));
+
+    const request = await withOwner(asked, opts.isCurrent ?? (() => true));
+    if (!request) return false;
+    const block = latest.current.blockFor(request.script, request.target);
+    if (block) return stay(t(/* i18n-dynamic */ `block.${block}`));
+    const owner = ownerOf(request.target);
+    // Never the organization of the header in its place.
+    if (typeof owner === 'string') return stay(t('checkFailed'));
+
+    let key: string;
+    try {
+      const { pathname, search, hash } = window.location;
+      key = putFlowPrefill(
+        prefillFor(request, owner, { t: t as unknown as NameTexts, from: `${pathname}${search}${hash}` }),
+        { userId: userId ?? '', listSelection: opts.listSelection },
+      );
+    } catch (err) {
+      console.warn('[useScheduleScript] the choice was not stored', err);
+      return stay(t('storeFailed'));
+    }
+    try {
+      opts.keepKey?.(key);
+    } catch (err) {
+      // Only the way back is poorer for it.
+      console.warn('[useScheduleScript] the list did not keep the key', err);
+    }
+    if (await navigateTo(flowPrefillPath(key)) !== 'stayed') return true;
+    // The page holds unsaved work and the person chose to stay.
+    dropFlowPrefill(key);
+    return false;
+  };
+
+  const schedule = async (request: ScheduleRequest, opts: ScheduleOptions = {}): Promise<boolean> => {
+    if (pressed.current || !available) return false;
+    pressed.current = true;
+    try {
+      return await handOff(request, opts);
+    } finally {
+      pressed.current = false;
+    }
+  };
+
+  return { available, blockFor, schedule, busy, message };
+}

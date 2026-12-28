@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useId, useRef } from 'react';
 import { X, Search, Play, Loader2, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -13,6 +13,8 @@ import { ScopeBadge } from '../shared/ScopeBadge';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { ScheduleButton } from '../scripts/schedule/ScheduleButton';
+import type { ScheduleBlock } from '../scripts/schedule/scheduleRules';
 import { RunContextChip, RunContextSelect, isRunContextValue, launchRunContextFor } from '../common/RunContext';
 
 export type ScriptLanguage = 'powershell' | 'bash' | 'python' | 'cmd';
@@ -79,7 +81,26 @@ type ScriptPickerModalProps = {
    * organization, whatever the switcher names. Absent = the switcher's scope.
    */
   orgId?: string | null;
+  /**
+   * Adds **Schedule…** to each script and to the parameter step (#15666).
+   * Absent = no such button. The host stores the choice and leaves the page;
+   * until then the picker stays open with what was typed.
+   */
+  schedule?: {
+    blockFor(script: Script): ScheduleBlock | null;
+    /** The parameters have been checked. A chosen signed-in session belongs to a run now and is not handed over. */
+    onSchedule(script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>): void;
+    busy: boolean;
+    /** Why the last press did not leave the page. Shown only after a press in this dialog. */
+    message: string | null;
+    note?: string;
+  };
+  /** Why nothing can run now: shown once, and the run controls are disabled. */
+  runBlocked?: string;
 };
+
+/** Reasons that do not depend on the script: one text for all buttons. */
+const SHARED_BLOCKS: ReadonlySet<ScheduleBlock> = new Set<ScheduleBlock>(['no_permission', 'several_owners', 'partner_forbidden']);
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
   powershell: { label: 'PowerShell', color: 'bg-blue-500/20 text-blue-700', icon: 'PS' },
@@ -98,9 +119,16 @@ export default function ScriptPickerModal({
   deviceId,
   helperLifecycleMode,
   showRunAsSelector = true,
-  orgId
+  orgId,
+  schedule,
+  runBlocked
 }: ScriptPickerModalProps) {
   const { t } = useTranslation('devices');
+  const runBlockedId = useId();
+  const scheduleBlockId = useId();
+  // The host's message can be one of an earlier dialog, so it is shown only after a press in this one.
+  const [schedulePressed, setSchedulePressed] = useState(false);
+  useEffect(() => setSchedulePressed(false), [isOpen]);
   const [scripts, setScripts] = useState<Script[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -258,7 +286,15 @@ export default function ScriptPickerModal({
     });
   }, [scripts, query, categoryFilter, deviceOs]);
 
-  const handleSelect = (script: Script) => {
+  // Nothing else starts while the page reads whose the devices are.
+  const runDisabled = runBlocked !== undefined || (schedule?.busy ?? false);
+
+  const handOver = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
+    setSchedulePressed(true);
+    schedule?.onSchedule(script, runAs, parameters);
+  };
+
+  const handleSelect = (script: Script, action: 'run' | 'schedule' = 'run') => {
     const runAs = runAsChoice ?? launchRunContextFor(script.runAs);
 
     // The parameter STEP is gated on the whole definition list: a fully-bound
@@ -267,6 +303,10 @@ export default function ScriptPickerModal({
     // fires the instant they click the row. Only a script with no parameters
     // at all runs straight through.
     if (!script.parameters || script.parameters.length === 0) {
+      if (action === 'schedule') {
+        handOver(script, runAs, undefined);
+        return;
+      }
       if (onSelect(script, runAs, undefined, sessionFor(runAs, targetSessionId)) === false) return;
       onClose();
       return;
@@ -333,6 +373,35 @@ export default function ScriptPickerModal({
     if (onSelect(selectedScript, paramRunAs, paramValues, paramSessionId) === false) return;
     onClose();
   };
+
+  const handleSchedule = () => {
+    if (!selectedScript?.parameters) return;
+    const error = validateParameters(selectedScript.parameters, paramValues);
+    setParamError(error ?? undefined);
+    if (!error) handOver(selectedScript, paramRunAs, paramValues);
+  };
+
+  // The texts of both steps that belong to no single row: why nothing runs, why
+  // nothing can be scheduled, and what became of the last press.
+  const firstBlock = (scripts[0] && schedule?.blockFor(scripts[0])) ?? null;
+  const sharedBlock = firstBlock && SHARED_BLOCKS.has(firstBlock) ? firstBlock : null;
+  const stepBlock = !schedule
+    ? null
+    : view === 'params'
+      ? selectedScript && schedule.blockFor(selectedScript)
+      : sharedBlock;
+  const pressAnswer = schedule?.busy ? t('scriptSchedule:checking') : schedulePressed ? schedule?.message : null;
+  const notices = (schedule || runBlocked) && (
+    <div className="px-6 text-sm text-muted-foreground [&:has(p)]:space-y-1 [&:has(p)]:border-b [&:has(p)]:py-3" data-testid="script-picker-notices">
+      {runBlocked && <p id={runBlockedId} className="text-foreground">{runBlocked}</p>}
+      {schedule?.note && <p>{schedule.note}</p>}
+      <div id={scheduleBlockId}>
+        {stepBlock && <p>{t(/* i18n-dynamic */ `scriptSchedule:block.${stepBlock}`)}</p>}
+      </div>
+      {/* Always there, so that a text is read out when it appears. */}
+      <div role="status">{pressAnswer && <p className="text-foreground">{pressAnswer}</p>}</div>
+    </div>
+  );
 
   return (
     <Dialog open={isOpen} onClose={onClose} title={t('scriptPickerModal.title')} maxWidth="2xl" className="max-h-[80vh] overflow-hidden flex flex-col">
@@ -416,6 +485,8 @@ export default function ScriptPickerModal({
             )}
           </div>
 
+          {notices}
+
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-4">
             <StateRegion label={t('scriptPickerModal.title')}>
@@ -446,13 +517,19 @@ export default function ScriptPickerModal({
                   // device — a fully-bound script would look parameterless.
                   const runtimeCount = runtimeParameters(script.parameters).length;
                   const boundCount = (script.parameters?.length ?? 0) - runtimeCount;
-                  return (
+                  const row = (
                     <button
                       key={script.id}
                       type="button"
                       data-testid={`script-picker-row-${script.id}`}
                       onClick={() => handleSelect(script)}
-                      className="flex w-full items-start gap-3 rounded-lg border p-4 text-left transition hover:bg-muted/50"
+                      disabled={runDisabled}
+                      aria-describedby={runBlocked ? runBlockedId : undefined}
+                      className={cn(
+                        'flex w-full items-start gap-3 rounded-lg p-4 text-left transition hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-60',
+                        // Beside Schedule… the frame is around both buttons.
+                        schedule ? 'min-w-0 flex-1' : 'border'
+                      )}
                     >
                       <div className={cn(
                         'flex h-8 w-8 shrink-0 items-center justify-center rounded text-xs font-bold',
@@ -512,6 +589,23 @@ export default function ScriptPickerModal({
                       <Play className="h-4 w-4 shrink-0 text-muted-foreground" />
                     </button>
                   );
+                  if (!schedule) return row;
+                  const block = schedule.blockFor(script);
+                  return (
+                    <div key={script.id} className="flex flex-col rounded-lg border sm:flex-row sm:items-center">
+                      {row}
+                      <div className="px-4 pb-4 sm:py-4 sm:pl-0">
+                        <ScheduleButton
+                          testId={`script-picker-schedule-${script.id}`}
+                          scriptName={script.name}
+                          block={block}
+                          busy={schedule.busy}
+                          describedBy={block === null || block === stepBlock ? scheduleBlockId : undefined}
+                          onPress={() => handleSelect(script, 'schedule')}
+                        />
+                      </div>
+                    </div>
+                  );
                 })}
               </div>
             )}
@@ -561,6 +655,8 @@ export default function ScriptPickerModal({
             </button>
           </div>
 
+          {notices}
+
           {/* Parameter step content */}
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             {paramError && (
@@ -601,7 +697,7 @@ export default function ScriptPickerModal({
           </div>
 
           {/* Parameter step footer */}
-          <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
             <button
               type="button"
               onClick={onClose}
@@ -609,10 +705,21 @@ export default function ScriptPickerModal({
             >
               {t('common:actions.cancel')}
             </button>
+            {schedule && selectedScript && (
+              <ScheduleButton
+                testId="script-picker-schedule"
+                block={stepBlock}
+                busy={schedule.busy}
+                describedBy={scheduleBlockId}
+                onPress={handleSchedule}
+              />
+            )}
             <button
               type="button"
               onClick={handleRunScript}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+              disabled={runDisabled}
+              aria-describedby={runBlocked ? runBlockedId : undefined}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Play className="h-4 w-4" />
               {t('scriptPickerModal.runScript')}
