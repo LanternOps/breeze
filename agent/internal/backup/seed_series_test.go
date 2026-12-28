@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/vss"
 )
 
 // Each dispatch gets a fresh writer and manager. Only the object store,
@@ -32,6 +33,7 @@ type seriesServer struct {
 	extraRoots                []string
 	excludes                  []string
 	vss                       *fakeVSSProvider // nil reads the live volume
+	storage                   func(map[string]string) (map[string]vss.ShadowStorage, error)
 	progress                  ProgressFn
 	store                     *mockProvider
 	att                       *BaseAttestation
@@ -226,6 +228,9 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	m.config.Paths = append(m.config.Paths, s.extraRoots...)
 	if s.vss != nil {
 		m.config.VSSEnabled, m.config.VSSProvider = true, s.vss
+		if s.storage != nil {
+			m.config.VSSProvider = &storageVSSProvider{fakeVSSProvider: s.vss, storage: s.storage}
+		}
 	}
 	m.SetProgressFn(s.progress)
 	base := s.base

@@ -40,29 +40,6 @@ type fakeVSSProvider struct {
 	// onCreate, when set, runs at the start of CreateShadowCopy so a test can
 	// order the snapshot against other steps of the run.
 	onCreate func()
-
-	// storage answers what space Windows gives shadow copies, nil for no answer.
-	storage func(shadows map[string]string) (map[string]vss.ShadowStorage, error)
-
-	// loss answers what Windows wrote down about a lost copy, nil for an error.
-	loss func(volume, root string, since time.Time) (vss.ShadowLoss, error)
-}
-
-func (f *fakeVSSProvider) ReadShadowStorage(shadows map[string]string) (map[string]vss.ShadowStorage, error) {
-	if f.storage == nil {
-		return nil, nil
-	}
-	return f.storage(shadows)
-}
-
-func (f *fakeVSSProvider) ShadowCopyLoss(ctx context.Context, volume, root string, since time.Time) (vss.ShadowLoss, error) {
-	if f.loss == nil {
-		return vss.ShadowLossUnknown, vss.ErrVSSNotSupported
-	}
-	if err := ctx.Err(); err != nil {
-		return vss.ShadowLossUnknown, err
-	}
-	return f.loss(volume, root, since)
 }
 
 func (f *fakeVSSProvider) CreateShadowCopy(_ context.Context, volumes []string) (*vss.VSSSession, error) {

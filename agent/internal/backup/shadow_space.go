@@ -41,27 +41,29 @@ const shadowLossSlack = 5 * time.Second
 // maxShadowSpaceDrives bounds what a run reports. The server keeps as many.
 const maxShadowSpaceDrives = 24
 
-// shadowSpaceCall is held for as long as Windows owes an answer, also after
-// nobody waits for it any more.
-var shadowSpaceCall = make(chan struct{}, 1)
-
-var errWindowsOwesAnAnswer = errors.New("an earlier call has not been answered yet")
+// A slot is held for as long as Windows owes an answer, also after nobody waits
+// for it any more. The event log has its own: a drive that is too busy for a
+// shadow copy is also slow to answer WMI, just when the log knows the reason.
+var (
+	shadowSpaceSlot = make(chan struct{}, 1) // WMI and a look at the copy
+	shadowEventSlot = make(chan struct{}, 1)
+)
 
 // callWindows runs fn and gives up on it when ctx ends. Every call of this file
 // into Windows goes through it: any of them can hang for good (WMI, a stat of
 // the shadow copy, the start of a program), none can be cancelled, and no run
-// may wait for one. While one hangs no other is started, whichever backup asks.
-// fn can still be running after the caller went on, so it must not touch
-// anything that changes.
-func callWindows[T any](ctx context.Context, fn func() (T, error)) (T, error) {
+// may wait for one. While one hangs no other is started in its slot, whichever
+// backup asks. fn can still be running after the caller went on, so it must not
+// touch anything that changes.
+func callWindows[T any](ctx context.Context, slot chan struct{}, fn func() (T, error)) (T, error) {
 	var none T
 	if err := ctx.Err(); err != nil {
 		return none, err
 	}
 	select {
-	case shadowSpaceCall <- struct{}{}:
+	case slot <- struct{}{}:
 	default:
-		return none, errWindowsOwesAnAnswer
+		return none, errors.New("an earlier call has not been answered yet")
 	}
 	type answer struct {
 		value T
@@ -74,7 +76,7 @@ func callWindows[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 			if r := recover(); r != nil {
 				a = answer{err: fmt.Errorf("panic: %v", r)}
 			}
-			<-shadowSpaceCall
+			<-slot
 			answers <- a
 		}()
 		a.value, a.err = fn()
@@ -93,6 +95,7 @@ func callWindows[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 type shadowSpaceWatch struct {
 	reader  vss.ShadowStorageReader
 	shadows map[string]string // volume -> root of its shadow copy, never changed
+	made    time.Time         // when the copies were made
 
 	// roots are the forms of shadows that os.Stat accepted once, see
 	// resolveStatablePath. Only read uses it, one at a time.
@@ -107,7 +110,7 @@ type shadowSpaceWatch struct {
 	ended  bool
 	due    time.Time
 	drives map[string]shadowDrive
-	seen   map[string]time.Time // when a copy last existed for certain
+	seen   map[string]time.Time // from when on an event can be about the loss of a copy
 
 	lossMu sync.Mutex // held while Windows is asked, so that it is asked once
 	losses map[string]vss.ShadowLoss
@@ -132,12 +135,11 @@ func newShadowSpaceWatch(ctx context.Context, provider vss.Provider, session *vs
 		drives: map[string]shadowDrive{}, seen: map[string]time.Time{}, losses: map[string]vss.ShadowLoss{},
 	}
 	w.ctx, w.stop = context.WithCancel(ctx)
-	made := session.CreatedAt
-	if made.IsZero() {
-		made = time.Now()
+	if w.made = session.CreatedAt; w.made.IsZero() {
+		w.made = time.Now()
 	}
 	for volume := range w.shadows {
-		w.seen[volume] = made
+		w.seen[volume] = w.made
 	}
 	return w
 }
@@ -170,16 +172,31 @@ func (w *shadowSpaceWatch) read() {
 	ctx, cancel := context.WithTimeout(w.ctx, shadowSpaceTimeout)
 	defer cancel()
 	roots := maps.Clone(w.roots)
-	now, err := callWindows(ctx, func() (reading, error) {
+	now, err := callWindows(ctx, shadowSpaceSlot, func() (reading, error) {
 		storage, err := w.reader.ReadShadowStorage(w.shadows)
+		// Also without an answer about the storage: the last sight of a copy
+		// decides which events can be about its loss.
 		sights := map[string]shadowSight{}
-		for volume := range storage {
+		for volume := range w.shadows {
 			sights[volume] = lookAtShadow(w.shadows[volume], roots[volume])
 		}
 		return reading{storage, sights}, err
 	})
 	if err != nil {
 		log.Debug("could not read the shadow copy space", "error", err.Error())
+	}
+	for volume, sight := range now.sights {
+		if !sight.seen {
+			continue
+		}
+		w.roots[volume] = sight.root
+		since := sight.at.Add(-shadowLossSlack)
+		if since.Before(w.made) {
+			since = w.made
+		}
+		w.mu.Lock()
+		w.seen[volume] = since
+		w.mu.Unlock()
 	}
 	for volume, storage := range now.storage {
 		sight := now.sights[volume]
@@ -196,10 +213,6 @@ func (w *shadowSpaceWatch) read() {
 			drive.atRisk = max(drive.atRisk, storage.UsedBytes)
 		}
 		w.drives[volume] = drive
-		if sight.seen {
-			w.roots[volume] = sight.root
-			w.seen[volume] = sight.at.Add(-shadowLossSlack)
-		}
 		w.mu.Unlock()
 	}
 }
@@ -252,7 +265,7 @@ func (w *shadowSpaceWatch) explain(live sourceLivenessFn) sourceLivenessFn {
 		if !known {
 			s = vss.ShadowStorage{Volume: volume, FreeBytes: -1}
 		}
-		if loss == vss.ShadowLossNoRoom && s.FreeBytes >= 0 && s.FreeBytes < shadowDriveFull {
+		if (loss == vss.ShadowLossNoRoom || loss == vss.ShadowLossBusy) && s.FreeBytes >= 0 && s.FreeBytes < shadowDriveFull {
 			loss = vss.ShadowLossFull
 		}
 		log.Warn("Windows had no room for the shadow copy", "volume", s.Volume, "storageVolume", s.StorageVolume,
@@ -280,27 +293,26 @@ func (w *shadowSpaceWatch) lookUpLoss(volume string) vss.ShadowLoss {
 	w.mu.Unlock()
 	ctx, cancel := context.WithTimeout(w.ctx, shadowLossTimeout)
 	defer cancel()
-	for answers := 0; ; {
-		loss, err := callWindows(ctx, func() (vss.ShadowLoss, error) {
+	for try := range 2 {
+		if try > 0 {
+			select {
+			case <-time.After(shadowLossRetry):
+			case <-ctx.Done():
+				return vss.ShadowLossUnknown
+			}
+		}
+		loss, err := callWindows(ctx, shadowEventSlot, func() (vss.ShadowLoss, error) {
 			return w.reader.ShadowCopyLoss(ctx, volume, w.shadows[volume], since)
 		})
-		switch {
-		case errors.Is(err, errWindowsOwesAnAnswer): // often a reading that is about to end
-		case err != nil:
+		if err != nil {
 			log.Debug("could not look up why the shadow copy was lost", "volume", volume, "error", err.Error())
 			return vss.ShadowLossUnknown
-		default:
-			answers++
 		}
-		if loss != vss.ShadowLossUnknown || answers == 2 {
+		if loss != vss.ShadowLossUnknown {
 			return loss
 		}
-		select {
-		case <-time.After(shadowLossRetry):
-		case <-ctx.Done():
-			return vss.ShadowLossUnknown
-		}
 	}
+	return vss.ShadowLossUnknown
 }
 
 // report ends the watch and puts what it saw on the job: the numbers of every

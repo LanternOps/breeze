@@ -22,6 +22,35 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/vss"
 )
 
+// storageVSSProvider is a fakeVSSProvider that also knows about the space for
+// shadow copies, so a run with it is watched.
+type storageVSSProvider struct {
+	*fakeVSSProvider
+
+	// storage answers what space Windows gives shadow copies, nil for no answer.
+	storage func(shadows map[string]string) (map[string]vss.ShadowStorage, error)
+
+	// loss answers what Windows wrote down about a lost copy, nil for an error.
+	loss func(volume, root string, since time.Time) (vss.ShadowLoss, error)
+}
+
+func (f *storageVSSProvider) ReadShadowStorage(shadows map[string]string) (map[string]vss.ShadowStorage, error) {
+	if f.storage == nil {
+		return nil, nil
+	}
+	return f.storage(shadows)
+}
+
+func (f *storageVSSProvider) ShadowCopyLoss(ctx context.Context, volume, root string, since time.Time) (vss.ShadowLoss, error) {
+	if f.loss == nil {
+		return vss.ShadowLossUnknown, vss.ErrVSSNotSupported
+	}
+	if err := ctx.Err(); err != nil {
+		return vss.ShadowLossUnknown, err
+	}
+	return f.loss(volume, root, since)
+}
+
 const testGB = int64(1) << 30
 
 // gbytes is n hundredths of a GB: 929 is the 9.29 GB limit seen in the field.
@@ -145,10 +174,10 @@ func watchOver(t *testing.T, read func() (map[string]vss.ShadowStorage, error)) 
 	return w, root
 }
 
-func watchProvider(t *testing.T, read func() (map[string]vss.ShadowStorage, error)) (*shadowSpaceWatch, string, *fakeVSSProvider) {
+func watchProvider(t *testing.T, read func() (map[string]vss.ShadowStorage, error)) (*shadowSpaceWatch, string, *storageVSSProvider) {
 	t.Helper()
 	root := t.TempDir()
-	provider := &fakeVSSProvider{storage: func(shadows map[string]string) (map[string]vss.ShadowStorage, error) {
+	provider := &storageVSSProvider{storage: func(shadows map[string]string) (map[string]vss.ShadowStorage, error) {
 		if len(shadows) != 1 || shadows["C:"] != root {
 			t.Errorf("asked about %v", shadows)
 		}
@@ -317,11 +346,7 @@ func TestShadowSpaceLossIsLookedUp(t *testing.T) {
 					if volume != "C:" || copyOf != root {
 						t.Errorf("asked about %s of %s", copyOf, volume)
 					}
-					// From shortly before the copy was last seen, or was made.
-					wantSince := start
-					if tc.used >= 0 {
-						wantSince = start.Add(2*time.Minute - shadowLossSlack)
-					}
+					wantSince := start.Add(2*time.Minute - shadowLossSlack)
 					if !since.Equal(wantSince) {
 						t.Errorf("asked since %s, want %s", since.Sub(start), wantSince.Sub(start))
 					}
@@ -582,7 +607,7 @@ func TestShadowSpaceNeverHoldsUpARun(t *testing.T) {
 	t.Run("the run is stopped while the event log is read", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
-			provider := &fakeVSSProvider{loss: func(string, string, time.Time) (vss.ShadowLoss, error) {
+			provider := &storageVSSProvider{loss: func(string, string, time.Time) (vss.ShadowLoss, error) {
 				return vss.ShadowLossUnknown, nil
 			}}
 			w := newShadowSpaceWatch(ctx, provider, &vss.VSSSession{ShadowPaths: map[string]string{"C:": "root"}})
@@ -594,23 +619,38 @@ func TestShadowSpaceNeverHoldsUpARun(t *testing.T) {
 			}
 		})
 	})
-	t.Run("a reading is under way when the copy is lost", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			w, root, provider := watchProvider(t, func() (map[string]vss.ShadowStorage, error) {
-				time.Sleep(time.Second)
-				return reading(gbytes(100)), nil
+	// A busy drive slows WMI down and costs the copy at the same time.
+	for _, tc := range []struct {
+		name    string
+		slow    time.Duration
+		earlier bool // the reading is of a backup that ended a day ago
+	}{
+		{"a reading is slow when the copy is lost", 6 * time.Second, false},
+		{"a reading hangs when the copy is lost", 1000 * time.Hour, false},
+		{"a reading of an earlier backup still hangs", 1000 * time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hang := func() (map[string]vss.ShadowStorage, error) { time.Sleep(tc.slow); return nil, nil }
+				w, root, provider := watchProvider(t, hang)
+				w.poke()
+				synctest.Wait()
+				if tc.earlier {
+					reported(w, nil)
+					time.Sleep(24 * time.Hour)
+					w, root, provider = watchProvider(t, hang)
+				}
+				provider.loss = func(string, string, time.Time) (vss.ShadowLoss, error) { return vss.ShadowLossLimit, nil }
+				start := time.Now()
+				err := w.explain(func(string) error { return errSourceSnapshotGone })(root)
+				if took := time.Since(start); took != 0 || !strings.Contains(err.Error(), "because the space that Windows allows") {
+					t.Errorf("after %s: %v", took, err)
+				}
+				reported(w, err)
+				time.Sleep(tc.slow) // the reading ends
 			})
-			provider.loss = func(string, string, time.Time) (vss.ShadowLoss, error) { return vss.ShadowLossLimit, nil }
-			w.poke()
-			synctest.Wait()
-			err := w.explain(func(string) error { return errSourceSnapshotGone })(root)
-			if !strings.Contains(err.Error(), "because the space that Windows allows") {
-				t.Error(err)
-			}
-			reported(w, err)
-			time.Sleep(time.Second) // the reading ends
 		})
-	})
+	}
 }
 
 // Windows can answer for a lost copy with an error nobody expected. The reading
@@ -652,17 +692,24 @@ func TestShadowSpaceWithoutASightOfTheCopy(t *testing.T) {
 	}
 }
 
-// 35 says that the storage could not grow, not why.
+// 35 says that the storage could not grow and 25 that it could not in time. On a
+// drive without free space both have the same reason.
 func TestShadowSpaceNoRoomOnAFullDrive(t *testing.T) {
+	const full, noRoom, busy = "because D: was full", "because Windows could not make more room for the copy on D:", "because D: was too busy"
 	for _, tc := range []struct {
 		name string
+		loss vss.ShadowLoss
 		free int64
 		want string
 	}{
-		{"nothing free", 0, "because D: was full"},
-		{"almost nothing free", testGB - 1, "because D: was full"},
-		{"space free", testGB, "because Windows could not make more room for the copy on D:"},
-		{"unknown", -1, "because Windows could not make more room for the copy on D:"},
+		{"no room, nothing free", vss.ShadowLossNoRoom, 0, full},
+		{"no room, almost nothing free", vss.ShadowLossNoRoom, testGB - 1, full},
+		{"no room, space free", vss.ShadowLossNoRoom, testGB, noRoom},
+		{"no room, unknown", vss.ShadowLossNoRoom, -1, noRoom},
+		{"busy, almost nothing free", vss.ShadowLossBusy, testGB - 1, full},
+		{"busy, space free", vss.ShadowLossBusy, testGB, busy},
+		{"busy, unknown", vss.ShadowLossBusy, -1, busy},
+		{"the limit, almost nothing free", vss.ShadowLossLimit, testGB - 1, "because the space that Windows allows"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -671,12 +718,56 @@ func TestShadowSpaceNoRoomOnAFullDrive(t *testing.T) {
 					s.FreeBytes = tc.free
 					return map[string]vss.ShadowStorage{"C:": s}, nil
 				})
-				provider.loss = func(string, string, time.Time) (vss.ShadowLoss, error) { return vss.ShadowLossNoRoom, nil }
+				provider.loss = func(string, string, time.Time) (vss.ShadowLoss, error) { return tc.loss, nil }
 				w.poke()
 				synctest.Wait()
 				err := w.explain(func(string) error { return errSourceSnapshotGone })(root)
-				if !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "vssadmin") {
+				if !strings.Contains(err.Error(), tc.want) {
 					t.Error(err)
+				}
+				reported(w, err)
+			})
+		})
+	}
+}
+
+// Events count from shortly before the copy was last seen, but not from before
+// it was made. It is looked at whatever Windows says about its storage.
+func TestShadowSpaceEventsCountFrom(t *testing.T) {
+	storage := func() (map[string]vss.ShadowStorage, error) {
+		return map[string]vss.ShadowStorage{"C:": shadowSpaceOf("C:", "C:", gbytes(929), gbytes(100))}, nil
+	}
+	for _, tc := range []struct {
+		name string
+		read func() (map[string]vss.ShadowStorage, error)
+		run  time.Duration // a whole number of minutes, each with a reading
+		want time.Duration // after the copy was made
+	}{
+		{"right after the copy was made", storage, 0, 0},
+		{"after three hours", storage, 3 * time.Hour, 3*time.Hour - shadowLossSlack},
+		{"after three hours without a storage", func() (map[string]vss.ShadowStorage, error) { return nil, nil }, 3 * time.Hour, 3*time.Hour - shadowLossSlack},
+		{"after three hours of errors", func() (map[string]vss.ShadowStorage, error) { return nil, errors.New("WMI is broken") }, 3 * time.Hour, 3*time.Hour - shadowLossSlack},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				made := time.Now()
+				w, root, provider := watchProvider(t, tc.read)
+				var since time.Time
+				provider.loss = func(_, _ string, from time.Time) (vss.ShadowLoss, error) {
+					since = from
+					return vss.ShadowLossFull, nil
+				}
+				for {
+					w.poke()
+					synctest.Wait()
+					if time.Since(made) >= tc.run {
+						break
+					}
+					time.Sleep(time.Minute)
+				}
+				err := w.explain(func(string) error { return errSourceSnapshotGone })(root)
+				if got := since.Sub(made); got != tc.want {
+					t.Errorf("events count from %s after the copy was made, want %s", got, tc.want)
 				}
 				reported(w, err)
 			})
@@ -740,7 +831,12 @@ func (a *storageAnswers) wait(t *testing.T, n int32) {
 func fastShadowSpaceReadings(t *testing.T) {
 	t.Helper()
 	// A call the run no longer waited for ends before the next test begins.
-	t.Cleanup(func() { shadowSpaceCall <- struct{}{}; <-shadowSpaceCall })
+	t.Cleanup(func() {
+		for _, slot := range []chan struct{}{shadowSpaceSlot, shadowEventSlot} {
+			slot <- struct{}{}
+			<-slot
+		}
+	})
 	t.Cleanup(setProgressKeepaliveIntervalForTest(time.Millisecond))
 	t.Cleanup(setProgressThrottleForTest(0))
 	old := shadowSpaceInterval
@@ -818,9 +914,9 @@ func TestBackupReportsShadowSpace(t *testing.T) {
 				}
 				m = NewBackupManager(BackupConfig{
 					Provider: store, Paths: []string{srcDir}, StagingDir: t.TempDir(), SystemStateEnabled: kind == "image", VSSEnabled: true,
-					VSSProvider: &fakeVSSProvider{storage: answers.read, session: &vss.VSSSession{
+					VSSProvider: &storageVSSProvider{storage: answers.read, fakeVSSProvider: &fakeVSSProvider{session: &vss.VSSSession{
 						ID: "set", ShadowPaths: map[string]string{volume: shadowRoot}, CreatedAt: time.Now().UTC(),
-					}},
+					}}},
 				})
 				m.SetProgressFn(func(RunProgress) {})
 				var stream *streamRun
@@ -854,7 +950,7 @@ func TestBackupReportsShadowSpace(t *testing.T) {
 		fastShadowSpaceReadings(t)
 		s, _, _ := shadowedSeries(t)
 		answers := &storageAnswers{used: used}
-		s.vss.storage = answers.read
+		s.storage = answers.read
 		s.progress = func(RunProgress) {}
 		var waited atomic.Bool
 		s.readDir = func(f *os.File, n int) ([]os.DirEntry, error) {
@@ -907,9 +1003,9 @@ func TestBackupSaysWhyTheShadowCopyWasLost(t *testing.T) {
 				t.Cleanup(func() { _ = os.RemoveAll(shadowRoot + ".gone") })
 				m := NewBackupManager(BackupConfig{
 					Provider: store, Paths: []string{srcDir}, StagingDir: t.TempDir(), VSSEnabled: true,
-					VSSProvider: &fakeVSSProvider{storage: answers.read, loss: func(string, string, time.Time) (vss.ShadowLoss, error) { return tc.loss, nil }, session: &vss.VSSSession{
+					VSSProvider: &storageVSSProvider{storage: answers.read, loss: func(string, string, time.Time) (vss.ShadowLoss, error) { return tc.loss, nil }, fakeVSSProvider: &fakeVSSProvider{session: &vss.VSSSession{
 						ID: "set", ShadowPaths: map[string]string{volume: shadowRoot}, CreatedAt: time.Now().UTC(),
-					}},
+					}}},
 				})
 				m.SetProgressFn(func(RunProgress) {})
 				var stream *streamRun
