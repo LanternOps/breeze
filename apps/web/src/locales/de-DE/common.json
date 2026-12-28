@@ -3601,6 +3601,7 @@
       "checks": "Prüfergebnisse",
       "sessions": "Sitzungen",
       "tickets": "Tickets",
+      "tasks": "Aufgaben",
       "deployments": "Bereitstellungen",
       "packages": "Pakete",
       "threats": "Bedrohungen",
@@ -3619,6 +3620,7 @@
       "backupJobs": "Backup-Jobs",
       "monitors": "Monitore",
       "flows": "Abläufe",
+      "fixes": "Fixes",
       "applications": "Anwendungen",
       "alerts": "Warnungen",
       "deviceGroups": "Gerätegruppen"

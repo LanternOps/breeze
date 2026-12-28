@@ -125,6 +125,32 @@
         "stoppedByUser": "Interrotta da una persona",
         "agentDisabled": "Interrotta perché l'agente è stato disattivato"
       }
+    },
+    "again": {
+      "action": "Esegui di nuovo",
+      "confirmTitle": "Eseguire di nuovo questo agente?",
+      "confirmBody": "{{agent}} avvia ora una nuova esecuzione su {{device}}, con le impostazioni attuali dell'agente, compreso ciò che può modificare da solo.",
+      "confirmBodyNoName": "{{agent}} avvia ora una nuova esecuzione sullo stesso dispositivo, con le impostazioni attuali dell'agente, compreso ciò che può modificare da solo.",
+      "confirmBodyAlone": "La nuova esecuzione non riprende l’avviso o l’attività IA che ha avviato questa.",
+      "started": "Nuova esecuzione avviata.",
+      "failed": "Impossibile avviare una nuova esecuzione.",
+      "gone": "Questo agente o il suo dispositivo non è più disponibile per te, quindi non è stata avviata alcuna esecuzione.",
+      "cooldown": "Questo agente attende tra due esecuzioni sullo stesso dispositivo e l’ultima è troppo recente. Conta anche l’esecuzione non riuscita. Il tempo di attesa si imposta nell’agente.",
+      "openAgent": "Apri l’agente",
+      "unsure": "Non è arrivata una risposta chiara, quindi non si sa se l’esecuzione è stata avviata. Controlla l’elenco delle esecuzioni prima di avviarne un’altra.",
+      "openRuns": "Apri l’elenco delle esecuzioni",
+      "skipped": {
+        "platformOff": "Gli agenti IA sono al momento disattivati per l'intera piattaforma, quindi nessuna esecuzione è stata avviata.",
+        "agentOff": "Questo agente è disattivato per questa organizzazione, quindi nessuna esecuzione è stata avviata.",
+        "maintenance": "Il dispositivo è in una finestra di manutenzione, quindi nessuna esecuzione è stata avviata.",
+        "notCovered": "Le impostazioni dell'agente non comprendono questo dispositivo, quindi nessuna esecuzione è stata avviata.",
+        "tooOften": "Questo agente ha già avviato tutte le esecuzioni consentite in un’ora. Riprova più tardi.",
+        "tooMany": "Questo agente ha già il numero massimo di esecuzioni contemporanee. Riprova quando una sarà terminata.",
+        "budget": "Il budget IA è esaurito, quindi nessuna esecuzione è stata avviata.",
+        "model": "Il modello di IA di questo agente non è disponibile, quindi non è stata avviata alcuna esecuzione. Un amministratore deve sceglierne un altro.",
+        "deviceElsewhere": "Il dispositivo non appartiene più a questa organizzazione, quindi non è stata avviata alcuna esecuzione.",
+        "other": "L’esecuzione non è stata avviata."
+      }
     }
   },
   "aiDataPolicy": {
@@ -3897,6 +3923,10 @@
         "minutesToDecision": "Minuti mediani fino alla decisione",
         "expiredUndecided": "Scadute senza una decisione",
         "agentFallback": "Agente helpdesk",
+        "profiles": {
+          "ticketWork": "Lavoro sui ticket",
+          "full": "Indagine"
+        },
         "omittedSiteRestricted": "Nascosto perché il tuo accesso è limitato ad alcuni siti.",
         "empty": "Nessuna bozza dell’IA né approvazione dei ticket in questo periodo.",
         "truncated": "Vengono mostrate le 100 righe più attive.",

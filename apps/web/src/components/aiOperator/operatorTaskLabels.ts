@@ -39,6 +39,9 @@ export function isTaskUnfinished(state: AiOperatorTaskState): boolean {
 /** How often a list or record with an unfinished task is read again; as on the agent runs list. */
 export const TASK_REFRESH_MS = 10_000;
 
+/** A list where every task is finished only waits for new ones. */
+export const TASK_IDLE_REFRESH_MS = 30_000;
+
 /** The editor of the agent behind a task. */
 export function taskAgentHref(agentId: string): string {
   return `/settings/ai-agents#agent=${encodeURIComponent(agentId)}`;

@@ -16,6 +16,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import '@/lib/i18n';
 import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AiOperatorMissingCapabilityDto, type AiOperatorWorkflowDto } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { addToolsToAgent, fetchAgentSummary } from '@/lib/api/aiOperatorWorkflows';
@@ -229,6 +230,20 @@ function MissingCapabilityRow({ capability, fallbackAgentId, onChanged }: {
   );
 }
 
+/** A recipe that no button here can start: where it does start, for a reader who may open those pages. */
+function StartElsewhere() {
+  const { t } = useTranslation('aiOperator');
+  const { can } = usePermissions();
+  const link = 'font-medium underline underline-offset-4 decoration-border hover:decoration-current';
+  return (
+    <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+      <span>{t('recipeLibrary.start.fromDeviceOrAlert')}</span>
+      {can('devices', 'read') && <a href="/devices" className={link}>{t('recipeLibrary.start.openDevices')}</a>}
+      {can('alerts', 'read') && <a href="/alerts" className={link}>{t('recipeLibrary.start.openAlerts')}</a>}
+    </p>
+  );
+}
+
 export default function RecipeCard({ workflow, onStart, onChanged }: RecipeCardProps) {
   const { t } = useTranslation('aiOperator');
   const [manualOpen, setManualOpen] = useState(false);
@@ -315,7 +330,7 @@ export default function RecipeCard({ workflow, onStart, onChanged }: RecipeCardP
             {start}
           </button>
         ) : (
-          <p className="text-xs text-muted-foreground">{t('recipeLibrary.start.fromDeviceOrAlert')}</p>
+          <StartElsewhere />
         )}
         {unavailable && start && (
           <p data-testid={`recipe-unavailable-reason-${key}`} className="mt-1 text-xs text-muted-foreground">

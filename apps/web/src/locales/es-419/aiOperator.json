@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Ejecuciones vinculadas",
-      "empty": "Aún no hay ejecuciones vinculadas."
+      "empty": "Aún no hay ejecuciones vinculadas.",
+      "numbered": "Ejecución {{number}}"
     },
     "notFound": {
       "title": "Tarea no encontrada",
@@ -171,6 +172,7 @@
     "loadFailed": "No se pudieron cargar las tareas.",
     "empty": "Aún no hay tareas de IA.",
     "emptyHint": "Las tareas que inicie desde la Biblioteca, un ticket, un contacto o una alerta aparecen aquí.",
+    "allStates": "Todos los estados",
     "loadMore": "Cargar más",
     "loadMoreFailed": "No se pudieron cargar más tareas.",
     "refreshFailed": "No se pudieron actualizar las tareas. La lista las muestra tal como estaban el {{time}}."
@@ -220,6 +222,8 @@
       "offboard": "Dar de baja a una persona",
       "notEnabled": "Esta receta no está habilitada en esta implementación.",
       "fromDeviceOrAlert": "Inicie esta receta desde un dispositivo o una alerta.",
+      "openDevices": "Abrir dispositivos",
+      "openAlerts": "Abrir alertas",
       "onboard": "Dar de alta a una persona"
     },
     "recipe": {
@@ -235,6 +239,8 @@
   "startRecipe": {
     "title": "Dar de baja a una persona",
     "close": "Cerrar",
+    "unnamedContact": "Contacto sin nombre",
+    "unnamedSite": "Sitio sin nombre",
     "person": {
       "label": "Persona que se va",
       "hintLabel": "Nombre o correo electrónico",
@@ -427,6 +433,7 @@
         "effects": "Aprobar y hacer los cambios",
         "manualWork": "Trabajo de la lista de verificación",
         "verifyOutcome": "Verificar el resultado",
+        "observe": "Observar",
         "document": "Redactar el registro",
         "confirmDetails": "Confirmar los datos de la persona nueva",
         "createAccounts": "Aprobar y crear las cuentas",
