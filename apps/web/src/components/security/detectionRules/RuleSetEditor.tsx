@@ -354,12 +354,12 @@ export default function RuleSetEditor({
               </label>
               <label
                 className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
-                title={t("detectionRules.editor.autoQuarantineHelp")}
               >
                 <input
                   type="checkbox"
                   data-testid="rule-set-toggle-auto-quarantine"
                   checked={set.autoQuarantine}
+                  aria-describedby="rule-set-auto-quarantine-help"
                   disabled={busy}
                   onChange={() => void patchSet({ autoQuarantine: !set.autoQuarantine })}
                 />
@@ -374,6 +374,9 @@ export default function RuleSetEditor({
                 <Trash2 className="h-4 w-4" />
                 {t("detectionRules.editor.deleteSet")}
               </button>
+              <p id="rule-set-auto-quarantine-help" className="basis-full text-xs text-muted-foreground">
+                {t("detectionRules.editor.autoQuarantine")}: {t("detectionRules.editor.autoQuarantineHelp")}
+              </p>
             </div>
           )}
         </div>

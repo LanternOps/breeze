@@ -207,6 +207,13 @@ describe('RuleSetEditor publish outcome (W04-3, Review Focus #1)', () => {
     expect(screen.getByTestId('rule-source-r1').textContent).toContain('condition: true');
   });
 
+  it('says beside the switch what auto-quarantine does', async () => {
+    renderEditor();
+    await settle();
+    expect(screen.getByText(/Move matching files to quarantine on every device/)).toBeInTheDocument();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toHaveAccessibleDescription(/Move matching files to quarantine/);
+  });
+
   it('a 403 AUTO_QUARANTINE_EXECUTE_REQUIRED toggle shows the friendly copy', async () => {
     mutationResponse = json(403, { error: 'raw server text', code: 'AUTO_QUARANTINE_EXECUTE_REQUIRED' });
     renderEditor();
