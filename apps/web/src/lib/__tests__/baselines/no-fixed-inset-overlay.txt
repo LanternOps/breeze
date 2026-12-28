@@ -48,7 +48,6 @@ components/settings/AccessReviewPage.tsx
 components/settings/ApproverDevicesSection.tsx
 components/settings/CatalogDistributorDrawer.tsx
 components/settings/CustomFieldsPage.tsx
-components/settings/DeliverableTemplatesPage.tsx
 components/settings/EnrollmentKeyManager.tsx
 components/settings/InstallerDownloadDialog.tsx
 components/settings/OfficeAddinBindingsPage.tsx
