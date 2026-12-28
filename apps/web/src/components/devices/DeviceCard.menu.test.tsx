@@ -69,6 +69,20 @@ describe('DeviceCard actions menu (#14316)', () => {
     expect(screen.getByTestId(`device-${device.id}-actions-menu`)).toHaveAccessibleName('Actions for ws-quar-01');
   });
 
+  it.each([
+    ['a Mac', { os: 'macos', agentVersion: '0.140.0' }, /Cannot be locked: .*macOS/],
+    ['an old agent', { agentVersion: '0.1.0' }, /Cannot be locked: .*agent/],
+  ])('Lock of %s is disabled with the reason, as on the device page', (_name, own, reason) => {
+    const onAction = vi.fn();
+    render(<DeviceCard device={{ ...device, ...own } as Device} onAction={onAction} />);
+    fireEvent.click(screen.getByTestId(`device-${device.id}-actions-menu`));
+    const lock = screen.getByRole('menuitem', { name: /^Lock/ });
+    expect(lock).toHaveAttribute('aria-disabled', 'true');
+    expect(lock.parentElement).toHaveTextContent(reason);
+    fireEvent.click(lock);
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
   // #14905: the label of the device page, on the menu of one device.
   it.each([
     ['online', {}, 'Reboot'],

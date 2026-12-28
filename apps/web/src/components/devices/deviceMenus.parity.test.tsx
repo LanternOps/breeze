@@ -159,7 +159,7 @@ afterEach(cleanup);
 
 describe('one registry for the device menus (#14030)', () => {
   it('offers the same actions in the row menu and the card menu for an online device', async () => {
-    const expected = ['connect-with', 'decommission', 'edit-details', 'maintenance-on', 'move-site', 'reboot', 'run-script', 'start-chat', 'terminal'];
+    const expected = ['add-to-group', 'connect-with', 'decommission', 'deploy-software', 'edit-details', 'lock', 'maintenance-on', 'move-site', 'reboot', 'run-script', 'send-message', 'shutdown', 'start-chat', 'terminal'];
     expect(await rowActions(base)).toEqual(expected);
     expect(cardActions(base)).toEqual(expected);
   });

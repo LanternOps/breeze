@@ -16,7 +16,7 @@ const policies = {
   data: [{ id: 'p-1', name: 'Block storage', source: 'organization', deviceClass: 'storage', action: 'block', targetType: 'site', priority: 1 }],
 };
 const isEvents = (url: string) => url.startsWith('/peripherals/activity');
-const eventReads = () => fetchMock.mock.calls.filter(([url]) => isEvents(url as string)).length;
+const listReads = () => fetchMock.mock.calls.filter(([url]) => isEvents(url as string) && !(url as string).includes('eventType=')).length;
 
 describe('DevicePeripheralsTab, failed read', () => {
   beforeEach(() => { fetchMock.mockReset(); });
@@ -24,7 +24,7 @@ describe('DevicePeripheralsTab, failed read', () => {
   it.each([
     ['a 500', () => Promise.resolve(respond(500))],
     ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
-  ])('says %s of the events without zeros or "no events", and Retry reads only the events', async (_name, fail) => {
+  ])('says %s of the events without zeros or "no events", and Retry reads the events and their numbers', async (_name, fail) => {
     let failing = true;
     fetchMock.mockImplementation((url: string) => {
       if (!isEvents(url)) return Promise.resolve(respond(200, policies));
@@ -42,8 +42,10 @@ describe('DevicePeripheralsTab, failed read', () => {
     fireEvent.click(screen.getByTestId('device-peripherals-events-error-retry'));
     expect(screen.queryByTestId('device-peripherals-events-error-retry')).toBeNull();
     expect(await screen.findByText('Stick')).toBeInTheDocument();
-    expect(eventReads()).toBe(2);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(listReads()).toBe(2);
+    // The two numbers beside the list are read again with it; the policies are not.
+    expect(fetchMock.mock.calls.filter(([url]) => !isEvents(url as string))).toHaveLength(1);
+    expect(screen.queryByText('Unknown')).toBeNull();
   });
 
   it('offers Retry for the policies on their own', async () => {
@@ -58,7 +60,7 @@ describe('DevicePeripheralsTab, failed read', () => {
     failing = false;
     fireEvent.click(retry);
     expect(await screen.findByText('Block storage')).toBeInTheDocument();
-    expect(eventReads()).toBe(1);
+    expect(listReads()).toBe(1);
   });
 
   it('says a refusal without Retry', async () => {
