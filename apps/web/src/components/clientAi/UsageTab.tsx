@@ -247,6 +247,7 @@ export default function UsageTab() {
           </span>
         )}
       </div>
+      <p className="text-xs text-muted-foreground">{t("usageTab.utcMonths")}</p>
 
       {orgsFailed && (
         <ReadFailed

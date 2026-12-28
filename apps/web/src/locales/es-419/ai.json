@@ -533,6 +533,7 @@
     },
     "fromMonth": "Desde el mes",
     "toMonth": "al mes",
+    "utcMonths": "Los meses se cuentan en UTC, por lo que el uso al principio o al final de un mes puede contarse en el mes contiguo.",
     "allOrganizations": "Todas las organizaciones",
     "exporting": "Exportando…",
     "exportCsv": "Exportar CSV",

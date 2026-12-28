@@ -40,8 +40,8 @@ const PAGE_SIZE = 50;
 
 const sessionHash = (sessionId: string): string => `sessions/${sessionId}`;
 function sessionFromHash(hash: string): string | undefined {
-  // The id goes into request paths, so nothing that could be a path passes.
-  return /^sessions\/([\w-]+)$/.exec(hash)?.[1];
+  // The id goes into request paths, and the API knows only UUIDs: anything else shows the list.
+  return /^sessions\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(hash)?.[1];
 }
 
 /** Row shape of GET /client-ai/admin/sessions (Plan-4 Task 3). */

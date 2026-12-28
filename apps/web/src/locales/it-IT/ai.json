@@ -533,6 +533,7 @@
     },
     "fromMonth": "Dal mese",
     "toMonth": "Al mese",
+    "utcMonths": "I mesi sono calcolati in UTC, quindi l’utilizzo all’inizio o alla fine di un mese può rientrare in quello vicino.",
     "allOrganizations": "Tutte le organizzazioni",
     "exporting": "Esportazione…",
     "exportCsv": "Esporta CSV",
