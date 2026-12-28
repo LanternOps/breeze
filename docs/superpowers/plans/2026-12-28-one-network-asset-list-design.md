@@ -10,8 +10,8 @@ organization at a time and name neither the site nor the customer of a row.
 **Goal.** One network asset list on `ObjectList`, mounted on all three pages, that also works with All organizations.
 
 **Spec.** `docs/superpowers/specs/2026-12-28-one-network-asset-list-design.md`, approved 2026-12-28. "§" means that
-spec, "decision N" its section 11. The decisions are final. The spec has ten **parts** and no stages, so this plan covers
-all ten in full. The table below says which part a wave belongs to.
+spec, "decision N" its section 11. The decisions are final. The spec has ten **parts** and no stages, so this plan
+covers all ten in full. The table below says which part a wave belongs to.
 
 **Written against.** `main` at `76a09809d9`. API paths are relative to `apps/api/src/`, web paths to `apps/web/src/`,
 unless they start with `apps/`, `packages/`, `docs/`, `scripts/` or `e2e-tests/`. Lines drift: find each symbol again
@@ -28,51 +28,54 @@ count extra. "Start after" must be on `main` before the wave begins. "Merge afte
 | Wave | Part | Kind | Rigor | Size | Start after | Merge after | Owns |
 |---|---|---|---|---|---|---|---|
 | **1** Shared contract | 1 | shared | normal | 450 | – | – | `packages/shared/src`: `types/networkAssetList.ts`, `validators/networkAssetList.ts`, `utils/snmpCollection.ts`, their tests, the three `index.ts` |
-| **2** Texts and types | 4 | web | normal | 250 | – | – | `locales/*/networkAssets.json`, `lib/i18n/translationCoverage.test.ts`, `components/networkAssets/assetTypes.ts`, `components/discovery/DiscoveredAssetList.tsx` (exports only) |
+| **2** Texts and types | 4 | web | normal | 300 | – | – | `locales/*/networkAssets.json`, `lib/i18n/translationCoverage.test.ts`, `components/networkAssets/assetTypes*`, `components/discovery/DiscoveredAssetList.tsx` (exports only), `components/monitoring/printers/printerFilters.ts` (exports only) |
 | **3** One rule for scope | 1 | API | **high** | 300 | – | – | `services/networkAssetScope.ts`, `routes/monitoringPrinters.ts` |
 | **4** Approve for several customers | 3 | API | **high** | 350 | – | – | `bulk-approve` in `routes/discovery.ts`, `routes/discovery.test.ts`, `networkAssetBulkApprove.integration.test.ts` |
-| **5** Six additions to the shared list | 4 | web | normal | 700 | – | – | `components/shared/list/**`, `components/shared/filter/legacyFilterKeys.ts` |
-| **6** The read | 1 | API | **high** | 800 | 1, 3 | – | `services/networkAssetList/**` (new), `routes/networkAssets.ts`, `index.ts`, `services/mcpCoverage.ts` |
-| **7** Measuring | 1 | API | normal | 450 | 6 | – | `apps/api/scripts/network-asset-list-benchmark*`, `apps/api/package.json` |
-| **8** The filter | 2 | API | **high** | 700 | 6 | – | `services/networkAssetList/filter*`, `services/networkAssetList/scannedNetworks*` |
-| **9** The summary | 2 | API | **high** | 600 | 7, 8 | – | `services/networkAssetList/summary*`, `routes/networkAssets.ts`, the measuring script |
+| **5** Six additions to the shared list | 4 | web | normal | 700 | – | – | `components/shared/list/**`, `components/shared/filter/useListFilterHash*`, `legacyFilterKeys*` |
+| **6** The read | 1 | API | **high** | 750 | 1, 3 | – | `services/networkAssetList/**` (new; waves 6b, 8 and 9 take over the files named there), `routes/networkAssets*`, `index.ts`, `services/mcpCoverage.ts` |
+| **6b** Order and search | 1 | API | **high** | 450 | 6 | – | `services/networkAssetList/sort*`, `services/networkAssetList/search*` |
+| **7** Measuring | 1 | API | normal | 450 | 6b | – | `apps/api/scripts/network-asset-list-benchmark*`, `apps/api/package.json` |
+| **8** The filter | 2 | API | **high** | 700 | 6 | – | `services/networkAssetList/filter*`, `services/networkAssetList/scannedNetworks*`, one call in `run.ts` |
+| **9** The summary | 2 | API | **high** | 600 | 7, 8 | – | `services/networkAssetList/summary*`, `routes/networkAssets*`, the measuring script, `.github/ci-timings/integration.json` |
 | **10** Columns | 4 | web | normal | 650 | 1, 2 | – | `components/networkAssets/networkAssetColumns*` |
 | **11** Filters and old addresses | 5 | web | normal | 700 | 1, 2 | – | `components/networkAssets/networkAssetFilters*`, `legacyAssetKeys*`, `NetworkAssetFilterBar*` |
 | **12** Requests | 5 | web | normal | 450 | 1, 2 | – | `components/networkAssets/networkAssetSource*`, `networkAssetBulkActions*`, `lib/__tests__/no-silent-mutations.test.ts` |
 | **13** Printer rows and filter | 8 | web | normal | 550 | 1, 2 | – | `components/networkAssets/printerRows*`, `printerFilters*`, `legacyPrinterKeys*` |
-| **14** The list | 5 | web | normal | 600 | 5, 10, 11, 12 | – | `components/networkAssets/NetworkAssetListView*`, `NetworkAssetTiles*` |
-| **15** Discovery | 6 | web | normal | 750 | 14 | 9 | `components/discovery/DiscoveredAssetList*`, `DiscoveryPage.tsx`, `useDiscoveryFilters*`, `locales/*/discovery.json`, see the wave |
+| **14** The list | 5 | web | normal | 600 | 5, 10, 11, 12 | – | `components/networkAssets/NetworkAssetListView*`, `NetworkAssetTiles*`, `ApproveSeveralDialog*` |
+| **15** Discovery | 6 | web | normal | 750 | 14 | 9 | `components/discovery/DiscoveredAssetList*`, `DiscoveryPage*`, `discoveryDenied.test.tsx`, `locales/*/discovery.json`, see the wave |
 | **16** Monitoring | 7 | web | normal | 750 | 14 | 9 | `components/monitoring/MonitoringAssetsDashboard*`, `MonitoringPage*`, `monitoringHash*`, `locales/*/monitoring.json`, see the wave |
-| **17** Printers | 8 | web | normal | 800 | 13, 14 | – | `components/monitoring/printers/**`, `locales/*/networkAssets.json`, see the wave |
+| **17** Printers: the filter bar | 8 | web | normal | 550 | 5, 13 | – | `components/monitoring/printers/**`, `locales/*/networkAssets.json` |
+| **17b** Printers: the list | 8 | web | normal | 700 | 14, 17 | – | `components/monitoring/printers/**`, `locales/*/networkAssets.json`, see the wave |
 | **18** Discovery, all organizations | 9 | web | normal | 450 | 15 | 4 | `components/discovery/DiscoveryPage*`, `lib/routeScope*` |
 | **19** Monitoring, all organizations | 9 | web | normal | 600 | 16, 18 | – | `MonitoringPage*`, `components/monitors/NetworkMonitorList*`, `components/snmp/SNMPTemplateList*`, `lib/routeScope*` |
-| **20** Links | 10 | web | normal | 250 | 15, 16, 17 | – | `lib/siteLinks*`, `lib/orgLinks*` |
-| **21** Clean-up | 10 | web | normal | 600 | 17, 19 | – | importers of the old types, the unused texts, the guard, `docs/agents/ui-coherence.md` |
+| **20** Links | 10 | web | normal | 250 | 15, 16, 17b | – | `lib/siteLinks*`, `lib/orgLinks*`, `components/discovery/DiscoveryJobList*` |
+| **21** Clean-up | 10 | web | normal | 600 | 19, 20 | – | importers of the old types, the unused texts, the guard, `docs/agents/ui-coherence.md` |
 
 **At the same time, with no file in common:**
 
 1. Waves **1, 2, 3, 4, 5** can start at once.
 2. When 1, 2 and 3 are on `main`: **6, 10, 11, 12, 13** (and 4, 5 if still open).
-3. When 6 is on `main`: **7, 8**, beside the web waves. When 5 and 10 to 12 are: **14**. When 7 and 8 are: **9**.
-4. When 14 is on `main`: **15, 16, 17**. Then **18** and **20**. Then **19**. Then **21**.
+3. When 6 is on `main`: **6b, 8**; then **7**; when 7 and 8 are: **9**. Beside them, when 5 and 13 are: **17**; when 5
+   and 10 to 12 are: **14**.
+4. When 14 is on `main`: **15, 16**, and **17b** after 17. Then **18** and **20**. Then **19**. Then **21**.
 
 **Wave 7b, only if needed:** one small migration with one index, if wave 7 or 9 misses a limit (see wave 7). It is
 merged before 15 and 16.
 
-**Release order.** The API of waves 6, 8 and 9 ships before or together with waves 15 and 16. Waves 15 and 16 go into one
-release, so the two pages never show the same asset by two rules. Wave 4 ships before or together with wave 18.
+**Release order.** The API of waves 6, 6b, 8 and 9 ships before or together with waves 15 and 16. Waves 15 and 16 go
+into one release, so the two pages never show the same asset by two rules. Wave 4 ships before or together with wave 18.
 
-**Taking back** goes against the order: 20 and 21 first; then 19; 18; 15, 16 and 17 (each alone); 14; 10 to 13; 9; 8;
-7; 6. Wave 4 after 18. Wave 3 after 6. Wave 5 after 14 and 17. Waves 1 and 2 last. Until something mounts it, new code
-is inert, so taking a page back is enough to undo what people see.
+**Taking back** goes against the order: 20 and 21 first; then 19; 18; 15, 16 and 17b (each alone); 14; 17; 10 to 13; 9;
+8 and 7; 6b; 6. Wave 4 after 18. Wave 3 after 6. Wave 5 after 14 and 17. Waves 1 and 2 last. Until something mounts it,
+new code is inert, so taking a page back is enough to undo what people see.
 
 ## Global constraints
 
 - **Names used here are fixed.** Waves are built in parallel against the contract below. A wave that must change a name
   in the contract stops and amends this plan first.
 - **No agent change, table, column, permission, setting, flag or environment variable.** So nothing is registered for
-  cascade, merge or export, and rule 9 of `docs/agents/settings.md` is answered with "adds no setting". A wave that finds
-  it needs one stops and amends this plan.
+  cascade, merge or export, and rule 9 of `docs/agents/settings.md` is answered with "adds no setting". A wave that
+  finds it needs one stops and amends this plan.
 - **Organization and site limits** (`docs/agents/tenancy-rls.md`). Reads run on the request path under
   `withDbAccessContext`; no bare pool. `resolveNetworkAssetScope` gives the one condition, and every statement of both
   reads uses it. The caller's filter is added with AND. A catch around a query wraps the query in `withDbTransaction`
@@ -80,16 +83,20 @@ is inert, so taking a page back is enough to undo what people see.
 - **`filter`, `search` and `sortBy` are never put into SQL as text.** Values are parameters, `sortBy` picks from a fixed
   map, and search text goes through `escapeLikePattern`.
 - **UI rules** (`docs/agents/ui-coherence.md`). Use the shared parts: `ObjectList`, `FilterBar`, `StatCard`,
-  `EntityLink`, `MissingValue`, the states in `components/shared/states`. Never draw device rows by hand and add no table
-  of assets. A UI pull request carries the statement of section 6 of that file: page type, shared parts used, count of
-  hand-written tables, search boxes and formatters before and after, new nouns.
+  `EntityLink`, `MissingValue`, the states in `components/shared/states`. Never draw device rows by hand and add no
+  table of assets. A UI pull request carries the statement of section 6 of that file: page type, shared parts used,
+  count of hand-written tables, search boxes and formatters before and after, new nouns.
 - **Every change goes through `runAction`**, with the catch pattern of `CLAUDE.md`. Every new control has a
   `data-testid`; end-to-end tests select by nothing else.
 - **Texts.** Wave 2 adds every new text to `networkAssets.json` in all eight locales (`de-DE en es-419 fr-CA fr-FR it-IT
-  pt-BR tr-TR`), with the keys of "Texts" below. If a page wave still lacks one: wave 15 adds it to `discovery.json`, wave
-  16 to `monitoring.json`, wave 17 to `networkAssets.json`; each in eight locales. Any other wave names the missing text
-  in its pull request and asks for this plan to be amended. Follow `locales/TERMINOLOGY.md`. No text is built from parts;
-  names go in as variables.
+  pt-BR tr-TR`), with the keys of "Texts" below. If a page wave still lacks one: wave 15 adds it to `discovery.json`,
+  wave 16 to `monitoring.json`, waves 17 and 17b to `networkAssets.json`; each in eight locales. Any other wave names
+  the missing text in its pull request and asks for this plan to be amended. A translation that equals the English text
+  counts against a limit for its file in `lib/i18n/translationCoverage.test.ts`: word it differently where the language
+  allows, else raise only the line of your own file there. That is the one file two open waves may both touch, on lines
+  far apart. Follow `locales/TERMINOLOGY.md`. No text is built from parts; names go in as variables. A helper that gets
+  `t` as an argument writes the prefix in the key (`networkAssets:columns.name`), or `keyUsage.test.ts` looks in
+  `common`.
 - **Old web, new API** always works: the two reads are new and no old answer changes.
 - **A public pull request describes what it builds.** If you notice something in existing code that looks like a missing
   permission, organization or site check, write it nowhere public and tell the maintainers privately.
@@ -111,8 +118,8 @@ is inert, so taking a page back is enough to undo what people see.
 
 Integration files named `network*.integration.test.ts` belong to the suite `network`
 (`.github/scripts/integration-suites.txt`), which also owns `services/network*` and `routes/network*`. If its check
-names an import that no suite owns, follow the text at the top of that file. If the timing check asks for the new file,
-add it to `.github/ci-timings/integration.json`.
+names an import that no suite owns, follow the text at the top of that file. Wave 9 adds the entries of all new files to
+`.github/ci-timings/integration.json`; the waves before it leave that file alone.
 
 ### Callers to test in a wave of high rigor
 
@@ -203,6 +210,7 @@ export interface NetworkAssetSummary {
   approval: Record<NetworkAssetApproval, number>;
   pendingByType: Array<{ type: NetworkAssetType; count: number }>;
   monitoring: { configured: number; active: number; paused: number; attention: number };
+  sites: Array<{ id: string; orgId: string; name: string; orgName: string }>;  // that hold assets the caller sees
   profiles: Array<{ id: string; orgId: string; name: string; count: number }>;
   networks: Array<{ cidr: string; orgId: string; orgName: string }>;
 }
@@ -226,9 +234,10 @@ export interface NetworkAssetSummaryAnswer { data: NetworkAssetSummary }
 | `includeTotal` | `false` leaves the count out. Default true |
 
 `GET /network/assets/summary` takes `orgId`, `siteId`, `profileId`. `profileId` narrows `networks` only, never a count.
+`siteId` narrows everything but `sites`: the site field must offer the others too.
 
-Refusals of both: `{ error, code? }` with 400 `INVALID_LIST_QUERY` (it names the field, value or sort), 401, 403, and 503
-`LIST_QUERY_TIMEOUT`.
+Refusals of both: `{ error, code? }` with 400 `INVALID_LIST_QUERY` (it names the field, value or sort), 401, 403, and
+503 `LIST_QUERY_TIMEOUT`.
 
 ### Sort keys
 
@@ -283,7 +292,9 @@ export const networkAssetSummaryQuerySchema: z.ZodType;
 ```ts
 // wave 10
 export type NetworkAssetPage = 'discovery' | 'monitoring' | 'printers';
-export function networkAssetColumns(t: TFunction, page: NetworkAssetPage): ListColumn<NetworkAssetListRow>[];
+export function networkAssetColumns(t: TFunction, page: NetworkAssetPage, o?: {
+  supplyHistoryMissing?: boolean;              // PrinterFleetResponse.supplyHistoryTruncated: Runs out says why it is empty
+}): ListColumn<NetworkAssetListRow>[];
 export const DEFAULT_ASSET_COLUMNS: Record<NetworkAssetPage, string[]>;
 export function assetRowLabel(row: NetworkAssetListRow, allOrgs: boolean): string;   // with the organization
 
@@ -295,20 +306,20 @@ export interface NetworkAssetFilterChoices {
   networks: Array<{ cidr: string; orgName?: string }>;
 }
 export function networkAssetFields(t: TFunction, choices: NetworkAssetFilterChoices): FilterFieldDefinition[];
-export const networkAssetSupports: FilterSupports;
 export const DISCOVERY_LEGACY_KEYS: LegacyFilterKeys;     // 'assets.status', 'assets.type', 'assets.profile', 'assets.subnet'
 export const MONITORING_LEGACY_KEYS: LegacyFilterKeys;    // 'state', 'type'
-export const DISCOVERY_LEGACY_SORTS: LegacySortKeys;      // { host: 'name', type: 'type', … }
-export const MONITORING_LEGACY_SORTS: LegacySortKeys;     // { asset: 'name', overall: 'monitoring', … }
+export const DISCOVERY_LEGACY_SORTS: Readonly<Record<string, string>>;   // { host: 'name', type: 'type', … }
+export const MONITORING_LEGACY_SORTS: Readonly<Record<string, string>>;  // { asset: 'name', overall: 'monitoring', … }
 
 // wave 12
 export type NetworkAssetQuery = { url: string };
+export const networkAssetSupports: FilterSupports;       // checkNetworkAssetFilter(group, 'api'); the source carries it
 export function networkAssetSource(o: { orgId: string | null; siteId: string | null; monitored?: true }):
   Extract<ListSource<NetworkAssetListRow, NetworkAssetQuery>, { kind: 'server' }>;
 export function useNetworkAssetSummary(o: { orgId: string | null; siteId: string | null; profileId?: string; refreshToken: number }):
   Read<NetworkAssetSummary>;
-export function networkAssetBulkActions(o: { t: TFunction; onChanged(): void; confirm(counts: OrgCount[]): Promise<boolean> }):
-  ObjectAction<NetworkAssetListRow, NetworkAssetQuery>[];
+export function networkAssetBulkActions(o: { t: TFunction; onChanged(): void; orgNameOf(id: string): string; confirm(counts: OrgCount[]): Promise<boolean> }):
+  ObjectAction<NetworkAssetListRow, NetworkAssetQuery>[];   // `orgNameOf`: the page's organizations, from the org store
 export type OrgCount = { orgId: string; orgName: string; count: number };
 
 // wave 13
@@ -317,14 +328,13 @@ export function matchesPrinterRow(row: NetworkAssetListRow, filter: FilterCondit
 export function printerFields(t: TFunction, choices: PrinterFilterChoices): FilterFieldDefinition[];
 export const printerSupports: FilterSupports;
 export const PRINTER_LEGACY_KEYS: LegacyFilterKeys;       // 'state'
-export const PRINTER_LEGACY_SORTS: LegacySortKeys;        // { printer: 'name', org: 'organization', … }
+export const PRINTER_LEGACY_SORTS: Readonly<Record<string, string>>;     // { printer: 'name', org: 'organization', … }
 
 // wave 14
 export interface NetworkAssetListViewProps {
   page: NetworkAssetPage;
   listId: string;                              // 'network-assets.discovery', '.monitoring', '.printers'
   hashPrefix?: string;
-  knownTabs: readonly string[];
   source: ListSource<NetworkAssetListRow, NetworkAssetQuery>;
   sourceKey?: string;
   defaultSort: ListSort;
@@ -358,14 +368,15 @@ filterState?: ListFilterHashState;               // 6. the page holds filter and
 onSortedRows?(rows: Row[]): void;                // 4. static source: every filtered row, in the order shown
 // ListSource, kind 'static'
 whole?: true;                                    // 3. whole on purpose: no warning for a long source
-// components/shared/filter/useListFilterHash.ts, type only
-export type ListFilterHashState = ReturnType<typeof useListFilterHash>;
+// ListFilterHashState, which `useListFilterHash` returns today, gets one method:
+replace(next: { filter: FilterConditionGroup | null; search: string }): void;   // one write to the address, page dropped
 ```
 
 ### Texts (wave 2)
 
-English values of `networkAssets.json`. A later wave uses these keys and no others. Asset types keep their existing texts
-through `typeConfig`; printer states, supplies and page counts keep theirs in `monitoring.json` under `printers.*`.
+English values of `networkAssets.json`. A later wave uses these keys and no others. Asset types keep their existing
+texts through `typeConfig`; printer states, supplies and page counts keep theirs in `monitoring.json` under
+`printers.*`.
 
 ```json
 {
@@ -384,7 +395,13 @@ through `typeConfig`; printer states, supplies and page counts keep theirs in `m
     "neverSeen": "Never seen. Added {{when}}", "never": "Never",
     "checksOf": "{{active}} of {{total}} active", "snmpLine": "SNMP {{version}}, every {{interval}}",
     "lastPoll": "Last poll {{when}}",
+    "historyMissing": "The supply history is too long to read, so no run-out date is known",
+    "reachabilityLine": "{{state}} · {{source}} · {{when}}",
     "reachabilityNoSort": "Reachability is worked out when the list is read, so it cannot be sorted or filtered"
+  },
+  "reachability": {
+    "responding": "Responding", "not_responding": "Not responding", "unverified": "Unverified",
+    "sources": { "network_check": "network check", "probe": "check now", "scan": "scan", "unifi": "UniFi", "snmp": "SNMP" }
   },
   "approval": { "pending": "Pending", "approved": "Approved", "dismissed": "Dismissed" },
   "monitoring": { "active": "Active", "paused": "Paused", "none": "Not monitored" },
@@ -411,8 +428,14 @@ through `typeConfig`; printer states, supplies and page counts keep theirs in `m
     "confirmNote": "All of them are approved, or none.",
     "approved_one": "{{count}} asset approved", "approved_other": "{{count}} assets approved",
     "dismissed_one": "{{count}} asset dismissed", "dismissed_other": "{{count}} assets dismissed",
-    "approveFailed": "The assets could not be approved. Nothing was changed.",
-    "dismissFailed": "The assets could not be dismissed. Nothing was changed."
+    "approvedSome": "{{changed}} of {{total}} assets approved. The others were not changed.",
+    "dismissedSome": "{{changed}} of {{total}} assets dismissed. The others were not changed.",
+    "approvedUncounted": "The selected assets were approved",
+    "dismissedUncounted": "The selected assets were dismissed",
+    "approveFailed": "The selected assets could not be approved",
+    "dismissFailed": "The selected assets could not be dismissed",
+    "approveUnknown": "Breeze got no clear answer, so it is not known whether the selected assets were approved. The list is being read again: check it before you try again.",
+    "dismissUnknown": "Breeze got no clear answer, so it is not known whether the selected assets were dismissed. The list is being read again: check it before you try again."
   },
   "pages": {
     "chooseOrgForTab": "Choose an organization to see this tab",
@@ -444,7 +467,7 @@ through `typeConfig`; printer states, supplies and page counts keep theirs in `m
 |---|---|
 | `snmpCollectionState`: one case per state | The rule is the one of `collectionStateOf` in `components/monitoring/MonitoringAssetsDashboard.tsx`: no SNMP, inactive, `no_template`, `no_agent_in_site`, never polled, polled with `online`, `warning` with and without an earlier poll, each failed status |
 | `networkAssetMonitoring` | SNMP active or one active check gives active; only inactive ones give paused; none gives none |
-| `NETWORK_ASSET_TYPES` equals the list of asset types | The 14 values, `unknown` last |
+| `NETWORK_ASSET_TYPES` | 14 values, none twice, in the order of the enum. Wave 6 compares it with the enum itself |
 | `checkNetworkAssetFilter` accepts every row of the filter table | Each operator with a good value, on its own side |
 | … refuses an unknown field, operator or value, an empty list, a bad range, and a printer field asked by the API | The answer names the field |
 | Query schema | Defaults; `limit=30` refused; `filter` that is not JSON, too long, or beyond the bounds refused; `includeTotal=false` |
@@ -465,9 +488,12 @@ through `typeConfig`; printer states, supplies and page counts keep theirs in `m
 
 - **Creates:** `locales/<8 locales>/networkAssets.json`; `components/networkAssets/assetTypes.ts` and its test.
 - **Changes:** `components/discovery/DiscoveredAssetList.tsx`: the types, `typeConfig`, `approvalStatusConfig`,
-  `mapAsset` and `toDetail` move out, and the file exports them again, so no importer changes. Where
-  `lib/i18n/translationCoverage.test.ts` asks for it, a cap for `networkAssets.json`.
-- **Must not touch:** any importer of `DiscoveredAssetList`, the old language files, the list itself.
+  `mapAsset` and `toDetail` move out, and the file exports them again, so no importer changes.
+  `lib/i18n/translationCoverage.test.ts`: a line for `networkAssets.json` in each translated locale (the test wants one
+  for every file). `components/monitoring/printers/printerFilters.ts`: `lowestSupply` and `soonestRunOut` take
+  `Pick<PrinterFleetRow, 'supplies'>`, and `STATE_ORDER` is exported, so that waves 10 and 13 can use them.
+- **Must not touch:** any importer of `DiscoveredAssetList`, the old language files, the list itself, other printer
+  files.
 
 **Tests first:** `assetTypes.test.ts` — each old export of `DiscoveredAssetList` is the same object as the new one
 (`toBe`); `mapAsset` keeps its present result for one full and one sparse answer (write this against the old import
@@ -482,8 +508,8 @@ first, see it green, then move). `locales` tests turn red until all eight files 
 `AssetDetailModal.tsx` imports types from the old file and is imported by it: import types only into `assetTypes.ts`, so
 no cycle at run time appears.
 
-**Commands.** `cd apps/web && npx vitest run src/components/networkAssets src/components/discovery src/lib/i18n
-src/locales`; `pnpm pre-pr`.
+**Commands.** `cd apps/web && npx vitest run src/components/networkAssets src/components/discovery
+src/components/monitoring/printers src/lib/i18n src/locales`; `pnpm pre-pr`.
 **Browser.** `/discovery` Assets looks as before. **Release note.** None. **Upgrade.** Same requests as before.
 
 ## Wave 3: One rule for scope (high)
@@ -516,10 +542,11 @@ export function networkAssetScopeCondition(scope: NetworkAssetScope): SQL;
 R5 and R6 are answered by the route, which does not change: 403 without `devices:read`, 401 with only an API key. Add
 both to `networkPrinterRoutes.integration.test.ts` if it has no such case.
 
-**Steps:** move `resolvePrinterScope` with its comments; write the condition once from what the fleet query builds today;
-switch the two printer routes. The site scan (`__tests__/helpers/routeScan.ts`) looks for known names in the handler or in
-functions of the same file, so run `site-scope-coverage`. If it asks for the new function, add its name to
-`CANONICAL_GATE_NAMES` with a test, as that file describes.
+**Steps:** move `resolvePrinterScope` with its comments; write the condition once from what the fleet query builds
+today; switch the two printer routes. The site scan (`__tests__/helpers/routeScan.ts`) looks for known names in the
+handler or in functions of the same file, so run `site-scope-coverage`. `CANONICAL_GATE_NAMES` leaves out functions that
+only resolve a scope. So if the scan asks for a name, list `networkAssetScopeCondition`, which applies it, and call it
+where the scan can see it.
 
 **Commands.** `npx vitest run networkAssetScope monitoringPrinters`; integration `networkPrinterRoutes`,
 `site-scope-coverage`; `pnpm pre-pr`.
@@ -535,10 +562,10 @@ functions of the same file, so run `site-scope-coverage`. If it asks for the new
 - **Must not touch:** `bulk-dismiss` (decision 3), `resolveOrgId`, `authorizeAssetSet` for its other callers, the body
   schema (1 to 200 ids), the permission and MFA steps.
 
-**Behaviour.** With `orgId`: as today. Without it, for a partner user: the organizations are those of the assets. Read the
-assets by id with `FOR UPDATE`, in id order; every id must be found, every organization must pass `auth.canAccessOrg` and
-every site `canAccessRecordSite`; then change all in the same transaction. System scope still names an organization. The
-answer stays `{ approvedCount }`, counting each asset once.
+**Behaviour.** With `orgId`: as today. Without it, for a partner user: the organizations are those of the assets. Read
+the assets by id with `FOR UPDATE`, in id order; every id must be found, every organization must pass
+`auth.canAccessOrg` and every site `canAccessRecordSite`; then change all in the same transaction. System scope still
+names an organization. The answer stays `{ approvedCount }`, counting each asset once.
 
 **Tests first** (integration, on rows read back from the database)
 
@@ -573,8 +600,8 @@ changes for it.
 - **Creates:** `components/shared/list/ObjectList.additions.test.tsx`, `components/shared/list/legacySortKeys.ts` and
   its test.
 - **Changes:** `ObjectList.tsx`, `types.ts`, `useListData.ts`, `useListHashState.ts`, `ListTable.tsx` and
-  `ListCards.tsx` where they need it, in `components/shared/list/`; `components/shared/filter/useListFilterHash.ts` (the
-  exported type); `legacyFilterKeys.ts` only if the sort rewrite needs the same pass over the hash.
+  `ListCards.tsx` where they need it, in `components/shared/list/`; `components/shared/filter/useListFilterHash.ts` and
+  its test (`replace`); `legacyFilterKeys.ts` only if the sort rewrite needs the same pass over the hash.
 - **Must not touch:** pages, `components/devices/list/**`, `ObjectList.test.tsx` (it stays green as it is).
 
 **Tests first** (`ObjectList.additions.test.tsx`)
@@ -589,6 +616,7 @@ changes for it.
 | `renderRowActions` | Stands at the end of the row and of the phone card; no menu from `actions` beside it; bulk actions still work |
 | `filterState` given | Filter and search come from it. A change from the page changes the rows, goes to page 1 and clears the selection. "Clear filters" in the empty state calls the page's setter. The list writes no `filters` and no `q` of its own. A held filter (`held`) gives the unreadable state, no rows, no checkboxes |
 | `filterState` given, not yet `ready` | No request before it is |
+| `useListFilterHash().replace` | Filter and search change in one write to the address; the page leaves it; other keys and the first segment stay |
 
 **Steps:** one addition at a time, each with its tests, in the order 2, 3, 4, 5, 1, 6. For 6, put the choice of the
 owner in one place, so the rest of the file reads one state. Check `coreImports.test.ts`: the core imports nothing from
@@ -601,12 +629,13 @@ src/components/devices/list`; `pnpm pre-pr`.
 
 ## Wave 6: The read (high)
 
-**Goal.** `GET /network/assets` answers one page of assets with search, order and total, for one organization or all.
+**Goal.** `GET /network/assets` answers one page of assets with its total, for one organization or all.
 
-- **Creates** in `services/networkAssetList/`: `assetBase.ts` (one narrow row per asset, §8.2), `sort.ts`, `search.ts`,
-  `rows.ts`, `run.ts`, `filter.ts` (refuses every condition for now), each with unit tests where it holds logic;
-  `routes/networkAssets.ts`, `routes/networkAssets.test.ts`;
-  `__tests__/integration/networkAssetList.integration.test.ts`.
+- **Creates** in `services/networkAssetList/`: `assetBase.ts` (one narrow row per asset, §8.2), `rows.ts`, `run.ts`, and
+  three small files that later waves fill: `sort.ts` (knows `lastSeen` and `name`), `search.ts` (refuses a search) and
+  `filter.ts` (refuses every condition). Unit tests where a file holds logic. The cases that refuse a search and a
+  filter stand in `search.test.ts` and `filter.test.ts`, which waves 6b and 8 then own; `routes/networkAssets.ts`,
+  `routes/networkAssets.test.ts`; `__tests__/integration/networkAssetList.integration.test.ts`.
 - **Changes:** `index.ts` (mount `/network/assets` beside `/network/changes`), `services/mcpCoverage.ts` (one line for
   `networkAssets.ts`, in the form of `monitoringPrinters.ts`).
 - **Must not touch:** `services/deviceListQuery/**` (import only), `routes/monitoring.ts`, `routes/discovery.ts`,
@@ -616,34 +645,39 @@ src/components/devices/list`; `pnpm pre-pr`.
 // filter.ts; wave 8 fills the body, the signature stays
 export function compileNetworkAssetFilter(
   filter: FilterConditionGroup | null, ctx: { scope: NetworkAssetScope; siteId: string | null; ranges: ScannedRanges | null },
-): { where: SQL; needs: ReadonlySet<'snmp' | 'checks' | 'profile'> };
+): { where: SQL; needs: ReadonlySet<AssetJoin> };
 export type ScannedRanges = SQL;   // a set of (org_id, range), see wave 8
+// sort.ts and search.ts; wave 6b fills them, the signatures stay
+export function networkAssetOrder(sortBy: string, dir: 'asc' | 'desc'): { orderBy: SQL; needs: ReadonlySet<AssetJoin> };
+export function networkAssetSearch(search: string): SQL;
+export type AssetJoin = 'snmp' | 'checks' | 'profile' | 'organization' | 'site' | 'linkedDevice';
 // run.ts
 export function runNetworkAssetList(i: { scope: NetworkAssetScope; query: NetworkAssetListQuery; now?: Date }): Promise<NetworkAssetListAnswer>;
 ```
 
 **How it reads** (§8.3), one after another under one deadline with `boundedRead` of `services/deviceListQuery/run.ts`:
 page ids from narrow rows, joining only what filter, search and order need; the other fields for those ids;
-`loadReachability` for those ids, with the same transaction as reader; the count, unless `includeTotal` is false. Put the
-rows back in the order of the ids. `restrictedToNothing` answers an empty page with total 0 and reads nothing.
+`loadReachability` for those ids, with the same transaction as reader; the count, unless `includeTotal` is false. Put
+the rows back in the order of the ids. `restrictedToNothing` answers an empty page with total 0 and reads nothing.
 
-**SQL for the collection state** is written once, in `assetBase.ts`, beside `snmpCollectionState`, and tested against it.
+**SQL for the collection state** is written once, in `assetBase.ts`, beside `snmpCollectionState`, and tested against
+it.
 
 **Tests first**
 
 | Test (integration unless named) | Proves |
 |---|---|
 | All organizations, one organization, one site: rows and total | The scope of `resolveNetworkAssetScope`; organization and site names are right |
-| Every sort key, both ways, with ties across a page break | Each row once over all pages; empty values last; id settles ties. The rows do not change during the test |
+| `lastSeen` and `name`, both ways, with ties across a page break | Each row once over all pages; id settles ties; an asset never seen sorts by its first sighting |
+| Unit: `NETWORK_ASSET_TYPES` and the enum | The same values in the same order |
 | Two SNMP enrollments: active before newer; newer before older; same age | One row, and the named one wins |
 | Three checks, one retired | One row, `checks` 2 of the total, retired ones never counted. Only retired and no SNMP: `monitoring` is `none` |
 | `monitored=true` | Active and paused only, in rows and total |
-| Search by label, host name, IP, MAC, manufacturer, model; with `%`, `_` and `\` | Finds the text as typed |
 | The collection rule | For a table of all inputs, the SQL and `snmpCollectionState` agree |
 | Unit: fields and reachability are asked for the page's ids only | Page first |
 | Unit: `includeTotal=false` | No count statement, `total: null` |
 | Unit: route turns `DeviceListQueryError` into its status | 400 and 503 with `code` |
-| `sortBy=supplies`, an unknown sort, any `filter` condition | 400 that names it |
+| An unknown sort; unit, in their own files: any `filter` condition, any `search` | 400 that names it |
 
 | Case | Expected |
 |---|---|
@@ -657,21 +691,49 @@ rows back in the order of the ids. `restrictedToNothing` answers an empty page w
 
 **Steps**
 1. Route with schema, middleware as in `routes/monitoringPrinters.ts` (`authMiddleware`, `requireScope`,
-   `requirePermission` for `devices:read`, `zValidator` from `lib/validation`), scope, empty answer. R1 to R7 green on an
-   empty body of rows first.
-2. `assetBase.ts` with the two enrollment and check rules. Then `sort.ts` (`natural`, `naturalName`, `sortDirection` of
-   the device list), then `run.ts`.
+   `requirePermission` for `devices:read`, `zValidator` from `lib/validation`), scope, empty answer. R1 to R7 green on
+   an empty body of rows first.
+2. `assetBase.ts` with the enrollment and check rules, then the two orders, then `run.ts`.
 3. `rows.ts`: `maskOidShapedModel`, `nicVendorFromMac`, `findWebPages`; linked device and profile joined as the present
    `GET /discovery/assets` joins them (same organization and site).
 4. Mount and register. Run the contract suites.
 
-If the wave passes 800 lines, move `search.ts` with its tests into wave 8 and refuse `search` until then; say so in the
-pull request.
-
 **Commands.** `npx vitest run networkAssets networkAssetList mcp-coverage`; integration `networkAssetList`,
 `site-scope-coverage`, `integration-suite-coverage`; the RLS suite; `pnpm pre-pr`.
-**Browser.** No page yet. Call the route once per sort key on a seeded stack.
+**Browser.** No page yet. Call the route once on a seeded stack.
 **Release note.** None. **Upgrade.** New route, nobody calls it.
+
+## Wave 6b: Order and search (high)
+
+**Goal.** The read takes every sort key of the contract, and a search.
+
+- **Creates:** `services/networkAssetList/sort.test.ts`,
+  `__tests__/integration/networkAssetOrder.integration.test.ts`.
+- **Changes:** `sort.ts`, `search.ts` and `search.test.ts` in `services/networkAssetList/`.
+- **Must not touch:** `run.ts`, `assetBase.ts`, `filter.ts` (wave 8 runs at the same time), the route.
+
+**Rules.** `natural`, `naturalName` and `sortDirection` of `services/deviceListQuery/sort.ts`. Empty values last in both
+directions, the asset id last of all. Each key names the joins it needs, so the page of ids joins nothing else. Search
+is one OR over the six columns, through `escapeLikePattern`.
+
+**Tests first**
+
+| Test | Proves |
+|---|---|
+| Every sort key, both ways, with ties across a page break | Each row once over all pages; empty values last; id settles ties. The rows do not change during the test |
+| `collection`, `approval`, `monitoring` | The order of the contract, not of the alphabet |
+| `ip` | `10.0.0.9` before `10.0.0.10` |
+| Search by label, host name, IP, MAC, manufacturer, model; with `%`, `_` and `\` | Finds the text as typed, in rows and total |
+| Unit: `supplies` and an unknown key | 400 that names it |
+
+| Case | Expected, once with a search that would match every asset and once with `sortBy=organization` |
+|---|---|
+| R1, R2, R3, R4 | The same rows and totals as in wave 6 |
+| R5, R6, R7 | 403, 401, 400 |
+
+**Commands.** `npx vitest run networkAssetList`; integration `networkAssetOrder`, `networkAssetList`; `pnpm pre-pr`.
+**Browser.** None. Call the route once per sort key.
+**Release note.** None. **Upgrade.** Nobody calls the route yet.
 
 ## Wave 7: Measuring
 
@@ -690,7 +752,8 @@ filtered page, total alone).
 seen; first page by name, address, monitoring and collection; `monitored=true`; search that finds much, little and
 nothing; the total alone.
 
-**Tests first:** `.lib.test.ts` — a case over its limit fails the report; a missing case fails it; the exit code follows.
+**Tests first:** `.lib.test.ts` — a case over its limit fails the report; a missing case fails it; the exit code
+follows.
 
 **Result.** The pull request lists each case with "met" or "missed", the kept plans say which index each used. No
 machine details and no times in the pull request.
@@ -698,8 +761,8 @@ machine details and no times in the pull request.
 **If a case misses: wave 7b.** One migration with one index, in a pull request of its own, before 15 and 16. Rules of
 `apps/api/migrations/README.md`: name `YYYY-MM-DD-HHMMSS-<slug>.sql` that sorts after the newest committed file (check,
 do not assume today's date), `CREATE INDEX IF NOT EXISTS`, no inner `BEGIN` or `COMMIT`, never edit a shipped file, the
-same index in `db/schema/`, then `pnpm db:check-drift`. An index writes no rows, so it elects no system scope. Rigor high:
-run R1 to R7 of wave 6 again. No column is added, so no export policy changes.
+same index in `db/schema/`, then `pnpm db:check-drift`. An index writes no rows, so it elects no system scope. Rigor
+high: run R1 to R7 of wave 6 again. No column is added, so no export policy changes.
 
 **Commands.** `npx vitest run network-asset-list-benchmark`; the script against a throwaway database; `pnpm pre-pr`.
 **Browser.** None. **Release note.** None. **Upgrade.** A script only.
@@ -708,17 +771,19 @@ run R1 to R7 of wave 6 again. No column is added, so no export policy changes.
 
 **Goal.** The read takes every filter field of the contract, and refuses what it does not know.
 
-- **Creates:** `services/networkAssetList/scannedNetworks.ts`, `filter.test.ts`,
+- **Creates:** `services/networkAssetList/scannedNetworks.ts`,
   `__tests__/integration/networkAssetFilter.integration.test.ts`.
-- **Changes:** `services/networkAssetList/filter.ts`; in `run.ts` only the call that hands over the scanned ranges.
-- **Must not touch:** `routes/networkAssets.ts`, `sort.ts`, the script of wave 7, `services/filterEngine.ts`.
+- **Changes:** `filter.ts` and `filter.test.ts` in `services/networkAssetList/`; in `run.ts` only the call that hands
+  over the scanned ranges.
+- **Must not touch:** `routes/networkAssets.ts`, `sort.ts`, `search.ts` (wave 6b), the script of wave 7,
+  `services/filterEngine.ts`.
 
 **Rules.** `checkNetworkAssetFilter(group, 'api')` runs first. Then each condition becomes SQL; use `applyOperator`,
 `tagsContainsSQL` and `escapeLikePattern` where they fit. Groups nest as in the device list. The result goes beside the
 scope condition with AND. A negative operator keeps rows without a value.
 
-**Outside the scanned networks** (§5.3). `scannedNetworks.ts` gives the set of (organization, range) once: the valid IPv4
-ranges of the profiles that found the assets in view, under the scope condition and the site. If the filter holds
+**Outside the scanned networks** (§5.3). `scannedNetworks.ts` gives the set of (organization, range) once: the valid
+IPv4 ranges of the profiles that found the assets in view, under the scope condition and the site. If the filter holds
 `profile` with `equals` or `in` at its top level under AND, only those profiles count. An invalid range is skipped with
 the same reading as `parseCidr` in `components/discovery/topologySubnets.ts`: a bare address is `/32`, host bits are cut
 off. An asset is outside when it has an address, its **own** organization has at least one range, and none holds it. An
@@ -756,28 +821,29 @@ IPv6 address is held by no IPv4 range, as today.
 - **Creates:** `services/networkAssetList/summary.ts`, `summary.test.ts`,
   `__tests__/integration/networkAssetSummary.integration.test.ts`.
 - **Changes:** `routes/networkAssets.ts` (the second route) and its test; two groups of cases in the measuring script
-  (`outside`, and the summary for the three callers).
+  (`outside`, and the summary for the three callers); `.github/ci-timings/integration.json` (the new files of waves 4,
+  6, 6b, 8 and 9).
 - **Must not touch:** `filter.ts`, `sort.ts`, `rows.ts`.
 
-**Rules.** One statement for the counts over `assetBase.ts`, one for profiles, one for networks, one after another under
-one deadline. All use `networkAssetScopeCondition`. Profiles are those that found an asset in view, with its number.
-Networks come from `scannedNetworks.ts`, narrowed by `profileId`.
+**Rules.** One statement for the counts over `assetBase.ts`, one for sites, one for profiles, one for networks, one
+after another under one deadline. All use `networkAssetScopeCondition`. Profiles are those that found an asset in view,
+with its number. Networks come from `scannedNetworks.ts`, narrowed by `profileId`.
 
 **Tests first**
 
 | Test | Proves |
 |---|---|
 | **Each number equals the total of its list** | For every tile, call the list with the tile's filter and compare: the three approvals, every pending type, the four of Monitoring, every profile |
-| With `siteId`; with `profileId` | All numbers follow the site; the profile narrows `networks` only |
+| With `siteId`; with `profileId` | All numbers follow the site, `sites` still lists the others; the profile narrows `networks` only |
 | Two profiles of the same name in A and B | Two entries with their organization |
 | The same range twice in A | One entry; in A and B: one each |
 | Unit: 503 when a read runs too long | Never a part of the numbers |
 
 | Case | Expected |
 |---|---|
-| R1 | C named: 403. Without a name: no number, profile or network of C |
-| R2 | Numbers, profiles and networks of A only. B named: 403 |
-| R3 | Those of A1 only. A2 named: 403. A `profileId` of A2: no networks |
+| R1 | C named: 403. Without a name: no number, site, profile or network of C |
+| R2 | Numbers, sites, profiles and networks of A only. B named: 403 |
+| R3 | Those of A1 only, and `sites` is A1. A2 named: 403. A `profileId` of A2: no networks |
 | R4 | 200 with zeros and empty lists |
 | R5 / R6 / R7 | 403 / 401 / 400 without an organization |
 
@@ -796,20 +862,22 @@ the RLS suite; the script; `pnpm pre-pr`.
 - **Builds against:** `NetworkAssetListRow` of wave 1. No request.
 
 **Rules**
-- Name is locked. It links to `/devices/network/<id>` with `EntityLink`, the address below it. Organization follows it and
-  is `available` only with All organizations. Site follows. Both are `EntityLink`s. On a card they form one line,
+- Name is locked. It links to `/devices/network/<id>` with `EntityLink`, the address below it. Organization follows it
+  and is `available` only with All organizations. Site follows. Both are `EntityLink`s. On a card they form one line,
   "Organization · Site".
 - Which columns a page offers and starts with: the table of §5.2, as `DEFAULT_ASSET_COLUMNS` and `available`.
 - `sortKey` is the key of the contract. Reachability has none; its header gives `cells.reachabilityNoSort` as
   `sortDisabledReason`.
-- Printers sorts in the browser by `exportValue`: give every printer column one. `supplies` gives one number: the place of
-  the state in the attention order of `sortPrinters`, then the lowest level. Blanks last.
+- Printers sorts in the browser by `exportValue`: give every printer column one. `supplies` gives one number: the place
+  of the state in `STATE_ORDER`, then the lowest level. Blanks last.
+- Reachability says state, source and age, as today. Runs out shows `cells.historyMissing` with `supplyHistoryMissing`.
 - A coloured chip only for a state that needs attention. Empty values use `MissingValue`, never a dash of your own.
 
-**Tests first:** each cell with full and with missing values; one test per page for the offered and the starting columns;
-Organization absent with one organization; "never seen" shows the first sighting; a paused enrollment, no enrollment;
-checks "2 of 3"; `assetRowLabel` with and without the organization; ordering rows by `exportValue` of `supplies` gives the
-order of `sortPrinters`; the card line.
+**Tests first:** each cell with full and with missing values; one test per page for the offered and the starting
+columns; Organization absent with one organization; "never seen" shows the first sighting; a paused enrollment, no
+enrollment; checks "2 of 3"; Runs out with and without history; reachability with each source and with a last known
+state; `assetRowLabel` with and without the organization; ordering rows by `exportValue` of `supplies` gives the order
+of `sortPrinters`; the card line.
 
 **Commands.** `cd apps/web && npx vitest run src/components/networkAssets`, the web guards; `pnpm pre-pr`.
 **Browser.** Not mounted yet. **Release note.** None. **Upgrade.** Not mounted.
@@ -824,14 +892,16 @@ order of `sortPrinters`; the card line.
 - **Builds against:** the filter table of the contract. No request.
 
 **Rules.** The form is that of `components/monitoring/monitorFilterCatalog.ts` and `MonitorFilterBar.tsx`: fields,
-one-click filters, `supports`. Operators and values come from `NETWORK_ASSET_FILTER_RULES`, so a filter the bar can build
-is one the API takes. `network` offers the ranges of the summary, "No address" and "Outside the scanned networks", and
-takes a typed range. A profile id that no choice names is shown as "Unknown profile" and can be removed.
+one-click filters. Operators and values come from `NETWORK_ASSET_FILTER_RULES`, so a filter the bar can build is one the
+API takes. `network` offers the ranges of the summary, "No address" and "Outside the scanned networks", and takes a
+typed range. With All organizations the org store holds no sites, so the site choices come from `sites` of the summary,
+with the customer beside each name; with one organization too, so there is one source. A profile id that no choice names
+is shown as "Unknown profile" and can be removed.
 
 **Old keys.** Discovery's are literally `assets.status` and so on, because the map is read without the prefix. Each key
-is translated alone and joined with AND, so `assets.subnet=other&assets.profile=X` gives two conditions, and the API uses
-the ranges of X. `all` or an empty value answers `undefined`. A value the page cannot read answers `null` and holds the
-list. A profile id is always readable.
+is translated alone and joined with AND, so `assets.subnet=other&assets.profile=X` gives two conditions, and the API
+uses the ranges of X. `all` or an empty value answers `undefined`. A value the page cannot read answers `null` and holds
+the list. A profile id is always readable.
 
 **Tests first**
 
@@ -854,12 +924,13 @@ list. A profile id is always readable.
 - **Creates** in `components/networkAssets/`: `networkAssetSource.ts`, `networkAssetBulkActions.ts`, and tests.
 - **Changes:** `lib/__tests__/no-silent-mutations.test.ts` (adds `networkAssetBulkActions.ts`).
 - **Must not touch:** `runActionAllowlist.ts`, `useNetworkAssetMutations.ts`, the pages.
-- **Builds against:** `NetworkAssetListAnswer`, `NetworkAssetSummaryAnswer` and `{ approvedCount }` of the contract. Test
-  with these answers as fixtures; the API waves may still be open.
+- **Builds against:** `NetworkAssetListAnswer`, `NetworkAssetSummaryAnswer` and `{ approvedCount }` of the contract.
+  Test with these answers as fixtures; the API waves may still be open.
 
 **Rules**
 - `toServerQuery` writes only what differs from the defaults. With one organization the URL carries its `orgId`; with
   All organizations it carries none (`skipOrgIdInjection`, so a switch in between never changes the question).
+- The source carries `supports: networkAssetSupports`. Without it `ObjectList` holds every filter.
 - Errors become `ListLoadError`: 403 `forbidden`; 503 with `LIST_QUERY_TIMEOUT` `timeout`; 400 `invalid`; anything else
   `network`. 404, an API that does not know the route, is `network` with Retry.
 - Read the answer defensively: a body without `data` as a list is an error, never an empty list.
@@ -867,13 +938,16 @@ list. A profile id is always readable.
   With several, `confirm` gets the count for each, sorted by name. It sends the `orgId` when there is one, and none when
   there are several.
 - **Dismiss:** the same, with `sameOrg: true`, and always the `orgId` of the rows. Its request goes to `bulk-dismiss`.
-- Both through `runAction`, then `onChanged`. After a failure the ticks stay. `appliesToFacts` answers for ticked rows of
-  other pages.
+- Both through `runAction`, then `onChanged`. Keep what `bulkDecide` in `DiscoveredAssetList.tsx` does today: the number
+  the server changed goes into the message, also when it is smaller or missing; with no clear answer (`mayHaveHappened`)
+  a warning says so and the list is read again, never "failed". After a refusal the ticks stay. `appliesToFacts` answers
+  for ticked rows of other pages.
 
 **Tests first:** URLs for one organization, all, site, `monitored`, filter, search, sort, page; each error kind; a wrong
 body; approve for one and for several customers, refused in the question (no request), 404 from the server (toast, ticks
-stay); dismiss for two customers is blocked with a reason; the summary is read again on a new `refreshToken` and keeps
-the old numbers when that read fails.
+stay); no answer and a 500 (warning, list read again); fewer changed than sent; a filter in the state reaches the URL
+and an unsupported one is refused by `supports`; dismiss for two customers is blocked with a reason; the summary is read
+again on a new `refreshToken` and keeps the old numbers when that read fails.
 
 **Commands.** `npx vitest run src/components/networkAssets src/lib/__tests__`; `pnpm pre-pr`.
 **Browser.** Not mounted yet. **Release note.** None.
@@ -896,9 +970,9 @@ the old numbers when that read fails.
   `runs_out_soon` is `runsOutWithinDays lessThanOrEquals PRINTER_THRESHOLDS.soonDays`; `not_reporting` and
   `not_monitored` are equal to themselves; `all` is nothing; anything else is `null`.
 
-**Tests first:** each old state picks the same printers as `matchesStateFilter` (import it for the comparison); each field
-and operator; AND, OR and nested groups; the search fields; an unknown field is refused by `printerSupports`; the old
-sorts; the order of `toPrinterRows`. Use `printerTestFixtures.ts`.
+**Tests first:** each old state picks the same printers as `matchesStateFilter` (import it for the comparison); each
+field and operator; AND, OR and nested groups; the search fields; an unknown field is refused by `printerSupports`; the
+old sorts; the order of `toPrinterRows`. Use `printerTestFixtures.ts`.
 
 **Commands.** As wave 10. **Browser.** Not mounted yet. **Release note.** None. **Upgrade.** No request.
 
@@ -918,16 +992,16 @@ sorts; the order of `toPrinterRows`. Use `printerTestFixtures.ts`.
 - The row label holds the organization with All organizations: in the checkbox, the menu and the question before SNMP is
   disabled.
 - `sortAllowed` is true for the keys of the page's columns, so an unknown sort falls back to the starting order.
-- Pressing a tile **replaces** filter and search in one write to the address and goes to page 1. Pressing the active one
+- Pressing a tile **replaces** filter and search with `filterState.replace` and goes to page 1. Pressing the active one
   clears both. Active means: the filter is exactly the tile's and the search is empty. A number that could not be read
   shows a missing value, and the tile still filters. Tiles are `StatCard`s.
 - The dialog names each customer with its number, uses the shared dialog part and closes on Escape without a request.
 
 **Tests first:** the three pages with fixtures: columns, order, no Organization column with one organization; a held
-filter shows no rows and no checkboxes until Clear; the tab name with its site stays in the hash after a change of page,
-sort and filter; a tile with a type and a search set replaces both in one write; a tile's `aria-pressed`; ticks over two
-pages and one approve; the dialog's counts; a row action refreshes without losing page or ticks; phone width shows cards
-with the organization line and the row menu.
+filter shows no rows and no checkboxes until Clear; the first segment of the hash (tab and site) stays after a change of
+page, sort and filter; a tile with a type and a search set replaces both in one write; a tile's `aria-pressed`; ticks
+over two pages and one approve; the dialog's counts; a row action refreshes without losing page or ticks; phone width
+shows cards with the organization line and the row menu.
 
 **Commands.** As wave 10. **Browser.** Not mounted yet. **Release note.** None. **Upgrade.** Not mounted.
 
@@ -936,19 +1010,20 @@ with the organization line and the row menu.
 **Goal.** The Assets tab of Discovery is the shared list, for the chosen organization.
 
 - **Changes:** `components/discovery/DiscoveredAssetList.tsx` (now a thin mount that still exports the types), its four
-  test files, the Assets tab and the quick view in `DiscoveryPage.tsx` and the `DiscoveryPage.*.test.tsx` that name the
-  old table, `useDiscoveryFilters.ts` (no assets part any more; profiles, jobs and changes keep theirs),
+  test files, the Assets tab and the quick view in `DiscoveryPage.tsx` and the `DiscoveryPage*.test.tsx` that name the
+  old table, `discoveryDenied.test.tsx` (its assets case expects the shared list's denial),
   `lib/__tests__/baselines/no-new-handwritten-selection.txt` (line removed),
   `e2e-tests/tests/sites-reachability.spec.ts` (waits for `/network/assets` in two places),
   `docs/testing/ui-coherence/monitoring-discovery/discovery.md`.
-- **Must not touch:** `components/networkAssets/**`, `components/monitoring/**`, `lib/siteLinks.ts`, `lib/routeScope.ts`,
+- **Must not touch:** `useDiscoveryFilters.ts` (the list stops calling it; the other tabs still do),
+  `components/networkAssets/**`, `components/monitoring/**`, `lib/siteLinks.ts`, `lib/routeScope.ts`,
   `networkAssets.json`.
 - **Builds against:** `GET /network/assets` and `/summary` of the contract, `GET /discovery/assets/:id`, the two bulk
   routes with one organization.
 
-**Behaviour.** §6.1 without the all-organizations part: list id `network-assets.discovery`, hash prefix `assets`, starting
-order `lastSeen desc`. Tiles: Pending, one per pending type, Approved, Dismissed. The quick view and `?asset=<id>` read
-the asset by id, whatever the page shows, and open over the Assets tab.
+**Behaviour.** §6.1 without the all-organizations part: list id `network-assets.discovery`, hash prefix `assets`,
+starting order `lastSeen desc`. Tiles: Pending, one per pending type, Approved, Dismissed. The quick view and
+`?asset=<id>` read the asset by id, whatever the page shows, and open over the Assets tab.
 
 **Tests first**
 
@@ -962,13 +1037,16 @@ the asset by id, whatever the page shows, and open over the Assets tab.
 | 404 from `/network/assets` | "Could not be loaded" with Retry; the other tabs work |
 | Without `devices:write` | No checkboxes, no change in the menu |
 
+If the wave passes 800 lines, send the quick view by id (`?asset=`, over the Assets tab) first, as a pull request of its
+own on the old table.
+
 Remove old tests only where the table they test is gone, and name each in the pull request with what replaces it.
 
 **Commands.** `npx vitest run src/components/discovery src/components/networkAssets src/lib/__tests__`; end to end
 `sites-reachability`; `pnpm pre-pr`.
-**Reviewer in a browser.** Open a site's assets from its record. Filter Pending, approve two, reload, go Back. Press each
-tile and compare the number with the list. Open the quick view from page 2. The same at phone width, and as a person who
-may only read.
+**Reviewer in a browser.** Open a site's assets from its record. Filter Pending, approve two, reload, go Back. Press
+each tile and compare the number with the list. Open the quick view from page 2. The same at phone width, and as a
+person who may only read.
 **Release note.** "Discovery: the asset list now has pages, columns you can choose, a site column and the shared filter
 bar. Old links keep working. The numbers beside each subnet are gone; subnets are choices of the Network filter."
 **Upgrade.** Against an API without the new routes: the list shows "could not be loaded" with Retry, tiles have no
@@ -979,8 +1057,8 @@ numbers, everything else on the page works. So the API ships first.
 **Goal.** The Assets tab of Monitoring is the shared list, for the chosen organization.
 
 - **Changes:** `components/monitoring/MonitoringAssetsDashboard.tsx` (thin mount) and its tests, the Assets tab in
-  `MonitoringPage.tsx` and its tests, `monitoringHash.ts` and its tests (`state`, `type`, `sort` are old keys now; `all`,
-  `site`, `q` and the keys of Results stay), the `networkMonitoring` number in
+  `MonitoringPage.tsx` and its tests, `monitoringHash.ts` and its tests (`state`, `type`, `sort` are old keys now;
+  `all`, `site`, `q` and the keys of Results stay), the `networkMonitoring` number in
   `components/sites/record/useSiteNumbers.ts` and its test,
   `docs/testing/ui-coherence/monitoring-discovery/monitoring.md`.
 - **Must not touch:** `components/networkAssets/**`, `components/monitoring/printers/**`, `components/discovery/**`,
@@ -1007,52 +1085,82 @@ search, page 1, `lastSeen desc`.
 
 **Commands.** `npx vitest run src/components/monitoring src/components/sites src/components/monitors
 src/lib/__tests__`; `pnpm pre-pr`.
-**Reviewer in a browser.** Press each tile, sort by Collection, pause SNMP on a row, open its settings. Add an asset. Open
-the list from a site's record and compare the number. Phone width; a person who may only read.
+**Reviewer in a browser.** Press each tile, sort by Collection, pause SNMP on a row, open its settings. Add an asset.
+Open the list from a site's record and compare the number. Phone width; a person who may only read.
 **Release note.** "Monitoring: the asset list now has pages, columns you can choose, a site column and the shared filter
 bar. An asset whose network checks are all retired no longer counts as monitored."
 **Upgrade.** As wave 15; the monitoring number on a site's record is missing until the API is updated.
 
-## Wave 17: Printers
+## Wave 17: Printers, the filter bar
 
-**Goal.** The Supplies tab is the shared list; cards, filter and both exports go on working for both tabs.
+**Goal.** Both tabs of Printers share the filter bar and one filter in the address. The supplies table stays for now.
 
-- **Changes:** `components/monitoring/printers/PrintersPage.tsx`, `PrinterSummaryCards.tsx`, `PrinterUsageTable.tsx`,
-  `printersHash.ts`, `printerFilters.ts`, `printersCsv.ts` and their tests. `PrinterSuppliesTable.tsx` is deleted;
-  `printerHref` and `LoadingLine` move to where `PrinterUsageTable.tsx` can use them. `DEFAULT_PRINTER_FILTERS` and
-  `writePrintersHash` keep their names for `lib/siteLinks.ts`.
-  `lib/__tests__/baselines/no-local-missing-value.txt` (line removed), `e2e-tests/pages/PrintersPage.ts`,
-  `e2e-tests/tests/printer-supplies.spec.ts`,
-  `docs/testing/ui-coherence/monitoring-discovery/monitoring-printers.md`.
-- **Must not touch:** the other files of `components/networkAssets/`, `components/monitoring/*.tsx` outside `printers/`,
-  `monitoring.json`, the API.
+- **Changes** in `components/monitoring/printers/`: `PrintersPage.tsx`, `PrinterSummaryCards.tsx`, `printersHash.ts`,
+  `printerFilters.ts` and their tests. `DEFAULT_PRINTER_FILTERS` and `writePrintersHash` keep their names and what they
+  write for a site, for `lib/siteLinks.ts`.
+- **Must not touch:** `components/networkAssets/**`, `PrinterSuppliesTable.tsx`, `PrinterUsageTable.tsx`,
+  `printersCsv.ts`, `components/monitoring/*.tsx` outside `printers/`, `monitoring.json`, the API.
 - **Builds against:** `GET /monitoring/printers` and `/usage`, unchanged.
 
-**Behaviour.** §6.3. The page holds the filter with `useListFilterHash` and gives it to the list. The source is `static`
-with `whole: true` and `matchesPrinterRow`. The starting order is `supplies asc`. The supplies export takes
-`onSortedRows`; Usage takes the rows that match, computed by the page, since the list is not mounted there. A held filter
-holds both tabs. `StatCard`s stay; a card sets the condition of wave 13.
+**Behaviour.** The page holds the filter with `useListFilterHash` (old key `state` through `PRINTER_LEGACY_KEYS`;
+`site`, `period`, `from`, `to`, `sort` and the tab stay the page's own). `FilterBar` with `printerFields` replaces the
+state select and the search box; site choices come from the printers in the answer. `matchesPrinterRow` replaces
+`filterPrinters` for the table, both exports and the crossing of Usage. A card sets its condition with `replace`. A held
+filter shows `UnreadableFilterState` on both tabs, and no export.
+
+**Tests first**
+
+| Test | Proves |
+|---|---|
+| Each card | Its number equals its list; "Runs out soon" without history has no number and is disabled |
+| Usage with a state and a search | Crossed as before; still says how many printers had no readings |
+| Both exports with a filter | The printers that match, same columns and file names |
+| Old links with `state`, `q`, `site`, `period`, `from`, `to` on both tabs | Unchanged meaning; the address is rewritten once |
+| `state=bogus` | No rows and "This filter cannot be read" on both tabs, exports disabled, until Clear |
+| A filter set on Supplies, then Usage, then Back | The same filter |
+| All organizations | The organization field is offered |
+
+**Commands.** `npx vitest run src/components/monitoring/printers src/lib/siteLinks src/lib/orgLinks src/lib/__tests__`;
+`pnpm pre-pr`.
+**Reviewer in a browser.** Press each card, add a site and a "Runs out within" filter, open Usage, export both. Open the
+printers of a site from its record. Phone width.
+**Release note.** "Printers: the shared filter bar, with filters for site, model, printer state and days until a supply
+runs out."
+**Upgrade.** Same reads as before, so it works with an older API.
+
+## Wave 17b: Printers, the list
+
+**Goal.** The Supplies tab is the shared list.
+
+- **Changes** in `components/monitoring/printers/`: `PrintersPage.tsx`, `printersHash.ts`, `printersCsv.ts`,
+  `PrinterUsageTable.tsx` and their tests. `PrinterSuppliesTable.tsx` is deleted; `printerHref` and `LoadingLine` move
+  to where `PrinterUsageTable.tsx` can use them. Also `lib/__tests__/baselines/no-local-missing-value.txt` (line
+  removed), `e2e-tests/pages/PrintersPage.ts`, `e2e-tests/tests/printer-supplies.spec.ts`,
+  `docs/testing/ui-coherence/monitoring-discovery/monitoring-printers.md`.
+- **Must not touch:** as wave 17.
+- **Builds against:** the same two reads.
+
+**Behaviour.** §6.3. List id `network-assets.printers`, no prefix. The source is `static` with `whole: true`,
+`toPrinterRows` and `matchesPrinterRow`. The starting order is `supplies asc`. The supplies export takes `onSortedRows`;
+Usage and its export keep the rows the page computes, since the list is not mounted there. `supplyHistoryTruncated` goes
+into `networkAssetColumns` as `supplyHistoryMissing`. The old `sort` goes through `PRINTER_LEGACY_SORTS`.
 
 **Tests first**
 
 | Test | Proves |
 |---|---|
 | No sort in the address | What needs attention first; the Supplies header brings it back |
-| Each card | Its number equals its list; "Runs out soon" without history has no number and is disabled |
 | Supplies export after a filter, a sort and a turn to page 2 | All filtered rows, in the shown order, same columns and file name |
 | Both exports, only one answer cut | `-truncated` and the notice on that one alone |
-| Usage with a state and a search | Crossed as today; still says how many printers had no readings |
-| Old links with `state`, `q`, `sort`, `site`, `period`, `from`, `to` on both tabs | Unchanged meaning |
-| `state=bogus` | No rows and "This filter cannot be read" on both tabs |
-| All organizations | Organization column and filter field |
+| History too long to read | The Runs out cells say so, and the supplies export still warns |
+| Old links with each `sort`, both directions | The column of that name |
+| All organizations | The Organization column |
 
-**Commands.** `npx vitest run src/components/monitoring/printers src/lib/siteLinks src/lib/orgLinks src/lib/__tests__`;
-end to end `printer-supplies`; `pnpm pre-pr`. If the wave passes 800 lines, move the export and the Usage crossing into a
-second pull request that follows it.
-**Reviewer in a browser.** Sort by Runs out, turn to page 2, open Usage, go Back, export both. Press each card. All
-organizations and one. Phone width.
-**Release note.** "Printers: the supplies list now has pages, columns you can choose and the shared filter bar. Both
-exports still hold every printer that matches."
+**Commands.** As wave 17, and end to end `printer-supplies`.
+**Reviewer in a browser.** Sort by Runs out, turn to page 2, open Usage, go Back, export both. All organizations and
+one. Phone width.
+**Release note.** "Printers: the supplies list now has pages and columns you can choose. Both exports still hold every
+printer that matches."
 **Upgrade.** Same reads as before, so it works with an older API.
 
 ## Wave 18: Discovery, all organizations
@@ -1067,8 +1175,9 @@ exports still hold every printer that matches."
 
 **Behaviour.** §6.1. The tabs are always shown. Profiles, Jobs, Network map, Network changes and Baselines each show
 `OrgRequiredState` inside their tab, with "Choose an organization to see this tab", and read nothing. The page keeps
-"Choose an organization" as a whole only when the person has none. New scan and New profile are disabled with the reason.
-A link with a site still switches the header first (`hooks/useSiteFromHash.ts`). The organization filter is offered.
+"Choose an organization" as a whole only when the person has none. New scan and New profile are disabled with the
+reason. A link with a site still switches the header first (`hooks/useSiteFromHash.ts`). The organization filter is
+offered.
 
 **Tests first:** each tab with All organizations: list or message, and **no request that needs an organization** (assert
 on the request list); a switch from All to one and back on each tab; `?asset=` with All organizations opens the quick
@@ -1090,8 +1199,8 @@ changes. One customer works.
 **Goal.** Monitoring works with All organizations.
 
 - **Changes:** `components/monitoring/MonitoringPage.tsx` and tests (new file `MonitoringPage.allOrgs.test.tsx`),
-  `components/monitors/NetworkMonitorList.tsx`, `components/snmp/SNMPTemplateList.tsx` and their tests, `lib/routeScope.ts` and its
-  test (`/monitoring`; `/monitoring/printers` stays), `monitoring.md` in the checklists.
+  `components/monitors/NetworkMonitorList.tsx`, `components/snmp/SNMPTemplateList.tsx` and their tests,
+  `lib/routeScope.ts` and its test (`/monitoring`; `/monitoring/printers` stays), `monitoring.md` in the checklists.
 - **Must not touch:** `components/discovery/**`, `components/networkAssets/**`, the API.
 - **Builds against:** the two reads without `orgId`; `GET /monitors?assetId=` and `GET /snmp/templates` as they are.
 
@@ -1099,12 +1208,12 @@ changes. One customer works.
 - **Add network asset** is disabled with its reason; `#add-network-asset` opens the Assets tab with the same words.
 - **Results** asks for an organization inside its tab, except with one asset. Clearing the asset asks again.
 - **Templates** lists templates. The tab does not ask `/snmp/dashboard`; "Used by" shows a missing value with "Choose an
-  organization to see it"; Delete stays disabled with its reason. That the template editor works without an organization is
-  **inferred**: confirm it first. If it does not, opening one shows `OrgRequiredState`.
+  organization to see it"; Delete stays disabled with its reason. That the template editor works without an organization
+  is **inferred**: confirm it first. If it does not, opening one shows `OrgRequiredState`.
 
-**Tests first:** each tab with All organizations and no request that needs an organization; `?assetId=X#checks` lists that
-asset's checks; clearing it; `#add-network-asset`; Templates: use unknown, Delete disabled; with one organization, a
-refused delete (`TEMPLATE_IN_USE`) says why; the header line for the three paths.
+**Tests first:** each tab with All organizations and no request that needs an organization; `?assetId=X#checks` lists
+that asset's checks; clearing it; `#add-network-asset`; Templates: use unknown, Delete disabled; with one organization,
+a refused delete (`TEMPLATE_IN_USE`) says why; the header line for the three paths.
 
 **Commands.** `npx vitest run src/components/monitoring src/components/monitors src/lib/routeScope SNMPTemplateList`;
 `pnpm pre-pr`.
@@ -1116,32 +1225,40 @@ Results and adding an asset ask for an organization."
 
 ## Wave 20: Links
 
-**Goal.** Links on site and organization records use the new addresses.
+**Goal.** Links inside the product write the new addresses, and a test keeps producers and pages together.
 
-- **Changes:** `lib/siteLinks.ts` (`discoveredAssets`, `sitePrinters`, `siteNetworkMonitoring`), `lib/orgLinks.ts`
-  (`orgNetworkAssets`, `orgPrinters`), their tests; in the tests of the records only the expected addresses.
+- **Changes:** `components/discovery/DiscoveryJobList.tsx` and its test (its link writes `assets.profile=`; now
+  `assets.filters=` with the profile condition); `lib/siteLinks.ts` (`discoveredAssets`, `sitePrinters`,
+  `siteNetworkMonitoring`) and `lib/orgLinks.ts` (`orgNetworkAssets`, `orgPrinters`) with their tests. These five write
+  a tab and a site, which stay valid, so they change only where they still go through a helper of an old filter.
 - **Must not touch:** the pages, `components/monitoring/printers/**`, `components/networkAssets/**`.
 
 **Tests first:** each producer's address, read by the page's own hash reader and filter codec, gives the intended site,
-filter and tab. The tests do so today for the old form; keep that form of test. No address contains an old key.
+filter and tab. The tests of the two link files do so today for the old form; keep that form of test and add the job
+link. A search over the producers finds no old key (`assets.status`, `assets.type`, `assets.profile`, `assets.subnet`,
+`state=`).
 
-**Commands.** `npx vitest run src/lib/siteLinks src/lib/orgLinks src/components/sites src/components/organizations`;
-`pnpm pre-pr`.
-**Reviewer in a browser.** Follow every network link of a site and of an organization record.
+**Commands.** `npx vitest run src/lib/siteLinks src/lib/orgLinks src/components/sites src/components/organizations
+src/components/discovery`; `pnpm pre-pr`.
+**Reviewer in a browser.** Follow every network link of a site and of an organization record, and the assets link of a
+job.
 **Release note.** None. **Upgrade.** No request. Old bookmarks keep working (wave 11).
 
 ## Wave 21: Clean-up
 
 **Goal.** Nothing of the old lists is left, and a new hand-drawn one fails a test.
 
-- **Creates:** `lib/__tests__/no-new-network-asset-tables.test.ts`, in the form of `no-new-device-tables.test.ts`, with
-  an empty baseline.
+- **Creates:** `lib/__tests__/no-new-network-asset-tables.test.ts`, in the form of `no-new-device-tables.test.ts`: a
+  file that draws table rows and imports the asset types or reads one of the asset routes. Its baseline holds only files
+  that draw something else with those types, each with its reason (`NetworkChangeStates.tsx` draws the states of one
+  change).
 - **Changes:** every file that imports types from `DiscoveredAssetList` now imports from
   `components/networkAssets/assetTypes.ts` (find them with a search for `DiscoveredAssetList'`; about 30 with tests, in
   `components/devices/**`, `components/discovery/**`, `components/monitoring/**`). `DiscoveryPage.tsx` mounts the list
   from a file named for what it is, `components/discovery/DiscoveryAssetsTab.tsx`, and `DiscoveredAssetList.tsx` is
-  deleted with its line in `no-silent-mutations.test.ts`. Unused texts leave `discovery.json` and `monitoring.json` in all
-  eight locales, with `locales/humanizedKeyBaseline.json` and the caps in `translationCoverage.test.ts`.
+  deleted with its line in `no-silent-mutations.test.ts`. Unused texts leave `discovery.json`, `monitoring.json` and
+  `common.json` (`longTail.monitoring.MonitoringAssetsDashboard.*`, where the Monitoring list has its texts today) in
+  all eight locales, with `locales/humanizedKeyBaseline.json` and the caps in `translationCoverage.test.ts`.
   `docs/agents/ui-coherence.md`: one line that names the shared asset list and the guard.
 - **Must not touch:** behaviour. `GET /discovery/assets` and `GET /monitoring/assets` stay for their other users (§3.2).
 
@@ -1168,17 +1285,20 @@ raw key.
   organizations or already has one (baselines): `routes/discovery.ts`, `routes/monitors.ts` and the panels of the tabs.
   Waits for waves 18 and 19, and for a look at how people use the message in the tab.
 - **A "Not responding" filter** (decision 6). Needs a stored reachability state that is kept true as time passes, so it
-  starts with a design: `services/assetReachability.ts`, the workers that write scans, polls and checks, and a migration.
-  Waits for that design.
+  starts with a design: `services/assetReachability.ts`, the workers that write scans, polls and checks, and a
+  migration. Waits for that design.
 - **One page in place of Discovery and Monitoring** (decision 1). A product decision after people have used both on the
   shared list. Files: the two pages, the navigation, redirects for the old addresses. Waits for wave 21.
 
 ## What the plan decided beyond the spec
 
-- The ten parts became 21 waves, so that more of them run at once. Texts and shared types come first, in waves 1 and 2.
-- Printer rules (wave 13) are apart from the Printers page (wave 17), and links (20) apart from the clean-up (21).
+- The ten parts became 23 waves (6b and 17b are waves of their own), so that more of them run at once. Texts and shared
+  types come first, in waves 1 and 2.
+- Printers takes the filter bar first (17) and the list second (17b). Its rules (13) are apart from both, and links (20)
+  apart from the clean-up (21).
 - `lib/routeScope.ts` changes once for each page, so wave 19 follows wave 18.
 - `NetworkAssetListRow` keeps what only the asset read knows in `facts`, which is null on Printers, because the printers
   answer does not carry it.
 - On all three pages the page holds the filter (addition 6), so that a tile replaces filter and search in one write.
+- The summary also answers the sites that hold assets, because with All organizations the page has no list of sites.
 - `lastSeen` filters on the same value as its column shows: last seen, else first seen.
