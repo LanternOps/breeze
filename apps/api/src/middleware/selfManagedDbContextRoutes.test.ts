@@ -11,6 +11,9 @@ describe('isSelfManagedDbContextRoute', () => {
     ['GET', '/api/v1/sso/step-up/device-move/options'],
     ['POST', '/api/v1/sso/step-up/device-move/start'],
     ['GET', `/api/v1/sso/step-up/device-move/result/${'a'.repeat(64)}`],
+    // Asset "Check now" (#14322): the pending stamp commits before the wait.
+    ['POST', '/api/v1/discovery/assets/3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f/probe'],
+    ['POST', '/api/v1/discovery/assets/3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f/probe/'],
     ['POST', '/api/v1/devices/bulk/commands'],
     ['POST', '/api/v1/devices/bulk/commands/'],
     ['POST', '/api/v1/devices/abc-123/commands'],
