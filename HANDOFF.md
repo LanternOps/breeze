@@ -1,6 +1,6 @@
 # Handoff: organization and site pages
 
-PR: #15507, https://github.com/LanternOps/breeze/pull/15507 (branch `fix/organization-pages-say-more`, tip `e6ba811b1d`, `main` merged in).
+PR: #15507, https://github.com/LanternOps/breeze/pull/15507 (branch `fix/organization-pages-say-more`, tip `59c24c44a4`, `main` merged in). Round 2 is at the end and replaces what it corrects above.
 
 ## Findings
 
@@ -82,7 +82,7 @@ Seen red first:
 
 ## Review
 
-Review run: in-session reviewer subagent. Nine findings: eight fixed, one kept on purpose (a click on a site's row no longer opens it). Not done: no test fails when a new kind of data falls into "Other records" in the merge preview. The summary is a comment on the PR.
+Review run: in-session reviewer subagent. Nine findings: eight fixed, one kept on purpose (a click on a site's row no longer opens it). A test for new kinds of data in the merge preview came in round 2. The summary is a comment on the PR.
 
 ## Refused calls
 
@@ -104,3 +104,48 @@ None.
 ## Release note
 
 Organization and site pages: the Sites list can be sorted, paged and searched by address or contact. An organization's Tickets tab has a search and pages. Searches and filters stay after a reload. A site can be deleted from its own page.
+
+## Round 2
+
+An independent review read `e6ba811b1d`. All five points are fixed, on the same branch and PR.
+
+| # | Point | What it does now |
+|---|---|---|
+| 1 | Merge preview | Heading "Records of this organization". Each group says how many records move, stay with the old organization or are permanently deleted, for example "Devices: 20 will move; 6 will be permanently deleted". The moving parts add up to the total of the server. Records that move but collide with one of the surviving organization are named as a part of the moving number ("2 of them will not be kept"), because the server counts them in its total. |
+| 2 | Activity, a page past the end | A late answer is dropped after the tab or page was left, also when Back already shows another address while this page is still on screen. |
+| 3 | Ticket search | The box takes 200 characters. A longer value in the address is cut before the request, and the box shows what was searched. `SearchBox` has a new optional `maxLength`. |
+| 4 | Sites without `sites:write` | The test looks at the menu button. The same test runs with the permission and opens the menu: Edit and Delete. |
+| 5 | Groups of the merge preview | New groups "Manual assets and checkouts" and "Custom fields, variables and saved filters". A test reads the merge registry as text and fails when a table falls into "Other records" and is not in the list of twelve accepted ones. |
+
+One file outside the web app changed: `.github/scripts/classify-pr-paths.sh`. The test of point 5 reads a file of the API, and the repository's own check asks for a rule that runs the web tests when that file changes. The merge paragraph in the docs (`reference/organizations-and-sites.mdx`) says the new wording.
+
+### Seen red first
+
+- Points 1, 2, 3 and 5: 20 failed, 86 passed, in five test files.
+- Point 4: a fault in a test, so there was no fault in the page to see red. With the permission given to the case without it, the test fails, on the Add button and, with that line taken out, on the menu button.
+- The registry test was already green for the tables of today. With a made-up table added to the registry it fails and names it. The registry was put back.
+
+### Checks
+
+On `77130c3bb9`, with `main` merged:
+
+- Named web suites: 566 files, 9175 passed, 1 todo.
+- `pnpm pre-pr`: exit 0, 59 checks passed.
+- An earlier `pnpm pre-pr` failed on `ci-area-gating.test.mjs`, which asked for the CI rule above. With the rule it passes (241 tests).
+
+`main` moved once more after that. The last merge brought six files (agent guides, the PR template, API tests) and nothing these checks read, so they were not run again on the tip.
+
+### Not verified
+
+- Browser, Playwright, and the other suites, as in round 1. No Playwright file uses the changed texts.
+- The new translations were not read by native speakers.
+- The registry test reads the core registry. Tables that extensions add at run time are not in it; they show as "Other records" unless a rule fits their name.
+
+### Left
+
+- A site that holds only Quick Support devices: needs the API.
+- Ctrl-click on Printers, Backups and Custom fields.
+
+### Refused calls
+
+None.
