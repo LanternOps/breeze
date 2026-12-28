@@ -6,6 +6,7 @@ import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
 import { isolationUpgradeFloorRefusal } from './networkIsolation/upgradeFloor';
 import { agentOsFloorRefusal, commandOsFloorComponent } from './agentOsFloorCommands';
+import { type DR_RUN_STOPPED, drRunDeliveryRefusal, needsDrRunCheck, type REHEARSAL_NOT_SUPPORTED } from './drRehearsalDelivery';
 import type { OsFloorHoldReason } from './agentOsFloor';
 import {
   commandStoredAsCancelled,
@@ -14,6 +15,7 @@ import {
   type DeviceCommandCancelSubject,
 } from './commandCancelPropagation';
 import { createAuditLogAsync } from './auditService';
+import { CommandTypes } from './commandTypes';
 import {
   createDeviceExecuteBatchGate,
   TrustDeniedError,
@@ -32,6 +34,7 @@ import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandI
 import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
 import type { UserPermissions } from './permissions';
 import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
+import { threatRestoreDeliveryCancel, THREAT_RESTORE_NOT_SUPPORTED_CANCEL_REASON } from './threatActions';
 import {
   AUTHORIZATION_REVOKED_REASON,
   loadSubjectAuthorities,
@@ -63,6 +66,12 @@ export type ClaimCancelReason =
   | 'submitter_org_erased'
   /** A per-type revalidation found the authority the row was issued under gone. */
   | 'scope_changed'
+  /**
+   * #15470: a CIS fix has no active approver who holds devices:execute for the
+   * device, its organization and its site
+   * (services/deviceActionCommandRevalidation.ts).
+   */
+  | 'approver_not_authorized'
   /**
    * #12493: a queued install from a job that names its patches (the AI
    * `manage_patches` install) has at least one patch that is no longer
@@ -111,6 +120,8 @@ export type ClaimCancelReason =
    * it was queued (services/deviceLock.ts `lockDeliveryCancel`).
    */
   | typeof LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON
+  /** The restore of a quarantined file, for an agent below the version it needs (services/threatActions.ts). */
+  | typeof THREAT_RESTORE_NOT_SUPPORTED_CANCEL_REASON
   | 'isolation_episode_mismatch'
   | 'network-isolation-version-floor'
   /**
@@ -121,6 +132,13 @@ export type ClaimCancelReason =
   | OsFloorHoldReason
   /** The verification a `caller_verify` row was queued for is not `pending` any more, or is gone. */
   | 'caller_verification_ended'
+  /**
+   * A restore command of a DR rehearsal whose step type has no rehearsal form
+   * (services/drRehearsalDelivery.ts). The run fails with it.
+   */
+  | typeof REHEARSAL_NOT_SUPPORTED
+  /** A restore command of a DR run that a person stopped (same module). */
+  | typeof DR_RUN_STOPPED
   /** The row carries its own absolute expiry and it has passed. */
   | 'expired'
   /** A type that REQUIRES revalidation had none registered — fail closed. */
@@ -228,7 +246,7 @@ export type ClaimCancellation = {
   id: string;
   reason: ClaimCancelReason;
   detail?: Readonly<Record<string, unknown>>;
-  /** A sentence for the command history, written as `result.error` (#14375 lock). */
+  /** A sentence for the command history, written as `result.error` (#14375 lock, threat restore). */
   error?: string;
   recordReasonOnOwner?: true;
   /** What the claim left out before it cancelled the rest ({@link CommandRevalidationCancel}). */
@@ -526,6 +544,8 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
   'repair_package',
   'verify_packages',
+  // #15470: a CIS fix waits for its device for days (deviceActionCommandRevalidation.ts).
+  'apply_cis_remediation',
 ]);
 
 const NO_SUBJECT = { kind: 'none' } as const;
@@ -733,7 +753,7 @@ function needsIsolationRevalidation(row: CommandRevalidationRow): boolean {
 
 /** Built-in revalidations that read the database, so they run in a savepoint. */
 function needsBuiltInRevalidation(row: CommandRevalidationRow): boolean {
-  return needsIsolationRevalidation(row) || commandOsFloorComponent(row.type) !== null;
+  return needsIsolationRevalidation(row) || commandOsFloorComponent(row.type) !== null || needsDrRunCheck(row);
 }
 
 /**
@@ -765,6 +785,8 @@ export async function revalidateCommandForDelivery(
     const refusal = await agentOsFloorRefusal(reader, row);
     if (refusal) return refusal;
   }
+  const drRunRefusal = await drRunDeliveryRefusal(reader, row);
+  if (drRunRefusal) return drRunRefusal;
   const revalidate = commandRevalidations[row.type];
   if (!revalidate) {
     return REVALIDATION_REQUIRED_TYPES.has(row.type) ? 'authority_unavailable' : null;
@@ -812,7 +834,7 @@ export function __resetEligibilityFaultThrottleForTests(): void {
  * has not migrated) leaves the claim transaction usable and the caller can
  * hold the row instead of aborting the whole heartbeat.
  */
-async function resolveRequesterActive(tx: Tx, userId: string, orgId: string): Promise<boolean> {
+export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId: string, orgId: string): Promise<boolean> {
   return tx.transaction(async (sp) => {
     const rows = (await sp.execute(
       sql`SELECT public.breeze_command_requester_is_active(${userId}::uuid, ${orgId}::uuid) AS active`,
@@ -1167,6 +1189,16 @@ export async function partitionClaimable(
       }
     }
 
+    // The same for the restore of a quarantined file: the version rule of
+    // admission, on the agent the device runs now.
+    if (row.type === CommandTypes.SECURITY_THREAT_RESTORE) {
+      const restoreCancel = threatRestoreDeliveryCancel(device);
+      if (restoreCancel) {
+        cancelled.push({ id: row.id, ...restoreCancel });
+        continue;
+      }
+    }
+
     // Workstation prompts created before the tier went dark (or while the
     // feature is off) are not handed to an agent: held, not cancelled, so the
     // row stays pending and expires normally, or resumes if re-enabled.
@@ -1342,6 +1374,7 @@ export async function partitionClaimable(
         // patch result rows; every other claim cancel keeps the generic one.
         ...(c.recordReasonOnOwner ? { patchCancelReason: c.reason } : {}),
         ...(audited ? { claimCancelReason: c.reason } : {}),
+        ...(c.error ? { sentence: c.error } : {}),
       });
       if (audited) {
         auditSubjects.push({

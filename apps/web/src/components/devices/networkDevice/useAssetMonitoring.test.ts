@@ -159,4 +159,24 @@ describe('useAssetMonitoring', () => {
 
     expect(fetchWithAuthMock.mock.calls.length).toBe(before + 4);
   });
+
+  it('keeps the newest answer when an older read comes back after it (F2)', async () => {
+    routeFetch();
+    let answerOld: (response: Response) => void = () => {};
+    let reads = 0;
+    const route = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string) => {
+      if (url !== `/monitoring/assets/${ASSET_ID}`) return route(url);
+      reads += 1;
+      return reads === 1
+        ? new Promise<Response>((resolve) => { answerOld = resolve; })
+        : Promise.resolve(json({ ...assetPayload, snmpDevice: { ...assetPayload.snmpDevice, pollingInterval: 60 } }));
+    });
+    const { result } = renderHook(() => useAssetMonitoring(ASSET_ID));
+    await act(async () => { await result.current.reload(); });
+    expect(result.current.snmpDevice?.pollingInterval).toBe(60);
+    await act(async () => { answerOld(json(assetPayload)); });
+    expect(result.current.snmpDevice?.pollingInterval).toBe(60);
+    expect(result.current.loaded).toBe(true);
+  });
 });

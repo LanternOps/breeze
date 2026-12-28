@@ -11,17 +11,19 @@ import {
   ShieldCheck,
   ShieldOff,
   Trash2,
+  Undo2,
 } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { formatNumber, friendlyFetchError } from "@/lib/utils";
 import { errorKindOf, HttpError, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import { runAction, ActionError } from "@/lib/runAction";
-import type { YaraThreatRuleView } from "@breeze/shared";
+import type { ThreatActionFailure, YaraThreatRuleView } from "@breeze/shared";
 import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 import ThreatRulePanel from "./ThreatRulePanel";
+import { threatStatusLabel } from "./securityLabels";
 import {
   ThreatActionDialog,
   threatActionLabel,
@@ -37,7 +39,7 @@ import { getThreatDetails } from "./detectionRules/ruleSetsApi";
 import { SEVERITY_CHIP } from "../shared/chipTones";
 
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
-type ThreatStatus = "active" | "quarantined" | "removed";
+type ThreatStatus = "active" | "quarantined" | "removed" | "restored";
 type BreezeThreatAction = "quarantine" | "restore" | "remove";
 type ThreatDetailData = {
   id: string;
@@ -54,6 +56,7 @@ type ThreatDetailData = {
   providerId?: string;
   provider?: { id?: string; name?: string } | null;
   removedAt?: string | null;
+  restoredAt?: string | null;
 };
 type TimelineEvent = {
   id: string;
@@ -67,12 +70,14 @@ type TimelineEvent = {
 };
 /**
  * What the device can still do. Quarantining moves the file away and removing
- * deletes it: after either, the file is no longer at its path.
+ * deletes it: after either, the file is no longer at its path. A restored file
+ * is back there because somebody decided so: nothing more is offered.
  */
 const OFFERED: Record<ThreatStatus, readonly BreezeThreatAction[]> = {
   active: ["quarantine", "remove"],
   quarantined: ["restore"],
   removed: [],
+  restored: [],
 };
 const ACTION_ICON = { quarantine: Shield, restore: CheckCircle2, remove: Trash2 };
 const severityBadge: Record<ThreatSeverity, string> = {
@@ -132,6 +137,7 @@ export default function ThreatDetail({
   // null = the related-threats read failed (shown as an error, not as "none").
   const [relatedThreats, setRelatedThreats] = useState<RelatedThreats | null>(NO_RELATED);
   const [rule, setRule] = useState<YaraThreatRuleView | null>(null);
+  const [failure, setFailure] = useState<ThreatActionFailure | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
   const [request, setRequest] = useState<ThreatActionRequest | null>(null);
@@ -168,6 +174,7 @@ export default function ThreatDetail({
       const selected = details.threat as unknown as ThreatDetailData;
       setThreat(selected);
       setRule(details.rule ?? null);
+      setFailure(details.lastActionFailure ?? null);
       // A failed related read is surfaced, never shown as "no related threats".
       const related = await readRelated(selected);
       if (isCurrent()) setRelatedThreats(related);
@@ -198,6 +205,11 @@ export default function ThreatDetail({
     quarantine: t("securityThreatDetail.quarantineQueued"),
     restore: t("securityThreatDetail.restoreQueued"),
     remove: t("securityThreatDetail.removeQueued"),
+  };
+  const failureMessage: Record<BreezeThreatAction, string> = {
+    quarantine: t("securityThreatDetail.quarantineFailed"),
+    restore: t("securityThreatDetail.restoreFailed"),
+    remove: t("securityThreatDetail.removeFailed"),
   };
   const ask = (action: BreezeThreatAction) => {
     if (!threat || hasThreatRequest(threatRequestKey(threat.id))) return;
@@ -233,7 +245,8 @@ export default function ThreatDetail({
     ];
     // Only events with a real record. The API does not stamp quarantine time
     // (quarantine leaves resolved_at null), so that entry shows the reported
-    // state without a timestamp; removal is stamped by `removedAt`.
+    // state without a timestamp; removal is stamped by `removedAt`, a restore by
+    // `restoredAt`.
     if (threat.status === "quarantined") {
       events.push({
         id: `${threat.id}-quarantined`,
@@ -254,6 +267,15 @@ export default function ThreatDetail({
         ),
         timestamp: threat.removedAt ?? null,
         icon: ShieldCheck,
+      });
+    }
+    if (threat.status === "restored") {
+      events.push({
+        id: `${threat.id}-restored`,
+        title: t("securityThreatDetail.fileRestored"),
+        description: t("securityThreatDetail.fileWasPutBack"),
+        timestamp: threat.restoredAt ?? null,
+        icon: Undo2,
       });
     }
     return events;
@@ -366,7 +388,7 @@ export default function ThreatDetail({
                   {t("securityThreatDetail.status")}
                 </p>
                 <p className="text-sm font-medium">
-                  {t(/* i18n-dynamic */ `securityThreatList.${threat.status}`)}
+                  {threatStatusLabel(threat.status, t)}
                 </p>
               </div>
               <div className="sm:col-span-2">
@@ -399,6 +421,19 @@ export default function ThreatDetail({
                 );
               })}
             </div>
+            {/* Only while the action can be tried again: after that it is history. */}
+            {failure && OFFERED[threat.status]?.includes(failure.action) && (
+              <div
+                data-testid="security-threat-action-failure"
+                className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+              >
+                <p className="font-medium text-destructive">{failureMessage[failure.action]}</p>
+                <p className="break-words">
+                  {failure.error || t("securityThreatDetail.failedWithoutReason")}
+                </p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(failure.at)}</p>
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -453,7 +488,7 @@ export default function ThreatDetail({
                 <span className="text-muted-foreground">
                   {t("securityThreatDetail.threatStatus")}
                 </span>
-                <span className="font-medium">{t(/* i18n-dynamic */ `securityThreatList.${threat.status}`)}</span>
+                <span className="font-medium">{threatStatusLabel(threat.status, t)}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">

@@ -83,10 +83,10 @@ it('requires a transaction so a binding failure cannot leave a standalone workfl
 it('uses the shared winner, including converted sources, for broad workflow coverage', async () => {
   const tx: any = { select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ policyId: 'policy' }] }) }) }) };
   const automation = { id: 'workflow', trigger: { filter: { _policyWorkflow: { policyId: 'policy', sourceId: 'child-source' } } } };
-  vi.mocked(resolveAutomationAssignmentForDevice).mockResolvedValue({ configPolicyId: 'child', automations: [{ id: 'child-source', retiredAt: new Date() } as never] });
+  vi.mocked(resolveAutomationAssignmentForDevice).mockResolvedValue({ configPolicyId: 'child', deviceOrgId: 'org', automations: [{ id: 'child-source', retiredAt: new Date() } as never] });
   expect(await policyWorkflowApplies(automation as never, 'device', tx)).toBe(true);
   expect(resolveAutomationAssignmentForDevice).toHaveBeenLastCalledWith('device', tx);
-  vi.mocked(resolveAutomationAssignmentForDevice).mockResolvedValue({ configPolicyId: 'parent', automations: [{ id: 'parent-source' } as never] });
+  vi.mocked(resolveAutomationAssignmentForDevice).mockResolvedValue({ configPolicyId: 'parent', deviceOrgId: 'org', automations: [{ id: 'parent-source' } as never] });
   expect(await policyWorkflowApplies(automation as never, 'device', tx)).toBe(false);
 });
 

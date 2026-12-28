@@ -9,11 +9,11 @@ let mounts = 0;
 vi.mock('./MonitoringAssetsDashboard', async () => {
   const { useEffect } = await import('react');
   return {
-    default: ({ showAllInitially }: { showAllInitially?: boolean }) => {
+    default: () => {
       useEffect(() => {
         mounts += 1;
       }, []);
-      return <div data-testid="assets-tab" data-show-all={String(!!showAllInitially)} />;
+      return <div data-testid="assets-tab" />;
     },
   };
 });
@@ -32,14 +32,14 @@ import MonitoringPage from './MonitoringPage';
 
 describe('MonitoringPage — after Add network asset (#11824)', () => {
   it('re-reads the Assets list showing all assets', () => {
-    window.history.pushState({}, '', '/monitoring');
+    // A filter that would hide the new asset goes with it.
+    window.history.pushState({}, '', '/monitoring#assets&state=paused&q=old');
     render(<MonitoringPage />);
-    expect(screen.getByTestId('assets-tab')).toHaveAttribute('data-show-all', 'false');
     const before = mounts;
 
     fireEvent.click(screen.getByTestId('stand-in-created'));
 
-    expect(screen.getByTestId('assets-tab')).toHaveAttribute('data-show-all', 'true');
+    expect(window.location.hash).toBe('#assets&all=1');
     expect(mounts).toBe(before + 1);
   });
 });

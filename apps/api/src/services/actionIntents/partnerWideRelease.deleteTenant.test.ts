@@ -81,7 +81,7 @@ vi.mock('../mcpPrincipalAuth', () => ({
 }));
 
 // Release collaborators with their own suites (same treatment as revalidateRelease.test.ts).
-vi.mock('../aiTools', () => ({ getToolTier: vi.fn(() => 3) }));
+vi.mock('../aiTools', () => ({ getToolTier: vi.fn(() => 3), aiTools: new Map() }));
 vi.mock('../aiGuardrails', () => ({
   checkToolPermission: vi.fn(async () => null),
   checkPermissionRequirements: vi.fn(async () => null),

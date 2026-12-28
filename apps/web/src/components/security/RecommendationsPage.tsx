@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -26,6 +27,9 @@ import {
   readBody,
   useRead,
 } from "../shared/states";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
+import { securityPartPage } from "./securityPosture";
+import { addressWithKeys, pageFrom, useAddressKeys } from "./useAddressKeys";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { usePermissions } from "../../lib/permissions";
@@ -87,12 +91,21 @@ const impactColor: Record<string, string> = {
   medium: "text-warning-ink",
   low: "text-primary-ink",
 };
+const ADDRESS_KEYS = ["priority", "category", "status", "page"] as const;
+const KNOWN = {
+  priority: ["critical", "high", "medium", "low"],
+  category: ["antivirus", "firewall", "encryption", "password_policy", "admin_accounts", "patch_compliance", "vulnerability_management"],
+  status: ["open", "completed", "dismissed"],
+};
+const ACTION_DONE = { complete: "completeDone", dismiss: "dismissDone", reopen: "reopenDone" } as const;
 type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
 export default function RecommendationsPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
-  const [priorityFilter, setPriorityFilter] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS, KNOWN);
+  const { priority: priorityFilter, category: categoryFilter, status: statusFilter } = address;
+  // Another filter is another list, and it starts at page 1.
+  const setFilter = (key: "priority" | "category" | "status", value: string) => setAddress({ [key]: value, page: "" });
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const categoryLabels: Record<string, string> = {
     antivirus: t("securityRecommendationsPage.antivirus"),
@@ -111,11 +124,9 @@ export default function RecommendationsPage() {
   if (categoryFilter) filters.set("category", categoryFilter);
   if (statusFilter) filters.set("status", statusFilter);
   const filtered = filters.size > 0;
-  // Another filter or organization is another list, and it starts at page 1.
   const listKey = `${currentOrgId ?? ""}|${filters}`;
-  const [pageOf, setPageOf] = useState({ listKey, page: 1 });
-  const page = pageOf.listKey === listKey ? pageOf.page : 1;
-  const goToPage = (next: number) => setPageOf({ listKey, page: next });
+  const page = pageFrom(address.page);
+  const goToPage = (next: number) => setAddress({ page: next > 1 ? String(next) : "" });
   // The summary counts the organization's whole list, so it stays while another filter is read.
   const lastSummary = useRef<{ orgId: string | null; summary: Summary | null }>({ orgId: null, summary: null });
   const answer = useRead(`${listKey}|${page}`, async (_key, signal) => {
@@ -136,7 +147,21 @@ export default function RecommendationsPage() {
     rowsOf: (page: RecommendationsAnswer) => page.recs.length,
     pagesOf: (page: RecommendationsAnswer) => page.pagination?.totalPages ?? 1,
   });
-  const { data, error, loading, reload } = read;
+  const { data, error, loading, reload: reloadList } = read;
+  // The answer's own count of critical and high holds completed and dismissed
+  // ones too, so the open ones are counted from their list.
+  const urgent = useRead(`${currentOrgId ?? ""}|open-urgent`, async (_key, signal) => {
+    const json = await readBody<{ data?: Recommendation[] }>(
+      await fetchWithAuth("/security/recommendations?status=open&limit=100", { signal }),
+    );
+    if (!Array.isArray(json.data)) throw new Error("[RecommendationsPage] the answer holds no list");
+    return json.data.filter((rec) => rec.priority === "critical" || rec.priority === "high").length;
+  });
+  const reloadUrgent = urgent.reload;
+  const reload = () => {
+    reloadList();
+    reloadUrgent();
+  };
   const recs = data?.recs ?? [];
   const summary = data
     ? data.summary
@@ -153,7 +178,7 @@ export default function RecommendationsPage() {
   // Always acts on ONE explicit org — the row's — never "all orgs". In the
   // All-organizations view there is no ambient org, so the API 400s without it.
   const handleAction = async (
-    id: string,
+    { id, title }: Recommendation,
     orgId: string,
     action: "complete" | "dismiss" | "reopen",
   ) => {
@@ -165,6 +190,7 @@ export default function RecommendationsPage() {
             orgIdOverride: orgId,
           }),
         errorFallback: t("securityRecommendationsPage.actionFailed"),
+        successMessage: t(/* i18n-dynamic */ `securityRecommendationsPage.${ACTION_DONE[action]}`, { title, org: orgName(orgId) }),
       });
     } catch (err) {
       // runAction already toasted the failure (#2472: it must be visible even
@@ -201,11 +227,10 @@ export default function RecommendationsPage() {
   const notMeasured = summary?.noDataDevices === null;
   const counts = notMeasured ? null : summary;
   const stat = (value: number | null | undefined) => (value == null ? "—" : formatNumber(value));
-  const clearFilters = () => {
-    setPriorityFilter("");
-    setCategoryFilter("");
-    setStatusFilter("");
-  };
+  const clearFilters = () => setAddress({ priority: "", category: "", status: "", page: "" });
+  /** The list under one status and no other filter: what a tile counts. */
+  const listHref = (status: string) =>
+    counts ? addressWithKeys("/security/recommendations", { priority: "", category: "", status, page: "" }) : undefined;
   return (
     <div className="space-y-6" data-testid="recommendations-page">
       <SecurityPageHeader
@@ -222,23 +247,26 @@ export default function RecommendationsPage() {
           icon={Sparkles}
           label={t("securityRecommendationsPage.total")}
           value={stat(counts?.total)}
+          href={listHref("")}
         />
         <SecurityStatCard
           icon={Lightbulb}
           label={t("securityRecommendationsPage.open")}
           value={stat(counts?.open)}
+          href={listHref("open")}
           variant={counts ? "warning" : "default"}
         />
         <SecurityStatCard
           icon={Sparkles}
           label={t("securityRecommendationsPage.criticalHigh")}
-          value={stat(counts?.criticalAndHigh)}
+          value={stat(counts ? urgent.data : null)}
           variant={counts ? "danger" : "default"}
         />
         <SecurityStatCard
           icon={Check}
           label={t("securityRecommendationsPage.completed")}
           value={stat(counts?.completed)}
+          href={listHref("completed")}
           variant={counts ? "success" : "default"}
         />
         <SecurityStatCard
@@ -263,7 +291,7 @@ export default function RecommendationsPage() {
         <FilterSelect
           label={t("securityRecommendationsPage.priorityFilterLabel")}
           value={priorityFilter}
-          onChange={(e) => setPriorityFilter(e.target.value)}
+          onChange={(e) => setFilter("priority", e.target.value)}
           className="h-10"
         >
           <option value="">
@@ -281,7 +309,7 @@ export default function RecommendationsPage() {
         <FilterSelect
           label={t("securityRecommendationsPage.categoryFilterLabel")}
           value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
+          onChange={(e) => setFilter("category", e.target.value)}
           className="h-10"
         >
           <option value="">
@@ -312,7 +340,7 @@ export default function RecommendationsPage() {
         <FilterSelect
           label={t("securityRecommendationsPage.statusFilterLabel")}
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => setFilter("status", e.target.value)}
           className="h-10"
         >
           <option value="">
@@ -328,7 +356,19 @@ export default function RecommendationsPage() {
         </FilterSelect>
       </div>
 
+      <p className="text-sm text-muted-foreground">
+        {t("securityRecommendationsPage.reopensOnReading")}
+      </p>
+
       <StateRegion label={t("securityRecommendationsPage.securityRecommendations")}>
+        {data !== null && !error && urgent.error && (
+          <ReadFailed
+            message={t("securityRecommendationsPage.urgentCountFailed")}
+            onRetry={reload}
+            retrying={urgent.loading}
+            testId="recommendations-urgent-error"
+          />
+        )}
         {data !== null && error && (
           <ReadFailed
             variant="warning"
@@ -355,7 +395,7 @@ export default function RecommendationsPage() {
             testId="recommendations-not-measured"
           />
         ) : recs.length === 0 && filtered ? (
-          <NoMatchState onClearFilters={clearFilters} testId="recommendations-no-match" />
+          <NoMatchState object={t('common:stateParts.objects.recommendations')} onClearFilters={clearFilters} testId="recommendations-no-match" />
         ) : recs.length === 0 ? (
           <EmptyState
             title={t("securityRecommendationsPage.nothingToFixTitle")}
@@ -430,6 +470,12 @@ export default function RecommendationsPage() {
                   )}
                 </div>
 
+                {securityPartPage(rec.category) && (
+                  <a href={securityPartPage(rec.category)} onClick={(event) => claimSamePageHashClick(event)} className="mt-3 inline-block text-xs text-primary hover:underline">
+                    {t("securityRecommendationsPage.openPage", { page: categoryLabels[rec.category] ?? rec.category })}
+                  </a>
+                )}
+
                 {rec.steps.length > 0 && (
                   <div className="mt-3">
                     <button
@@ -470,7 +516,7 @@ export default function RecommendationsPage() {
                     key={o.orgId}
                     className="mt-2 flex flex-wrap items-center gap-2"
                   >
-                    {(rec.orgs ?? []).length > 1 && (
+                    {((rec.orgs ?? []).length > 1 || !currentOrgId) && (
                       <span className="text-xs font-medium">
                         {orgName(o.orgId)} · {recommendationStatusLabel(o.status, t)}
                       </span>
@@ -478,7 +524,7 @@ export default function RecommendationsPage() {
                     {!canAct ? null : o.status !== "open" ? (
                       <button
                         type="button"
-                        onClick={() => handleAction(rec.id, o.orgId, "reopen")}
+                        onClick={() => handleAction(rec, o.orgId, "reopen")}
                         className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
                       >
                         {t("securityRecommendationsPage.reopen")}
@@ -487,7 +533,7 @@ export default function RecommendationsPage() {
                       <>
                         <button
                           type="button"
-                          onClick={() => handleAction(rec.id, o.orgId, "complete")}
+                          onClick={() => handleAction(rec, o.orgId, "complete")}
                           className="inline-flex items-center gap-1 rounded-md border bg-success/10 px-2.5 py-1 text-xs font-medium text-success-ink hover:bg-success/20"
                         >
                           <Check className="h-3 w-3" />
@@ -495,7 +541,7 @@ export default function RecommendationsPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleAction(rec.id, o.orgId, "dismiss")}
+                          onClick={() => handleAction(rec, o.orgId, "dismiss")}
                           className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
                         >
                           <X className="h-3 w-3" />

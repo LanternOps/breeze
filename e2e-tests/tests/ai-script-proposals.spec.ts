@@ -190,7 +190,7 @@ test.describe('AI script proposals', () => {
     const page = new ScriptProposalsPage(authedPage);
     await page.gotoScripts();
     await expect(authedPage.getByRole('columnheader', { name: 'Origin' })).toBeVisible();
-    await authedPage.getByTestId('script-origin-filter').selectOption('ai_proposal');
+    await authedPage.getByTestId('script-filter-quick-ai-proposal').click();
     await expect(authedPage.getByTestId(`script-table-row-${promotedScriptId}`)).toBeVisible();
     await expect(authedPage.getByTestId('script-table').getByTestId(`script-badge-reviewed-${promotedScriptId}`)).toBeVisible();
 

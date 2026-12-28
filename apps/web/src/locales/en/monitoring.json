@@ -27,10 +27,15 @@
       "owner": "Owner"
     },
     "allOrgs": "All orgs",
-    "policiesCount_one": "{{count}} policy",
-    "policiesCount_other": "{{count}} policies",
+    "policiesCount_one": "{{count}} configuration policy",
+    "policiesCount_other": "{{count}} configuration policies",
+    "policiesTitle": "Configuration policies with “{{name}}”",
+    "policiesHidden": "Not listed here: {{total}}",
     "notDeployed": "Not deployed",
     "toggleEnabled": "Enabled: {{name}}",
+    "switchedOn": "Monitor {{name}} enabled",
+    "switchedOff": "Monitor {{name}} disabled",
+    "deleted": "Monitor {{name}} deleted",
     "errors": {
       "fetch": "Failed to load monitors",
       "delete": "Failed to delete monitor",
@@ -48,21 +53,36 @@
       "disableTitle_one": "Disable this monitor?",
       "disableTitle_other": "Disable {{formatted}} monitors?",
       "disableMessage": "A disabled monitor raises no alerts until it is enabled again.",
-      "attached_one": "{{formatted}} of them is attached to policies: its alerts stop on the devices of those policies.",
-      "attached_other": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies.",
+      "attached_one": "{{formatted}} of them is attached to configuration policies: its alerts stop on the devices of those policies.",
+      "attached_other": "{{formatted}} of them are attached to configuration policies: their alerts stop on the devices of those policies.",
       "disableTitle": "Disable {{formatted}} monitors?",
-      "attached": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies."
+      "attached": "{{formatted}} of them are attached to configuration policies: their alerts stop on the devices of those policies."
     },
     "builtIn": "Built-in",
     "builtInHint": "Provisioned by Breeze. Edit thresholds, disable it, or delete it — it will not come back.",
     "recommended": {
       "title": "Recommended",
-      "description": "Attach the built-in monitors to a policy."
+      "description": "Attach the built-in monitors to a configuration policy."
     },
-    "attachedOne_one": "It is attached to {{formatted}} policy: its alerts stop on the devices of that policy.",
-    "attachedOne_other": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies.",
+    "attachedOne_one": "It is attached to {{formatted}} configuration policy: its alerts stop on the devices of that policy.",
+    "attachedOne_other": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies.",
     "readOnly": "You do not have permission to change monitors.",
-    "attachedOne": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies."
+    "attachedOne": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies."
+  },
+  "monitorFilters": {
+    "searchScope": "Search monitors by name, kind, severity, deployment or owner",
+    "disabled": "Disabled",
+    "notHere": "The Monitors list cannot be filtered by this",
+    "ownerNotKnown": "Organization not known",
+    "leftEnabled": "{{name}} is now enabled and no longer matches the filter",
+    "leftDisabled": "{{name}} is now disabled and no longer matches the filter",
+    "noOrgNames": "Organization names are not available, so the search does not find a monitor by its organization.",
+    "attachesHidden_one": "Attaches {{formatted}} monitor, hidden by the filter.",
+    "attachesHidden_other": "Attaches {{formatted}} monitors, all hidden by the filter.",
+    "attachesHidden": "Attaches {{formatted}} monitors, all hidden by the filter.",
+    "attachesSomeHidden_one": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter.",
+    "attachesSomeHidden_other": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter.",
+    "attachesSomeHidden": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter."
   },
   "lifecycle": {
     "autoResolveOn": "On",
@@ -133,6 +153,7 @@
       "settings": "Settings",
       "activity": "Activity"
     },
+    "kindFixed": "The kind is set when a monitor is created. To watch something else, create a new monitor.",
     "fields": {
       "match": "Match",
       "name": "Name",
@@ -168,8 +189,7 @@
       "create": "Create monitor",
       "test": "Test on a device",
       "deploy": "Deploy to…",
-      "delete": "Delete",
-      "backToMonitors": "Back to Monitors"
+      "delete": "Delete"
     },
     "errors": {
       "load": "Failed to load monitor",
@@ -186,7 +206,7 @@
     "deleted": "Monitor deleted",
     "detached": "Monitor detached",
     "loading": "Loading monitor…",
-    "noAttachments": "Not deployed to any policy yet.",
+    "noAttachments": "Not deployed to any configuration policy yet.",
     "testResult": {
       "triggered": "Condition met on {{device}}",
       "notTriggered": "Condition not met on {{device}}"
@@ -221,7 +241,8 @@
       "sitesFailed": "Could not load sites.",
       "manage": "Manage delivery",
       "draft": "Preview uses the current editor values.",
-      "skipped": "Skipped {{id}}: {{reason}}",
+      "skipped": "Skipped {{name}}: {{reason}}",
+      "skippedUnknown": "Skipped a channel that is not in this list: {{reason}}",
       "skipReasons": {
         "disabled": "disabled",
         "unavailable": "unavailable"
@@ -430,27 +451,33 @@
     "noMonitorsForOrganizationGroup": "No monitor can watch this group. An organization group takes only that organization's monitors and partner-wide monitors, and there are none.",
     "partnerWideMonitorsHidden": "Partner-wide monitors are not listed: deploying one takes full partner access.",
     "existingPolicy": "Attach to an existing configuration policy",
-    "newPolicy": "Create a policy for",
+    "newPolicy": "Create a configuration policy for",
     "levels": {
       "organization": "this organization",
       "site": "a site",
       "device_group": "a device group"
     },
     "selectPolicy": "Configuration policy",
-    "attachToPolicy": "Attach to policy…",
+    "attachToPolicy": "Attach to configuration policy…",
     "selectTarget": "Target",
     "noOrgSelected": "Select an organization to deploy to.",
-    "policyName": "Policy name",
+    "unknownOrganization": "Unknown organization",
+    "policyName": "Name of the configuration policy",
+    "defaultName": "Monitors — {{target}}",
     "attach": "Attach",
     "attached": "Monitor attached",
     "cancel": "Cancel",
     "detachConfirm": "Detach from {{policy}}?",
+    "detach": "Detach",
+    "detachFrom": "Detach from {{policy}}",
+    "detachMessage": "The monitor “{{name}}” no longer watches the devices that get it from “{{policy}}”: its alerts stop there, unless another configuration policy still attaches it.",
     "errors": {
       "loadGroups": "Couldn't load device groups.",
       "loadSites": "Couldn't load sites.",
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
       "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
+      "notAttachable": "This monitor cannot be attached to that configuration policy. A policy for all organizations takes only monitors for all organizations, and the policy of one organization takes no monitor of another.",
       "loadMonitors": "Couldn't load monitors.",
       "loadPolicies": "Couldn't load configuration policies."
     },
@@ -491,6 +518,12 @@
       "owner": "Owner",
       "active": "Active"
     },
+    "targets": {
+      "all": "All devices",
+      "org": "Organization",
+      "group": "Device group",
+      "device": "Device"
+    },
     "convert": "Convert to monitor",
     "converted": "Converted",
     "notConvertible": "This rule's conditions cannot be expressed as a single monitor.",
@@ -530,6 +563,7 @@
       "source": "Source policy"
     },
     "empty": "No devices are covered by this monitor yet.",
+    "openPolicy": "Open policy",
     "errors": {
       "fetch": "Failed to load devices"
     }
@@ -568,6 +602,8 @@
       "title": "Episodes",
       "empty": "No episodes on this device yet.",
       "loadFailed": "The episodes of this device could not be loaded.",
+      "openAlert": "Open the alert",
+      "noAlert": "No alert",
       "endReason": {
         "recovered": "Recovered",
         "monitorDetached": "Monitor detached"
@@ -585,12 +621,12 @@
     "banner": {
       "rowsCount_one": "{{count}} legacy rule",
       "rowsCount_other": "{{count}} legacy rules",
-      "policiesCount_one": "{{count}} policy",
-      "policiesCount_other": "{{count}} policies",
+      "policiesCount_one": "{{count}} configuration policy",
+      "policiesCount_other": "{{count}} configuration policies",
       "text": "{{rows}} across {{policies}} have not been converted to monitors.",
       "review": "Review",
       "convertEverything": "Convert everything…",
-      "confirmTitle": "Convert every legacy rule, watch and alert-triggered automation across all your policies?",
+      "confirmTitle": "Convert every legacy rule, watch and alert-triggered automation across all your configuration policies?",
       "confirmBody": "{{rows}} in {{policies}} across the whole partner. Converted rows retire in place. Unconvertible rows remain for review or manual retirement now; a future release converts leftovers and retires those it cannot convert.",
       "confirmRun": "Convert everything",
       "convertedAll": "Converted {{rows}} across {{policies}}; {{unconvertible}} could not be converted.",
@@ -844,7 +880,7 @@
       "failing": "Polling is failing",
       "noAgent": "No agent can reach it",
       "noTemplate": "No SNMP template",
-      "assetMoved": "The device moved",
+      "assetMoved": "The printer moved",
       "neverPolled": "Not polled yet"
     },
     "supply": {
@@ -853,6 +889,7 @@
       "spaceLeft": "{{percent}} % space left",
       "level": "{{label}}: {{percent}} % left"
     },
+    "asOf": "As of {{date}}",
     "flags": {
       "lowToner": "Low toner",
       "noToner": "Out of toner"
@@ -877,7 +914,11 @@
       "noMatch": "No printers match these filters",
       "runsOutUnknown": "It is not known which printers run out in 14 days"
     },
-    "truncated": "Showing the first {{count}} printers. Pick an organization to see the rest.",
+    "truncated": "Showing the first {{count}} printers, and the figures above count only these.",
+    "narrow": {
+      "orgOrSite": "Pick an organization or a site to see all of it.",
+      "site": "Pick a site to see all of it."
+    },
     "error": "Could not load printers",
     "errors": {
       "forbidden": "You don't have access to printers in this scope."
@@ -921,13 +962,17 @@
       },
       "coverage": "{{covered}} of {{days}} days",
       "partial": "Readings begin {{date}}",
+      "withoutReadings_one": "{{count}} printer has no readings in this period and is not listed.",
+      "withoutReadings_other": "{{count}} printers have no readings in this period and are not listed.",
+      "withoutReadings_many": "{{count}} printers have no readings in this period and are not listed.",
       "break": {
         "reset": "Counter reset on {{date}}",
         "implausibleJump": "Counter jumped on {{date}}, not counted"
       },
       "empty": "No readings in this period",
-      "truncated": "Showing part of this report. Pick an organization to see the rest.",
-      "error": "Could not load the usage report"
+      "truncated": "Showing part of this report.",
+      "error": "Could not load the usage report",
+      "tooLarge": "This report is too large. Choose a shorter period (at most 366 days), or narrow it to one organization or site."
     },
     "csv": {
       "organization": "Organization",
@@ -951,6 +996,6 @@
       "replaced": "Supplies replaced",
       "notes": "Counter notes"
     },
-    "estimatesMissing": "The supply history is too long to read, so no run-out estimate is shown. Low supplies are counted by their level alone. Pick an organization or a site to see the estimates."
+    "estimatesMissing": "The supply history is too long to read, so no run-out estimate is shown. Low supplies are counted by their level alone."
   }
 }

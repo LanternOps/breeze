@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import { fetchWithAuth } from '../../stores/auth';
 
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
@@ -163,7 +164,7 @@ describe('NetworkChangesPanel empty state', () => {
 
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
     expect(desktop().queryByTestId('changes-alerting-hint')).not.toBeInTheDocument();
@@ -183,7 +184,7 @@ describe('NetworkChangesPanel empty state', () => {
     // With p2 recording, the default 'all' view shows the generic message.
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
 
@@ -234,7 +235,7 @@ describe('NetworkChangesPanel empty state', () => {
     // 'all' sites + one recording profile → generic message.
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
 
@@ -254,7 +255,7 @@ describe('NetworkChangesPanel empty state', () => {
     await waitFor(() => {
       expect(screen.getByText('Profile metadata unavailable')).toBeInTheDocument();
     });
-    expect(desktop().getByText('No change events match the selected filters.')).toBeInTheDocument();
+    expect(desktop().getByText('No unacknowledged change events.')).toBeInTheDocument();
     expect(desktop().queryByTestId('changes-no-profiles-hint')).not.toBeInTheDocument();
     expect(desktop().queryByTestId('changes-alerting-hint')).not.toBeInTheDocument();
   });
@@ -305,6 +306,8 @@ describe('NetworkChangesPanel empty state', () => {
       expect(desktop().getByTestId('changes-no-profiles-hint')).toBeInTheDocument();
     });
     expect(desktop().queryByText('Loading network changes...')).not.toBeInTheDocument();
+    // Changes stay when their profile is deleted, so the acknowledged ones are offered here too.
+    expect(within(desktop().getByTestId('changes-no-profiles-hint')).getByRole('button', { name: 'Show acknowledged too' })).toBeInTheDocument();
   });
 
   it('shows a setup prompt when no discovery profiles exist', async () => {

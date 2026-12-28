@@ -103,11 +103,9 @@ function skipReasonLabel(t: (key: string) => string, reason: TicketTriageSkip['r
  * FROM the same `action_intents` rows).
  *
  * UI critique finding #6: `fields.categoryId.value` is a raw internal
- * category UUID — the DTO carries no resolved category name anywhere
- * (`TicketTriageProposal` in packages/shared/src/types/ticketTriage.ts only
- * ever ships `{ value, confidence }`). Rather than leak that id to the user,
- * it is hidden; only the confidence is shown, with a note that the name
- * could not be resolved on this surface.
+ * category UUID and is never shown. `categoryName` is its name, where the
+ * answer carries it (the run record, for a viewer who may read ticket
+ * categories); without it a note says that the name is not available here.
  *
  * #4211 (W01) — extracted out of RunDetailPage.tsx (was `TicketProposalSection`,
  * a private local function) so the ticket-detail surface (TicketWorkbench.tsx)
@@ -164,7 +162,9 @@ export function TicketProposalCard({
               <li data-testid="ai-agent-run-triage-field-categoryId">
                 <span className="font-medium">{t('settings:aiAgentsRuns.detail.triage.categoryLabel')}</span>
                 {': '}
-                <span className="text-muted-foreground">{t('settings:aiAgentsRuns.detail.triage.categoryUnresolved')}</span>{' '}
+                <span className="text-muted-foreground">
+                  {proposal.categoryName ?? t('settings:aiAgentsRuns.detail.triage.categoryUnresolved')}
+                </span>{' '}
                 <span className="text-xs text-muted-foreground">
                   {t('settings:aiAgentsPage.runs.triage.confidence', {
                     value: Math.round(proposal.fields.categoryId.confidence * 100),

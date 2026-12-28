@@ -145,6 +145,7 @@ dashboardRoutes.get(
         activeThreats: threats.filter((threat) => threat.status === 'active').length,
         quarantinedThreats: threats.filter((threat) => threat.status === 'quarantined').length,
         removedThreats: threats.filter((threat) => threat.status === 'removed').length,
+        restoredThreats: threats.filter((threat) => threat.status === 'restored').length,
         lastScanAt,
         providers,
         securityScore,

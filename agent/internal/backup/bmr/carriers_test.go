@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
@@ -47,9 +48,6 @@ func TestRecoveryLinks_InPlaceTheLinkStaysWhenItsVolumeIsAway(t *testing.T) {
 		data, comesBack := unreachable(t)
 		link := filepath.Join(root, "app", "data")
 		prepare(t, link, data, elsewhere)
-		if leads, _ := os.Readlink(link); os.PathSeparator == '\\' && leads != data {
-			t.Skip("a Windows snapshot records no owner, so only a link that stands can carry")
-		}
 		entries := []linkFile{
 			{path: link, link: data},
 			{path: filepath.Join(link, "conf", "a"), content: "a"},
@@ -58,7 +56,19 @@ func TestRecoveryLinks_InPlaceTheLinkStaysWhenItsVolumeIsAway(t *testing.T) {
 		if reversed {
 			entries[0], entries[1] = entries[1], entries[0]
 		}
-		res := recoverLinks(t, attested, nil, nil, entries...)
+		var junctions []backup.SnapshotJunction
+		if os.PathSeparator == '\\' {
+			junctions = []backup.SnapshotJunction{} // A snapshot of Windows records no owner.
+		}
+		leads, _ := os.Readlink(link)
+		res := recoverLinks(t, attested, nil, junctions, entries...)
+		if junctions != nil && leads != data { // Only a link that stands carries then.
+			if res.Status != "completed" || res.FilesRestored != 2 || !strings.Contains(linkNotes(res), link) {
+				t.Fatalf("result = %+v", res)
+			}
+			wantFile(t, filepath.Join(link, "conf", "a"), "a")
+			return
+		}
 		if res.Status != "partial" || res.FilesRestored != 2 || res.FailedFiles != 1 || linkNotes(res) != "" {
 			t.Fatalf("result = %+v", res)
 		}
@@ -74,7 +84,7 @@ func TestRecoveryLinks_InPlaceTheLinkStaysWhenItsVolumeIsAway(t *testing.T) {
 		if !strings.Contains(t.Name(), "another_kind") { // One that stood there was not touched.
 			wantOpenFolder(t, link)
 		}
-		if res = recoverLinks(t, attested, nil, nil, entries...); res.Status != "completed" || res.FilesRestored != 3 {
+		if res = recoverLinks(t, attested, nil, junctions, entries...); res.Status != "completed" || res.FilesRestored != 3 {
 			t.Fatalf("second run = %+v", res)
 		}
 		wantFile(t, filepath.Join(data, "conf", "a"), "a")

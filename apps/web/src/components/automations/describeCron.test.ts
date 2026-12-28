@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { i18n } from '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
+import { parseFiveFieldCron } from '@breeze/shared';
 import { describeCron } from './describeCron';
 
 const t = i18n.getFixedT('en', 'scripts');
@@ -35,9 +36,38 @@ describe('describeCron', () => {
     },
   );
 
-  // The scheduler reads numbers only, so these never run: words would promise a run.
-  it.each(['30 22 * * SUN', '0 9 * * mon', '0 9 ? * *', '0 9 * * ?', '0 9 1 * ?'])('has no words for "%s", which never runs', (cron) => {
-    expect(describeCron(cron, t)).toBeNull();
+  // Names of days in any letter case, and `?` for any day, as the scheduler reads them.
+  it.each([
+    ['30 22 * * SUN', 'Weekly on Sunday at 22:30'],
+    ['0 9 * * mon', 'Weekly on Monday at 09:00'],
+    ['0 9 ? * Fri', 'Weekly on Friday at 09:00'],
+    ['0 9 ? * *', 'daily 09:00'],
+    ['0 9 * * ?', 'daily 09:00'],
+    ['0 9 ? * ?', 'daily 09:00'],
+    ['0 9 1 * ?', 'Monthly on 1 at 09:00'],
+  ])('%s: %s', (cron, words) => {
+    expect(describeCron(cron, t)).toBe(words);
+    expect(parseFiveFieldCron(cron)).not.toBeNull();
+  });
+
+  it.each(['0 9 * * monday', '0 9 * * MON-FRI', '0 9 * * sat,sun', '0 9 * jan *', '0 9 * jan ?', '? 9 * * *', '0 ? * * *', '0 9 * ? *', '0 9 1,? * *'])(
+    'has no words for "%s"', (cron) => {
+      expect(describeCron(cron, t)).toBeNull();
+    },
+  );
+
+  it.each([
+    ['de-DE', 'Wöchentlich am Montag um 09:00', 'täglich 09:00', 'Monatlich auf 1 um 09:00'],
+    ['es-419', 'Semanalmente en Lunes en 09:00', 'todos los días a las 09:00', 'Mensualmente en 1 en 09:00'],
+    ['fr-CA', 'Hebdomadaire sur Lundi à 09:00', 'tous les jours à 09:00', 'Mensuellement sur 1 à 09:00'],
+    ['fr-FR', 'Hebdomadaire sur Lundi à 09:00', 'tous les jours à 09:00', 'Mensuellement sur 1 à 09:00'],
+    ['it-IT', 'Ogni settimana il giorno Lunedì alle 09:00', 'ogni giorno alle 09:00', 'Ogni mese il giorno 1 alle 09:00'],
+    ['pt-BR', 'Semanalmente, Segunda-feira, às 09:00', 'diariamente às 09:00', 'Mensalmente no dia 1 às 09:00'],
+    ['tr-TR', 'Haftalık olarak Pazartesi tarihinde 09:00 saatinde', 'her gün 09:00', 'Aylık olarak 1 tarihinde 09:00 saatinde'],
+  ] as const)('says a day name and a `?` in %s', async (locale, weekly, daily, monthly) => {
+    await loadLocale(locale);
+    const words = i18n.getFixedT(locale, 'scripts');
+    expect([describeCron('0 9 ? * MON', words), describeCron('0 9 ? * ?', words), describeCron('0 9 1 * ?', words)]).toEqual([weekly, daily, monthly]);
   });
 
   it('in Turkish, a minute of the hour is not said as every minute', async () => {

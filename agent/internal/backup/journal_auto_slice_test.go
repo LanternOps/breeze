@@ -88,7 +88,8 @@ func TestAutoSliceJournalTakeover(t *testing.T) {
 			switch mode {
 			case "ordinary":
 				next.config.Seed = nil
-				wantKind = ""
+				// HEAD confirms the upload, so nothing is read back.
+				wantKind, reads = "", 0
 			case "auto":
 				wantKind = ""
 			case "same-job":

@@ -28,7 +28,8 @@ export type NetworkAssetSettingsModalProps = {
   section: SettingsSection | null;
   assetId: string;
   onClose: () => void;
-  onSaved: () => void | boolean | Promise<void | boolean>;
+  /** `monitoring`: the save changed what is monitored, or by what. */
+  onSaved: (change?: { monitoring: boolean }) => void | boolean | Promise<void | boolean>;
   asset: DiscoveredAsset;
   extras: NetworkAssetExtras;
   onSectionChange: (section: SettingsSection) => void;

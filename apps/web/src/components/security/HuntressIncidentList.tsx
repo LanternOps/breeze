@@ -288,6 +288,7 @@ export default function HuntressIncidentList() {
             provider="Huntress"
             statusUrl="/huntress/status"
             integrationHref="/integrations#huntress"
+            object={t("common:stateParts.objects.incidents")}
             noneText={t("securityHuntressIncidentList.noHuntressIncidentsFound")}
             filtered={filtered}
             onClearFilters={clearFilters}

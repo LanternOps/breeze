@@ -78,6 +78,11 @@ vi.mock('../db/schema', () => ({
     assignedBy: 'configPolicyAssignments.assignedBy',
   },
 }));
+vi.mock('../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
+  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+}));
 
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {

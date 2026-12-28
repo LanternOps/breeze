@@ -53,14 +53,19 @@ const (
 // such content can lead through them. An entry whose way passes a link that is
 // still to come waits for it (mustWait).
 func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
-	return func(yield func(manifestFile) bool) {
+	return func(restore func(manifestFile) bool) {
 		if r == nil {
 			for _, f := range files {
-				if !yield(f) {
+				if !restore(f) {
 					return
 				}
 			}
 			return
+		}
+		// Every entry that is restored passes here, just before it is written.
+		yield := func(f manifestFile) bool {
+			r.enterFor(f)
+			return restore(f)
 		}
 		var undecided, later, waiting []int
 		mayWait := true
@@ -241,7 +246,8 @@ func (r *recoveryLinks) raise(layer int) (last bool) {
 			c.state = carries // The link and its content are refused in their turn.
 		case !c.stood && r.otherLinkStays(&c.recordedLink):
 			c.state = carries // The content goes through the other one.
-		case c.stood && !r.follows(r.realPath(c.dest), r.putLinkAt):
+		case c.stood && (!r.follows(r.realPath(c.dest), r.putLinkAt) || !r.follows(r.realPath(c.dest), r.passes)):
+			// Asked twice, as links that are put on the way can change the answer.
 			c.state = carries // It stays, and its content is refused (look).
 		case !c.stood && !r.mayCarry(&c.recordedLink):
 			// Like the link, the folder takes the place of a file.
@@ -310,8 +316,18 @@ func (r *recoveryLinks) create(l *recordedLink) error {
 	if r.otherLinkStays(l) {
 		return errors.New("another recorded link stands there, with files of this recovery behind it")
 	}
-	defer r.linkPut(l.dest, false)
-	return recreateSymlink(l.target, l.dest)
+	r.enter(filepath.Dir(filepath.Clean(l.dest)))
+	followed := r.followed
+	_, stood := os.Lstat(l.dest)
+	err := recreateSymlink(l.target, l.dest)
+	_, stands := os.Lstat(l.dest)
+	r.linkPut(l.dest, false)
+	if err != nil && (stood == nil) == (stands == nil) {
+		// Nothing changed. A link that is just being followed can lead here, and
+		// would be followed again without end.
+		r.followed = followed
+	}
+	return err
 }
 
 // putAt creates the link l at place, if the path it is recorded at still leads
@@ -353,6 +369,7 @@ func (c *carrier) meetsContent() bool {
 // refuse the content.
 func (r *recoveryLinks) giveWay(c *carrier) {
 	c.state = gaveWay
+	r.enter(filepath.Dir(filepath.Clean(c.dest)))
 	_ = r.found.GiveWay(c.Group, c.Path, linkcontent.Folder) // The index is in memory: no error.
 	if info, err := os.Lstat(c.dest); err == nil && isLink(c.dest, info) {
 		// If it cannot be removed, the content is refused or fails there.
@@ -362,7 +379,7 @@ func (r *recoveryLinks) giveWay(c *carrier) {
 	// The folder is there from now on: the content of another name of it can
 	// come through a link, and no folder is created through one that leads
 	// nowhere. An error shows when the content is written.
-	_ = mkdirAllFn(r.realPath(c.dest), 0o750)
+	_ = r.mkdirAll(r.realPath(c.dest))
 }
 
 // leadsToFolder reports whether the link leads to a folder, and creates the
@@ -386,13 +403,13 @@ func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 			return false
 		case followErr != nil,
 			recoverHostGOOS == "windows" && windowsRestorePathError(place) != nil,
-			mkdirAllFn(place, 0o750) != nil:
+			r.mkdirAll(place) != nil:
 			return false
 		}
 		if info, err = statFn(place); err != nil {
 			return false
 		}
-		r.createdFolders.Add(place)
+		r.createdFor(place)
 	}
 	if !info.IsDir() {
 		c.never = true
@@ -449,7 +466,7 @@ func (r *recoveryLinks) openFolders() {
 // later and finds it done. A link that content may not pass is an error.
 func (r *recoveryLinks) putLinkAt(place string) error {
 	l := r.missingAt(place)
-	if l == nil {
+	if l == nil || l.early == maxLinkHops {
 		return r.pass(place, r.putLinkAt)
 	}
 	info, err := os.Lstat(l.dest)
@@ -462,7 +479,8 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 	if r.refused(l.dest) {
 		return fmt.Errorf("the link at %s is refused", l.dest)
 	}
-	err = mkdirAllFn(filepath.Dir(place), 0o750)
+	r.enter(filepath.Dir(filepath.Clean(l.dest)))
+	err = r.mkdirAll(filepath.Dir(place))
 	if err == nil {
 		err = r.putAt(l, place)
 	}
@@ -472,6 +490,7 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 		}
 		return err
 	}
+	l.early++
 	return nil
 }
 

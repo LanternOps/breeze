@@ -83,6 +83,7 @@ import {
   legacyConfigPolicyScheduleOccurrence,
 } from './configPolicyAutomationJobShapes';
 import { attachWorkerObservability } from './workerObservability';
+import { reportUnevaluableSchedule, scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { policyWorkflowApplies } from '../services/monitors/conversion/workflows';
 import { ALERT_RULE_GROUP_SKIP_REASON, alertRuleGroupReach, type AlertRuleGroupReach } from '../services/alertRuleGroupReach';
 import { recordEpisodeResponse } from '../services/monitors/episodeService';
@@ -392,14 +393,22 @@ async function processScanSchedules(_scanAt: string): Promise<{ due: number }> {
     ...switchedRows.map(({ automation, conversion }) => ({ automation, switched: conversion })),
   ];
   for (const { automation, switched } of entries) {
+    const row = { kind: 'automation', id: automation.id } as const;
     let trigger;
     try {
       trigger = normalizeAutomationTrigger(automation.trigger);
     } catch {
+      if (isPlainRecord(automation.trigger) && automation.trigger.type === 'schedule') {
+        reportUnevaluableSchedule(row, 'malformed_trigger');
+      }
       continue;
     }
 
     if (trigger.type !== 'schedule') {
+      continue;
+    }
+
+    if (!scheduleIsEvaluable(row, trigger.cronExpression, trigger.timezone)) {
       continue;
     }
 
@@ -1087,7 +1096,7 @@ async function admitTriggerEvent(
 
     // The automation's own device target applies to the event's device: it
     // runs only when a scheduled run of the same automation would include
-    // that device now. A target with problems (a refused or missing group)
+    // that device now. A target with problems (a refused or missing group, a refused filter)
     // includes no device. The device id is the stored one, whatever case the
     // event payload used.
     const target = await checkEventDeviceTarget(automation, { deviceId: device.id, orgId: device.orgId });
@@ -1102,7 +1111,7 @@ async function admitTriggerEvent(
       const reason = target.problems.length > 0 ? 'event_automation_target_unresolvable' : 'event_device_outside_automation_target';
       // The resolver's reasons (codes, group ids, field names): a refused
       // target reads differently from an ordinary non-match.
-      const reasons = [...target.problems, ...target.warnings, ...target.targetNotes];
+      const reasons = [...target.problems, ...target.warnings];
       const why = reasons.length > 0 ? `: ${reasons.join('; ')}` : '';
       console.warn(`[AutomationWorker] Skipping automation ${automation.id}: ${reason} (device ${device.id})${why}`);
       return { skipped: reason };
@@ -2500,7 +2509,7 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
     const resolved = deviceId ? await resolveAutomationsForDeviceWithPolicy(deviceId) : null;
 
     if (deviceId && resolved) {
-      const { configPolicyId: cpAssignedPolicyId, automations: cpAutomations } = resolved;
+      const { configPolicyId: cpAssignedPolicyId, deviceOrgId, automations: cpAutomations } = resolved;
 
       let alertReach: AlertRuleGroupReach | undefined;
       // #13838 (C10) — every trigger of the item: the item's event trigger
@@ -2567,9 +2576,11 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
           continue;
         }
 
-        // #13838 (C10) — the quiet period, then the event rate limit. A
-        // covered or dropped event is a counter of its trigger, not a run
-        // row, so a flapping device does not flood run history.
+        // #13838 (C10) — the quiet period, then the event rate limit,
+        // counted in the organization the device is in now (the event names
+        // the one it was in when it was published). A covered or dropped
+        // event is a counter of its trigger, not a run row, so a flapping
+        // device does not flood run history.
         const runId = configPolicyRunIdFor(cpAssignedPolicyId, occurrence);
         const claim = await claimAutomationDevices({
           configPolicyId: cpAssignedPolicyId,
@@ -2586,7 +2597,7 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
         // A delivery that already holds the device's claim (an earlier one of
         // this event stopped between its claim and its run row) was counted
         // against the limit then; a refusal now would also strand that claim.
-        if (claim.held.length === 0 && !await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey)) {
+        if (claim.held.length === 0 && !await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey, deviceOrgId)) {
           await claim.release();
           await countTriggerOutcome(eventTrigger.id, 'dropped');
           continue;

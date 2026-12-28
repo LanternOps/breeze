@@ -22,7 +22,7 @@ Breeze Defaults  (lowest priority — read-only, always present)
 
 **Managed by** says who owns a policy and can edit it. A policy is managed at one of two scopes:
 
-- **One organization**: the policy belongs to a single customer organization and can only apply within that organization. The policy list shows **Managed by &lt;organization&gt;** under its name.
+- **One organization**: the policy belongs to a single customer organization and can only apply within that organization. The policy list names it in the **Managed by** column.
 - **Your MSP** (MSP-managed): the policy belongs to your partner account and can apply across **every** organization you manage. Use this for fleet-wide standards you want enforced everywhere without recreating the policy per customer. An MSP-managed policy applies to nothing until you choose where it applies (see [Where a policy applies](#where-a-policy-applies)).
 
 A new policy is managed by a sensible default, shown on the **Managed by** line before you first save it:
@@ -79,6 +79,8 @@ Remove and Reset to parent ask first, and say how many devices the change reache
 
 ### Deleting a baseline
 
+Delete a policy from its row in the list, or with **More actions → Delete Policy** on its own page. The question names the policy and says how many devices it targets directly.
+
 A policy that other policies inherit from cannot be deleted while those children still reference it — the delete is refused with a list of the policies that need to be moved off it first (deleted, or given a different or no parent) before the baseline itself can be removed. This prevents deleting a widely-used baseline from silently un-configuring every policy built on it.
 
 ### MFA and inherited patch / maintenance settings
@@ -128,7 +130,7 @@ See [Monitors](/features/monitors/).
 
 Select **Add to inherited monitors** for cumulative deployment, or review
 **Replace inherited monitors** when preserving converted inline-rule behavior.
-Broad reactive automation belongs to **Jobs → Alert workflows**.
+Broad reactive automation belongs to **Fleet → Automations → Jobs → Alert workflows**.
 
 ## Enforcement modes
 
@@ -148,7 +150,7 @@ Creating a policy happens on the same page you edit it on. A new policy starts *
 
 <Steps>
 
-1. Navigate to **Fleet Management → Config Policies** and click **New Policy**. The full policy page opens, and every feature can be browsed before anything is saved.
+1. Navigate to **Fleet → Config Policies** and click **New Policy**. The full policy page opens, and every feature can be browsed before anything is saved.
 
 2. Enter a **Name** (required before anything is saved) and an optional **Description**.
 
@@ -189,12 +191,12 @@ What a copy carries:
   - **Only a policy managed by one organization can set this feature**: OneDrive Helper, when copying to your MSP.
   - **It uses an item the new owner cannot use**: for example one organization's own software policy, monitor, script or backup destination, or the Microsoft 365 tenant and libraries OneDrive Helper names, when copying to another organization or to your MSP.
   - **Its saved settings no longer pass today's checks.**
-- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. A copy that carries an automation or compliance feature that runs a script or a command needs `scripts:execute`, and one with a software deployment action needs `devices:execute` and MFA, as saving it directly does. The auto-quarantine approval is recorded for you, not carried from the original.
+- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. A copy that carries an automation or compliance feature that runs a script or a command needs `scripts:execute`, and one with a software deployment action, or with a linked software policy that uninstalls software by itself, needs `devices:execute` and MFA, as saving it directly does. The auto-quarantine approval is recorded for you, not carried from the original.
 - A copy that carries **Privileged Access** settings, or chooses a parent that carries them, needs the `pam:manage_policy` permission and MFA, as setting them directly does (see [Privileged access management](/features/pam/#who-can-approve-and-manage-pam)).
 
 ## Activating a policy
 
-A policy is **Active** or **Inactive**. Only an active policy's settings reach the devices it applies to. Activate and Deactivate are buttons in the policy header, and each states its reach.
+A policy is **Active** or **Inactive**. Only an active policy's settings reach the devices it applies to. Activate and Deactivate are in the policy header, and in the **More actions** menu of its row in the list. Each states its reach.
 
 - **Activate** on a policy that already applies somewhere reads **Activate · reaches N devices** and switches it on.
 - **Activate** on a new policy, or on one that applies nowhere yet, asks where it applies first. The **Applies to** editor opens with nothing pre-selected; the organization selected in the switcher is offered first. Add at least one target and click **Activate · reaches N devices**: the targets are saved, then the policy is activated. If the targets cannot be saved, nothing is activated and the policy stays inactive. Or click **Don't apply yet**: the policy is saved inactive and applies nowhere.
@@ -291,11 +293,13 @@ When a backup feature is linked to a configuration policy, the schedule, retenti
 
 Configure security policy settings for **Security**; check intervals and targets for **Monitoring**; and event triggers, cron schedules, and action chains for **Automation**.
 
-An **Automation** item can have up to 5 triggers (up to 3 schedules and one event trigger per event type) and a quiet period: a device runs the item at most once per quiet period, whichever trigger started it. The period counts from the scheduled time or the event, so an hourly schedule with 60 minutes runs every hour, except on devices whose last run is still executing. New items start with 60 minutes. When a schedule runs more often than the quiet period allows, the form says so at the field and offers to set the period to 0; automations made before this release that had the default have 0, which means every trigger runs. An item with a quiet period starts at most 60 event-started device runs a minute; further events in that minute are dropped, and only a schedule on the same item covers those devices later. See [Several triggers, quiet period and event rate limit](/features/automations/#several-triggers-quiet-period-and-event-rate-limit).
+An **Automation** item can have up to 5 triggers (up to 3 schedules and one event trigger per event type) and a quiet period: a device runs the item at most once per quiet period, whichever trigger started it. The period counts from the scheduled time or the event, so an hourly schedule with 60 minutes runs every hour, except on devices whose last run is still executing. New items start with 60 minutes. When a schedule runs more often than the quiet period allows, the form says so at the field and offers to set the period to 0; automations made before this release that had the default have 0, which means every trigger runs. An item with a quiet period starts at most 60 event-started device runs a minute in each organization; further events of that organization in that minute are dropped, and only a schedule on the same item covers those devices later. See [Several triggers, quiet period and event rate limit](/features/automations/#several-triggers-quiet-period-and-event-rate-limit).
 
-Saving **Automation** settings that run a script or a command (a **Run script** or **Execute command** action), or **Compliance Rules** that name a remediation script, needs the `scripts:execute` permission, the same permission running that script directly needs, and the script must be one you can run: a built-in script, an MSP-wide script, or one owned by an organization you can access. A **Deploy software** action needs the `devices:execute` permission and MFA, as starting a software deployment directly does. The rule applies to the policy editor, the AI assistant and MCP tool, and copying a policy. It is checked on save, against what the save keeps: a save that removes every script, command and deployment needs nothing extra, and existing settings keep running until someone edits them.
+Saving **Automation** settings that run a script or a command (a **Run script** or **Execute command** action), or **Compliance Rules** that name a remediation script, needs the `scripts:execute` permission, the same permission running that script directly needs, and the script must be one you can run: a built-in script, an MSP-wide script, or one owned by an organization you can access. A **Run as** other than **Script default** also needs [`scripts:write`](/features/scripts/#who-can-choose-the-run-as-context). A **Deploy software** action needs the `devices:execute` permission and MFA, as starting a software deployment directly does. The rule applies to the policy editor, the AI assistant and MCP tool, and copying a policy. It is checked on save, against what the save keeps: a save that removes every script, command and deployment needs nothing extra, and existing settings keep running until someone edits them.
 
 The same permissions apply when a policy that already carries such settings, its own or its parent's, starts reaching devices it did not reach before: adding a target in **Applies to** (or through the AI assistant or MCP tool), raising a target's priority or widening its role or OS filter, activating the policy, and removing a child policy's own **Automation** or **Compliance Rules** so the parent's apply (**Reset to parent**). Removing a target, deactivating, lowering a priority, narrowing a filter, and anything on a policy that runs no script, command or deployment need nothing extra.
+
+A linked **Software Policy** that uninstalls software by itself needs `devices:execute` and MFA on the same occasions: when it is linked, when a policy that carries the link, its own or its parent's, starts reaching devices it did not reach before, and when such a policy is copied or gets a child policy. [Remediation Options](/features/software-policies/#remediation-options) says when a software policy uninstalls by itself.
 
 Saving **Security** settings with IOC auto-quarantine turned on needs `devices:execute` and MFA, and scheduled scans quarantine only under a user who still holds that permission; otherwise they run detect-only. See [Auto-quarantine runs under an approving user](/features/security/#auto-quarantine-runs-under-an-approving-user).
 
@@ -312,12 +316,12 @@ The **Security Agents** tab (v0.124.0) keeps a vendor's endpoint agent installed
 What happens after you save:
 
 - Every in-scope **Windows** device whose organization is mapped in that vendor's [integration](/features/edr-integrations/) gets the agent installed with that organization's own keys — Huntress organization keys, SentinelOne site tokens. Keys never live in the policy. Organizations that are not mapped are skipped and read **Not applicable**, with no failed deployments.
-- Breeze generates a **read-only managed software policy** for the deployment. It appears under **Software → Policies** with a **Managed by configuration policy** badge; change it here, not there.
-- Each device's coverage is evaluated on a schedule and shown on the **Software → Policies** compliance view under **Security agent coverage**, as one of **Covered**, **Gap**, **Vendor only**, **Vendor offline**, **Mismatched org**, **Not applicable** or **Pending**, with a reason (for example *Install pending*, *Awaiting vendor report*, *Organization not mapped to the vendor*). See [Software Policies](/features/software-policies/#managed-security-agent-policies).
+- Breeze generates a **read-only managed software policy** for the deployment. It appears under **Fleet → Software Policies** with a **Managed by configuration policy** badge; change it here, not there.
+- Each device's coverage is evaluated on a schedule and shown on the **Fleet → Software Policies** compliance view under **Security agent coverage**, as one of **Covered**, **Gap**, **Vendor only**, **Vendor offline**, **Mismatched org**, **Not applicable** or **Pending**, with a reason (for example *Install pending*, *Awaiting vendor report*, *Organization not mapped to the vendor*). See [Software Policies](/features/software-policies/#managed-security-agent-policies).
 - A device that moves from covered to **Gap** raises a medium alert ("*Vendor* coverage gap on *device*"); a device the vendor reports under a different organization raises one too. Nothing is reinstalled automatically in the mismatched case — reassign the agent in the vendor console. Both alerts resolve on their own when coverage is restored.
 - macOS devices show **Not applicable** for Huntress (it needs MDM approval, so Breeze does not install it automatically) and are not supported for SentinelOne. Linux is not supported for either.
 
-Saving the tab with a vendor turned on needs permission to run commands on devices, with MFA. The same applies to every other change that starts installs from a policy whose Security Agents settings (its own, or the ones it inherits) turn a vendor on: assigning the policy, setting it **Active**, creating or copying a policy under it, and removing a child policy's own Security Agents settings so that the parent's apply again. Setting a policy that collects HP warranty data **Active** needs the same permission. The save is refused with a link to **Connect the integration** when that vendor's integration is not set up for your partner. **SentinelOne** also needs the built-in SentinelOne package to have a Windows MSI as its **latest** version, with install arguments that include `SITE_TOKEN={s1_site_token}`; otherwise the save is refused with a link to the package's **Versions** tab (**Software → Deployment → SentinelOne**). Breeze does not provide the installer. If that installer later goes away (the latest version is removed or changed so it is no longer a deployable MSI), nothing is installed and every reached Windows device that does not have SentinelOne yet reads **Not applicable · Installer not uploaded** (devices already running it keep their coverage state), with an **Upload the installer** link to that **Versions** tab. An organization with no SentinelOne site mapping reads **Organization not mapped to the vendor**.
+Saving the tab with a vendor turned on needs permission to run commands on devices, with MFA. The same applies to every other change that starts installs from a policy whose Security Agents settings (its own, or the ones it inherits) turn a vendor on: assigning the policy, setting it **Active**, creating or copying a policy under it, and removing a child policy's own Security Agents settings so that the parent's apply again. Setting a policy that collects HP warranty data **Active** needs the same permission. The save is refused with a link to **Connect the integration** when that vendor's integration is not set up for your partner. **SentinelOne** also needs the built-in SentinelOne package to have a Windows MSI as its **latest** version, with install arguments that include `SITE_TOKEN={s1_site_token}`; otherwise the save is refused with a link to the package's **Versions** tab (**Fleet → Software → Catalog → SentinelOne**). Breeze does not provide the installer. If that installer later goes away (the latest version is removed or changed so it is no longer a deployable MSI), nothing is installed and every reached Windows device that does not have SentinelOne yet reads **Not applicable · Installer not uploaded** (devices already running it keep their coverage state), with an **Upload the installer** link to that **Versions** tab. An organization with no SentinelOne site mapping reads **Organization not mapped to the vendor**.
 
 Turning a vendor off stops enforcement but never uninstalls the agent. With no vendor enabled, devices reached by the policy are opted out of every security agent. A policy assigned closer to a device (site, group or device, or an inheriting child policy) that has its own Security Agents settings replaces these settings entirely for those devices; a vendor left out there is not enforced. The tab can be set on a **partner-wide (all orgs)** policy.
 
@@ -330,7 +334,7 @@ Turning a vendor off stops enforcement but never uninstalls the agent. With no v
 | Control D | Control D (Windows) | `controld_provisioning_code` | `ctrld` |
 | NextDNS | NextDNS CLI (Windows) | `nextdns_profile_id` | `nextdns` |
 
-- **Catalog first.** Add the client to your partner's software catalog from **Software → Catalog → Built-in packages**. Turning the vendor on without it is refused with a message pointing there.
+- **Catalog first.** Add the client to your partner's software catalog from **Fleet → Software → Catalog → Built-in packages**. Turning the vendor on without it is refused with a message pointing there.
 - **One variable per organization.** Set the variable under **Settings → Variables**, either on each organization or once as a partner-wide default that organizations inherit (an organization's own value wins; for example `<provisioning-code>` or `<profile-id>` as the value). Create it as a normal variable, **not** a secret one: enrollment values are non-secret by design, and a secret variable is never placed in an install script. An organization without the variable is skipped and reads **Not applicable** with the reason **Deployment variable missing**; a variable marked secret reads **Deployment variable is marked secret**.
 - **Presence comes from the service.** These clients are zip installs with no Add/Remove Programs entry, so Breeze uses the Windows service check described under [Service compliance](/features/software-policies/#service-compliance). No service found means the client is missing and is installed automatically. A stopped service reads **not running** and is never reinstalled; an armed policy's service watch restarts it. A running service is compliant. With no recent service telemetry the device reads **service unverified**, and nothing is installed until the service is observed.
 - **Coverage is limited.** Breeze does not sync the Control D or NextDNS consoles, so the **Security agent coverage** panels show only whether each device can receive the client (**Pending** or **Not applicable**). Install and service state appear in the generated software policy's compliance.
@@ -445,7 +449,7 @@ The panel always shows the precedence rule: **Most specific wins, per feature: D
 
 An MSP-managed policy assigned at a site, device group or device in an organization also shows on that site's page for users who can see the policy.
 
-To apply one policy to several device groups at once, select the groups on **Devices → Groups** and click **Apply policy**. The groups are added in one change: all of them, or none if one of them already has the policy.
+To apply one policy to several device groups at once, select the groups on **Fleet → Device Groups** and click **Apply policy**. The groups are added in one change: all of them, or none if one of them already has the policy.
 
 <Aside>
   A device-level assignment always takes precedence over all group, site, organization, and partner assignments, regardless of priority number. An **All organizations** assignment is the broadest scope and is overridden by any more-specific assignment.
@@ -465,7 +469,7 @@ To apply a policy to "the Windows workstations that are not in the warehouse" or
 
 2. Pick an existing group, or create one without leaving the editor: **New group in &lt;organization&gt;** (inside a chosen organization, or on an organization-managed policy) or **New partner-wide group** (on an MSP-managed policy with no organization chosen). Either opens the group form with an empty rule. Build the rule and save. The new group is added to the staged targets as if you had picked it from the list.
 
-3. Click **Apply**. A group you created stays saved under **Devices → Groups** even if you never apply it here.
+3. Click **Apply**. A group you created stays saved under **Fleet → Device Groups** even if you never apply it here.
 
 </Steps>
 
@@ -520,14 +524,14 @@ GET /policies/compliance/device/:deviceId
 
 Every Breeze deployment ships with a built-in set of **Breeze Defaults** that sit at the bottom of the resolution hierarchy. These defaults are read-only — you cannot edit or delete them — but every policy you create at any level overrides them.
 
-To inspect the current defaults, navigate to **Fleet Management → Config Policies → Defaults** (or go directly to **/configuration-policies/defaults**). The page lists every setting that Breeze ships with, shows its current value, and indicates whether it is **Active** (in effect for devices with no overriding policy) or **Not enforced** (the feature is present in defaults but not turned on by default).
+To inspect the current defaults, navigate to **Fleet → Config Policies → Defaults** (or go directly to **/configuration-policies/defaults**). The page lists every setting that Breeze ships with, shows its current value, and indicates whether it is **Active** (in effect for devices with no overriding policy), **Off by default** (a default that switches the feature off), or **Not enforced** (the feature is present in defaults but not turned on by default). Search finds a feature by name or description.
 
 Examples of shipped defaults:
 
 | Setting | Default state |
 |---------|---------------|
 | Remote Access | Active (on) |
-| PAM / UAC capture | Not enforced (off by default) |
+| PAM / UAC capture | Off by default |
 | Vulnerability Scanning | Not enforced (off by default) |
 
 Each row on the Defaults page includes a **Create override policy** shortcut that opens the policy editor pre-configured for that feature, so you can add a partner- or org-level override without navigating away.

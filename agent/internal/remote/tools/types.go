@@ -194,6 +194,10 @@ const (
 
 	// SNMP polling
 	CmdSnmpPoll = "snmp_poll"
+	// The same poll, run only behind a gateway the payload's expectedNetwork names
+	// and only through the interface that gateway was proven on (#12380). So are the
+	// other guarded types below.
+	CmdSnmpPollGuarded = "snmp_poll_guarded"
 	// Server-armed IF-MIB interface state/counter poll (topology M3). The payload
 	// names the exact ifIndex→interface bindings; the result is an if_metrics envelope.
 	CmdTopologyInterfacePoll = "topology_interface_poll"
@@ -205,6 +209,10 @@ const (
 	CmdNetworkTcpCheck         = "network_tcp_check"
 	CmdNetworkHttpCheck        = "network_http_check"
 	CmdNetworkDnsCheck         = "network_dns_check"
+	CmdNetworkPingGuarded      = "network_ping_guarded"
+	CmdNetworkTcpCheckGuarded  = "network_tcp_check_guarded"
+	CmdNetworkHttpCheckGuarded = "network_http_check_guarded"
+	CmdNetworkDnsCheckGuarded  = "network_dns_check_guarded"
 
 	// Script management (executor)
 	CmdScriptCancel      = "script_cancel"

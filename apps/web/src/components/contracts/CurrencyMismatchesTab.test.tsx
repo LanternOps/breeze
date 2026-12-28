@@ -63,3 +63,12 @@ describe('CurrencyMismatchesTab when the report could not be read', () => {
     expect(screen.queryByTestId('currency-mismatches-error')).toBeNull();
   });
 });
+
+it('links the contract and the organization of a row, and heads the page', async () => {
+  api.listContractCurrencyMismatches.mockResolvedValue(page(['ct-1']));
+  render(<CurrencyMismatchesTab />);
+  const line = await screen.findByTestId('currency-mismatch-row-ct-1');
+  expect(within(line).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+  expect(within(line).getByTestId('currency-mismatch-link-ct-1')).toHaveAttribute('href', '/contracts/ct-1');
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Currency mismatches');
+});

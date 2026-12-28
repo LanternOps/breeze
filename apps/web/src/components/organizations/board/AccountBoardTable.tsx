@@ -3,8 +3,10 @@ import { GripVertical } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
+import { EntityLink } from '@/components/shared/EntityLink';
 import { DataCard, ResponsiveTable } from '@/components/shared/ResponsiveTable';
 import { SortableTh } from '@/components/shared/SortableTh';
+import { usePermissions } from '@/lib/permissions';
 import { FALLBACK_STATUS_CLASS, statusColors, statusLabelKeys } from '@/lib/orgStatus';
 import {
   purgeCountdownDays,
@@ -29,7 +31,7 @@ export interface AccountBoardTableProps {
   columns: BoardColumn[];
   sort: BoardSort;
   onSortChange: (sort: BoardSort) => void;
-  /** Roving tabindex: the one row whose name link, handle and menu trigger are in the Tab order. */
+  /** Roving tabindex: the one row whose name link, numbers, badges, handle and menu trigger are in the Tab order. */
   activeRowId: string | null;
   onRowKeyDown: (event: KeyboardEvent<HTMLAnchorElement>, index: number) => void;
   registerRowRef: (orgId: string, el: HTMLAnchorElement | null) => void;
@@ -68,6 +70,7 @@ export function AccountBoardTable({
 }: AccountBoardTableProps) {
   const { t } = useTranslation('organizations');
   const { t: tSettings } = useTranslation('settings');
+  const { can } = usePermissions();
   const showSetup = !archivedView && columns.includes('setup');
   const showAccount = !archivedView && columns.includes('account');
   const showIntegrations = !archivedView && columns.includes('integrations');
@@ -109,11 +112,20 @@ export function AccountBoardTable({
         event.preventDefault();
         onOpenRecord(row.org);
       }}
-      className="block max-w-xs truncate text-sm font-medium hover:underline"
+      // In the table a long name leaves the other columns their room at 1024 px.
+      className={`block truncate text-sm font-medium hover:underline ${surface === 'table' ? 'max-w-36 xl:max-w-xs' : 'max-w-xs'}`}
     >
       {row.org.name}
     </a>
   );
+
+  /** A number of the row as a link to its tab of the record; text when this person's record has no such tab. */
+  const renderCount = (org: Organization, tab: 'devices' | 'sites' | 'tickets', text: string, className?: string) =>
+    tab === 'sites' || can(tab, 'read') ? (
+      <EntityLink kind="org" id={org.id} hash={tab} name={text} tone="muted" tabIndex={rowTabIndex(org)} className={className} />
+    ) : (
+      <span className={className}>{text}</span>
+    );
 
   const renderMeta = (row: BoardRow) => {
     const org = row.org;
@@ -145,8 +157,8 @@ export function AccountBoardTable({
                 {t('orgBoard.meta.workspace')}
               </span>
             )}
-            {shouldShowDeviceCount(org.deviceCount) && <span>{t('orgBoard.meta.devices', { count: org.deviceCount })}</span>}
-            {typeof sites === 'number' && <span>{t('orgBoard.meta.sites', { count: sites })}</span>}
+            {shouldShowDeviceCount(org.deviceCount) && renderCount(org, 'devices', t('orgBoard.meta.devices', { count: org.deviceCount }))}
+            {typeof sites === 'number' && renderCount(org, 'sites', t('orgBoard.meta.sites', { count: sites }))}
           </>
         )}
       </span>
@@ -160,9 +172,12 @@ export function AccountBoardTable({
     if (!tickets) return <span className="text-muted-foreground">—</span>;
     return (
       <span className="block" data-testid={`org-board-tickets-${row.org.id}`}>
-        <span className={`text-sm tabular-nums ${tickets.open === 0 ? 'text-muted-foreground' : 'font-medium'}`}>
-          {t('orgBoard.tickets.open', { count: tickets.open })}
-        </span>
+        {renderCount(
+          row.org,
+          'tickets',
+          t('orgBoard.tickets.open', { count: tickets.open }),
+          `text-sm tabular-nums ${tickets.open === 0 ? 'text-muted-foreground' : 'font-medium text-foreground'}`,
+        )}
         {(tickets.awaitingCustomer > 0 || tickets.slaBreached > 0) && (
           <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs">
             {tickets.awaitingCustomer > 0 && (
@@ -230,10 +245,10 @@ export function AccountBoardTable({
             onSort={() => onSortChange('name')}
             testId="org-board-sort-name"
           />
-          {showSetup && <th className="px-3 py-3 font-medium">{t('orgBoard.columns.setup')}</th>}
-          {showAccount && <th className="px-3 py-3 font-medium">{t('orgBoard.columns.account')}</th>}
+          {showSetup && <th className="px-2 py-3 xl:px-3 font-medium">{t('orgBoard.columns.setup')}</th>}
+          {showAccount && <th className="px-2 py-3 xl:px-3 font-medium">{t('orgBoard.columns.account')}</th>}
           {showIntegrations && (
-            <th className="px-3 py-3 font-medium" data-testid="org-board-col-integrations">
+            <th className="px-2 py-3 xl:px-3 font-medium" data-testid="org-board-col-integrations">
               {t('orgBoard.columns.integrations')}
             </th>
           )}
@@ -278,28 +293,28 @@ export function AccountBoardTable({
               } ${isDropTarget ? 'border-t-2 border-t-primary' : ''} ${highlighted ? 'bg-primary/5 ring-1 ring-inset ring-primary/40' : ''}`}
             >
               {manualOrder && <td className="px-2 py-3">{renderHandle(row)}</td>}
-              <td className="px-3 py-3">
+              <td className="px-2 py-3 xl:px-3">
                 <div className="min-w-0">
                   {renderName(row, index, 'table')}
                   {renderMeta(row)}
                 </div>
               </td>
               {showSetup && (
-                <td className="px-3 py-3">
+                <td className="px-2 py-3 xl:px-3">
                   <ReadinessChips row={row} section="setup" />
                 </td>
               )}
               {showAccount && (
-                <td className="px-3 py-3">
+                <td className="px-2 py-3 xl:px-3">
                   <ReadinessChips row={row} section="account" />
                 </td>
               )}
               {showIntegrations && (
-                <td className="px-3 py-3">
-                  <IntegrationBadges row={row} psaProvider={psaProvider} />
+                <td className="px-2 py-3 xl:px-3">
+                  <IntegrationBadges row={row} psaProvider={psaProvider} tabIndex={rowTabIndex(org)} />
                 </td>
               )}
-              {showTickets && <td className="px-3 py-3">{renderTickets(row)}</td>}
+              {showTickets && <td className="px-2 py-3 xl:px-3">{renderTickets(row)}</td>}
               <td className="px-2 py-3 text-right">{renderMenu(row, 'table')}</td>
             </tr>
           );
@@ -340,7 +355,7 @@ export function AccountBoardTable({
             <div className="mt-3">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('orgBoard.columns.integrations')}</p>
               <div className="mt-1">
-                <IntegrationBadges row={row} psaProvider={psaProvider} testIdPrefix="org-board-card-badge" />
+                <IntegrationBadges row={row} psaProvider={psaProvider} tabIndex={rowTabIndex(org)} testIdPrefix="org-board-card-badge" />
               </div>
             </div>
           )}

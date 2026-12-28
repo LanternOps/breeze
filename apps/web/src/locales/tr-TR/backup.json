@@ -42,6 +42,13 @@
     "entry_mismatch": "Dosya sayısı önceki geri yükleme noktasıyla eşleşmiyor. Geri yükleme noktası oluşturmak için yedeklemeyi yeniden deneyin.",
     "newer_backup": "Daha yeni bir yedekleme önce tamamlandı. Breeze daha yeni sonucu sakladı. İşlem yapmanız gerekmiyor."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Baştan başladı",
+    "startedOver": "Önceki tamamlanmamış yedekleme 4,5 günden eskiydi ve sürdürülemedi. Bu yedekleme yeniden baştan başladı.",
+    "startedOverHelp": "Yardımcı olanlar: sonraki çalıştırmayı daha erken başlatmak (daha sık bir zamanlama veya “{{button}}”), daha az veri yedeklemek, daha hızlı bir bağlantı kullanmak, cihazı daha seyrek yeniden başlatmak.",
+    "willNotFinishLabel": "Bitirmek için süre yetersiz",
+    "willNotFinish": "Şu anki hızla bu yedekleme yaklaşık {{need}} daha sürer, ancak onu sürdürebilecek son çalıştırmanın {{left}} içinde başlaması gerekir ve en fazla 24 saat sürebilir."
+  },
   "seedJobs": {
     "checkpointed": "Denetim noktası yüklendi",
     "uploading": "Yükleniyor",
@@ -129,10 +136,6 @@
     "tryAgain": "Tekrar deneyin",
     "backupJobs": "Yedekleme İşleri",
     "trackJobExecutionStatusAndTroubleshootErrors": "İşin yürütme durumunu izleyin ve hataları giderin.",
-    "searchDevice": "Arama cihazı",
-    "searchDevice2": "Cihazı arayın...",
-    "filterByStatus": "Duruma göre filtrele",
-    "allStatus": "Tüm durumlar",
     "running": "Çalışıyor",
     "failed": "Başarısız",
     "completed": "Tamamlandı",
@@ -140,8 +143,6 @@
     "partial": "Kısmi",
     "queued": "Sıraya alındı",
     "cancelled": "İptal edildi",
-    "filterByConfig": "Yapılandırmaya göre filtrele",
-    "allConfigs": "Tüm yapılandırmalar",
     "device": "Cihaz",
     "config": "Yapılandırma",
     "type": "Tür",
@@ -151,7 +152,6 @@
     "size": "Boyut",
     "errors": "Hatalar",
     "actions": "Eylemler",
-    "noBackupJobsMatchYourFilters": "Filtrelerinizle eşleşen yedekleme işi yok.",
     "cancel": "İptal",
     "stop": "Durdur",
     "failedToCancelJob": "İş iptal edilemedi",
@@ -210,12 +210,16 @@
     "alreadyStopped": "Zaten durdurulmuş",
     "linkedJobNotFound": "Bu bağlantıdaki yedekleme işi bulunamadı. Silinmiş veya başka bir kuruluşa ait olabilir."
   },
+  "backupJobFilters": {
+    "category": "Yedekleme işi",
+    "search": "Cihaza veya yapılandırmaya göre ara",
+    "notHere": "Yedekleme işleri listesi buna göre filtrelenemez"
+  },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Henüz sağlayıcı zaman çizelgesi mevcut değil.",
     "storageUsageTrendByProviderOverTime": "Zaman içinde sağlayıcıya göre depolama kullanım eğilimi",
     "providerUsageHistoryChart": "Sağlayıcı kullanım geçmişi tablosu",
     "total": "Toplam",
-    "backupOverview": "Yedeklemeye Genel Bakış",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Koruma kapsamını, depolama eğilimlerini ve son etkinlikleri izleyin.",
     "runAllBackups": "Tüm yedeklemeleri çalıştır",
     "noBackupMetricsYetConfigureABackupPolicy": "Henüz yedekleme ölçümü yok. Koruma kapsamını izlemeye başlamak için bir yedekleme ilkesi yapılandırın.",
@@ -1317,7 +1321,10 @@
     "executeErrorInvalidStepConfig": "Başlatılamıyor: bir kurtarma grubunun adım yapılandırması geçersiz. Grubu düzenleyip ayarlarını düzeltin.",
     "executeErrorResourceNotFound": "Başlatılamıyor: bu planın başvurduğu bir anlık görüntü artık mevcut değil. Etkilenen grubu düzenleyip güncel bir anlık görüntü seçin.",
     "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor.",
-    "executeErrorStepTypeUnavailable": "Başlatılamıyor: bu planda adım türü bu sunucuda kullanılamayan bir grup var. O grubun adım türünü değiştirin ve planı yeniden başlatın."
+    "executeErrorStepTypeUnavailable": "Başlatılamıyor: bu planda adım türü bu sunucuda kullanılamayan bir grup var. O grubun adım türünü değiştirin ve planı yeniden başlatın.",
+    "rehearsalBlocked": "Bu planın provası yapılamaz: prova yalnızca bare-metal yeniden oluşturma adımlarını, bir yeniden oluşturma ana bilgisayarında çalıştırır.",
+    "rehearsalBlockedGroups": "Provası yapılamayan gruplar: {{groups}}.",
+    "rehearsalBlockedNext": "Bu geri yüklemeleri ayrı olarak test edin veya bu grupları ayrı bir plana taşıyın."
   },
   "dRExecutionView": {
     "executionDetails": "Yürütme ayrıntıları",
@@ -1395,6 +1402,7 @@
     "chooseAStepTypeForEachGroup": "Her kurtarma grubu için bir adım türü seçin.",
     "rebuildWaitTimeoutOutOfRange": "Bare-metal yeniden oluşturma bekleme süresi {{min}} ile {{max}} dakika arasında bir tam sayı olmalıdır.",
     "rebuildOutputDirMustBeAbsolute": "Bare-metal yeniden oluşturma çıktı dizini mutlak bir yol olmalı (\"/\" ile ya da C:\\ gibi bir Windows sürücüsüyle başlamalı) ve en fazla {{max}} karakter içermelidir.",
+    "rebuildHostNotShown": "\"{{group}}\" grubunun yeniden oluşturma ana bilgisayarı size gösterilmiyor. Çıktı dizinini veya bekleme süresini değiştirmeden önce bir yeniden oluşturma ana bilgisayarı seçin.",
     "partialSaveFailure": "Bu planın bir bölümü hatadan önce kaydedildi; bu nedenle plan ile liste artık farklı olabilir. Sorunu giderip yeniden kaydedin. Sunucunun yanıtı: {{message}}"
   },
   "dRPlanGroupCard": {
@@ -1423,6 +1431,7 @@
     },
     "rebuildHost": "Yeniden oluşturma ana bilgisayarı",
     "rebuildHostHint": "Prova edilen cihazlarla aynı işletim sistemini çalıştırmalıdır; Breeze uyumsuz bir eşleşmeyi başlatma sırasında reddeder. Yük devretmede bunun yerine her cihaz kurtarma ortamından önyüklenir.",
+    "rebuildHostWithheld": "Bir yeniden oluşturma ana bilgisayarı ayarlı, ancak size gösterilmiyor. Başka birini seçmediğiniz sürece olduğu gibi kalır.",
     "rebuildHostOs": "Ana bilgisayar işletim sistemi",
     "rebuildHostOsLinux": "Linux ana bilgisayarları",
     "rebuildHostOsWindows": "Windows ana bilgisayarları",

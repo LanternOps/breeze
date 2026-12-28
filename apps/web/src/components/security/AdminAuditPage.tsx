@@ -1,11 +1,11 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useEffect, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
+import { useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
   CircleDashed,
-  Search,
   Shield,
   User,
 } from "lucide-react";
@@ -13,7 +13,9 @@ import {
   cn,
   formatNumber,
 } from "@/lib/utils";
+import ReadFailed from "../shared/ReadFailed";
 import { FilterSelect } from "../shared/FilterSelect";
+import { SearchBox } from "../shared/filter/SearchBox";
 import { fetchWithAuth } from "@/stores/auth";
 import AccessDenied from "../shared/AccessDenied";
 import { EmptyState } from "../shared/EmptyState";
@@ -24,6 +26,7 @@ import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { readListBody } from "./readListBody";
 import { NotReported } from "./securityDeviceList";
+import { addressWithKeys, pageFrom, useAddressKeys } from "./useAddressKeys";
 import { useListPaging } from "./useListPaging";
 import { useListRead } from "./useListRead";
 import { adminIssueLabel, osLabel } from "./securityLabels";
@@ -66,8 +69,6 @@ type Pagination = {
 };
 type AuditPage = {
   devices: AdminDevice[];
-  /** Null when the answer carried none: the tiles then show a dash. */
-  summary: Summary | null;
   pagination: Pagination;
 };
 const issueBadge: Record<string, string> = {
@@ -75,51 +76,50 @@ const issueBadge: Record<string, string> = {
   weak_password: "bg-destructive/15 text-destructive-ink border-destructive/30",
   stale_account: "bg-warning/15 text-warning-ink border-warning/30",
 };
+const ADDRESS_KEYS = ["q", "issue", "os", "page"] as const;
+const KNOWN = {
+  issue: ["default_account", "weak_password", "stale_account", "no_issues", "not_reported"],
+  os: ["windows", "macos", "linux"],
+};
 export default function AdminAuditPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [issueFilter, setIssueFilter] = useState("");
-  const [osFilter, setOsFilter] = useState("");
+  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS, KNOWN);
+  const { q: search, issue: issueFilter, os: osFilter } = address;
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [page, setPage] = useState(1);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (search === debouncedSearch) return;
-      setPage(1);
-      setDebouncedSearch(search);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search, debouncedSearch]);
+  const page = pageFrom(address.page);
+  const setPage = (next: number) => setAddress({ page: next > 1 ? String(next) : "" });
   const params = new URLSearchParams({ page: String(page), limit: "50" });
-  if (debouncedSearch) params.set("search", debouncedSearch);
+  if (search) params.set("search", search);
   if (issueFilter) params.set("issue", issueFilter);
   if (osFilter) params.set("os", osFilter);
   const answer = useListRead<AuditPage>(`/security/admin-audit?${params}`, async (url, signal) => {
-    const json = await readListBody<{ data?: unknown; summary?: Summary; pagination?: Pagination }>(
+    const json = await readListBody<{ data?: unknown; pagination?: Pagination }>(
       await fetchWithAuth(url, { signal }),
     );
     if (!Array.isArray(json.data)) throw new Error("[AdminAuditPage] the answer holds no list");
     return {
       devices: json.data as AdminDevice[],
-      summary: json.summary ?? null,
       pagination: json.pagination ?? { page: 1, limit: 50, total: json.data.length, totalPages: 1 },
     };
   }, { keepOnFailure: (data) => data.devices.length > 0 });
   const { read, totalPages } = useListPaging(answer, {
-    listKey: JSON.stringify([debouncedSearch, issueFilter, osFilter]),
+    listKey: JSON.stringify([search, issueFilter, osFilter]),
     page,
     goToPage: setPage,
     rowsOf: (data: AuditPage) => data.devices.length,
     pagesOf: (data: AuditPage) => data.pagination.totalPages,
   });
-  const filtered = Boolean(debouncedSearch || issueFilter || osFilter);
-  const clearFilters = () => {
-    setPage(1);
-    setSearch("");
-    setDebouncedSearch("");
-    setIssueFilter("");
-    setOsFilter("");
+  const filtered = Boolean(search || issueFilter || osFilter);
+  const clearFilters = () => setAddress({ q: "", issue: "", os: "", page: "" });
+  // The list's own summary counts the filtered devices; the tiles are the whole fleet.
+  const fleet = useListRead<Summary | null>("/security/admin-audit?page=1&limit=1", async (url, signal) =>
+    (await readListBody<{ summary?: Summary }>(await fetchWithAuth(url, { signal }))).summary ?? null);
+  const reloadList = read.reload;
+  const reloadFleet = fleet.reload;
+  const refresh = () => {
+    reloadList();
+    reloadFleet();
   };
   const toggleExpand = (id: string) => {
     setExpanded((prev) => {
@@ -148,7 +148,9 @@ export default function AdminAuditPage() {
   }
   // Until the answer, and after a failure, a tile shows an em dash, never a
   // fabricated 0. Mirrors AntivirusPage (#2485).
-  const summary = read.data?.summary ?? null;
+  const summary = fleet.data;
+  const listHref = (issue: string) =>
+    summary ? addressWithKeys("/security/admin-audit", { q: "", issue, os: "", page: "" }) : undefined;
   const stat = (value: number | undefined) => (value === undefined ? "—" : formatNumber(value));
   return (
     <div className="space-y-6">
@@ -158,14 +160,16 @@ export default function AdminAuditPage() {
           "securityAdminAuditPage.privilegedAccountReviewAcrossAllDevices",
         )}
         loading={read.loading}
-        onRefresh={read.reload}
+        onRefresh={refresh}
       />
 
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.totalDevices")}
+          testId="admin-audit-stat-total"
           value={stat(summary?.totalDevices)}
+          href={listHref("")}
         />
         <SecurityStatCard
           icon={Shield}
@@ -187,7 +191,9 @@ export default function AdminAuditPage() {
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.weakPasswords")}
-          value={stat(summary?.weakPasswords)}
+          testId="admin-audit-stat-old-passwords"
+          // No agent sends the age of a password yet, so 0 is not "none is old".
+          value={summary?.weakPasswords === 0 ? t("securityDeviceList.notReported") : stat(summary?.weakPasswords)}
           variant={summary && summary.weakPasswords > 0 ? "danger" : "default"}
         />
         <SecurityStatCard
@@ -201,24 +207,23 @@ export default function AdminAuditPage() {
           label={t("securityDeviceList.notReported")}
           testId="admin-audit-stat-not-reported"
           value={stat(summary?.notReported)}
+          href={listHref("not_reported")}
         />
       </div>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative w-full lg:w-64">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            placeholder={t("securityAdminAuditPage.searchDevicesOrUsers")}
+        <div className="flex h-10 w-full rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring lg:w-64">
+          <SearchBox
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            onChange={(q) => setAddress({ q, page: "" })}
+            scope={t("securityAdminAuditPage.searchDevicesOrUsers")}
+            testId="admin-audit-search"
           />
         </div>
         <FilterSelect
           label={t("securityAdminAuditPage.issueFilterLabel")}
           value={issueFilter}
-          onChange={(e) => { setPage(1); setIssueFilter(e.target.value); }}
+          onChange={(e) => setAddress({ issue: e.target.value, page: "" })}
           className="h-10"
         >
           <option value="">{t("securityAdminAuditPage.all")}</option>
@@ -241,7 +246,7 @@ export default function AdminAuditPage() {
         <FilterSelect
           label={t("securityAdminAuditPage.osFilterLabel")}
           value={osFilter}
-          onChange={(e) => { setPage(1); setOsFilter(e.target.value); }}
+          onChange={(e) => setAddress({ os: e.target.value, page: "" })}
           className="h-10"
         >
           <option value="">{t("securityAdminAuditPage.allOS")}</option>
@@ -251,8 +256,18 @@ export default function AdminAuditPage() {
         </FilterSelect>
       </div>
 
+      {!read.error && fleet.error && fleet.error.kind !== "forbidden" && (
+        <ReadFailed
+          variant="warning"
+          message={summary ? t("common:stateParts.error.refreshFailed") : t("securityAdminAuditPage.countsFailed")}
+          onRetry={refresh}
+          retrying={fleet.loading}
+          testId="admin-audit-counts-error"
+        />
+      )}
+
       <ReadRegion
-        read={read}
+        read={{ ...read, reload: refresh }}
         label={t("securityAdminAuditPage.adminAccountAudit")}
         errorTitle={t("securityAdminAuditPage.loadFailed")}
         layout="rows"
@@ -260,7 +275,7 @@ export default function AdminAuditPage() {
       >
         {({ devices }) => devices.length === 0 ? (
           filtered ? (
-            <NoMatchState onClearFilters={clearFilters} testId="security-admin-audit-no-match" />
+            <NoMatchState object={t('common:stateParts.objects.devices')} onClearFilters={clearFilters} testId="security-admin-audit-no-match" />
           ) : (
             <EmptyState title={t("securityAdminAuditPage.noDevicesFound")} testId="security-admin-audit-none" />
           )

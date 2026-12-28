@@ -16,6 +16,12 @@
     "trigger": "Trigger",
     "updated": "Updated"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "The flow list takes one status at a time",
+      "notHere": "The flow list cannot be filtered by this"
+    }
+  },
   "bulk": {
     "tableLabel": "Flows",
     "open": "Open",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Disable flow",
     "title_other": "Disable {{count}} flows",
+    "titleNamed": "Disable \"{{name}}\"",
     "message_one": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later.",
     "message_other": "Disabling stops new runs of these flows and cancels their runs that are in progress. You can enable the flows again later.",
     "leftOut_one": "{{count}} of the selected flows is left out, because it is not enabled.",
@@ -601,6 +608,14 @@
       "condition_unknown_type": {
         "title": "Unknown target condition",
         "line": "A condition type the job runner ignores; a flow can't copy it safely."
+      },
+      "target_filter_refused": {
+        "title": "Filter on details a device reports",
+        "line": "The filter uses the hostname, tags, software or another detail that a device reports about itself. No run uses it. Change the filter or choose a device group first."
+      },
+      "event_target_not_carried": {
+        "title": "Event job limited to some devices",
+        "line": "A flow that an event starts runs on the device of the event. The move can't limit it to this job's devices, so the job stays as it is until its target is all devices."
       },
       "targets_over_cap": {
         "title": "Too many devices",
@@ -880,6 +895,11 @@
     "limits": "Each run reaches at most {{devices}} devices and sends at most {{notices}} notifications. A flow has at most {{steps}} steps.",
     "save": "Save",
     "saveAndEnable": "Save and enable",
+    "firstSave": {
+      "eventLimit": "Saving updates this older flow. Once it is enabled, events start at most {{runs}} runs a minute for each organization.",
+      "eventLimitAndRunNow": "Saving updates this older flow. Once it is enabled, events start at most {{runs}} runs a minute for each organization, and Run now becomes available.",
+      "runNow": "Saving updates this older flow. Once it is enabled, Run now becomes available."
+    },
     "shadow": {
       "title": "Reset the comparison?",
       "message": "This flow was moved from a job and is still being compared with it. Saving a change resets the comparison evidence, and the comparison starts again."
@@ -1043,6 +1063,8 @@
       "quietPeriod": "Enter a quiet period from 0 to 1440 minutes.",
       "triggers": "A flow can have up to 5 triggers: at most 3 schedules, one webhook, and one trigger per event."
     },
-    "enableOpenFailed": "The draft was saved, but the enable dialog could not open. Open the flow to enable it."
+    "enableOpenFailed": "The draft was saved, but the enable dialog could not open. Open the flow to enable it.",
+    "nothingChanged": "Nothing changed, so there was nothing to save.",
+    "enableNotOpened": "The enable dialog could not open. Try again."
   }
 }

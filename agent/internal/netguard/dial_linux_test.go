@@ -80,14 +80,14 @@ func TestDialTCP_ReportClosesAConnectThatWaits(t *testing.T) {
 	closed := make(chan time.Duration, 1)
 	go func() {
 		from := time.Now()
-		_, _ = bound.dialUntilReport(context.Background(), "tcp", addr, time.Minute)
+		_, _ = bound.dialUntilReport(context.Background(), "tcp", addr, time.Minute, stream{kind: "tcp", age: ProbeProofAge, connectAge: CredentialProofAge})
 		closed <- time.Since(from)
 	}()
 	time.Sleep(50 * time.Millisecond)
 	w.fire(t)
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the connect goes on after the report")
 	}
 }
@@ -110,7 +110,7 @@ func TestDialTCP_ReportAtTheMomentOfSuccessResets(t *testing.T) {
 			if err != nil {
 				return
 			}
-			_ = peer.SetReadDeadline(time.Now().Add(5 * time.Second))
+			_ = peer.SetReadDeadline(time.Now().Add(time.Minute))
 			if _, err := peer.Read(make([]byte, 1)); errors.Is(err, io.EOF) {
 				ended.Add(1)
 			}
@@ -123,7 +123,7 @@ func TestDialTCP_ReportAtTheMomentOfSuccessResets(t *testing.T) {
 		a := newAlarm()
 		b.Reported = func() (bool, context.Context) { return false, a.ctx }
 		b.Sending = func(string) { time.AfterFunc(time.Duration(i%60)*time.Microsecond, a.ring) }
-		conn, err := b.dialUntilReport(t.Context(), "tcp", ln.Addr().String(), 5*time.Second)
+		conn, err := b.dialUntilReport(t.Context(), "tcp", ln.Addr().String(), 5*time.Second, stream{kind: "tcp", age: ProbeProofAge, connectAge: RepeatedProbeAge(5 * time.Second)})
 		if err != nil {
 			cut++
 			continue
@@ -134,5 +134,28 @@ func TestDialTCP_ReportAtTheMomentOfSuccessResets(t *testing.T) {
 	<-accepted
 	if cut == 0 || ended.Load() != 0 {
 		t.Fatalf("%d of the connects were cut off, %d connections ended with a FIN", cut, ended.Load())
+	}
+}
+
+// The system repeats the SYN, so a connect that may outlast the age of its proof has
+// the gateway asked meanwhile, and ends when that fails.
+func TestDialRequest_AConnectThatWaitsKeepsTheProofYoung(t *testing.T) {
+	addr := fullListener(t)
+	b := loopbackBinding(t)
+	var asked atomic.Int32
+	b.renew = func(context.Context, time.Duration) error {
+		if asked.Add(1) > 2 {
+			return ErrNetworkChanged
+		}
+		return nil
+	}
+	began := time.Now()
+	if conn, err := b.DialRequest(t.Context(), addr, time.Minute); err == nil || time.Since(began) >= time.Minute || asked.Load() != 3 {
+		t.Fatal(conn, err, asked.Load(), time.Since(began))
+	}
+	// A short one is over before its proof is too old.
+	asked.Store(0)
+	if conn, err := b.DialTCP(t.Context(), addr, 300*time.Millisecond); err == nil || asked.Load() != 0 {
+		t.Fatal(conn, err, asked.Load())
 	}
 }

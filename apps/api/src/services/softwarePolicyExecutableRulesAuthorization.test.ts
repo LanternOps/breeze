@@ -113,6 +113,19 @@ describe('willChangePamGovernedExecutableRules', () => {
     )).toBe(false);
   });
 
+  it('update: the same executable[] with its keys in another order is no change; another value or rule order is', () => {
+    const stored = [{ name: 'setup.exe', pathGlob: 'C:\\Tools\\*', publisher: 'Example Corp' }, { name: 'updater.exe' }];
+    const reordered = [{ name: 'setup.exe', publisher: 'Example Corp', pathGlob: 'C:\\Tools\\*' }, { name: 'updater.exe' }];
+    const changes = (executable: readonly unknown[]) =>
+      willChangePamGovernedExecutableRules({ mode: 'allowlist', executable: stored }, { executable });
+
+    expect(changes(reordered)).toBe(false);
+    expect(changes([{ ...reordered[0], publisher: 'Other Corp' }, reordered[1]])).toBe(true);
+    expect(changes([{ name: 'setup.exe', publisher: 'Example Corp' }, reordered[1]])).toBe(true);
+    expect(changes([reordered[1], reordered[0]])).toBe(true);
+    expect(changes([reordered[0]])).toBe(true);
+  });
+
   it('update: a write that never touches rules does not require the gate', () => {
     expect(willChangePamGovernedExecutableRules(
       { mode: 'allowlist', executable: EXEC_RULE },

@@ -13,6 +13,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
@@ -27,6 +28,7 @@ import {
 import { EntityReads } from "./entityReads";
 import { useStoredName } from "./useStoredName";
 import FeatureDirtyBridge from "./FeatureDirtyBridge";
+import { EntityLink } from "../../shared/EntityLink";
 import RemediationScriptPicker, {
   type SelectedScript,
 } from "./RemediationScriptPicker";
@@ -196,12 +198,6 @@ const createVersionOperators = () => [
     ),
   },
   {
-    value: "gt",
-    label: i18n.t(
-      "policies:configurationPolicies.featureTabs.complianceTab.above",
-    ),
-  },
-  {
     value: "lte",
     label: i18n.t(
       "policies:configurationPolicies.featureTabs.complianceTab.maximum",
@@ -242,7 +238,7 @@ function FieldProblem({ id, problem }: { id: string; problem?: RuleProblem }) {
 function StoredScriptName({ scriptId }: { scriptId: string }) {
   const stored = useStoredName("/scripts", scriptId);
   if (stored.status === "loading") return <>{i18n.t("common:states.loading")}</>;
-  if (stored.status === "known") return <>{stored.name}</>;
+  if (stored.status === "known") return <EntityLink kind="script" id={scriptId} name={stored.name} />;
   return stored.missing ? (
     <>
       {i18n.t(
@@ -1326,7 +1322,9 @@ export default function ComplianceTab({
                                         <div className="flex items-center gap-2">
                                           <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/30 px-3 py-1 text-xs font-medium">
                                             <FileCode className="h-3 w-3" />
-                                            {rule.remediation.scriptName || (
+                                            {rule.remediation.scriptName && rule.remediation.scriptId ? (
+                                              <EntityLink kind="script" id={rule.remediation.scriptId} name={rule.remediation.scriptName} />
+                                            ) : rule.remediation.scriptName || (
                                               <StoredScriptName scriptId={rule.remediation.scriptId} />
                                             )}
                                           </span>
@@ -1457,16 +1455,11 @@ export default function ComplianceTab({
                         "policies:configurationPolicies.featureTabs.complianceTab.checkIntervalMinutes",
                       )}
                     </label>
-                    <input
-                      type="number"
-                      min={5}
-                      max={1440}
+                    <NumberInput
+                      min={1}
+                      max={10080}
                       value={item.checkIntervalMinutes}
-                      onChange={(e) =>
-                        updateItem(index, {
-                          checkIntervalMinutes: Number(e.target.value) || 60,
-                        })
-                      }
+                      onValueChange={(n) => updateItem(index, { checkIntervalMinutes: n })}
                       className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>

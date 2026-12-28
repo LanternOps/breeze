@@ -289,3 +289,18 @@ describe('AssignParkedDeviceDialog', () => {
     expect((screen.getByTestId('assign-parked-stepup-code') as HTMLInputElement).value).toBe('');
   });
 });
+
+it('stays open on Escape while its request is under way', async () => {
+  const user = userEvent.setup();
+  fetchMock.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  render(
+    <AssignParkedDeviceDialog open devices={[deviceA]} passkeyCount={0} mfaMethod="totp" onClose={onClose} onCompleted={vi.fn()} />,
+  );
+  await chooseDestination(user);
+  await user.click(screen.getByRole('checkbox'));
+  await user.click(screen.getByTestId('assign-parked-submit'));
+  expect(fetchMock).toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+});

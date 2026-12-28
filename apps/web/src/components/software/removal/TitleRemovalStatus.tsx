@@ -51,6 +51,7 @@ import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError }
 import { keepRemovingState } from './keepRemovingResult';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { parseListHash, writeListHash } from '../../shared/list/useListHashState';
+import { useListSetChange } from '../../shared/list/useListSetChange';
 import { SOFTWARE_APP_DEVICES_HASH_PREFIX, writeDrawerHash } from '../softwareDeviceList';
 import { titleRowId, type SoftwareTitleKey, type SoftwareTitleRow } from '../titles/types';
 
@@ -68,6 +69,9 @@ interface Read {
 
 /** The site the titles list is scoped to (`SoftwareInventory.tsx` provides it); null = no site. */
 export const TitleRemovalSiteContext = createContext<string | null>(null);
+
+/** Whether the titles on screen are those of the list's filter and search (`SoftwareInventory.tsx` provides it). */
+export const TitleRowsCurrentContext = createContext(true);
 
 interface Waiter {
   orgId: string | null;
@@ -368,11 +372,18 @@ function CountLine({ label, counts, testId }: { label: string; counts: LineCount
   );
 }
 
+/** Mounted beside an open question: closes it when the list shows another set of titles. */
+function CloseOnListChange({ onChange }: { onChange(): void }) {
+  useListSetChange(onChange);
+  return null;
+}
+
 export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   const { t } = useTranslation('policies');
   const orgScope = useOrgScope();
   const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
   const siteId = useContext(TitleRemovalSiteContext);
+  const rowsCurrent = useContext(TitleRowsCurrentContext);
   const { can } = usePermissions();
   const [summary, setSummary] = useState<Answer>(null);
   const readAgain = useRef<() => Promise<void>>(async () => {});
@@ -515,14 +526,17 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
         <p>
           <button
             type="button"
-            onClick={() => setStopOpen(true)}
-            className="text-destructive hover:underline"
+            onClick={() => rowsCurrent && setStopOpen(true)}
+            aria-disabled={rowsCurrent ? undefined : 'true'}
+            title={rowsCurrent ? undefined : t('inventoryFilters.rowsLoading')}
+            className="text-destructive hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             data-testid="software-title-removal-stop"
           >
             {t('software.removal.stop')}
           </button>
         </p>
       )}
+      {stopOpen && <CloseOnListChange onChange={() => setStopOpen(false)} />}
       {stopOpen && (
         <ConfirmDialog
           open

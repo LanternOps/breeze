@@ -16,6 +16,7 @@ function renderConversation(extra: Record<string, unknown>, merged = false, comp
         submitterEmail: null, createdAt: '2026-12-01T10:00:00Z', comments: [], mergedIntoTicketId: null, ...extra,
       } as never}
       merged={merged}
+      canWrite
       compact={compact}
       onSaveDescription={vi.fn()}
       canManageAnyComment={false}

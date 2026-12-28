@@ -46,6 +46,7 @@ vi.mock('../../db/schema', () => ({
     isActive: 'backup_configs.is_active',
   },
   STALE_BACKUP_REAP_MARKER: '[stale-backup-reaper]',
+  backupSnapshotIdReservations: {},
   backupJobs: {
     seedResult: 'backup_jobs.seed_result',
     id: 'backup_jobs.id',
@@ -117,6 +118,8 @@ vi.mock('drizzle-orm', () => ({
   inArray: (column: unknown, values: unknown[]) => ({ op: 'inArray', column, values }),
   desc: (value: unknown) => ({ op: 'desc', value }),
   isNotNull: (column: unknown) => ({ op: 'isNotNull', column }),
+  isNull: (column: unknown) => ({ op: 'isNull', column }),
+  gt: (column: unknown, value: unknown) => ({ op: 'gt', column, value }),
   max: (column: unknown) => ({ op: 'max', column }),
   sql: Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => ({
     op: 'sql',
@@ -1225,6 +1228,18 @@ describe('backup dashboard routes', () => {
       expect(data).toMatchObject({lastJob: {laterSeries: true}, lastFinishedJob: {laterSeries: true}});
     });
 
+    it.each([
+      [{ windowStart: 600, windowEnd: '05:00' }, null], [{ timezone: 7 }, null], [{ time: 200 }, null], [{}, expect.stringMatching(/T02:00:00\.000Z$/)],
+    ])('the next run of a schedule with %j is %j', async (over, expected) => {
+      mockStatusQueries(makeJob());
+      resolveBackupConfigForDeviceMock.mockReset().mockResolvedValueOnce({
+        settings: { schedule: { frequency: 'daily', time: '02:00', ...over } }, resolvedTimezone: 'UTC',
+      });
+      const res = await app.request(`/backup/status/${DEVICE_ID}`);
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.nextScheduledAt).toEqual(expected);
+    });
+
     it('labels a terminal checkpoint without advancing last success', async () => {
       mockStatusQueries(makeJob({ status: 'checkpointed' }));
       const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
@@ -1581,6 +1596,33 @@ describe('backup dashboard routes', () => {
       expect(byId['job-waiting'].writerWaitUntil).toBe(new Date(horizon.getTime() + 15 * 60_000).toISOString());
       expect(byId['job-moving'].phase).toBe('recovering');
       expect(byId['job-moving'].writerWaitUntil).toBeNull();
+    });
+
+    it('says on the last and the active job that the run started over', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([inFlight({ startedOver: true })]))
+        .mockReturnValue(chainMock([]));
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data.lastJob.startedOver).toBe(true);
+      expect(data.activeJobs[0].startedOver).toBe(true);
+    });
+
+    it('says on the last job how long an interrupted backup still needs and has', async () => {
+      const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
+      const run = {
+        snapshotId: 'snapshot-1', createdAt: ago(32.4), startedAt: ago(32.4), completedAt: ago(0), lastProgressAt: ago(0),
+        totalSize: 1200, totalFiles: 120, fileCount: 20, transferredSize: 200, bytesProcessed: 200,
+      };
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([inFlight({ ...run, status: 'failed' })]))
+        .mockReturnValueOnce(chainMock([{ jobId: 'job-x', snapshotId: 'snapshot-1', issuedAt: ago(32.4) }]))
+        .mockReturnValueOnce(chainMock([run]));
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data.lastJob.finishForecast).toEqual({ needHours: 162, leftHours: 75 });
     });
 
     it('orders same-status jobs by startedAt then createdAt ascending', async () => {

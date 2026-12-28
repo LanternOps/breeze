@@ -4,13 +4,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // price-book gap generateDueInvoice reports — one structured warning per gap —
 // so "billed at the contract snapshot" is never silent. Service + queue layers
 // are mocked; only the sweep's wiring is under test.
-const { generateDueInvoiceMock, issueInvoiceMock, sendInvoiceEmailMock, captureExceptionMock } = vi.hoisted(() => ({
+const { generateDueInvoiceMock, settleMock, captureExceptionMock } = vi.hoisted(() => ({
   generateDueInvoiceMock: vi.fn(),
-  issueInvoiceMock: vi.fn(),
-  sendInvoiceEmailMock: vi.fn(),
+  settleMock: vi.fn(),
   captureExceptionMock: vi.fn(),
 }));
-vi.mock('../services/contractService', () => ({ generateDueInvoice: generateDueInvoiceMock }));
+// contractAutoIssue has its own suite on real Postgres (contractAutoIssue.integration.test.ts).
+vi.mock('../services/contractAutoIssue', () => ({
+  generateDueInvoiceAndOweIssue: generateDueInvoiceMock, settleContractAutoIssue: settleMock,
+}));
 vi.mock('../services/contractRenewal', () => ({ runContractRenewalSweep: vi.fn() }));
 vi.mock('../services/contractHourBlockClose', () => ({
   runHourBlockCloseOutSweep: vi.fn().mockResolvedValue({ contracts: 0, closes: 0, errors: 0 }),
@@ -18,11 +20,14 @@ vi.mock('../services/contractHourBlockClose', () => ({
 vi.mock('../services/contractHourBlockAlerts', () => ({
   runHourBlockAlertSweep: vi.fn().mockResolvedValue({ lines: 0, crossed: 0, notified: 0, skippedBacklog: 0, errors: 0 }),
 }));
-vi.mock('../services/invoiceService', () => ({ issueInvoice: issueInvoiceMock }));
-vi.mock('../services/invoicePdf', () => ({ sendInvoiceEmail: sendInvoiceEmailMock }));
 vi.mock('../services/sentry', () => ({ captureException: captureExceptionMock }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
-vi.mock('bullmq', () => ({ Queue: class {}, Worker: class {}, Job: class {} }));
+const { queueMock } = vi.hoisted(() => ({ queueMock: {
+  add: vi.fn(), getRepeatableJobs: vi.fn(), removeRepeatableByKey: vi.fn(),
+} }));
+vi.mock('bullmq', () => ({ Queue: class { constructor() { return queueMock; } }, Worker: class {}, Job: class {} }));
+
+vi.mock('../services/partnerCalendarDay', () => ({ partnersBehindUtcDay: vi.fn().mockResolvedValue([]) }));
 
 // The due-contract select resolves to whatever `dueRows` holds.
 const { dueRows } = vi.hoisted(() => ({ dueRows: [] as Array<{ id: string; orgId?: string }> }));
@@ -41,9 +46,11 @@ import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { Mock } from 'vitest';
 import { db } from '../db';
-import { runBillingSweepJob, runContractBillingSweep } from './contractWorker';
+import { runBillingSweepJob, runContractBillingSweep, runHeldBackBillingJob, scheduleContractJobs } from './contractWorker';
 import { runContractRenewalSweep } from '../services/contractRenewal';
 import { runHourBlockCloseOutSweep } from '../services/contractHourBlockClose';
+import { runHourBlockAlertSweep } from '../services/contractHourBlockAlerts';
+import { partnersBehindUtcDay } from '../services/partnerCalendarDay';
 
 const ACTOR = { userId: null, partnerId: 'p1', accessibleOrgIds: ['org1'] } as const;
 
@@ -251,37 +258,38 @@ describe('runContractBillingSweep price-book gap logging (#3775)', () => {
 });
 
 /**
- * Settings consolidation W06 (#6229): contract auto-issue computes NO due date of
- * its own — it delegates to issueInvoice, which resolves the org payment-terms
- * override (resolveInvoiceTermsDays). Pinning the delegation means a future
- * "fast path" that stamps status/dueDate directly fails here.
+ * #15344: the sweep hands an owed issue on after the billing commit. It never
+ * issues or mails by itself, so the first try and every later one are the same
+ * code, which delegates to issueInvoice (#6229: that is where the due date and
+ * the payment terms are resolved).
  */
-describe('runContractBillingSweep auto-issue delegates to issueInvoice (#6229)', () => {
-  beforeEach(() => { vi.clearAllMocks(); dueRows.length = 0; });
-
-  it('issues the generated draft through issueInvoice with the generation actor', async () => {
-    dueRows.push({ id: 'c1' });
-    generateDueInvoiceMock.mockResolvedValue({
-      generated: true, invoiceId: 'inv1', autoIssue: true, actor: ACTOR,
-      priceBookGaps: [], uncoveredDevices: null, overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false,
-    });
-    issueInvoiceMock.mockResolvedValue({ id: 'inv1', status: 'sent' });
-    await runContractBillingSweep(new Date('2026-07-01T06:00:00Z'));
-    expect(issueInvoiceMock).toHaveBeenCalledTimes(1);
-    expect(issueInvoiceMock).toHaveBeenCalledWith('inv1', ACTOR);
-    expect(sendInvoiceEmailMock).toHaveBeenCalledTimes(1);
-    expect(sendInvoiceEmailMock).toHaveBeenCalledWith('inv1', ACTOR);
-    expect(issueInvoiceMock.mock.invocationCallOrder[0]).toBeLessThan(sendInvoiceEmailMock.mock.invocationCallOrder[0]!);
+describe('runContractBillingSweep auto-issue', () => {
+  beforeEach(() => { vi.clearAllMocks(); dueRows.length = 0; settleMock.mockResolvedValue('done'); });
+  const generated = (extra: Record<string, unknown>) => ({
+    generated: true, invoiceId: 'inv1', actor: ACTOR,
+    priceBookGaps: [], uncoveredDevices: null, overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false, ...extra,
   });
 
-  it('does not issue when the contract is not auto-issue', async () => {
+  it('makes the first try right after billing', async () => {
     dueRows.push({ id: 'c1' });
-    generateDueInvoiceMock.mockResolvedValue({
-      generated: true, invoiceId: 'inv1', autoIssue: false, actor: ACTOR,
-      priceBookGaps: [], uncoveredDevices: null, overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false,
-    });
+    generateDueInvoiceMock.mockResolvedValue(generated({ autoIssue: true, autoIssuePeriodId: 'period-1' }));
     await runContractBillingSweep(new Date('2026-07-01T06:00:00Z'));
-    expect(issueInvoiceMock).not.toHaveBeenCalled();
+    expect(settleMock).toHaveBeenCalledTimes(1);
+    expect(settleMock).toHaveBeenCalledWith('period-1', { first: true });
+  });
+
+  it('does nothing more when the contract is not auto-issue', async () => {
+    dueRows.push({ id: 'c1' });
+    generateDueInvoiceMock.mockResolvedValue(generated({ autoIssue: false }));
+    await runContractBillingSweep(new Date('2026-07-01T06:00:00Z'));
+    expect(settleMock).not.toHaveBeenCalled();
+  });
+
+  it('a first try that did not finish is not a billing failure, and the next contract is billed', async () => {
+    dueRows.push({ id: 'c1' }, { id: 'c2' });
+    settleMock.mockResolvedValue('retry');
+    generateDueInvoiceMock.mockResolvedValue(generated({ autoIssue: true, autoIssuePeriodId: 'period-1' }));
+    expect(await runContractBillingSweep(new Date('2026-07-01T06:00:00Z'))).toEqual({ billed: 2, failed: 0, deferred: 0 });
   });
 });
 
@@ -343,25 +351,6 @@ describe('runContractBillingSweep billing-disabled gate (BRZ-8807)', () => {
     try {
       const res = await runContractBillingSweep(new Date('2026-08-26T06:00:00Z'));
       expect(res.failed).toBe(1);
-      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    } finally { err.mockRestore(); }
-  });
-
-  it('BILLING_DISABLED from the post-commit issue is not reported; another error is', async () => {
-    dueRows.push({ id: 'c1', orgId: 'org1' });
-    generateDueInvoiceMock.mockResolvedValue({
-      generated: true, invoiceId: 'inv1', autoIssue: true, actor: ACTOR,
-      priceBookGaps: [], uncoveredDevices: null, overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false,
-    });
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      issueInvoiceMock.mockRejectedValueOnce(disabled());
-      const res = await runContractBillingSweep(new Date('2026-08-26T06:00:00Z'));
-      expect(res).toEqual({ billed: 1, failed: 0, deferred: 0 });
-      expect(captureExceptionMock).not.toHaveBeenCalled();
-
-      issueInvoiceMock.mockRejectedValueOnce(new Error('smtp down'));
-      await runContractBillingSweep(new Date('2026-08-26T06:00:00Z'));
       expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     } finally { err.mockRestore(); }
   });
@@ -447,5 +436,73 @@ describe('renewal_pending deferrals are counted and never silent (#9243)', () =>
     } finally {
       error.mockRestore();
     }
+  });
+});
+
+describe('the two daily runs and the billing day of the partner', () => {
+  const dialect = new PgDialect();
+  const FIRST = new Date('2027-01-01T05:08:00Z');
+  const SECOND = new Date('2027-01-01T12:13:00Z');
+  /** Chicago's day has not begun at the first run and has at the second. */
+  const chicagoBehind = () => (partnersBehindUtcDay as Mock).mockImplementation(async (at: Date) => (at < new Date('2027-01-01T06:00:00Z') ? ['p-chicago'] : []));
+  /** The due select's where; `back` = 1 is the where built just before it (its subquery). */
+  const dueWhere = (back = 0) => {
+    const calls = (db as unknown as { where: Mock }).where.mock.calls;
+    return dialect.sqlToQuery(calls[calls.length - 1 - back]![0] as SQL);
+  };
+
+  beforeEach(() => { dueRows.length = 0; vi.clearAllMocks(); (partnersBehindUtcDay as Mock).mockResolvedValue([]); });
+
+  it('the first run leaves out partners still on the day before, unless the contract was due earlier', async () => {
+    chicagoBehind();
+    await runContractBillingSweep(FIRST);
+    const { sql, params } = dueWhere();
+    expect(sql).toMatch(/\("contracts"\."next_billing_at" < \$\d+ or "contracts"\."partner_id" not in \(\$\d+\)\)/);
+    expect(params).toContain('p-chicago');
+  });
+
+  it('the second run takes only what is due today for the partners held back, and had no period today', async () => {
+    chicagoBehind();
+    await runContractBillingSweep(SECOND, { heldBackOnly: true });
+    const { sql, params } = dueWhere();
+    expect(sql).toMatch(/"contracts"\."next_billing_at" = \$\d+/);
+    expect(sql).toMatch(/"contracts"\."partner_id" in \(\$\d+\)/);
+    expect(sql).toContain('not exists');
+    expect(params).toContain('p-chicago');
+    const billedToday = dueWhere(1);
+    expect(billedToday.sql).toContain('"contract_billing_periods"."generated_at"');
+    expect(billedToday.params).toContain('2027-01-01T00:00:00Z');
+  });
+
+  it('the second run reads no contract when nobody was held back, or the day has still not begun', async () => {
+    dueRows.push({ id: 'c1', orgId: 'org1' });
+    await runContractBillingSweep(SECOND, { heldBackOnly: true });
+    (partnersBehindUtcDay as Mock).mockResolvedValue(['p-chicago']);
+    await runContractBillingSweep(SECOND, { heldBackOnly: true });
+    expect(generateDueInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('the second job renews before it bills, with one asOf, and leaves the close-out and the alerts to the first', async () => {
+    chicagoBehind();
+    dueRows.push({ id: 'c1', orgId: 'org1' });
+    generateDueInvoiceMock.mockResolvedValue({
+      generated: true, invoiceId: 'inv1', autoIssue: false, actor: ACTOR, priceBookGaps: [], uncoveredDevices: null,
+      overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false,
+    });
+    expect(await runHeldBackBillingJob(SECOND)).toEqual({ billed: 1, failed: 0, deferred: 0 });
+    expect(runContractRenewalSweep).toHaveBeenCalledWith(SECOND);
+    expect(generateDueInvoiceMock).toHaveBeenCalledWith('c1', SECOND);
+    expect((runContractRenewalSweep as Mock).mock.invocationCallOrder[0]!).toBeLessThan(generateDueInvoiceMock.mock.invocationCallOrder[0]!);
+    expect(runHourBlockCloseOutSweep).not.toHaveBeenCalled();
+    expect(runHourBlockAlertSweep).not.toHaveBeenCalled();
+  });
+
+  it('schedules both runs, the second after 12:00 UTC when the day has begun in every zone', async () => {
+    queueMock.getRepeatableJobs.mockResolvedValue([{ key: 'old' }]);
+    await scheduleContractJobs();
+    expect(queueMock.removeRepeatableByKey).toHaveBeenCalledWith('old');
+    expect(queueMock.add.mock.calls.map(([name, , opts]) => [name, opts.repeat.pattern])).toEqual([
+      ['billing-sweep', '8 5 * * *'], ['billing-held-back', '13 12 * * *'],
+    ]);
   });
 });

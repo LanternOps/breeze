@@ -8,6 +8,7 @@ import type { TicketSummary } from '../../tickets/ticketConfig';
 
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 // Ticket config is fetched via the ambient module cache, not orgFetch (see
 // OrgTicketsTab's docblock) — stub it so no real fetchWithAuth call happens.

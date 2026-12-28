@@ -50,7 +50,8 @@ review-focus item 3.
 - Values pinned in Tasks 5 and 9: `ProveTimeout` 3 s, `MaxObserved` 8, `expectedGatewaysMax` 64 (index
   plan call 9), watcher restart backoff 1 s, at most 3 watcher starts per process on Windows.
 - **A proof has an age (round 2, decided).** No request with credentials is sent when the last proof is
-  older than `CredentialProofAge` (5 s), no other probe when it is older than `ProbeProofAge` (15 s). A
+  older than `CredentialProofAge` (5 s), no SNMP datagram when it is older than
+  `CredentialDatagramAge` (2 s, W06a: Linux can hold one back for 3 s), no other probe when it is older than `ProbeProofAge` (15 s). A
   new proof runs first and sending waits for it; an SNMP repeat counts as a request. All workers share one
   proof. A failed proof is repeated once, still without sending; then the session ends with
   `network_changed`. Another gateway's answer ends it at once. A TCP probe takes its own timeout off the
@@ -79,8 +80,8 @@ review-focus item 3.
   and no credential. "Nothing after the end" in a lab run therefore means nothing but such a repeat.
 - **What it costs.** A report, also one of another interface, costs one recheck (at once, or up to 50 ms
   after the last one, plus the read) and one proof. A /24 where nothing answers, with ARP, ping, 8 ports and two SNMP credentials: the 3
-  fixed proofs, 2 more in the host scan (38 s) and 2 more in the SNMP pass (16 s), on a simulated clock
-  (`TestBoundScan_ProofsOfASlash24`). The physical collection adds at most one per 5 s while it sends. On
+  fixed proofs, 2 more in the host scan (38 s) and 3 more in the SNMP pass (16 s), on a simulated clock
+  (`TestBoundScan_ProofsOfASlash24`). The physical collection adds at most one per 2 s while it sends. On
   Windows each proof deletes the gateway's neighbour entry for a moment: accepted at this rate.
 - **The link counts.** The bound interface must be running at every read, and on Linux its
   `carrier_changes` must be the one from before the proof: a pulled cable leaves the address and the route.

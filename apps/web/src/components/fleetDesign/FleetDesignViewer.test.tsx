@@ -7,9 +7,9 @@ import { useDesignSelection } from './useDesignSelection';
 /** Fleet Designer W04 (#5654) — renders the viewer with a real selection
  *  hook underneath (rather than a hand-rolled stub) so toggling a checkbox
  *  exercises the actual auto-select rules, not a mock of them. */
-function Harness({ outcome, unavailable }: { outcome: FleetDesignOutcome; unavailable?: string[] }) {
+function Harness({ outcome, unavailable, deviceNames }: { outcome: FleetDesignOutcome; unavailable?: string[]; deviceNames?: Record<string, string> }) {
   const selection = useDesignSelection(new Set());
-  return <FleetDesignViewer outcome={outcome} selection={selection} unavailable={unavailable} />;
+  return <FleetDesignViewer outcome={outcome} selection={selection} unavailable={unavailable} deviceNames={deviceNames} />;
 }
 
 const OUTCOME: FleetDesignOutcome = {
@@ -211,5 +211,18 @@ describe('monitor-shaped rule proposals (W05c2 Task 15)', () => {
     expect(section).toHaveTextContent('One user');
     expect(section).toHaveTextContent('server → kiosk');
     expect(section).not.toHaveTextContent('Nothing here.');
+  });
+
+  it('names and links the device of a corrected role and of an unreachable device', () => {
+    const outcome = structuredClone(OUTCOME);
+    outcome.sections.unsure.roleCorrections = [
+      { deviceId: 'd3', currentRole: 'workstation', proposedRole: 'server', evidence: [], billingRelevant: true, itemRef: 'roleCorrections:d3' },
+    ];
+    outcome.sections.unsure.unreachableDevices = ['d4', 'd5'];
+    render(<Harness outcome={outcome} deviceNames={{ d3: 'FILE-01', d4: 'KIOSK-02' }} />);
+    expect(screen.getByRole('link', { name: 'FILE-01' })).toHaveAttribute('href', '/devices/d3');
+    expect(screen.getByText('KIOSK-02').closest('a')).toHaveAttribute('href', '/devices/d4');
+    // Not sent (gone, or not for this reader): the id stays.
+    expect(screen.getByText('d5')).toBeInTheDocument();
   });
 });

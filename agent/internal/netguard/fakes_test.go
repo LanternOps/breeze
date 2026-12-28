@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -63,6 +64,7 @@ func newWorld(t *testing.T, atts ...netattach.Attachment) *world {
 	w := &world{atts: atts, complete: true, proofs: map[uint32]proof{}, proves: map[uint32]int{}, links: map[uint32]linkState{}, exit: make(chan error)}
 	prevLink, prevAtt, prevProve, prevWatch, prevNames, prevMax, prevDelay := readLink, currentAttachments, proveGateway, watchChanges, readNameservers, maxWatchStarts, watchRestartDelay
 	h := resetHubForTest(t)
+	resetPoolForTest(t)
 	prevCarrier := watchCarrier
 	watchCarrier = func(string, uint64) (func() bool, func(), error) { return nil, nil, nil }
 	readLink = func(index uint32) (linkState, error) {
@@ -111,7 +113,7 @@ func newWorld(t *testing.T, atts ...netattach.Attachment) *world {
 			return ctx.Err()
 		}
 	}
-	readNameservers = func(context.Context, uint32) []netip.AddrPort { return nil }
+	readNameservers = func(context.Context, uint32) nameservers { return nameservers{} }
 	maxWatchStarts, watchRestartDelay = 0, 0
 	t.Cleanup(func() {
 		close(w.exit)
@@ -133,6 +135,22 @@ func resetHubForTest(t *testing.T) *hub {
 	sharedHub = newHub()
 	t.Cleanup(func() { sharedHub = prev })
 	return sharedHub
+}
+
+func resetPoolForTest(t *testing.T) *pool {
+	t.Helper()
+	prev, p := sharedPool, newPool()
+	sharedPool = p
+	t.Cleanup(func() {
+		p.mu.Lock()
+		for _, sh := range slices.Clone(p.shares) {
+			sh.leases = 0
+			p.closeIfIdleLocked(sh)
+		}
+		p.mu.Unlock()
+		sharedPool = prev
+	})
+	return p
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {

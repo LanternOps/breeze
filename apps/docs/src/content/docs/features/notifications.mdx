@@ -349,7 +349,7 @@ Removes all notifications for the current user.
 
 Breeze checks every 15 minutes whether its connections still work, and opens a
 connection health incident when one breaks. Incidents appear in the
-**Connection health** panel on **Integrations** -- each with a **Fix** link to
+**Connection health** panel on **Settings → Integrations** -- each with a **Fix** link to
 the connection that needs attention, and a **Recently resolved** list
 underneath -- as in-app notices, and in the daily digest below. They clear on
 their own once the connection works again.
@@ -419,7 +419,7 @@ job results, and OAuth grant revocations, are checked within about a minute
 rather than at the next 15-minute check.
 
 Platform administrators can see whether the checks themselves are running under
-**Admin → System → Connections**: the last run of the incident reconciler, the
+**Administration → System → Connections**: the last run of the incident reconciler, the
 last run of the daily digest, and each check's last success.
 
 ---
@@ -468,7 +468,7 @@ My Account, and the next digest carries a fresh link.
 Notices and the digest go to MSP staff only by default. Staff who can fix a broken connection are always notified. You can also let the admins of your customer organizations hear about their own organization's connections.
 
 - **Off by default.** Nothing changes for customers until you turn it on.
-- **Where to set it.** Open the **Integrations** page and use the **Health notifications** card. Set a partner default (this needs a partner admin with access to all organizations) and, if you want, a per-organization override of **Inherit**, **On** or **Off** for the organization selected in the organization switcher.
+- **Where to set it.** Open **Settings → Integrations** and use the **Health notifications** card. Set a partner default (this needs a partner admin with access to all organizations) and, if you want, a per-organization override of **Inherit**, **On** or **Off** for the organization selected in the organization switcher.
 - **Who is notified.** When the setting is on, admins in the customer organization who can edit the organization receive the in-app notice and the daily digest for their own organization's connections.
 - **Partner-wide connections stay private.** Partner-wide connections never reach customer admins.
 - **Sender.** Customer digests are sent from the partner's sending identity (the partner email lane), not from the platform sender.

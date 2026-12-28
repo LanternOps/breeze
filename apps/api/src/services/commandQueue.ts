@@ -2078,7 +2078,12 @@ async function claimAndPushCommand(
       // For non-interactive commands, fall through to polling: the agent
       // may still pick the command up via the heartbeat path before the
       // timeout fires, in which case the user gets a real result.
-      if (INTERACTIVE_COMMAND_TYPES.has(type)) {
+      // So after `expired`: the seconds have been spent, on an agent whose
+      // process does not answer the relay (#15336) and which is about to come
+      // back on another. Told "not reachable" now, the user would try again, and
+      // the heartbeat would then deliver this one as well, an older file write
+      // after the newer. The end of the wait closes a row that nobody took.
+      if (INTERACTIVE_COMMAND_TYPES.has(type) && lastStatus !== 'expired') {
         // Row already exists at this point — attach its id so the
         // "commandId present ⇔ row exists" contract holds on this path too.
         // A push was attempted and the claim released; the heartbeat claim

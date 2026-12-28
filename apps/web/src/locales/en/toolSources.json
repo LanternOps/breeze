@@ -57,7 +57,8 @@
       "scope": "Scope",
       "keepExisting": "Leave blank to keep the stored credential.",
       "required": "Enter the credential for the selected authentication method."
-    }
+    },
+    "thisOrganizationOnlyNamed": "This organization only ({{name}})"
   },
   "detail": {
     "back": "Back to tool sources",
@@ -90,7 +91,10 @@
       "active": "Active",
       "error": "Error",
       "disabled": "Disabled"
-    }
+    },
+    "refreshFailed": "This tool source could not be read again. What you see may be out of date.",
+    "stillDiscovering": "Discovery is taking longer than a minute and goes on in the background.",
+    "checkAgain": "Check again"
   },
   "tools": {
     "heading": "Discovered tools",

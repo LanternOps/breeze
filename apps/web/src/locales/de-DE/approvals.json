@@ -112,6 +112,7 @@
     "passwordThrottled": "Zu viele Passwortversuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
     "passwordUnavailable": "Ihr Passwort kann derzeit nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
     "batchMfaRequired": "Für die gemeinsame Genehmigung dieser Anfragen ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Genehmigen Sie jede Anfrage einzeln mit einem Code aus Ihrer Authenticator-App, oder melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
+    "partnerApproverRequired": "Diese Aktion ist Sache des Partners. Sie muss daher von einer Person beim Partner genehmigt werden, nicht von der betroffenen Organisation.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "verificationFailed": "Die Überprüfung wurde abgebrochen oder ist fehlgeschlagen. Versuchen Sie es erneut.",
     "alreadyDecided": "Über diese Anfrage wurde bereits entschieden, oder sie ist abgelaufen.",

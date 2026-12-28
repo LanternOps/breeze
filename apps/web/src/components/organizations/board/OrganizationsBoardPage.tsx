@@ -6,7 +6,7 @@ import '@/lib/i18n';
 import type { Organization } from '@/components/settings/organizationTypes';
 import OrganizationForm from '@/components/settings/OrganizationForm';
 import MergeOrgModal, { type UnknownMerge } from '@/components/settings/MergeOrgModal';
-import { MergeNotice } from './MergeNotice';
+import { MergeNotice, type NoticedMerge } from './MergeNotice';
 import ArchiveOrgModal from '@/components/settings/ArchiveOrgModal';
 import BulkOrgImport from '@/components/organizations/BulkOrgImport';
 import { Dialog } from '@/components/shared/Dialog';
@@ -14,7 +14,7 @@ import type { ActionMenuItem } from '@/components/shared/ActionMenu';
 import { showToast } from '@/components/shared/Toast';
 import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
 import { AccessDenied, ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
-import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
@@ -134,8 +134,13 @@ export default function OrganizationsBoardPage() {
   // scope). `useJwtClaims()` so this stays reactive to the token landing after
   // cold load (#4013's lesson).
   const jwt = useJwtClaims();
-  const canMergeOrgs = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   const { can } = usePermissions();
+  // Add, archive, restore and merge all ask for organizations:write.
+  const mayWriteOrgs = can('organizations', 'write');
+  const canMergeOrgs = mayWriteOrgs && jwt.status === 'resolved' && jwt.claims.scope === 'partner';
+  // The import creates organizations and their sites, for the whole partner.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
+  const canImportOrgs = mayWriteOrgs && can('sites', 'write') && canManagePartnerWide;
   const workspaceOrgId = useOrgStore((s) => s.currentOrgId);
   const storeMode = useOrgStore((s) => s.serviceManagementMode);
 
@@ -147,7 +152,7 @@ export default function OrganizationsBoardPage() {
   const [targetOrg, setTargetOrg] = useState<Organization | null>(null);
   const [submitting, setSubmitting] = useState(false);
   /** A merge that goes on after its dialog closed without knowing the result. */
-  const [mergeNotice, setMergeNotice] = useState<UnknownMerge | null>(null);
+  const [mergeNotice, setMergeNotice] = useState<NoticedMerge | null>(null);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<BoardSort>('manual');
@@ -183,9 +188,12 @@ export default function OrganizationsBoardPage() {
   const mode = readiness.mode ?? storeMode;
   const archived = useArchivedOrganizations({ enabled: filter === 'archived', search: searchQuery });
 
-  /** `silent` keeps the rows on screen: a reorder reconciliation must not blank the list under its own error toast. */
+  /**
+   * `silent` keeps the rows on screen: a reorder reconciliation must not blank the list under its own error toast.
+   * Resolves to the list, or to null when it could not be read.
+   */
   const fetchOrganizations = useCallback(
-    async (options?: { silent?: boolean }) => {
+    async (options?: { silent?: boolean }): Promise<BoardOrganization[] | null> => {
       const silent = options?.silent === true;
       try {
         if (!silent) setLoading(true);
@@ -205,17 +213,18 @@ export default function OrganizationsBoardPage() {
           }
           return response.json();
         }, { order: 'server' });
-        if (list === null) return;
-        setOrganizations(list);
+        if (list !== null) setOrganizations(list);
+        return list;
       } catch (err) {
         setError(err instanceof Error ? err.message : stableT('orgBoard.errors.generic'));
+        return null;
       } finally {
         if (!silent) setLoading(false);
       }
     },
     [stableT],
   );
-  const refetchSilently = useCallback(() => fetchOrganizations({ silent: true }), [fetchOrganizations]);
+  const refetchSilently = useCallback(async () => { await fetchOrganizations({ silent: true }); }, [fetchOrganizations]);
   const manualOrder = useManualOrder({ organizations, setOrganizations, refetch: refetchSilently });
 
   // Refresh both this list and the global org store (side nav / switcher).
@@ -444,15 +453,45 @@ export default function OrganizationsBoardPage() {
   };
   /** The job id is the same for every merge of one organization, so the notice of an earlier one must not outlive a new start. */
   const clearMergeNotice = (loserId: string) => setMergeNotice((prev) => (prev?.loser.id === loserId ? null : prev));
-  const refetchAfterMergeCheck = () => void Promise.allSettled([refetchSilently(), useOrgStore.getState().fetchOrganizations()]);
+  /**
+   * The switcher reads its list again after a merge. The selection moves BEFORE
+   * that: the store selects the first organization of its list when the one it
+   * had selected is gone, and that is another customer.
+   */
+  const refreshSwitcherAfterMerge = (loserId: string, survivor: { id: string; name: string } | undefined) => {
+    const store = useOrgStore.getState();
+    if (store.currentOrgId === loserId) {
+      if (survivor) {
+        store.selectOrganization(survivor.id);
+        showToast({ type: 'success', message: t('common:layout.org.toast.switched', { name: survivor.name }) });
+      } else store.selectAllOrgs();
+    }
+    return store.fetchOrganizations().catch((err: unknown) => console.warn('[OrganizationsBoardPage] org store refresh failed after merge', err));
+  };
+  /** Whether the merged organization is gone is not known here: the list says it. One whose merge failed comes back. */
+  const refetchAfterMergeCheck = async (merge: UnknownMerge) => {
+    const list = await fetchOrganizations({ silent: true });
+    if (!list) return;
+    const note = (next: (prev: NoticedMerge) => NoticedMerge) => setMergeNotice((prev) => (prev?.jobId === merge.jobId ? next(prev) : prev));
+    if (list.some((org) => org.id === merge.loser.id && org.status !== 'merging')) {
+      note((prev) => (prev.inList === 'left' ? { ...prev, inList: 'back' } : prev));
+      await useOrgStore.getState().fetchOrganizations();
+      return;
+    }
+    const wasSelected = useOrgStore.getState().currentOrgId === merge.loser.id;
+    const movedTo = wasSelected ? merge.survivor?.name ?? t('common:layout.org.allOrganizations') : undefined;
+    note((prev) => ({ ...prev, inList: 'left', selectionMovedTo: movedTo ?? prev.selectionMovedTo }));
+    await refreshSwitcherAfterMerge(merge.loser.id, merge.survivor);
+  };
   const handleMergeUnknown = (merge: UnknownMerge) => {
     setMergeNotice(merge);
     // The notice points to the list, so the list has to be the present one.
-    if (merge.runNotFound) refetchAfterMergeCheck();
+    if (merge.runNotFound) void refetchAfterMergeCheck(merge);
   };
-  /** NOT a refetch: the loser ends up a terminal `status='merging'` shell that a refetch would still return. */
-  const handleMergeComplete = (loserId: string) => {
+  /** The rows are not read again: only the merged organization leaves them. */
+  const handleMergeComplete = (loserId: string, survivorId: string) => {
     clearMergeNotice(loserId);
+    void refreshSwitcherAfterMerge(loserId, organizations.find((o) => o.id === survivorId));
     setOrganizations((prev) => prev.filter((o) => o.id !== loserId));
   };
   const handleMergeDoneClose = () => {
@@ -528,15 +567,18 @@ export default function OrganizationsBoardPage() {
       const org = row.org;
       const recordHref = `/organizations/${org.id}`;
       if (org.archived === true) {
-        return [
+        const archivedItems: ActionMenuItem[] = [
           { id: 'open', label: t('orgBoard.actions.openRecord'), href: recordHref, testId: 'org-board-menu-open-record' },
-          {
+        ];
+        if (mayWriteOrgs) {
+          archivedItems.push({
             id: 'restore',
             label: restoringOrgId === org.id ? t('orgBoard.actions.restoring') : t('orgBoard.actions.restore'),
             onSelect: () => void handleRestore(org),
             testId: 'org-board-menu-restore',
-          },
-        ];
+          });
+        }
+        return archivedItems;
       }
       const items: ActionMenuItem[] = [{ id: 'open', label: t('orgBoard.actions.openRecord'), href: recordHref, testId: 'org-board-menu-open-record' }];
       const primary = row.readiness?.account.primaryContact ?? null;
@@ -557,14 +599,14 @@ export default function OrganizationsBoardPage() {
       }
       items.push({ id: 'work', label: t('orgBoard.actions.workHere'), separatorBefore: true, onSelect: () => handleWorkHere(org), testId: 'org-board-menu-work-here' });
       items.push({ id: 'settings', label: t('orgBoard.actions.settings'), onSelect: () => void navigateTo(`/settings/organizations/${org.id}`), testId: 'org-board-menu-settings' });
-      items.push({ id: 'archive', label: t('orgBoard.actions.archive'), separatorBefore: true, onSelect: () => handleArchive(org), testId: 'org-board-menu-archive' });
+      if (mayWriteOrgs) items.push({ id: 'archive', label: t('orgBoard.actions.archive'), separatorBefore: true, onSelect: () => handleArchive(org), testId: 'org-board-menu-archive' });
       if (canMergeOrgs) {
         items.push({ id: 'merge', label: t('orgBoard.actions.merge'), tone: 'destructive', onSelect: () => handleMerge(org), testId: 'org-board-menu-merge' });
       }
       return items;
     },
-    // Deps are intentionally narrow: handlers are stable closures over state setters; restoringOrgId/mode/can/canMergeOrgs are the inputs that change
-    [t, restoringOrgId, mode, can, canMergeOrgs],
+    // Deps are intentionally narrow: handlers are stable closures over state setters; restoringOrgId/mode/can/mayWriteOrgs/canMergeOrgs are the inputs that change
+    [t, restoringOrgId, mode, can, mayWriteOrgs, canMergeOrgs],
   );
 
   // ---- Render ----
@@ -664,9 +706,9 @@ export default function OrganizationsBoardPage() {
           <div className="max-w-lg">
             <h2 className="mb-2 text-lg font-semibold">{t('orgBoard.empty.title')}</h2>
             <p className="mb-6 text-sm text-muted-foreground">{t('orgBoard.empty.description')}</p>
-            <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+            {mayWriteOrgs && <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
               {t('orgBoard.actions.addOrganization')}
-            </button>
+            </button>}
           </div>
         </div>
       );
@@ -730,17 +772,17 @@ export default function OrganizationsBoardPage() {
           <p className="text-muted-foreground">{t('orgBoard.description')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
+          {canImportOrgs && <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
             {tSettings('bulkOrgImport.title')}
-          </button>
-          <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+          </button>}
+          {mayWriteOrgs && <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
             {t('orgBoard.actions.addOrganization')}
-          </button>
+          </button>}
         </div>
       </div>
 
-      {showBulkImport && (
-        <BulkOrgImport onImported={() => void fetchOrganizations()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
+      {showBulkImport && canImportOrgs && (
+        <BulkOrgImport onImported={() => void refreshOrgs()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
       )}
 
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
@@ -749,7 +791,7 @@ export default function OrganizationsBoardPage() {
         <MergeNotice
           key={mergeNotice.jobId}
           merge={mergeNotice}
-          onChecked={refetchAfterMergeCheck}
+          onChecked={() => void refetchAfterMergeCheck(mergeNotice)}
           onDismiss={() => setMergeNotice(null)}
         />
       )}

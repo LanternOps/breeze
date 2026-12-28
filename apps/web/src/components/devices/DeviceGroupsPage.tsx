@@ -34,7 +34,7 @@ import {
   type DeviceGroupRule,
 } from "./deviceGroupMatching";
 import { useTranslation } from "react-i18next";
-import { MAX_DASHBOARD_GROUPS } from "@breeze/shared";
+import { isPolicyHandoverRefusal, MAX_DASHBOARD_GROUPS } from "@breeze/shared";
 import { useDashboardGroups, type DashboardGroupsState } from "../../lib/dashboardGroups";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
@@ -46,8 +46,12 @@ import { StaticGroupMembers, type GroupMember } from "./StaticGroupMembers";
 import { moveGroupDevice } from "./moveGroupDevice";
 import { addDevicesToGroup, withoutFullStop } from "./reassignGroupDevices";
 import { deviceDisplayLabel } from "@/lib/deviceDisplayLabel";
-import { EntityLink } from "../shared/EntityLink";
+import { ENTITY_LINK_CLASS, EntityLink } from "../shared/EntityLink";
+import { PageHeader } from "../shared/PageHeader";
+import { GroupExecutionNotice } from "../filters/GroupExecutionNotice";
+import { useGroupExecutionVerdicts } from "@/lib/groupExecutionVerdicts";
 import { usePermissions } from "@/lib/permissions";
+import { useOrgStore } from "@/stores/orgStore";
 import { useScopeChange } from "@/hooks/useScopeChange";
 
 type OSType = "windows" | "macos" | "linux";
@@ -115,6 +119,19 @@ type ModalMode =
 // Devices page Add-filter picker (DevicesPage `createGroupHref`, #9865).
 const CREATE_HASH = "create";
 
+// `#edit=<group id>` opens the edit dialog of that group.
+const EDIT_HASH_KEY = "edit";
+
+/** Writes the open dialog to the address, in place, and leaves the filters there alone. */
+function setDialogHash(dialog: typeof CREATE_HASH | { edit: string } | null): void {
+  const kept = window.location.hash.slice(1).split("&")
+    .filter((part) => part && part !== CREATE_HASH && part !== `${CREATE_HASH}=` && !part.startsWith(`${EDIT_HASH_KEY}=`));
+  const parts = dialog === CREATE_HASH ? [CREATE_HASH, ...kept]
+    : dialog ? [...kept, `${EDIT_HASH_KEY}=${encodeURIComponent(dialog.edit)}`] : kept;
+  const hash = parts.length > 0 ? `#${parts.join("&")}` : "";
+  if (hash !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+}
+
 type DragPayload = {
   deviceId: string;
   fromGroupId: string;
@@ -170,6 +187,14 @@ const buildRuleLabel = (
 
   return `${fieldLabel} ${operatorLabel} ${value || "..."}`;
 };
+
+/** The static groups that can take the devices of this one: those of its own organization. */
+const otherStaticGroups = (from: DeviceGroup, groups: readonly DeviceGroup[]): DeviceGroup[] =>
+  from.type === "static" && from.ownerScope !== "partner"
+    ? groups.filter((group) =>
+        group.id !== from.id && group.type === "static" &&
+        group.ownerScope !== "partner" && group.orgId === from.orgId)
+    : [];
 
 const parseDragPayload = (event: DragEvent): DragPayload | null => {
   const data = event.dataTransfer.getData("text/plain");
@@ -246,6 +271,7 @@ export default function DeviceGroupsPage() {
   const [sites, setSites] = useState<Site[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>("closed");
   const [selectedGroup, setSelectedGroup] = useState<DeviceGroup | null>(null);
@@ -257,6 +283,10 @@ export default function DeviceGroupsPage() {
     new Set(),
   );
   const [bulkPolicyId, setBulkPolicyId] = useState("");
+  const policyVerdicts = useGroupExecutionVerdicts([...selectedGroupIds], {
+    enabled: modalMode === "bulk-policy" && bulkPolicyId !== "",
+    policyId: bulkPolicyId,
+  });
   const [deleteReassignGroupId, setDeleteReassignGroupId] = useState("");
   const [draggingDevice, setDraggingDevice] = useState<DragPayload | null>(
     null,
@@ -307,7 +337,7 @@ export default function DeviceGroupsPage() {
         "/device-groups?includeMemberships=true&ownerScope=all",
       );
       if (!response.ok) {
-        throw new Error("Failed to fetch device groups");
+        throw new Error(t("deviceGroupsPage.failedToFetchDeviceGroups"));
       }
       const data = await response.json();
       const nextGroups = asList<DeviceGroup>(data, "groups").map(normalizeGroup);
@@ -397,11 +427,13 @@ export default function DeviceGroupsPage() {
 
 
   const handleOpenCreate = () => {
+    setDialogHash(CREATE_HASH);
     setSelectedGroup(null);
     setModalMode("create");
   };
 
   const handleOpenEdit = (group: DeviceGroup) => {
+    setDialogHash({ edit: group.id });
     setSelectedGroup(group);
     setModalMode("edit");
   };
@@ -416,20 +448,27 @@ export default function DeviceGroupsPage() {
   // shortcut lands here so groups have one create path. Adopted post-mount so
   // the first client render still matches the SSR markup (#2421).
   useEffect(() => {
-    if (window.location.hash === `#${CREATE_HASH}`) handleOpenCreate();
+    if (window.location.hash.slice(1).split("&")[0] === CREATE_HASH) handleOpenCreate();
     // Mount-only: the hash is an entry point, not live state.
   }, []);
 
+  // `#edit=<group id>`: once, when the groups are first here. A group that is
+  // not among them, or that this person may not edit, opens nothing.
+  const editFromHash = useRef(true);
+  useEffect(() => {
+    // After a failed read the groups are not known yet: the link waits for the next one.
+    if (loading || error || !editFromHash.current) return;
+    editFromHash.current = false;
+    const id = new URLSearchParams(window.location.hash.slice(1)).get(EDIT_HASH_KEY);
+    if (!id) return;
+    const group = groups.find((g) => g.id === id);
+    if (group && (group.ownerScope !== "partner" || canWritePartnerGroups)) handleOpenEdit(group);
+    else setDialogHash(null);
+  }, [loading, error, groups]);
+
   const handleCloseModal = () => {
-    // Drop the deep-link hash so a reload doesn't reopen the dialog. Replace,
-    // not assign, so Back doesn't step through a bare `#` entry.
-    if (window.location.hash === `#${CREATE_HASH}`) {
-      window.history.replaceState(
-        window.history.state,
-        "",
-        window.location.pathname + window.location.search,
-      );
-    }
+    // Drop the dialog from the address so a reload doesn't reopen it.
+    setDialogHash(null);
     setModalMode("closed");
     setSelectedGroup(null);
     setFormError(undefined);
@@ -446,10 +485,11 @@ export default function DeviceGroupsPage() {
 
   const { can } = usePermissions();
   const scriptRun = useGroupScriptRun({
+    selectedGroupIds,
     organizationName: (orgId) => fleet.organizations.find((org) => org.id === orgId)?.name,
     onRan: (groupIds) =>
       setSelectedGroupIds((prev) => new Set([...prev].filter((id) => !groupIds.includes(id)))),
-    onNotKnown: () => void reloadGroupsQuietly(),
+    onStale: () => void reloadGroupsQuietly(),
   });
 
   /** Whose group it is, for the view of all organizations. */
@@ -484,11 +524,7 @@ export default function DeviceGroupsPage() {
    * the same owner. A dynamic group's devices are found by its rule, so it has
    * none to hand over.
    */
-  const reassignTargets = selectedGroup?.type === "static" && selectedGroup.ownerScope !== "partner"
-    ? groups.filter((group) =>
-        group.id !== selectedGroup.id && group.type === "static" &&
-        group.ownerScope !== "partner" && group.orgId === selectedGroup.orgId)
-    : [];
+  const reassignTargets = selectedGroup ? otherStaticGroups(selectedGroup, groups) : [];
 
   const handleConfirmDelete = async () => {
     if (!selectedGroup) return;
@@ -516,8 +552,11 @@ export default function DeviceGroupsPage() {
           ? t("deviceGroupsPage.reassign.done", { name: selectedGroup.name, target: target.name, count: reassigned })
           : t("deviceGroupsPage.groupDeleted", { name: selectedGroup.name }),
         suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
-        // A 409 names the contracts and quotes that block the delete.
-        friendly: (_code, _message, body) => {
+        // A 409 names the contracts and quotes that block the delete. The delete
+        // also removes the policy assignments on the group, with their rights.
+        friendly: (code, message, body) => {
+          if (isPolicyHandoverRefusal(code)) return t("deviceGroupsPage.deleteHandsOver", { reason: message });
+          if (code === "GROUP_HAS_OTHER_ASSIGNMENTS") return t("deviceGroupsPage.deleteOtherAssignments");
           const blocked = body as
             {
               contractCount?: number;
@@ -713,24 +752,18 @@ export default function DeviceGroupsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            {t("deviceGroupsPage.deviceGroups2")}
-          </h1>
-          <p className="text-muted-foreground">
-            {t("deviceGroupsPage.organizeDevicesIntoStaticAndDynamic")}{" "}
-          </p>
-        </div>
-        <button
+      <PageHeader
+        title={t("deviceGroupsPage.deviceGroups2")}
+        description={t("deviceGroupsPage.organizeDevicesIntoStaticAndDynamic")}
+        actions={<button
           type="button"
           onClick={handleOpenCreate}
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
           <Plus className="h-4 w-4" />
           {t("deviceGroupsPage.createGroup")}{" "}
-        </button>
-      </div>
+        </button>}
+      />
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -777,7 +810,12 @@ export default function DeviceGroupsPage() {
                   void scriptRun.start(
                     groups
                       .filter((group) => selectedGroupIds.has(group.id))
-                      .map((group) => ({ id: group.id, name: group.name, owner: ownerName(group) })),
+                      .map((group) => ({
+                        id: group.id,
+                        name: group.name,
+                        owner: ownerName(group),
+                        partnerWide: group.ownerScope === "partner",
+                      })),
                   )
                 }
                 disabled={scriptRun.starting}
@@ -902,13 +940,22 @@ export default function DeviceGroupsPage() {
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
                           {reviewSummary ? (
                             <GroupReviewCounts groupId={group.id} execution={group.execution} />
-                          ) : (
-                            <span className="rounded-full border bg-muted px-2 py-0.5">
+                          ) : isPartner && currentOrgId ? (
+                            // Counted over every customer; the Devices page would show one. "Show members" lists them all.
+                            <span data-testid={`group-device-count-${group.id}`}>
                               {t("deviceGroupsPage.deviceCount", { count: deviceCount })}
                             </span>
+                          ) : (
+                            <a
+                              href={deviceGroupDevicesHref(group.id)}
+                              data-testid={`group-device-count-${group.id}`}
+                              className={`${ENTITY_LINK_CLASS} text-xs`}
+                            >
+                              {t("deviceGroupsPage.deviceCount", { count: deviceCount })}
+                            </a>
                           )}
                           {!isRedacted && <span className="rounded-full border bg-muted px-2 py-0.5">
-                            Group assignment: {group.policy?.name ? (
+                            {group.policy?.name ? <>{t("deviceGroupsPage.policy2")}:{" "}
                               <EntityLink
                                 kind="policy"
                                 id={can("devices", "read") ? group.policy.id : ""}
@@ -916,7 +963,7 @@ export default function DeviceGroupsPage() {
                                 tone="muted"
                                 className="min-h-0"
                               />
-                            ) : "None"}
+                            </> : t("deviceGroupsPage.noPolicy")}
                           </span>}
                         </div>
                         {group.evaluation && (
@@ -1042,6 +1089,7 @@ export default function DeviceGroupsPage() {
                         groupId={group.id}
                         deviceIds={deviceIds}
                         count={deviceCount}
+                        nameOrganization={groups.some((other) => other.orgId !== group.orgId)}
                         known={deviceById as ReadonlyMap<string, GroupMember>}
                         knownSettled={devicesSettled}
                         draggable={!moving}
@@ -1055,10 +1103,17 @@ export default function DeviceGroupsPage() {
                           event.dataTransfer.setData("text/plain", JSON.stringify(payload));
                         }}
                         onDragEnd={() => setDraggingDevice(null)}
+                        moveTargets={can("devices", "write") ? otherStaticGroups(group, groups) : []}
+                        onMove={(member, targetId) => void handleDropDevice(targetId, {
+                          deviceId: member.id,
+                          fromGroupId: group.id,
+                          deviceName: deviceDisplayLabel(member.displayName, member.hostname, member.id),
+                        })}
+                        onRemoved={() => void reloadGroupsQuietly()}
                       />
                     </div>
                   )}
-                  {isPartner && <PartnerGroupMembers groupId={group.id} />}
+                  {isPartner && <PartnerGroupMembers groupId={group.id} onDevicesChanged={() => void reloadGroupsQuietly()} />}
                 </div>
               );
             })}
@@ -1184,6 +1239,17 @@ export default function DeviceGroupsPage() {
                 </option>
               ))}
             </select>
+            {/* What the policy will not do through a chosen group, before it is applied. */}
+            {bulkPolicyId && groups.filter((group) => selectedGroupIds.has(group.id)).map((group) => (
+              <GroupExecutionNotice
+                key={group.id}
+                context="policy"
+                groupName={group.name}
+                verdict={policyVerdicts.verdictFor(group.id)}
+                reviewable={group.ownerScope !== "partner"}
+                className="mt-2"
+              />
+            ))}
           </div>
           <div className="mt-6 flex justify-end gap-3">
             <button

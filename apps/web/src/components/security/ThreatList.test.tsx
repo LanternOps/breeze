@@ -14,7 +14,8 @@ vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
 import { i18n, loadLocale } from '@/lib/i18n';
 import ThreatDetail from './ThreatDetail';
-import ThreatList, { ALL_THREATS } from './ThreatList';
+import ThreatList from './ThreatList';
+import { follow, pressFilter, threatFilterKeys } from './threatFilterTestKit';
 
 const fetchWithAuthMock = fetchWithAuth;
 
@@ -72,6 +73,7 @@ function getThreatUrls() {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', window.location.pathname);
   fetchWithAuth.mockReset();
   showToastMock.mockClear();
 });
@@ -111,6 +113,23 @@ describe('ThreatList', () => {
     expect(desktop.queryByText('No threats found.')).toBeNull();
   });
 
+  it('a restored threat is Restored, has a colour of its own, and can be asked for', async () => {
+    routeFetch([
+      { ...threatFixture, status: 'restored' },
+      { ...threatFixture, id: 't2', name: 'Eicar', status: 'removed' },
+    ]);
+    render(<ThreatList />);
+
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    const restored = await desktop.findByText('Restored');
+    // Not the green of a threat that is gone, and not a badge without a style.
+    expect(restored.className).toContain('border-border');
+    expect(restored.className).not.toBe(desktop.getByText('Removed').className);
+
+    follow(`#threats&${threatFilterKeys({ status: 'restored' }, 'threats.')}`);
+    await waitFor(() => expect(getThreatUrls().at(-1)).toContain('status=restored'));
+  });
+
   it('omits severity/status params on the initial (all) fetch and adds them once selected', async () => {
     routeFetch([
       {
@@ -135,11 +154,8 @@ describe('ThreatList', () => {
     expect(initialParams.get('status')).toBeNull();
 
     fetchWithAuth.mockClear();
-    const selects = screen.getAllByRole('combobox');
-    const [severitySelect, statusSelect] = selects;
-
-    fireEvent.change(severitySelect, { target: { value: 'high' } });
-    fireEvent.change(statusSelect, { target: { value: 'quarantined' } });
+    pressFilter('high');
+    pressFilter('quarantined');
 
     await waitFor(() => {
       const latestUrl = getThreatUrls().at(-1) ?? '';
@@ -149,8 +165,8 @@ describe('ThreatList', () => {
     });
 
     fetchWithAuth.mockClear();
-    fireEvent.change(severitySelect, { target: { value: 'all' } });
-    fireEvent.change(statusSelect, { target: { value: 'all' } });
+    pressFilter('high');
+    pressFilter('quarantined');
 
     await waitFor(() => {
       const latestUrl = getThreatUrls().at(-1) ?? '';
@@ -158,43 +174,6 @@ describe('ThreatList', () => {
       expect(params.get('severity')).toBeNull();
       expect(params.get('status')).toBeNull();
     });
-  });
-
-  it('shows all fetched threats when the device filter is left at "all"', async () => {
-    routeFetch([
-      {
-        id: 't1',
-        deviceId: 'dev-1',
-        deviceName: 'Workstation 1',
-        name: 'Emotet',
-        category: 'trojan',
-        severity: 'critical',
-        status: 'active',
-        detectedAt: '2026-06-20T00:00:00Z',
-        filePath: 'C:\\temp\\evil.exe',
-      },
-      {
-        id: 't2',
-        deviceId: 'dev-2',
-        deviceName: 'Workstation 2',
-        name: 'Blocked script',
-        category: 'script',
-        severity: 'medium',
-        status: 'quarantined',
-        detectedAt: '2026-06-21T00:00:00Z',
-        filePath: 'C:\\temp\\script.ps1',
-      },
-    ]);
-
-    render(<ThreatList />);
-
-    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
-    await desktop.findByText('Emotet');
-    await desktop.findByText('Blocked script');
-
-    const selects = screen.getAllByRole('combobox');
-    const deviceSelect = selects[2];
-    expect(deviceSelect).toHaveValue('all');
   });
 
   it('toasts when a quarantine action fails', async () => {
@@ -353,7 +332,7 @@ describe('ThreatList asks before it acts', () => {
     await waitFor(() => expect(settle).toBeDefined());
     expect(screen.getByTestId('threat-bulk-remove')).toHaveAttribute('aria-disabled', 'true');
 
-    fireEvent.change(screen.getByDisplayValue('All severities'), { target: { value: 'high' } });
+    pressFilter('high');
     await waitFor(() => expect(String(fetchWithAuthMock.mock.calls.at(-1)![0])).toContain('severity=high'));
     const before = fetchWithAuthMock.mock.calls.length;
     settle(makeJsonResponse({ data: {} }));
@@ -380,6 +359,8 @@ describe('ThreatList device cell', () => {
 });
 
 describe('ThreatList device display name (#14589)', () => {
+  const DEVICE_1 = '3f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
+  const DEVICE_2 = '4f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
   const other = { ...threatFixture, id: 't2', deviceId: 'dev-2', name: 'Blocked script' };
 
   it('shows the display name, and the hostname when none is set', async () => {
@@ -396,56 +377,25 @@ describe('ThreatList device display name (#14589)', () => {
     expect(desktop.getByText('Workstation 1')).toHaveAttribute('title', 'Workstation 1');
   });
 
-  it('keys the device filter on the device id, so two devices with one display name stay separate', async () => {
-    routeFetch([
-      { ...threatFixture, deviceDisplayName: 'Kiosk' },
-      { ...other, deviceName: 'pc-02', deviceDisplayName: 'Kiosk' },
-    ]);
-
-    render(<ThreatList />);
-
-    await within(await screen.findByTestId('responsive-table-desktop')).findByText('Emotet');
-    const deviceSelect = screen.getAllByRole('combobox')[2];
-    const options = within(deviceSelect).getAllByRole('option').filter((o) => (o as HTMLOptionElement).value !== 'all');
-    expect(options.map((o) => (o as HTMLOptionElement).value)).toEqual(['dev-1', 'dev-2']);
-    expect(options.map((o) => o.textContent)).toEqual(['Kiosk', 'Kiosk']);
-  });
-
-  it('asks the server for the chosen device, and still offers the others', async () => {
+  it('asks the server for the chosen device by its id, also when two have one display name', async () => {
     const rows = [
-      { ...threatFixture, deviceDisplayName: 'Kiosk' },
-      { ...other, deviceName: 'pc-02', deviceDisplayName: 'Kiosk' },
+      { ...threatFixture, deviceId: DEVICE_1, deviceDisplayName: 'Kiosk' },
+      { ...other, deviceId: DEVICE_2, deviceName: 'pc-02', deviceDisplayName: 'Kiosk' },
     ];
     fetchWithAuth.mockImplementation(async (url: string) =>
-      ok({ data: url.startsWith('/security/threats/dev-2?') ? rows.slice(1) : rows }));
+      ok({ data: url.startsWith(`/security/threats/${DEVICE_2}?`) ? rows.slice(1) : rows }));
 
     render(<ThreatList />);
 
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     await desktop.findByText('Emotet');
-    fireEvent.change(screen.getAllByRole('combobox')[2], { target: { value: 'dev-2' } });
+    follow(`#threats&${threatFilterKeys({ deviceId: DEVICE_2 }, 'threats.')}`);
 
-    const filtered = within(await screen.findByTestId('responsive-table-desktop'));
-    await waitFor(() => expect(filtered.queryByText('Emotet')).toBeNull());
-    expect(getThreatUrls().at(-1)).toMatch(/^\/security\/threats\/dev-2\?limit=100$/);
     expect(await screen.findByText('1 threat matches your filters')).toBeInTheDocument();
-    expect(within(screen.getByTestId('responsive-table-desktop')).getByText('Blocked script')).toBeInTheDocument();
-    const values = within(screen.getAllByRole('combobox')[2]).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
-    expect(values).toEqual(['all', 'dev-1', 'dev-2']);
-  });
-});
-
-describe('ThreatList search with a device chosen', () => {
-  it('keeps the threats of a device that the text names, and sends any other text', async () => {
-    const pc = { ...threatFixture, deviceId: 'dev-2', deviceName: 'pc-02', deviceDisplayName: 'Kiosk' };
-    fetchWithAuth.mockImplementation(async () => ok({ data: [pc] }));
-    const { rerender } = render(<ThreatList filters={{ ...ALL_THREATS, query: 'PC-02' }} />);
-    await waitFor(() => expect(getThreatUrls().at(-1)).toContain('search=PC-02'));
-    await screen.findByTestId('responsive-table-desktop');
-    rerender(<ThreatList filters={{ ...ALL_THREATS, query: 'PC-02', device: 'dev-2' }} />);
-    await waitFor(() => expect(getThreatUrls().at(-1)).toMatch(/^\/security\/threats\/dev-2\?limit=100$/));
-    rerender(<ThreatList filters={{ ...ALL_THREATS, query: 'emotet', device: 'dev-2' }} />);
-    await waitFor(() => expect(getThreatUrls().at(-1)).toMatch(/dev-2\?limit=100&search=emotet$/));
+    expect(getThreatUrls().at(-1)).toBe(`/security/threats/${DEVICE_2}?limit=100`);
+    const filtered = within(screen.getByTestId('responsive-table-desktop'));
+    expect(filtered.queryByText('Emotet')).toBeNull();
+    expect(filtered.getByText('Blocked script')).toBeInTheDocument();
   });
 });
 
@@ -487,7 +437,7 @@ describe('ThreatList pages', () => {
     render(<ThreatList />);
     fireEvent.click(await screen.findByTestId('security-threat-list-pager-next'));
     await (await desktop()).findByText('Threat 135');
-    fireEvent.change(screen.getByDisplayValue('All severities'), { target: { value: 'critical' } });
+    pressFilter('critical');
     expect(await screen.findByText('101 threats match your filters')).toBeInTheDocument();
     expect(pagesAsked()).toEqual(['1', '2', '1']);
   });

@@ -42,6 +42,13 @@
     "entry_mismatch": "The file counts don’t match the previous restore point. Retry the backup to create a restore point.",
     "newer_backup": "A newer backup finished first. Breeze kept the newer result. No action is needed."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Started again from the beginning",
+    "startedOver": "The earlier unfinished backup was more than 4.5 days old and could not be continued. This backup started again from the beginning.",
+    "startedOverHelp": "What helps: start the next run sooner (a more frequent schedule or “{{button}}”), back up less data, use a faster connection, restart the device less often.",
+    "willNotFinishLabel": "Not enough time to finish",
+    "willNotFinish": "At the present speed this backup needs about {{need}} more, but the last run that can continue it must start within {{left}} and can take 24 hours at most."
+  },
   "seedJobs": {
     "checkpointed": "Checkpoint uploaded",
     "uploading": "Uploading",
@@ -129,10 +136,6 @@
     "tryAgain": "Try again",
     "backupJobs": "Backup Jobs",
     "trackJobExecutionStatusAndTroubleshootErrors": "Track job execution status and troubleshoot errors.",
-    "searchDevice": "Search device",
-    "searchDevice2": "Search device...",
-    "filterByStatus": "Filter by status",
-    "allStatus": "All status",
     "running": "Running",
     "failed": "Failed",
     "completed": "Completed",
@@ -140,8 +143,6 @@
     "partial": "Partial",
     "queued": "Queued",
     "cancelled": "Cancelled",
-    "filterByConfig": "Filter by config",
-    "allConfigs": "All configs",
     "device": "Device",
     "config": "Config",
     "type": "Type",
@@ -151,7 +152,6 @@
     "size": "Size",
     "errors": "Errors",
     "actions": "Actions",
-    "noBackupJobsMatchYourFilters": "No backup jobs match your filters.",
     "cancel": "Cancel",
     "stop": "Stop",
     "failedToCancelJob": "The job could not be cancelled",
@@ -210,12 +210,16 @@
     "alreadyStopped": "Already stopped",
     "linkedJobNotFound": "The backup job of this link was not found. It may have been deleted, or it belongs to another organization."
   },
+  "backupJobFilters": {
+    "category": "Backup job",
+    "search": "Search by device or configuration",
+    "notHere": "The backup job list cannot be filtered by this"
+  },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "No provider timeline available yet.",
     "storageUsageTrendByProviderOverTime": "Storage usage trend by provider over time",
     "providerUsageHistoryChart": "Provider usage history chart",
     "total": "Total",
-    "backupOverview": "Backup Overview",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Monitor protection coverage, storage trends, and recent activity.",
     "runAllBackups": "Run all backups",
     "noBackupMetricsYetConfigureABackupPolicy": "No backup metrics yet. Configure a backup policy to start tracking protection coverage.",
@@ -1317,7 +1321,10 @@
     "executeErrorInvalidStepConfig": "Cannot start: a recovery group has an invalid step configuration. Edit the group and correct its settings.",
     "executeErrorResourceNotFound": "Cannot start: a snapshot this plan references no longer exists. Edit the affected group and choose a current snapshot.",
     "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission.",
-    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again."
+    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again.",
+    "rehearsalBlocked": "This plan cannot be rehearsed: a rehearsal runs only bare-metal rebuild steps, onto a rebuild host.",
+    "rehearsalBlockedGroups": "Groups that cannot be rehearsed: {{groups}}.",
+    "rehearsalBlockedNext": "Test those restores separately, or move those groups to a plan of their own."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",
@@ -1395,6 +1402,7 @@
     "chooseAStepTypeForEachGroup": "Choose a step type for each recovery group.",
     "rebuildWaitTimeoutOutOfRange": "Bare-metal rebuild wait timeout must be a whole number between {{min}} and {{max}} minutes.",
     "rebuildOutputDirMustBeAbsolute": "Bare-metal rebuild output directory must be an absolute path (starting with \"/\", or a Windows drive such as C:\\) and at most {{max}} characters.",
+    "rebuildHostNotShown": "The rebuild host of \"{{group}}\" is not shown to you. Choose a rebuild host before you change its output directory or wait timeout.",
     "partialSaveFailure": "Part of this plan was saved before the error, so the plan and the list may now disagree. Fix the problem and save again. Server said: {{message}}"
   },
   "dRPlanGroupCard": {
@@ -1423,6 +1431,7 @@
     },
     "rebuildHost": "Rebuild host",
     "rebuildHostHint": "Must run the same operating system as the devices being rehearsed; Breeze refuses a mismatched pair at dispatch. Failover boots recovery media on each device instead.",
+    "rebuildHostWithheld": "A rebuild host is set, but it is not shown to you. It stays as it is unless you choose another one.",
     "rebuildHostOs": "Host operating system",
     "rebuildHostOsLinux": "Linux hosts",
     "rebuildHostOsWindows": "Windows hosts",

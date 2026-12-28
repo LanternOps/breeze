@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Ricevuta una risposta non valida dal server.",
       "breezeDefaults": "Valori predefiniti Breeze",
       "howDevicesBehaveOutOfTheBox": "Come si comportano i dispositivi appena pronti all'uso senza un criterio di configurazione assegnato. Questi valori sono di sola lettura: crea un criterio per sovrascriverli.",
+      "searchFeatures": "Cerca funzionalità",
+      "features": "funzionalità",
       "createOverridePolicy": "Crea criterio di override",
       "activeDefault": "Predefinito attivo",
+      "offByDefault": "Disattivato per impostazione predefinita",
       "notEnforced": "Non applicato"
     },
     "complianceStatusTab": {
@@ -89,9 +92,6 @@
       "archived2": "Archiviata",
       "features": "Funzionalità",
       "noPoliciesYet": "Nessun criterio di configurazione per ora. Creane uno, poi scegli dove si applica.",
-      "page": "Pagina",
-      "of2": "di",
-      "itsOwningOrganization": "la sua organizzazione di appartenenza",
       "rangeSummary": "{{from}}-{{to}} di {{total}} criteri",
       "deviceCountsFailed": "Impossibile leggere il numero di dispositivi per criterio.",
       "organizationFilterLabel": "Organizzazione",
@@ -100,8 +100,12 @@
       "inheritsBadge": "Eredita",
       "statusFilterLabel": "Stato",
       "appliesToHeader": "Si applica a",
-      "managedByOrganization": "Gestito da {{organization}}",
+      "managedByHeader": "Gestito da",
+      "managedByYourMsp": "Il tuo MSP",
       "notAppliedChip": "Non applicato",
+      "moreActionsFor": "Altre azioni per {{name}}",
+      "openToActivate": "Apri per attivare",
+      "openToActivateHint": "Non si applica ancora da nessuna parte. Scegliere dove nella sua pagina, quindi attivarlo.",
       "inUseChip_one": "In uso tramite {{count}} criterio",
       "inUseChip_other": "In uso tramite {{count}} criteri"
     },
@@ -116,10 +120,6 @@
       "newPolicy": "Nuovo criterio",
       "totalPolicies": "Criteri totali",
       "deletePolicy": "Elimina criterio",
-      "areYouSureYouWantToDelete": "Vuoi davvero eliminare",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Verranno rimossi anche tutti i collegamenti alle funzionalità e le assegnazioni. Questa azione non può essere annullata.",
-      "delete": "delete",
-      "deleting": "Eliminazione...",
       "deleteBlockedByChildren": "Elimina prima i criteri che ereditano da questo:"
     },
     "featureTabs": {
@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Correggi automaticamente la non conformità.",
         "exact": "= (esatto)",
         "minimum": ">= (minimo)",
-        "above": "> (superiore)",
         "maximum": "<= (massimo)",
         "complianceRuleSets": "Set di regole di conformità",
         "addComplianceRule": "Aggiungi regola di conformità",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Limite di frequenza orario",
         "aPISidePerDeviceRateLimitEvents": "Limite di frequenza lato API per dispositivo (eventi/ora).",
         "collectCategories": "Categorie da raccogliere",
+        "lastCategoryKept": "Almeno una categoria deve rimanere selezionata.",
         "retentionDays2": "retentionDays",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -843,6 +843,7 @@
         "noMonitorsAttached": "Nessun monitor ancora collegato a questa policy.",
         "inherited": "Ereditato",
         "overrideValue": "Valore di override",
+        "overrideIgnored": "Questo tipo di monitor non usa un valore di sostituzione. Svuotare il campo per rimuoverlo.",
         "overridesLabel": "Override:",
         "failedToLoadMonitors": "Impossibile caricare i monitor",
         "monitorsUnread": "Impossibile caricare i monitor tra cui scegliere.",
@@ -994,6 +995,7 @@
         "loadingPolicies": "Caricamento criteri...",
         "noExistingPoliciesFound": "Nessun criterio esistente trovato.",
         "selectAPolicy": "Seleziona un criterio...",
+        "chooseFirst": "Scegliere prima un criterio da collegare.",
         "clearSelection": "Cancella selezione",
         "allOrgs": "Tutte le org",
         "otherOrg": "altra organizzazione",
@@ -1098,7 +1100,7 @@
         "dayOfWeek": "Giorno della settimana",
         "exclusions": "Esclusioni",
         "skipTrustedLocationsDuringScans": "Ignora le posizioni attendibili durante le scansioni.",
-        "addPathOrProcess": "Aggiungi percorso o processo",
+        "addPath": "Aggiungi il percorso di un file o di una cartella",
         "autoQuarantine": "Quarantena automatica",
         "moveThreatsToQuarantineImmediately": "Sposta immediatamente le minacce in quarantena.",
         "autoQuarantineReapproval": "La quarantena automatica è in pausa: le scansioni eseguono solo il rilevamento finché un utente con l'autorizzazione devices:execute non salva di nuovo queste impostazioni.",
@@ -1148,6 +1150,7 @@
         "financial": "Finanziari",
         "bankAccountsRoutingNumbers": "Conti bancari, codici di routing",
         "detectionClasses": "Classi di rilevamento",
+        "lastClassKept": "Almeno una classe di rilevamento deve rimanere selezionata.",
         "selectWhichTypesOfSensitiveDataTo": "Seleziona i tipi di dati sensibili da cercare.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1482,7 +1485,10 @@
       },
       "removedDone": "Rimosso da questo criterio",
       "resetToParentDone": "Ripristinato: valgono di nuovo le impostazioni del criterio padre",
-      "linkedPolicyFailed": "Impossibile caricare il criterio collegato."
+      "linkedPolicyFailed": "Impossibile caricare il criterio collegato.",
+      "numberInput": {
+        "corrected": "{{typed}} è stato cambiato in {{to}}. Valori ammessi: numeri interi da {{min}} a {{max}}."
+      }
     },
     "featureNames": {
       "patch": {
@@ -1672,6 +1678,7 @@
       "loading": "Caricamento…",
       "loadFailed": "Impossibile caricare le destinazioni",
       "noResults": "Nessuna corrispondenza",
+      "moreExist": "Sono elencati solo i primi {{shown}}. Eseguire una ricerca per trovare gli altri.",
       "alreadyListed": "Già in elenco",
       "changeOrganization": "Cambia organizzazione",
       "chooseOrganizationFirst": "Scegli prima l’organizzazione.",
@@ -1778,6 +1785,7 @@
       "restoreAction": "Ripristina",
       "restoreHint": "Ripristina il criterio come Inattivo.",
       "deactivateConfirmTitle": "Disattivare questo criterio?",
+      "deactivateNamedTitle": "Disattivare “{{name}}”?",
       "deactivateConfirmMessage": "Smette di applicare le sue impostazioni ai dispositivi che ha come destinazione diretta. Puoi riattivarlo in seguito.",
       "deactivateImpactDirect": "Ha come destinazione diretta {{devices}}: smettono di ricevere le sue impostazioni.",
       "deactivateImpactNoneVisible": "Non si applica direttamente a nessun dispositivo che puoi vedere.",
@@ -1789,6 +1797,12 @@
       "deactivatedToast": "Criterio disattivato",
       "archivedToast": "Criterio archiviato",
       "restoredToast": "Criterio ripristinato come Inattivo"
+    },
+    "deletePolicy": {
+      "message": "Eliminare “{{name}}”? Vengono eliminate anche le impostazioni delle funzionalità e le assegnazioni. L’operazione non può essere annullata.",
+      "deleted": "Criterio “{{name}}” eliminato.",
+      "notActive": "Non è attivo, quindi al momento nessun dispositivo ne usa le impostazioni.",
+      "devicesUnknown": "Impossibile leggere il numero di dispositivi a cui si applica."
     },
     "policyCreate": {
       "title": "Nuovo criterio di configurazione",
@@ -2453,6 +2467,10 @@
       "permittedOnly": "Consentito, non richiesto",
       "permittedOnlyHelp": "Consentito dove è installato, mai segnalato come mancante né installato.",
       "permittedOnlyCleared": "«Consentito, non richiesto» vale solo per le regole della lista consentita, quindi è stato deselezionato.",
+      "executableRulesKept_one": "Questo criterio contiene anche {{count}} regola sugli eseguibili. Resta invariata al salvataggio.",
+      "executableRulesKept_other": "Questo criterio contiene anche {{count}} regole sugli eseguibili. Restano invariate al salvataggio.",
+      "executableRulesKeptNewMode_one": "Questo criterio contiene anche {{count}} regola sugli eseguibili. Resta invariata al salvataggio e segue la nuova modalità.",
+      "executableRulesKeptNewMode_other": "Questo criterio contiene anche {{count}} regole sugli eseguibili. Restano invariate al salvataggio e seguono la nuova modalità.",
       "autoRemove": "Disinstalla se trovata",
       "autoRemoveHelp": "La rimuove da ogni dispositivo governato da questa lista ogni volta che viene trovata, mentre Applica è attivo.",
       "scope": "Ambito",
@@ -2575,7 +2593,6 @@
       "failedToApprove": "Impossibile approvare",
       "failedToDeny": "Impossibile negare",
       "failedToClearStatus": "Impossibile cancellare lo stato",
-      "searchSoftware": "Cerca software...",
       "uniqueSoftwareSummary": "{{total}} software univoco",
       "vendor": "Fornitore",
       "devices": "Dispositivi",
@@ -2613,7 +2630,6 @@
       "clearKeepRemovingTitleMany": "Cancellare lo stato di {{formatted}} applicazioni?",
       "clearKeepRemovingMessage": "«Continua a rimuovere» termina e le disinstallazioni automatiche che nessun dispositivo ha ancora preso in carico vengono annullate. Un dispositivo che sta già eseguendo la disinstallazione la completa.",
       "chooseOrganizationToChange": "Scegli un’organizzazione per modificarne gli elenchi software",
-      "filterByName": "Filtra questo elenco per nome del software...",
       "tableLabel": "Titoli software",
       "bulk": {
         "codeNotFound": "non presente nell'inventario di questa organizzazione",
@@ -3023,6 +3039,16 @@
       "requesterInactive": "L'utente che ha creato la distribuzione non è più attivo, quindi al dispositivo non è stato inviato nulla."
     }
   },
+  "inventoryFilters": {
+    "category": "Software",
+    "search": "Cerca nomi di software",
+    "rowsLoading": "Non disponibile finché l’elenco non è caricato.",
+    "refused": {
+      "notHere": "L’elenco dei software non può essere filtrato in base a questo",
+      "twice": "L’elenco accetta una sola condizione sullo stato del criterio",
+      "value": "Lo stato del criterio accetta uno o più stati dell’elenco"
+    }
+  },
   "policyRecord": {
     "object": "criterio di configurazione",
     "changingState": "È in corso la modifica dello stato del criterio.",
@@ -3031,6 +3057,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Impossibile leggere la connessione a Microsoft 365.",
     "librariesFailed": "Impossibile leggere le raccolte di SharePoint.",
-    "label": "Raccolte di SharePoint"
+    "label": "Raccolte di SharePoint",
+    "siteLimit": "Sono elencate le raccolte di al massimo 100 siti SharePoint. Incollare l’ID della raccolta per aggiungerne una di un altro sito."
   }
 }

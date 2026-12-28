@@ -83,3 +83,23 @@ func TestSameReconcileEntryAllocations(t *testing.T) {
 		t.Fatalf("%v allocations per comparison", n)
 	}
 }
+
+func TestSameReconcileEntryOwners(t *testing.T) {
+	a, b := &FileOwner{UID: 1}, &FileOwner{UID: 2}
+	same := *a
+	for _, c := range []struct {
+		old, now *FileOwner
+		want     bool
+	}{{nil, nil, true}, {a, &same, true}, {a, b, false}, {nil, a, false}, {a, nil, false}} {
+		if got := sameReconcileEntry(SnapshotFile{Owner: c.old}, SnapshotFile{Owner: c.now}, nil, nil); got != c.want {
+			t.Errorf("owner %+v, %+v: %v", c.old, c.now, got)
+		}
+	}
+	for i, old := range []*PathUsers{nil, {UIDs: []int{}}, {UIDs: []int{1}}, {UIDs: []int{1, 2}}, {Unknown: true}} {
+		for j, now := range []*PathUsers{nil, {UIDs: []int{}}, {UIDs: []int{1}}, {UIDs: []int{1, 2}}, {Unknown: true}} {
+			if got := sameReconcileEntry(SnapshotFile{PathUsers: old}, SnapshotFile{PathUsers: now}, nil, nil); got != (i == j) {
+				t.Errorf("%+v, %+v: %v", old, now, got)
+			}
+		}
+	}
+}

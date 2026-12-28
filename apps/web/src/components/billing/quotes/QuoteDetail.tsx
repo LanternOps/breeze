@@ -32,6 +32,7 @@ import {
   pctFromFraction,
   sellerLines,
 } from './quoteTypes';
+import { AgreementTemplateName } from './AgreementTemplateName';
 import { StatusPill } from '../shared/StatusPill';
 import { LineItemsTable, type LineItemColumn } from '../shared/LineItemsTable';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -573,7 +574,11 @@ function BlockView({ block, lines, currency, taxRate, showTax }: { block: QuoteB
     const bodyText = content.renderedHtml ? stripHtml(content.renderedHtml) : '';
     return (
       <div className="space-y-1 rounded-lg border bg-card p-4" data-testid={`quote-detail-block-${block.id}`}>
-        {templateName && <h3 className="text-sm font-semibold text-foreground">{templateName}</h3>}
+        {templateName && (
+          <h3 className="text-sm font-semibold text-foreground">
+            <AgreementTemplateName name={templateName} templateId={content.authoring?.templateId} />
+          </h3>
+        )}
         {bodyText ? (
           <p className="whitespace-pre-wrap text-sm text-foreground">{bodyText}</p>
         ) : (

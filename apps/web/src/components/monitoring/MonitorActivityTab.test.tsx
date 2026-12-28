@@ -5,7 +5,7 @@ import MonitorActivityTab from './MonitorActivityTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -123,6 +123,8 @@ describe('MonitorActivityTab (#5290)', () => {
       'monitor-activity-episode-ep-new',
       'monitor-activity-episode-ep-old',
     ]);
+    const alerts = screen.getAllByRole('link', { name: 'Open the alert' });
+    expect(alerts[0]).toHaveAttribute('href', `/alerts/${EPISODES.find((ep) => ep.id === 'ep-new')!.alertId}`);
   });
 
   it('shows the empty state when the monitor has never evaluated', async () => {

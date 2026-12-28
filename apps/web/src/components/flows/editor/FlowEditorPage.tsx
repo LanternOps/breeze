@@ -46,6 +46,7 @@ import {
   EDITOR_TABS,
   editorFromDocument,
   editorFromValues,
+  firstSaveAddition,
   isEditableStatus,
   newFlowValues,
   parseDocumentText,
@@ -125,6 +126,8 @@ function forOrganization(v: FlowFormValues, orgId: string): FlowFormValues {
 /** The per-run ceilings the editor states at save (FLEET_MAX_TARGETS, FLOW_RUN_LIMITS.notifyPerRunMax). */
 const MAX_TARGET_DEVICES = 500;
 const MAX_NOTICES_PER_RUN = 20;
+/** The server's EVENT_RUNS_PER_MINUTE (apps/api/src/services/flows/quietPeriod.ts), which no shared package exports. */
+const EVENT_RUNS_PER_MINUTE = 60;
 
 type SaveError =
   | { kind: 'conflict' }
@@ -223,6 +226,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  // Save on a document as it is stored sends nothing, and says so.
+  const [nothingToSave, setNothingToSave] = useState(false);
   // Why Save refused the target's filter (#14360); cleared on the next edit.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   // Save was held because the triggers list marks a trigger or the quiet period invalid; cleared on the next edit.
@@ -246,6 +251,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     window.location.hash = id;
     setTab(id);
   };
+
+  // True only of the document that Save was pressed on, not after an edit, also one taken back, or a reload.
+  useEffect(() => setNothingToSave(false), [editor?.text, loadedState.flow]);
 
   // Load (and Reload, after a conflict or a disable): replaces the document with the stored one.
   useEffect(() => {
@@ -281,6 +289,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const { flow, baseline, version } = loadedState;
   const parsed = useMemo(() => (editor ? parseDocumentText(editor.text) : null), [editor]);
   const parsedDoc = parsed?.ok ? parsed.value : null;
+  // The last text that was JSON, so that the first-save line does not come and go while someone types.
+  const [lastParsedDoc, setLastParsedDoc] = useState<unknown>(parsedDoc);
+  if (parsed?.ok && parsed.value !== lastParsedDoc) setLastParsedDoc(parsed.value);
   const partnerWide = isNew ? owner === 'partner' : flow?.ownerScope === 'partner';
   const ownerBody = isNew
     ? owner === 'partner'
@@ -347,6 +358,12 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     : triggerFields.trigger?.type === 'webhook';
   const dirty = isNew || !sameFlowDocument(parsedDoc, baseline);
   const isShadow = flow?.convertedFrom?.state === 'shadow';
+  // The first save of a version 1 flow stores it as version 2: say what that adds (#13824).
+  // A flow moved back to its job gains neither: the server starts no run of it, whatever its version.
+  const addition = flow?.convertedFrom?.state === 'reverted' ? null : firstSaveAddition(baseline, lastParsedDoc);
+  const firstSaveNotice = addition && t(/* i18n-dynamic */ `flowEditor.firstSave.${addition}`, { runs: EVENT_RUNS_PER_MINUTE });
+  // The shadow question shows it, until that question is answered and its save has failed.
+  const noticeInQuestion = isShadow && (!shadowAcknowledged || busy);
 
   const saveValidation = saveError?.kind === 'invalid' && saveError.text === editor.text ? saveError.validation : null;
   // After a failed validate, the loaded document's issues no longer describe the text: show none.
@@ -358,12 +375,13 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     : [];
 
   /** Save the document as it is (form-compiled or typed). Returns the saved flow, or null on failure. */
-  const persist = async (): Promise<{ flow: FlowDetailDto; created: boolean } | null> => {
+  const persist = async (): Promise<{ flow: FlowDetailDto; created: boolean; unchanged?: true } | null> => {
     if (!parsed.ok) return null;
     if (isNew && createdIdRef.current !== null) return null;
     const document = parsed.value as Record<string, unknown>;
     const sentText = editor.text;
-    if (!isNew && flow && !dirty) return { flow, created: false };
+    setNothingToSave(false);
+    if (!isNew && flow && !dirty) return { flow, created: false, unchanged: true };
     setSaving(true);
     setSaveError(null);
     setSavedNotice(false);
@@ -411,6 +429,11 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     }
     setBusy(false);
     if (!result) return;
+    if (result.unchanged) {
+      setSavedNotice(false);
+      setNothingToSave(true);
+      return;
+    }
     setSavedNotice(true);
     setSavedThisSession(true);
   };
@@ -435,13 +458,15 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       if (err instanceof ActionError && err.status === 401) return;
       // The save itself succeeded (and was toasted); only opening the dialog failed.
       console.error('[FlowEditorPage] could not reload the flow to open the enable dialog', err);
-      showToast({ type: 'error', message: t('flowEditor.enableOpenFailed') });
+      showToast({ type: 'error', message: result.unchanged ? t('flowEditor.enableNotOpened') : t('flowEditor.enableOpenFailed') });
       if (result.created) {
         setLeaveTo(`/flows/${result.flow.id}/edit`);
         return; // leaving: stay busy
       }
-      setSavedNotice(true);
-      setSavedThisSession(true);
+      if (!result.unchanged) {
+        setSavedNotice(true);
+        setSavedThisSession(true);
+      }
     }
     setBusy(false);
   };
@@ -735,6 +760,10 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         </div>
       )}
 
+      {/* Always here, so that a screen reader reads the text when it appears. */}
+      <div role="status" className={nothingToSave ? 'text-sm text-muted-foreground' : 'sr-only'} data-testid="flow-editor-unchanged-region">
+        {nothingToSave && <p data-testid="flow-editor-unchanged">{t('flowEditor.nothingChanged')}</p>}
+      </div>
       {savedNotice && !showWebhookNext && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-saved">{flow?.status === 'draft' ? t('toast.draftSaved') : t('toast.saved')}</p>
       )}
@@ -747,9 +776,15 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
 
       {editable && (
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-          <p className="text-xs text-muted-foreground" data-testid="flow-editor-limits">
-            {t('flowEditor.limits', { devices: MAX_TARGET_DEVICES, notices: MAX_NOTICES_PER_RUN, steps: FLOW_LIMITS.maxSteps })}
-          </p>
+          <div className="min-w-64 flex-1 space-y-1">
+            {/* Always here, so that a screen reader reads the notice when it appears; only read, not seen, where the question shows it. */}
+            <div role="status" className={noticeInQuestion ? 'sr-only' : 'text-sm'} data-testid="flow-editor-first-save">
+              {firstSaveNotice}
+            </div>
+            <p className="text-xs text-muted-foreground" data-testid="flow-editor-limits">
+              {t('flowEditor.limits', { devices: MAX_TARGET_DEVICES, notices: MAX_NOTICES_PER_RUN, steps: FLOW_LIMITS.maxSteps })}
+            </p>
+          </div>
           <div className="flex gap-2">
             <button
               type="button"
@@ -799,7 +834,12 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
           if (action) void (action === 'save' ? runSave() : runSaveAndEnable());
         }}
         title={t('flowEditor.shadow.title')}
-        message={t('flowEditor.shadow.message')}
+        message={(
+          <>
+            {t('flowEditor.shadow.message')}
+            {firstSaveNotice && <span className="mt-2 block" data-testid="flow-editor-first-save-in-question">{firstSaveNotice}</span>}
+          </>
+        )}
         confirmLabel={t('flowEditor.save')}
         variant="warning"
         confirmTestId="flow-editor-shadow-confirm"

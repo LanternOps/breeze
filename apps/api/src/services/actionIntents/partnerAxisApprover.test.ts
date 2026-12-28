@@ -31,8 +31,10 @@ vi.mock('../usersWithPermission', () => ({
 
 import { captureException } from '../sentry';
 import { resolvePartnerUsersWithPermission } from '../usersWithPermission';
-import { isPartnerAxisApprover, intentRequiresPartnerAxisApprover, resolvePartnerAxisApprovers } from './partnerAxisApprover';
-import { mayHavePartnerWideEffect } from './partnerWideEffect';
+import {
+  isPartnerAxisApprover, isPartnerStaffApprover, intentRequiresPartnerAxisApprover, resolveApproverAudience, resolvePartnerAxisApprovers, resolvePartnerStaffApprovers,
+} from './partnerAxisApprover';
+import { mayHavePartnerWideEffect, partnerStaffOrgIds, statedAudience } from './partnerWideEffect';
 
 const ORG = '00000000-0000-4000-8000-0000000000a1';
 const OTHER_ORG = '00000000-0000-4000-8000-0000000000a3';
@@ -191,5 +193,94 @@ describe('isPartnerAxisApprover', () => {
     h.rows = [[{ partnerId: PARTNER }]];
     h.partnerApprovers = [];
     await expect(isPartnerAxisApprover(USER, ORG)).resolves.toBe(false);
+  });
+});
+
+describe('resolveApproverAudience', () => {
+  const ask = (actionName: string, args: Record<string, unknown>, approvalScope = 'four_eyes') =>
+    resolveApproverAudience({ actionName, arguments: args, orgId: ORG, approvalScope });
+
+  it('a supervised intent has no second person', async () => {
+    expect(await ask('manage_organizations', { action: 'create_org' }, 'supervised')).toBeNull();
+    expect(h.reads).toBe(0);
+  });
+
+  it.each([
+    ['manage_organizations', { action: 'create_org' }], ['manage_accounting_sync', { action: 'push_bulk', invoiceIds: [USER] }], ['manage_accounting_sync', { action: 'push', invoiceId: USER }],
+    ['manage_ticket_config', { action: 'delete_domain' }], ['manage_ticket_response_templates', { action: 'delete' }],
+    ['manage_security_policies', { action: 'create', ownerScope: 'partner' }],
+  ])('%s %j reaches the whole partner', async (tool, args) => {
+    expect(await ask(tool, args)).toBe('full_partner');
+    // The lists, which read no row, say the same.
+    expect(statedAudience(tool, args)).toBe('full_partner');
+  });
+
+  it.each([
+    ['manage_notification_channels', { action: 'delete', channelId: SCHEDULE }, null],
+    ['manage_ticket_forms', { action: 'delete', id: SCHEDULE }, null],
+    ['manage_compliance_policies', { action: 'deactivate', policyId: SCHEDULE }, null],
+    // Its handler refuses an organization login, whoever owns the template.
+    ['manage_ticket_checklist_templates', { action: 'delete', id: SCHEDULE }, 'partner_staff'],
+  ] as const)('%s %j follows the row: the partner\'s needs every organization, one organization\'s does not', async (tool, args, own) => {
+    h.rows = [[{ orgId: null, partnerId: PARTNER }]];
+    expect(await ask(tool, args)).toBe('full_partner');
+    h.rows = [[{ orgId: ORG, partnerId: null }]];
+    expect(await ask(tool, args)).toBe(own);
+    h.rows = [[]];
+    expect(await ask(tool, args)).toBe('full_partner');
+    h.throwOnRead = true;
+    expect(await ask(tool, args)).toBe('full_partner');
+  });
+
+  it.each([
+    ['manage_invoices', { action: 'void' }], ['manage_contracts', { action: 'cancel' }], ['manage_quotes', { action: 'send' }],
+    ['manage_pax8_orders', { action: 'submit' }], ['manage_tickets', { action: 'move_org', targetOrgId: OTHER_ORG }],
+    ['manage_org_portal_settings', { action: 'set_sensitive_access' }], ['manage_organizations', { action: 'update_org', status: 'suspended' }],
+  ])('%s %j is the partner\'s side of one organization\'s business', async (tool, args) => {
+    expect(await ask(tool, args)).toBe('partner_staff');
+    expect(statedAudience(tool, args)).toBe('partner_staff');
+    expect(h.reads).toBe(0);
+  });
+
+  it.each([['release_containment', {}], ['restore_snapshot', {}], ['m365_reset_password', {}], ['manage_tickets', { action: 'delete_comment' }], ['manage_organizations', { action: 'create_site' }]])(
+    '%s %j may be decided by the organization', async (tool, args) => {
+      expect(await ask(tool, args)).toBeNull();
+    });
+});
+
+describe('partner staff for one organization', () => {
+  beforeEach(() => { h.partnerApprovers = [USER]; });
+
+  it('asks for holders who reach the organization, never its own members', async () => {
+    h.rows = [[{ partnerId: PARTNER }]];
+    expect(await resolvePartnerStaffApprovers([ORG])).toEqual([USER]);
+    expect(resolvePartnerUsersWithPermission).toHaveBeenCalledWith(PARTNER, { resource: 'approvals', action: 'decide' }, { orgId: ORG });
+    h.rows = [[]];
+    expect(await resolvePartnerStaffApprovers([ORG])).toEqual([]);
+  });
+
+  it('a selected-access session is enough; an organization session and another partner\'s are not', async () => {
+    const as = async (session: Record<string, unknown> | undefined, user = USER) => {
+      h.rows = [[{ partnerId: PARTNER }], [{ partnerId: PARTNER }]];
+      return isPartnerStaffApprover(user, [ORG], session as never);
+    };
+    expect(await as({ scope: 'partner', partnerId: PARTNER, partnerOrgAccess: 'selected' })).toBe(true);
+    expect(await as({ scope: 'organization', partnerId: PARTNER })).toBe(false);
+    expect(await as({ scope: 'partner', partnerId: OTHER_ORG })).toBe(false);
+    expect(await as(undefined)).toBe(true);
+    expect(await as(undefined, OTHER_ORG)).toBe(false);
+  });
+
+  it('a ticket moved into another organization needs someone who reaches both, at one partner', async () => {
+    const move = { actionName: 'manage_tickets', arguments: { action: 'move_org', targetOrgId: OTHER_ORG }, orgId: ORG };
+    expect(partnerStaffOrgIds(move)).toEqual([ORG, OTHER_ORG]);
+    expect(partnerStaffOrgIds({ ...move, arguments: { action: 'comment', targetOrgId: OTHER_ORG } })).toEqual([ORG]);
+    const reach = vi.mocked(resolvePartnerUsersWithPermission);
+    h.rows = [[{ partnerId: PARTNER }], [{ partnerId: PARTNER }]];
+    reach.mockResolvedValueOnce([USER, SCHEDULE]).mockResolvedValueOnce([USER]);
+    expect(await resolvePartnerStaffApprovers([ORG, OTHER_ORG])).toEqual([USER]);
+    h.rows = [[{ partnerId: PARTNER }], [{ partnerId: SCHEDULE }]];
+    expect(await resolvePartnerStaffApprovers([ORG, OTHER_ORG])).toEqual([]);
+    expect(await resolvePartnerStaffApprovers(['not-an-id'])).toEqual([]);
   });
 });

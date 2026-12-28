@@ -118,8 +118,16 @@ export function parseAppliesTo(raw: unknown): ConfigPolicyAppliesToSummary | nul
 export type FormattedAppliesToTarget = {
   key: string;
   text: string;
+  /** The target's own page. Absent for All organizations and for a device group, which has none. */
+  link?: { kind: 'org' | 'site' | 'device'; id: string };
   roleFilter: string[] | null;
   osFilter: string[] | null;
+};
+
+const LINK_KIND: Partial<Record<ConfigPolicyTargetLevel, 'org' | 'site' | 'device'>> = {
+  organization: 'org',
+  site: 'site',
+  device: 'device',
 };
 
 /**
@@ -134,6 +142,7 @@ export function formatAppliesToTargets(s: ConfigPolicyAppliesToSummary): {
   const shown = s.targets.slice(0, APPLIES_TO_SUMMARY_TARGET_LIMIT).map((t) => ({
     key: t.assignmentId,
     text: t.level === 'partner' ? configTargetLevelLabel('partner') : (t.name ?? ''),
+    link: LINK_KIND[t.level] && { kind: LINK_KIND[t.level]!, id: t.targetId },
     roleFilter: t.roleFilter,
     osFilter: t.osFilter,
   }));

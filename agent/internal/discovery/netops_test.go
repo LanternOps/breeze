@@ -35,7 +35,7 @@ func loopbackBinding(t *testing.T) netguard.Binding {
 		if iface.Flags&net.FlagLoopback == 0 || iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-		b := netguard.Binding{InterfaceName: iface.Name, InterfaceIndex: uint32(iface.Index), SourceAddress: netip.MustParseAddr("127.0.0.1"), Proven: alwaysProven, Reported: nothingReported}
+		b := netguard.Binding{InterfaceName: iface.Name, InterfaceIndex: uint32(iface.Index), SourceAddress: netip.MustParseAddr("127.0.0.1"), Proven: alwaysProven, Reported: nothingReported, ProofAge: func() time.Duration { return 0 }}
 		lc := b.ListenConfig()
 		pc, err := lc.ListenPacket(context.Background(), "udp4", "127.0.0.1:0")
 		if errors.Is(err, syscall.EPERM) {

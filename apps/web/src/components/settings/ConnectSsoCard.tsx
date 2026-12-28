@@ -1,6 +1,7 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
+import { replaceUrl } from '../../lib/replaceUrl';
 import { runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -59,16 +60,21 @@ export default function ConnectSsoCard() {
   }, []);
 
   // Surface the callback's result banner (redirects back with ?ssoLinked=1 on
-  // success or ?ssoLinkError=<reason> on failure).
+  // success or ?ssoLinkError=<reason> on failure) and take it out of the
+  // address, so that a reload does not repeat it.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('ssoLinked') === '1') {
-      setNotice({ type: 'success', message: t('connectSsoCard.singleSignOnConnected') });
-      return;
-    }
+    const linked = params.get('ssoLinked') === '1';
     const err = params.get('ssoLinkError');
-    if (err) {
+    if (!linked && !err) return;
+    params.delete('ssoLinked');
+    params.delete('ssoLinkError');
+    const query = params.toString();
+    replaceUrl(`${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash ?? ''}`);
+    if (linked) {
+      setNotice({ type: 'success', message: t('connectSsoCard.singleSignOnConnected') });
+    } else if (err) {
       setNotice({
         type: 'error',
         message: LINK_ERROR_KEYS[err] ? t(/* i18n-dynamic */ LINK_ERROR_KEYS[err]) : t('connectSsoCard.couldNotConnectSingleSignOn')
@@ -118,7 +124,7 @@ export default function ConnectSsoCard() {
           className={
             notice.type === 'error'
               ? 'rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive'
-              : 'rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600'
+              : 'rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink'
           }
         >
           {notice.message}

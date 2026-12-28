@@ -446,6 +446,9 @@ type manifestFile struct {
 	LinkTarget string             `json:"linkTarget,omitempty"`
 	ModeBits   uint32             `json:"modeBits,omitempty"`
 	Owner      *manifestFileOwner `json:"owner,omitempty"`
+	// PathUsers mirrors backup.SnapshotFile.PathUsers: who besides the system
+	// can exchange a symlink entry or a folder on the way to it.
+	PathUsers *manifestPathUsers `json:"pathUsers,omitempty"`
 	// WinAttrs mirrors backup.SnapshotFile.WinAttrs (#5407) — the preserved
 	// Windows file attributes. Same deliberately-independent-mirror
 	// rationale as the fields above; without it restoreFiles would silently
@@ -459,6 +462,12 @@ type manifestFile struct {
 	// restoreContentlessEntry's "dir" case for how it changes restore
 	// behavior (review fix).
 	Placeholder bool `json:"placeholder,omitempty"`
+}
+
+// manifestPathUsers mirrors backup.PathUsers, which defines it.
+type manifestPathUsers struct {
+	UIDs    []int `json:"uids,omitzero"`
+	Unknown bool  `json:"unknown,omitempty"`
 }
 
 // manifestFileOwner mirrors backup.FileOwner.
@@ -1325,7 +1334,13 @@ func restoreFiles(
 		// manifestFile.HasContent's doc comment and restoreContentlessEntry
 		// below).
 		if !file.HasContent() {
-			if err := restoreContentlessEntry(targetPath, file); err != nil {
+			made := ""
+			if file.Kind == "dir" {
+				made = links.firstMissing(targetPath)
+			}
+			err := restoreContentlessEntry(targetPath, file)
+			links.noteMade(made)
+			if err != nil {
 				if addLocalFailure(err, "recreate failed for %s: %s", origPath, err.Error()) {
 					breakerTripped = true
 					break
@@ -1339,7 +1354,7 @@ func restoreFiles(
 		}
 
 		dir := filepath.Dir(targetPath)
-		if mkErr := mkdirAllFn(dir, 0o750); mkErr != nil {
+		if mkErr := links.mkdirAll(dir); mkErr != nil {
 			if addLocalFailure(mkErr, "mkdir failed for %s: %s", dir, mkErr.Error()) {
 				breakerTripped = true
 				break

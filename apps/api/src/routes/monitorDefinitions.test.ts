@@ -182,6 +182,7 @@ import {
 } from '../services/configurationPolicy';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
+import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
 import { resolveMonitorsForDevice as resolveMonitorsForDeviceMock } from '../services/monitors/monitorResolver';
 import { convertRuleToMonitor as convertRuleToMonitorMock } from '../services/monitors/ruleConversionService';
 import { evaluateConditions as evaluateConditionsMock } from '../services/alertConditions';
@@ -471,6 +472,10 @@ describe('POST /monitor-definitions', () => {
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'Partner-wide monitors require partner scope' });
+
+    createMonitorDefinitionMock.mockRejectedValue(Object.assign(new MonitorOwnershipError('Not yours to choose'), { code: 'SOME_CODE' }));
+    expect(await (await jsonRequest(buildApp(), 'POST', '', validCreateBody())).json())
+      .toEqual({ error: 'Not yours to choose', code: 'SOME_CODE' });
   });
 
   it('maps a MonitorValidationError to 400 { error: INVALID_MONITOR, details }', async () => {
@@ -485,6 +490,24 @@ describe('POST /monitor-definitions', () => {
       error: 'INVALID_MONITOR',
       details: 'condition does not match kind cpu',
     });
+  });
+});
+
+describe('a monitor whose responses run code the caller may not author', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('create answers the automation rule: 403 with the code', async () => {
+    createMonitorDefinitionMock.mockRejectedValue(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED', 'needs scripts:execute'));
+    const res = await jsonRequest(buildApp(), 'POST', '', validCreateBody());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'needs scripts:execute', code: 'SCRIPTS_EXECUTE_REQUIRED' });
+  });
+
+  it('a script the caller cannot use answers 400 with the code', async () => {
+    createMonitorDefinitionMock.mockRejectedValue(new ConfigPolicyCodeAuthoringError('SCRIPT_NOT_ACCESSIBLE'));
+    const res = await jsonRequest(buildApp(), 'POST', '', validCreateBody());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE' });
   });
 });
 

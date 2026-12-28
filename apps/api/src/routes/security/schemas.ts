@@ -29,7 +29,9 @@ export const providerCatalog = {
 export type ProviderKey = keyof typeof providerCatalog;
 export type SecurityState = 'protected' | 'at_risk' | 'unprotected' | 'offline';
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
-export type ThreatStatus = 'active' | 'quarantined' | 'removed';
+/** `restored`: the file was put back on the device, and may run. */
+export const THREAT_STATUSES = ['active', 'quarantined', 'removed', 'restored'] as const;
+export type ThreatStatus = (typeof THREAT_STATUSES)[number];
 
 export type StatusRow = {
   deviceId: string;
@@ -168,7 +170,7 @@ export const listThreatsQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
   severity: z.enum(['critical', 'high', 'medium', 'low']).optional(),
-  status: z.enum(['active', 'quarantined', 'removed']).optional(),
+  status: z.enum(THREAT_STATUSES).optional(),
   category: z.enum(['trojan', 'pup', 'malware', 'ransomware', 'spyware']).optional(),
   providerId: z.string().optional(),
   orgId: z.string().guid().optional(),

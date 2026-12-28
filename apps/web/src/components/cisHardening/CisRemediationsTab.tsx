@@ -190,6 +190,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
 
       <CisListView
         list={list}
+        object={t('common:stateParts.objects.remediations')}
         label={t('cisHardeningCisRemediationsTab.title')}
         loadingLabel={t('cisHardeningCisRemediationsTab.loading')}
         emptyText={t('cisHardeningCisRemediationsTab.empty')}

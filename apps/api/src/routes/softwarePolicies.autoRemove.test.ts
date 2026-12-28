@@ -54,6 +54,7 @@ vi.mock('../jobs/softwareRemediationWorker', () => ({ scheduleSoftwareRemediatio
 vi.mock('../services/softwarePolicyService', () => ({
   normalizeSoftwarePolicyRules: (r: any) => ({ software: r.software ?? [], executable: r.executable, allowUnknown: r.allowUnknown }),
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
+  cleanupSoftwarePolicyElevations: vi.fn(async () => undefined),
   // Faithful copy of the real helper (softwarePolicyService.ts) — the
   // authorization service imports it from this module, so the mock has to
   // supply it. Arming is opt-in: only the literal boolean `true` counts.
@@ -309,6 +310,167 @@ describe('#8959 arming autoRemove requires devices.execute and MFA', () => {
     expect(res.status).toBe(200);
     // #14736: and the save cancels the title's queued automatic uninstalls.
     expect(cancelDisarmedPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({ reason: 'policy_update' }));
+  });
+});
+
+describe('the list-wide automatic uninstall option needs devices.execute and MFA, like autoRemove', () => {
+  const RULES = { software: [{ name: 'Example Toolbar', vendor: 'Example' }] };
+  const LIST_WIDE = { ...BLOCKLIST, rules: RULES, remediationOptions: { autoUninstall: true } };
+  const STORED = { mode: 'blocklist', enforceMode: true, remediationOptions: { autoUninstall: true }, rules: RULES };
+  const denied = async (res: Response, code = 'ARM_REMOVE_EXECUTE_DENIED') => {
+    expect(res.status, await res.clone().text()).toBe(403);
+    expect((await res.json()).code).toBe(code);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(scheduleSoftwareComplianceCheck).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authRef.current = orgAuth() as unknown as Record<string, unknown>;
+    mfaRef.current = true;
+    executeRef.current = true;
+  });
+
+  it('a create with the option on is refused without devices.execute, and without MFA', async () => {
+    mockInsertCapturing({});
+    executeRef.current = false;
+    await denied(await post(LIST_WIDE));
+    executeRef.current = true;
+    mfaRef.current = false;
+    await denied(await post(LIST_WIDE), 'MFA_REQUIRED');
+  });
+
+  it('a create with the option on succeeds with devices.execute and MFA', async () => {
+    const captured: { values?: Record<string, unknown> } = {};
+    mockInsertCapturing(captured);
+    const res = await post(LIST_WIDE);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(captured.values?.remediationOptions).toEqual({ autoUninstall: true });
+  });
+
+  it('a create without the option, or with it off, needs no execute', async () => {
+    executeRef.current = false;
+    mockInsertCapturing({});
+    for (const remediationOptions of [undefined, { autoUninstall: false }, { gracePeriod: 24 }]) {
+      const res = await post({ ...LIST_WIDE, remediationOptions });
+      expect(res.status, await res.clone().text()).toBe(201);
+    }
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['turns the option on', { remediationOptions: null }, { remediationOptions: { autoUninstall: true } }],
+    ['turns enforcement on with the option stored', { enforceMode: false }, { enforceMode: true }],
+    ['activates a policy with the option stored', { isActive: false }, { isActive: true }],
+    ['makes a policy with the option stored a blocklist', { mode: 'audit' }, { mode: 'blocklist' }],
+    ['adds a rule to a list with the option stored', {}, { rules: { software: [...RULES.software, { name: 'Second Title' }] } }],
+  ])('an update that %s is refused without devices.execute and without MFA, and saved with both', async (_label, row, body) => {
+    mockStoredPolicy({ ...STORED, ...row });
+    mockUpdateTransaction();
+    executeRef.current = false;
+    await denied(await patch(body));
+    executeRef.current = true;
+    mfaRef.current = false;
+    await denied(await patch(body), 'MFA_REQUIRED');
+    mfaRef.current = true;
+    const res = await patch(body);
+    expect(res.status, await res.clone().text()).toBe(200);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['renames an armed list', { name: 'Renamed' }],
+    ['saves the whole form of an armed list unchanged', { name: 'Blocked', mode: 'blocklist', rules: RULES, enforceMode: true, remediationOptions: { autoUninstall: true, gracePeriod: 24 } }],
+    ['turns the option off', { remediationOptions: { autoUninstall: false } }],
+    ['turns enforcement off', { enforceMode: false }],
+    ['deactivates the list', { isActive: false }],
+  ])('an update that %s needs no execute', async (_label, body) => {
+    executeRef.current = false;
+    mockStoredPolicy(STORED);
+    mockUpdateTransaction();
+    const res = await patch(body);
+    expect(res.status, await res.clone().text()).toBe(200);
+  });
+});
+
+describe('an allowlist with the option on uninstalls everything it does not name, so it needs the same', () => {
+  const RULES = { software: [{ name: 'Example Toolbar', vendor: 'Example' }, { name: 'Second Title' }], allowUnknown: false };
+  const OPTIONS = { autoUninstall: true, gracePeriod: 72 };
+  const ALLOWLIST = { ...BLOCKLIST, mode: 'allowlist', rules: RULES, remediationOptions: OPTIONS };
+  const STORED = { mode: 'allowlist', enforceMode: true, remediationOptions: OPTIONS, rules: RULES };
+  const denied = async (res: Response, code = 'ARM_REMOVE_EXECUTE_DENIED') => {
+    expect(res.status, await res.clone().text()).toBe(403);
+    expect((await res.json()).code).toBe(code);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(scheduleSoftwareComplianceCheck).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authRef.current = orgAuth() as unknown as Record<string, unknown>;
+    mfaRef.current = true;
+    executeRef.current = true;
+  });
+
+  it('a create is refused without devices.execute and without MFA, and saved with both', async () => {
+    mockInsertCapturing({});
+    executeRef.current = false;
+    await denied(await post(ALLOWLIST));
+    executeRef.current = true;
+    mfaRef.current = false;
+    await denied(await post(ALLOWLIST), 'MFA_REQUIRED');
+    mfaRef.current = true;
+    expect((await post(ALLOWLIST)).status).toBe(201);
+  });
+
+  it('a create that allows unknown software, or that is not enforced, needs no execute', async () => {
+    executeRef.current = false;
+    mockInsertCapturing({});
+    for (const over of [{ rules: { ...RULES, allowUnknown: true } }, { enforceMode: false }, { remediationOptions: { gracePeriod: 72 } }]) {
+      const res = await post({ ...ALLOWLIST, ...over });
+      expect(res.status, await res.clone().text()).toBe(201);
+    }
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['makes an armed blocklist an allowlist', { mode: 'blocklist' }, { mode: 'allowlist' }],
+    ['makes an armed allowlist a blocklist', {}, { mode: 'blocklist' }],
+    ['turns the option on', { remediationOptions: null }, { remediationOptions: OPTIONS }],
+    ['turns enforcement on', { enforceMode: false }, { enforceMode: true }],
+    ['activates it', { isActive: false }, { isActive: true }],
+    ['takes a rule away', {}, { rules: { ...RULES, software: [RULES.software[0]] } }],
+    ['narrows a rule', {}, { rules: { ...RULES, software: [RULES.software[0], { name: 'Second Title', maxVersion: '4' }] } }],
+    ['stops allowing unknown software', { rules: { ...RULES, allowUnknown: true } }, { rules: RULES }],
+    ['shortens the grace period', {}, { remediationOptions: { ...OPTIONS, gracePeriod: 1 } }],
+    ['drops the grace period', {}, { remediationOptions: { autoUninstall: true } }],
+  ])('an update that %s is refused without devices.execute and without MFA, and saved with both', async (_label, row, body) => {
+    mockStoredPolicy({ ...STORED, ...row });
+    mockUpdateTransaction();
+    executeRef.current = false;
+    await denied(await patch(body));
+    executeRef.current = true;
+    mfaRef.current = false;
+    await denied(await patch(body), 'MFA_REQUIRED');
+    mfaRef.current = true;
+    const res = await patch(body);
+    expect(res.status, await res.clone().text()).toBe(200);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['renames it', { name: 'Renamed' }],
+    ['saves the whole form unchanged', { name: 'Blocked', mode: 'allowlist', rules: RULES, enforceMode: true, remediationOptions: OPTIONS }],
+    ['adds a rule', { rules: { ...RULES, software: [...RULES.software, { name: 'Third Title' }] } }],
+    ['widens a rule', { rules: { ...RULES, software: [{ name: 'Example Toolbar' }, RULES.software[1]] } }],
+    ['allows unknown software', { rules: { ...RULES, allowUnknown: true } }],
+    ['waits longer', { remediationOptions: { ...OPTIONS, gracePeriod: 96 } }],
+    ['turns the option off', { remediationOptions: { autoUninstall: false } }],
+    ['deactivates it', { isActive: false }],
+  ])('an update that %s needs no execute', async (_label, body) => {
+    executeRef.current = false;
+    mockStoredPolicy(STORED);
+    mockUpdateTransaction();
+    const res = await patch(body);
+    expect(res.status, await res.clone().text()).toBe(200);
   });
 });
 

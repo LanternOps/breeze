@@ -8,7 +8,7 @@ import { useForm, FormProvider, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
-import { Trash2, ArrowLeft } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import {
   monitorKindSchema,
   monitorSeveritySchema,
@@ -60,6 +60,8 @@ import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { fetchAllSoftware } from '@/lib/softwareFetch';
+import { OverflowTabs } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -320,6 +322,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   // Markup only — the submit path keeps reading `isPartnerScope` directly.
   const hydrated = useHydrated();
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
 
   const [loading, setLoading] = useState(!isNew);
   // The form of an existing monitor exists only once the monitor was read:
@@ -330,6 +333,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [detaching, setDetaching] = useState<Attachment | null>(null);
+  const [detachRunning, setDetachRunning] = useState(false);
   const [deployOpen, setDeployOpen] = useState(false);
   const [testOpen, setTestOpen] = useState(false);
   const testDevices = useListLoad(loadTestDevices, testOpen);
@@ -379,6 +384,16 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     reset,
     formState: { errors, isSubmitting, isDirty },
   } = methods;
+
+  // What a new monitor opens with. Values filled in from the address or the asset join it,
+  // so only what the person changes counts as unsaved; what was changed already stays changed.
+  const startValues = useRef<MonitorFormValues>({ ...DEFAULT_VALUES, ownerScope: defaultOwnerScope });
+  const startWith = useCallback((prefill: Partial<MonitorFormValues>, shown = prefill) => {
+    const current = getValues();
+    startValues.current = { ...startValues.current, ...prefill };
+    reset(startValues.current);
+    reset({ ...current, ...shown }, { keepDefaultValues: true });
+  }, [getValues, reset]);
 
   // A finished save or delete leaves the page: through an effect, so the guard has let go first.
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
@@ -604,9 +619,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     const params = editorHashParams(window.location.hash);
     const kind = params.get('kind');
     if (!kind || !(MONITOR_KINDS as readonly string[]).includes(kind)) return;
-    setValue('kind', kind as MonitorKind);
+    const prefill: Partial<MonitorFormValues> = { kind: kind as MonitorKind };
     if (NEW_MONITOR_AUTO_RESOLVE[kind as MonitorKind] && getValues('autoResolve') === null) {
-      setValue('autoResolve', true);
+      prefill.autoResolve = true;
       autoResolveFromKindDefault.current = true;
     }
     const condition = defaultConditionFor(kind as MonitorKind);
@@ -621,11 +636,11 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     if (watchedName) {
       condition[kind === 'service' ? 'serviceName' : 'processName'] = watchedName;
       if (!getValues('name')) {
-        setValue('name', `${kind === 'service' ? stableT('monitoring:kinds.service') : stableT('monitoring:kinds.process')} ${watchedName}`, { shouldDirty: true });
+        prefill.name = `${kind === 'service' ? stableT('monitoring:kinds.service') : stableT('monitoring:kinds.process')} ${watchedName}`;
       }
     }
-    setValue('condition', condition);
-  }, [isNew, setValue, getValues, stableT]);
+    startWith({ ...prefill, condition });
+  }, [isNew, startWith, getValues, stableT]);
 
   useEffect(() => {
     if (!isNew) return;
@@ -635,7 +650,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) return;
     let cancelled = false;
     setAssetPrefillError(false);
-    setValue('ownerScope', 'organization');
+    startWith({ ownerScope: 'organization' });
     const initialCondition = getValues('condition');
     const initialBinding = [initialCondition.checkType, initialCondition.target, initialCondition.assetId];
     void (async () => {
@@ -650,20 +665,24 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         setPrefillOrgId(asset.orgId);
         // A new asset handoff without a target should use the asset, not the
         // condition's sample target. The guard above preserves any user edits.
-        const bound = bindNetworkAsset({ ...getValues('condition'), target: params.get('target') ?? '' }, asset);
-        setValue('condition', bound, { shouldDirty: true });
+        const bind = (condition: Record<string, unknown>) =>
+          bindNetworkAsset({ ...condition, target: params.get('target') ?? '' }, asset);
+        const bound = bind(getValues('condition'));
+        const prefill: Partial<MonitorFormValues> = { condition: bind(startValues.current.condition) };
         if (!getValues('name')) {
           const label = asset.label ?? asset.hostname ?? asset.ipAddress ?? asset.id;
-          setValue('name', bound.checkType === 'icmp_ping'
+          prefill.name = bound.checkType === 'icmp_ping'
             ? stableT('monitoring:editor.networkCheckAsset.pingName', { label })
-            : `${stableT('monitoring:kinds.network_check')} ${label}`, { shouldDirty: true });
+            : `${stableT('monitoring:kinds.network_check')} ${label}`;
         }
+        // Another part of the condition may have been changed while the asset was read.
+        startWith(prefill, { ...prefill, condition: bound });
       } catch {
         if (!cancelled) setAssetPrefillError(true);
       }
     })();
     return () => { cancelled = true; };
-  }, [isNew, assetPrefillAttempt, getValues, setValue, stableT]);
+  }, [isNew, assetPrefillAttempt, getValues, startWith, stableT]);
 
   useEffect(() => {
     if (!isPartnerOwned || watchKind !== 'network_check') return;
@@ -786,6 +805,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
   const handleDetach = async (attachmentId: string) => {
     if (!monitorId) return;
+    setDetachRunning(true);
     setError(undefined);
     try {
       await runAction({
@@ -798,14 +818,21 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         onUnauthorized: UNAUTHORIZED,
       });
       setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
+      // The list of devices below is of what is left.
+      setAttachmentsVersion((version) => version + 1);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       handleActionError(err, t('monitoring:deploy.errors.detach'));
       setError(err instanceof Error ? err.message : t('monitoring:deploy.errors.detach'));
+    } finally {
+      setDetachRunning(false);
+      setDetaching(null);
     }
   };
 
   const handleOpenTest = () => {
+    // The test stands on Settings.
+    if (activeTab !== 'settings') switchTab('settings');
     setTestOpen(true);
     setTestResult(null);
   };
@@ -912,22 +939,13 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             { label: isNew ? t('monitoring:editor.breadcrumb.new') : watch('name') || t('monitoring:editor.titleEdit') },
           ]}
         />
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <a
-              href="/alerts/monitors"
-              className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-              aria-label={t('monitoring:editor.actions.backToMonitors')}
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </a>
-            <h1 className="text-xl font-semibold tracking-tight">
-              {isNew ? t('monitoring:editor.titleNew') : t('monitoring:editor.titleEdit')}
-            </h1>
-            {!isNew && <ScopeBadge orgId={monitorOrgId} partnerId={monitorPartnerId} isSystem={false} />}
+        <PageHeader
+          title={isNew ? t('monitoring:editor.titleNew') : loadedName || t('monitoring:editor.titleEdit')}
+          badge={<>
+            {!isNew && <ScopeBadge orgId={monitorOrgId} partnerId={monitorPartnerId} isSystem={false} orgName={organizations?.find((org) => org.id === monitorOrgId)?.name} />}
             {builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
-          </div>
-          {!isNew && (
+          </>}
+          actions={!isNew && (
             <button
               type="button"
               data-testid="monitor-editor-test-open"
@@ -937,28 +955,17 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               {t('monitoring:editor.actions.test')}
             </button>
           )}
-        </div>
+        />
 
         {!isNew && (
-          <div className="flex gap-2 border-b" role="tablist" data-testid="monitor-editor-tabs">
-            {(['settings', 'activity'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab}
-                data-testid={`monitor-editor-tab-${tab}`}
-                onClick={() => switchTab(tab)}
-                className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-                  activeTab === tab
-                    ? 'border-primary text-foreground'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {t(/* i18n-dynamic */ `monitoring:editor.tabs.${tab}`)}
-              </button>
-            ))}
-          </div>
+          <OverflowTabs
+            tabs={(['settings', 'activity'] as const).map((tab) => ({ id: tab, label: t(/* i18n-dynamic */ `monitoring:editor.tabs.${tab}`), icon: null }))}
+            activeTab={activeTab}
+            onTabChange={(id) => switchTab(id as EditorTab)}
+            ariaLabel={t('monitoring:editor.titleEdit')}
+            testIdPrefix="monitor-editor-tab-"
+            alwaysScroll
+          />
         )}
 
         {activeTab === 'activity' && !isNew && monitorId ? (
@@ -1117,6 +1124,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 value={watchKind}
                 onChange={(e) => handleKindChange(e.target.value as MonitorKind)}
                 disabled={!isNew}
+                aria-describedby={isNew ? undefined : 'monitor-editor-kind-fixed'}
               >
                 {MONITOR_KINDS.map((kind) => (
                   <option key={kind} value={kind}>
@@ -1124,6 +1132,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   </option>
                 ))}
               </select>
+              {!isNew && <p id="monitor-editor-kind-fixed" className="text-xs text-muted-foreground">{t('monitoring:editor.kindFixed')}</p>}
             </div>
             <MonitorConditionFields kind={watchKind} name="condition" />
             {watchKind === 'network_check' && <>
@@ -1308,6 +1317,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 orgId={monitorOrgId ?? currentOrgId}
                 severity={watchSeverity}
                 kind={watchKind}
+                channels={notificationChannels}
                 escalationOverride={compatibleEscalationPolicies.find(p => p.id === watchEscalationPolicyId) ?? null}
               />
             )}
@@ -1480,7 +1490,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                       {canWrite && <button
                         type="button"
                         data-testid={`monitor-editor-detach-${attachment.id}`}
-                        onClick={() => void handleDetach(attachment.id)}
+                        onClick={() => setDetaching(attachment)}
+                        aria-label={t('monitoring:deploy.detachFrom', { policy: attachment.policyName })}
                         className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -1534,6 +1545,18 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             }}
           />
         )}
+
+        <ConfirmDialog
+          open={detaching !== null}
+          onClose={() => setDetaching(null)}
+          onConfirm={() => detaching && void handleDetach(detaching.id)}
+          title={t('monitoring:deploy.detachConfirm', { policy: detaching?.policyName ?? '' })}
+          message={t('monitoring:deploy.detachMessage', { name: loadedName ?? '', policy: detaching?.policyName ?? '' })}
+          confirmLabel={t('monitoring:deploy.detach')}
+          isLoading={detachRunning}
+          dialogTestId="monitor-editor-detach-dialog"
+          confirmTestId="monitor-editor-detach-confirm"
+        />
 
         <ConfirmDialog
           open={confirmingDelete}

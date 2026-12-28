@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -59,6 +59,58 @@ describe('SeriesEditPage', () => {
         { id: 'o-2', partnerId: 'p-1', name: 'Birch', status: 'active', createdAt: '' },
       ],
     });
+  });
+
+  it('keeps a missing period, an unlisted group and the old rules through a save, and previews the same config', async () => {
+    const config = {
+      schedule: { time: '07:30', day: 'monday', date: '1' },
+      filters: { groupIds: ['11111111-1111-4111-8111-111111111111'] },
+      filterConditions: [{ id: 'f', logic: 'and', field: 'os', operator: 'is', value: 'Windows' }],
+      legacyFilters: { severity: ['high'] },
+    };
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, config } }) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    expect(await screen.findByTestId('report-unapplied-rules')).toHaveTextContent('This applies to every organization in the series.');
+    await waitFor(() => expect(callsTo('/reports/generate', 'POST')).not.toHaveLength(0));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(1));
+    const bodyOf = (call: unknown[]) => JSON.parse((call[1] as { body: string }).body) as { config: Record<string, unknown> };
+    expect(bodyOf(callsTo('/reports/series/s-1', 'PATCH')[0]!).config).toEqual(config);
+    expect(bodyOf(callsTo('/reports/generate', 'POST').at(-1)!).config).toEqual(config);
+  });
+
+  it.each([
+    { preset: 'last_90_days' }, { preset: 'custom', start: '2026-01-05', end: '2026-01-20T23:59:59.999Z' }, { start: '2026-01-05T08:00:00.000Z' },
+  ])('keeps the stored period %j of an alert series', async (dateRange) => {
+    const config = { ...DETAIL.series.config, dateRange, columns: ['severity'], groupBy: 'status', filters: { severity: ['critical'] } };
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, type: 'alert_summary', config } }) });
+    render(<SeriesEditPage seriesId="s-1" />);
+    await userEvent.setup().click(await screen.findByTestId('report-builder-submit'));
+    await waitFor(() => expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(1));
+    expect(JSON.parse((callsTo('/reports/series/s-1', 'PATCH')[0]![1] as { body: string }).body).config).toEqual(config);
+  });
+
+  it('refuses a series whose period ends before it starts', async () => {
+    const config = { ...DETAIL.series.config };
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, type: 'alert_summary', config } }) });
+    render(<SeriesEditPage seriesId="s-1" />);
+    fireEvent.change(await screen.findByTestId('report-date-range-preset'), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByTestId('report-date-range-start'), { target: { value: '2026-02-10' } });
+    fireEvent.change(screen.getByTestId('report-date-range-end'), { target: { value: '2026-02-01' } });
+    expect(screen.getByTestId('report-date-range-error')).toBeInTheDocument();
+    expect(screen.getByTestId('report-builder-submit')).toBeDisabled();
+  });
+
+  it('keeps an alert series without a period at all time', async () => {
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, type: 'alert_summary' } }) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    expect(await screen.findByTestId('report-date-range-preset')).toHaveValue('all_time');
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(1));
+    const body = JSON.parse((callsTo('/reports/series/s-1', 'PATCH')[0]![1] as { body: string }).body);
+    expect(body.config).not.toHaveProperty('dateRange');
   });
 
   it('saves shared fields with PATCH only when the targets did not change', async () => {

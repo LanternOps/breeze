@@ -126,7 +126,7 @@ describe('a connection: Test', () => {
     routes[TEST] = () => answer({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
     await open();
     fireEvent.click(button('Test Head office mail'));
-    await waitFor(() => expect(toasts()).toEqual([{ type: 'error', message: 'Multi-factor authentication is required' }]));
+    await waitFor(() => expect(toasts()).toEqual([{ type: 'error', message: 'Multi-factor authentication is required. Sign out and sign in again with your second factor.' }]));
     expect(screen.queryByTestId('c2c-connection-test-conn-1')).toBeNull();
   });
 

@@ -384,6 +384,12 @@ describe('decideIntentApproval server rejections', () => {
     expect(toasted.message).toMatch(/partner-level approver/i);
   });
 
+  it('maps a 403 partner_approver_required to translated copy', async () => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'partner_approver_required' }), { status: 403 }));
+    await decideIntentApproval('ap-1', 'approve').catch(() => undefined);
+    expect((showToast.mock.calls[0][0] as { message: string }).message).toMatch(/someone at the partner needs to approve it/i);
+  });
+
   // #12894: after the expiry reaper closes the row the same decide answers
   // 409 Already expired, still naming the reason.
   it.each([

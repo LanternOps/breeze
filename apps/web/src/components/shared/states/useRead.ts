@@ -54,6 +54,8 @@ export function useRead<T>(key: string | null, load: (key: string, signal: Abort
   optionsRef.current = options;
 
   useEffect(() => {
+    // A failure is over once anything else is read: it must not stand in for the next read of its key.
+    setSettled((prev) => (prev?.error && prev.data === null && prev.key !== key ? null : prev));
     if (key === null) {
       setLoading(false);
       return undefined;

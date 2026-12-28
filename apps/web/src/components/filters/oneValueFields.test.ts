@@ -28,4 +28,8 @@ describe('fields with one value for each device', () => {
     expect(holdsOneValue(field('device.custom.rack_no', 'custom.rack_no'))).toBe(true);
     expect(holdsOneValue(field('severity'))).toBe(true);
   });
+
+  it('a field of the page itself can say that a row holds several', () => {
+    expect(holdsOneValue({ ...field('osTypes'), severalValues: true })).toBe(false);
+  });
 });

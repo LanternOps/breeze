@@ -227,7 +227,7 @@ fleetFindingsRoutes.post(
       result = await createRemediationRun(auth, id, body);
     } catch (err) {
       if (err instanceof RemediationRequestError) {
-        return c.json({ error: err.message }, err.status);
+        return c.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, err.status);
       }
       throw err;
     }

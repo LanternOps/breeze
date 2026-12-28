@@ -32,7 +32,7 @@ describe('SiteList', () => {
     fireEvent.change(search, { target: { value: 'zzz' } });
 
     expect(screen.queryByText('No sites yet')).toBeNull();
-    expect(screen.getByTestId('sites-no-match')).toHaveTextContent('No results match');
+    expect(screen.getByTestId('sites-no-match')).toHaveTextContent('No sites match');
     expect(screen.getByTestId('sites-card-no-match')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('sites-no-match-clear-filters'));
@@ -94,10 +94,41 @@ describe('SiteList', () => {
     expect(onSiteClick).not.toHaveBeenCalled();
 
     const cards = screen.getByTestId('responsive-table-cards');
-    fireEvent.click(within(cards).getByText('Site 1'));
+    fireEvent.click(within(cards).getByText('UTC'));
     expect(onSiteClick).toHaveBeenCalledTimes(1);
     fireEvent.click(within(cards).getByRole('button', { name: 'Open Site 1' }));
     expect(onSiteClick).toHaveBeenCalledTimes(2);
+  });
+
+  it('the name of the site is a real link, so it opens in a new tab, and adds no tab stop next to Open', () => {
+    const onSiteClick = vi.fn();
+    render(<SiteList sites={few} onSiteClick={onSiteClick} />);
+    for (const surface of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const link = within(screen.getByTestId(surface)).getByRole('link', { name: 'Site 1' });
+      expect(link).toHaveAttribute('href', '/settings/sites/s1');
+      expect(link).toHaveAttribute('tabindex', '-1');
+      fireEvent.click(link, { ctrlKey: true });
+    }
+    expect(onSiteClick).not.toHaveBeenCalled();
+  });
+
+  it('turns Delete off for a site that still has removed devices, and says why', () => {
+    const onDelete = vi.fn();
+    render(<SiteList sites={[{ ...site(1), deviceCount: 0, removedDeviceCount: 2 }]} onSiteClick={vi.fn()} onDelete={onDelete} />);
+    fireEvent.click(screen.getByTestId('site-s1-menu'));
+    const item = screen.getByTestId('site-s1-delete');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveTextContent('2 removed devices still belong to this site. Delete them permanently first.');
+    fireEvent.click(item);
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('shows the number of removed devices next to the others, as a link when the caller has one', () => {
+    const sites = [{ ...site(1), removedDeviceCount: 2 }, { ...site(2), removedDeviceCount: 0 }, { ...site(3), removedDeviceCount: 1 }];
+    render(<SiteList sites={sites} removedDevicesHref={(s) => (s.id === 's1' ? '/devices#removed=1' : null)} />);
+    expect(within(screen.getByTestId('site-row-s1')).getByRole('link', { name: '2 removed, view removed devices at Site 1' })).toHaveAttribute('href', '/devices#removed=1');
+    expect(screen.getByTestId('site-row-s2')).not.toHaveTextContent('removed');
+    expect(within(screen.getByTestId('site-row-s3')).getByText('1 removed').closest('a')).toBeNull();
   });
 
   it('moves Delete off the row into a destructive overflow menu item (#9022)', () => {
@@ -202,6 +233,17 @@ describe('SiteList', () => {
       expect(screen.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
       expect(within(screen.getByTestId(`site-row-${fleetSite.id}`)).getByText('Alpha Co')).toBeInTheDocument();
       expect(within(screen.getByTestId('site-row-s2')).getAllByText('—').length).toBeGreaterThan(0);
+    });
+
+    it('linkOrg makes the name of the organization a real link', () => {
+      const onSiteClick = vi.fn();
+      const { rerender } = render(<SiteList sites={[fleetSite]} showOrgColumn onSiteClick={onSiteClick} />);
+      expect(screen.queryByRole('link', { name: 'Alpha Co' })).toBeNull();
+      rerender(<SiteList sites={[fleetSite]} showOrgColumn linkOrg onSiteClick={onSiteClick} />);
+      const link = within(screen.getByTestId(`site-row-${fleetSite.id}`)).getByRole('link', { name: 'Alpha Co' });
+      expect(link).toHaveAttribute('href', '/organizations/org-a');
+      fireEvent.click(link, { ctrlKey: true });
+      expect(onSiteClick).not.toHaveBeenCalled();
     });
 
     it('deviceCountHref links the count, and a null href leaves plain text', () => {

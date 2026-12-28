@@ -96,6 +96,7 @@ import { getBinaryEdition } from '../../services/binaryEdition';
 import { isUpgradeTargetServable } from '../../services/localBinaryBuild';
 import { evaluateOsFloor, noteOsFloorHold, type DeviceOsFacts, type OsFloorHoldReason } from '../../services/agentOsFloor';
 import { redactSecretsDeep, redactOptionalSecretText } from '../../services/secretRedaction';
+import { threatDetailsWithActionFailure, usableQuarantinePath, type ThreatAction } from '../../services/threatActions';
 import { removalRunIdFromPayload, settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
 import { CloudflareMtlsService, parseIssuedLeafCertificate } from '../../services/cloudflareMtls';
 import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '../../services/deviceMtlsCertificateIssuance';
@@ -393,11 +394,21 @@ export {
 // Security Operations
 // ============================================
 
-export function getSecurityStatusFromResult(resultData: Record<string, unknown> | undefined): SecurityStatusPayload | undefined {
+/**
+ * The device's security status in a command result: the object under `status`,
+ * or the whole result when the command asked for the status and nothing else.
+ * Any other result (a scan, a threat action) says nothing about the status and
+ * leaves the stored one as it is.
+ */
+export function getSecurityStatusFromResult(
+  commandType: string,
+  resultData: Record<string, unknown> | undefined,
+): SecurityStatusPayload | undefined {
   if (!resultData) return undefined;
 
   const nested = isObject(resultData.status) ? resultData.status : undefined;
-  const candidate = nested ?? resultData;
+  const candidate = nested ?? (commandType === securityCommandTypes.collectStatus ? resultData : undefined);
+  if (!candidate) return undefined;
   const parsed = securityStatusIngestSchema.safeParse(candidate);
   if (!parsed.success) {
     // Previously this dropped the whole update with no trace at all, which is
@@ -493,7 +504,28 @@ export async function upsertSecurityStatusForDevice(
   return { provider, threatCount };
 }
 
-async function updateThreatStatusForAction(command: typeof deviceCommands.$inferSelect): Promise<void> {
+/** The threat's details after an action that worked: no reason of an earlier failure, and the place of the file as given. */
+function threatDetailsAfterAction(quarantinedTo?: string | null) {
+  const { details } = securityThreats;
+  if (quarantinedTo) {
+    return sql`(CASE WHEN jsonb_typeof(${details}) = 'object' THEN ${details} - 'lastActionFailure' ELSE '{}'::jsonb END) || jsonb_build_object('quarantinedTo', ${quarantinedTo}::text)`;
+  }
+  return quarantinedTo === undefined
+    ? sql`CASE WHEN jsonb_typeof(${details}) = 'object' THEN ${details} - 'lastActionFailure' ELSE ${details} END`
+    : sql`CASE WHEN jsonb_typeof(${details}) = 'object' THEN ${details} - 'lastActionFailure' - 'quarantinedTo' ELSE ${details} END`;
+}
+
+const THREAT_ACTION_OF_COMMAND: Record<string, ThreatAction> = {
+  [securityCommandTypes.quarantine]: 'quarantine',
+  [securityCommandTypes.remove]: 'remove',
+  [securityCommandTypes.restore]: 'restore',
+};
+
+async function updateThreatForAction(
+  command: typeof deviceCommands.$inferSelect,
+  resultData: z.infer<typeof commandResultSchema>,
+  resultJson: Record<string, unknown> | undefined,
+): Promise<void> {
   const payload = isObject(command.payload) ? command.payload : {};
   const threatId = payload.threatId;
   const threatPath = asString(payload.path);
@@ -520,27 +552,59 @@ async function updateThreatStatusForAction(command: typeof deviceCommands.$infer
     eq(securityThreats.deviceId, command.deviceId),
   );
   const now = new Date();
-  if (command.type === securityCommandTypes.quarantine) {
+  const action = THREAT_ACTION_OF_COMMAND[command.type];
+  if (!action) return;
+  if (resultData.status !== 'completed') {
+    // The threat stays as it is; its page says why the device could not do it.
+    const reason = redactSecretsDeep(asString(resultData.error) ?? asString(resultData.stderr) ?? '');
     await db
       .update(securityThreats)
-      .set({ status: 'quarantined', resolvedAt: null, resolvedBy: null })
+      .set({ details: threatDetailsWithActionFailure(action, String(reason), now) })
+      .where(onReportingDevice);
+    return;
+  }
+  if (action === 'quarantine') {
+    // A restore sends the file back from the place the agent reports here
+    // (services/threatActions.ts). Redacted like every other string
+    // in the details; a place that is not usable is not kept.
+    const quarantinedTo = usableQuarantinePath(redactSecretsDeep(resultJson?.quarantinedTo));
+    await db
+      .update(securityThreats)
+      .set({
+        status: 'quarantined', resolvedAt: null, resolvedBy: null,
+        details: threatDetailsAfterAction(quarantinedTo),
+      })
       .where(onReportingDevice);
     return;
   }
 
-  if (command.type === securityCommandTypes.remove) {
+  if (action === 'remove') {
     await db
       .update(securityThreats)
-      .set({ status: 'removed', resolvedAt: now, resolvedBy: 'agent' })
+      .set({ status: 'removed', resolvedAt: now, resolvedBy: 'agent', details: threatDetailsAfterAction() })
       .where(onReportingDevice);
     return;
   }
 
-  if (command.type === securityCommandTypes.restore) {
+  if (action === 'restore') {
+    // One file can carry several threats, all kept at one place. The file is
+    // back, so none of them is in quarantine any more.
+    const restoredFrom = asString(payload.quarantinedPath);
     await db
       .update(securityThreats)
-      .set({ status: 'allowed', resolvedAt: now, resolvedBy: 'agent' })
-      .where(onReportingDevice);
+      .set({
+        status: 'allowed', resolvedAt: now, resolvedBy: 'agent',
+        details: threatDetailsAfterAction(null),
+      })
+      .where(restoredFrom
+        ? and(
+            eq(securityThreats.deviceId, command.deviceId),
+            or(
+              eq(securityThreats.id, targetId),
+              and(eq(securityThreats.status, 'quarantined'), sql`${securityThreats.details} ->> 'quarantinedTo' = ${restoredFrom}`),
+            ),
+          )
+        : onReportingDevice);
   }
 }
 
@@ -628,7 +692,7 @@ export async function handleSecurityCommandResult(
   if (!orgId) return;
 
   const resultJson = parseResultJson(resultData.stdout);
-  const parsedStatus = getSecurityStatusFromResult(resultJson);
+  const parsedStatus = getSecurityStatusFromResult(command.type, resultJson);
   if (parsedStatus) {
     await upsertSecurityStatusForDevice(command.deviceId, orgId, parsedStatus);
   }
@@ -798,9 +862,7 @@ export async function handleSecurityCommandResult(
     command.type === securityCommandTypes.remove ||
     command.type === securityCommandTypes.restore
   ) {
-    if (resultData.status === 'completed') {
-      await updateThreatStatusForAction(command);
-    }
+    await updateThreatForAction(command, resultData, resultJson);
   }
 }
 

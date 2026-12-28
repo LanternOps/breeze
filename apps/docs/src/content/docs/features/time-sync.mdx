@@ -72,7 +72,7 @@ alertable through its monitor.
 
 ## Evidence exports
 
-Open **Time Sync**, next to **Fleet Posture**, for the Windows fleet report. Filter by
+Open **Reports → Time Sync**, next to **Fleet Posture**, for the Windows fleet report. Filter by
 health, finding, role, organization or site. **By AD domain** lists the domains of all
 matching devices, not only of one page: worst health first, with the number of devices and
 the number for each health. Each number opens the list of exactly those devices. The devices
@@ -107,7 +107,7 @@ rows older than 400 days; the cutoff date itself remains eligible until the next
 
 ## Manage Windows time settings
 
-Open **Configuration Policies → Time sync**. A policy can belong to one
+Open **Fleet → Config Policies → Time sync**. Configuration Policies can belong to one
 organization or be shared across all organizations in a partner. Assignment
 inheritance chooses the effective policy for each device. Use the policy tab's
 Save button to save changes; an inherited tab can be overridden or reverted.
@@ -154,7 +154,7 @@ In a Windows device's **Info → Time** section:
 - **Apply time policy now** asks the agent to reconcile immediately, bypassing
   its normal rate limit. The agent still checks domain role and Group Policy.
 
-The fleet **Reporting → Time Sync** page can resync selected devices or set each
+The fleet **Reports → Time Sync** page can resync selected devices or set each
 selected device to its own expected timezone. The outcome list keeps a
 separate result for every selected device, including skipped and failed ones.
 Offline commands expire after one hour. A delivered command has up to

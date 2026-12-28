@@ -509,7 +509,13 @@ export async function enforcePublicRateLimit(
   const key = unresolved ? `bmr:${action}:unresolved` : `bmr:${action}:${rateLimitIpKey(ip)}`;
   const multiplier = action === 'exchange' ? BMR_UNRESOLVED_EXCHANGE_MULTIPLIER : BMR_UNRESOLVED_IP_LIMIT_MULTIPLIER;
   const effectiveLimit = unresolved ? limit * multiplier : limit;
-  const rateCheck = await rateLimiter(getRedis(), key, effectiveLimit, 60);
+  // The recovery helper waits out a refused `complete` and sends it again, and
+  // after a disaster many machines recover behind one address. A refused report
+  // gives its slot back, so they are slowed to the limit, not locked out by
+  // their own retries.
+  const rateCheck = action === 'complete'
+    ? await rateLimiter(getRedis(), key, effectiveLimit, 60, 1, { refundOnReject: true })
+    : await rateLimiter(getRedis(), key, effectiveLimit, 60);
   if (rateCheck.allowed) return null;
 
   const retryAfter = Math.max(1, Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000));

@@ -55,6 +55,13 @@ beforeEach(() => {
 });
 
 describe('FlowFormView', () => {
+  it('may be narrower than its widest field, so a phone cuts nothing', async () => {
+    render(<Harness initial={base} onValues={() => {}} />);
+    // jsdom has no layout: a fieldset is as wide as its content unless its minimum is taken away.
+    expect(screen.getByTestId('flow-form-fieldset')).toHaveClass('min-w-0');
+    expect(screen.getByTestId('flow-editor-form')).toHaveClass('grid-cols-1');
+  });
+
   it('building the Job-form equivalent of a scheduled script with an on-failure notice compiles to the expected document', async () => {
     let last: FlowFormValues = base;
     render(<Harness initial={base} onValues={(v) => { last = v; }} />);

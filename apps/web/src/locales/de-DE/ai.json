@@ -85,6 +85,7 @@
     "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
     "openInApprovals": "In Genehmigungen öffnen",
     "codeRejected": "Dieser Code wurde nicht akzeptiert. Jeder Code gilt nur einmal. Warten Sie auf den nächsten Code aus Ihrer Authenticator-App und versuchen Sie es erneut.",
+    "partnerApproverRequired": "Diese Aktion ist Sache des Partners. Sie muss daher von einer Person beim Partner genehmigt werden, nicht von der betroffenen Organisation.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "noApproverDevice": "Zum Genehmigen der eigenen Anfrage ist Touch ID / Windows Hello erforderlich.",
     "freshFactorRequired": "Diese Prüfung erfordert eine neue Passkey-Bestätigung (Touch ID, Windows Hello oder ein Hardwareschlüssel) für genau diese Freigabe. Versuchen Sie es erneut.",
@@ -183,7 +184,9 @@
       "session": "Direkte Sitzung",
       "sessionHint": "Arbeiten Sie selbst daran. Breeze AI handelt in diesem Chat und fragt hier nach jeder benötigten Genehmigung.",
       "wispHint": "Ihr ständiger Assistent. Wisp übergibt längere Aufgaben an Spezialisten und berichtet zurück."
-    }
+    },
+    "listTruncated": "Hier werden nur Ihre {{count}} neuesten Unterhaltungen gelesen. Ältere finden Sie über die Suche.",
+    "searchTruncated": "Es kann weitere Treffer geben. Geben Sie mehr ein, um die Suche einzugrenzen."
   },
   "aiConversationMove": {
     "openInAssistant": "In Breeze AI öffnen",
@@ -548,11 +551,26 @@
       "autoDraft": "Aus dieser Unterhaltung konnte kein automatischer Entwurf erstellt werden – das Ticket kann manuell ausgefüllt werden.",
       "createTicket": "Ticket konnte nicht erstellt werden.",
       "restore": "Diese Unterhaltung konnte nicht geladen werden.",
-      "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen."
+      "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen.",
+      "rename": "Der Chat konnte nicht umbenannt werden.",
+      "start": "Die Unterhaltung konnte nicht gestartet werden.",
+      "send": "Die Nachricht konnte nicht gesendet werden.",
+      "abortPlan": "Der Plan konnte nicht abgebrochen werden.",
+      "pause": "Die KI konnte nicht angehalten werden.",
+      "interrupt": "Die Antwort konnte nicht unterbrochen werden.",
+      "flag": "Die Unterhaltung konnte nicht markiert werden.",
+      "unflag": "Die Markierung konnte nicht entfernt werden."
     },
     "createTicket": "Ticket erstellen",
     "dismiss": "Schließen",
-    "conversation": "Unterhaltung"
+    "conversation": "Unterhaltung",
+    "sessionClosed": "Die Unterhaltung in diesem Tab wurde geschlossen. Ihre nächste Nachricht beginnt eine neue.",
+    "openTicket": "Ticket öffnen",
+    "ticketCreated": "Ticket {{number}} erstellt",
+    "ticketCreatedResolved": "Ticket {{number}} erstellt und gelöst",
+    "ticketNotResolved": "Das Ticket wurde erstellt, konnte aber nicht automatisch gelöst werden. Bitte lösen Sie es manuell.",
+    "ticketTimeNotLogged": "Das Ticket wurde erstellt, aber der Zeiteintrag konnte nicht erfasst werden.",
+    "newChat": "Neuer Chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

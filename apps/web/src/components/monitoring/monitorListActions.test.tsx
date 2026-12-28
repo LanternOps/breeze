@@ -5,7 +5,7 @@ import { MONITOR_BULK_MAX } from '@breeze/shared';
 import { useMonitorListActions, type MonitorRow } from './monitorListActions';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -27,13 +27,13 @@ describe('useMonitorListActions (#7947 W7b)', () => {
     fetchMock.mockResolvedValue({ ok: true, status: 204, json: vi.fn().mockResolvedValue({}) } as unknown as Response);
   });
 
-  it('gates every action on alerts:write, caps it, and keeps Delete the only row action', () => {
+  it('gates every action on alerts:write, caps it, and offers Attach and Delete on a row', () => {
     const { hook } = setup();
     for (const a of hook.result.current.actions) {
       expect(a.permission).toBe('alerts:write');
-      expect(a.maxTargets).toBe(MONITOR_BULK_MAX);
+      if (a.surfaces.includes('bulk')) expect(a.maxTargets).toBe(MONITOR_BULK_MAX);
     }
-    expect(hook.result.current.actions.filter((a) => a.surfaces.includes('row')).map((a) => a.id)).toEqual(['delete']);
+    expect(hook.result.current.actions.filter((a) => a.surfaces.includes('row')).map((a) => a.id)).toEqual(['attach', 'delete']);
   });
 
   it('deletes a single target through the row route, naming it in the confirmation', async () => {
@@ -45,5 +45,35 @@ describe('useMonitorListActions (#7947 W7b)', () => {
     fireEvent.click(screen.getByTestId('monitors-list-delete-confirm'));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalledWith('/monitor-definitions/m-1', { method: 'DELETE' });
+  });
+
+  it.each([['delete'], ['disable']])('%s: a late answer to a closed question leaves the next one alone', async (id) => {
+    const answers: Array<(ok: boolean) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => {
+      answers.push((ok) => resolve({ ok, status: ok ? 200 : 500, json: async () => ({ total: 1, succeeded: 1, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {}, results: [] }) } as unknown as Response));
+    }));
+    function Host() {
+      const { actions, element } = useMonitorListActions({ rows, refresh: vi.fn() });
+      return <><button data-testid="ask" onClick={() => void actions.find((a) => a.id === id)!.run({ mode: 'ids', ids: ['m-1'], facts: [] })} />{element}</>;
+    }
+    render(<Host />);
+    const confirm = () => screen.findByTestId(`monitors-list-${id}-confirm`);
+    const close = () => act(() => { window.location.hash = `#q=${Math.random()}`; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+
+    fireEvent.click(screen.getByTestId('ask'));
+    fireEvent.click(await confirm());
+    close();
+    await waitFor(() => expect(screen.queryByTestId(`monitors-list-${id}-dialog`)).toBeNull());
+    fireEvent.click(screen.getByTestId('ask'));
+    // The next question is not busy with the first one's request.
+    expect(await confirm()).not.toHaveAttribute('aria-disabled', 'true');
+    await act(async () => answers[0]!(true));
+    expect(screen.getByTestId(`monitors-list-${id}-dialog`)).toBeInTheDocument();
+
+    fireEvent.click(await confirm());
+    expect(answers).toHaveLength(2);
+    expect(await confirm()).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => answers[1]!(true));
+    await waitFor(() => expect(screen.queryByTestId(`monitors-list-${id}-dialog`)).toBeNull());
   });
 });

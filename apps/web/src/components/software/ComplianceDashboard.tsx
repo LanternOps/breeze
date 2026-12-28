@@ -79,7 +79,8 @@ type Policy = {
       autoRemove?: boolean;
     }>;
     allowUnknown?: boolean;
-    // Not shown in the editor: programs whose administrator requests the policy answers.
+    // Programs whose administrator requests the policy answers. The editor shows
+    // their number; a save does not send them.
     executable?: unknown[];
   };
   isActive: boolean;
@@ -516,9 +517,9 @@ export default function ComplianceDashboard({
   };
   // Arming refusals are coded 403s: MFA_REQUIRED from requireMfa(), and
   // DEVICES_EXECUTE_REQUIRED from the server's assertMayArmInstall permission
-  // check, plus ARM_REMOVE_EXECUTE_DENIED (Uninstall when found needs
-  // devices.execute) and the 409 SOFTWARE_POLICY_CHANGED (raced edit). None may
-  // be swallowed (CLAUDE.md runAction contract, #5509).
+  // check, plus ARM_REMOVE_EXECUTE_DENIED (Uninstall when found and
+  // Auto-uninstall need devices.execute) and the 409 SOFTWARE_POLICY_CHANGED
+  // (raced edit). None may be swallowed (CLAUDE.md runAction contract, #5509).
   const armInstallFriendly = (code: string) => {
     if (code === "MFA_REQUIRED") {
       return i18n.t(
@@ -536,11 +537,17 @@ export default function ComplianceDashboard({
     if (code === "SOFTWARE_POLICY_CHANGED") {
       return i18n.t("errors:SOFTWARE_POLICY_CHANGED");
     }
+    if (code === "SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY") {
+      return i18n.t("errors:SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY");
+    }
     return undefined;
   };
 
+  // The refusal the open form shows at Auto-uninstall.
+  const [autoUninstallError, setAutoUninstallError] = useState<string | null>(null);
   const handleFormSubmit = async (values: PolicyFormValues) => {
     setSubmitting(true);
+    setAutoUninstallError(null);
     const shown = newestPress.current;
     const isEdit = modalMode === "edit" && selectedPolicy;
     const storedOptions = isEdit ? selectedPolicy.remediationOptions : null;
@@ -624,6 +631,8 @@ export default function ComplianceDashboard({
       // still needs its own toast. The modal stays open for retry.
       if (!(err instanceof ActionError)) {
         showToast({ type: "error", message: "Failed to save policy" });
+      } else if (err.code === "SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY" && shown === newestPress.current) {
+        setAutoUninstallError(err.message);
       }
       setSubmitting(false);
       return;
@@ -808,6 +817,7 @@ export default function ComplianceDashboard({
   const closeModal = () => {
     setModalMode("closed");
     setSelectedPolicy(null);
+    setAutoUninstallError(null);
   };
   const policyToFormDefaults = (policy: Policy): Partial<PolicyFormValues> => ({
     name: policy.name,
@@ -1348,6 +1358,12 @@ export default function ComplianceDashboard({
                 policyId={
                   modalMode === "edit" ? selectedPolicy?.id || undefined : undefined
                 }
+                executableRuleCount={
+                  modalMode === "edit"
+                    ? selectedPolicy?.rules?.executable?.length
+                    : undefined
+                }
+                autoUninstallError={autoUninstallError}
                 catalogItems={catalogItems}
                 catalogUnavailable={catalogUnavailable}
               />

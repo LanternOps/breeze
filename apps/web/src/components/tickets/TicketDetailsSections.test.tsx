@@ -50,6 +50,7 @@ const ui = (id: string) => (
     ticket={{ id, orgId: 'o-1', ticketType: 'incident', tags: [], createdAt: '2026-06-01T00:00:00Z' } as unknown as TicketDetail}
     merged={false}
     canEdit
+    canWrite
     categories={[]}
     onTypeChange={() => {}}
     onCategoryChange={() => {}}

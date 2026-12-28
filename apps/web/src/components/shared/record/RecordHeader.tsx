@@ -28,6 +28,8 @@ export interface RecordHeaderProps<T> {
   can: RecordContext<T>['can'];
   /** Added around the breadcrumbs and the header. */
   className?: string;
+  /** Off inside a pane that draws a frame of its own (the ticket). */
+  framed?: boolean;
   testId: string;
 }
 
@@ -62,7 +64,7 @@ function reasonFor<T>(action: RecordAction<T>, record: T): string | null {
  * status, whose it is, facts and banners; one filled primary action, and every
  * other action under More, the destructive ones last.
  */
-export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, className, testId }: RecordHeaderProps<T>): JSX.Element {
+export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, className, framed = true, testId }: RecordHeaderProps<T>): JSX.Element {
   const { t } = useTranslation('common');
   useRecordHistory();
   // As it was when the dialog opened: its words, should the action go meanwhile. Never what runs.
@@ -153,6 +155,8 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
     [primary?.describedByScopeLine && scopeLine !== null && scopeLineId, primaryReason !== null && reasonId].filter(Boolean).join(' ') || undefined;
   const words = typeof confirming?.confirmation === 'object' ? confirming.confirmation : null;
   const slot = (name: RecordHeaderSlot, byDefault: string) => spec.testIds?.[name] ?? `${testId}-${byDefault}`;
+  const identity = spec.identity ?? [];
+  const facts = spec.facts ?? [];
 
   // `Breadcrumbs` takes no test id for its links. Each render: another record may have other crumbs.
   const crumbTestId = spec.testIds?.breadcrumbLink;
@@ -166,15 +170,15 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
   });
 
   return (
-    <div ref={rootRef} className={`flex flex-col gap-4 ${className ?? ''}`.trim()}>
+    <div ref={rootRef} className={`flex flex-col gap-4 [&>nav]:mb-0 ${className ?? ''}`.trim()}>
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
       <header
         data-testid={slot('header', 'header')}
         // Side by side while the title keeps 20rem beside the actions in one line. Measured on the
         // header, not on the window: the sidebar and a docked panel take their part of that.
-        className="flex flex-wrap items-start justify-between gap-4"
+        className={`flex flex-wrap items-center justify-between gap-3${framed ? ' rounded-lg border bg-card p-6 shadow-xs max-md:p-4' : ''}`}
       >
-        <div className="min-w-0 flex-[1_1_20rem] space-y-1">
+        <div className="min-w-0 flex-[1_1_20rem]">
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1${spec.heading?.clamp ? ' flex-col max-md:items-start md:flex-row' : ''}`}>
             <Heading title={spec.title} heading={spec.heading} testId={slot('title', 'title')} />
             {spec.status && (
@@ -182,23 +186,6 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
             )}
             <ScopeOf kind={kind} id={id} scope={spec.scope} slot={slot} />
           </div>
-          {spec.identity && spec.identity.length > 0 && (
-            <p data-testid={slot('identity', 'identity')} className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              {spec.identity.map((entry) => (
-                <span key={entry.label} className="min-w-0 break-words">
-                  {entry.label}: <span data-testid={entry.testId} className={entry.mono ? 'break-all font-mono' : undefined}>{entry.value}</span>
-                </span>
-              ))}
-            </p>
-          )}
-          {scopeLine !== null && (
-            <ScopeLine id={scopeLineId} text={scopeLine} action={spec.scope.line?.action} testId={slot('scopeLine', 'scope-line')} />
-          )}
-          {spec.facts && spec.facts.length > 0 && (
-            <div data-testid={slot('facts', 'facts')} className="flex flex-wrap items-center gap-2 pt-1">
-              {keyed(spec.facts)}
-            </div>
-          )}
         </div>
         {(spec.aside || actions.length > 0) && (
           <div data-testid={slot('actions', 'actions')} className="flex max-w-full flex-wrap items-center gap-2">
@@ -243,6 +230,28 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
             <ActionMenu label={t('recordPage.moreActions')} items={items} testId={slot('more', 'more')} />
           </div>
         )}
+        {/* A row of its own: beside the actions these lines wrapped into a narrow column. */}
+        {(identity.length > 0 || scopeLine !== null || facts.length > 0) && (
+          <div className="min-w-0 basis-full space-y-1">
+            {identity.length > 0 && (
+              <p data-testid={slot('identity', 'identity')} className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                {identity.map((entry) => (
+                  <span key={entry.label} className="min-w-0 break-words">
+                    {entry.label}: <span data-testid={entry.testId} className={entry.mono ? 'break-all font-mono' : undefined}>{entry.value}</span>
+                  </span>
+                ))}
+              </p>
+            )}
+            {scopeLine !== null && (
+              <ScopeLine id={scopeLineId} text={scopeLine} action={spec.scope.line?.action} testId={slot('scopeLine', 'scope-line')} />
+            )}
+            {facts.length > 0 && (
+              <div data-testid={slot('facts', 'facts')} className="flex flex-wrap items-center gap-2 pt-1">
+                {keyed(facts)}
+              </div>
+            )}
+          </div>
+        )}
       </header>
       {spec.banners && spec.banners.length > 0 && (
         // A banner may draw nothing: its box then goes, and with the last box the whole block, gap included.
@@ -274,7 +283,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
 
 /** The page's one `h1`. While `field` stands in its place it is there for assistive technology only. */
 function Heading({ title, heading, testId }: { title: string; heading: RecordHeaderSpec<unknown>['heading']; testId: string }): JSX.Element {
-  const { id, muted, clamp, edit, field } = heading ?? {};
+  const { id, muted, clamp, compact, edit, field } = heading ?? {};
   const editing = field !== undefined && field !== null && field !== false;
   const tabIndex = id === undefined ? undefined : -1;
   if (editing) {
@@ -292,7 +301,7 @@ function Heading({ title, heading, testId }: { title: string; heading: RecordHea
         tabIndex={tabIndex}
         data-testid={testId}
         title={clamp ? title : undefined}
-        className={`min-w-0 ${clamp ? 'line-clamp-2 [overflow-wrap:anywhere] md:line-clamp-1' : 'break-words'} text-xl font-semibold tracking-tight focus:outline-none ${muted ? 'text-muted-foreground' : ''}`.trim()}
+        className={`min-w-0 ${clamp ? 'line-clamp-2 [overflow-wrap:anywhere] md:line-clamp-1' : 'break-words'} text-xl font-semibold tracking-tight focus:outline-none ${compact ? 'max-sm:text-base ' : ''}${muted ? 'text-muted-foreground' : ''}`.trim()}
       >
         {title}
       </h1>

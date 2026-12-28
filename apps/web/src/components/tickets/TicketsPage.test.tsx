@@ -206,7 +206,7 @@ describe('TicketsPage', () => {
     clearHash();
     capturedWorkbenchProps.length = 0;
     // Default: no manage grant → delete/archived controls hidden. Manage tests opt in.
-    authState.permissions = [];
+    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     // Default to partner scope so existing tests behave as before.
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
@@ -300,6 +300,25 @@ describe('TicketsPage', () => {
       expect(ticketFetchUrls()).toHaveLength(fetches + 1);
       expect(ticketFetchUrls().at(-1)).toContain('unreadReplies=true');
     });
+  });
+
+  it('lists a resolved ticket with an unread reply in the open tab, by its status, and keeps it over a live update', async () => {
+    window.location.hash = '#queue=open&unreadReplies=1';
+    const resolved: TicketSummary = { ...healthy, status: 'resolved', unreadReplies: 1 };
+    mockListApi([resolved, { ...atRisk, unreadReplies: 1 }]);
+    render(<TicketsPage />);
+    expect(await screen.findByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
+    expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1');
+    expect(ticketFetchUrls().at(-1)).toContain('statusGroup=open&unreadReplies=true');
+
+    act(() => announceTicketRepliesArrived({ 'tk-healthy': 1 }));
+    expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('2');
+    // The reconcile brings the server's count, and the row stays.
+    await waitFor(() => expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1'));
+    expect(screen.getByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
+    act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+    expect(screen.getByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
+    expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
   });
 
   it('shows "Import tickets" only to a partner-scope, partner-wide admin (#8313)', async () => {
@@ -410,7 +429,7 @@ describe('TicketsPage', () => {
 
     await screen.findByTestId('ticket-row-tk-healthy');
 
-    expect(await screen.findByTestId('tickets-deeplink-absent')).toHaveTextContent('T-2026-0099');
+    expect(await screen.findByTestId('tickets-deeplink-not-found')).toHaveTextContent('T-2026-0099');
     expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
     expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
     expect(window.location.hash).toBe('#T-2026-0099');
@@ -425,8 +444,23 @@ describe('TicketsPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-closed');
     });
-    expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+    expect(screen.queryByTestId('tickets-deeplink-not-found')).toBeNull();
     expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it.each([
+    ['not in the list', 't-2026-0044', (url: string) => url.includes('search=')],
+    ['in the list', 't-2026-0044', () => true],
+  ])('a number in lower case opens the ticket when it is %s', async (_name, key, answers) => {
+    window.location.hash = `#${key}`;
+    const wanted = makeTicket({ id: 'tk-44', internalNumber: 'T-2026-0044', subject: 'Lower case' });
+    mockListApi((url) => (answers(url) ? [wanted] : [healthy]));
+    render(<TicketsPage />);
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-44'));
+    // It stays: the held ticket is not let go again because the address spells it differently.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-44');
+    expect(screen.queryByTestId('tickets-focus-loading')).toBeNull();
   });
 
   it('picking a priority adds priority= to the fetch and re-renders from the result', async () => {
@@ -600,7 +634,7 @@ describe('TicketsPage', () => {
       await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy'));
       expect(screen.getByTestId('tickets-filter-held')).toBeInTheDocument();
       // The only read is the look-up of the ticket by its number.
-      expect(ticketFetchUrls()).toEqual(['/tickets?search=T-2026-0001&limit=5']);
+      expect(ticketFetchUrls()).toEqual(['/tickets?search=T-2026-0001&showMerged=true&limit=100']);
       fireEvent.click(screen.getByTestId('tickets-filter-held-clear'));
       await screen.findByTestId('ticket-row-tk-healthy');
       expect(window.location.hash).toBe('#T-2026-0001');
@@ -1390,7 +1424,7 @@ describe('TicketsPage', () => {
       // the page looks it up and, outside this view, says so.
       window.location.hash = '#T-2026-0001';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
-      expect(await screen.findByTestId('tickets-deeplink-absent')).toHaveTextContent('T-2026-0001');
+      expect(await screen.findByTestId('tickets-deeplink-not-found')).toHaveTextContent('T-2026-0001');
       expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
     });
 
@@ -1543,7 +1577,7 @@ describe('TicketsPage', () => {
   });
 
   describe('soft-delete + archived (tickets:manage)', () => {
-    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'manage' }]; };
+    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }]; };
 
     it('hides the Archived tab and the bulk Delete button without tickets:manage', async () => {
       mockListApi([healthy, atRisk]);
@@ -1638,7 +1672,7 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     vi.clearAllMocks();
     clearHash();
     capturedWorkbenchProps.length = 0;
-    authState.permissions = [];
+    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
@@ -1846,7 +1880,7 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     render(<TicketsPage />);
     await screen.findByTestId('ticket-row-tk-healthy');
     expect(screen.queryByTestId('tickets-focus')).toBeNull();
-    expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+    expect(screen.queryByTestId('tickets-deeplink-not-found')).toBeNull();
     fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
     await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&merged=1'));
   });
@@ -1880,9 +1914,9 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-healthy'));
     const before = ticketFetchUrls().length;
 
-    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null) => void }).onMerged;
+    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null, source: string) => void }).onMerged;
     expect(onMerged).toBeTypeOf('function');
-    act(() => onMerged!('tk-risk', 'T-2026-0002'));
+    act(() => onMerged!('tk-risk', 'T-2026-0002', 'tk-healthy'));
 
     await waitFor(() => expect(window.location.hash).toBe('#T-2026-0002'));
     await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-risk'));
@@ -1895,8 +1929,8 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     render(<TicketsPage />);
     await screen.findByTestId('ticket-row-tk-healthy');
     await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-healthy'));
-    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null) => void }).onMerged;
-    act(() => onMerged!('tk-risk', null));
+    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null, source: string) => void }).onMerged;
+    act(() => onMerged!('tk-risk', null, 'tk-healthy'));
     await waitFor(() => expect(window.location.hash).toBe('#tk-risk'));
   });
 });

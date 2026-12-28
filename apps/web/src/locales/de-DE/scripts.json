@@ -142,7 +142,7 @@
         "alsoNotified": "Ebenfalls benachrichtigt:",
         "removeChannel": "{{name}} nicht mehr benachrichtigen"
       },
-      "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
+      "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Offline-Geräts (bei Auswahl von „Überspringen“), eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden. Wurde ein Offline-Gerät per „Überspringen“ ausgelassen, laufen die übrigen Aktionen auf diesem Gerät nur bei „Weiter“."
     },
     "actions": {
       "saveAutomation": "Auftrag speichern",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Eingereihte Aufgaben warten auf das Gerät und werden bei der nächsten Verbindung ausgeführt oder verfallen nach 7 Tagen. Überspringen lässt den Schritt sofort fehlschlagen."
+      "whenOffline": "Eingereihte Aufgaben warten auf das Gerät und werden bei der nächsten Verbindung ausgeführt oder verfallen nach 7 Tagen. Überspringen lässt das Gerät aus: Der Schritt gilt als übersprungen, nicht als fehlgeschlagen. Bei „Ausführung stoppen“ oder „Stoppen und benachrichtigen“ werden auch die späteren Aktionen auf diesem Gerät übersprungen; bei „Weiter“ laufen sie trotzdem."
     },
     "placeholders": {
       "name": "Tägliche Wartungskontrolle",
@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "„{{name}}“ aktiviert",
       "disabled": "„{{name}}“ deaktiviert",
-      "deleted": "„{{name}}“ gelöscht"
+      "deleted": "„{{name}}“ gelöscht",
+      "deletedWithFlow_one": "„{{name}}“ gelöscht. Der Ablauf, von dem der Auftrag zurückverschoben wurde, ist deaktiviert.",
+      "deletedWithFlow_other": "„{{name}}“ gelöscht. Die {{count}} Abläufe, von denen der Auftrag zurückverschoben wurde, sind deaktiviert."
     }
   },
   "executionDetails": {
@@ -1084,6 +1086,16 @@
       "docsLink": "Dokumentation zu benutzerdefinierten Feldern"
     }
   },
+  "scriptFilters": {
+    "category": "Skriptdetails",
+    "search": "Skripte durchsuchen",
+    "builtIn": "Integrierte Skripte",
+    "unknownOrganization": "Unbekannte Organisation",
+    "includesNeverRun": "Einschließlich Skripten, die noch nie ausgeführt wurden",
+    "orNever": "{{condition}}, oder nie",
+    "wholeMonths": "Bei Monaten sind nur ganze Zahlen möglich",
+    "notHere": "Die Skriptliste kann hiernach nicht gefiltert werden"
+  },
   "scriptList": {
     "never": "Niemals",
     "relativeTime": {
@@ -1092,11 +1104,9 @@
       "hoursAgo": "Vor {{count}}h",
       "daysAgo": "Vor {{count}}d"
     },
-    "searchPlaceholder": "Skripte suchen...",
     "filters": {
       "allCategories": "Alle Kategorien",
-      "allLanguages": "Alle Sprachen",
-      "allOs": "Alle Betriebssysteme"
+      "allLanguages": "Alle Sprachen"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1115,7 +1125,6 @@
       "os": "Betriebssystem",
       "lastRun": "Letzter Lauf"
     },
-    "empty": "Keine Skripte gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
     "actions": {
       "duplicateTitle": "Skript duplizieren"
     },
@@ -1387,8 +1396,7 @@
     "provenanceTitle": "Nachweis",
     "reviewSummary": "Zusammenfassung der Prüfung",
     "approvedBy": "Freigegeben von",
-    "evidenceErased": "Prüfnachweis gelöscht",
-    "allOrigins": "Alle Herkünfte"
+    "evidenceErased": "Prüfnachweis gelöscht"
   },
   "scriptProposalDetail": {
     "loading": "Wird geladen …",
