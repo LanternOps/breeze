@@ -68,6 +68,12 @@ describe('settings of a channel without a field in the form', () => {
     expect(sent).toEqual({ phoneNumbers: ['+15555550100'], statusCallback: 'on' });
   });
 
+  it('an emptied Pushover token is sent as empty, so the stored one does not come back', async () => {
+    const sent = await savedConfig('pushover', { token: secret, user: secret }, () =>
+      fireEvent.change(document.querySelector<HTMLInputElement>('input[name="pushoverToken"]')!, { target: { value: '' } }));
+    expect(sent).toMatchObject({ token: '', user: '********' });
+  });
+
   it('nothing of the old type travels to a new type', async () => {
     const sent = await savedConfig('webhook', { url: secret, timeout: 20000, apiKeyHeader: 'X-Key' }, () => {
       fireEvent.click(screen.getByRole('button', { name: /^Email/ }));

@@ -178,6 +178,9 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         };
         if (values.pushoverToken?.trim()) {
           config.token = values.pushoverToken.trim();
+        } else if (!creating) {
+          // The server restores a secret that is left out; empty means that the token of the partner is used.
+          config.token = '';
         }
         if (values.pushoverDevice?.trim()) {
           config.device = values.pushoverDevice.trim();
