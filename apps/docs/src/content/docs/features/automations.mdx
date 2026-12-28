@@ -93,7 +93,7 @@ An event Job runs only when the device of the event is in the Job's [device targ
    - **Continue** -- if an action cannot be started on a device, the remaining actions still run on that device.
    - **Stop & Notify** -- if an action cannot be started on a device, the remaining actions do not run on that device, and the selected channel is told. At least one channel is required.
 
-   Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody.
+   Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody. After an offline device set to Skip, the remaining actions run on that device only with **Continue**.
 
 8. **Save.** Click **Create Automation** to save and enable the automation.
 
@@ -272,7 +272,9 @@ A slot that could not run because a check failed (for example, no target device'
 | `continue` | If an action cannot be started on a device, the remaining actions still run on that device |
 | `notify` | Same as `stop`, and a failure notification is sent for that device when the action fails |
 
-Only an action that cannot be started or sent counts as failed; that includes a script or command set to `whenOffline: skip` on an offline device. An action that is skipped for a device (a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
+Only an action that cannot be started or sent counts as failed. An action that is skipped for a device (an offline device when the script or command is set to `whenOffline: skip`, a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
+
+An action that `whenOffline: skip` leaves out on an offline device is recorded as skipped. It does not count as a failure of the device, and no failure notification is sent for it. The device itself counts as skipped when all its actions were skipped. With `stop` or `notify`, its later actions are recorded as skipped too, with the message `Skipped: the device was offline at an earlier action`; with `continue` they still run. After a maintenance window skip the later actions go on under every policy.
 
 In an automation of a configuration policy, `notify` (**Stop and notify**) writes to the channels of that automation's own Send Notification steps. Without such a step, nobody is notified.
 
@@ -484,7 +486,7 @@ Executes a script from the Breeze script library on each target device.
 | `scriptId` | Yes | UUID of the script in the library |
 | `parameters` | No | Key-value pairs passed to the script at runtime |
 | `runAs` | No | Execution context: `system` or `user`. Without it the script runs as saved. Naming one needs [`scripts:write`](/features/scripts/#who-can-choose-the-run-as-context). A stored `elevated` is kept |
-| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the run automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` fails that device immediately instead of waiting. |
+| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the run automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` leaves that device out: the action is recorded as skipped, not failed, and unless `onFailure` is `continue` the later actions are skipped on that device too. |
 
 In the automation editor this appears as the **Run as** selector, with a **Script default** option that leaves the choice to the script itself. There is no target-session picker here, unlike a run started from a single device: an automation fans out across many machines, so naming one signed-in session would mean nothing.
 
@@ -545,7 +547,7 @@ Runs a raw shell command on each target device.
 |-------|----------|-------------|
 | `command` | Yes | The shell command to execute |
 | `shell` | No | Shell to use: `bash`, `powershell`, or `cmd`. Defaults based on device OS |
-| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the command automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` fails that device immediately instead of waiting. |
+| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the command automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` leaves that device out: the action is recorded as skipped, not failed, and unless `onFailure` is `continue` the later actions are skipped on that device too. |
 
 ### deploy_software
 
@@ -711,7 +713,7 @@ The `eventType` field is case-sensitive — `alert.triggered` and `Alert.Trigger
 Verify the URL is `/automations/webhooks/:id` where `:id` is the automation's UUID, and that the automation is enabled. A `401` does not say why the delivery was refused: the API log line `[automation-webhook] delivery refused before verification` gives the reason (for example `not_found`, `disabled`, `stale_timestamp` or `bad_signature`). Check that the sender signs `<timestamp>.<raw-body>` with the automation's secret and that its clock is within five minutes of the server's.
 
 **Run status is `partial`.**
-Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue`, later actions may have still executed on devices that had earlier failures; with `stop` or `notify` they were skipped on those devices — review logs per `actionIndex` separately.
+Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue`, later actions may have still executed on devices that had earlier failures; with `stop` or `notify` they were skipped on those devices, as they are on a device that `whenOffline: skip` left out — review logs per `actionIndex` separately.
 
 **Script/command action failing.**
-The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action if you want an offline device to produce an immediate failure entry in the run logs instead.
+The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action to leave an offline device out instead: the action is recorded as skipped on that device, with a warning in the run logs, and the device does not count as failed. With `onFailure` set to `stop` or `notify`, its later actions are recorded as skipped as well; with `continue` they still run.
