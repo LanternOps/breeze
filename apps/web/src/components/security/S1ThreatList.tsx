@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -11,28 +11,31 @@ import { BulkBar, gateBulkAction, useListSelection, type TickedRow } from "../sh
 import type { ObjectAction } from "../shared/list";
 import EdrListEmpty from "./EdrListEmpty";
 import EdrFindingList from "./edr/EdrFindingList";
-import { namesIn, When, type Finding } from "./edr/finding";
-import { useEdrList, type EdrListRequest } from "./edr/useEdrList";
-import { usePromotedIncidents } from "./edr/usePromotedIncidents";
-import { useS1Quarantine } from "./edr/useS1Quarantine";
+import { namesIn, UnsureIncident, When, type Finding } from "./edr/finding";
+import { useEdrList, type EdrListRequest, type EdrPage } from "./edr/useEdrList";
+import { usePromotedIncidents, type ListedFinding } from "./edr/usePromotedIncidents";
+import type { S1Quarantine } from "./edr/useS1Quarantine";
 import { S1_ACTIONS, s1ActionName, sendS1ThreatRequest } from "./s1ThreatRequest";
 import { ThreatActionDialog, threatActionLabel, type ThreatActionRequest } from "./ThreatActionDialog";
 import { hasThreatRequest, s1RequestKey, useThreatRequests } from "./threatRequests";
 import { usePromotion } from "./usePromotion";
 
 const load = ({ provider: _none, ...request }: EdrListRequest) => fetchS1Threats(request);
-const refOf = (threat: S1Threat) => threat.s1ThreatId;
+const listed = (threat: S1Threat): ListedFinding => ({
+  id: threat.id, orgId: threat.orgId, deviceId: threat.deviceId, ref: threat.s1ThreatId, name: threat.threatName, at: threat.detectedAt,
+});
 const rowId = (threat: S1Threat) => threat.id;
 /** What a request can be sent for: SentinelOne still holds the threat, and Breeze still has its connection. */
 const canBeActedOn = (threat: S1Threat) => threat.status === "active" && !threat.integrationDisconnected;
 
-export default function S1ThreatList() {
+/** `quarantine` belongs to the page: it goes on, and keeps its result, while another tab is open. */
+export default function S1ThreatList({ quarantine }: { quarantine: S1Quarantine }) {
   const { t } = useTranslation(["security", "common"]);
-  const list = useEdrList({ tab: "sentinelone", defaultPageSize: 100, load, refOf });
+  const list = useEdrList<S1Threat, EdrPage<S1Threat>>({ tab: "sentinelone", defaultPageSize: 100, load });
   const { rows, open } = list;
   const promotion = usePromotion("s1");
-  const onScreen = useMemo(() => (open?.row && !rows.includes(open.row) ? [...rows, open.row] : rows).map(s1ThreatToIncident), [rows, open?.row]);
-  const { incidentOf, reload: reloadIncidents } = usePromotedIncidents(onScreen);
+  const onScreen = useMemo(() => (open?.row && !rows.includes(open.row) ? [...rows, open.row] : rows).map(listed), [rows, open?.row]);
+  const { incidentOf, reload: reloadIncidents } = usePromotedIncidents("s1_threat", onScreen);
   // What POST /s1/threat-action asks for.
   const canAct = usePermissions().can("devices", "execute");
   const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
@@ -50,11 +53,15 @@ export default function S1ThreatList() {
     isSelectable,
     resetKey: `${list.listKey}/${list.page}/${list.pageSize}`,
   });
-  const quarantine = useS1Quarantine((requested) => {
+  const untick = useRef(selection.untickRows);
+  untick.current = selection.untickRows;
+  // Once for the list: detaching also closes the question.
+  const { attach } = quarantine;
+  useEffect(() => attach((requested) => {
     // Only these: others can have been ticked meanwhile, and the refused ones stay for another try.
-    selection.untickRows(requested);
+    untick.current(requested);
     reload.current();
-  });
+  }), [attach]);
   // Only what is on screen, and as it is now: a tick can be older than the last read.
   const ticked = canAct ? rows.filter((threat) => canBeActedOn(threat) && selection.isSelected(threat.id)) : [];
   const quarantineAction: ObjectAction<S1Threat, unknown> = {
@@ -102,6 +109,7 @@ export default function S1ThreatList() {
 
   const renderActions = (threat: S1Threat, place: "row" | "details") => {
     const deviceBusy = inFlight.has(s1RequestKey(threat));
+    const promoted = incidentOf(threat.id);
     // In the list, Quarantine is for the ticked rows, as on the Threats page.
     const actions = S1_ACTIONS.filter((action) => place === "details" || action !== "s1Quarantine");
     return (
@@ -123,9 +131,9 @@ export default function S1ThreatList() {
             {threatActionLabel(t, action)}
           </button>
         ))}
-        {promotion.renderAction({
+        {promoted === "unsure" ? <UnsureIncident testId={`s1-incident-unsure-${threat.id}`} /> : promotion.renderAction({
           id: threat.id,
-          incidentId: incidentOf(s1ThreatToIncident(threat)),
+          incidentId: promoted?.id,
           request: () => ({
             id: threat.id,
             threat: threat.threatName,
@@ -154,7 +162,6 @@ export default function S1ThreatList() {
           reloadIncidents();
         }}
         selection={canAct ? selection : undefined}
-        notes={quarantine.notice}
         bulkBar={ticked.length > 0 && (
           <BulkBar
             selectedLabel={t("common:list.selection.announceSelected", { count: ticked.length, formatted: formatNumber(ticked.length) })}
@@ -181,7 +188,6 @@ export default function S1ThreatList() {
         }
       />
       {promotion.dialog}
-      {quarantine.dialog}
       {question && (
         <ThreatActionDialog
           request={question}

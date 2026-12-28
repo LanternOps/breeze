@@ -2722,7 +2722,10 @@
           "s1_threat": "SentinelOne tehdidi",
           "huntress_incident": "Huntress olayı",
           "edr_detection": "EDR tespiti",
-          "elsewhere": "Seçili olandan başka bir kuruluşa ait. Açmak için sayfanın üst kısmından o kuruluşu seçin."
+          "elsewhere": "Seçili olandan başka bir kuruluşa ait. Açmak için sayfanın üst kısmından o kuruluşu seçin.",
+          "unsure": "Hangi bulgu olduğu kesin değil: olayın kaydettiğine uyan bulgu yok veya birden fazla.",
+          "showList": "Bu ada sahip bulguları göster",
+          "failed": "Bulgu aranamadı"
         },
         "dates": {
           "detected": "Algılandı",

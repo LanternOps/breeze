@@ -12,11 +12,12 @@ import MaturityBadge from "../shared/MaturityBadge";
 import { OverflowTabs } from "../shared/OverflowTabs";
 import { PageHeader } from "../shared/PageHeader";
 import ReadFailed from "../shared/ReadFailed";
-import { LoadingState, useRead } from "../shared/states";
+import { AccessDenied, LoadingState, useRead } from "../shared/states";
 import HuntressIncidentList from "./HuntressIncidentList";
 import OtherEdrDetectionList from "./OtherEdrDetectionList";
 import S1ThreatList from "./S1ThreatList";
 import { EDR_TABS, type EdrTab } from "./edr/edrFilter";
+import { useS1Quarantine } from "./edr/useS1Quarantine";
 
 export default function EdrPage() {
   usePageHistory();
@@ -28,13 +29,16 @@ export default function EdrPage() {
     (hash) => (parseHashGrammar(hash, EDR_TABS).tab as EdrTab | null) ?? undefined,
   );
   // The other providers have a tab only when there is one.
+  const quarantine = useS1Quarantine();
   const status = useRead<EdrStatusSummary>(`edr-status/${orgId ?? "all"}`, () => fetchEdrStatus(), { keepOnFailure: () => true });
   const providers = status.data?.providers ?? [];
   const hasOther = providers.length > 0;
-  // Who may not read it has no such tab. Any other failure is said: it does not mean that there is none.
-  const failed = status.error !== null && status.error.kind !== "forbidden";
+  // Who may not read it has no such tab, and is told so by a link to it alone. Any other
+  // failure is said on every tab: it does not mean that there is none.
+  const denied = status.error?.kind === "forbidden";
+  const failed = status.error !== null && !denied;
   const wantsOther = hashTab === "other-edr" && !hasOther;
-  const noSuchTab = wantsOther && !status.loading && !failed;
+  const noSuchTab = wantsOther && !status.loading && status.error === null;
   // The filters after `#other-edr` are of that tab: the first one opens without them.
   useEffect(() => {
     if (!noSuchTab) return;
@@ -60,8 +64,9 @@ export default function EdrPage() {
   const listKey = orgId ?? "all";
   let list: ReactNode;
   if (hashTab === "huntress") list = <HuntressIncidentList key={listKey} />;
-  else if (hashTab === "sentinelone") list = <S1ThreatList key={listKey} />;
+  else if (hashTab === "sentinelone") list = <S1ThreatList key={listKey} quarantine={quarantine} />;
   else if (status.data && hasOther) list = <OtherEdrDetectionList key={listKey} status={status.data} onRefresh={status.reload} />;
+  else if (denied) list = <AccessDenied testId="edr-other-denied" />;
   // The notice above says why there is nothing.
   else list = failed ? null : <LoadingState layout="rows" testId="edr-other-loading" />;
 
@@ -88,7 +93,9 @@ export default function EdrPage() {
           retryTestId="edr-other-status-retry"
         />
       )}
+      {quarantine.notice}
       {list}
+      {quarantine.dialog}
     </div>
   );
 }

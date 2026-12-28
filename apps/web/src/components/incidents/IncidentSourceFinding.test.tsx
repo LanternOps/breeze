@@ -1,6 +1,6 @@
 /** The finding that started the incident: which one it is, and that its link opens it on the EDR page. */
 import '@/lib/i18n';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
@@ -42,17 +42,19 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-const open = async (extra: Record<string, unknown>) => {
+const open = async (extra: Record<string, unknown>, more: Record<string, Handler> = {}) => {
   serve(fetchWithAuth, {
     [`/incidents/${ID}`]: () => answer({ incident: incident(extra), timeline: [], actions: [], evidence: [] }),
     '/s1/threats': list('threatName', [{ ...base, id: 'x', s1ThreatId: 'v-0', threatName: 'Emotet', status: 'active' }, { ...base, id: 't1', s1ThreatId: 'v-1', threatName: 'Emotet', status: 'active' }]),
     '/huntress/incidents': list('title', [{ ...base, id: 'h1', huntressIncidentId: 'hv-1', title: 'Foothold & more', status: 'resolved' }]),
     '/edr/detections': list('threatName', [{ ...base, id: 'd-1', provider: 'acme', providerLabel: 'Acme', threatName: 'Beacon', status: 'resolved', mitreTechniques: [], vendorDetectionId: 'a' }]),
     '/edr/status': () => answer({ data: { providers: [{ provider: 'acme', label: 'Acme', endpoints: 1, linkedEndpoints: 1, unhealthyEndpoints: 0, openDetections: 0, lastDetectionSyncAt: null }], coverage: { partial: false, notes: [] } } }),
+    ...more,
   });
   window.history.replaceState(null, '', `/incidents/${ID}`);
   const view = render(<IncidentDetailPage incidentId={ID} />);
   await screen.findByTestId('incident-title');
+  await settle();
   return view;
 };
 
@@ -76,6 +78,52 @@ describe('the finding that started the incident', () => {
     expect(dialog).toHaveTextContent(providerId);
   });
 
+  const S1 = { title: 'SentinelOne: Emotet', sourceType: 's1_threat', sourceRef: 'v-1' };
+  const threat = (id: string, deviceId: string | null) => ({ ...base, id, deviceId, s1ThreatId: 'v-1', threatName: 'Emotet', status: 'active' });
+  const threats = (rows: Array<Record<string, unknown>>, total = rows.length): Record<string, Handler> => ({
+    '/s1/threats': (url) => {
+      const p = new URL(url, 'http://x').searchParams;
+      return answer({ data: p.get('orgId') === ORG ? rows : [], pagination: { total } });
+    },
+  });
+
+  it.each([
+    ['two findings have the id', [], [threat('t1', 'd1'), threat('t2', 'd2')], undefined],
+    ['two findings have the id, and the incident names a device', ['d1'], [threat('t1', 'd1'), threat('t2', 'd2')], undefined],
+    ['the finding is of another device', ['d1'], [threat('t2', 'd2')], undefined],
+    ['the finding is gone', [], [], undefined],
+    ['there are more findings than are read', [], [threat('t1', null)], 5000],
+  ])('says that it is not certain, and links to the list, when %s', async (_name, affectedDevices, rows, total) => {
+    const view = await open({ ...S1, affectedDevices }, threats(rows, total));
+    expect(screen.queryByTestId(LINK)).toBeNull();
+    expect(screen.getByTestId('incident-source-finding-unsure')).toHaveTextContent('It is not certain which finding this is');
+    const href = screen.getByTestId('incident-source-finding-list').getAttribute('href')!;
+    expect(href).not.toContain('open=');
+    view.unmount();
+    window.history.replaceState(null, '', href);
+    fetchWithAuth.mockClear();
+    render(<EdrPage />);
+    await settle();
+    const read = fetchWithAuth.mock.calls.map(([url]) => new URL(String(url), 'http://x')).find((url) => url.pathname === '/s1/threats')!;
+    expect(Object.fromEntries(read.searchParams)).toMatchObject({ orgId: ORG, search: 'Emotet' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('the device settles it when there are more findings than are read', async () => {
+    await open({ ...S1, affectedDevices: ['d1'] }, threats([threat('t1', 'd1')], 5000));
+    expect(screen.getByTestId(LINK).getAttribute('href')).toContain('open=t1');
+  });
+
+  it('says that it could not be looked up, with Retry', async () => {
+    const routes: Record<string, Handler> = { '/s1/threats': () => answer({}, 500) };
+    await open(S1, { '/s1/threats': (url) => routes['/s1/threats']!(url) });
+    expect(screen.queryByTestId(LINK)).toBeNull();
+    routes['/s1/threats'] = threats([threat('t1', 'd1')])['/s1/threats']!;
+    fireEvent.click(screen.getByTestId('incident-source-finding-retry'));
+    await settle();
+    expect(screen.getByTestId(LINK)).toBeInTheDocument();
+  });
+
   it('is named without a link for a viewer who may not read findings', async () => {
     signIn('alerts');
     await open({ title: 'SentinelOne: Emotet', sourceType: 's1_threat', sourceRef: 'v-1' });
@@ -89,7 +137,7 @@ describe('the finding that started the incident', () => {
     expect(screen.queryByTestId(LINK)).toBeNull();
     expect(screen.getByTestId('incident-source-finding')).toHaveTextContent('Choose that organization at the top of the page');
     act(() => show(ORG));
-    expect(screen.getByTestId(LINK)).toBeInTheDocument();
+    expect(await screen.findByTestId(LINK)).toBeInTheDocument();
   });
 
   it('is not mentioned on an incident that somebody created by hand', async () => {

@@ -2722,7 +2722,10 @@
           "s1_threat": "Minaccia SentinelOne",
           "huntress_incident": "Incidente Huntress",
           "edr_detection": "Rilevamento EDR",
-          "elsewhere": "Appartiene a un’organizzazione diversa da quella scelta. Scegli quell’organizzazione in cima alla pagina per aprirlo."
+          "elsewhere": "Appartiene a un’organizzazione diversa da quella scelta. Scegli quell’organizzazione in cima alla pagina per aprirlo.",
+          "unsure": "Non è certo di quale rilevamento si tratti: nessuno, o più di uno, corrisponde a quanto registrato dall’incidente.",
+          "showList": "Mostra i rilevamenti con questo nome",
+          "failed": "Impossibile cercare il rilevamento"
         },
         "dates": {
           "detected": "Rilevato",

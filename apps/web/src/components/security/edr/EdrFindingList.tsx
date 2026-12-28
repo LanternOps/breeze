@@ -1,7 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { ListPageSize } from '@breeze/shared';
 import { cn } from '../../../lib/utils';
 import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState';
 import { ListPager, type ListSelectionApi } from '../../shared/list';
@@ -11,9 +10,8 @@ import EdrFilterBar from './EdrFilterBar';
 import type { EdrTab } from './edrFilter';
 import { FindingDevice, SeverityChip, StatusChip, When, type Finding } from './finding';
 import FindingDrawer from './FindingDrawer';
-import type { EdrList, EdrPage } from './useEdrList';
+import { EDR_PAGE_SIZES, type EdrList, type EdrPage } from './useEdrList';
 
-const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 const CHECKBOX = 'h-4 w-4 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
 /** The actions stay in view while the table scrolls beneath them. */
 const STICKY_END = 'sticky right-0 bg-card shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
@@ -198,7 +196,7 @@ export default function EdrFindingList<Row extends { id: string }, Page extends 
         <ListPager
           page={list.page}
           pageSize={list.pageSize}
-          pageSizes={PAGE_SIZES}
+          pageSizes={EDR_PAGE_SIZES}
           total={list.total}
           pageRowCount={rows.length}
           onPageChange={list.goToPage}

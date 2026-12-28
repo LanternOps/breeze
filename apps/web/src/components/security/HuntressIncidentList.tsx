@@ -7,24 +7,26 @@ import { huntressIncidentToIncident } from "../../lib/incidents";
 import { MissingValue } from "../shared/states";
 import EdrListEmpty from "./EdrListEmpty";
 import EdrFindingList from "./edr/EdrFindingList";
-import { When, type Finding } from "./edr/finding";
-import { useEdrList, type EdrListRequest } from "./edr/useEdrList";
-import { usePromotedIncidents } from "./edr/usePromotedIncidents";
+import { UnsureIncident, When, type Finding } from "./edr/finding";
+import { useEdrList, type EdrListRequest, type EdrPage } from "./edr/useEdrList";
+import { usePromotedIncidents, type ListedFinding } from "./edr/usePromotedIncidents";
 import { threatCategoryLabel } from "./securityLabels";
 import { usePromotion } from "./usePromotion";
 
 const load = ({ provider: _provider, start: _start, end: _end, ...request }: EdrListRequest) => fetchHuntressIncidents(request);
-const refOf = (incident: HuntressIncident) => incident.huntressIncidentId;
+const listed = (incident: HuntressIncident): ListedFinding => ({
+  id: incident.id, orgId: incident.orgId, deviceId: incident.deviceId, ref: incident.huntressIncidentId, name: incident.title, at: incident.reportedAt,
+});
 const deviceLabel = (incident: HuntressIncident) =>
   deviceDisplayLabel(incident.deviceDisplayName, incident.deviceHostname, incident.deviceId ?? "");
 
 export default function HuntressIncidentList() {
   const { t } = useTranslation(["security", "common"]);
-  const list = useEdrList({ tab: "huntress", defaultPageSize: 100, load, refOf });
+  const list = useEdrList<HuntressIncident, EdrPage<HuntressIncident>>({ tab: "huntress", defaultPageSize: 100, load });
   const { rows, open } = list;
   const promotion = usePromotion("huntress");
-  const onScreen = useMemo(() => (open?.row && !rows.includes(open.row) ? [...rows, open.row] : rows).map(huntressIncidentToIncident), [rows, open?.row]);
-  const { incidentOf, reload: reloadIncidents } = usePromotedIncidents(onScreen);
+  const onScreen = useMemo(() => (open?.row && !rows.includes(open.row) ? [...rows, open.row] : rows).map(listed), [rows, open?.row]);
+  const { incidentOf, reload: reloadIncidents } = usePromotedIncidents("huntress_incident", onScreen);
 
   const describe = useCallback((incident: HuntressIncident): Finding => ({
     id: incident.id,
@@ -72,16 +74,20 @@ export default function HuntressIncidentList() {
         }}
         search={t("securityHuntressIncidentList.searchIncidents")}
         describe={describe}
-        renderActions={(incident) => promotion.renderAction({
-          id: incident.id,
-          incidentId: incidentOf(huntressIncidentToIncident(incident)),
-          request: () => ({
+        renderActions={(incident) => {
+          const promoted = incidentOf(incident.id);
+          if (promoted === "unsure") return <UnsureIncident testId={`huntress-incident-unsure-${incident.id}`} />;
+          return promotion.renderAction({
             id: incident.id,
-            threat: incident.title,
-            device: deviceLabel(incident),
-            input: huntressIncidentToIncident(incident),
-          }),
-        })}
+            incidentId: promoted?.id,
+            request: () => ({
+              id: incident.id,
+              threat: incident.title,
+              device: deviceLabel(incident),
+              input: huntressIncidentToIncident(incident),
+            }),
+          });
+        }}
         onRefresh={() => {
           list.reload();
           reloadIncidents();

@@ -2722,7 +2722,10 @@
           "s1_threat": "SentinelOne-Bedrohung",
           "huntress_incident": "Huntress-Vorfall",
           "edr_detection": "EDR-Erkennung",
-          "elsewhere": "Der Fund gehört zu einer anderen Organisation als der ausgewählten. Wählen Sie diese oben auf der Seite, um ihn zu öffnen."
+          "elsewhere": "Der Fund gehört zu einer anderen Organisation als der ausgewählten. Wählen Sie diese oben auf der Seite, um ihn zu öffnen.",
+          "unsure": "Es ist nicht sicher, welcher Fund das ist: Keiner oder mehr als einer passt zu dem, was der Vorfall festhält.",
+          "showList": "Funde mit diesem Namen anzeigen",
+          "failed": "Der Fund konnte nicht nachgeschlagen werden"
         },
         "dates": {
           "detected": "Erkannt",

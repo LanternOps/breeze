@@ -2722,7 +2722,10 @@
           "s1_threat": "SentinelOne threat",
           "huntress_incident": "Huntress incident",
           "edr_detection": "EDR detection",
-          "elsewhere": "It belongs to another organization than the one chosen. Choose that organization at the top of the page to open it."
+          "elsewhere": "It belongs to another organization than the one chosen. Choose that organization at the top of the page to open it.",
+          "unsure": "It is not certain which finding this is: none, or more than one, fits what the incident recorded.",
+          "showList": "Show the findings with this name",
+          "failed": "The finding could not be looked up"
         },
         "dates": {
           "detected": "Detected",

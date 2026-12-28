@@ -9,8 +9,14 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import HuntressIncidentList from './HuntressIncidentList';
-import S1ThreatList from './S1ThreatList';
+import S1ThreatListOfPage from './S1ThreatList';
+import { useS1Quarantine } from './edr/useS1Quarantine';
 import { answer, FAULTS, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
+
+/** The list with what the page keeps for it. */
+function S1ThreatList() {
+  return <S1ThreatListOfPage quarantine={useS1Quarantine()} />;
+}
 
 const LISTS = [
   { name: 'SentinelOne', List: S1ThreatList, rows: '/s1/threats', status: '/s1/status', id: 's1', none: 'No SentinelOne threats found.', tab: '/integrations#sentinelone' },
