@@ -13,7 +13,14 @@ const listOf = <T extends z.ZodType<string, string>>(entry: T) =>
     .pipe(z.array(entry).max(MAX_LIST_ENTRIES));
 
 const flag = z.enum(['true', 'false']).transform((value) => value === 'true');
-const instant = z.string().datetime({ offset: true });
+/** With an offset, and within the years 1 to 9999 in UTC: Postgres has no year 0. */
+const instant = z
+  .string()
+  .datetime({ offset: true })
+  .refine((text) => {
+    const year = new Date(text).getUTCFullYear();
+    return year >= 1 && year <= 9999;
+  }, 'date out of range');
 /** Postgres holds no NUL in a text value. */
 const withoutNul = (text: string) => !text.includes('\0');
 
@@ -33,7 +40,11 @@ export const findingListQuerySchema = z
   .object({
     ...scopeFields,
     state: listOf(z.enum(FINDING_STATES)).optional(),
-    /** Stored words. Not a closed set: a vendor may send a word that Breeze does not know. */
+    /**
+     * Stored words. Not a closed set: a vendor may send a word that Breeze does not know.
+     * security_threats keeps status and severity in Postgres enums, which refuse a word
+     * of another source, so SQL compares those columns as text.
+     */
     status: listOf(z.string().min(1).max(30).refine(withoutNul, 'invalid character')).optional(),
     severity: listOf(z.enum(FINDING_SEVERITIES)).optional(),
     /** The keys of the EDR framework's providers live in the API, so only the form is checked here. */

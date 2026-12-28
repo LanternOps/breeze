@@ -92,6 +92,8 @@ describe('findingListQuerySchema', () => {
 
   it.each([
     ['from', '2026-12-01'], ['from', '2026-12-01T00:00:00'], ['to', 'yesterday'],
+    // Years that Postgres, or the ISO text of a Date, cannot hold in UTC.
+    ['from', '0000-01-01T00:00:00Z'], ['to', '9999-12-31T23:59:59-10:00'],
     ['hasIncident', '1'], ['disconnected', 'yes'], ['sort', 'title'], ['dir', 'down'],
     ['orgId', 'x'], ['siteId', 'x'], ['deviceId', 'x'], ['partnerId', 'x'], ['category', ''], ['category', 'a\0'],
   ])('a value nobody can read is refused: %s=%j', (name, value) => {
