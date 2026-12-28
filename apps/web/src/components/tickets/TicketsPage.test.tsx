@@ -855,7 +855,7 @@ describe('TicketsPage', () => {
       resetTypingCadence();
       fireEvent.keyDown(document.activeElement!, { key: 'j' });
       await waitFor(() => expect(screen.getByTestId('ticket-row-tk-risk')).toHaveAttribute('aria-selected', 'true'));
-      expect(screen.getByTestId('ticket-row-tk-risk')).toHaveFocus();
+      await waitFor(() => expect(screen.getByTestId('ticket-row-tk-risk')).toHaveFocus());
       expect(announcer).toHaveTextContent('T-2026-0002 At-risk ticket, Normal priority');
 
       resetTypingCadence();

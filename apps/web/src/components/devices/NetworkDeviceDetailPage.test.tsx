@@ -1405,7 +1405,7 @@ describe('NetworkDeviceDetailPage', () => {
       fireEvent.keyDown(document, { key: 'Escape' });
 
       await waitFor(() => expect(screen.queryByTestId('network-detail-proxy-popover-443')).toBeNull());
-      expect(document.activeElement).toBe(trigger);
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
     });
 

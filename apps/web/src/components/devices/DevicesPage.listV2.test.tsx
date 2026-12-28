@@ -423,7 +423,7 @@ describe('DevicesPage: the choices of the filter bar that cannot be read', () =>
       fireEvent.click(retry);
       fireEvent.click(retry);
       await waitFor(() => expect(reads()).toEqual([path]));
-      expect(retry).toHaveFocus();
+      await waitFor(() => expect(retry).toHaveFocus());
       await act(async () => { answer(); });
       await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull());
       expect(options()[option]).toHaveLength(1);

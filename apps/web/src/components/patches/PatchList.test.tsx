@@ -781,11 +781,11 @@ describe('PatchList outstanding devices column (#8728)', () => {
     // It is the last element of the page: left on the number, the next Tab would go to the next row.
     expect(document.activeElement).toBe(popover);
     await within(popover).findByText('host-1');
-    expect(document.activeElement).toBe(popover);
+    await waitFor(() => expect(document.activeElement).toBe(popover));
 
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('patch-devices-popover')).toBeNull());
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it('shows an error with a retry when loading fails', async () => {
