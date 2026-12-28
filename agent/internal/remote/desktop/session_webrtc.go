@@ -65,6 +65,12 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	// sessions in one process. Enforce single active desktop session per agent.
 	var toStop []*Session
 	m.mu.Lock()
+	m.starting = sessionID
+	defer func() {
+		m.mu.Lock()
+		m.starting = ""
+		m.mu.Unlock()
+	}()
 	for id, s := range m.sessions {
 		delete(m.sessions, id)
 		if s != nil {
@@ -688,13 +694,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 					slog.Warn("Desktop WebRTC did not recover from disconnected state, stopping",
 						"session", sessionID, "finalState", currentState.String())
 					logSelectedPair("disconnect-timeout")
-					m.StopSession(sessionID)
-					if m.OnSessionStopped != nil {
-						// #5300: carries the no-video watchdog's swallowed
-						// capture error through, when StopWithReason already
-						// closed peerConn and landed the session here.
-						go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, session.LastStopReason())
-					}
+					m.peerEnded(sessionID, session)
 				}
 			}))
 
@@ -704,11 +704,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			// the API holds this peer_disconnected for a short grace instead of
 			// revoking under the reconnect (#10542).
 			logSelectedPair("failed-or-closed")
-			m.StopSession(sessionID)
-			if m.OnSessionStopped != nil {
-				// #5300: same rationale as the disconnect-timeout branch above.
-				go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, session.LastStopReason())
-			}
+			m.peerEnded(sessionID, session)
 		}
 	}))
 

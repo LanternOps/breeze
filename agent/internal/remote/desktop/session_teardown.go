@@ -246,6 +246,43 @@ func (s *Session) cleanupBounded(health *captureProcessHealth, releasePipeline b
 	})()
 }
 
+// peerEnded handles the end of session's peer connection: it stops the session
+// and reports the stop by its id.
+//
+// Session ids are reused when a viewer reconnects, and closing a peer may
+// outlast the stop that started it, so this may run when the id already belongs
+// to a newer session, or to one that StartSession is still building. Then
+// nothing is stopped or reported: either would end the new session. A session
+// that was taken out of the manager by whoever stopped it is still reported
+// here (watchSessionBackend leaves that to this callback).
+func (m *SessionManager) peerEnded(sessionID string, session *Session) {
+	m.mu.Lock()
+	own := m.sessions[sessionID] == session
+	if own {
+		delete(m.sessions, sessionID)
+	}
+	m.mu.Unlock()
+	if own {
+		session.Stop()
+		m.notifyActivity()
+	}
+
+	// Asked only now: the stop may have taken seconds.
+	m.mu.RLock()
+	taken := m.sessions[sessionID] != nil || m.starting == sessionID
+	m.mu.RUnlock()
+	if taken {
+		slog.Info("Desktop peer connection ended after its session was replaced; not reported",
+			"session", sessionID)
+		return
+	}
+	if m.OnSessionStopped != nil {
+		// #5300: carries the no-video watchdog's swallowed capture error
+		// through, when StopWithReason closed the peer connection.
+		go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, session.LastStopReason())
+	}
+}
+
 func isClosed(ch <-chan struct{}) bool {
 	select {
 	case <-ch:

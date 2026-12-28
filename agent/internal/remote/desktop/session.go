@@ -356,6 +356,10 @@ type SessionManager struct {
 	lastDesktopState    string
 	lastDesktopUsername string
 
+	// starting is the session id StartSession is at work on, "" otherwise. The
+	// id is in sessions only once that session exists. Protected by mu.
+	starting string
+
 	// activityObserver, if set, is called after every direct stop
 	// (StopSession, StopAllSessions) so a caller that mirrors whether any
 	// capture is running can look again at once. It must not block. Set it

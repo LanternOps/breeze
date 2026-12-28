@@ -71,7 +71,8 @@ func (h *Heartbeat) handleHelperRecycleRequest(session *sessionbroker.Session, e
 	}
 	err := lc.RecycleHelper(session, reason, func() error { return prepareHelperRecycle(session) })
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, sessionbroker.ErrHelperRecyclePending), errors.Is(err, sessionbroker.ErrHelperRecycleNotStarted):
+		// The lifecycle manager logged it.
 	case errors.Is(err, errHelperRecycleNoAnswer):
 		log.Warn("helper asked to be replaced but did not answer whether it is idle",
 			"helperSession", session.SessionID, "reason", reason, "error", err.Error())
@@ -94,7 +95,8 @@ var (
 //
 // A start that began while the helper was being asked is checked for again
 // afterwards, and so is any other command: it may be waiting in the helper's
-// held intake, which the helper lifts by itself when it is not ended.
+// held intake, which the helper lifts by itself when it is not ended. What
+// arrives later still is refused by the session (Session.BeginReplacement).
 func prepareHelperRecycle(session *sessionbroker.Session) error {
 	if desktopStartInFlight() {
 		return errHelperRecycleStartInFlight

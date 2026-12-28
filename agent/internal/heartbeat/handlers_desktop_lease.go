@@ -60,6 +60,8 @@ func helperWaitFailureMessage(res sessionbroker.HelperWaitResult) string {
 		return "helper spawning is unavailable on this host"
 	case sessionbroker.HelperWaitTimeout:
 		return "helper did not become ready in time"
+	case sessionbroker.HelperWaitPreviousExiting:
+		return "the previous desktop helper was ended but Windows has not finished closing it; a new one starts by itself as soon as it has, so try again in a minute"
 	}
 	return "helper unavailable"
 }
