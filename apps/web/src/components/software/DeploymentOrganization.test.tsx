@@ -1,5 +1,5 @@
 /** The deployments list and an open deployment say whose deployments they show. */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -69,10 +69,12 @@ describe('An open deployment', () => {
     expect(await screen.findByRole('link', { name: 'Birch Legal' })).toHaveAttribute('href', '/organizations/org-2');
   });
 
-  it('shows no name when the organization is not among those the person sees', async () => {
-    inHeader('org-1', [ACME]);
+  it('takes the name away when the organization is no longer among those the person sees', async () => {
+    inHeader('org-1', [ACME, BIRCH]);
     render(<DeploymentProgress deploymentId="dep-1" orgId="org-2" />);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Chrome Rollout' })).toBeInTheDocument());
+    expect(await screen.findByTestId('deployment-organization')).toHaveTextContent('Birch Legal');
+    act(() => inHeader('org-1', [ACME]));
+    expect(screen.getByRole('heading', { name: 'Chrome Rollout' })).toBeInTheDocument();
     expect(screen.queryByTestId('deployment-organization')).toBeNull();
   });
 });

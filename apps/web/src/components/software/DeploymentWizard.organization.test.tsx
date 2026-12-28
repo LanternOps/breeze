@@ -23,7 +23,7 @@ const ORGS = Array.from({ length: 9 }, (_, i) => ({ id: `org-${i + 1}`, name: `O
 const fetchMock = vi.mocked(fetchWithAuth);
 const reads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url === '/software/catalog');
 
-const store = (change: Record<string, unknown>) => useOrgStore.setState({
+const store = (change: Partial<Omit<ReturnType<typeof useOrgStore.getState>, 'organizations'>> & { organizations?: { id: string; name: string }[] }) => useOrgStore.setState({
   currentOrgId: null, allOrgs: true, organizations: ORGS, organizationsLoaded: true, organizationsFailure: null, error: null, ...change,
 } as never);
 
@@ -89,7 +89,7 @@ describe('Deploying with all organizations in view', () => {
   });
 
   it('says so when the organizations could not be read', async () => {
-    store({ organizations: [], organizationsLoaded: false, organizationsFailure: { status: 500 }, error: 'Failed to fetch organizations' });
+    store({ organizations: [], organizationsLoaded: false, organizationsFailure: 'failed', error: 'Failed to fetch organizations' });
     render(<DeploymentWizard />);
     expect(await screen.findByTestId('org-load-failed-state')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
@@ -128,5 +128,32 @@ describe('Deploying with all organizations in view', () => {
     render(<DeploymentWizard />);
     expect(await screen.findByTestId('deployment-needs-org')).toHaveTextContent('No organizations available');
     expect(screen.queryByText(/Choose it before/)).toBeNull();
+  });
+
+  it('asks a person with fleet mode too when devices were chosen, so that they are not lost', async () => {
+    fleet.value = { eligible: true, active: true, pending: false };
+    render(<DeploymentWizard initialDeviceIds={['11111111-1111-4111-8111-111111111111']} />);
+    expect(await screen.findByTestId('deployment-needs-org')).toHaveTextContent('Of the devices you selected');
+  });
+
+  it('keeps the chosen devices of a person with fleet mode and one organization', async () => {
+    fleet.value = { eligible: true, active: true, pending: false };
+    store({ organizations: ORGS.slice(0, 1) });
+    render(<DeploymentWizard initialCatalogId="cat-9" initialDeviceIds={['11111111-1111-4111-8111-111111111111']} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('includeIds=11111111-1111-4111-8111-111111111111'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    // The step with devices, not the one with partner-wide groups.
+    expect(screen.getByRole('button', { name: 'Advanced' })).toBeInTheDocument();
+  });
+
+  it('offers only the owner of a package that belongs to one organization, and says why', async () => {
+    render(<DeploymentWizard initialCatalogId="cat-9" initialCatalogName="Chrome" initialCatalogOrgId="org-3" />);
+    const ask = await screen.findByTestId('deployment-needs-org');
+    expect(ask).toHaveTextContent('Chrome belongs to Org 3, so it can be deployed only there.');
+    expect(within(ask).getByLabelText('Organization')).toHaveValue('org-3');
+    expect(within(ask).queryByRole('option', { name: 'Org 1' })).toBeNull();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(useOrgStore.getState().currentOrgId).toBe('org-3'));
   });
 });

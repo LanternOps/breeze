@@ -258,6 +258,8 @@ function getSelectedTargetSummary(
 interface DeploymentWizardProps {
   /** When launched from a specific package's Deploy button, preselect it. */
   initialCatalogId?: string;
+  /** The organization that owns that package; unset for one that is shared. */
+  initialCatalogOrgId?: string;
   /** Its name, to say which package was asked for when it cannot be read. */
   initialCatalogName?: string;
   /**
@@ -296,17 +298,26 @@ function parseFleetResult(data: unknown): FleetCreateResult {
 const LEFT_OUT_CLASS =
   "mb-4 rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400";
 /** A deployment goes to one organization: without one, and outside fleet mode, that is asked before the first step. */
-export default function DeploymentWizard({ onOrganizationChosen, ...props }: DeploymentWizardProps = {}) {
+export default function DeploymentWizard({ onOrganizationChosen, initialCatalogOrgId, ...props }: DeploymentWizardProps = {}) {
   const { t } = useTranslation("policies");
   const { status } = useDeploymentsScope();
-  const fleet = useFleetDeploymentMode();
+  const fleetMode = useFleetDeploymentMode();
+  // Fleet mode takes partner-wide groups only: it would drop the chosen devices.
+  const devicesChosen = Boolean(props.initialDeviceIds?.length);
+  const fleet = devicesChosen ? { active: false, pending: false } : fleetMode;
   if (!fleet.active && status === "failed") return <OrgLoadFailedState />;
   if (!fleet.active && status === "needsOrg") {
     return fleet.pending
       ? <LoadingState layout="rows" label={t("software.deploymentWizard.loadingDeploymentOptions")} testId="deployment-mode-loading" />
-      : <OrganizationStep devicesChosen={Boolean(props.initialDeviceIds?.length)} onChosen={onOrganizationChosen} />;
+      : (
+        <OrganizationStep
+          devicesChosen={devicesChosen}
+          ownedPackage={initialCatalogOrgId ? { name: props.initialCatalogName ?? "", orgId: initialCatalogOrgId } : undefined}
+          onChosen={onOrganizationChosen}
+        />
+      );
   }
-  return <DeploymentWizardSteps {...props} />;
+  return <DeploymentWizardSteps {...props} fleetActive={fleet.active} />;
 }
 function DeploymentWizardSteps({
   initialCatalogId,
@@ -315,7 +326,12 @@ function DeploymentWizardSteps({
   initialDeviceIds,
   onViewDeployment,
   onViewFleetRequest,
-}: Omit<DeploymentWizardProps, "onOrganizationChosen">) {
+  fleetActive,
+}: Omit<DeploymentWizardProps, "onOrganizationChosen" | "initialCatalogOrgId"> & {
+  /** Fleet mode (#13183): a full-access partner user on "All organizations" deploys one partner-owned package to
+   *  partner-wide groups. Picking one organization in the header turns it off again, and so do chosen devices. */
+  fleetActive: boolean;
+}) {
   useTranslation("policies");
   const steps = createSteps();
   const scheduleOptions = createScheduleOptions();
@@ -324,10 +340,6 @@ function DeploymentWizardSteps({
   // injects ?orgId= and the API stamps the deployment's org from it), so state
   // that context explicitly instead of leaving the user to infer it.
   const orgScope = useOrgScope();
-  // Fleet mode (#13183): a full-access partner user on "All organizations"
-  // deploys one partner-owned package to partner-wide groups. Picking one
-  // organization in the header turns it off again.
-  const fleetActive = useFleetDeploymentMode().active;
   const [fleetGroupIds, setFleetGroupIds] = useState<string[]>([]);
   const [fleetPreview, setFleetPreview] = useState<FleetPreviewState>({ status: "loading" });
   const [fleetPreviewAttempt, setFleetPreviewAttempt] = useState(0);

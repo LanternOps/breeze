@@ -10,15 +10,20 @@ import { useOrgStore } from "../../../stores/orgStore";
  * and none is chosen. The header moves to it and the page stays, so the package
  * and the devices the wizard was opened with are kept.
  */
-export default function OrganizationStep({ devicesChosen = false, onChosen }: {
+export default function OrganizationStep({ devicesChosen = false, ownedPackage, onChosen }: {
   /** The wizard was opened with devices, possibly of several organizations. */
   devicesChosen?: boolean;
+  /** The wizard was opened for a package that belongs to one organization: no other can use it. */
+  ownedPackage?: { name: string; orgId: string };
   onChosen?: () => void;
 }) {
   const { t } = useTranslation(["policies", "common", "scripts"]);
   const selectId = useId();
-  const organizations = useOrgStore((s) => s.organizations);
-  const [orgId, setOrgId] = useState("");
+  const allOrganizations = useOrgStore((s) => s.organizations);
+  const organizations = ownedPackage
+    ? allOrganizations.filter((org) => org.id === ownedPackage.orgId)
+    : allOrganizations;
+  const [orgId, setOrgId] = useState(ownedPackage?.orgId ?? "");
 
   const goOn = async (event: SyntheticEvent) => {
     event.preventDefault();
@@ -47,6 +52,11 @@ export default function OrganizationStep({ devicesChosen = false, onChosen }: {
       <p className="mt-1 max-w-md text-sm text-muted-foreground">
         {organizations.length === 0
           ? t("common:layout.org.noneAvailable")
+          : ownedPackage
+            ? t("policies:software.deploymentWizard.organizationOwnsPackage", {
+                name: ownedPackage.name,
+                organization: organizations[0]!.name,
+              })
           : devicesChosen
             ? t("policies:software.deploymentWizard.allOrgsDevicesChosen")
             : t("policies:software.deploymentWizard.allOrgsSelectOrganization")}

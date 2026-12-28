@@ -19,7 +19,7 @@ import { ScopeBadge } from "../shared/ScopeBadge";
 import { FilterSelect } from "../shared/FilterSelect";
 import { ListPager } from "../shared/list/ListPager";
 import { useKnownTotal } from "../shared/list/useKnownTotal";
-import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromThrown, readBody, useRead } from "../shared/states";
+import { EmptyState, ErrorState, LoadErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromThrown, readBody, useRead, type LoadError } from "../shared/states";
 import DeploymentWizard from "./DeploymentWizard";
 import DeploymentList from "./DeploymentList";
 import DeploymentSummaryCards from "./DeploymentSummaryCards";
@@ -45,16 +45,19 @@ import BuiltinPackagesPanel, { type BuiltinPackageRow } from "./BuiltinPackagesP
 import { useDefaultOwnerScope } from "../../hooks/useDefaultOwnerScope";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
-import { replaceUrl } from '../../lib/replaceUrl';
+import { markHistoryEntry, pushUrl, replaceUrl } from '../../lib/replaceUrl';
+import { claimSamePageHistory } from '../../lib/samePageHistory';
 import { usePageHistory } from '../../lib/usePageHistory';
 import { usePermissions } from "../../lib/permissions";
 import { parseDeployHash, takeSelection, type HandoffSelection } from "../../lib/selectionHandoff";
-import type { DeviceListQuery, ListPageSize } from "@breeze/shared";
+import type { DeviceListQuery } from "@breeze/shared";
 import { deviceActionFor } from "../devices/list/deviceActions";
 import { resolveMatchingTargets } from "../devices/list/deviceListTargets";
 import { MatchingConfirmDialog } from "../devices/list/MatchingConfirmDialog";
 import {
   FIRST_CATALOG_VIEW,
+  LIBRARY_PAGE_SIZE,
+  LIBRARY_PAGE_SIZES,
   SOURCE_FILTERS,
   catalogHash,
   isSourceFilter,
@@ -114,9 +117,9 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
   item.integrationProvider === "sentinelone" && (item.versionCount ?? 0) === 0;
 /**
  * Hash grammar for /software (URL state lives in the hash per repo convention):
- *   (empty) | #catalog[&source=…][&search=…][&category=…][&package=<id>[&packageTab=versions]]
- *                          → Catalog tab (default), with its filters and the open
- *                            package (`catalogLinks.ts`)
+ *   (empty) | #catalog[&source=…][&search=…][&category=…][&page=…][&size=…][&package=<id>[&packageTab=versions]]
+ *                          → Catalog tab (default), with its filters, its page and
+ *                            the open package (`catalogLinks.ts`)
  *   #deployments[&status=…][&type=…][&from=…][&to=…][&page=…]
  *                          → Deployments tab: summary cards + deployment list, with
  *                            the list's filters and page (`deploymentLinks.ts`)
@@ -209,9 +212,14 @@ function editedFields(row: Record<string, unknown>) {
 }
 
 const SEARCH_DEBOUNCE_MS = 300;
-const LIBRARY_PAGE_SIZE: ListPageSize = 50;
-/** GET /software/catalog gives at most 100 rows. */
-const LIBRARY_PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
+/** Another list starts at its first page, and a package that is not on screen is no longer asked for. */
+const OTHER_LIST = { page: 1, packageId: undefined, packageTab: "details" } as const;
+/** On the history entry that opening a package added: closing it goes back. */
+const OPENED_HERE = "softwarePackageOpened";
+const openedHere = () => Boolean((window.history.state as Record<string, unknown> | null)?.[OPENED_HERE]);
+/** The package managers of its enabled install methods, as they are written. */
+const packageManagersOf = (item: SoftwareItem): string[] =>
+  packageManagerBadges(item).map((label) => (label === "brew" ? "Homebrew" : label));
 /**
  * What the page needs to know of the whole library, whatever page is on
  * screen: the packages of the integrations, and every category.
@@ -249,7 +257,7 @@ export default function SoftwareCatalog() {
   const [showDeployWizard, setShowDeployWizard] = useState(false);
   // The package whose Deploy was pressed, with its name as it was then: the
   // list may show other packages by the time the wizard asks.
-  const [deployPackage, setDeployPackage] = useState<{ id: string; name: string } | undefined>();
+  const [deployPackage, setDeployPackage] = useState<{ id: string; name: string; orgId?: string } | undefined>();
   // Devices carried over from a device-list bulk selection (#2866); seeds the
   // wizard's target step when the modal was opened via #deploy=<ids>.
   const [deployDeviceIds, setDeployDeviceIds] = useState<
@@ -267,7 +275,7 @@ export default function SoftwareCatalog() {
   // The library as it was left, also while the deployments are on screen.
   const lastCatalogView = useRef<CatalogListView>(FIRST_CATALOG_VIEW);
   if (view.tab === "catalog") lastCatalogView.current = view;
-  const { source: sourceFilter, search, category, packageTab } = lastCatalogView.current;
+  const { source: sourceFilter, search, category, page, pageSize, packageTab } = lastCatalogView.current;
   const openPackageId = view.tab === "catalog" ? view.packageId : undefined;
   const selectedSoftware = openedPackage && openedPackage.id === openPackageId ? openedPackage : null;
   // What is typed and not yet in the address.
@@ -279,22 +287,54 @@ export default function SoftwareCatalog() {
     let from = parseCatalogHash(window.location.hash) ?? lastCatalogView.current;
     if (push && pendingSearch.current !== undefined) {
       // Back returns to the list with the typed text, also when typing had not paused.
-      from = { ...from, search: pendingSearch.current };
+      from = { ...from, ...OTHER_LIST, search: pendingSearch.current };
       replace(from);
     }
-    const { source, search, category, packageId, packageTab } = { ...from, ...change };
-    const next = { source, search, category, packageId, packageTab };
+    const next = { ...from, ...change };
     if (push) window.location.hash = catalogHash(next);
     else replace(next);
-    setView({ tab: "catalog", ...next });
+    setView({ ...next, tab: "catalog" });
   }, [setView]);
   const openPackage = (item: SoftwareItem) => {
     setOpenedPackage(item);
     changeCatalog({ packageId: item.id, packageTab: "details" }, { push: true });
+    markHistoryEntry({ [OPENED_HERE]: true });
   };
-  const closePackage = () => changeCatalog({ packageId: undefined, packageTab: "details" });
+  const closePackage = () => {
+    if (!openedHere()) {
+      changeCatalog({ packageId: undefined, packageTab: "details" });
+      return;
+    }
+    // Closed at once: a second press must not go back once more.
+    setView({ ...lastCatalogView.current, tab: "catalog", packageId: undefined, packageTab: "details" });
+    window.history.back();
+  };
+  // An upload or a save of a version runs: leaving its tab asks first.
+  const [versionsBusy, setVersionsBusy] = useState(false);
+  const [askedToLeave, setAskedToLeave] = useState<{ leave: () => void } | null>(null);
+  const leaveVersions = (leave: () => void) => {
+    if (versionsBusy) setAskedToLeave({ leave });
+    else leave();
+  };
+  // Nothing is lost any more: nothing to ask.
+  if (askedToLeave && !versionsBusy) setAskedToLeave(null);
+  const closePackageRef = useRef(closePackage);
+  closePackageRef.current = closePackage;
+  // Back within the page. To another page, a link or a closed tab: the version manager's own guard.
+  useEffect(() => {
+    if (!versionsBusy) return undefined;
+    const { pathname, search: queryString } = window.location;
+    const marks = openedHere() ? { [OPENED_HERE]: true } : undefined;
+    return claimSamePageHistory(() => {
+      if (window.location.pathname !== pathname || window.location.search !== queryString) return false;
+      // The address has moved already: the package's own is put back, and the question asked over it.
+      pushUrl(pathname + queryString + catalogHash(lastCatalogView.current), marks);
+      setAskedToLeave({ leave: () => closePackageRef.current() });
+      return true;
+    }, { first: true });
+  }, [versionsBusy]);
   const openDeploy = (item?: SoftwareItem) => {
-    setDeployPackage(item && { id: item.id, name: item.name });
+    setDeployPackage(item && { id: item.id, name: item.name, orgId: item.orgId });
     setDeployDeviceIds(undefined);
     setShowDeployWizard(true);
   };
@@ -439,7 +479,7 @@ export default function SoftwareCatalog() {
     if (typed === search || !onCatalog) return undefined;
     const timer = setTimeout(() => {
       setDraft({ text: query, over: typed });
-      changeCatalog({ search: typed });
+      changeCatalog({ ...OTHER_LIST, search: typed });
     }, typed ? SEARCH_DEBOUNCE_MS : 0);
     return () => clearTimeout(timer);
   }, [query, search, onCatalog, changeCatalog]);
@@ -448,17 +488,18 @@ export default function SoftwareCatalog() {
     ...(category !== "all" ? { category } : {}),
     ...(sourceFilter ? { source: sourceFilter } : {}),
   };
-  const [pageSize, setPageSize] = useState(LIBRARY_PAGE_SIZE);
-  // The page belongs to its filters: with others the list starts at page 1.
-  const pageKey = JSON.stringify([filters, pageSize]);
-  const [chosenPage, setChosenPage] = useState({ key: pageKey, page: 1 });
-  const page = chosenPage.key === pageKey ? chosenPage.page : 1;
   const library = useRead(
     `/software/catalog?${new URLSearchParams({ page: String(page), limit: String(pageSize), ...filters })}`,
     readLibrary,
   );
   // The pager stays while a page is read and after that failed.
   const libraryTotal = useKnownTotal(JSON.stringify(filters), library.data?.total ?? null);
+  // An address can name a page that is no longer there.
+  const pastTheEnd = onCatalog && page > 1 && library.data?.items.length === 0 && library.data.total > 0;
+  const lastPage = Math.ceil((library.data?.total ?? 0) / pageSize);
+  useEffect(() => {
+    if (pastTheEnd && lastPage < page) changeCatalog({ page: lastPage });
+  }, [pastTheEnd, lastPage, page, changeCatalog]);
   const facts = useRead(LIBRARY_FACTS_URL, readLibrary);
   const { reload: reloadLibrary } = library;
   const { reload: reloadFacts } = facts;
@@ -488,6 +529,12 @@ export default function SoftwareCatalog() {
     if (!orgDeploy) return;
     const { ids, orgId } = orgDeploy;
     const clearHash = () => replaceUrl(window.location.pathname + window.location.search);
+    if (!deployPermitted) {
+      setOrgDeploy(null);
+      clearHash();
+      showToast({ type: "error", message: i18n.t("devices:deviceListV2.deploy.unavailable") });
+      return;
+    }
     if (orgId === headerOrgId) {
       setOrgDeploy(null);
       clearHash();
@@ -515,7 +562,16 @@ export default function SoftwareCatalog() {
         rereadLibrary();
         openDeployForDevices(ids);
       });
-  }, [orgDeploy, headerOrgId, organizations, orgListSettled, rereadLibrary]);
+  }, [orgDeploy, headerOrgId, organizations, orgListSettled, rereadLibrary, deployPermitted]);
+  // Devices sent here by an account that may not deploy: said at the start, or
+  // as soon as its permissions are read, not by the server at the end.
+  const deployRefused = deployDeviceIds !== undefined && !deployPermitted;
+  useEffect(() => {
+    if (!deployRefused) return;
+    setShowDeployWizard(false);
+    setDeployDeviceIds(undefined);
+    showToast({ type: "error", message: i18n.t("devices:deviceListV2.deploy.unavailable") });
+  }, [deployRefused]);
   const [editing, setEditing] = useState<SoftwareItem | null>(null);
   // For the deploy wizard, which holds a list of its own.
   const [changedPackage, setChangedPackage] = useState<{ id: string; name: string; vendor: string } | undefined>();
@@ -530,7 +586,7 @@ export default function SoftwareCatalog() {
     const over = library.data;
     setEdits((prev) => ({ over, byId: { ...(prev.over === over ? prev.byId : {}), [id]: fields } }));
     setOpenedPackage((prev) => (prev?.id === id ? { ...prev, ...fields } : prev));
-    setDeployPackage((prev) => (prev?.id === id ? { id, name: fields.name } : prev));
+    setDeployPackage((prev) => (prev?.id === id ? { ...prev, name: fields.name } : prev));
     setChangedPackage({ id, name: fields.name, vendor: fields.vendor });
     setEditing(null);
     rereadLibrary();
@@ -538,23 +594,23 @@ export default function SoftwareCatalog() {
   const librarySettled = library.data !== null || library.error !== null;
   const libraryItems = useRef(items);
   libraryItems.current = items;
-  // The package that could not be read: said once, not with each new list.
-  const unreadPackage = useRef<string | undefined>(undefined);
+  // The package that could not be read, until Retry or another list.
+  const [unreadPackage, setUnreadPackage] = useState<{ id: string; error: LoadError } | null>(null);
+  const packageUnread = unreadPackage !== null && unreadPackage.id === openPackageId;
   // An address that names a package, e.g. after a reload: the row of the list,
   // else read by its id, because the list is one page of the library.
   useEffect(() => {
-    if (unreadPackage.current !== openPackageId) unreadPackage.current = undefined;
     if (!openPackageId) {
       setOpenedPackage(null);
+      setUnreadPackage(null);
       return undefined;
     }
-    if (openedPackage?.id === openPackageId || !librarySettled) return undefined;
+    if (openedPackage?.id === openPackageId || packageUnread || !librarySettled) return undefined;
     const loaded = libraryItems.current?.find((item) => item.id === openPackageId);
     if (loaded) {
       setOpenedPackage(loaded);
       return undefined;
     }
-    if (unreadPackage.current === openPackageId) return undefined;
     let live = true;
     void (async () => {
       try {
@@ -568,23 +624,27 @@ export default function SoftwareCatalog() {
         // Null: the session ended and the auth redirect takes over.
         if (!live || !failure) return;
         if (!failure.retryable) {
+          // The server looks in the organization of the header; the package can be another one's.
+          const { organizations: known, currentOrgId } = useOrgStore.getState();
+          const organization = failure.kind === "notFound" && known.find((org) => org.id === currentOrgId)?.name;
           showToast({
             type: "warning",
             message: failure.kind === "forbidden"
               ? i18n.t("common:shared.accessDenied.message")
-              : i18n.t("policies:software.softwareCatalog.packageGone"),
+              : organization
+                ? i18n.t("policies:software.softwareCatalog.packageGoneInOrganization", { organization })
+                : i18n.t("policies:software.softwareCatalog.packageGone"),
           });
           changeCatalog({ packageId: undefined, packageTab: "details" });
           return;
         }
-        unreadPackage.current = openPackageId;
-        showToast({ type: "error", message: i18n.t("policies:software.softwareCatalog.packageNotLoaded") });
+        setUnreadPackage({ id: openPackageId, error: failure });
       }
     })();
     return () => {
       live = false;
     };
-  }, [openPackageId, openedPackage?.id, librarySettled, changeCatalog]);
+  }, [openPackageId, openedPackage?.id, packageUnread, librarySettled, changeCatalog]);
   // A chosen category stays on offer, so that the user can see why the list is empty.
   const categories = useMemo(
     () => Array.from(new Set([...(facts.data?.categories ?? []), ...(category === "all" ? [] : [category])])),
@@ -592,7 +652,7 @@ export default function SoftwareCatalog() {
   );
   const clearFilters = () => {
     setDraft(null);
-    changeCatalog({ source: undefined, search: "", category: "all" }, { push: true });
+    changeCatalog({ ...OTHER_LIST, source: undefined, search: "", category: "all" }, { push: true });
   };
   // Built-in EDR readiness: one fetch per present provider (there's one
   // integration per partner), shared by the cards and the detail panel.
@@ -625,7 +685,7 @@ export default function SoftwareCatalog() {
     // The package has its place in the order of the names, often on another
     // page: search for it, so that it is on screen.
     setDraft(null);
-    changeCatalog({ ...FIRST_CATALOG_VIEW, source: undefined, packageId: undefined, search: pkg.name.trim() }, { push: view.tab === "deployments" });
+    changeCatalog({ ...FIRST_CATALOG_VIEW, pageSize, source: undefined, packageId: undefined, search: pkg.name.trim() }, { push: view.tab === "deployments" });
     rereadLibrary();
     setShowAddModal(false);
   };
@@ -781,7 +841,7 @@ export default function SoftwareCatalog() {
         <FilterSelect
           label={i18n.t("policies:software.softwareCatalog.categoryFilterLabel")}
           value={category}
-          onChange={(event) => changeCatalog({ category: event.target.value }, { push: true })}
+          onChange={(event) => changeCatalog({ ...OTHER_LIST, category: event.target.value }, { push: true })}
           className="w-full sm:w-56"
         >
           <option value="all">
@@ -797,7 +857,7 @@ export default function SoftwareCatalog() {
           label={i18n.t("policies:software.softwareCatalog.sourceFilterLabel")}
           value={sourceFilter ?? "all"}
           onChange={(event) => changeCatalog(
-            { source: isSourceFilter(event.target.value) ? event.target.value : undefined },
+            { ...OTHER_LIST, source: isSourceFilter(event.target.value) ? event.target.value : undefined },
             { push: true },
           )}
           className="w-full sm:w-56"
@@ -819,6 +879,16 @@ export default function SoftwareCatalog() {
           title={i18n.t("policies:software.softwareCatalog.categoriesNotLoaded")}
           onRetry={facts.reload}
           testId="software-library-categories-error"
+        />
+      )}
+
+      {packageUnread && (
+        <LoadErrorState
+          size="sm"
+          error={unreadPackage.error}
+          onRetry={() => setUnreadPackage(null)}
+          title={i18n.t("policies:software.softwareCatalog.packageNotLoaded")}
+          testId="software-package-error"
         />
       )}
 
@@ -1005,8 +1075,8 @@ export default function SoftwareCatalog() {
           total={libraryTotal}
           pageRowCount={library.data?.items.length ?? 0}
           busy={library.data === null && !library.error}
-          onPageChange={(next) => setChosenPage({ key: pageKey, page: next })}
-          onPageSizeChange={setPageSize}
+          onPageChange={(next) => changeCatalog({ ...OTHER_LIST, page: next })}
+          onPageSizeChange={(next) => changeCatalog({ ...OTHER_LIST, pageSize: next })}
           testId="software-library-pager"
         />
       )}
@@ -1029,7 +1099,7 @@ export default function SoftwareCatalog() {
       {selectedSoftware && (
         <Dialog
           open={!!selectedSoftware}
-          onClose={closePackage}
+          onClose={() => leaveVersions(closePackage)}
           title={selectedSoftware.name}
           labelledBy="software-detail-title"
           maxWidth="4xl"
@@ -1086,7 +1156,7 @@ export default function SoftwareCatalog() {
               </div>
               <button
                 type="button"
-                onClick={closePackage}
+                onClick={() => leaveVersions(closePackage)}
                 aria-label={i18n.t("common:actions.close")}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-md border bg-background hover:bg-muted"
               >
@@ -1097,7 +1167,7 @@ export default function SoftwareCatalog() {
             <div className="mt-4 flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => changeCatalog({ packageTab: "details" })}
+                onClick={() => leaveVersions(() => changeCatalog({ packageTab: "details" }))}
                 className={cn(
                   "px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors",
                   packageTab === "details"
@@ -1217,10 +1287,30 @@ export default function SoftwareCatalog() {
                 ownerScope={selectedSoftware.orgId ? "organization" : "partner"}
                 canManagePartnerWide={canManagePartnerWide}
                 integrationProvider={selectedSoftware.integrationProvider}
+                packageManagers={packageManagersOf(selectedSoftware)}
+                onBusyChange={setVersionsBusy}
               />
             )}
           </div>
         </Dialog>
+      )}
+
+      {askedToLeave && (
+        <ConfirmDialog
+          open
+          variant="warning"
+          onClose={() => setAskedToLeave(null)}
+          onConfirm={() => {
+            setAskedToLeave(null);
+            askedToLeave.leave();
+          }}
+          title={i18n.t("policies:software.softwareVersionManager.leaveQuestion")}
+          message={i18n.t("policies:software.softwareVersionManager.leaveMeaning")}
+          confirmLabel={i18n.t("policies:software.softwareVersionManager.leave")}
+          cancelLabel={i18n.t("policies:software.softwareVersionManager.stay")}
+          confirmTestId="versions-leave-confirm"
+          dialogTestId="versions-leave"
+        />
       )}
 
       {confirmDelete && (
@@ -1255,7 +1345,7 @@ export default function SoftwareCatalog() {
         onStale={rereadLibrary}
       />
 
-      {showDeployWizard && (
+      {showDeployWizard && !deployRefused && (
         <Dialog
           open={showDeployWizard}
           onClose={closeDeployWizard}
@@ -1286,6 +1376,7 @@ export default function SoftwareCatalog() {
             <DeploymentWizard
               initialCatalogId={deployPackage?.id}
               initialCatalogName={deployPackage?.name}
+              initialCatalogOrgId={deployPackage?.orgId}
               initialDeviceIds={deployDeviceIds}
               changedPackage={changedPackage}
               onViewDeployment={handleViewDeployment}

@@ -131,7 +131,7 @@ describe('DeploymentWizard fleet mode', () => {
     h.fleet = { eligible: true, active: false };
     h.scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
     fetchMock.mockImplementation((url: string) => Promise.resolve(url === '/software/catalog' ? res({ data: [...CATALOG].reverse() }) : route(url)));
-    const view = render(<DeploymentWizard initialDeviceIds={['d1']} />);
+    const view = render(<DeploymentWizard />);
     await waitFor(() => expect(screen.getAllByText('Org Pkg').length).toBeGreaterThan(1));
     next();
     if (where === 'the last step') {
@@ -143,7 +143,7 @@ describe('DeploymentWizard fleet mode', () => {
     }
     h.fleet = { eligible: true, active: true };
     h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
-    view.rerender(<DeploymentWizard initialDeviceIds={['d1']} />);
+    view.rerender(<DeploymentWizard />);
     const notice = await screen.findByTestId('deployment-asked-package-notice');
     expect(notice).toHaveTextContent('“Org Pkg” is no longer selected');
     expect(notice).toHaveTextContent(/belongs to one organization/i);

@@ -201,6 +201,110 @@ it('says once what the server refused in an upload', async () => {
   fireEvent.click(screen.getByRole('button', { name: /add version/i }));
   fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.msi')] } });
   fireEvent.submit(screen.getByPlaceholderText('e.g. 1.0.0').closest('form')!);
-  await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-  expect(toastMock.mock.calls.at(-1)![0].message).toBe('Version: Too long');
+  expect((await screen.findByTestId('version-form-error')).textContent).toBe('Version: Too long');
+  expect(toastMock).not.toHaveBeenCalled();
+});
+
+describe('An added version without a clear answer', () => {
+  type Upload = Parameters<typeof uploadPackageVersion>[0];
+  const ADDED = { ...base, id: 'v-9', version: '3.0.0', isLatest: true };
+  const lands = () => { versions = [ADDED, ...versions.map((v) => ({ ...v, isLatest: false }))]; };
+  const submit = async (withFile: boolean) => {
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: /add version/i }));
+    const field = screen.getByPlaceholderText('e.g. 1.0.0');
+    fireEvent.change(field, { target: { value: '3.0.0' } });
+    if (withFile) fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.msi')] } });
+    fireEvent.submit(field.closest('form')!);
+  };
+  /** Every byte is on the server, which now makes the version; it does not see that the client goes away. */
+  const completing = (end: (options: Upload, reject: (err: Error) => void) => void) =>
+    uploadMock.mockImplementation((options) => new Promise((_resolve, reject) => {
+      options.onProgress?.(1, 1);
+      end(options, reject);
+    }));
+  const onAbort = (options: Upload, reject: (err: Error) => void) =>
+    options.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+
+  it('is on screen as the latest when it was added although the upload was cancelled', async () => {
+    completing(onAbort);
+    await submit(true);
+    await waitFor(() => expect(uploadMock).toHaveBeenCalled());
+    lands();
+    fireEvent.click(screen.getByTestId('version-form-cancel'));
+    await waitFor(() => expect(within(row('3.0.0')).getByText('Latest')).toBeInTheDocument());
+    expect(within(row('2.0.0')).queryByText('Latest')).toBeNull();
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Version 3.0.0 was added and is now the latest' }));
+    expect(screen.queryByTestId('version-unclear')).toBeNull();
+  });
+
+  it('is said to be possible while the list does not show it, and can be checked again', async () => {
+    completing(onAbort);
+    await submit(true);
+    await waitFor(() => expect(uploadMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('version-form-cancel'));
+    expect(await screen.findByTestId('version-unclear')).toHaveTextContent('Version 3.0.0 may have been added all the same');
+    lands();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(within(row('3.0.0')).getByText('Latest')).toBeInTheDocument());
+    expect(screen.queryByTestId('version-unclear')).toBeNull();
+  });
+
+  it('is on screen, and its form gone, when the connection broke at the end of the upload', async () => {
+    completing((_options, reject) => { lands(); reject(new Error('Failed to fetch')); });
+    await submit(true);
+    await waitFor(() => expect(within(row('3.0.0')).getByText('Latest')).toBeInTheDocument());
+    expect(screen.queryByPlaceholderText('e.g. 1.0.0')).toBeNull();
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['the answer to a version with an address is lost', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a gateway answers in place of the server', () => new Response('<html>', { status: 504 })],
+    ['a page of something else comes back as a success', () => new Response('<html>', { status: 200 })],
+  ])('is said to be possible when %s', async (_case, answer) => {
+    write = answer;
+    await submit(false);
+    expect(await screen.findByTestId('version-unclear')).toHaveTextContent('Version 3.0.0 may have been added all the same');
+    // The typed version is kept.
+    expect(screen.getByPlaceholderText('e.g. 1.0.0')).toHaveValue('3.0.0');
+    expect(reads()).toBe(2);
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('is not suspected after a clear refusal, or a cancel before every byte was sent', async () => {
+    write = () => json({ error: 'Version 3.0.0 already exists' }, 409);
+    await submit(false);
+    expect(await screen.findByTestId('version-form-error')).toHaveTextContent('already exists');
+    expect(screen.queryByTestId('version-unclear')).toBeNull();
+    fireEvent.click(screen.getByTestId('version-form-cancel'));
+
+    uploadMock.mockImplementation((options) => new Promise((_resolve, reject) => {
+      options.onProgress?.(0, 1);
+      onAbort(options, reject);
+    }));
+    fireEvent.click(screen.getByRole('button', { name: /add version/i }));
+    const field = screen.getByPlaceholderText('e.g. 1.0.0');
+    fireEvent.change(field, { target: { value: '3.0.0' } });
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.msi')] } });
+    fireEvent.submit(field.closest('form')!);
+    await waitFor(() => expect(uploadMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('version-form-cancel'));
+    await act(async () => {});
+    expect(screen.queryByTestId('version-unclear')).toBeNull();
+  });
+});
+
+describe('The question about the latest version of a package from a package manager', () => {
+  it('says that policies follow the package manager there', async () => {
+    await renderLoaded({ packageManagers: ['winget', 'Homebrew'] });
+    ask('1.0.0');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Where winget or Homebrew installs this package, policies follow it and not this mark.');
+  });
+
+  it('says nothing of it for other packages', async () => {
+    await renderLoaded();
+    ask('1.0.0');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('not this mark');
+  });
 });
