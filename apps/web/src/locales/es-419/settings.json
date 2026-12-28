@@ -3,10 +3,18 @@
     "live": {
       "label": "Actualizando en vivo"
     },
+    "organization": {
+      "refused": "No se puede mostrar esta organización.",
+      "showAll": "Mostrar todas las organizaciones",
+      "otherInLink": "Este enlace es de {{linked}}, pero en el encabezado está seleccionada {{current}}. Está viendo {{current}}.",
+      "unknownInLink": "Este enlace es de una organización que usted no puede ver. Está viendo {{current}}, la organización seleccionada en el encabezado.",
+      "switchTo": "Cambiar a {{name}}",
+      "stay": "Seguir en {{name}}"
+    },
     "list": {
       "clearFilters": "Borrar filtros",
       "emptyDescription": "Las ejecuciones activadas por alertas, horarios, tickets y acciones manuales aparecerán aquí una vez que un agente las ejecute.",
-      "emptyFilteredDescription": "Ninguna ejecución coincide con estos filtros. Prueba con otro agente o estado.",
+      "emptyFilteredDescription": "Ninguna ejecución coincide con estos filtros. Cambia o borra los filtros.",
       "emptyConfigureLink": "Configurar agentes de IA",
       "columns": {
         "started": "Iniciado",

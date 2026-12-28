@@ -3429,6 +3429,13 @@
       "confirmBody": "Retired steps are no longer suggested and leave this list."
     },
     "empty": "No fixes remembered yet. Fixes appear here after they are run and their outcome is observed.",
+    "sort": {
+      "reading": "Reading all fixes to sort them…",
+      "off": "Show without sorting",
+      "partial": "Only {{shown}} of {{total}} fixes were read and sorted. Filter the list to sort the rest.",
+      "failed": "The fixes could not all be read, so they are not sorted.",
+      "changed": "The list changed while it was read, so a fix can be missing."
+    },
     "loadMore": "Load more",
     "never": "Never",
     "retry": "Try again",

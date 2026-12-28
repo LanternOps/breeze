@@ -3426,6 +3426,13 @@
       "confirmBody": "Les étapes retirées ne sont plus suggérées et quittent cette liste."
     },
     "empty": "Aucun correctif mémorisé pour l’instant. Les correctifs apparaissent ici après leur exécution et l’observation de leur résultat.",
+    "sort": {
+      "reading": "Lecture de tous les correctifs pour les trier…",
+      "off": "Afficher sans tri",
+      "partial": "Seuls {{shown}} correctifs sur {{total}} ont été lus et triés. Filtrez la liste pour trier les autres.",
+      "failed": "Les correctifs n'ont pas tous pu être lus, ils ne sont donc pas triés.",
+      "changed": "La liste a changé pendant la lecture, un correctif peut donc manquer."
+    },
     "loadMore": "Charger plus",
     "never": "Jamais",
     "retry": "Réessayer",
