@@ -1,0 +1,8 @@
+{
+  "states": {
+    "open": "Offen",
+    "in_progress": "In Bearbeitung",
+    "contained": "Eingedämmt",
+    "closed": "Geschlossen"
+  }
+}

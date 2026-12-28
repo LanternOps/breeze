@@ -1,0 +1,8 @@
+{
+  "states": {
+    "open": "Open",
+    "in_progress": "In progress",
+    "contained": "Contained",
+    "closed": "Closed"
+  }
+}
