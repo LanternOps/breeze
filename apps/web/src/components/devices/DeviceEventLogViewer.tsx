@@ -498,16 +498,16 @@ export default function DeviceEventLogViewer({
 
               return (
                 <div key={activity.id} data-testid="event-log-row" className="group">
-                  {/* The click of the row's button is taken here, so that the space around the mark opens the row as well. */}
+                  {/* The click of the row's button is taken here, so that the space around the mark opens the row as well. Its focus ring is drawn here too, around the whole row. */}
                   <div
                     onClick={() =>
                       setExpandedId(isExpanded ? null : activity.id)
                     }
-                    className="cursor-pointer py-3 transition hover:bg-muted/50"
+                    className={`cursor-pointer py-3 transition hover:bg-muted/50 group-first:rounded-t-lg ${isExpanded ? "" : "group-last:rounded-b-lg"} has-[>button:focus-visible]:outline-2 has-[>button:focus-visible]:-outline-offset-2 has-[>button:focus-visible]:outline-ring`}
                   >
                     <button
                       type="button"
-                      className="flex w-full items-start gap-3 px-4 text-left"
+                      className="flex w-full items-start gap-3 px-4 text-left focus-visible:outline-hidden"
                     >
                       {/* Result dot */}
                       <div className="mt-1.5">

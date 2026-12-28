@@ -53,9 +53,25 @@ const POPOVER_GAP_PX = 4;
 const VIEWPORT_MARGIN_PX = 8;
 
 /**
+ * How many of the four edges of the mark can be seen: none that a scrolling
+ * list, the window or an element over the mark (a sticky bar) hides. The
+ * middles of the edges, because the corners are round.
+ */
+function visibleEdges(mark: HTMLElement, popover: HTMLElement): number {
+  const { left, right, top, bottom } = mark.getBoundingClientRect();
+  const x = (left + right) / 2;
+  const y = (top + bottom) / 2;
+  return [[left + 1, y], [right - 1, y], [x, top + 1], [x, bottom - 1]].filter(([px, py]) => {
+    // While the page scrolls the popover can lie over the mark until it is placed again.
+    const hit = document.elementsFromPoint(px!, py!).find((element) => !popover.contains(element));
+    return hit !== undefined && mark.contains(hit);
+  }).length;
+}
+
+/**
  * The button's name is the label and its description is the sentence, so screen
  * readers have the sentence with the popover closed; the popover repeats it for
- * the eye only. The popover is portalled with `position: fixed`, because the
+ * the eye only, so no `aria-expanded` announces it. The popover is portalled with `position: fixed`, because the
  * marks sit in lists and tables that scroll and would cut it off.
  */
 function MarkWithSentence({ outcome, sentence, className }: MarkProps & { sentence: string }) {
@@ -79,6 +95,8 @@ function MarkWithSentence({ outcome, sentence, className }: MarkProps & { senten
       if (event.key !== 'Escape') return;
       event.stopPropagation();
       setOpen(false);
+      // A press on the popover's text took the focus off the mark.
+      markRef.current?.focus({ preventScroll: true });
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
@@ -104,26 +122,26 @@ function MarkWithSentence({ outcome, sentence, className }: MarkProps & { senten
         left: Math.max(VIEWPORT_MARGIN_PX, Math.min(mark.left, viewportWidth - width - VIEWPORT_MARGIN_PX)),
       });
     };
-    // The popover stands outside the list, so the list does not hide it together with the mark.
-    const onScroll = (event: Event) => {
-      const list = event.target;
-      if (markRef.current && list instanceof Element && list.contains(markRef.current)) {
-        const mark = markRef.current.getBoundingClientRect();
-        const box = list.getBoundingClientRect();
-        if (mark.bottom <= box.top || mark.top >= box.bottom || mark.right <= box.left || mark.left >= box.right) {
-          setOpen(false);
-          return;
-        }
+    // Closes when less of the mark can be seen than before. More of it is the browser
+    // that scrolls a mark into view which was cut off when it was pressed.
+    let seen = markRef.current && popoverRef.current ? visibleEdges(markRef.current, popoverRef.current) : 0;
+    const onMove = () => {
+      if (!markRef.current || !popoverRef.current) return;
+      const now = visibleEdges(markRef.current, popoverRef.current);
+      if (now < seen) {
+        setOpen(false);
+        return;
       }
+      seen = now;
       place();
     };
     place();
     // Capture phase: a scroll inside any container moves the mark, and scroll events do not bubble.
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', place);
+    window.addEventListener('scroll', onMove, true);
+    window.addEventListener('resize', onMove);
     return () => {
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', onMove, true);
+      window.removeEventListener('resize', onMove);
     };
   }, [open, sentence]);
 
@@ -141,7 +159,6 @@ function MarkWithSentence({ outcome, sentence, className }: MarkProps & { senten
         data-outcome={outcome}
         aria-label={label}
         aria-describedby={sentenceId}
-        aria-expanded={open}
         onClick={(event) => {
           event.stopPropagation();
           setOpen((value) => !value);
@@ -156,11 +173,12 @@ function MarkWithSentence({ outcome, sentence, className }: MarkProps & { senten
           MARK_CLASS,
           'cursor-pointer text-left hover:bg-warning/25 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
           className,
+          'min-h-6',
         )}
       >
         <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span aria-hidden="true">{label}</span>
-        <span id={sentenceId} className="sr-only">{sentence}</span>
+        <span id={sentenceId} aria-hidden="true" className="sr-only">{sentence}</span>
       </button>
       {open && createPortal(
         <div
