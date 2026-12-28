@@ -1,6 +1,6 @@
 ---
 title: One list of network assets, for all organizations
-status: Draft, waiting for the owner's answers (section 11)
+status: Approved (2026-12-28)
 date: 2026-12-28
 issues: "#15038"
 related: "The shared list (web-ui/2026-12-11-shared-list-component-spec.md), which left these tables for later; #13018 (Printers), #14512 (site filter on Monitoring), #15595 (a list read page by page)"
@@ -103,7 +103,7 @@ permission, failed); a phone layout; a bulk bar; list state in the address. It n
 | Idea | Discovery and Monitoring become filters of the network class | A shared list; each page is a preset of it | Add organization, site, pages to each table |
 | Cost | Large: new fields, filters, bulk actions and row states in the device query | Medium: one read, one list, three pages | Small at first, then three times for every later change |
 | What breaks | The network class would have to show pending, dismissed and linked assets, so device counts change everywhere and a linked asset appears beside its own device | Chip counts on Discovery get fewer (section 5.3) | Nothing |
-| What stays wrong | Asset actions (approve, dismiss, SNMP) sit among device actions that do not fit | Two pages still show one object (question 1) | Three definitions of one object, against rule 1 of `docs/agents/ui-coherence.md` |
+| What stays wrong | Asset actions (approve, dismiss, SNMP) sit among device actions that do not fit | Two pages still show one object (decision 1) | Three definitions of one object, against rule 1 of `docs/agents/ui-coherence.md` |
 
 **Recommendation: B.** Against A, verified in `services/deviceListQuery/`: the network class holds only approved assets
 without a linked device, while Discovery also needs the pending, dismissed and linked ones. The status of a network row
@@ -167,7 +167,7 @@ for a state that needs attention; "Approved", "Active" and "Collecting" become p
   type with its number of waiting assets; Monitoring its four of today; Printers its cards. A tile counts the chosen
   organization (or all) and site. Pressing it **replaces** the filter and the search, so its number equals the list it
   opens. The choices of the profile field keep their numbers.
-- **What is lost:** on Discovery, the numbers beside each subnet (question 4), those beside a type for assets already
+- **What is lost:** on Discovery, the numbers beside each subnet (decision 4), those beside a type for assets already
   decided, the response time (it stays on the record) and the tint of pending rows. On all three, a click beside the
   name no longer opens the record; the name does, and Enter on the row. Reachability cannot be filtered or sorted, as
   today, and its header says so.
@@ -184,7 +184,7 @@ matching" is not offered: nobody should decide on rows they have not seen.
 
 - **Approve** may cover several customers. A question first lists the count for each customer ("Contoso 12, Fabrikam
   3"). It is all or nothing: one that cannot be changed means none is.
-- **Dismiss** takes one customer at a time (question 3). With rows of several, the button is disabled and says why
+- **Dismiss** takes one customer at a time (decision 3). With rows of several, the button is disabled and says why
   (`sameOrg`). A dismissed asset raises no Discovery alert later and leaves the Devices and Printers lists.
 
 ## 6. Page by page
@@ -317,9 +317,9 @@ whether it met its limit. If one does not, the index is a small migration of its
 
 - The two new reads answer for the chosen organization, or for all the person can open.
 - `bulk-approve`, one organization today, takes the organizations of its assets when no `orgId` is sent. The rows are
-  locked and checked, and all change or none. `bulk-dismiss` stays as it is (question 3); the list sends the
+  locked and checked, and all change or none. `bulk-dismiss` stays as it is (decision 3); the list sends the
   organization of the ticked rows.
-- Profiles, jobs, map and monitors stay with one organization (question 5).
+- Profiles, jobs, map and monitors stay with one organization (decision 5).
 - **Older agents:** nothing changes; where one reported no model or web page, the cell shows a missing value, as now.
 
 ## 9. What goes away
@@ -377,13 +377,15 @@ may only read.
 | 9 | Each tab with All organizations: list or message, and no request that needs an organization. Templates: use unknown, Delete disabled, a refused delete says why. The header line | Choose All organizations, search a MAC, open the organization from the row, go Back, approve assets of two customers, open each tab |
 | 10 | Guard: no table of network assets outside the shared list. Link producers give addresses the page reads | The network links of a site and an organization record |
 
-## 11. Owner questions
+## 11. Decisions
 
-| # | Question | Recommendation | If nobody answers |
-|---|---|---|---|
-| 1 | Discovery and Monitoring now show the same list with different starting points. Should they stay two pages? | Yes, for now. Decide after people have used it; the shared list makes a merge small | Two pages stay |
-| 2 | May one bulk approval cover several customers? It is all or nothing, and shows the count for each customer before it runs | Yes. It is the first situation in section 2 | Built as recommended |
-| 3 | May one bulk **dismissal** cover several customers? A dismissed asset raises no Discovery alert later | No. A mistake is silent, so one customer at a time | One customer at a time |
-| 4 | Is it acceptable to lose the numbers beside each subnet on Discovery? | Yes. The subnets stay as filter choices | They go away |
-| 5 | Should Profiles, Jobs, Network changes, Baselines and Results also work with All organizations? | Later, as separate work. Network changes first, because its read already takes several | They ask for an organization in their tab |
-| 6 | Is a "Not responding" filter needed soon? | Not in this work. It needs a stored reachability state, which is a design of its own | The column is shown but cannot be filtered |
+The owner approved these on 2026-12-28.
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | Discovery and Monitoring stay two pages, for now. This is looked at again after people have used them | The shared list makes a later merge small |
+| 2 | One bulk approval may cover several customers. It is all or nothing, and shows the count for each customer before it runs | It is the first situation in section 2 |
+| 3 | One bulk **dismissal** covers one customer at a time | A dismissed asset raises no Discovery alert later, so a mistake is silent |
+| 4 | The numbers beside each subnet on Discovery go away | The subnets stay as filter choices |
+| 5 | Profiles, Jobs, Network changes, Baselines and Results work with All organizations later, as separate work. Until then they ask for an organization in their tab | Network changes comes first, because its read already takes several |
+| 6 | No "Not responding" filter in this work. The column is shown but cannot be filtered | It needs a stored reachability state, which is a design of its own |
