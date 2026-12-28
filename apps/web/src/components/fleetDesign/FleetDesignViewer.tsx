@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { FleetDesignAutomationEntry, FleetDesignLegacyItem, FleetDesignOutcome } from "@breeze/shared";
 import { getDeviceFunctionLabel } from "@/lib/deviceFunctions";
+import { getDeviceRoleLabel } from "@/lib/deviceRoles";
 import { EntityLink } from "../shared/EntityLink";
 import type { UseDesignSelectionResult } from "./useDesignSelection";
 
@@ -98,8 +99,8 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
   const { sections } = outcome;
   const roleCorrectionLabel = (rc: FleetDesignOutcome["sections"]["unsure"]["roleCorrections"][number]) => (
     <>
-      <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? rc.deviceId} />{" "}
-      {t("items.roleCorrectionLabel", { from: rc.currentRole, to: rc.proposedRole })}
+      <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? t("items.unnamedDevice")} />{" "}
+      {t("items.roleCorrectionLabel", { from: getDeviceRoleLabel(rc.currentRole), to: getDeviceRoleLabel(rc.proposedRole) })}
     </>
   );
   const evidenceTitles: Record<string, string> = {
@@ -289,7 +290,7 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
             <ul className="mt-1 list-disc space-y-1 pl-5">
               {sections.unsure.unreachableDevices.map((id) => (
                 <li key={id}>
-                  <EntityLink kind="device" id={id} name={deviceNames[id] ?? id} className={deviceNames[id] ? undefined : "font-mono text-xs"} />
+                  <EntityLink kind="device" id={id} name={deviceNames[id] ?? t("items.unnamedDevice")} />
                 </li>
               ))}
             </ul>

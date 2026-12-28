@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Execuções vinculadas",
-      "empty": "Ainda não há execuções vinculadas."
+      "empty": "Ainda não há execuções vinculadas.",
+      "numbered": "Execução {{number}}"
     },
     "notFound": {
       "title": "Tarefa não encontrada",
@@ -171,6 +172,7 @@
     "loadFailed": "Falha ao carregar as tarefas.",
     "empty": "Ainda não há tarefas de IA.",
     "emptyHint": "As tarefas que você inicia pela Biblioteca, por um chamado, um contato ou um alerta aparecem aqui.",
+    "allStates": "Todos os estados",
     "loadMore": "Carregar mais",
     "loadMoreFailed": "Falha ao carregar mais tarefas.",
     "refreshFailed": "Não foi possível atualizar as tarefas. A lista as mostra como estavam em {{time}}."
@@ -220,6 +222,8 @@
       "offboard": "Desligar uma pessoa",
       "notEnabled": "Esta receita não está habilitada nesta implantação.",
       "fromDeviceOrAlert": "Inicie esta receita a partir de um dispositivo ou de um alerta.",
+      "openDevices": "Abrir dispositivos",
+      "openAlerts": "Abrir alertas",
       "onboard": "Admitir uma pessoa"
     },
     "recipe": {
@@ -235,6 +239,8 @@
   "startRecipe": {
     "title": "Desligar uma pessoa",
     "close": "Fechar",
+    "unnamedContact": "Contato sem nome",
+    "unnamedSite": "Local sem nome",
     "person": {
       "label": "Pessoa que está saindo",
       "hintLabel": "Nome ou e-mail",
@@ -427,6 +433,7 @@
         "effects": "Aprovar e fazer as alterações",
         "manualWork": "Trabalho do checklist",
         "verifyOutcome": "Verificar o resultado",
+        "observe": "Observar",
         "document": "Escrever o registro",
         "confirmDetails": "Confirmar os dados da nova pessoa",
         "createAccounts": "Aprovar e criar as contas",

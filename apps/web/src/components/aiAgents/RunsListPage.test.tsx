@@ -249,6 +249,21 @@ describe('RunsListPage', () => {
     // per viewport — see "RunsListPage mobile cards") also shows the org
     // name once per row, so an unscoped count would double.
     expect(within(screen.getByTestId('runs-list-table-wrapper')).getAllByText('Acme Corp')).toHaveLength(2);
+    // A long name is cut, not the last columns; the whole of it is the title.
+    expect(within(screen.getByTestId('runs-list-row-run-1')).getByText('Acme Corp').closest('td')).toHaveClass('max-w-48');
+    expect(within(screen.getByTestId('runs-list-row-run-1')).getByText('Acme Corp').closest('td')).toHaveAttribute('title', 'Acme Corp');
+  });
+
+  it('links the organization of a run, in the table and on the card, without opening the run', async () => {
+    mockEndpoints({ runs: [RUN_1, { ...RUN_1, id: 'run-8', orgName: null }] });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    for (const id of ['runs-list-row-run-1', 'runs-list-card-run-1']) {
+      expect(within(screen.getByTestId(id)).getByRole('link', { name: 'Acme Corp' }))
+        .toHaveAttribute('href', `/organizations/${RUN_1.orgId}`);
+    }
+    // No name in the answer: no link that says nothing.
+    expect(within(screen.getByTestId('runs-list-row-run-8')).queryByTestId('org-record-link')).toBeNull();
   });
 
   // Phase 2 wave P2-2 (#4189, Task 14) — a sweep-profile run is a fleet-wide
@@ -1356,6 +1371,8 @@ describe('RunsListPage trigger', () => {
     render(<RunsListPage />);
     const row = await screen.findByTestId('runs-list-row-run-1');
     expect(row).toHaveTextContent('Alert');
-    expect(within(row).getAllByRole('link')).toHaveLength(1);
+    // The run and its organization; nothing for the alert.
+    expect(within(row).getAllByRole('link').map((link) => link.getAttribute('href')))
+      .toEqual(['/ai-agents/runs/run-1', '/organizations/org-1']);
   });
 });

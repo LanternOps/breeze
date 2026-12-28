@@ -50,6 +50,8 @@ import { TicketProposalCard } from './TicketProposalCard';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
 import { isStoppableRunStatus, stopReasonLabel, useStopRun } from './StopRunControl';
+import { RunAgainButton, useCanRunAgain } from './RunAgainControl';
+import { OrgNameLink } from './OrgNameLink';
 import { runFailureReason } from './runFailureReason';
 
 interface RunDetailPageProps {
@@ -308,7 +310,7 @@ function RunProgressList({
             data-testid={`run-detail-progress-${entry.ordinal}`}
           >
             <span className="text-xs tabular-nums text-muted-foreground">
-              {new Date(entry.at).toLocaleTimeString()}
+              {formatTime(entry.at, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </span>
             <span>{entry.label}</span>
           </li>
@@ -1523,6 +1525,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     void refreshSilently();
   }, [refreshSilently]);
   const stopRun = useStopRun({ onSettled: handleStopSettled });
+  const mayRunAgain = useCanRunAgain();
 
   /**
    * UI critique finding #7 — the browser tab title was a static "Run Detail"
@@ -1742,7 +1745,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
         <PageHeader
           icon={<Bot className="h-5 w-5" />}
           title={t('aiAgentsRuns.detail.header.title', { agent: run.agentName ?? t('aiAgentsPage.runs.noAgent') })}
-          actions={showStop && (
+          actions={showStop ? (
           <button
             type="button"
             data-testid="run-stop-button"
@@ -1752,7 +1755,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
           >
             {t('aiAgentsRuns.stop.action')}
           </button>
-          )}
+          ) : mayRunAgain(run) ? <RunAgainButton run={run} /> : undefined}
         />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-sm font-normal text-muted-foreground" data-testid="run-detail-header-started">
@@ -1849,6 +1852,10 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
               run.summary ? 'mt-4 lg:mt-0 lg:w-72 lg:flex-none lg:grid-cols-2' : 'mt-4'
             }`}
           >
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">{t('common:labels.organization')}</dt>
+              <dd><OrgNameLink orgId={run.orgId} /></dd>
+            </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.device')}</dt>
               <dd>
