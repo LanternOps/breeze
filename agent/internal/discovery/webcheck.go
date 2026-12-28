@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"net/url"
@@ -21,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/netguard"
@@ -142,7 +144,7 @@ produce:
 type webReply struct {
 	status   int  // 0: no HTTP answer
 	spokeTLS bool // something that begins as TLS does, whatever became of it
-	silent   bool // no byte within the limit of a TLS attempt: it may only be slow
+	silent   bool // no byte within the limit: it may only be slow
 	hint     tlsHint
 	chain    []*x509.Certificate
 	// unknown: the port was not asked, because of the guard, the time or a connection
@@ -178,6 +180,8 @@ func checkWebPort(ctx context.Context, b *netguard.Binding, ip string, port int,
 		server.Scheme, server.TLS = "https", trustOf(secure.chain, ip, b != nil)
 	case plain.unknown, plain.status == 0 && secure.unknown:
 		return WebCheck{}
+	case plain.status == 0 && plain.silent != secure.silent:
+		return WebCheck{} // it reacts to one, and may be slow with the other
 	case plain.status == 0:
 		server = nil
 	case plain.hint != noHint && secure.spokeTLS:
@@ -256,8 +260,7 @@ func (p *webProbe) askOnce(ctx context.Context, secure bool, first, end time.Tim
 		// would be one more for a small device.
 		client := tls.Client(seen, &tls.Config{ServerName: p.ip, InsecureSkipVerify: true}) //nolint:gosec
 		if err := client.Handshake(); err != nil {
-			var netErr net.Error
-			reply.silent = len(seen.first) == 0 && errors.As(err, &netErr) && netErr.Timeout()
+			reply.silent = len(seen.first) == 0 && isTimeout(err)
 			return reply
 		}
 		reply.chain = client.ConnectionState().PeerCertificates
@@ -273,6 +276,7 @@ func (p *webProbe) askOnce(ctx context.Context, secure bool, first, end time.Tim
 	answer := bufio.NewReader(io.LimitReader(conn, webLineLimit))
 	line, err := answer.ReadString('\n')
 	if err != nil {
+		reply.silent = len(seen.first) == 0 && isTimeout(err)
 		return reply
 	}
 	if match := statusLine.FindStringSubmatch(line); match != nil {
@@ -286,6 +290,11 @@ func (p *webProbe) askOnce(ctx context.Context, secure bool, first, end time.Tim
 		reply.hint = p.redirectHint(locationIn(answer))
 	}
 	return reply
+}
+
+func isTimeout(err error) bool {
+	netErr, ok := errors.AsType[net.Error](err)
+	return ok && netErr.Timeout()
 }
 
 // locationIn reads the headers up to the Location. It is empty when there is none
@@ -409,7 +418,7 @@ func (s *Scanner) checkWeb(ctx context.Context, hosts map[string]*DiscoveredHost
 	s.fillMACs(ctx, hosts) // the system may forget a neighbour while this runs
 	s.scanned = scannedAddresses(scanned)
 	if s.config.webExtras {
-		complete := scanAddedPorts(ctx, b, slices.Sorted(maps.Keys(hosts)), found, s.config.Timeout, s.config.Concurrency)
+		complete := scanAddedPorts(ctx, b, slices.Collect(maps.Keys(hosts)), found, s.config.Timeout, s.config.Concurrency)
 		for addr := range s.scanned {
 			if !complete[addr.String()] { // an empty list would call the added ports closed
 				delete(s.scanned, addr)
@@ -432,6 +441,8 @@ func scanAddedPorts(scan context.Context, b *netguard.Binding, ips []string, fou
 		ip   string
 		port int
 	}
+	// Another order each time, so that a limit does not always leave out the same hosts.
+	rand.Shuffle(len(ips), func(i, j int) { ips[i], ips[j] = ips[j], ips[i] })
 	jobs := make(chan job)
 	tried := make(map[string]int, len(ips))
 	var mu sync.Mutex
@@ -476,6 +487,20 @@ produce:
 	return complete
 }
 
+// saysClosed tells what a closed port or an absent host gives from a failure of this
+// computer, such as no free socket or no network.
+func saysClosed(err error) bool {
+	if isTimeout(err) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EHOSTDOWN) {
+		return true
+	}
+	number, _ := errors.AsType[syscall.Errno](err)
+	switch number { // Windows: timed out, refused, host down, host unreachable
+	case 10060, 10061, 10064, 10065:
+		return true
+	}
+	return false
+}
+
 // tryAddedPort is scanPort that also tells whether it could try: known is false when the
 // end of the pass or the guard is why there was no connection.
 func tryAddedPort(ctx context.Context, b *netguard.Binding, ip string, port int, timeout time.Duration) (open, known bool) {
@@ -495,7 +520,7 @@ func tryAddedPort(ctx context.Context, b *netguard.Binding, ip string, port int,
 	}
 	conn, err := openers.dialTCP(ctx, b, net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
 	if err != nil {
-		return false, !cut && ctx.Err() == nil && (report == nil || report.Err() == nil)
+		return false, !cut && ctx.Err() == nil && (report == nil || report.Err() == nil) && saysClosed(err)
 	}
 	_ = conn.Close()
 	return true, true

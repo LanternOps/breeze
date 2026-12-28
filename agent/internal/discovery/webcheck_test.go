@@ -10,12 +10,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -56,7 +58,7 @@ func (l *fakeLAN) dial(ctx context.Context, b *netguard.Binding, address string,
 	}
 	l.mu.Unlock()
 	if target == "" {
-		return nil, errFixture
+		return nil, errClosed
 	}
 	if l.before != nil {
 		if err := l.before(ctx, address); err != nil {
@@ -69,6 +71,9 @@ func (l *fakeLAN) dial(ctx context.Context, b *netguard.Binding, address string,
 	}
 	return &notingConn{Conn: conn, lan: l, address: address}, nil
 }
+
+// errClosed is what a closed port says.
+var errClosed = &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 
 type notingConn struct {
 	net.Conn
@@ -126,6 +131,17 @@ func answers(text string) func(net.Conn) {
 		if r, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
 			_, _ = io.WriteString(conn, forHost(text, r))
 		}
+	}
+}
+
+// onlyFor hangs up on a request that begins with this byte, and says nothing to others.
+func onlyFor(first byte) func(net.Conn) {
+	return func(conn net.Conn) {
+		r := bufio.NewReader(conn)
+		if got, _ := r.Peek(1); len(got) == 1 && got[0] != first {
+			_, _ = io.Copy(io.Discard, r)
+		}
+		_, _ = r.Discard(r.Buffered())
 	}
 }
 
@@ -360,6 +376,8 @@ func TestWebCheck_WhatDevicesAnswer(t *testing.T) {
 		{"old TLS that says nothing over HTTP", 443, secureDevice(oldTLSReply, oldTLS, page), "null"},
 		{"silent", 80, silentDevice, "null"},
 		{"silent, HTTPS usual", 443, silentDevice, "null"},
+		{"slow hello, hangs up on HTTP", 443, onlyFor('G'), "absent"},
+		{"hangs up on TLS, slow over HTTP", 80, onlyFor(0x16), "absent"},
 		{"other bytes without a line end", 8000, func(conn net.Conn) { _, _ = io.WriteString(conn, "\xff\xfd\x18"); silentDevice(conn) }, "null"},
 		{"SSH", 8080, bannerDevice, "null"},
 		{"hangs up", 5000, func(net.Conn) {}, "null"},
@@ -1023,9 +1041,25 @@ func TestTryAddedPort_KnowsWhatItTried(t *testing.T) {
 		openers.dialTCP = func(context.Context, *netguard.Binding, string, time.Duration) (net.Conn, error) { return nil, dial() }
 		return tryAddedPort(ctx, &b, "192.168.1.20", 8080, time.Second)
 	}
-	closed := func() error { return errFixture }
+	closed := func() error { return errClosed }
 	if open, known := try(t.Context(), nil, closed); open || !known {
 		t.Error("closed", open, known)
+	}
+	for _, c := range []struct {
+		err   error
+		known bool
+	}{
+		{os.ErrDeadlineExceeded, true},
+		{syscall.EHOSTUNREACH, true},
+		{syscall.Errno(10061), true}, // Windows: refused
+		{syscall.EMFILE, false},      // this computer could not even ask
+		{syscall.EADDRNOTAVAIL, false},
+		{syscall.ENETUNREACH, false},
+		{errFixture, false},
+	} {
+		if _, known := try(t.Context(), nil, func() error { return &net.OpError{Op: "dial", Err: c.err} }); known != c.known {
+			t.Errorf("%v: known %t", c.err, known)
+		}
 	}
 	if _, known := try(t.Context(), func(b *netguard.Binding) {
 		b.Proven = func(context.Context, time.Duration) error { return netguard.ErrNetworkChanged }
@@ -1034,7 +1068,7 @@ func TestTryAddedPort_KnowsWhatItTried(t *testing.T) {
 	}
 	next, report := context.WithCancel(t.Context())
 	if _, known := try(t.Context(), func(b *netguard.Binding) { b.Reported = func() (bool, context.Context) { return false, next } },
-		func() error { report(); return errFixture }); known {
+		func() error { report(); return errClosed }); known {
 		t.Error("a report ended the connect")
 	}
 	short, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
