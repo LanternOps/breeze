@@ -69,6 +69,8 @@ export const INSTALL_BOUNDARY_RESET_COLUMNS = {
   editionMigrationDispatchedAt: null,
   uninstallIntentAt: null,
   lastPatchScanAt: null,
+  // The new installation has its own backlog of Windows CVEs.
+  windowsCvesCheckedAt: null,
 } as const satisfies Partial<typeof devices.$inferInsert>;
 
 export const deviceRowHandler: BoundaryHandler = {

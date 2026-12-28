@@ -138,6 +138,12 @@ export const devices = pgTable('devices', {
   // row (deviceInstallBoundary). NULL = no such report yet, for example an
   // agent that does not send one; see services/patchScanEvidence.ts.
   lastPatchScanAt: timestamp('last_patch_scan_at', { withTimezone: true }),
+  /**
+   * When the Windows CVE pass first judged this device (#2291). What it finds on
+   * that first pass is the backlog and publishes no events; a fully patched device
+   * has no findings that could tell the two apart. Server-owned.
+   */
+  windowsCvesCheckedAt: timestamp('windows_cves_checked_at', { withTimezone: true }),
   enrolledAt: timestamp('enrolled_at').defaultNow().notNull(),
   // #8318 wave T2: when the CURRENT install enrolled. enrolled_at is the row's
   // first enrollment and never moves; a re-enroll onto this row (the agent
