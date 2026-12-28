@@ -250,7 +250,7 @@ export default function AdminAuditPage() {
         </FilterSelect>
       </div>
 
-      {fleet.error && fleet.error.kind !== "forbidden" && (
+      {!read.error && fleet.error && fleet.error.kind !== "forbidden" && (
         <ReadFailed
           variant="warning"
           message={summary ? t("common:stateParts.error.refreshFailed") : t("securityAdminAuditPage.countsFailed")}
