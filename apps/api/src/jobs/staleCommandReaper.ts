@@ -231,6 +231,12 @@ export async function propagateTimedOutDeviceCommand(params: {
   errorMsg: string;
   completedAt: Date;
   kind?: 'expired' | 'timeout';
+  /**
+   * The device never claimed the command. Not the same as `kind`: a row with no
+   * `deliver_by` that was never claimed ages out on the execution clock and is
+   * reported as a `timeout`. Omitted: true for `expired` only.
+   */
+  neverDelivered?: boolean;
   /** Needed to fail an owning `backup_jobs` row (#7105); omitted = skipped. */
   commandType?: string;
   deviceId?: string | null;
@@ -440,6 +446,27 @@ export async function propagateTimedOutDeviceCommand(params: {
       if (runId) await withDbTransactionIfHeld(() => settleRemovalTarget(db, { runId, deviceId }));
     } catch (err) {
       console.error(`[StaleCommandReaper] Failed to settle the removal target for timed-out uninstall ${commandId}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  // #15470: a CIS fix that expired undelivered or never answered leaves its
+  // remediation action `in_progress` forever otherwise. Contained like the
+  // blocks above, inside withDbTransactionIfHeld for the manual
+  // mark-timed-out route's request transaction. A late real result still
+  // overwrites the closed action.
+  if (params.commandType === CommandTypes.APPLY_CIS_REMEDIATION) {
+    try {
+      const { settleCisRemediationWithoutResult } = await import('../services/cisRemediationSettle');
+      const neverDelivered = params.neverDelivered ?? params.kind === 'expired';
+      await withDbTransactionIfHeld(() => settleCisRemediationWithoutResult(db, {
+        commandId,
+        actionId: params.payload?.actionId,
+        end: neverDelivered ? 'not_delivered' : 'no_answer',
+        completedAt,
+      }));
+    } catch (err) {
+      console.error(`[StaleCommandReaper] Failed to close the CIS remediation for timed-out command ${commandId}:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
     }
   }
@@ -814,6 +841,7 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         errorMsg,
         completedAt,
         kind,
+        neverDelivered: cmd.status === 'pending',
         commandType: cmd.type,
         deviceId: cmd.deviceId,
       });
@@ -2125,6 +2153,11 @@ async function reapRemovalTargets(): Promise<number> {
   return repairRemovalTargets();
 }
 
+async function reapCisRemediations(): Promise<number> {
+  const { repairCisRemediations } = await import('../services/cisRemediationSettle');
+  return repairCisRemediations();
+}
+
 async function closeSettledPatchInstallRows(): Promise<number> {
   const { closeSettledPatchInstalls } = await import('../services/patchSettledInstalls');
   return closeSettledPatchInstalls();
@@ -2141,6 +2174,8 @@ export const REAPER_DOMAINS = [
   ['softwareDeploymentResults', reapStaleSoftwareDeploymentResults],
   // #8959 W3b: open removal-run targets whose settle was lost.
   ['removalTargets', reapRemovalTargets],
+  // #15470: CIS fixes still open although their command ended.
+  ['cisRemediations', reapCisRemediations],
   ['remoteSessions', reapStaleRemoteSessions],
   ['backupJobs', reapStaleBackupJobs],
   ['commandlessRestores', reapCommandlessPendingRestores],
