@@ -119,6 +119,8 @@
       "tenant_inactive": "organisation ou partenaire inactif",
       "restore_point_policy_failed": "impossible de déterminer la politique de points de restauration du système",
       "held_version": "version retenue",
+      "agent_too_old_for_held_package": "agent trop ancien pour vérifier les versions retenues",
+      "not_installable": "l'agent ne peut pas l'installer",
       "ticket_create_failed": "échec de la création du ticket",
       "unknown": "inconnu"
     }
@@ -249,6 +251,15 @@
     "devices_other": "{{count}} appareils",
     "cves_one": "{{count}} CVE",
     "cves_other": "{{count}} CVEs"
+  },
+  "remediationPreview": {
+    "loading": "Vérification de ce qui sera installé…",
+    "failed": "Impossible de vérifier ce qui sera installé. Les constats sans correctif approuvé installable sont ignorés.",
+    "installs_one": "{{count}} appareil recevra une installation, pour {{findings}}.",
+    "installs_other": "{{count}} appareils recevront une installation, pour {{findings}}.",
+    "nothing": "Rien ne peut être installé pour le moment.",
+    "skipped_one": "{{count}} constat sera ignoré : {{reasons}}.",
+    "skipped_other": "{{count}} constats seront ignorés : {{reasons}}."
   },
   "vulnBulkActionModal": {
     "headings": {

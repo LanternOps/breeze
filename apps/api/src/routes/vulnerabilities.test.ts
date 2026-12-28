@@ -70,6 +70,7 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../services/vulnerabilityRemediation', () => ({
+  previewRemediation: vi.fn(async () => ({ scheduled: 1, installs: 1, deviceIds: ['d1'], skipped: [] })),
   remediateVulnerabilities: vi.fn(async () => ({ scheduled: 0, alreadyQueued: [], skipped: [] })),
 }));
 vi.mock('../services/vulnerabilityFleetQueries', () => ({
@@ -1035,6 +1036,22 @@ describe('POST /vulnerabilities/remediate — all-skipped surfacing', () => {
     // Human labels for the distinct skip codes appear in the summary.
     expect(body.message).toContain('no available patch');
     expect(body.message).toContain('patch not approved');
+  });
+});
+
+describe('POST /vulnerabilities/remediate/preview (#14577)', () => {
+  it('needs devices:execute', async () => {
+    granted.delete('devices:execute');
+    expect((await post('/remediate/preview', { deviceVulnerabilityIds: [DV1] })).status).toBe(403);
+  });
+
+  it('answers what an install would do, and installs nothing', async () => {
+    granted.add('devices:execute');
+    vi.mocked(remediateVulnerabilities).mockClear();
+    const res = await post('/remediate/preview', { deviceVulnerabilityIds: [DV1] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ scheduled: 1, installs: 1, deviceIds: ['d1'], skipped: [] });
+    expect(remediateVulnerabilities).not.toHaveBeenCalled();
   });
 });
 

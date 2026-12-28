@@ -24,6 +24,8 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../../lib/api/vulnerabilities', () => ({
   fetchDeviceSoftwareGroups: vi.fn(),
   remediateVuln: vi.fn(),
+  previewRemediateVuln: vi.fn(),
+  summarizeSkipReasons: () => '',
   acceptVulnRisk: vi.fn(),
   mitigateVuln: vi.fn(),
   reopenVuln: vi.fn(),
@@ -65,6 +67,7 @@ const ACCEPTED_RESPONSE: DeviceVulnSoftwareResponse = {
 };
 
 beforeEach(() => {
+    vi.mocked(api.previewRemediateVuln).mockResolvedValue({ scheduled: 1, installs: 1, deviceIds: ['d1'], skipped: [] });
   window.location.hash = '';
   vi.clearAllMocks();
   authState.permissions = [{ resource: '*', action: '*' }];
@@ -123,6 +126,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     fireEvent.click(await screen.findByTestId('vuln-group-remediate-sw:google chrome|'));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Google Chrome');
     expect(remediate).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).toBeEnabled());
     fireEvent.click(screen.getByTestId('vuln-remediate-confirm'));
     await waitFor(() => expect(remediate).toHaveBeenCalledWith(['a', 'b'], undefined));
   });
@@ -141,6 +145,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     fireEvent.click(await desktop.findByTestId('remediate-a'));
     expect(await screen.findByRole('dialog')).toHaveTextContent('CVE-1');
     expect(api.remediateVuln).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).toBeEnabled());
     fireEvent.click(screen.getByTestId('vuln-remediate-confirm'));
     await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a'], undefined));
   });
@@ -169,7 +174,8 @@ describe('DeviceVulnerabilitiesTab', () => {
     expect(screen.getByTestId('vulnerability-row-a')).toBeInTheDocument();
     expect(screen.queryByTestId('vulnerability-row-b')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('vuln-group-remediate-sw:google chrome|'));
-    fireEvent.click(await screen.findByTestId('vuln-remediate-confirm'));
+    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('vuln-remediate-confirm'));
     await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a'], undefined));
     fireEvent.click(screen.getByTestId('vuln-show-critical'));
     expect(await screen.findByTestId('vuln-group-os:windows')).toBeInTheDocument();

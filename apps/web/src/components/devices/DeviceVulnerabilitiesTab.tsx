@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
+import { RemediationPreviewText, remediationBlocked, useRemediationPreview } from '../vulnerabilities/RemediationPreview';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
@@ -159,6 +160,7 @@ export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVu
   // What the open question would install; null = nothing is asked.
   const [asking, setAsking] = useState<{ ids: string[]; what: string; one?: string } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const remediation = useRemediationPreview(asking?.ids ?? null, orgId);
 
   const { can } = usePermissions();
   // The permissions the routes ask for: remediate, mitigate, and accept or reopen.
@@ -568,11 +570,13 @@ export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVu
               ? t('deviceVulnerabilitiesTab.confirm.one', { cve: asking.one })
               : t('deviceVulnerabilitiesTab.confirm.group', { name: asking.what, count: asking.ids.length })}
             {offline && <> {t('recordWords.waitsWhileOffline')}</>}
+            <RemediationPreviewText state={remediation} />
           </>
         )}
         confirmLabel={t('deviceVulnerabilitiesTab.actions.remediate')}
         variant="warning"
         isLoading={bulkBusy}
+        confirmDisabled={remediationBlocked(remediation)}
         confirmTestId="vuln-remediate-confirm"
       />
 

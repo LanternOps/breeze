@@ -119,6 +119,8 @@
       "tenant_inactive": "organization or partner is not active",
       "restore_point_policy_failed": "could not resolve the System Restore checkpoint policy",
       "held_version": "version held",
+      "agent_too_old_for_held_package": "agent too old to check held versions",
+      "not_installable": "cannot be installed by the agent",
       "ticket_create_failed": "failed to create ticket",
       "unknown": "unknown"
     }
@@ -249,6 +251,15 @@
     "devices_other": "{{count}} devices",
     "cves_one": "{{count}} CVE",
     "cves_other": "{{count}} CVEs"
+  },
+  "remediationPreview": {
+    "loading": "Checking what will be installed…",
+    "failed": "Could not check what will be installed. Findings without an approved patch that can be installed are skipped.",
+    "installs_one": "{{count}} device will get an install, for {{findings}}.",
+    "installs_other": "{{count}} devices will get an install, for {{findings}}.",
+    "nothing": "Nothing can be installed now.",
+    "skipped_one": "{{count}} finding will be skipped: {{reasons}}.",
+    "skipped_other": "{{count}} findings will be skipped: {{reasons}}."
   },
   "vulnBulkActionModal": {
     "headings": {

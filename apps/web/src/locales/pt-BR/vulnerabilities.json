@@ -119,6 +119,8 @@
       "tenant_inactive": "organização ou parceiro não está ativo",
       "restore_point_policy_failed": "não foi possível determinar a política de pontos de restauração do sistema",
       "held_version": "versão retida",
+      "agent_too_old_for_held_package": "agente antigo demais para verificar versões retidas",
+      "not_installable": "o agente não consegue instalar",
       "ticket_create_failed": "falha ao criar o ticket",
       "unknown": "desconhecido"
     }
@@ -249,6 +251,15 @@
     "devices_other": "{{count}} dispositivos",
     "cves_one": "{{count}} CVE",
     "cves_other": "{{count}} CVEs"
+  },
+  "remediationPreview": {
+    "loading": "Verificando o que será instalado…",
+    "failed": "Não foi possível verificar o que será instalado. Achados sem uma correção aprovada que possa ser instalada são ignorados.",
+    "installs_one": "{{count}} dispositivo receberá uma instalação, para {{findings}}.",
+    "installs_other": "{{count}} dispositivos receberão uma instalação, para {{findings}}.",
+    "nothing": "Nada pode ser instalado agora.",
+    "skipped_one": "{{count}} achado será ignorado: {{reasons}}.",
+    "skipped_other": "{{count}} achados serão ignorados: {{reasons}}."
   },
   "vulnBulkActionModal": {
     "headings": {

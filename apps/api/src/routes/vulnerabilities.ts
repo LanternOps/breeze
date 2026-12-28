@@ -18,7 +18,7 @@ import { pgErrorCode } from '../utils/pgErrors';
 import { deviceVulnerabilities, devices, vulnerabilities, vulnerabilitySources } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
-import { remediateVulnerabilities } from '../services/vulnerabilityRemediation';
+import { previewRemediation, remediateVulnerabilities } from '../services/vulnerabilityRemediation';
 import {
   buildGroupKey,
   computeDeviceStats,
@@ -809,6 +809,18 @@ vulnerabilityRoutes.get('/:cveId/devices', zValidator('param', cveIdParamSchema)
     .sort((a, b) => a.deviceName.localeCompare(b.deviceName));
   return c.json({ cve, findings });
 });
+
+// POST /remediate/preview — what POST /remediate would do now, for the text of the
+// confirmation dialog (#14577). Reads only, so no MFA; POST because of the id list.
+vulnerabilityRoutes.post(
+  '/remediate/preview',
+  requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
+  zValidator('json', remediateSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    return c.json(await previewRemediation(auth.orgId, c.req.valid('json').deviceVulnerabilityIds, auth));
+  },
+);
 
 // POST /remediate — schedule per-device install commands for a set of findings.
 // The `*` middleware already enforces auth + scope + DEVICES_READ; this high-power

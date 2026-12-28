@@ -119,6 +119,8 @@
       "tenant_inactive": "Organisation oder Partner ist nicht aktiv",
       "restore_point_policy_failed": "Richtlinie für Systemwiederherstellungspunkte konnte nicht ermittelt werden",
       "held_version": "Version zurückgehalten",
+      "agent_too_old_for_held_package": "Agent zu alt, um zurückgehaltene Versionen zu prüfen",
+      "not_installable": "vom Agent nicht installierbar",
       "ticket_create_failed": "Ticket konnte nicht erstellt werden",
       "unknown": "unbekannt"
     }
@@ -249,6 +251,15 @@
     "devices_other": "{{count}} Geräte",
     "cves_one": "{{count}} CVE",
     "cves_other": "{{count}} CVEs"
+  },
+  "remediationPreview": {
+    "loading": "Es wird geprüft, was installiert wird…",
+    "failed": "Es konnte nicht geprüft werden, was installiert wird. Befunde ohne genehmigten, installierbaren Patch werden übersprungen.",
+    "installs_one": "{{count}} Gerät erhält eine Installation, für {{findings}}.",
+    "installs_other": "{{count}} Geräte erhalten eine Installation, für {{findings}}.",
+    "nothing": "Derzeit kann nichts installiert werden.",
+    "skipped_one": "{{count}} Befund wird übersprungen: {{reasons}}.",
+    "skipped_other": "{{count}} Befunde werden übersprungen: {{reasons}}."
   },
   "vulnBulkActionModal": {
     "headings": {

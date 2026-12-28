@@ -3470,7 +3470,7 @@ describe('buildImpactSummary (#5106)', () => {
       toolName: 'remediate_vulnerability',
       input: {},
       guardrailDescription: 'x',
-      expected: 'Queues patches for the selected vulnerabilities on the affected devices; devices may restart to finish installing them.',
+      expected: 'Installs the approved patches for the selected vulnerabilities on the affected devices. Findings without an approved patch that can be installed are skipped. Devices may restart to finish installing.',
     },
     {
       name: 'manage_patches install counts patches and devices and warns of a restart',

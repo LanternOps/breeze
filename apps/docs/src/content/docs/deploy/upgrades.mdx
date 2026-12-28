@@ -551,6 +551,13 @@ The script changes apply as soon as you fetch the current `guided-setup.sh` from
 | In `.env`, a comment after a closing quote (`KEY="value" # comment`) now ends the value for `guided-setup.sh`, as it did for Compose. | Nothing. |
 | New optional file `deploy/docker-compose.multi-api.monitoring.yml`, and a change in `monitoring/prometheus.yml` that goes with it. | Only for the monitoring stack with several API containers; see [Scaling](/deploy/scaling/#monitoring-several-api-containers). |
 
+### Unreleased: Remediate installs the update
+
+| Change | Required action |
+|---|---|
+| **Remediate** on a vulnerability, and the AI tool that does the same, now install the update. Before, the command named only Breeze's own patch ids, which the agent cannot resolve, so nothing was installed. | Nothing. Expect real installs, and restarts where an update needs one, from the next **Remediate** on. |
+| The dialog says how many devices get an install, and how many findings are skipped and why. | Nothing. |
+
 ### v0.134.0: several API containers on one host (Beta)
 
 | Change | Required action |

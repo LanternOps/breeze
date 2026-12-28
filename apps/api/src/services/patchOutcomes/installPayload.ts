@@ -12,8 +12,7 @@ import {
 
 /**
  * One `install_patches` payload builder for every creator (#14129, plan W2a Task 8, contract C6):
- * the patch job executor and the device-tab install route. CVE remediation keeps its own payload
- * (`{ patchIds, restorePoint? }`, #14577) and checks holds before queueing instead.
+ * the patch job executor, the device-tab install route and CVE remediation (#14577).
  *
  * For a verifiable winget ref it adds only `expectedVersion`, `restoreOnMissing` and, when the
  * package has held versions, `heldVersions` (below). It adds
@@ -93,6 +92,8 @@ export type BuildInstallPatchesPayloadInput = {
   followAutomaticHolds?: boolean;
   /** Held versions a technician confirmed for this install, per patch (device route, one-off). */
   confirmedHeld?: Array<{ patchId: string; version: string }>;
+  /** Held versions the caller already read for this org and these packages; read here when absent. */
+  heldIndex?: HeldVersionIndex;
 };
 
 function buildRef(
@@ -187,9 +188,9 @@ export async function buildInstallPatchesPayload(
     key: patchProviderKey({ source: ref.source, externalId: ref.externalId }),
   }));
   const keys = keyed.flatMap(({ key }) => (key ? [key] : []));
-  const index: HeldVersionIndex = keys.length > 0
+  const index: HeldVersionIndex = input.heldIndex ?? (keys.length > 0
     ? await loadHeldVersions(input.orgId, keys, { includeAutomatic: input.followAutomaticHolds ?? true })
-    : new Map();
+    : new Map());
 
   const confirmedByPatch = new Map<string, Set<string>>();
   for (const c of input.confirmedHeld ?? []) {

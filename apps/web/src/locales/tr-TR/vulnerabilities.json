@@ -119,6 +119,8 @@
       "tenant_inactive": "kuruluş veya iş ortağı etkin değil",
       "restore_point_policy_failed": "Sistem Geri Yükleme noktası politikası belirlenemedi",
       "held_version": "sürüm bekletiliyor",
+      "agent_too_old_for_held_package": "ajan, bekletilen sürümleri denetlemek için çok eski",
+      "not_installable": "ajan tarafından yüklenemiyor",
       "ticket_create_failed": "bilet oluşturulamadı",
       "unknown": "bilinmiyor"
     }
@@ -249,6 +251,15 @@
     "devices_other": "{{count}} cihazlar",
     "cves_one": "{{count}} CVE",
     "cves_other": "{{count}} CVE'ler"
+  },
+  "remediationPreview": {
+    "loading": "Neyin yükleneceği denetleniyor…",
+    "failed": "Neyin yükleneceği denetlenemedi. Yüklenebilir, onaylanmış bir yaması olmayan bulgular atlanır.",
+    "installs_one": "{{count}} cihaza yükleme yapılacak ({{findings}}).",
+    "installs_other": "{{count}} cihaza yükleme yapılacak ({{findings}}).",
+    "nothing": "Şu anda yüklenebilecek bir şey yok.",
+    "skipped_one": "{{count}} bulgu atlanacak: {{reasons}}.",
+    "skipped_other": "{{count}} bulgu atlanacak: {{reasons}}."
   },
   "vulnBulkActionModal": {
     "headings": {

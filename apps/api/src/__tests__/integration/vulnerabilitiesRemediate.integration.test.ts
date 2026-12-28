@@ -218,7 +218,7 @@ async function seedThirdPartyFinding(opts: {
       .insert(patches)
       .values({
         source: 'third_party',
-        externalId: uniq(p.packageId),
+        externalId: `winget:${uniq(p.packageId)}`,
         title: p.title,
         packageId: p.packageId,
         version: opts.patchVersion ?? '129.0',
@@ -234,6 +234,8 @@ async function seedThirdPartyFinding(opts: {
       orgId: env.organization.id,
       patchId: patch.id,
       status: 'pending',
+      reportedPackageId: p.packageId,
+      availableVersion: opts.patchVersion ?? '129.0',
     });
 
     if (opts.approved !== false) {
@@ -582,6 +584,13 @@ describe('POST /api/v1/vulnerabilities/remediate', () => {
     expect(cmds.length).toBe(1);
     expect(cmds[0]!.payload).toEqual({
       patchIds: [patchIdByTitle['2026-07 Cumulative Update for Windows 11 Version 23H2 for x64-based Systems (KB5040442)']],
+      patches: [{
+        id: patchIdByTitle['2026-07 Cumulative Update for Windows 11 Version 23H2 for x64-based Systems (KB5040442)'],
+        source: 'microsoft',
+        externalId: expect.stringMatching(/^KB/),
+        title: '2026-07 Cumulative Update for Windows 11 Version 23H2 for x64-based Systems (KB5040442)',
+        packageId: null,
+      }],
     });
   });
 
@@ -608,6 +617,13 @@ describe('POST /api/v1/vulnerabilities/remediate', () => {
       .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'install_patches')));
     expect(cmds[0]!.payload).toEqual({
       patchIds: [patchIdByTitle['2026-05 Cumulative Update for Windows 11 Version 23H2 (KB5037771)']],
+      patches: [{
+        id: patchIdByTitle['2026-05 Cumulative Update for Windows 11 Version 23H2 (KB5037771)'],
+        source: 'microsoft',
+        externalId: expect.stringMatching(/^KB/),
+        title: '2026-05 Cumulative Update for Windows 11 Version 23H2 (KB5037771)',
+        packageId: null,
+      }],
     });
   });
 

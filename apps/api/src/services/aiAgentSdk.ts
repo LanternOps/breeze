@@ -26,6 +26,7 @@ import type { AiPageContext, AiApprovalAskReason, AiApprovalMode, AiApprovalOutc
 import { DIAGNOSTIC_STATES } from '@breeze/shared/validators/topology';
 import { buildApprovalCardDetail } from './approvalCardDetail';
 import { resolveInventoryActionOrgName } from './actionIntents/approvalOrgName';
+import { resolveRemediationPreview } from './actionIntents/remediationImpact';
 import { approvalAskReason, targetDeviceCount } from './approvalAskReason';
 import { checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirements, describeSpecialistRequest, type GuardrailContext } from './aiGuardrails';
 import {
@@ -2881,7 +2882,11 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         toolName, input as Record<string, unknown>, intentOrgId, callReach(session, wispCall.current),
       );
       const cardDetail = buildApprovalCardDetail(
-        toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>, { orgName: cardOrgName },
+        toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>,
+        {
+          orgName: cardOrgName,
+          remediation: await resolveRemediationPreview(toolName, input as Record<string, unknown>, callReach(session, wispCall.current)),
+        },
       );
       // #14795: a headline with no closing punctuation ("Manage software inventory: remove") ends its sentence first.
       const detailedCardDescription = cardDetail
