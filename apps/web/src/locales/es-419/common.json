@@ -3623,6 +3623,7 @@
       "remediations": "remediaciones",
       "elevationRequests": "solicitudes de elevación",
       "findings": "hallazgos",
+      "documents": "documentos",
       "scripts": "scripts",
       "backupJobs": "trabajos de copia de seguridad",
       "monitors": "monitores",
