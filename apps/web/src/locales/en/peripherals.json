@@ -43,6 +43,8 @@
       "device": "Device",
       "policy": "Policy"
     },
+    "allow": "Allow…",
+    "allowNamed": "Allow {{name}}",
     "pagination": "Showing {{from}}–{{to}} of {{total}}",
     "prev": "Prev",
     "eventFilterLabel": "Event type"
@@ -113,9 +115,20 @@
       "organization": "All devices",
       "site": "Specific sites ({{total}})",
       "group": "Specific device groups ({{total}})",
-      "device": "Specific devices ({{total}})"
+      "device": "Specific devices ({{total}})",
+      "everyOrganization": "Every device in every organization"
     },
-    "targetReadOnlyHint": "Targeting can't be changed in this form. Saving keeps the current targets.",
+    "targetTypes": {
+      "organization": "All devices of the organization",
+      "site": "Specific sites",
+      "group": "Specific device groups",
+      "device": "Specific devices"
+    },
+    "removeTarget": "Remove {{name}}",
+    "moreTargets": "The first {{shown}} of {{total}} targets are listed. Remove one to see the next.",
+    "targetMissing": "Choose at least one target. Without one the policy applies to no device.",
+    "targetLinkHint": "A configuration policy that uses this policy decides itself which devices get it.",
+    "targetReadOnlyHint": "The targets of a policy for all organizations can't be changed here. Saving keeps them.",
     "deviceClass": "Device Class",
     "classes": {
       "storage": "Storage",
@@ -136,6 +149,11 @@
     "exceptionNumber": "Exception {{number}}",
     "removeException": "Remove exception {{number}}",
     "exceptionBlank": "Exception {{number}} needs a vendor, a product or a serial number. Without one it matches nothing.",
+    "fromEvent": {
+      "filled": "Exception {{number}} was filled in from the event. It allows this peripheral on every device that gets this policy. Nothing changes until you save.",
+      "noSerial": "The device reported no serial number, so the exception allows every peripheral with the same details, not only this one.",
+      "already": "Exception {{number}} allows it already, so none was added. If it is still blocked, the device may not have the current policy yet."
+    },
     "vendor": "Vendor",
     "product": "Product",
     "serialNumber": "Serial Number",

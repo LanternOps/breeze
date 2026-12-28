@@ -43,6 +43,8 @@
       "device": "Appareil",
       "policy": "Politique"
     },
+    "allow": "Autoriser…",
+    "allowNamed": "Autoriser {{name}}",
     "pagination": "Affichage de {{from}} à {{to}} sur {{total}}",
     "prev": "Précédent",
     "eventFilterLabel": "Type d'événement"
@@ -113,9 +115,20 @@
       "organization": "Tous les dispositifs",
       "site": "Sites précis ({{total}})",
       "group": "Groupes de dispositifs précis ({{total}})",
-      "device": "Dispositifs précis ({{total}})"
+      "device": "Dispositifs précis ({{total}})",
+      "everyOrganization": "Tous les dispositifs de toutes les organisations"
     },
-    "targetReadOnlyHint": "Les cibles ne peuvent pas être modifiées dans ce formulaire. L'enregistrement conserve les cibles actuelles.",
+    "targetTypes": {
+      "organization": "Tous les dispositifs de l’organisation",
+      "site": "Sites précis",
+      "group": "Groupes de dispositifs précis",
+      "device": "Appareils précis"
+    },
+    "removeTarget": "Retirer {{name}}",
+    "moreTargets": "Les {{shown}} premières cibles sur {{total}} sont affichées. Retirez-en une pour voir la suivante.",
+    "targetMissing": "Choisissez au moins une cible. Sans cible, la politique ne s’applique à aucun dispositif.",
+    "targetLinkHint": "Une politique de configuration qui utilise cette politique décide elle-même quels dispositifs la reçoivent.",
+    "targetReadOnlyHint": "Les cibles d’une politique pour toutes les organisations ne peuvent pas être modifiées ici. L’enregistrement les conserve.",
     "deviceClass": "Classe d’appareils",
     "classes": {
       "storage": "Stockage",
@@ -136,6 +149,11 @@
     "exceptionNumber": "Exception {{number}}",
     "removeException": "Supprimer l’exception {{number}}",
     "exceptionBlank": "L’exception {{number}} doit avoir un fournisseur, un produit ou un numéro de série. Sans cela, elle ne correspond à rien.",
+    "fromEvent": {
+      "filled": "L’exception {{number}} a été remplie à partir de l’événement. Elle autorise ce périphérique sur tous les dispositifs qui reçoivent cette politique. Rien ne change avant l’enregistrement.",
+      "noSerial": "Le dispositif n’a signalé aucun numéro de série; l’exception autorise donc tous les périphériques ayant les mêmes caractéristiques, pas seulement celui-ci.",
+      "already": "L’exception {{number}} l’autorise déjà, aucune n’a donc été ajoutée. S’il est toujours bloqué, le dispositif n’a peut-être pas encore la politique actuelle."
+    },
     "vendor": "Fournisseur",
     "product": "Produit",
     "serialNumber": "Numéro de série",

@@ -52,6 +52,15 @@ beforeEach(async () => {
 });
 
 describe('TargetPicker', () => {
+  it('offers one level alone when asked to: no choice of level, and no rule between levels', async () => {
+    const onPick = vi.fn();
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onlyLevel="device_group" onPick={onPick} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Laptops' }));
+    expect(onPick).toHaveBeenCalledWith({ level: 'device_group', targetId: GROUP, name: 'Laptops' });
+    expect(screen.queryByTestId('target-picker-level-site')).toBeNull();
+    expect(screen.queryByTestId('target-picker-group-precedence')).toBeNull();
+  });
+
   it("an org-managed policy's picker only queries its own organization", async () => {
     const onPick = vi.fn();
     render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={onPick} />);

@@ -43,6 +43,8 @@
       "device": "Gerät",
       "policy": "Richtlinie"
     },
+    "allow": "Erlauben…",
+    "allowNamed": "{{name}} erlauben",
     "pagination": "{{from}}–{{to}} von {{total}}",
     "prev": "Zurück",
     "eventFilterLabel": "Ereignistyp"
@@ -113,9 +115,20 @@
       "organization": "Alle Geräte",
       "site": "Bestimmte Standorte ({{total}})",
       "group": "Bestimmte Gerätegruppen ({{total}})",
-      "device": "Bestimmte Geräte ({{total}})"
+      "device": "Bestimmte Geräte ({{total}})",
+      "everyOrganization": "Alle Geräte in allen Organisationen"
     },
-    "targetReadOnlyHint": "Die Ziele können in diesem Formular nicht geändert werden. Beim Speichern bleiben die aktuellen Ziele erhalten.",
+    "targetTypes": {
+      "organization": "Alle Geräte der Organisation",
+      "site": "Bestimmte Standorte",
+      "group": "Bestimmte Gerätegruppen",
+      "device": "Bestimmte Geräte"
+    },
+    "removeTarget": "{{name}} entfernen",
+    "moreTargets": "Die ersten {{shown}} von {{total}} Zielen sind aufgeführt. Entfernen Sie eines, um das nächste zu sehen.",
+    "targetMissing": "Wählen Sie mindestens ein Ziel. Ohne Ziel gilt die Richtlinie für kein Gerät.",
+    "targetLinkHint": "Eine Konfigurationsrichtlinie, die diese Richtlinie verwendet, bestimmt selbst, welche Geräte sie erhalten.",
+    "targetReadOnlyHint": "Die Ziele einer Richtlinie für alle Organisationen können hier nicht geändert werden. Beim Speichern bleiben sie erhalten.",
     "deviceClass": "Geräteklasse",
     "classes": {
       "storage": "Speichergeräte",
@@ -136,6 +149,11 @@
     "exceptionNumber": "Ausnahme {{number}}",
     "removeException": "Ausnahme {{number}} entfernen",
     "exceptionBlank": "Ausnahme {{number}} braucht einen Hersteller, ein Produkt oder eine Seriennummer. Ohne diese Angabe trifft sie auf nichts zu.",
+    "fromEvent": {
+      "filled": "Ausnahme {{number}} wurde aus dem Ereignis ausgefüllt. Sie erlaubt dieses Peripheriegerät auf jedem Gerät, das diese Richtlinie erhält. Bis zum Speichern ändert sich nichts.",
+      "noSerial": "Das Gerät hat keine Seriennummer gemeldet. Die Ausnahme erlaubt daher jedes Peripheriegerät mit denselben Angaben, nicht nur dieses.",
+      "already": "Ausnahme {{number}} erlaubt es bereits, daher wurde keine hinzugefügt. Wird es weiterhin blockiert, hat das Gerät möglicherweise noch nicht die aktuelle Richtlinie."
+    },
     "vendor": "Hersteller",
     "product": "Produkt",
     "serialNumber": "Seriennummer",

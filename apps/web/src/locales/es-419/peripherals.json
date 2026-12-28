@@ -43,6 +43,8 @@
       "device": "Dispositivo",
       "policy": "Política"
     },
+    "allow": "Permitir…",
+    "allowNamed": "Permitir {{name}}",
     "pagination": "Mostrando {{from}}–{{to}} de {{total}}",
     "prev": "Anterior",
     "eventFilterLabel": "Tipo de evento"
@@ -113,9 +115,20 @@
       "organization": "Todos los dispositivos",
       "site": "Sitios específicos ({{total}})",
       "group": "Grupos de dispositivos específicos ({{total}})",
-      "device": "Dispositivos específicos ({{total}})"
+      "device": "Dispositivos específicos ({{total}})",
+      "everyOrganization": "Todos los dispositivos de todas las organizaciones"
     },
-    "targetReadOnlyHint": "Los destinos no se pueden cambiar en este formulario. Al guardar se conservan los destinos actuales.",
+    "targetTypes": {
+      "organization": "Todos los dispositivos de la organización",
+      "site": "Sitios específicos",
+      "group": "Grupos de dispositivos específicos",
+      "device": "Dispositivos específicos"
+    },
+    "removeTarget": "Quitar {{name}}",
+    "moreTargets": "Se muestran los primeros {{shown}} de {{total}} destinos. Quite uno para ver el siguiente.",
+    "targetMissing": "Elija al menos un destino. Sin ninguno, la política no se aplica a ningún dispositivo.",
+    "targetLinkHint": "Una política de configuración que usa esta política decide por sí misma qué dispositivos la reciben.",
+    "targetReadOnlyHint": "Los destinos de una política para todas las organizaciones no se pueden cambiar aquí. Al guardar se conservan.",
     "deviceClass": "Clase de dispositivo",
     "classes": {
       "storage": "Almacenamiento",
@@ -136,6 +149,11 @@
     "exceptionNumber": "Excepción {{number}}",
     "removeException": "Quitar la excepción {{number}}",
     "exceptionBlank": "La excepción {{number}} necesita un proveedor, un producto o un número de serie. Sin ellos no coincide con nada.",
+    "fromEvent": {
+      "filled": "La excepción {{number}} se completó con los datos del evento. Permite este periférico en todos los dispositivos que reciben esta política. Nada cambia hasta que guarde.",
+      "noSerial": "El dispositivo no informó un número de serie, por lo que la excepción permite todos los periféricos con los mismos datos, no solo este.",
+      "already": "La excepción {{number}} ya lo permite, por lo que no se agregó ninguna. Si sigue bloqueado, es posible que el dispositivo aún no tenga la política actual."
+    },
     "vendor": "Proveedor",
     "product": "Producto",
     "serialNumber": "Número de serie",

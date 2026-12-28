@@ -19,6 +19,30 @@ export interface PeripheralPolicy {
   createdAt?: string;
 }
 
+/** What an event says about a peripheral, and what an exception of a policy is matched with. */
+export interface PeripheralIdentity {
+  vendor?: string | null;
+  product?: string | null;
+  serialNumber?: string | null;
+}
+const IDENTITY = ['vendor', 'product', 'serialNumber'] as const;
+
+/** The exception that allows this peripheral already, or -1. Matched as the agent does: every filled field, in any case. */
+export const allowedBy = (exceptions: PeripheralPolicy['exceptions'], peripheral: PeripheralIdentity): number =>
+  (exceptions ?? []).findIndex((rule) => {
+    const filled = IDENTITY.filter((key) => rule[key]);
+    return rule.allow !== false
+      && filled.length > 0
+      && !(rule.expiresAt && Date.parse(String(rule.expiresAt)) < Date.now())
+      && filled.every((key) => String(rule[key]).toLowerCase() === (peripheral[key] ?? '').toLowerCase());
+  });
+
+/** What an address shows: a tab, and on it a policy or none. */
+export const viewOf = (hash: string) => {
+  const { tab, params } = parseHashGrammar(hash, PERIPHERAL_TABS);
+  return `${tab ?? 'policies'}/${params.policy?.[0] ?? ''}`;
+};
+
 /** The address of a policy: the policies tab with that one open, and with the filters of `list` when it stands in that list. */
 export const policyHash = (policyId: string, list = '#policies') => {
   const hash = writeHashKeys(list || '#policies', { policy: [policyId] }, PERIPHERAL_TABS);

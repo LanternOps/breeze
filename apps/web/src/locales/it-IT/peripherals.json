@@ -43,6 +43,8 @@
       "device": "Dispositivo",
       "policy": "Criterio"
     },
+    "allow": "Consenti…",
+    "allowNamed": "Consenti {{name}}",
     "pagination": "Visualizzazione di {{from}}-{{to}} su {{total}}",
     "prev": "Prec.",
     "eventFilterLabel": "Tipo di evento"
@@ -113,9 +115,20 @@
       "organization": "Tutti i dispositivi",
       "site": "Siti specifici ({{total}})",
       "group": "Gruppi di dispositivi specifici ({{total}})",
-      "device": "Dispositivi specifici ({{total}})"
+      "device": "Dispositivi specifici ({{total}})",
+      "everyOrganization": "Tutti i dispositivi di tutte le organizzazioni"
     },
-    "targetReadOnlyHint": "Le destinazioni non possono essere modificate in questo modulo. Il salvataggio mantiene le destinazioni attuali.",
+    "targetTypes": {
+      "organization": "Tutti i dispositivi dell’organizzazione",
+      "site": "Siti specifici",
+      "group": "Gruppi di dispositivi specifici",
+      "device": "Dispositivi specifici"
+    },
+    "removeTarget": "Rimuovi {{name}}",
+    "moreTargets": "Sono elencate le prime {{shown}} destinazioni su {{total}}. Rimuovine una per vedere la successiva.",
+    "targetMissing": "Scegli almeno una destinazione. Senza destinazioni il criterio non si applica ad alcun dispositivo.",
+    "targetLinkHint": "Un criterio di configurazione che usa questo criterio decide autonomamente quali dispositivi lo ricevono.",
+    "targetReadOnlyHint": "Le destinazioni di un criterio per tutte le organizzazioni non possono essere modificate qui. Il salvataggio le mantiene.",
     "deviceClass": "Classe dispositivo",
     "classes": {
       "storage": "Archiviazione",
@@ -136,6 +149,11 @@
     "exceptionNumber": "Eccezione {{number}}",
     "removeException": "Rimuovi l’eccezione {{number}}",
     "exceptionBlank": "L’eccezione {{number}} richiede un fornitore, un prodotto o un numero di serie. Senza, non corrisponde a nulla.",
+    "fromEvent": {
+      "filled": "L’eccezione {{number}} è stata compilata dall’evento. Consente questa periferica su ogni dispositivo che riceve questo criterio. Nulla cambia finché non salvi.",
+      "noSerial": "Il dispositivo non ha segnalato alcun numero di serie, quindi l’eccezione consente tutte le periferiche con gli stessi dati, non solo questa.",
+      "already": "L’eccezione {{number}} la consente già, quindi non ne è stata aggiunta alcuna. Se è ancora bloccata, il dispositivo potrebbe non avere ancora il criterio attuale."
+    },
     "vendor": "Fornitore",
     "product": "Prodotto",
     "serialNumber": "Numero di serie",

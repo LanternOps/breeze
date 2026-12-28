@@ -43,6 +43,8 @@
       "device": "Cihaz",
       "policy": "Politika"
     },
+    "allow": "İzin ver…",
+    "allowNamed": "{{name}} için izin ver",
     "pagination": "{{from}}–{{to}} / {{total}} gösteriliyor",
     "prev": "Önceki",
     "eventFilterLabel": "Olay türü"
@@ -113,9 +115,20 @@
       "organization": "Tüm cihazlar",
       "site": "Belirli siteler ({{total}})",
       "group": "Belirli cihaz grupları ({{total}})",
-      "device": "Belirli cihazlar ({{total}})"
+      "device": "Belirli cihazlar ({{total}})",
+      "everyOrganization": "Tüm kuruluşlardaki tüm cihazlar"
     },
-    "targetReadOnlyHint": "Hedefler bu formda değiştirilemez. Kaydetme mevcut hedefleri korur.",
+    "targetTypes": {
+      "organization": "Kuruluşun tüm cihazları",
+      "site": "Belirli siteler",
+      "group": "Belirli cihaz grupları",
+      "device": "Belirli cihazlar"
+    },
+    "removeTarget": "{{name}} öğesini kaldır",
+    "moreTargets": "{{total}} hedefin ilk {{shown}} tanesi listeleniyor. Sonrakini görmek için birini kaldırın.",
+    "targetMissing": "En az bir hedef seçin. Hedef olmadan politika hiçbir cihaza uygulanmaz.",
+    "targetLinkHint": "Bu politikayı kullanan bir yapılandırma politikası, hangi cihazların onu alacağına kendisi karar verir.",
+    "targetReadOnlyHint": "Tüm kuruluşlar için olan bir politikanın hedefleri burada değiştirilemez. Kaydetmek onları korur.",
     "deviceClass": "Cihaz Sınıfı",
     "classes": {
       "storage": "Depolama",
@@ -136,6 +149,11 @@
     "exceptionNumber": "İstisna {{number}}",
     "removeException": "{{number}}. istisnayı kaldır",
     "exceptionBlank": "{{number}}. istisna için satıcı, ürün veya seri numarası gerekir. Bunlar olmadan hiçbir şeyle eşleşmez.",
+    "fromEvent": {
+      "filled": "{{number}} numaralı istisna olaydan dolduruldu. Bu çevre birimine, bu politikayı alan her cihazda izin verir. Siz kaydedene kadar hiçbir şey değişmez.",
+      "noSerial": "Cihaz seri numarası bildirmedi; bu nedenle istisna yalnızca buna değil, aynı bilgilere sahip tüm çevre birimlerine izin verir.",
+      "already": "{{number}} numaralı istisna buna zaten izin veriyor, bu yüzden yenisi eklenmedi. Hâlâ engelleniyorsa cihaz güncel politikayı henüz almamış olabilir."
+    },
     "vendor": "Satıcı",
     "product": "Ürün",
     "serialNumber": "Seri Numarası",

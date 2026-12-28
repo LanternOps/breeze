@@ -36,6 +36,8 @@ type TargetPickerProps = {
   isListed?: (level: ConfigPolicyTargetLevel, targetId: string) => boolean;
   /** Offer the Organization level (an MSP policy set to All organizations has no use for it). */
   offerOrganization?: boolean;
+  /** Offer this level alone, for a policy that takes one kind of target: without the row of levels and the rule between levels. */
+  onlyLevel?: PickerLevel;
   /** No pick is accepted (e.g. while an Apply runs). */
   disabled?: boolean;
   /**
@@ -98,13 +100,14 @@ export default function TargetPicker({
   policyId,
   isListed,
   offerOrganization = true,
+  onlyLevel,
   disabled = false,
   suggestedOrg = null,
 }: TargetPickerProps) {
   const { t } = useTranslation('policies');
   const levels = useMemo(
-    () => (offerOrganization ? LEVELS : LEVELS.filter((l) => l !== 'organization')),
-    [offerOrganization],
+    () => (onlyLevel ? [onlyLevel] : offerOrganization ? LEVELS : LEVELS.filter((l) => l !== 'organization')),
+    [offerOrganization, onlyLevel],
   );
   const [level, setLevel] = useState<PickerLevel>(levels[0]!);
   const [query, setQuery] = useState('');
@@ -242,7 +245,7 @@ export default function TargetPicker({
       {shownGroups.map((g) => (
         <GroupExecutionNotice key={g.id} context="policy" groupName={g.name} verdict={verdicts.verdictFor(g.id)} />
       ))}
-      <div role="group" aria-label={t('configurationPolicies.targetPicker.levelGroupLabel')} className="flex flex-wrap gap-1">
+      {!onlyLevel && <div role="group" aria-label={t('configurationPolicies.targetPicker.levelGroupLabel')} className="flex flex-wrap gap-1">
         {levels.map((l) => (
           <button
             key={l}
@@ -258,9 +261,9 @@ export default function TargetPicker({
             {configTargetLevelLabel(l)}
           </button>
         ))}
-      </div>
+      </div>}
 
-      {level === 'device_group' && (
+      {level === 'device_group' && !onlyLevel && (
         <p data-testid="target-picker-group-precedence" className="text-xs text-muted-foreground">
           {t('configurationPolicies.targetPicker.groupPrecedence')}
         </p>

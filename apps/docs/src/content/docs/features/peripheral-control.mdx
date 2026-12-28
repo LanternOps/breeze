@@ -23,16 +23,19 @@ Open **Peripherals** from the Security section of the left sidebar. The page has
 | Tab | What it shows |
 |-----|---------------|
 | **Policies** | All peripheral policies, filterable by device class, action, and active state, with create, edit, switch on or off, and refresh controls |
-| **Activity Log** | The connect/disconnect/blocked event log across the fleet, filterable by event type, peripheral type, vendor (the whole name), and date range. Without dates it shows the last 24 hours; one view covers at most 90 days |
+| **Activity Log** | The connect/disconnect/blocked event log across the fleet, filterable by event type, peripheral type, vendor (the whole name), and date range. Without dates it shows the last 24 hours; one view covers at most 90 days. **Allow…** on a blocked event opens its policy with an exception for that peripheral filled in |
 
 <Steps>
 1. From the **Policies** tab, click **Create Policy** (or the name of an existing policy to edit it).
-2. Choose a device class (Storage, All USB, Bluetooth, or Thunderbolt) and an action (Allow, Block, Read Only, or Alert).
-3. Optionally add exception rules -- vendor, product, and/or serial number combinations that override the policy's default action, each with a reason and an optional expiry date. An exception without any of the three cannot be saved.
-4. Save. The policy is distributed to affected agents and takes effect on the next peripheral connect/disconnect evaluation.
+2. Choose what the policy applies to: all devices of the organization, or specific sites, device groups, or devices in it. The form shows how many of the devices you can see are in the organization, in a site, or in a group. A policy for all organizations covers every device in them.
+3. Choose a device class (Storage, All USB, Bluetooth, or Thunderbolt) and an action (Allow, Block, Read Only, or Alert).
+4. Optionally add exception rules -- vendor, product, and/or serial number combinations that override the policy's default action, each with a reason and an optional expiry date. An exception without any of the three cannot be saved.
+5. Save. The policy is distributed to affected agents and takes effect on the next peripheral connect/disconnect evaluation.
 </Steps>
 
 A partner-scope user creating a policy can choose an **All organizations** ownership scope so the same policy applies fleet-wide across every organization the partner manages.
+
+To allow a peripheral that was blocked, open the **Activity Log**, click **Allow…** on its event, check the exception that was filled in, and save. If the device reported no serial number, the exception allows every peripheral with the same vendor and product.
 
 A device's own **Peripherals** tab (on its Device Details page) shows the same activity log and the policies currently in effect, scoped to that one device.
 

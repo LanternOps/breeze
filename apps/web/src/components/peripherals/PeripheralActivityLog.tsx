@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -12,7 +13,9 @@ import { useDeviceFacts } from "../incidents/useDeviceNames";
 import { useDeviceConnect } from "../remote/useDeviceConnect";
 import { RowDevice } from "../security/RowDevice";
 import { RowOrganization, useShowRowOrganization } from "../security/RowOrganization";
-import { PERIPHERAL_TABS, policyHash } from "./peripheralView";
+import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
+import OpenPolicy from "./OpenPolicy";
+import { PERIPHERAL_TABS, policyHash, useMayChangePolicy, viewOf } from "./peripheralView";
 import { rowsIn } from "../security/readListBody";
 import { useListPaging } from "../security/useListPaging";
 
@@ -62,6 +65,9 @@ function periodOf(from: string, to: string): { start?: string; end?: string; pro
   return { ...(start ? { start: start.toISOString() } : {}), ...(end ? { end: end.toISOString() } : {}) };
 }
 
+/** What to call a peripheral; empty when nothing tells it apart, and then no exception can match it. */
+const nameOf = ({ product, vendor, serialNumber }: PeripheralEvent) => product || vendor || serialNumber || "";
+
 interface ActivityPage {
   events: PeripheralEvent[];
   total: number;
@@ -71,6 +77,10 @@ export default function PeripheralActivityLog() {
   const { t } = useTranslation("peripherals");
   const showOrg = useShowRowOrganization();
   const connect = useDeviceConnect();
+  // Allowing a blocked peripheral changes its policy, which asks for this permission.
+  const { mayWrite } = useMayChangePolicy();
+  const [allowing, setAllowing] = useState<PeripheralEvent | null>(null);
+  const { register, leaveViewDialog } = useUnsavedForms({ view: "activity/", viewOf });
 
   // Filters and page are in the address: `#activity&event=blocked&page=2`.
   const [params, setParams] = useHashParams(PERIPHERAL_TABS);
@@ -194,6 +204,12 @@ export default function PeripheralActivityLog() {
         </button>
       </div>
 
+      {/* In sight wherever the event stands in the list: it can say that the policy cannot be opened or changed. */}
+      <UnsavedFormsContext.Provider value={register}>
+        <div className="sticky top-0 z-10 bg-background py-2 empty:hidden">
+          {allowing?.policyId && <OpenPolicy key={allowing.id} id={allowing.policyId} allow={allowing} onClose={() => setAllowing(null)} />}
+        </div>
+      </UnsavedFormsContext.Provider>
       {period.problem ? (
         <p role="alert" className="text-sm text-destructive-ink">
           {t(/* i18n-dynamic */ `peripheralActivityLog.period.${period.problem}`, { days: MOST_DAYS })}
@@ -251,6 +267,7 @@ export default function PeripheralActivityLog() {
                   <th className="px-4 py-3">
                     {t("peripheralActivityLog.columns.policy")}
                   </th>
+                  {mayWrite && <th className="sticky right-0 bg-muted px-4 py-3"><span className="sr-only">{t("common:labels.actions")}</span></th>}
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -301,6 +318,20 @@ export default function PeripheralActivityLog() {
                         </HashLink>
                       ) : event.policyId ? `${event.policyId.slice(0, 8)}...` : <MissingValue reason="none" />}
                     </td>
+                    {mayWrite && (
+                      <td className="sticky right-0 whitespace-nowrap bg-card px-4 py-1.5 text-right">
+                        {event.eventType === "blocked" && event.policyId && event.policyName && nameOf(event) && (
+                          <button
+                            type="button"
+                            onClick={() => setAllowing(event)}
+                            aria-label={t("peripheralActivityLog.allowNamed", { name: nameOf(event) })}
+                            className="inline-flex h-8 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
+                          >
+                            {t("peripheralActivityLog.allow")}
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -346,6 +377,7 @@ export default function PeripheralActivityLog() {
         </div>
       )}
       {connect.dialog}
+      {leaveViewDialog}
     </div>
   );
 }

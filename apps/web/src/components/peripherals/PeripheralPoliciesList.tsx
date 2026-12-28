@@ -17,11 +17,12 @@ import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
 import { RowOrganization, useShowRowOrganization } from "../security/RowOrganization";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import HashLink from "../shared/HashLink";
-import { PERIPHERAL_TABS, policyHash, useMayChangePolicy, type PeripheralPolicy } from "./peripheralView";
-import { ErrorState, MissingValue, NoMatchState, ReadRegion, loadErrorFromThrown, readBody, useRead } from "../shared/states";
+import OpenPolicy, { readStoredPolicy, storedPolicyUrl } from "./OpenPolicy";
+import { targetSummary } from "./PeripheralPolicyTargets";
+import { PERIPHERAL_TABS, policyHash, useMayChangePolicy, viewOf, type PeripheralPolicy } from "./peripheralView";
+import { MissingValue, NoMatchState, ReadRegion, loadErrorFromThrown, readBody, useRead } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
-import { parseHashGrammar } from "../../lib/hashParams";
 
 /** The most policies one answer holds. */
 const MOST = 500;
@@ -49,35 +50,6 @@ const actionBadge: Record<string, string> = {
   read_only: "bg-warning/15 text-warning-ink border-warning/30",
   alert: "bg-warning/15 text-warning-ink border-warning/30",
 };
-
-const storedPolicyUrl = (id: string) => `/peripherals/policies/${encodeURIComponent(id)}`;
-const readStoredPolicy = async (url: string, signal?: AbortSignal) =>
-  (await readBody<{ data: PeripheralPolicy }>(await fetchWithAuth(url, { signal }))).data;
-
-/** What an address shows: a tab, and on it a policy or none. */
-const viewOf = (hash: string) => {
-  const { tab, params } = parseHashGrammar(hash, PERIPHERAL_TABS);
-  return `${tab ?? "policies"}/${params.policy?.[0] ?? ""}`;
-};
-
-/**
- * The form of the policy that the address names, as it is stored now: a row of the list may
- * be older than a colleague's change, and saving it would undo that. It keeps the one it was
- * opened with; opened again, it is read again.
- */
-function OpenPolicy({ id, onClose }: { id: string; onClose: (refresh?: boolean) => void }) {
-  const { t } = useTranslation("peripherals");
-  const { mayChange } = useMayChangePolicy();
-  const stored = useRead(storedPolicyUrl(id), readStoredPolicy);
-  const opened = useRef<PeripheralPolicy | null>(null);
-  opened.current ??= stored.data;
-  if (opened.current) {
-    return mayChange(opened.current)
-      ? <PeripheralPolicyForm policy={opened.current} onClose={onClose} />
-      : <p role="status" className="text-sm text-muted-foreground">{t("peripheralPoliciesList.partnerWideOnly", { policy: opened.current.name })}</p>;
-  }
-  return stored.error && <ErrorState title={t("peripheralPoliciesList.openFailed")} onRetry={stored.reload} testId="peripheral-policy-open-error" />;
-}
 
 export default function PeripheralPoliciesList() {
   const { t } = useTranslation("peripherals");
@@ -294,6 +266,7 @@ export default function PeripheralPoliciesList() {
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3">{t("common:labels.name")}</th>
                   {showOrg && <th className="px-4 py-3">{t("common:labels.organization")}</th>}
+                  <th className="px-4 py-3">{t("peripheralPolicyForm.appliesTo")}</th>
                   <th className="px-4 py-3">
                     {t("peripheralPoliciesList.columns.deviceClass")}
                   </th>
@@ -339,6 +312,7 @@ export default function PeripheralPoliciesList() {
                         {policy.orgId === null ? <MissingValue reason="notApplicable" /> : <RowOrganization orgId={policy.orgId} />}
                       </td>
                     )}
+                    <td className="px-4 py-3 text-muted-foreground">{targetSummary(policy, t) ?? <MissingValue reason="unknown" />}</td>
                     <td className="px-4 py-3">
                       <span
                         className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${deviceClassBadge[policy.deviceClass] ?? "bg-muted text-muted-foreground"}`}

@@ -305,12 +305,6 @@ describe('Peripheral activity', () => {
     expect(screen.getByText(/last 24 hours/)).toBeInTheDocument();
   });
 
-  it('offers no Allow on a blocked event', async () => {
-    openAt('#activity');
-    await screen.findByRole('link', { name: 'Block sticks' });
-    expect(screen.queryByRole('button', { name: /Allow/ })).toBeNull();
-  });
-
   it('says that it shows the last 24 hours when no dates are chosen', async () => {
     openAt('#activity');
     expect(await screen.findByText(/last 24 hours/)).toBeInTheDocument();
@@ -351,4 +345,97 @@ describe('Peripheral activity', () => {
     expect(vendor).toHaveValue('Acme ');
   });
 
+});
+
+describe('Allowing a blocked peripheral from its event', () => {
+  const allow = () => screen.findByRole('button', { name: 'Allow Stick' });
+
+  it('opens the stored policy with the numbers filled in, and saves only when the person does', async () => {
+    const stored = { ...policy, exceptions: [{ vendor: 'Other', allow: true }] };
+    routes[POLICY_URL] = () => reply({ data: stored });
+    routes['/peripherals/policies'] = () => reply({ data: stored });
+    openAt('#activity&event=blocked');
+    fireEvent.click(await allow());
+    const form = await screen.findByTestId('peripheral-policy-form');
+    expect(within(form).getByTestId('peripheral-policy-exception-vendor-1')).toHaveValue('Acme');
+    expect(within(form).getByTestId('peripheral-policy-exception-product-1')).toHaveValue('Stick');
+    expect(within(form).getByTestId('peripheral-policy-exception-serialNumber-1')).toHaveValue('SN-7');
+    expect(within(form).getByText(/Exception 2 was filled in from the event/)).toBeInTheDocument();
+    expect(sent('POST')).toEqual([]);
+    fireEvent.click(within(form).getByRole('button', { name: /Update Policy/ }));
+    await waitFor(() => expect(sent('POST')).toHaveLength(1));
+    expect(sent('POST')[0]!.body).toMatchObject({ id: POLICY, exceptions: [{ vendor: 'Other', allow: true }, { vendor: 'Acme', product: 'Stick', serialNumber: 'SN-7', allow: true }] });
+    expect(sent('POST')[0]!.body).not.toHaveProperty('targetIds');
+    await waitFor(() => expect(screen.queryByTestId('peripheral-policy-form')).toBeNull());
+    // Still on the events, with their filter.
+    expect(window.location.hash).toBe('#activity&event=blocked');
+  });
+
+  it('asks before what was filled in is lost', async () => {
+    openAt('#activity');
+    fireEvent.click(await allow());
+    const form = await screen.findByTestId('peripheral-policy-form');
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByTestId('settings-discard-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('peripheral-policy-form')).toBeInTheDocument();
+  });
+
+  it('asks before another tab takes the form away', async () => {
+    openAt('#activity');
+    fireEvent.click(await allow());
+    await screen.findByTestId('peripheral-policy-form');
+    window.location.hash = '#policies';
+    expect(await screen.findByTestId('settings-discard-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('peripheral-policy-form')).toBeInTheDocument();
+  });
+
+  it('says that an exception without a serial number allows more than this one', async () => {
+    routes['/peripherals/activity'] = () => reply({ data: [{ ...event, serialNumber: null }], pagination: { total: 1 } });
+    openAt('#activity');
+    fireEvent.click(await allow());
+    expect(await screen.findByText(/reported no serial number/)).toBeInTheDocument();
+  });
+
+  it('adds nothing when the policy allows it already, and says so', async () => {
+    routes[POLICY_URL] = () => reply({ data: { ...policy, exceptions: [{ serialNumber: 'sn-7', allow: true }] } });
+    openAt('#activity');
+    fireEvent.click(await allow());
+    expect(await screen.findByText(/Exception 1 allows it already/)).toBeInTheDocument();
+    expect(screen.queryByTestId('peripheral-policy-exception-vendor-1')).toBeNull();
+  });
+
+  it.each([
+    ['an exception that has expired', { serialNumber: 'SN-7', allow: true, expiresAt: '2026-01-01T00:00:00.000Z' }],
+    ['an exception that does not allow', { serialNumber: 'SN-7', allow: false }],
+  ])('does not count %s as allowing it', async (_name, exception) => {
+    routes[POLICY_URL] = () => reply({ data: { ...policy, exceptions: [exception] } });
+    openAt('#activity');
+    fireEvent.click(await allow());
+    expect(await screen.findByTestId('peripheral-policy-exception-serialNumber-1')).toHaveValue('SN-7');
+  });
+
+  it('is offered only for a blocked peripheral that can be told apart, to someone who may change policies', async () => {
+    const rows = [
+      { ...event, id: 'e2', eventType: 'connected' },
+      { ...event, id: 'e3', vendor: null, product: null, serialNumber: null },
+      { ...event, id: 'e4', policyName: null },
+    ];
+    routes['/peripherals/activity'] = () => reply({ data: rows, pagination: { total: 3 } });
+    const page = openAt('#activity');
+    await screen.findAllByRole('link', { name: 'WS-1' });
+    expect(screen.queryByRole('button', { name: /^Allow/ })).toBeNull();
+    page.unmount();
+    signIn([['devices', 'read']]);
+    routes['/peripherals/activity'] = () => reply({ data: [event], pagination: { total: 1 } });
+    openAt('#activity');
+    await screen.findByRole('link', { name: 'WS-1' });
+    expect(screen.queryByRole('button', { name: /^Allow/ })).toBeNull();
+  });
+
+  it('says who can change a policy for all organizations', async () => {
+    routes[POLICY_URL] = () => reply({ data: { ...policy, orgId: null } });
+    openAt('#activity');
+    fireEvent.click(await allow());
+    expect(await screen.findByText(/Only someone who manages/)).toBeInTheDocument();
+  });
 });
