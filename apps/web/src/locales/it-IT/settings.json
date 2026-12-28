@@ -3887,6 +3887,10 @@
         "minutesToDecision": "Minuti mediani fino alla decisione",
         "expiredUndecided": "Scadute senza una decisione",
         "agentFallback": "Agente helpdesk",
+        "profiles": {
+          "ticketWork": "Lavoro sui ticket",
+          "full": "Indagine"
+        },
         "omittedSiteRestricted": "Nascosto perché il tuo accesso è limitato ad alcuni siti.",
         "empty": "Nessuna bozza dell’IA né approvazione dei ticket in questo periodo.",
         "truncated": "Vengono mostrate le 100 righe più attive.",

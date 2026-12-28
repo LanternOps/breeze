@@ -75,6 +75,15 @@ describe('ImpactHelpdeskBand', () => {
     expect(row.textContent).toContain('30');
   });
 
+  it('names the kind of work of an approval row in words', async () => {
+    mockHelpdesk(dto({ approvals: [approvalRow(), approvalRow({ profile: 'ticket_work' })] }));
+    render(<ImpactHelpdeskBand window={30} />);
+    const rows = await screen.findAllByTestId('ai-impact-helpdesk-approval-row');
+    expect(rows[0]).toHaveTextContent('Ticket triage');
+    expect(rows[1]).toHaveTextContent('Ticket work');
+    expect(rows[1]).not.toHaveTextContent('ticket_work');
+  });
+
   it('shows the site-restricted state, not an empty table', async () => {
     mockHelpdesk(dto({ omitted: 'site_restricted', draftOutcomes: [], approvals: [] }));
     render(<ImpactHelpdeskBand window={30} />);

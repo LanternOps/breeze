@@ -3887,6 +3887,10 @@
         "minutesToDecision": "Karara kadar geçen ortanca dakika",
         "expiredUndecided": "Karar verilmeden süresi doldu",
         "agentFallback": "Yardım masası aracısı",
+        "profiles": {
+          "ticketWork": "Talep çalışması",
+          "full": "İnceleme"
+        },
         "omittedSiteRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğu için gizlendi.",
         "empty": "Bu dönemde yapay zekâ taslağı veya talep onayı yok.",
         "truncated": "En yoğun 100 satır gösteriliyor.",

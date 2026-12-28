@@ -5,7 +5,6 @@ import '@/lib/i18n';
 import {
   ChevronRight,
   Download,
-  MoreHorizontal,
   RefreshCw,
   Settings2,
   TrendingUp,
@@ -26,8 +25,9 @@ import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { useHashState } from '@/lib/useHashState';
 import { formatCurrency, formatNumber, formatPercent } from '@/lib/i18n/format';
-import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { exportReport } from '../reports/reportExport';
+import { ActionMenu } from '../shared/ActionMenu';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import ImpactWeightsDrawer from './ImpactWeightsDrawer';
@@ -84,6 +84,9 @@ export function windowFromHash(hash: string): AiAgentImpactWindow | undefined {
     ? (parsed as AiAgentImpactWindow)
     : undefined;
 }
+
+/** Every bucket is a UTC day, so it is written as that day wherever the reader is. */
+const utcDay = (day: string) => formatDate(day, { timeZone: 'UTC' });
 
 export interface ImpactChartRow {
   day: string;
@@ -210,7 +213,7 @@ export function buildImpactPdfRows(
     value: formatCurrency(dto.totals.llmCents / 100),
   });
   rows.push({ metric: t('aiAgentsPage.impact.pdf.metrics.window'), value: String(dto.window) });
-  rows.push({ metric: t('aiAgentsPage.impact.pdf.metrics.through'), value: dto.through });
+  rows.push({ metric: t('aiAgentsPage.impact.pdf.metrics.through'), value: utcDay(dto.through) });
   rows.push({
     metric: t('aiAgentsPage.impact.pdf.metrics.rebuiltAt'),
     // Pinned to UTC — the PDF as a whole is a UTC document (every bucket is a
@@ -393,16 +396,6 @@ export default function ImpactPage() {
     setPoll({ startedAt: Date.now(), rebuiltAt: dtoRebuiltAtRef.current });
   }, [t]);
 
-  // The mobile overflow `<details>` menu (~line 578) has no native
-  // "close on selection" behavior — left alone it stays open, floating over
-  // whatever the selected action changed underneath it. `open = false`
-  // (rather than removeAttribute, which is equivalent but less explicit)
-  // closes it exactly like clicking the summary again would.
-  const overflowMenuRef = useRef<HTMLDetailsElement>(null);
-  const closeOverflowMenu = useCallback(() => {
-    if (overflowMenuRef.current) overflowMenuRef.current.open = false;
-  }, []);
-
   const [weightsDrawerOpen, setWeightsDrawerOpen] = useState(false);
 
   // The drawer re-prices the estimate with no rollup re-run, so on a
@@ -522,10 +515,10 @@ export default function ImpactPage() {
                   <span data-testid="ai-impact-freshness">
                     {dto.rebuiltAt
                       ? t('aiAgentsPage.impact.freshness', {
-                          through: dto.through,
+                          through: utcDay(dto.through),
                           rebuiltAt: formatDateTime(dto.rebuiltAt),
                         })
-                      : t('aiAgentsPage.impact.freshnessNeverRebuilt', { through: dto.through })}
+                      : t('aiAgentsPage.impact.freshnessNeverRebuilt', { through: utcDay(dto.through) })}
                   </span>
                 </div>
               )}
@@ -577,47 +570,21 @@ export default function ImpactPage() {
                 )}
               </div>
 
-              {dto && (hasAnyOutcome || dto.canEditWeights) && (
-                <details ref={overflowMenuRef} className="relative md:hidden">
-                  <summary
-                    data-testid="ai-impact-overflow-menu"
-                    aria-label={t('aiAgentsPage.impact.moreActions')}
-                    className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-md border hover:bg-muted [&::-webkit-details-marker]:hidden"
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </summary>
-                  <div className="absolute right-0 z-10 mt-1 w-56 rounded-md border bg-popover p-1 shadow-md">
-                    {hasAnyOutcome && (
-                      <button
-                        type="button"
-                        data-testid="ai-impact-export-pdf-overflow"
-                        onClick={() => {
-                          closeOverflowMenu();
-                          void handleExportPdf();
-                        }}
-                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted"
-                      >
-                        <Download className="h-4 w-4" />
-                        {t('aiAgentsPage.impact.exportPdf')}
-                      </button>
-                    )}
-                    {dto.canEditWeights && (
-                      <button
-                        type="button"
-                        data-testid="ai-impact-edit-weights-overflow"
-                        onClick={() => {
-                          closeOverflowMenu();
-                          setWeightsDrawerOpen(true);
-                        }}
-                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted"
-                      >
-                        <Settings2 className="h-4 w-4" />
-                        {t('aiAgentsPage.impact.editWeights')}
-                      </button>
-                    )}
-                  </div>
-                </details>
-              )}
+              {/* No items, no menu. */}
+              <div className="md:hidden">
+                <ActionMenu
+                  label={t('aiAgentsPage.impact.moreActions')}
+                  testId="ai-impact-overflow-menu"
+                  items={[
+                    ...(dto && hasAnyOutcome
+                      ? [{ id: 'export', label: t('aiAgentsPage.impact.exportPdf'), onSelect: () => void handleExportPdf(), testId: 'ai-impact-export-pdf-overflow' }]
+                      : []),
+                    ...(dto?.canEditWeights
+                      ? [{ id: 'weights', label: t('aiAgentsPage.impact.editWeights'), onSelect: () => setWeightsDrawerOpen(true), testId: 'ai-impact-edit-weights-overflow' }]
+                      : []),
+                  ]}
+                />
+              </div>
             </div>
           </div>
         }
