@@ -405,7 +405,7 @@ describe("SecurityIntegration", () => {
   });
 
   describe("sync now", () => {
-    let server: Partial<typeof existingIntegration> & { lastSyncError?: string | null };
+    let server: Partial<Omit<typeof existingIntegration, "lastSyncError">> & { lastSyncError?: string | null };
 
     beforeEach(() => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
