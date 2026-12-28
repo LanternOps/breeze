@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
 import { alerts, devices, organizations, scripts, sites, tickets, ticketStatuses } from '../db/schema';
@@ -18,14 +18,14 @@ import { escapeLike } from '../utils/sql';
 import {
   deviceIdentifierHits,
   deviceIdentifierRank,
-  mergeDeviceMatches,
   parseDeviceIdentifiers,
   type DeviceMatch,
   type DeviceMatchField,
 } from './searchDeviceIdentifiers';
+import { readOptionalPart, type OptionalSearchPart } from './searchOptionalRead';
 
 const searchQuerySchema = z.object({
-  q: z.string().trim().min(1).max(100),
+  q: z.string().trim().min(1).max(100).refine((text) => !text.includes('\0'), 'q must not contain a NUL'),
   // Caps the record categories (devices, sites, scripts, alerts) together.
   // Organizations (#14527) and tickets (#12752) are added beside them, each at
   // most one category's share.
@@ -387,12 +387,10 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     ? ticketMatch(auth, q, selectedOrgId, orgConditionFor(tickets.orgId))
     : null;
 
-  const [deviceNameRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows, deviceIdentifierRows, flowRows] = await Promise.all([
+  const [deviceNameRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows] = await Promise.all([
     canReadDevices
       ? db
-          .select(deviceIdentifiers
-            ? { ...deviceColumns, rank: sql<number>`${matchRank(q, [devices.hostname, devices.displayName])}` }
-            : deviceColumns)
+          .select(deviceColumns)
           .from(devices)
           .where(deviceWhereCondition)
           .orderBy(...deviceOrder)
@@ -477,43 +475,37 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
             asc(tickets.id),
           )
           .limit(perCategoryLimit)
-      : Promise.resolve([]),
-    canReadDevices && deviceIdentifiers
-      ? db
-          .select({
-            ...deviceColumns,
-            rank: deviceIdentifierRank,
-            matchField: sql<DeviceMatchField>`hit.field`,
-            matchValue: sql<string>`hit.value`
-          })
-          .from(devices)
-          .innerJoin(deviceIdentifierHits(deviceIdentifiers, orgConditionFor), sql`hit.device_id = ${devices.id}`)
-          .where(deviceReach)
-          .orderBy(...devicePreferred, asc(deviceIdentifierRank), ...deviceNameOrder)
-          .limit(perCategoryLimit)
-      : Promise.resolve([]),
-    // The read of the list of flows itself, so that both reach the same rows.
-    searchFlows
-      ? listFlows(auth, { search: q, orgId: selectedOrgId, preferOrgId, limit: perCategoryLimit }).then((found) => found.flows)
       : Promise.resolve([])
   ]);
 
-  const preferredPlace = (row: { orgId: string }) => (preferOrgId && row.orgId !== preferOrgId ? 1 : 0);
-  const deviceMatches: { rows: DeviceSearchRow[]; beside: DeviceSearchRow[] } = deviceIdentifiers
-    ? mergeDeviceMatches(
-        deviceNameRows.map((row) => ({ ...row, preferred: preferredPlace(row), rank: 'rank' in row ? Number(row.rank) : 2 })),
-        deviceIdentifierRows.map(({ matchField, matchValue, ...row }) => ({
-          ...row,
-          preferred: preferredPlace(row),
-          rank: Number(row.rank),
-          match: { field: matchField, value: matchValue }
-        })),
-        perCategoryLimit,
-      )
-    : { rows: deviceNameRows, beside: [] };
+  // What the answer can do without comes after the batch, one at a time and
+  // each with a time limit: the names are returned whatever happens here.
+  const incomplete: OptionalSearchPart[] = [];
+  const optional = async <T>(part: OptionalSearchPart, wanted: boolean, read: () => Promise<T[]>): Promise<T[]> => {
+    if (!wanted) return [];
+    const rows = await readOptionalPart(c, part, read);
+    if (rows === null) incomplete.push(part);
+    return rows ?? [];
+  };
+  const namedDeviceIds = deviceNameRows.map((row) => row.id);
+  const deviceIdentifierRows = await optional('identifiers', canReadDevices && deviceIdentifiers !== null, async () =>
+    db
+      .select({
+        ...deviceColumns,
+        matchField: sql<DeviceMatchField>`hit.field`,
+        matchValue: sql<string>`hit.value`
+      })
+      .from(devices)
+      .innerJoin(deviceIdentifierHits(deviceIdentifiers!, orgConditionFor), sql`hit.device_id = ${devices.id}`)
+      .where(and(deviceReach, namedDeviceIds.length > 0 ? notInArray(devices.id, namedDeviceIds) : undefined))
+      .orderBy(...devicePreferred, asc(deviceIdentifierRank), ...deviceNameOrder)
+      .limit(perCategoryLimit));
+  // The read of the list of flows itself, so that both reach the same rows.
+  const flowRows = await optional('flows', searchFlows, async () =>
+    (await listFlows(auth, { search: q, orgId: selectedOrgId, preferOrgId, limit: perCategoryLimit })).flows);
 
   const results: Array<Record<string, unknown> & { orgId: string | null }> = [
-    ...deviceMatches.rows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
+    ...deviceNameRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
     ...siteRows.map((row) => ({
       id: row.id,
       type: 'sites',
@@ -537,8 +529,9 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       description: row.severity || row.message || undefined
     }))
   ].slice(0, limit);
-  // Beside `limit`, so that they take no place from another kind.
-  results.push(...deviceMatches.beside.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }));
+  // Beside `limit` and after the names, so that they take no place from any of them.
+  results.push(...deviceIdentifierRows.map(({ matchField, matchValue, ...row }) =>
+    deviceSearchResult({ ...row, match: { field: matchField, value: matchValue } }) as Record<string, unknown> & { orgId: string }));
 
   const ticketResults = ticketRows.map(ticketSearchResult);
   // Beside `limit`, as organizations and tickets.
@@ -581,5 +574,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       ...ticketResults.map(withOrgName),
       ...flowResults.map(withOrgName),
     ],
+    // Only when an optional part could not be read: the list is not complete.
+    ...(incomplete.length > 0 ? { incomplete } : {}),
   });
 });

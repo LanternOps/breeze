@@ -3,7 +3,10 @@ import { Hono } from 'hono';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { inArray, type SQL } from 'drizzle-orm';
 
-vi.mock('../db', () => ({ db: { select: vi.fn() } }));
+vi.mock('../db', () => ({
+  db: { select: vi.fn(), execute: vi.fn(async () => [{ prior_ms: '60000' }]) },
+  withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
+}));
 vi.mock('../services/flows/service', () => ({ listFlows: vi.fn() }));
 
 const state = vi.hoisted(() => ({ auth: {} as Record<string, unknown> }));
@@ -23,7 +26,7 @@ import { db } from '../db';
 import { devices } from '../db/schema';
 import { getUserPermissions } from '../services/permissions';
 import { searchRoutes } from './search';
-import { beginningsInEitherCase, mergeDeviceMatches, parseDeviceIdentifiers } from './searchDeviceIdentifiers';
+import { beginningsInEitherCase, parseDeviceIdentifiers } from './searchDeviceIdentifiers';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';
@@ -67,39 +70,34 @@ describe('parseDeviceIdentifiers', () => {
   });
 });
 
-it('does not take a whole MAC for a piece of an IPv6 address, but a part of one can be', () => {
-  expect(parseDeviceIdentifiers('00:1a:2b:3c:4d:5e')?.ip).toBeUndefined();
-  expect(parseDeviceIdentifiers('00:1a:2b')).toMatchObject({ ip: '00:1a:2b', mac: { digits: '001a2b' } });
+it.each([
+  // Text that can be both is searched as both.
+  ['00:1a:2b', '00:1a:2b', '001a2b'],
+  ['2001:abcd:1234', '2001:abcd:1234', '2001abcd1234'],
+  ['00:1a:2b:3c:4d:5e', '00:1a:2b:3c:4d:5e', '001a2b3c4d5e'],
+  ['10.11.12', '10.11.12', '101112'],
+])('reads %s as an IP address and as a MAC address', (typed, ip, digits) => {
+  expect(parseDeviceIdentifiers(typed)).toMatchObject({ ip, mac: { digits, offset: 0 } });
+});
+
+it.each(['00.1a.2b', '1a.2b.3c.4d', '00.1A.2B.3C.4D'])('reads %s, a part of a MAC with dots, as a MAC address only', (typed) => {
+  const parsed = parseDeviceIdentifiers(typed);
+  expect(parsed?.mac).toEqual({ digits: typed.replaceAll('.', '').toLowerCase(), offset: 0 });
+  expect(parsed?.ip).toBeUndefined();
+});
+
+it.each(['10.11.12.13', '10.11.12.1'])('reads the four numbers of %s as an IP address only', (typed) => {
+  expect(parseDeviceIdentifiers(typed)).toEqual({ serial: typed, ip: typed });
+});
+
+it('takes no group of more than four digits for a part of an IPv6 address', () => {
+  expect(parseDeviceIdentifiers('001a2b:3c4d5e')).toEqual({ serial: '001a2b:3c4d5e', mac: { digits: '001a2b3c4d5e', offset: 0 } });
 });
 
 describe('beginningsInEitherCase', () => {
   it('covers either case of the first characters and keeps the others as they are', () => {
     expect(beginningsInEitherCase('c0x9', 3).sort()).toEqual(['C0X', 'C0x', 'c0X', 'c0x'].sort());
     expect(beginningsInEitherCase('%_\\a', 3)).toEqual(['%_\\']);
-  });
-});
-
-describe('mergeDeviceMatches', () => {
-  const row = (id: string, rank: number, preferred = 0, field?: string) => ({
-    id, rank, preferred, ...(field ? { match: { field: 'serialNumber' as const, value: field } } : {}),
-  });
-
-  it('puts a whole identifier before a partial name, and a partial identifier after every name', () => {
-    const merged = mergeDeviceMatches([row('name-part', 2)], [row('whole', 0, 0, 'S'), row('part', 3, 0, 'S1')], 5).rows;
-    expect(merged.map((r) => r.id)).toEqual(['whole', 'name-part', 'part']);
-  });
-
-  it('shows a device once, says what matched, and keeps the limit', () => {
-    const { rows: merged, beside } = mergeDeviceMatches([row('a', 2), row('b', 2)], [row('b', 0, 0, 'S'), row('c', 3, 0, 'S1')], 2);
-    expect(merged.map((r) => r.id)).toEqual(['b', 'a']);
-    expect(merged[0]?.match).toEqual({ field: 'serialNumber', value: 'S' });
-    // Found by its number and pushed out by names: still returned.
-    expect(beside.map((r) => r.id)).toEqual(['c']);
-  });
-
-  it('keeps the preferred organization first, whatever matched', () => {
-    const merged = mergeDeviceMatches([row('other', 0, 1)], [row('mine', 3, 0, 'S')], 5).rows;
-    expect(merged.map((r) => r.id)).toEqual(['mine', 'other']);
   });
 });
 
@@ -210,6 +208,35 @@ describe('GET /search?deviceFields=identifiers', () => {
   it('runs no second query for a text that cannot be an identifier', async () => {
     await app.request('/search?q=pc&deviceFields=identifiers');
     expect(queries).toHaveLength(1);
+  });
+
+  it('refuses a text with a NUL character', async () => {
+    for (const q of ['%00', 'pc%007', 'pc%00']) expect((await app.request(`/search?q=${q}`)).status, q).toBe(400);
+    expect(queries).toHaveLength(0);
+  });
+
+  it('keeps the names in their order and adds the devices found by an identifier after them', async () => {
+    const other = { ...device, id: 'dev-2', title: 'Other' };
+    answers = [[device], [{ ...other, matchField: 'serialNumber', matchValue: 'C02XK1AB' }]];
+    const res = await app.request(`/search?q=C02XK1AB&deviceFields=identifiers&limit=4&preferOrgId=${ORG_B}`);
+    expect((await res.json()).results.map((r: { id: string }) => r.id)).toEqual(['dev-1', 'dev-2']);
+    // The read by name is the one without the parameter; the other leaves out what it found.
+    const plain = queries[0]!;
+    answers = [[device]];
+    await app.request(`/search?q=C02XK1AB&limit=4&preferOrgId=${ORG_B}`);
+    expect(render(plain.where)).toEqual(render(queries[2]!.where));
+    expect(plain.orderBy.map(render)).toEqual(queries[2]!.orderBy.map(render));
+    expect(render(queries[1]!.where)).toMatchObject({ sql: expect.stringContaining('"devices"."id" not in'), params: expect.arrayContaining(['dev-1']) });
+  });
+
+  it('answers with the names and says what is missing when the identifiers cannot be read', async () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    answers = [[device], Promise.reject(new Error('boom')) as never];
+    const res = await app.request('/search?q=C02XK1AB&deviceFields=identifiers');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ results: [{ id: 'dev-1' }], incomplete: ['identifiers'] });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('refuses an unknown value of deviceFields and a text that is too long', async () => {

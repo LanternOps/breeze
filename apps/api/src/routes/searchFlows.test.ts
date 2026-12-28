@@ -7,7 +7,10 @@ const { state, select, listFlows, flowsEnabled } = vi.hoisted(() => ({
   listFlows: vi.fn(),
   flowsEnabled: vi.fn(() => true),
 }));
-vi.mock('../db', () => ({ db: { select } }));
+vi.mock('../db', () => ({
+  db: { select, execute: vi.fn(async () => [{ prior_ms: '60000' }]) },
+  withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
+}));
 vi.mock('../services/flows/service', () => ({ listFlows }));
 vi.mock('../config/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../config/env')>()),
@@ -73,6 +76,15 @@ describe('GET /search?include=flows', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ results: [] });
     expect(listFlows).not.toHaveBeenCalled();
+  });
+
+  it('says that flows are missing when they cannot be read', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    listFlows.mockRejectedValue(new Error('boom'));
+    const res = await app.request('/search?q=nightly&include=flows');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ results: [], incomplete: ['flows'] });
+    log.mockRestore();
   });
 
   it('refuses an unknown kind', async () => {
