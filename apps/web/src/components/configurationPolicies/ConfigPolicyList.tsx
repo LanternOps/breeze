@@ -470,7 +470,7 @@ export default function ConfigPolicyList({
             testId="config-policies-empty"
           />
         ) : (
-          <NoMatchState onClearFilters={clearFilters} testId="config-policies-no-match" />
+          <NoMatchState object={i18n.t('common:stateParts.objects.configurationPolicies')} onClearFilters={clearFilters} testId="config-policies-no-match" />
         )
       ) : (
       <>

@@ -4,6 +4,7 @@ import * as dbModule from '../db';
 import { db } from '../db';
 import { intentOutbox } from '../db/schema/actionIntents';
 import { getBullMQConnection } from '../services/redis';
+import { ACTION_INTENTS_QUEUE_NAME } from './actionIntentsQueue';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
@@ -64,7 +65,6 @@ const INTENT_TERMINAL_EVENTS: ReadonlySet<string> = new Set([
  */
 
 const REAPER_QUEUE_NAME = 'intent-outbox-publisher';
-const ACTION_INTENTS_QUEUE_NAME = 'action-intents';
 const PAM_ACTUATION_QUEUE_NAME = 'pam-actuation';
 const PUBLISH_INTERVAL_MS = 5 * 1000; // every 5s
 const MAX_PUBLISH_PER_RUN = 200;

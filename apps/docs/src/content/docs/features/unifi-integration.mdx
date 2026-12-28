@@ -11,7 +11,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 The UniFi integration discovers your Ubiquiti network fleet -- gateways, switches, and access points -- across the customer sites your connection can see and reconciles it into Breeze's unified network view, so UniFi hardware appears alongside your agent-discovered assets instead of duplicating them. It is strictly read-only: Breeze never changes your UniFi configuration.
 
-You configure it on the **UniFi** tab of the Integrations page: **Integrations → UniFi** (`/integrations#unifi`).
+You configure it on the **UniFi** tab of the Integrations page: **Settings → Integrations → UniFi** (`/integrations#unifi`).
 
 There are two ways to connect:
 
@@ -39,7 +39,7 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
 
   <Steps>
 
-  1. Open **Integrations → UniFi** and keep **Cloud (Site Manager API key)** selected.
+  1. Open **Settings → Integrations → UniFi** and keep **Cloud (Site Manager API key)** selected.
 
   2. Generate a **Site Manager API key** in your Ubiquiti account (UniFi Site Manager).
 
@@ -80,7 +80,7 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
 
   **Manage keys on the Site Manager API keys card**
 
-  Open **Integrations → UniFi**. The **Site Manager API keys** card lists each key with its label, status, last successful sync, the hosts and sites it sees, how many sites only that key sees (**Unique sites**), and the last four characters of the key. The full key is never shown again after you save it.
+  Open **Settings → Integrations → UniFi**. The **Site Manager API keys** card lists each key with its label, status, last successful sync, the hosts and sites it sees, how many sites only that key sees (**Unique sites**), and the last four characters of the key. The full key is never shown again after you save it.
 
   <Steps>
 
@@ -132,7 +132,7 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
 
   <Steps>
 
-  1. Open **Integrations → UniFi**, choose **Self-hosted controller**, optionally give it an **account label** (for example, "Acme HQ controllers"), and click **Connect**. This just creates the self-hosted integration -- there is nothing to validate yet, since no controller has been registered.
+  1. Open **Settings → Integrations → UniFi**, choose **Self-hosted controller**, optionally give it an **account label** (for example, "Acme HQ controllers"), and click **Connect**. This just creates the self-hosted integration -- there is nothing to validate yet, since no controller has been registered.
 
   2. In the **Controllers** card, register each controller: enter the **Controller URL**, pick the **Collector agent location** (the site where the agent that polls this controller lives, often your own internal organization; you match the controller's sites to customers after you register it), choose a **collector agent** (only agents at the selected site are offered), enter the controller's **local API key**, and click **Register controller**.
 

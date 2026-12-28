@@ -1,4 +1,4 @@
-import { navSections, topLevelNav } from '../components/layout/Sidebar';
+import { navSections, footerNav, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
 import { SETTINGS_CATALOG } from './settingsCatalog';
 import { isNavGateVisible, navItemHref, type NavGateContext } from './navGates';
@@ -76,6 +76,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/tickets': ['helpdesk', 'help desk', 'service desk', 'support', 'issues', 'cases', 'psa', 'sla'],
   '/timesheet': ['time tracking', 'hours', 'time entries', 'billable'],
   '/billing/quotes': ['proposals', 'estimates'],
+  '/billing/autopay': ['automatic payment', 'automatic payments', 'direct debit', 'ach', 'card on file'],
   '/billing/invoices': ['billing', 'payments', 'bills', 'invoicing'],
   '/contracts': ['agreements', 'recurring', 'mrr'],
   '/agreements/templates': ['contracts', 'terms', 'signed', 'documents'],
@@ -87,6 +88,22 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/audit': ['audit log', 'activity', 'history', 'who did what', 'changes'],
   '/logs': ['event logs', 'logs', 'syslog', 'windows events', 'event viewer'],
 };
+
+/**
+ * Views with an address of their own inside a nav page (a tab, a report). The
+ * sidebar has no entry for them; `parent` is the entry whose gate decides who
+ * may see one.
+ */
+const NAV_VIEWS: readonly { parent: string; href: string; name: string; labelKey: string; keywords: readonly string[] }[] = [
+  {
+    parent: '/agreements/templates', href: '/agreements/signed',
+    name: 'Signed agreements', labelKey: 'billing:agreements.tabs.signed', keywords: ['signature', 'awaiting signature'],
+  },
+  {
+    parent: '/contracts', href: '/contracts#tab=currency-mismatches',
+    name: 'Currency mismatches', labelKey: 'billing:contracts.currencyMismatches.title', keywords: ['currency report'],
+  },
+];
 
 /** English-only extra terms for Partner Settings sections, keyed by URL hash. */
 export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
@@ -131,7 +148,7 @@ const matches = (needle: string, ...parts: Array<string | undefined | readonly s
 
 /**
  * Sidebar pages for the palette. `ctx` is the palette's partial gate context:
- * flags it does not know (autopay, pre-assignment) leave
+ * flags it does not know (pre-assignment) leave
  * their pages hidden rather than offering a link the sidebar would not show.
  */
 export function searchNavPages(
@@ -150,9 +167,6 @@ export function searchNavPages(
     sectionGate: { requiresModule?: 'service_management' } | undefined,
   ) => {
     for (const item of items) {
-      // Settings hubs are covered by the settings catalogue; ticket-type
-      // filters depend on org config the palette does not load.
-      if (item.hubGroup || item.ticketType) continue;
       if (item.requiresAiOperatorTasks && ctx.aiOperatorTasksEnabled !== true) continue;
       if (item.lockedWhenWispOff && ctx.wispEnabled !== true) continue;
       if (sectionGate && !isNavGateVisible(sectionGate, ctx)) continue;
@@ -173,10 +187,18 @@ export function searchNavPages(
         seen.add(item.href);
         hits.push({ id: target, title, description: sectionLabel ?? '', href: target });
       }
+      for (const view of NAV_VIEWS) {
+        if (view.parent !== item.href) continue;
+        const viewTitle = translate(view.labelKey, view.name);
+        if (matches(needle, viewTitle, view.name, view.keywords)) {
+          hits.push({ id: view.href, title: viewTitle, description: title, href: view.href });
+        }
+      }
     }
   };
 
   consider(topLevelNav, undefined, undefined);
+  consider(footerNav, undefined, undefined);
   for (const section of navSections) {
     const label = translate(section.labelKey ?? '', section.label);
     // A section name ("Security", "Backup") lists the section's pages.
@@ -190,12 +212,12 @@ export function searchNavPages(
  * Whether the sidebar shows this user the nav entry for `href`: the entry's own
  * gate and its section's. Lets the palette hide a kind of record together with
  * its page (tickets, #12752) without a second copy of the gate. Entries gated by
- * something `NavGateContext` does not carry (`requiresAiOperatorTasks`, settings
- * hubs) are not judged here.
+ * something `NavGateContext` does not carry (`requiresAiOperatorTasks`) are not
+ * judged here.
  */
 export function isNavEntryVisible(href: string, ctx: NavGateContext): boolean {
   const shows = (items: typeof topLevelNav) => items.some((item) => item.href === href && isNavGateVisible(item, ctx));
-  return shows(topLevelNav) || navSections.some((section) => isNavGateVisible(section, ctx) && shows(section.items));
+  return shows(topLevelNav) || shows(footerNav) || navSections.some((section) => isNavGateVisible(section, ctx) && shows(section.items));
 }
 
 const PARTNER_ENTRY = SETTINGS_CATALOG.find((e) => e.id === 'partner')!;

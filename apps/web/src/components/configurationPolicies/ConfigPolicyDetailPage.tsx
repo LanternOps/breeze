@@ -726,6 +726,7 @@ export default function ConfigPolicyDetailPage({
           copy={{ errorTitle: i18n.t("policies:configurationPolicies.configPolicyDetailPage.failedToFetchPolicy") }}
           status={status}
           onRetry={retry}
+          framed
           testId="config-policy-record"
         />
       </StateRegion>

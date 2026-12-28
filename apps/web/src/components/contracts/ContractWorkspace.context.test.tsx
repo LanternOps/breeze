@@ -210,7 +210,8 @@ describe('ContractWorkspace on a narrow screen', () => {
     const actions = (await screen.findByTestId('contract-edit-toggle')).parentElement!;
     expect(actions).toHaveClass('flex-wrap');
     expect(actions).not.toHaveClass('shrink-0');
-    expect(actions.parentElement).toHaveClass('flex-wrap');
-    expect(screen.getByTestId('contract-workspace-title').parentElement).toHaveClass('flex-wrap');
+    // The shared header puts the actions on a line of their own below md.
+    expect(actions.parentElement).toHaveClass('flex-col', 'md:flex-row');
+    expect(actions.parentElement).toContainElement(screen.getByRole('heading', { level: 1, name: /Acme MSA/ }));
   });
 });

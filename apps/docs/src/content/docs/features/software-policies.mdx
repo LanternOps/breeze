@@ -386,7 +386,7 @@ If `deviceIds` is omitted, remediation targets all devices with active violation
 
 ## Managed security agent policies
 
-Turning **Deploy Huntress** or **Deploy SentinelOne** on in a configuration policy's **Security Agents** tab (v0.124.0) makes Breeze generate a software policy for that deployment. The generated policy appears on **Software → Policies** with a **Managed by configuration policy** badge and is **read-only** there: it is regenerated from the configuration policy, so change the vendor selection in **Config Policies**, not here. It installs the vendor's agent on every in-scope Windows device whose organization is mapped in that vendor's integration, using that organization's own keys. See [Security Agents](/features/configuration-policies/#security-agents).
+Turning **Deploy Huntress** or **Deploy SentinelOne** on in a configuration policy's **Security Agents** tab (v0.124.0) makes Breeze generate a software policy for that deployment. The generated policy appears on **Fleet → Software Policies** with a **Managed by configuration policy** badge and is **read-only** there: it is regenerated from the configuration policy, so change the vendor selection in **Config Policies**, not here. It installs the vendor's agent on every in-scope Windows device whose organization is mapped in that vendor's integration, using that organization's own keys. See [Security Agents](/features/configuration-policies/#security-agents).
 
 The same page's compliance view carries a **Security agent coverage** strip with one count per state, and a **Device / Vendor / Reason** table behind it (click a state to filter; the selection is kept in the page address). Each device reads as one of:
 

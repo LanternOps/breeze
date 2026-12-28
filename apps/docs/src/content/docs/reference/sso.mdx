@@ -56,9 +56,9 @@ curl https://breeze.yourdomain.com/api/v1/sso/presets \
 <Steps>
 1. **Create an application in your IdP.** Create an application/client in your identity provider and note the Client ID and Client Secret. You add the redirect URI in step 3, once Breeze has assigned it.
 
-2. **Create the provider in Breeze.** Use **Settings → Single Sign-On** or the `POST /api/v1/sso/providers` endpoint. If you specify a `preset` and an `issuer`, Breeze will auto-discover the authorization, token, userinfo, and JWKS endpoints via the `.well-known/openid-configuration` document.
+2. **Create the provider in Breeze.** Use **Settings → SSO** or the `POST /api/v1/sso/providers` endpoint. If you specify a `preset` and an `issuer`, Breeze will auto-discover the authorization, token, userinfo, and JWKS endpoints via the `.well-known/openid-configuration` document.
 
-3. **Register the provider's redirect URI in your IdP.** Each provider has its own redirect URI, `https://breeze.yourdomain.com/api/v1/sso/callback/<provider id>`. Copy it from the provider's edit dialog in **Settings → Single Sign-On** (the create response also returns it as `callback.providerCallbackUrl`) and add it to the application in your IdP. See [Redirect URIs](#redirect-uris).
+3. **Register the provider's redirect URI in your IdP.** Each provider has its own redirect URI, `https://breeze.yourdomain.com/api/v1/sso/callback/<provider id>`. Copy it from the provider's edit dialog in **Settings → SSO** (the create response also returns it as `callback.providerCallbackUrl`) and add it to the application in your IdP. See [Redirect URIs](#redirect-uris).
 
 4. **Test the configuration.** **Test** (or `POST /api/v1/sso/providers/:id/test`) verifies that Breeze can reach the IdP's discovery document. **Test sign-in** in the edit dialog runs a full round-trip through the IdP on the provider's redirect URI without signing anyone in.
 
@@ -160,7 +160,7 @@ Breeze also has a shared redirect URI, `https://breeze.yourdomain.com/api/v1/sso
 To switch an existing provider:
 
 <Steps>
-1. Open **Settings → Single Sign-On** and edit the provider. Providers still on the shared redirect URI are marked **Shared redirect URI** in the list.
+1. Open **Settings → SSO** and edit the provider. Providers still on the shared redirect URI are marked **Shared redirect URI** in the list.
 2. Copy the provider's own redirect URI from the **Redirect URI** panel and add it to the application in your identity provider. Keep the shared redirect URI registered there until the switch is done.
 3. Click **Test sign-in**. Breeze sends you through the identity provider on the provider's own redirect URI, exchanges the code and verifies the ID token, then returns you to the settings page with the result. A test sign-in does not sign you in, link an identity or change any account.
 4. Click **Switch to this redirect URI** and confirm. From then on the shared redirect URI refuses this provider, and sign-ins already in progress must start again. A provider cannot be switched back.
@@ -188,11 +188,11 @@ Partner technicians can verify a move between organizations with their linked
 OIDC provider instead of entering a separate Breeze authenticator code.
 This is opt-in per **partner-owned** provider; it does not change MFA enrollment
 policy, account-factor management, or other sensitive actions. System-scoped
-sessions continue to use Breeze factors. In **Partner Settings → Security**,
+sessions continue to use Breeze factors. In **Settings → Partner → Security**,
 enable **Allow identity-provider MFA for device moves**. This partner-only policy
 is disabled by default; disabling it also invalidates pending verifications.
 
-In **Settings → Single Sign-On**, edit the active partner provider, enable
+In **Settings → SSO**, edit the active partner provider, enable
 **Trust this provider's MFA**, and set **Fresh MFA context for device moves
 (ACR)** (`stepUpAcr` in the API) to an authentication context configured at the
 IdP to require MFA for every request. Leave the field blank to disable this
@@ -471,7 +471,7 @@ While an organization provider signs in a customer's users, a **partner-owned pr
 When an active partner provider exists, a **"Sign in with \{provider\}"** button appears on the login page before any organization is chosen. Where it appears depends on the deployment:
 
 - **Self-hosted, single partner** (`IS_HOSTED` not set to `true`, exactly one partner): the button appears on the shared `/login` page automatically.
-- **Hosted or multi-partner:** the shared `/login` page never shows a partner's button, because naming one tenant's IdP on a page every visitor sees would disclose it. Instead, every partner has its own sign-in page at **`/login/<partner-slug>`**, for example `https://us.2breeze.app/login/acme-msp`. It shows that partner's [login branding](#login-page-branding) and SSO button. Partner admins find the exact URL under **Settings → Partner Settings → Branding → Login Branding**, in the **Your sign-in page** field. The slug match is case-insensitive.
+- **Hosted or multi-partner:** the shared `/login` page never shows a partner's button, because naming one tenant's IdP on a page every visitor sees would disclose it. Instead, every partner has its own sign-in page at **`/login/<partner-slug>`**, for example `https://us.2breeze.app/login/acme-msp`. It shows that partner's [login branding](#login-page-branding) and SSO button. Partner admins find the exact URL under **Settings → Partner → Login Branding**, in the **Your sign-in page** field. The slug match is case-insensitive.
 
 The partner page does not confirm whether a slug exists. An unknown slug, a suspended or deleted partner, and a partner with no branding or provider configured all render the stock login page, and the API returns the same response for each.
 
@@ -514,7 +514,7 @@ Two things to know before turning this on:
 
 ## Login Page Branding
 
-Partner administrators can brand the login screen itself — separate from any SSO configuration. Under **Settings → Partner Settings → Branding → Login Branding**, you can set:
+Partner administrators can brand the login screen itself — separate from any SSO configuration. Under **Settings → Partner → Login Branding**, you can set:
 
 | Field | Constraints |
 |-------|-------------|
@@ -639,7 +639,7 @@ All routes are prefixed with `/api/v1/sso`, except where a full path starting wi
 | `DELETE` | `/sso/providers/:id` | `organizations:write` + MFA | Delete a provider and all associated sessions and identity links. |
 | `POST` | `/sso/providers/:id/status` | `organizations:write` + MFA | Set provider status (`active`, `inactive`, `testing`). |
 | `POST` | `/sso/providers/:id/test` | `organizations:write` + MFA | Test OIDC provider configuration by running discovery. |
-| `POST` | `/sso/providers/:id/callback-test` | `sso:admin` + MFA | Start a test sign-in on the provider's own redirect URI. Returns `{ authUrl }`; the browser follows it and returns to **Settings → Single Sign-On** with `ssoCallbackTest=passed` or `failed`. Works in any provider status. |
+| `POST` | `/sso/providers/:id/callback-test` | `sso:admin` + MFA | Start a test sign-in on the provider's own redirect URI. Returns `{ authUrl }`; the browser follows it and returns to **Settings → SSO** with `ssoCallbackTest=passed` or `failed`. Works in any provider status. |
 | `POST` | `/sso/providers/:id/redirect-uri-mode` | `sso:admin` + MFA | Switch the provider to its own redirect URI. Body: `{ "mode": "per_provider" }` (the only accepted value). One way; starts a new configuration generation. |
 | `GET` | `/api/v1/partners/me/login-branding` | Partner scope | Get the partner's login page branding. |
 | `PUT` | `/api/v1/partners/me/login-branding` | Partner scope + partner-wide policy rights | Replace the partner's login page branding. Omitted fields are cleared. |

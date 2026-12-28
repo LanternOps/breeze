@@ -438,7 +438,8 @@ export default function NetworkBaselinesPanel({
   return (
     <>
     <div className={mayManage ? 'grid gap-6 xl:grid-cols-[2fr_1fr]' : 'grid gap-6'}>
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      {/* min-w-0: a column does not grow to its content, so a wide table scrolls in its own box. */}
+      <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold">{t('networkBaselinesPanel.title')}</h2>

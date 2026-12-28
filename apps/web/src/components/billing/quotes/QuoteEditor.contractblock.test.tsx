@@ -287,6 +287,11 @@ describe('QuoteEditor — edit persisted contract block', () => {
     await waitFor(() => expect(screen.getByTestId('quote-editor')).toBeInTheDocument());
   }
 
+  it('links the agreement to its template', async () => {
+    await renderWithBlock(persistedContractBlock());
+    expect(screen.getByRole('link', { name: 'Master Agreement' })).toHaveAttribute('href', '/agreements/templates/tpl-1');
+  });
+
   it('renders auto read-only + manual editable variables seeded from authoring, and PATCHes on save', async () => {
     updateBlockMock.mockResolvedValue(okRes({}));
     await renderWithBlock(persistedContractBlock());

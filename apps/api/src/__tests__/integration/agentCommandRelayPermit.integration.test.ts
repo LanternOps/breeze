@@ -45,6 +45,14 @@ beforeEach(() => setOwner(encodeInstanceRecord('token')));
 afterAll(() => closeRedis());
 
 describe('opening a permit', () => {
+  it('reads a record that names features', async () => {
+    const record = JSON.parse(encodeInstanceRecord('token')) as Record<string, unknown>;
+    expect(record.features).toEqual([]);
+    await opened();
+    await setOwner(JSON.stringify({ ...record, features: ['invented_feature'] }));
+    await opened();
+  });
+
   it('names the run of this Redis server and outlives the caller\'s wait', async () => {
     const permit = await opened();
     expect(await redis().info('server')).toContain(`run_id:${permit.serverRunId}`);

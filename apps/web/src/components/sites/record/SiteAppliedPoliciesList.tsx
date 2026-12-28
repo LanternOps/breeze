@@ -154,6 +154,7 @@ export default function SiteAppliedPoliciesList({ site }: { site: { id: string; 
           listId="sites.applied-policies"
           hashPrefix="applied"
           label={t('settings:siteDetailPage.policies.appliedTitle')}
+          object={t('common:stateParts.objects.configurationPolicies')}
           columns={columns}
           defaultColumns={COLUMNS}
           source={{ kind: 'static', rows: applied?.rows ?? [], loading: !applied && !error, error, onRetry: () => void load() }}

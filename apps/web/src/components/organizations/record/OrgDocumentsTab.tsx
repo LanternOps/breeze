@@ -62,6 +62,8 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
   const [includeSuperseded, setIncludeSuperseded] = useState(false);
   const [form, setForm] = useState<FormState>(null);
   const { can } = usePermissions();
+  // Every change to the library (upload, replace, delete, the portal mark) asks for this one.
+  const mayWrite = can('documents', 'write');
   const [fields, setFields] = useState<{ title: string; description: string; category: OrgDocumentCategory }>({
     title: '', description: '', category: 'other',
   });
@@ -262,7 +264,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
             />
             {tr('showSuperseded')}
           </label>
-          {can('documents', 'write') && <button
+          {mayWrite && <button
             type="button"
             className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
             data-testid="org-documents-upload-open"
@@ -436,14 +438,20 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
                     <td className="px-3 py-2">{formatBytes(row.byteSize)}</td>
                     <td className="px-3 py-2">{formatDate(row.createdAt)}</td>
                     <td className="px-3 py-2">
-                      <input
-                        type="checkbox"
-                        data-testid={`org-document-portal-${row.id}`}
-                        aria-label={tr('form.portalVisible')}
-                        checked={row.portalVisible}
-                        disabled={changing}
-                        onChange={() => ask(row.portalVisible ? 'hide' : 'show', row)}
-                      />
+                      {mayWrite ? (
+                        <input
+                          type="checkbox"
+                          data-testid={`org-document-portal-${row.id}`}
+                          aria-label={tr('form.portalVisible')}
+                          checked={row.portalVisible}
+                          disabled={changing}
+                          onChange={() => ask(row.portalVisible ? 'hide' : 'show', row)}
+                        />
+                      ) : (
+                        <span data-testid={`org-document-portal-text-${row.id}`}>
+                          {row.portalVisible ? t('common:labels.yes') : t('common:labels.no')}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap gap-2">
@@ -456,7 +464,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                           {tr('download')}
                         </button>
-                        {!superseded && (
+                        {!superseded && mayWrite && (
                           <button
                             type="button"
                             className="rounded-md border px-2 py-1 text-xs"
@@ -466,7 +474,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
                             {tr('replace')}
                           </button>
                         )}
-                        {!superseded && (
+                        {!superseded && mayWrite && (
                           <button
                             type="button"
                             className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-destructive disabled:opacity-50"

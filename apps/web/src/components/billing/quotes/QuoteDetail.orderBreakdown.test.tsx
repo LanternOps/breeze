@@ -508,6 +508,22 @@ describe('QuoteDetail — breakdown fulfillment (chips, mark ordered, receive/ca
     expect(screen.getByTestId('quote-order-tracking-qty-l-2')).toHaveValue(5);
   });
 
+  it('counts the selected lines that are already on order in the dialog', async () => {
+    render(<QuoteDetail detail={acceptedDetail(
+      [
+        line({ id: 'l-1', sku: 'LT-100', quantity: '1.00' }),
+        line({ id: 'l-2', sku: 'KB-5', name: 'Keyboard', quantity: '5.00' }),
+      ],
+      'accepted',
+      undefined,
+      [order([alloc({ id: 'a-1', quoteLineId: 'l-1', orderedQty: '1.00' })])],
+    )} />);
+    await userEvent.click(await screen.findByTestId('quote-order-breakdown-select-l-1'));
+    await userEvent.click(screen.getByTestId('quote-order-breakdown-select-l-2'));
+    await userEvent.click(screen.getByTestId('quote-order-breakdown-mark-ordered'));
+    expect(screen.getByTestId('quote-order-tracking-left-out')).toHaveTextContent('1 selected line was left out');
+  });
+
   it('POSTs the order once with a clientRequestId and the selected quote line ids', async () => {
     render(<QuoteDetail detail={acceptedDetail(
       [

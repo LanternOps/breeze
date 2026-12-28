@@ -21,6 +21,12 @@
     "pendingApprovals": "{{count}} approbations en attente",
     "pendingApprovals_one": "{{count}} approbation en attente",
     "pendingApprovals_other": "{{count}} approbations en attente",
+    "activeAlerts": "{{shown}} alertes actives",
+    "activeAlerts_one": "{{shown}} alerte active",
+    "activeAlerts_other": "{{shown}} alertes actives",
+    "myOpenTickets": "{{shown}} tickets ouverts qui vous sont attribués",
+    "myOpenTickets_one": "{{shown}} ticket ouvert qui vous est attribué",
+    "myOpenTickets_other": "{{shown}} tickets ouverts qui vous sont attribués",
     "tickets": "Tickets",
     "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
@@ -72,7 +78,6 @@
     "toolSources": "Sources d’outils",
     "aiAgents": "Agents IA",
     "customFields": "Champs personnalisés",
-    "moreSettings": "Plus de paramètres",
     "users": "Utilisateurs",
     "roles": "Rôles",
     "sso": "SSO",
@@ -92,8 +97,8 @@
     "aiKillSwitch": "Coupe-circuit IA",
     "wisp": "Wisp",
     "sectionAi": "IA",
-    "sectionFleetManagement": "Gestion de la flotte",
-    "sectionBilling": "Facturation",
+    "sectionFleetManagement": "Flotte",
+    "sectionBilling": "Service et facturation",
     "sectionAdministration": "Administration",
     "software": "Logiciels",
     "softwareInventory": "Inventaire logiciel",
@@ -101,7 +106,6 @@
     "securityOverview": "Vue d’ensemble",
     "aiRisk": "Gouvernance de l'IA",
     "deviceBackup": "Sauvegarde des appareils",
-    "sectionServiceDesk": "Centre de services",
     "serviceManagement": "Gestion des services",
     "ticketing": "Billetterie",
     "deliverableTemplates": "Modèles de livrables",
@@ -113,10 +117,6 @@
     "aiModels": "Modèles d'IA",
     "autopay": "Autopay",
     "payments": "Paiements",
-    "ticketsIncidents": "Incidents",
-    "ticketsServiceRequests": "Demandes de service",
-    "ticketsProblems": "Problèmes",
-    "ticketsChanges": "Demandes de changement",
     "endpointMessages": "Messagerie",
     "securityDetectionRules": "Règles de détection",
     "planAndFeatures": "Forfait et fonctionnalités",
@@ -129,7 +129,13 @@
     "impact": "Impact",
     "aiKnowledgeSources": "Sources de connaissances",
     "wispLockedServer": "Wisp fonctionne sur Breeze Cloud. Il n’est pas disponible sur ce serveur.",
-    "patchAdvisories": "Avis de correctifs"
+    "patchAdvisories": "Avis de correctifs",
+    "headingManage": "Gérer",
+    "headingRun": "Exécuter",
+    "headingRespond": "Réagir",
+    "headingProtect": "Protéger",
+    "headingComply": "Conformité",
+    "headingRecords": "Journaux"
   },
   "documentTitles": {
     "dashboard": "Tableau de bord",
@@ -964,7 +970,17 @@
       "closeMenu": "Fermer le menu",
       "recent": "Récents",
       "hideRecent": "Masquer les récents",
-      "showRecent": "Afficher les récents"
+      "showRecent": "Afficher les récents",
+      "pinned": "Épinglées",
+      "pinPage": "Épingler {{page}}",
+      "unpinPage": "Désépingler {{page}}",
+      "pinsFull": "Vous pouvez épingler jusqu’à {{count}} pages. Désépinglez-en une d’abord.",
+      "pinSaveFailed": "Impossible d’enregistrer vos pages épinglées",
+      "containsCurrentPage": "Contient la page actuelle",
+      "pinHint": "Pointez sur une page ci-dessous pour l’épingler.",
+      "approvalsUnknown": "Impossible de vérifier les approbations",
+      "alertsUnknown": "Impossible de vérifier les alertes",
+      "ticketsUnknown": "Impossible de vérifier les tickets"
     },
     "orgRequired": {
       "title": "Sélectionnez une organisation",
@@ -2905,7 +2921,7 @@
         "steps": {
           "navigate": {
             "title": "Naviguez avec vos outils",
-            "description": "Vos outils les plus utilisés sont toujours visibles. Développez des sections comme Sécurité ou Opérations pour en savoir plus."
+            "description": "Vos pages quotidiennes sont toujours en haut. Épinglez les autres pages que vous utilisez souvent, ou ouvrez une section comme Flotte ou Sécurité pour en trouver davantage."
           },
           "search": {
             "title": "Rechercher n’importe quoi",
@@ -3511,7 +3527,6 @@
       "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes."
     },
     "noMatch": {
-      "title": "Aucun résultat ne correspond",
       "titleFor": "Aucune correspondance : {{object}}",
       "description": "Essayez de retirer un filtre ou de modifier la recherche.",
       "clearFilters": "Effacer les filtres"
@@ -3526,6 +3541,35 @@
       "notApplicable": "Sans objet",
       "unknown": "Inconnu",
       "none": "Aucun"
+    },
+    "objects": {
+      "sites": "sites",
+      "catalogItems": "articles du catalogue",
+      "configurationPolicies": "politiques de configuration",
+      "peripheralPolicies": "politiques de périphériques",
+      "events": "événements",
+      "checks": "résultats de vérification",
+      "sessions": "sessions",
+      "tickets": "billets",
+      "deployments": "déploiements",
+      "packages": "paquets",
+      "threats": "menaces",
+      "incidents": "incidents",
+      "devices": "appareils",
+      "recommendations": "recommandations",
+      "updateRings": "anneaux de mise à jour",
+      "installs": "installations",
+      "baselines": "références",
+      "remediations": "corrections",
+      "elevationRequests": "demandes d’élévation",
+      "findings": "constats",
+      "scripts": "scripts",
+      "backupJobs": "tâches de sauvegarde",
+      "monitors": "moniteurs",
+      "flows": "flux",
+      "applications": "logiciels",
+      "alerts": "alertes",
+      "deviceGroups": "groupes d’appareils"
     }
   },
   "filterBar": {
@@ -3563,7 +3607,8 @@
       "missing": "Impossible à lire :",
       "condition": "Une condition",
       "group": "Un groupe de conditions"
-    }
+    },
+    "heldBack": "Pas encore appliqué :"
   },
   "fleetFindingFilters": {
     "kind": "Type de constat",
@@ -3612,5 +3657,11 @@
   },
   "stepUp": {
     "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
+  },
+  "deviceConditionPicker": {
+    "search": "Rechercher des appareils",
+    "none": "Aucun appareil ne correspond",
+    "failed": "Impossible de charger les appareils",
+    "label": "Dispositif"
   }
 }
