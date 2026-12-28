@@ -308,7 +308,7 @@ describe('Decline for ticked patches', () => {
     const onConfirm = vi.fn();
     render(
       <PatchBulkDeclineDialog
-        count={1} titles={['Alpha Update']} approvedCount={0} ring={{ id: 'ring-9', name: null }} isLoading={false} onClose={() => {}} onConfirm={onConfirm}
+        count={1} titles={['Alpha Update']} lost={0} approvedCount={0} ring={{ id: 'ring-9', name: null }} isLoading={false} onClose={() => {}} onConfirm={onConfirm}
       />,
     );
     expect(screen.getByRole('dialog')).toHaveTextContent(/Declined in the ring/);
