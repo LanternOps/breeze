@@ -53,9 +53,17 @@ vi.mock('./CannedResponsesCard', () => ({
 vi.mock('./TicketChecklistTemplatesPage', () => ({
   default: () => <div data-testid="stub-ticket-checklist-templates-page">ChecklistTemplatesStub</div>
 }));
-vi.mock('./TicketRoutingTab', () => ({
-  default: () => <div data-testid="stub-ticket-routing-tab">RoutingStub</div>
-}));
+vi.mock('./TicketRoutingTab', async () => {
+  const { useState } = await import('react');
+  const { useUnsavedForm } = await import('./unsavedForms');
+  return {
+    default: function RoutingStub() {
+      const [text, setText] = useState('');
+      useUnsavedForm(text !== '');
+      return <div data-testid="stub-ticket-routing-tab"><input data-testid="stub-rule-name" value={text} onChange={(e) => setText(e.target.value)} /></div>;
+    },
+  };
+});
 vi.mock('./TicketFormsCard', () => ({
   default: () => <div data-testid="stub-ticket-forms-card">FormsStub</div>
 }));
@@ -144,6 +152,18 @@ describe('TicketingSettingsTabs', () => {
     window.location.hash = '#routing/11111111-1111-4111-8111-111111111111';
     renderWithPartnerScope();
     expect(screen.getByTestId('stub-ticket-routing-tab')).toBeInTheDocument();
+  });
+
+  it('asks when Back would leave an open routing rule with typed text', async () => {
+    window.location.hash = '#routing/rule-1';
+    renderWithPartnerScope();
+    fireEvent.change(screen.getByTestId('stub-rule-name'), { target: { value: 'Half typed' } });
+    const oldURL = window.location.href;
+    window.history.replaceState(null, '', '#routing');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href })); });
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#routing/rule-1');
+    expect(screen.getByTestId('stub-rule-name')).toHaveValue('Half typed');
   });
 
   it('has no Export tab (moved out under M5)', () => {

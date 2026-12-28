@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ArrowDown, ArrowUp, Plus, Pencil, Trash2, ListChecks, Copy } from 'lucide-react';
@@ -95,7 +95,22 @@ export default function TicketChecklistTemplatesPage() {
     formName !== opened.name || formDescription !== opened.description
     || formInstructions !== opened.instructions || formIsActive !== opened.isActive
   );
-  useUnsavedForm(formDirty || (itemEditor !== null && itemLabel.trim() !== (itemEditor.item?.label ?? '')));
+  const itemDirty = itemEditor !== null && itemLabel.trim() !== (itemEditor.item?.label ?? '');
+  useUnsavedForm(formDirty || itemDirty);
+  // Another step, or Cancel, drops the text of the open one, so it asks.
+  const nextItem = useRef<typeof itemEditor>(null);
+  const { requestClose: requestItemClose, discardDialog: itemDiscardDialog } = useDiscardGuard({
+    dirty: itemDirty,
+    busy: itemSubmitting,
+    onClose: () => {
+      setItemLabel(nextItem.current?.item?.label ?? '');
+      setItemEditor(nextItem.current);
+    },
+  });
+  const openItem = (next: typeof itemEditor) => {
+    nextItem.current = next;
+    requestItemClose();
+  };
 
   const load = useCallback(async () => {
     try {
@@ -215,6 +230,7 @@ export default function TicketChecklistTemplatesPage() {
         successMessage: t('templates.toast.deleted'),
       });
       setTemplates((prev) => (Array.isArray(prev) ? prev.filter((x) => x.id !== tpl.id) : prev));
+      setItemEditor((open) => (open?.templateId === tpl.id ? null : open));
       setDeleting(null);
     } catch (err) {
       handleActionError(err, t('templates.errors.saveFailed'));
@@ -321,7 +337,7 @@ export default function TicketChecklistTemplatesPage() {
   const itemActions = (tpl: ChecklistTemplate, item: ChecklistTemplateItem, index: number) => [
     { id: 'up', label: t('actions.moveUp'), icon: ArrowUp, disabled: index === 0, onClick: () => void handleMoveItem(tpl, index, -1) },
     { id: 'down', label: t('actions.moveDown'), icon: ArrowDown, disabled: index === tpl.items.length - 1, onClick: () => void handleMoveItem(tpl, index, 1) },
-    { id: 'edit', label: t('actions.edit'), icon: Pencil, disabled: false, onClick: () => { setItemLabel(item.label); setItemEditor({ templateId: tpl.id, item }); } },
+    { id: 'edit', label: t('actions.edit'), icon: Pencil, disabled: false, onClick: () => openItem({ templateId: tpl.id, item }) },
     { id: 'remove', label: t('actions.delete'), icon: Trash2, disabled: false, onClick: () => setDeletingItem({ tpl, item }) },
   ];
 
@@ -352,7 +368,7 @@ export default function TicketChecklistTemplatesPage() {
         type="button"
         data-testid="checklist-template-item-cancel"
         disabled={itemSubmitting}
-        onClick={() => setItemEditor(null)}
+        onClick={() => openItem(null)}
         className="h-9 shrink-0 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
       >
         {t('templates.cancel')}
@@ -494,10 +510,7 @@ export default function TicketChecklistTemplatesPage() {
                     <button
                       type="button"
                       data-testid={`checklist-template-add-step-${tpl.id}`}
-                      onClick={() => {
-                        setItemLabel('');
-                        setItemEditor({ templateId: tpl.id, item: null });
-                      }}
+                      onClick={() => openItem({ templateId: tpl.id, item: null })}
                       className="w-full px-4 py-2 text-left text-sm text-muted-foreground hover:text-foreground"
                     >
                       {t('templates.addStep')}
@@ -649,6 +662,7 @@ export default function TicketChecklistTemplatesPage() {
             </form>
       </Dialog>
       {discardDialog}
+      {itemDiscardDialog}
 
       <ConfirmDialog
         open={deleting !== null}

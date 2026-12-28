@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WorkTypesCard, { type WorkTypesCardHandle } from './WorkTypesCard';
 import { createRef } from 'react';
@@ -33,6 +33,22 @@ describe('WorkTypesCard', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/billing-profiles/work-types', expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'After-hours' }) })));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
     expect(resetWorkTypeCache).toHaveBeenCalledOnce();
+  });
+
+  it('asks before another rename drops the name being typed', async () => {
+    fetchMock.mockImplementation(async () => response({ workTypes: [
+      { id: 'wt-1', name: 'Remote', isActive: true }, { id: 'wt-2', name: 'On-site', isActive: true },
+    ] }));
+    const ref = createRef<WorkTypesCardHandle>();
+    render(<WorkTypesCard ref={ref} />);
+    fireEvent.click(await screen.findByTestId('work-type-rename-wt-1'));
+    fireEvent.change(screen.getByTestId('work-type-edit-name'), { target: { value: 'Remote work' } });
+    act(() => ref.current!.rename('wt-1'));
+    expect(screen.getByTestId('work-type-edit-name')).toHaveValue('Remote work');
+    fireEvent.click(screen.getByTestId('work-type-rename-wt-2'));
+    expect(screen.getByTestId('work-type-edit-name')).toHaveValue('Remote work');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(screen.getByTestId('work-type-edit-name')).toHaveValue('On-site');
   });
 
   it('labels the destructive action Archive and invalidates picker data after archiving', async () => {

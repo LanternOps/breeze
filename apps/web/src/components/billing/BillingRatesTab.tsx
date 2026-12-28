@@ -101,7 +101,8 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     return () => { cancelled = true; };
   }, [aiDrawerOpen]);
   const load = useCallback(async () => {
-    setLoading(true); setFailed(false);
+    // The menus come back closed, and the next opening asks for the usage again.
+    setLoading(true); setFailed(false); setMenuOpen({});
     try {
       const response = await fetchWithAuth('/billing-profiles');
       if (response.status === 401) return unauthorized();

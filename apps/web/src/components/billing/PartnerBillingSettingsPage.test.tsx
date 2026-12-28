@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
@@ -575,10 +575,26 @@ it.each([false, true])('mounts Payments when autopayEnabled=%s', async autopayEn
       await selectTab('defaults');
       const save = screen.getByTestId('partner-billing-save');
       expect(save).toBeEnabled();
+      const before = fetchMock.mock.calls.length;
       fireEvent.click(save);
       expect(await screen.findByTestId('partner-billing-website-error')).toBeInTheDocument();
       expect(window.location.hash).toBe('#documents');
-      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+      // Nothing at all: the save starts with a read of the settings.
+      expect(fetchMock.mock.calls).toHaveLength(before);
+    });
+
+    it('takes no more typing while it saves, because the answer replaces the fields', async () => {
+      fetchMock.mockResolvedValue(loaded(null));
+      renderPage();
+      await gotoDocumentsTab();
+      const website = await screen.findByTestId('partner-billing-website');
+      fireEvent.change(website, { target: { value: 'https://acme.test' } });
+      let answer!: (r: Response) => void;
+      fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+      fireEvent.click(screen.getByTestId('partner-billing-save'));
+      await waitFor(() => expect(website).toBeDisabled());
+      await act(async () => answer(loaded(null)));
+      await waitFor(() => expect(screen.getByTestId('partner-billing-website')).toBeEnabled());
     });
 
     it.each(['javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'file:///etc/passwd'])(

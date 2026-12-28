@@ -9,6 +9,7 @@ import { useDefaultOwnerScope } from '../../hooks/useDefaultOwnerScope';
 import { useJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { useHashState } from '../../lib/useHashState';
+import { replaceUrl } from '../../lib/replaceUrl';
 import { navigateTo } from '@/lib/navigation';
 import { useStableT } from '@/lib/i18n/useStableT';
 import TicketRoutingRuleDrawer, { type OrgOption } from './TicketRoutingRuleDrawer';
@@ -85,7 +86,10 @@ export default function TicketRoutingTab() {
   }, [load]);
 
   const select = (id: string | null) => {
-    window.location.hash = id ? `${HASH_PREFIX}${id}` : 'routing';
+    // Closing replaces the address: the drawer has asked already, and the page
+    // guard, which sees every other change of the hash, must not ask again.
+    if (id) window.location.hash = `${HASH_PREFIX}${id}`;
+    else replaceUrl('#routing');
     setSelectedId(id);
   };
 

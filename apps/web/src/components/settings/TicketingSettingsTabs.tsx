@@ -107,10 +107,13 @@ export default function TicketingSettingsTabs() {
   const offered = (tab: TicketingHubTab) =>
     limitedPartnerUser && PARTNER_WIDE_TAB_IDS.includes(tab) ? 'routing' : tab;
   const activeTab = offered(hashTab);
-  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
-    view: activeTab,
-    viewOf: (hash) => offered(tabFromHash(hash) ?? defaultTab),
-  });
+  // An open routing rule is a view of its own: Back from it would drop its text.
+  const viewOf = (hash: string) => {
+    const tab = offered(tabFromHash(hash) ?? defaultTab);
+    return tab === 'routing' && hash.startsWith('routing/') ? hash : tab;
+  };
+  const [hash] = useHashState('', (raw) => raw);
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: viewOf(hash), viewOf });
 
   const TABS: OverflowTab[] = [
     ...BASE_TABS.filter(({ id }) => offered(id) === id),

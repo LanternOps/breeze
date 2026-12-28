@@ -299,6 +299,18 @@ describe('TicketChecklistTemplatesPage (#5808 W02)', () => {
       expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Step saved' });
     });
 
+    it('asks before another step or Cancel drops a half-typed one', async () => {
+      await open(() => null);
+      fireEvent.click(screen.getByTestId('checklist-template-item-edit-i1'));
+      fireEvent.change(screen.getByTestId('checklist-template-item-rename'), { target: { value: 'Back up twice' } });
+      fireEvent.click(screen.getByTestId('checklist-template-item-edit-i2'));
+      expect(screen.getByTestId('checklist-template-item-rename')).toHaveValue('Back up twice');
+      fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+      expect(screen.getByTestId('checklist-template-item-rename')).toHaveValue('Wipe disk');
+      fireEvent.click(screen.getByTestId('checklist-template-item-cancel'));
+      expect(screen.queryByTestId('checklist-template-item-rename')).toBeNull();
+    });
+
     it('moves a step, and offers no arrow past either end', async () => {
       await open((_method, body) => (body.itemIds as string[]).map((id, i) => ({ ...STEPS.find((s) => s.id === id)!, sortOrder: i })));
       expect(screen.getByTestId('checklist-template-item-up-i1')).toBeDisabled();

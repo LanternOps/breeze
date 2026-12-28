@@ -348,7 +348,7 @@ export default function PartnerBillingSettingsPage() {
         </p>
       )}
       {activeTab === 'defaults' && (
-        <fieldset disabled={!canWrite} className="min-w-0 border-0 p-0 m-0">
+        <fieldset disabled={!canWrite || saving} className="min-w-0 border-0 p-0 m-0">
         <BillingDefaultsTab
           currencyCode={currencyCode} setCurrencyCode={setCurrencyCode}
           taxPercent={taxPercent} setTaxPercent={setTaxPercent}
@@ -359,7 +359,7 @@ export default function PartnerBillingSettingsPage() {
         </fieldset>
       )}
       {activeTab === 'documents' && (
-        <fieldset disabled={!canWrite} className="min-w-0 border-0 p-0 m-0">
+        <fieldset disabled={!canWrite || saving} className="min-w-0 border-0 p-0 m-0">
         <BillingDocumentsTab
           autoEmailInvoice={autoEmailInvoice} setAutoEmailInvoice={setAutoEmailInvoice}
           notifyOnBehalfAcceptance={notifyOnBehalfAcceptance} setNotifyOnBehalfAcceptance={setNotifyOnBehalfAcceptance}
@@ -386,7 +386,7 @@ export default function PartnerBillingSettingsPage() {
       {activeTab === 'agreements' && (
         <BillingAgreementsTab
           value={agreementDefaults} onChange={setAgreementDefaults}
-          canEdit={canEditAgreements} missingSendGrant={canWrite && !hasAgreementsSendGrant}
+          canEdit={canEditAgreements && !saving} missingSendGrant={canWrite && !hasAgreementsSendGrant}
         />
       )}
       <UnsavedFormsContext.Provider value={register}>

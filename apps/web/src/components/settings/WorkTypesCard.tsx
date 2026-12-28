@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { resetWorkTypeCache, type WorkTypeOption } from '../shared/WorkTypeSelect';
 import { useUnsavedForm } from './unsavedForms';
+import { useDiscardGuard } from './useDiscardGuard';
 
 const endpoint = '/billing-profiles/work-types';
 const inputClass = 'min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
@@ -33,14 +34,30 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
   // The work type the question is about, also when the list is read again.
   const [archiving, setArchiving] = useState<WorkTypeOption | null>(null);
   const editing = workTypes.find(item => item.id === editingId);
-  useUnsavedForm(name.trim() !== '' || (editing !== undefined && editName.trim() !== editing.name));
+  const renameDirty = editing !== undefined && editName.trim() !== editing.name;
+  useUnsavedForm(name.trim() !== '' || renameDirty);
+  // Another name, or Cancel, drops the one being typed, so it asks.
+  const nextRename = useRef<WorkTypeOption | null>(null);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: renameDirty,
+    busy,
+    onClose: () => {
+      setEditingId(nextRename.current?.id ?? null);
+      setEditName(nextRename.current?.name ?? '');
+    },
+  });
+  const openRename = (next: WorkTypeOption | null) => {
+    if (next && next.id === editing?.id) return;
+    nextRename.current = next;
+    requestClose();
+  };
   const newNameRef = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => ({
     reload: () => load(),
     add: () => { if (!readOnly) newNameRef.current?.focus(); },
     rename: (id) => {
       const workType = workTypes.find(item => item.id === id);
-      if (workType && !busy && !readOnly) { setEditingId(id); setEditName(workType.name); }
+      if (workType && !readOnly) openRename(workType);
     },
     archive: (id) => { if (!readOnly && !busy) setArchiving(workTypes.find(item => item.id === id) ?? null); },
   }));
@@ -161,7 +178,7 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
             {editingId === workType.id ? <form className="flex w-full flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void mutate('PATCH', workType); }}>
               <input aria-label={t('workTypes.rename')} data-testid="work-type-edit-name" className={inputClass} maxLength={60} value={editName} disabled={busy} onChange={(event) => setEditName(event.target.value)} autoFocus />
               <button type="submit" data-testid="work-type-save" className={buttonClass} disabled={busy || !editName.trim()}>{t('ticketCategoriesPage.save')}</button>
-              <button type="button" className={buttonClass} disabled={busy} onClick={() => setEditingId(null)}>{t('ticketCategoriesPage.cancel')}</button>
+              <button type="button" className={buttonClass} disabled={busy} onClick={() => openRename(null)}>{t('ticketCategoriesPage.cancel')}</button>
             </form> : <>
               <span className="min-w-0 flex-1 break-words text-sm font-medium">{workType.name}</span>
               <label className="flex items-center gap-1.5 text-xs">
@@ -169,12 +186,13 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
                 {t('workTypes.afterHours')}
               </label>
               <span className="rounded-full bg-muted px-2 py-1 text-xs">{workType.isActive ? t('ticketCategoriesPage.active') : t('workTypes.archived')}</span>
-              {!readOnly && <button type="button" data-testid={`work-type-rename-${workType.id}`} className={buttonClass} disabled={busy} onClick={() => { setEditingId(workType.id); setEditName(workType.name); }}>{t('workTypes.rename')}</button>}
+              {!readOnly && <button type="button" data-testid={`work-type-rename-${workType.id}`} className={buttonClass} disabled={busy} onClick={() => openRename(workType)}>{t('workTypes.rename')}</button>}
               {!readOnly && workType.isActive && <button type="button" data-testid={`work-type-archive-${workType.id}`} className={buttonClass} disabled={busy} onClick={() => setArchiving(workType)}>{t('workTypes.archive')}</button>}
               {!readOnly && !workType.isActive && <button type="button" data-testid={`work-type-restore-${workType.id}`} className={buttonClass} disabled={busy} onClick={() => void setFlag(workType, { isActive: true })}>{t('workTypes.restore')}</button>}
             </>}
           </li>)}
         </ul>}
+      {discardDialog}
       <ConfirmDialog
         open={archiving !== null}
         onClose={() => { if (!busy) setArchiving(null); }}
