@@ -33,7 +33,7 @@ describe('TestApprovalPage', () => {
   it('says to how many phones it went', async () => {
     fetchMock.mockResolvedValue(sent(1, 2));
     send();
-    expect(await screen.findByRole('status')).toHaveTextContent(`Handed to the push service. Check your phone.The push service accepted the notification for 1 of 2 phones that allow notifications. The approval expires at ${EXPIRES}.`);
+    expect(await screen.findByRole('status')).toHaveTextContent(`Handed to the push service. Check your phone.The push service accepted 1 of 2 notifications to your phones. The approval expires at ${EXPIRES}.`);
     expect(document.body).not.toHaveTextContent(/delivered/i);
   });
 

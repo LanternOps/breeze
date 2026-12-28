@@ -15,7 +15,7 @@ interface TriggerResponse {
   expiresAt: string;
   // Accepted by the push service, which does not say whether they arrived.
   pushSentToDeviceCount: number;
-  // Phones with notifications switched on; a registered one without them is not counted.
+  // Push registrations with notifications switched on, not the number of registered phones.
   registeredDeviceCount: number;
   // Count of tokens that failed to dispatch across all push providers.
   errors: number;

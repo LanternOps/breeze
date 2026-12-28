@@ -180,4 +180,15 @@ describe('MobileDevicesPage', () => {
     expect(await screen.findByText('Phone a')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
   });
+
+  it('does not say that there is no phone after the only one was revoked and the list could not be read again', async () => {
+    serve([phone('a')]);
+    render(<MobileDevicesPage />);
+    const dialog = await openQuestion('Phone a');
+    fetchMock.mockImplementation(async (_url, init) => (isGet(init) ? answer({}, 500) : answer(null, 204)));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke device' }));
+    expect(await screen.findByTestId('account-devices-stale')).toBeInTheDocument();
+    expect(screen.queryByText('Phone a')).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+  });
 });

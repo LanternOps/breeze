@@ -212,6 +212,17 @@ it('a revoked binding leaves the list before it is paged: the next one moves up'
   expect(screen.getByTestId('office-addin-bindings-pager-range')).toHaveTextContent('1–50 of 50');
 });
 
+it('does not say that there is no binding after the only one was revoked and the list could not be read again', async () => {
+  serve({ bindings: [binding(1)] });
+  render(<OfficeAddinBindingsPage />);
+  fireEvent.click(await screen.findByTestId('revoke-binding-b-1'));
+  fetchMock.mockImplementation(async (_url, init) => (init?.method ? json({}) : json({}, 500)));
+  fireEvent.click(await screen.findByTestId('confirm-revoke-binding'));
+  await screen.findByTestId('office-addin-bindings-stale');
+  expect(screen.queryByText('Tech 001')).toBeNull();
+  expect(screen.queryByText('No technicians have bound the Outlook add-in yet.')).toBeNull();
+});
+
 it('a binding that is gone already leaves the list', async () => {
   serve({ bindings: many(2, binding) });
   render(<OfficeAddinBindingsPage />);

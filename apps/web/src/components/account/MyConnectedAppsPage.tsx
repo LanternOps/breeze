@@ -5,7 +5,7 @@ import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { ActionError, handleActionError, mayHaveHappened, runAction } from '../../lib/runAction';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
-import { ReadRegion, readBody, useRead } from '../shared/states';
+import { LoadingState, ReadRegion, readBody, useRead } from '../shared/states';
 import { useTakenOut } from '../settings/useTakenOut';
 import { RevokeAccessDialog } from './RevokeAccessDialog';
 import McpToolListModeField, { type McpToolListModeFieldValue } from '../shared/McpToolListModeField';
@@ -106,13 +106,16 @@ export default function MyConnectedAppsPage() {
         layout="rows"
         testId="account-connected-apps"
       >
-        {({ mcpToolListDefault }) => (listed.length === 0 ? (
+        {({ clients, mcpToolListDefault }) => (clients.length === 0 ? (
           <EmptyState
             icon={<Plug className="h-7 w-7" />}
             headingLevel={2}
             title={t('account.apps.empty')}
             description={t('account.apps.emptyDescription')}
           />
+        ) : listed.length === 0 ? (
+          // The last one was just revoked: what is left is known once the list was read again.
+          read.loading && <LoadingState layout="rows" label={t('account.apps.title')} testId="account-connected-apps-rereading" />
         ) : (
         <div className="overflow-hidden rounded-lg border bg-card">
           <ul className="divide-y">
@@ -270,7 +273,7 @@ function ConnectionToolListMode({
         idPrefix={`connection-${clientId}`}
         variant="connection"
         value={draft}
-        effective={mode.kind === 'uniform' && draft === mode.stored ? mode.effective : null}
+        effective={mode.kind === 'uniform' && saved?.over !== mode && draft === mode.stored ? mode.effective : null}
         deploymentDefault={deploymentDefault}
         onChange={(value) => setChoice(value === stored ? null : { value })}
         disabled={saving}

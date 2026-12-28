@@ -96,7 +96,7 @@ export default function OfficeAddinBindingsPage() {
       <PageHeader title={t('officeAddinBindings.title')} description={t('officeAddinBindings.description')} />
 
       <ReadRegion read={read} label={t('officeAddinBindings.title')} errorTitle={t('officeAddinBindings.loadFailed')} layout="rows" testId="office-addin-bindings">
-      {() => (
+      {(bindings) => (
       <div className="rounded-md border">
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y" data-testid="office-addin-bindings-table">
@@ -111,9 +111,10 @@ export default function OfficeAddinBindingsPage() {
           </thead>
           <tbody className="divide-y">
             {rows.length === 0 ? (
+              // The last one was just revoked: what is left is known once the list was read again.
               <tr>
                 <td colSpan={5} className="px-4 py-12 text-center text-sm text-muted-foreground">
-                  {t('officeAddinBindings.empty')}
+                  {bindings.length === 0 ? t('officeAddinBindings.empty') : read.loading ? t('common:states.loading') : null}
                 </td>
               </tr>
             ) : (

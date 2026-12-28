@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { fetchEdrTenants, mapEdrTenant, type EdrTenantList } from "@/lib/edrProviders";
 import { formatDate, formatRelativeTime } from "@/lib/dateTimeFormat";
-import { handleActionError } from "@/lib/runAction";
+import { handleActionError, mayHaveHappened } from "@/lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { showToast } from "../shared/Toast";
 import "@/lib/i18n";
@@ -65,6 +65,8 @@ export default function EdrTenantMapping({
   const [saving, setSaving] = useState<Record<string, boolean>>({});
 
   const [remap, setRemap] = useState<Remap | null>(null);
+  const openQuestion = useRef(remap);
+  openQuestion.current = remap;
 
   // Reads may overlap: an older answer never replaces a newer one.
   const begun = useRef(0);
@@ -111,7 +113,9 @@ export default function EdrTenantMapping({
 
   /** The tenant is no longer where the person saw it: asks anew, or says that there is nothing left to take away. */
   const askAnew = (tenantId: string, tenant: string, row: Row | undefined, orgId: string | null) => {
-    if (row?.orgId && row.orgId !== orgId) {
+    // The question of another tenant is not replaced under the person's hand.
+    const otherOpen = openQuestion.current !== null && openQuestion.current.tenantId !== tenantId;
+    if (!otherOpen && row?.orgId && row.orgId !== orgId) {
       setRemap(questionFor(row, row.orgId, orgId, true));
       return;
     }
@@ -161,6 +165,13 @@ export default function EdrTenantMapping({
       await load();
     } catch (err) {
       handleActionError(err, t("edrProviders.errorMap"));
+      if (mayHaveHappened(err)) {
+        // The list says whether it was changed: then the question is answered.
+        const now = await readTenants().catch(() => null);
+        const row = now?.rows.find((r) => r.id === tenantId);
+        if (row?.orgId === orgId) setRemap((open) => (open?.tenantId === tenantId ? null : open));
+        else if (row && row.orgId !== fromOrgId) askAnew(tenantId, tenant, row, orgId);
+      }
     } finally {
       setSaving((s) => ({ ...s, [tenantId]: false }));
     }

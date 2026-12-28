@@ -96,7 +96,12 @@ describe('AccountDeletionPage', () => {
     await fillAndSubmit();
     expect(await screen.findByText('Deletion request received')).toBeInTheDocument();
     expect(screen.queryByText('We could not submit your request. Please try again.')).toBeNull();
-    // The cancellation arrives without its answer as well.
+    // The cancellation arrives without its answer as well: "none waiting" could also
+    // mean approved, so the request stays until the server says which.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion request' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not cancel your request.');
+    expect(screen.queryByLabelText('Confirm your password')).toBeNull();
+    serve(null, () => answer({ error: 'Cannot cancel a request in status "cancelled"' }, 409));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion request' }));
     expect(await screen.findByLabelText('Confirm your password')).toHaveValue('');
     expect(screen.queryByRole('alert')).toBeNull();

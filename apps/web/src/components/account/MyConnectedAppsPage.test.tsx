@@ -172,6 +172,8 @@ describe('MyConnectedAppsPage — MCP tool list (#12429)', () => {
     expect(save('app-a')).toBeDisabled();
     fireEvent.change(field('app-a'), { target: { value: 'full' } });
     expect(save('app-a')).toBeEnabled();
+    // The server has "progressive" now: "full" is chosen, not in effect.
+    expect(section('app-a').queryByText('Shown now: Full — set on this connection')).toBeNull();
   });
 
   it('no control for a client with no active connection, a revoked one, or an API that does not send the mode', async () => {
@@ -244,6 +246,17 @@ describe('MyConnectedAppsPage: revoking an app', () => {
     expect(screen.queryByText('App A')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(await dialog()).toHaveTextContent('This is your only authorized app.');
+  });
+
+  it('does not say that there is no app after the only one was revoked and the list could not be read again', async () => {
+    routeFetch([row('App A', undefined)]);
+    render(<MyConnectedAppsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    fetchMock.mockImplementation(async (_input, init) => (init?.method === 'POST' ? jsonResponse(null, 204) : jsonResponse({}, 500)));
+    await confirm();
+    await screen.findByTestId('account-connected-apps-stale');
+    expect(screen.queryByText('App A')).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
   });
 
   it('shows a refusal and keeps the question', async () => {

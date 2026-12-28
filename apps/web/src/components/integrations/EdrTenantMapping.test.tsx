@@ -150,6 +150,37 @@ describe("EdrTenantMapping", () => {
       await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("from Initech to Globex"));
     });
 
+    it("leaves the open question of another tenant alone", async () => {
+      const other = tenant({ id: "ten-2", vendorTenantName: "Globex South" });
+      route([mapped("org-1", "Acme"), other]);
+      show();
+      await screen.findByTestId("edr-tenant-select-ten-2");
+      let answered: (r: Response) => void = () => {};
+      fetchMock.mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
+      fireEvent.change(screen.getByTestId("edr-tenant-select-ten-2"), { target: { value: "org-1" } });
+      await change("org-2");
+      answered(res({ data: [mapped("org-1", "Acme"), { ...other, orgId: "org-3", orgName: "Initech" }], suggestions: [], summary: {} }));
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "warning", message: expect.stringContaining("Globex South") })));
+      expect(screen.getByRole("dialog")).toHaveTextContent("Changing the mapping for Acme North from Acme to Globex");
+      expect(puts()).toHaveLength(0);
+    });
+
+    it("reads the list and does not say that nothing was sent when the answer to the change was lost", async () => {
+      route([mapped("org-1", "Acme")]);
+      show();
+      await change("org-2");
+      const get = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => {
+        if ((init as RequestInit | undefined)?.method !== "PUT") return get(input, init);
+        route([mapped("org-2", "Globex")]);
+        return Promise.reject(new Error("Failed to fetch"));
+      });
+      await accept();
+      await waitFor(() => expect(screen.getByTestId("edr-tenant-select-ten-1")).toHaveValue("org-2"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("Nothing has been sent") }));
+    });
+
     it("sends nothing when the mapping cannot be read before the request", async () => {
       route([mapped("org-1", "Acme")]);
       show();

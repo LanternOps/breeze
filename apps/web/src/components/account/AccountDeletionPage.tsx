@@ -139,9 +139,9 @@ export default function AccountDeletionPage() {
         }
       }
       setCancelError(failureText(err, t('account.deletion.errors.cancel')));
-      // Gone, or cancelled without an answer. A conflict of an unknown kind is not
-      // read again: "none waiting" would offer a new request beside it.
-      if (mayHaveHappened(err) || (err instanceof ActionError && err.status === 404)) read.reload();
+      // After a lost answer or an unknown conflict "none waiting" could also mean
+      // approved: the request stays, and cancelling again gets the status.
+      if (err instanceof ActionError && err.status === 404) read.reload();
     } finally {
       setBusy(false);
     }

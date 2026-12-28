@@ -5,7 +5,7 @@ import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { ActionError, handleActionError, mayHaveHappened, runAction } from '../../lib/runAction';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
-import { MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
+import { LoadingState, MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
 import { useTakenOut } from '../settings/useTakenOut';
 import AccountSubNav from './AccountSubNav';
 import { RevokeAccessDialog } from './RevokeAccessDialog';
@@ -103,13 +103,16 @@ export default function MobileDevicesPage() {
         layout="rows"
         testId="account-devices"
       >
-        {() => (listed.length === 0 ? (
+        {(devices) => (devices.length === 0 ? (
           <EmptyState
             icon={<Smartphone className="h-7 w-7" />}
             headingLevel={2}
             title={t('account.devices.empty')}
             description={t('account.devices.emptyDescription')}
           />
+        ) : listed.length === 0 ? (
+          // The last one was just revoked: what is left is known once the list was read again.
+          read.loading && <LoadingState layout="rows" label={t('account.devices.title')} testId="account-devices-rereading" />
         ) : (
         <div className="overflow-hidden rounded-lg border bg-card">
           <ul className="divide-y">
