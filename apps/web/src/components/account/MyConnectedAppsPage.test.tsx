@@ -143,6 +143,37 @@ describe('MyConnectedAppsPage — MCP tool list (#12429)', () => {
     await waitFor(() => expect(field('app-a').value).toBe('mixed'));
   });
 
+  it('keeps a choice made while the saved one is read again', async () => {
+    routeFetch([row('app-a', uniform('full', 'full'))]);
+    render(<MyConnectedAppsPage />);
+    await screen.findByTestId('connection-tool-list-app-a');
+    let finish: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((_input, init) =>
+      (init?.method ? Promise.resolve(jsonResponse({ updated: 1 })) : new Promise((resolve) => { finish = resolve; })));
+    fireEvent.change(field('app-a'), { target: { value: 'progressive' } });
+    fireEvent.click(save('app-a'));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => !init?.method)).toHaveLength(2));
+    await waitFor(() => expect(field('app-a')).toBeEnabled());
+    fireEvent.change(field('app-a'), { target: { value: 'full' } });
+    await act(async () => finish(jsonResponse({ clients: [row('app-a', uniform('progressive', 'progressive'))], mcpToolListDefault: 'full' })));
+    expect(field('app-a').value).toBe('full');
+    expect(save('app-a')).toBeEnabled();
+  });
+
+  it('a saved choice can be changed back although the list could not be read again', async () => {
+    routeFetch([row('app-a', uniform('full', 'full'))]);
+    render(<MyConnectedAppsPage />);
+    await screen.findByTestId('connection-tool-list-app-a');
+    fetchMock.mockImplementation(async (_input, init) => (init?.method ? jsonResponse({ updated: 1 }) : jsonResponse({}, 500)));
+    fireEvent.change(field('app-a'), { target: { value: 'progressive' } });
+    fireEvent.click(save('app-a'));
+    await screen.findByTestId('account-connected-apps-stale');
+    expect(field('app-a').value).toBe('progressive');
+    expect(save('app-a')).toBeDisabled();
+    fireEvent.change(field('app-a'), { target: { value: 'full' } });
+    expect(save('app-a')).toBeEnabled();
+  });
+
   it('no control for a client with no active connection, a revoked one, or an API that does not send the mode', async () => {
     routeFetch([
       row('ended', { kind: 'none', grantCount: 0 }),
@@ -195,9 +226,24 @@ describe('MyConnectedAppsPage: revoking an app', () => {
       (init?.method === 'POST' ? jsonResponse(null, 204) : new Promise<Response>((resolve) => { finish = resolve; })));
     await confirm();
     await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => !init?.method)).toHaveLength(2));
-    expect(screen.getByText('app-a')).toBeInTheDocument();
+    expect(screen.getByText('app-b')).toBeInTheDocument();
     await act(async () => finish(jsonResponse({ clients: [row('app-b', uniform('full', 'full'))], mcpToolListDefault: 'full' })));
     expect(field('app-b').value).toBe('progressive');
+  });
+
+  it.each(['late', 'not at all'])('takes a revoked app out at once when the list is read %s, and says that the next one is the last', async (when) => {
+    routeFetch([row('App A', undefined), row('App B', undefined)]);
+    render(<MyConnectedAppsPage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Revoke' }))[0]!);
+    fetchMock.mockImplementation((_input, init) => (init?.method === 'POST'
+      ? Promise.resolve(jsonResponse(null, 204))
+      : when === 'late' ? new Promise(() => {}) : Promise.resolve(jsonResponse({}, 500))));
+    await confirm();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    if (when !== 'late') await screen.findByTestId('account-connected-apps-stale');
+    expect(screen.queryByText('App A')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(await dialog()).toHaveTextContent('This is your only authorized app.');
   });
 
   it('shows a refusal and keeps the question', async () => {

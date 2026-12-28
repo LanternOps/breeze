@@ -155,4 +155,29 @@ describe('MobileDevicesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
     expect(await screen.findByText('Phone a')).toBeInTheDocument();
   });
+
+  it.each(['late', 'not at all'])('takes a revoked phone out at once when the list is read %s, and says that the next one is the last', async (when) => {
+    serve([phone('a'), phone('b')]);
+    render(<MobileDevicesPage />);
+    const dialog = await openQuestion('Phone a');
+    fetchMock.mockImplementation((_url, init) => (isGet(init)
+      ? (when === 'late' ? new Promise(() => {}) : Promise.resolve(answer({}, 500)))
+      : Promise.resolve(answer(null, 204))));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke device' }));
+    await waitFor(() => expect(gets()).toHaveLength(2));
+    if (when !== 'late') await screen.findByTestId('account-devices-stale');
+    expect(screen.queryByText('Phone a')).toBeNull();
+    expect(await openQuestion('Phone b')).toHaveTextContent('This is your only trusted device.');
+  });
+
+  it('shows the revoked phone as revoked once the list was read', async () => {
+    serve([phone('a')]);
+    render(<MobileDevicesPage />);
+    const dialog = await openQuestion('Phone a');
+    serve([phone('a', { status: 'blocked' })]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke device' }));
+    await waitFor(() => expect(gets()).toHaveLength(2));
+    expect(await screen.findByText('Phone a')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+  });
 });

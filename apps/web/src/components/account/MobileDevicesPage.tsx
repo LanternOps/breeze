@@ -6,6 +6,7 @@ import { ActionError, handleActionError, mayHaveHappened, runAction } from '../.
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import { MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
+import { useTakenOut } from '../settings/useTakenOut';
 import AccountSubNav from './AccountSubNav';
 import { RevokeAccessDialog } from './RevokeAccessDialog';
 import { formatAbsolute, formatRelative } from './relativeTime';
@@ -29,18 +30,13 @@ interface MobileDevice {
   isCurrent: boolean;
 }
 
-/** The phone the question was opened for: it stays the same when the list is read again. */
-interface Revoking {
-  device: MobileDevice;
-  isOnly: boolean;
-}
-
 const PLATFORM_NAMES: Record<string, string> = { ios: 'iOS', android: 'Android' };
 const platformName = (platform: string | null) => platform && (PLATFORM_NAMES[platform.toLowerCase()] ?? platform);
 
 export default function MobileDevicesPage() {
   const { t } = useTranslation('common');
-  const [question, setQuestion] = useState<Revoking | null>(null);
+  /** The phone the question was opened for: it stays the same when the list is read again. */
+  const [question, setQuestion] = useState<MobileDevice | null>(null);
   const [revoking, setRevoking] = useState(false);
   const read = useRead<MobileDevice[]>(
     '/me/mobile-devices',
@@ -48,12 +44,15 @@ export default function MobileDevicesPage() {
     { keepOnFailure: (rows) => rows.length > 0 },
   );
 
+  const { takeOut, isTakenOut } = useTakenOut(read);
+  const listed = (read.data ?? []).filter((device) => !isTakenOut(device.id));
+
   const titleOf = (device: MobileDevice) =>
     device.model?.trim() || platformName(device.platform) || t('account.devices.unknownDevice');
 
   const revoke = async (reason: string | undefined) => {
     if (!question) return;
-    const { device } = question;
+    const device = question;
     setRevoking(true);
     try {
       await runAction({
@@ -65,13 +64,17 @@ export default function MobileDevicesPage() {
         errorFallback: t('account.errors.revoke'),
         onUnauthorized: handleSessionExpired,
       });
+      takeOut(device.id);
       setQuestion(null);
       read.reload();
     } catch (err) {
       handleActionError(err, t('account.errors.revoke'));
       // Gone or revoked meanwhile: there is nothing left to ask.
       const settled = err instanceof ActionError && (err.status === 404 || err.status === 409);
-      if (settled) setQuestion(null);
+      if (settled) {
+        takeOut(device.id);
+        setQuestion(null);
+      }
       if (settled || mayHaveHappened(err)) read.reload();
     } finally {
       setRevoking(false);
@@ -100,7 +103,7 @@ export default function MobileDevicesPage() {
         layout="rows"
         testId="account-devices"
       >
-        {(devices) => (devices.length === 0 ? (
+        {() => (listed.length === 0 ? (
           <EmptyState
             icon={<Smartphone className="h-7 w-7" />}
             headingLevel={2}
@@ -110,7 +113,7 @@ export default function MobileDevicesPage() {
         ) : (
         <div className="overflow-hidden rounded-lg border bg-card">
           <ul className="divide-y">
-            {devices.map((device) => {
+            {listed.map((device) => {
               const isActive = device.status === 'active';
               return (
                 <li key={device.id} className="p-4 sm:p-5">
@@ -159,7 +162,7 @@ export default function MobileDevicesPage() {
                     {isActive && (
                       <button
                         type="button"
-                        onClick={() => setQuestion({ device, isOnly: devices.filter((d) => d.status === 'active').length <= 1 })}
+                        onClick={() => setQuestion(device)}
                         disabled={device.isCurrent}
                         title={device.isCurrent ? t('account.devices.revokeElsewhere') : undefined}
                         className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
@@ -178,10 +181,10 @@ export default function MobileDevicesPage() {
 
       {question && (
         <RevokeAccessDialog
-          key={question.device.id}
-          title={t('account.devices.revokeTitle', { device: titleOf(question.device) })}
+          key={question.id}
+          title={t('account.devices.revokeTitle', { device: titleOf(question) })}
           description={t('account.devices.revokeDescription')}
-          lastOne={question.isOnly
+          lastOne={!listed.some((d) => d.status === 'active' && d.id !== question.id)
             ? { title: t('account.devices.onlyDeviceTitle'), description: t('account.devices.onlyDeviceDescription') }
             : undefined}
           reasonPlaceholder={t('account.devices.reasonPlaceholder')}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { ActionError, mayHaveHappened, runAction } from '../../lib/runAction';
@@ -30,6 +30,9 @@ function failureText(err: unknown, fallback: string): string | null {
   return err.status === 401 ? null : err.message;
 }
 
+/** The status in the server's refusal to cancel: its text is the only place that names it. */
+const statusInRefusal = (err: ActionError) => /status "(\w+)"/.exec(err.message)?.[1];
+
 export default function AccountDeletionPage() {
   const { t } = useTranslation('common');
   const user = useAuthStore((s) => s.user);
@@ -41,6 +44,11 @@ export default function AccountDeletionPage() {
   );
   // The answer to a request or a cancellation counts until the status is read again.
   const [changed, setChanged] = useState<{ since: Date | null; pending: PendingRequest | null } | null>(null);
+  const shown = useRef(read.loadedAt);
+  shown.current = read.loadedAt;
+  // Approved while the person cancelled: the status answers with waiting requests
+  // only, so its "none" must not offer a new request while the account is deleted.
+  const [approved, setApproved] = useState<PendingRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -49,7 +57,7 @@ export default function AccountDeletionPage() {
   const [confirmation, setConfirmation] = useState('');
   const [reason, setReason] = useState('');
 
-  const pending = (changed && changed.since === read.loadedAt ? changed.pending : read.data?.pending) ?? null;
+  const pending = approved ?? (changed && changed.since === read.loadedAt ? changed.pending : read.data?.pending) ?? null;
   const recordedId = pending?.requestId;
   // A recorded request ends the form, a cancelled one ends its own error, also
   // when the answer was lost and only the next read says so.
@@ -72,7 +80,7 @@ export default function AccountDeletionPage() {
 
   /** What the server answered, until the status is read again: that read also replaces one still on its way. */
   const settle = (answer: PendingRequest | null) => {
-    setChanged({ since: read.loadedAt, pending: answer });
+    setChanged({ since: shown.current, pending: answer });
     read.reload();
   };
 
@@ -102,12 +110,12 @@ export default function AccountDeletionPage() {
     }
   }
 
-  async function handleCancel(requestId: string) {
+  async function handleCancel(request: PendingRequest) {
     setBusy(true);
     setCancelError(null);
     try {
       await runAction({
-        request: () => fetchWithAuth(`${REQUEST_URL}/${requestId}`, {
+        request: () => fetchWithAuth(`${REQUEST_URL}/${request.requestId}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ status: 'cancelled' }),
@@ -119,9 +127,21 @@ export default function AccountDeletionPage() {
       });
       settle(null);
     } catch (err) {
+      if (err instanceof ActionError && err.status === 409) {
+        const status = statusInRefusal(err);
+        if (status === 'processing' || status === 'completed') {
+          setApproved({ ...request, status });
+          return;
+        }
+        if (status === 'cancelled') {
+          settle(null);
+          return;
+        }
+      }
       setCancelError(failureText(err, t('account.deletion.errors.cancel')));
-      // Decided by somebody else meanwhile, or cancelled without an answer.
-      if (mayHaveHappened(err) || (err instanceof ActionError && (err.status === 404 || err.status === 409))) read.reload();
+      // Gone, or cancelled without an answer. A conflict of an unknown kind is not
+      // read again: "none waiting" would offer a new request beside it.
+      if (mayHaveHappened(err) || (err instanceof ActionError && err.status === 404)) read.reload();
     } finally {
       setBusy(false);
     }
@@ -260,21 +280,26 @@ function PendingState({
   error,
 }: {
   request: PendingRequest;
-  onCancel: (requestId: string) => void;
+  onCancel: (request: PendingRequest) => void;
   cancelling: boolean;
   error: string | null;
 }) {
   const { t } = useTranslation('common');
+  const waiting = request.status === 'pending';
   return (
     <div className="space-y-4 rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex gap-3">
         <CheckCircle2 className="h-6 w-6 flex-none text-primary" aria-hidden />
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{t('account.deletion.received')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('account.deletion.processedByPrefix')}{' '}
-            <strong className="text-foreground">{longDate(request.processBy)}</strong>.
-          </p>
+          <h2 className="text-lg font-semibold">{waiting ? t('account.deletion.received') : t('account.deletion.approved')}</h2>
+          {waiting ? (
+            <p className="text-sm text-muted-foreground">
+              {t('account.deletion.processedByPrefix')}{' '}
+              <strong className="text-foreground">{longDate(request.processBy)}</strong>.
+            </p>
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">{t('account.deletion.approvedDescription')}</p>
+          )}
         </div>
       </div>
 
@@ -303,14 +328,16 @@ function PendingState({
         >
           {t('account.returnDashboard')}
         </a>
+        {waiting && (
         <button
           type="button"
-          onClick={() => onCancel(request.requestId)}
+          onClick={() => onCancel(request)}
           disabled={cancelling}
           className="inline-flex h-10 items-center justify-center rounded-md border border-destructive/40 px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {cancelling ? t('account.deletion.cancelling') : t('account.deletion.cancelRequest')}
         </button>
+        )}
       </div>
     </div>
   );

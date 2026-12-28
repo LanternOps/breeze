@@ -129,4 +129,41 @@ describe('AccountDeletionPage', () => {
     expect(fetchMock).toHaveBeenCalledWith(`${URL}/req-1`, expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ status: 'cancelled' }) }));
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Your deletion request was cancelled.' }));
   });
+
+  it('shows an approved request that can no longer be cancelled, and offers no new one', async () => {
+    serve(request, () => {
+      serve(null);
+      return answer({ error: 'Cannot cancel a request in status "processing"' }, 409);
+    });
+    render(<AccountDeletionPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion request' }));
+    expect(await screen.findByText('Deletion request approved')).toBeInTheDocument();
+    expect(screen.getByText(/can no longer be cancelled/)).toBeInTheDocument();
+    expect(screen.getByText('req-1')).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Cancel deletion request' })).toBeNull();
+    expect(screen.queryByLabelText('Confirm your password')).toBeNull();
+  });
+
+  it('offers the form again when somebody else cancelled the request', async () => {
+    serve(request, () => {
+      serve(null);
+      return answer({ error: 'Cannot cancel a request in status "cancelled"' }, 409);
+    });
+    render(<AccountDeletionPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion request' }));
+    expect(await screen.findByLabelText('Confirm your password')).toBeInTheDocument();
+  });
+
+  it('keeps the request, with the refusal, when a conflict does not say its status', async () => {
+    serve(request, () => {
+      serve(null);
+      return answer({ error: 'Conflict' }, 409);
+    });
+    render(<AccountDeletionPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion request' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Conflict');
+    expect(screen.getByText('Deletion request received')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Confirm your password')).toBeNull();
+  });
 });
