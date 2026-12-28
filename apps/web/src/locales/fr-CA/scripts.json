@@ -698,7 +698,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Impossible de récupérer le script",
-      "generic": "Une erreur est survenue",
       "save": "Impossible d’enregistrer le script",
       "duplicate": "Impossible de dupliquer le script"
     },
@@ -711,9 +710,11 @@
       "backToScripts": "Retour aux scripts",
       "executionHistory": "Historique d’exécution",
       "duplicate": "Dupliquer",
+      "run": "Exécuter sur des appareils",
       "create": "Créer le script",
       "saveChanges": "Enregistrer les modifications"
     },
+    "runUnsaved": "Enregistrez vos modifications pour exécuter le script : une exécution utilise la version enregistrée.",
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "Nouveau script",
@@ -969,6 +970,7 @@
       "source": "Provenance",
       "fallbackValue": "Valeur de repli"
     },
+    "categoriesUnread": "Les catégories des autres scripts n'ont pas pu être chargées; seules les catégories standard sont proposées.",
     "placeholders": {
       "name": "Nettoyer les fichiers temporaires",
       "description": "Décrivez ce que fait ce script...",
@@ -1048,7 +1050,9 @@
       "insertTitle": "Insérer une variable",
       "empty": "Aucune variable pour l'instant.",
       "secretUnavailable": "Secret — liez-le par un paramètre dont la source est « À partir d’une variable secrète ».",
-      "unknown": "Aucune variable ne correspond à {{keys}} — les appareils ciblés échoueront tant qu'elle n'existe pas."
+      "unknown": "Aucune variable ne correspond à {{keys}} — les appareils ciblés échoueront tant qu'elle n'existe pas.",
+      "unread": "Les variables n'ont pas pu être chargées; celles qui sont inconnues dans le script ne sont donc pas signalées.",
+      "forbidden": "Vous n'avez pas accès aux variables; celles qui sont inconnues dans le script ne sont donc pas signalées."
     },
     "parameterSources": {
       "runtime": "Demandé à l’exécution",
@@ -1373,6 +1377,7 @@
     "saveFirst": "Enregistrez le script une première fois pour activer les exécutions de test.",
     "requiredParams": "Paramètres obligatoires sans valeur par défaut ({{params}}) — utilisez plutôt la boîte de dialogue Exécuter le script.",
     "offlineWarning": "L'appareil sélectionné est hors ligne — l'exécution attendra sa reconnexion.",
+    "sessionsUnread": "Les sessions de cet appareil n'ont pas pu être chargées; aucune ne peut donc être choisie.",
     "exitCode": "sortie {{code}}",
     "viewHistory": "Voir l'historique",
     "runAgain": "Exécuter à nouveau",
@@ -1389,7 +1394,7 @@
     },
     "errors": {
       "execute": "Impossible de démarrer l'exécution de test",
-      "save": "Échec de l'enregistrement — corrigez les erreurs ci-dessus et réessayez.",
+      "save": "Échec de l'enregistrement — corrigez ce que signale le formulaire et réessayez.",
       "notStarted": "L'exécution n'a pas démarré (l'appareil est peut-être en maintenance).",
       "pollDeadline": "Toujours aucun résultat — consultez l'historique des exécutions.",
       "pollFailed": "Impossible de lire le résultat — l'exécution a peut-être été supprimée ou votre accès a changé."

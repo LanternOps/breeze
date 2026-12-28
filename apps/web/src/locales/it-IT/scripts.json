@@ -698,7 +698,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Impossibile recuperare lo script",
-      "generic": "Si è verificato un errore",
       "save": "Impossibile salvare lo script",
       "duplicate": "Impossibile duplicare lo script"
     },
@@ -711,9 +710,11 @@
       "backToScripts": "Torna agli script",
       "executionHistory": "Cronologia esecuzioni",
       "duplicate": "Duplica",
+      "run": "Esegui sui dispositivi",
       "create": "Crea script",
       "saveChanges": "Salva modifiche"
     },
+    "runUnsaved": "Salva le modifiche per eseguire lo script: l'esecuzione usa la versione salvata.",
     "breadcrumb": {
       "scripts": "Script",
       "new": "Nuovo script",
@@ -969,6 +970,7 @@
       "source": "Origine",
       "fallbackValue": "Valore di riserva"
     },
+    "categoriesUnread": "Non è stato possibile caricare le categorie degli altri script, quindi sono disponibili solo quelle standard.",
     "placeholders": {
       "name": "Cancella file temporanei",
       "description": "Descrivi cosa fa questo script...",
@@ -1048,7 +1050,9 @@
       "insertTitle": "Inserisci una variabile",
       "empty": "Ancora nessuna variabile.",
       "secretUnavailable": "Segreto: collegalo tramite un parametro con origine \"Da una variabile segreta\".",
-      "unknown": "Non esiste alcuna variabile per {{keys}}: i dispositivi selezionati falliranno finché non la crei."
+      "unknown": "Non esiste alcuna variabile per {{keys}}: i dispositivi selezionati falliranno finché non la crei.",
+      "unread": "Non è stato possibile caricare le variabili, quindi quelle sconosciute nello script non vengono segnalate.",
+      "forbidden": "Non hai accesso alle variabili, quindi quelle sconosciute nello script non vengono segnalate."
     },
     "parameterSources": {
       "runtime": "Richiesto all’esecuzione",
@@ -1373,6 +1377,7 @@
     "saveFirst": "Salva lo script una volta per abilitare le esecuzioni di prova.",
     "requiredParams": "Parametri obbligatori senza valori predefiniti ({{params}}) — usa invece la finestra Esegui script.",
     "offlineWarning": "Il dispositivo selezionato è offline — l'esecuzione attenderà la riconnessione.",
+    "sessionsUnread": "Non è stato possibile caricare le sessioni di questo dispositivo, quindi non è possibile sceglierne una.",
     "exitCode": "codice {{code}}",
     "viewHistory": "Vedi cronologia",
     "runAgain": "Esegui di nuovo",
@@ -1389,7 +1394,7 @@
     },
     "errors": {
       "execute": "Impossibile avviare l'esecuzione di prova",
-      "save": "Salvataggio non riuscito — correggi gli errori sopra e riprova.",
+      "save": "Salvataggio non riuscito: correggi quanto segnalato dal modulo e riprova.",
       "notStarted": "L'esecuzione non è stata avviata (il dispositivo potrebbe essere in manutenzione).",
       "pollDeadline": "Ancora nessun risultato — controlla la cronologia delle esecuzioni.",
       "pollFailed": "Impossibile leggere il risultato — l'esecuzione potrebbe essere stata eliminata o il tuo accesso è cambiato."

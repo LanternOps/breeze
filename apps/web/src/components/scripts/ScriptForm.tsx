@@ -12,7 +12,7 @@ import CollapsibleSection from './CollapsibleSection';
 import ScriptSecurityReview from './ScriptSecurityReview';
 import ScriptVariablePicker from './ScriptVariablePicker';
 import TenantVariableMenu from './TenantVariableMenu';
-import { findUnknownVariableKeys, useTenantVariables, type TenantVariableEntry } from '@/lib/tenantVariableTokens';
+import { findUnknownVariableKeys, useTenantVariablesRead, type TenantVariableEntry } from '@/lib/tenantVariableTokens';
 import HelpTooltip from '../shared/HelpTooltip';
 import CustomFieldHelp from './CustomFieldHelp';
 import { cn } from '@/lib/utils';
@@ -31,6 +31,7 @@ import {
   type ScriptFormDefaults, type ScriptFormValues, type ScriptSubmitValues,
 } from './ScriptFormSchema';
 import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 export type { ScriptFormValues, ScriptParameter, ScriptSubmitValues } from './ScriptFormSchema';
@@ -162,6 +163,14 @@ type ScriptFormProps = {
   onCancel?: () => void;
   defaultValues?: ScriptFormDefaults;
   submitLabel?: string;
+  /** Why the last save was refused: shown beside Save. */
+  saveError?: string;
+  /** Whether the form holds changes that are not saved. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** The categories of the other scripts, offered beside the standard ones. */
+  categories?: string[];
+  /** Set when those could not be read: reads them again. */
+  categoriesUnread?: () => Promise<void>;
   loading?: boolean;
   isNew?: boolean;
   // System scripts can't be re-scoped through this form (they're read-only for
@@ -178,6 +187,10 @@ export default function ScriptForm({
   onCancel,
   defaultValues,
   submitLabel,
+  saveError,
+  onDirtyChange,
+  categories,
+  categoriesUnread,
   loading,
   isNew = false,
   isSystemScript = false,
@@ -370,6 +383,8 @@ export default function ScriptForm({
   // Set once a save went through, not while it runs: it can still fail, and the edits are then all there is.
   const [saved, setSaved] = useState(false);
   useUnsavedGuard(isDirty && !saved, t('scriptForm.unsavedConfirm'));
+  const hasUnsaved = isDirty && !saved;
+  useEffect(() => { onDirtyChange?.(hasUnsaved); }, [hasUnsaved, onDirtyChange]);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   useEffect(() => { if (saved) onSavedRef.current?.(); }, [saved]);
@@ -393,6 +408,11 @@ export default function ScriptForm({
   }, [togglePanel]);
 
   const storedCategory = defaultValues?.category ?? '';
+  // The standard categories first; then those of the scripts, which the list's bulk action can type.
+  const offeredCategories = useMemo(() => {
+    const others = [storedCategory, ...(categories ?? [])].filter((name) => name && !categoryOptions.includes(name));
+    return [...categoryOptions, ...[...new Set(others)].sort((a, b) => a.localeCompare(b))];
+  }, [storedCategory, categories]);
   const watchLanguage = watch('language');
   const watchOsTypes = watch('osTypes');
   const watchParameters = watch('parameters');
@@ -404,7 +424,7 @@ export default function ScriptForm({
   // part of `scriptSchema`/zodResolver, which would block the save: a key may
   // legitimately be created after the script that references it, and dispatch
   // already fails those devices loudly.
-  const tenantVariables = useTenantVariables();
+  const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead();
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
     [tenantVariables]
@@ -453,10 +473,10 @@ export default function ScriptForm({
     const current = watchOsTypes || [];
     if (current.includes(os)) {
       if (current.length > 1) {
-        setValue('osTypes', current.filter(o => o !== os));
+        setValue('osTypes', current.filter(o => o !== os), { shouldDirty: true });
       }
     } else {
-      setValue('osTypes', [...current, os]);
+      setValue('osTypes', [...current, os], { shouldDirty: true });
     }
   };
 
@@ -699,14 +719,16 @@ export default function ScriptForm({
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register('category')}
           >
-            {/* A category typed in the list's bulk action is one of these too. */}
-            {(categoryOptions.includes(storedCategory) ? categoryOptions : [storedCategory, ...categoryOptions]).filter(Boolean).map(cat => (
+            {offeredCategories.map(cat => (
               <option key={cat} value={cat}>
                 {cat}
               </option>
             ))}
           </select>
           {errors.category && <p className="text-sm text-destructive">{errors.category.message}</p>}
+          {categoriesUnread && (
+            <ReadFailed message={t('scriptForm.categoriesUnread')} onRetry={categoriesUnread} testId="script-categories-unread" />
+          )}
         </div>
 
         <div className="space-y-2 md:col-span-2">
@@ -853,6 +875,11 @@ export default function ScriptForm({
           content={watchContent ?? ''}
           onInsert={next => setValue('content', next, { shouldDirty: true })}
         />
+        {variablesError && (variablesError.kind === 'forbidden' ? (
+          <p className="text-xs text-muted-foreground" data-testid="script-variables-unread">{t('scriptForm.variables.forbidden')}</p>
+        ) : (
+          <ReadFailed message={t('scriptForm.variables.unread')} onRetry={retryVariables} testId="script-variables-unread" />
+        ))}
         {unknownVariableKeys.length > 0 && (
           <p
             data-testid="script-variable-warning"
@@ -1183,10 +1210,14 @@ export default function ScriptForm({
 
       {/* Form Actions */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="hidden text-xs text-muted-foreground sm:block">
-          {t('scriptForm.keyboardSave', { shortcut: saveShortcut })}
-        </p>
-        <div className="flex flex-col gap-3 sm:flex-row">
+        {saveError ? (
+          <p role="alert" data-testid="script-save-error" className="min-w-0 text-sm text-destructive wrap-break-word">{saveError}</p>
+        ) : (
+          <p className="hidden text-xs text-muted-foreground sm:block">
+            {t('scriptForm.keyboardSave', { shortcut: saveShortcut })}
+          </p>
+        )}
+        <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
           <button
             type="button"
             onClick={onCancel}

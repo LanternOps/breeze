@@ -1142,3 +1142,56 @@ describe('ScriptForm unsaved changes', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 });
+
+describe('ScriptForm says what it could not read, and keeps what was chosen', () => {
+  const stored = { name: 'Draft', category: 'Custom', language: 'powershell' as const, osTypes: ['windows' as const], content: 'echo {{var.nope}}' };
+  const variable = { key: 'known', description: null, isSecret: false, ownerScope: 'partner' };
+  let variables: () => Response;
+  beforeEach(() => {
+    variables = () => new Response(JSON.stringify({ data: [variable] }), { status: 200 });
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      (String(url).startsWith('/tenant-variables') ? variables() : new Response(JSON.stringify({ data: [] }), { status: 200 })));
+  });
+
+  it('a change of only the operating system is an unsaved change', async () => {
+    const onDirtyChange = vi.fn();
+    render(<ScriptForm defaultValues={stored} onDirtyChange={onDirtyChange} />);
+    expect(confirmLeave()).toBe(true);
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Linux' }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    expect(confirmLeave()).toBe(false);
+    ask.mockRestore();
+  });
+
+  it('variables that could not be read are said to be so, with Retry; then the unknown one is flagged', async () => {
+    const works = variables;
+    variables = () => new Response('{}', { status: 500 });
+    render(<ScriptForm defaultValues={stored} />);
+    const notice = await screen.findByTestId('script-variables-unread');
+    expect(notice).toHaveTextContent('The variables could not be loaded, so unknown ones in the script are not pointed out.');
+    expect(screen.queryByTestId('script-variable-warning')).toBeNull();
+    variables = works;
+    await act(async () => { fireEvent.click(notice.querySelector('button')!); });
+    expect(await screen.findByTestId('script-variable-warning')).toHaveTextContent('nope');
+    expect(screen.queryByTestId('script-variables-unread')).toBeNull();
+  });
+
+  it('offers the categories of other scripts, and keeps the chosen one when they arrive late', async () => {
+    const { rerender } = render(<ScriptForm defaultValues={stored} />);
+    const select = screen.getByLabelText('Category') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'Maintenance' } });
+    rerender(<ScriptForm defaultValues={stored} categories={['Printers', 'Maintenance']} />);
+    expect([...select.options].filter((option) => option.value === 'Maintenance')).toHaveLength(1);
+    expect([...select.options].map((option) => option.value)).toContain('Printers');
+    expect(select).toHaveValue('Maintenance');
+  });
+
+  it('shows why a save was refused beside the Save button', () => {
+    render(<ScriptForm defaultValues={stored} saveError="A secret cannot be used here" />);
+    const alert = screen.getByTestId('script-save-error');
+    expect(alert).toHaveTextContent('A secret cannot be used here');
+    expect(alert.parentElement).toContainElement(screen.getByRole('button', { name: 'Save script' }));
+  });
+});

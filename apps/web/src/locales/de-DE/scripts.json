@@ -698,7 +698,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Das Skript konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "save": "Das Skript konnte nicht gespeichert werden",
       "duplicate": "Das Skript konnte nicht dupliziert werden"
     },
@@ -711,9 +710,11 @@
       "backToScripts": "Zurück zu Skripten",
       "executionHistory": "Ausführungsgeschichte",
       "duplicate": "Duplizieren",
+      "run": "Auf Geräten ausführen",
       "create": "Skript erstellen",
       "saveChanges": "Änderungen speichern"
     },
+    "runUnsaved": "Speichern Sie Ihre Änderungen, um das Skript auszuführen: Eine Ausführung verwendet die gespeicherte Version.",
     "breadcrumb": {
       "scripts": "Skripte",
       "new": "Neues Skript",
@@ -969,6 +970,7 @@
       "source": "Quelle",
       "fallbackValue": "Ersatzwert"
     },
+    "categoriesUnread": "Die Kategorien der anderen Skripte konnten nicht geladen werden, daher stehen nur die Standardkategorien zur Auswahl.",
     "placeholders": {
       "name": "Temporäre Dateien löschen",
       "description": "Beschreiben Sie, was dieses Skript tut ...",
@@ -1048,7 +1050,9 @@
       "insertTitle": "Variable einfügen",
       "empty": "Noch keine Variablen.",
       "secretUnavailable": "Geheim – binden Sie sie über einen Parameter mit der Quelle „Aus einer geheimen Variablen“ ein.",
-      "unknown": "Für {{keys}} existiert keine Variable – die Ausführung schlägt auf jedem Zielgerät fehl, bis Sie sie anlegen."
+      "unknown": "Für {{keys}} existiert keine Variable – die Ausführung schlägt auf jedem Zielgerät fehl, bis Sie sie anlegen.",
+      "unread": "Die Variablen konnten nicht geladen werden, daher wird auf unbekannte Variablen im Skript nicht hingewiesen.",
+      "forbidden": "Sie haben keinen Zugriff auf die Variablen, daher wird auf unbekannte Variablen im Skript nicht hingewiesen."
     },
     "parameterSources": {
       "runtime": "Wird bei der Ausführung abgefragt",
@@ -1373,6 +1377,7 @@
     "saveFirst": "Speichern Sie das Skript einmal, um Testläufe zu aktivieren.",
     "requiredParams": "Pflichtparameter ohne Standardwerte ({{params}}) — verwenden Sie stattdessen den Dialog „Skript ausführen“.",
     "offlineWarning": "Das ausgewählte Gerät ist offline — der Lauf wartet, bis es sich wieder verbindet.",
+    "sessionsUnread": "Die Sitzungen dieses Geräts konnten nicht geladen werden, daher kann keine davon ausgewählt werden.",
     "exitCode": "Exit {{code}}",
     "viewHistory": "Verlauf anzeigen",
     "runAgain": "Erneut ausführen",
@@ -1389,7 +1394,7 @@
     },
     "errors": {
       "execute": "Testlauf konnte nicht gestartet werden",
-      "save": "Speichern fehlgeschlagen — beheben Sie die Fehler oben und versuchen Sie es erneut.",
+      "save": "Speichern fehlgeschlagen – beheben Sie, worauf das Formular hinweist, und versuchen Sie es erneut.",
       "notStarted": "Der Lauf wurde nicht gestartet (das Gerät befindet sich möglicherweise in Wartung).",
       "pollDeadline": "Noch kein Ergebnis — prüfen Sie den Ausführungsverlauf.",
       "pollFailed": "Ergebnis konnte nicht gelesen werden — der Lauf wurde möglicherweise gelöscht oder Ihr Zugriff hat sich geändert."

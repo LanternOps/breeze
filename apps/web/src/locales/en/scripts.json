@@ -698,7 +698,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Failed to fetch script",
-      "generic": "An error occurred",
       "save": "Failed to save script",
       "duplicate": "Failed to duplicate script"
     },
@@ -711,9 +710,11 @@
       "backToScripts": "Back to Scripts",
       "executionHistory": "Execution History",
       "duplicate": "Duplicate",
+      "run": "Run on devices",
       "create": "Create Script",
       "saveChanges": "Save Changes"
     },
+    "runUnsaved": "Save your changes to run the script: a run takes the saved version.",
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "New Script",
@@ -969,6 +970,7 @@
       "source": "Source",
       "fallbackValue": "Fallback value"
     },
+    "categoriesUnread": "The categories of the other scripts could not be loaded, so only the standard ones are offered.",
     "placeholders": {
       "name": "Clear Temp Files",
       "description": "Describe what this script does...",
@@ -1048,7 +1050,9 @@
       "insertTitle": "Insert a variable",
       "empty": "No variables yet.",
       "secretUnavailable": "Secret — bind it through a parameter with source \"From a secret variable\".",
-      "unknown": "No variable exists for {{keys}} — targeted devices will fail until you create it."
+      "unknown": "No variable exists for {{keys}} — targeted devices will fail until you create it.",
+      "unread": "The variables could not be loaded, so unknown ones in the script are not pointed out.",
+      "forbidden": "You do not have access to the variables, so unknown ones in the script are not pointed out."
     },
     "parameterSources": {
       "runtime": "Asked at run time",
@@ -1374,6 +1378,7 @@
     "saveFirst": "Save the script once to enable test runs.",
     "requiredParams": "Required parameters without defaults ({{params}}) — use the Run Script dialog instead.",
     "offlineWarning": "The selected device is offline — the run will wait until it reconnects.",
+    "sessionsUnread": "The sessions of this device could not be loaded, so none of them can be chosen.",
     "exitCode": "exit {{code}}",
     "viewHistory": "View history",
     "runAgain": "Run again",
@@ -1390,7 +1395,7 @@
     },
     "errors": {
       "execute": "Failed to start the test run",
-      "save": "Save failed — fix the errors above and try again.",
+      "save": "Save failed — fix what the form points out and try again.",
       "notStarted": "The run was not started (the device may be in maintenance).",
       "pollDeadline": "Still no result — check the execution history for the outcome.",
       "pollFailed": "Could not read the run result — it may have been deleted or your access changed."

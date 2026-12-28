@@ -698,7 +698,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Komut dosyası getirilemedi",
-      "generic": "Bir hata oluştu",
       "save": "Komut dosyası kaydedilemedi",
       "duplicate": "Komut dosyası çoğaltılamadı"
     },
@@ -711,9 +710,11 @@
       "backToScripts": "Komut Dosyalarına Geri Dön",
       "executionHistory": "Yürütme Geçmişi",
       "duplicate": "Çoğalt",
+      "run": "Cihazlarda çalıştır",
       "create": "Komut Dosyası Oluştur",
       "saveChanges": "Değişiklikleri Kaydet"
     },
+    "runUnsaved": "Komut dosyasını çalıştırmak için değişikliklerinizi kaydedin: çalıştırmada kayıtlı sürüm kullanılır.",
     "breadcrumb": {
       "scripts": "Komut Dosyaları",
       "new": "Yeni Komut Dosyası",
@@ -969,6 +970,7 @@
       "source": "Kaynak",
       "fallbackValue": "Yedek değer"
     },
+    "categoriesUnread": "Diğer komut dosyalarının kategorileri yüklenemedi, bu nedenle yalnızca standart kategoriler sunuluyor.",
     "placeholders": {
       "name": "Geçici Dosyaları Temizle",
       "description": "Bu komut dosyasının ne yaptığını açıklayın...",
@@ -1079,7 +1081,9 @@
       "insertTitle": "Bir değişken ekleyin",
       "empty": "Henüz değişken yok.",
       "secretUnavailable": "Gizli — kaynağı \"Gizli bir değişkenden\" olan bir parametre üzerinden bağlayın.",
-      "unknown": "{{keys}} için değişken yok — hedeflenen cihazlar siz onu oluşturana kadar başarısız olacaktır."
+      "unknown": "{{keys}} için değişken yok — hedeflenen cihazlar siz onu oluşturana kadar başarısız olacaktır.",
+      "unread": "Değişkenler yüklenemedi, bu nedenle komut dosyasındaki bilinmeyen değişkenler belirtilmiyor.",
+      "forbidden": "Değişkenlere erişiminiz yok, bu nedenle komut dosyasındaki bilinmeyen değişkenler belirtilmiyor."
     },
     "customFieldHelp": {
       "title": "Özel alanları okuma ve yazma",
@@ -1372,6 +1376,7 @@
     "saveFirst": "Test çalıştırmalarını etkinleştirmek için betiği bir kez kaydedin.",
     "requiredParams": "Varsayılanı olmayan zorunlu parametreler ({{params}}) — bunun yerine Betik Çalıştır iletişim kutusunu kullanın.",
     "offlineWarning": "Seçilen cihaz çevrimdışı — çalıştırma, cihaz yeniden bağlanana kadar bekleyecek.",
+    "sessionsUnread": "Bu cihazın oturumları yüklenemedi, bu nedenle hiçbiri seçilemiyor.",
     "exitCode": "çıkış {{code}}",
     "viewHistory": "Geçmişi görüntüle",
     "runAgain": "Tekrar çalıştır",
@@ -1388,7 +1393,7 @@
     },
     "errors": {
       "execute": "Test çalıştırması başlatılamadı",
-      "save": "Kaydetme başarısız — yukarıdaki hataları düzeltip yeniden deneyin.",
+      "save": "Kaydedilemedi — formun belirttiği sorunları düzeltip yeniden deneyin.",
       "notStarted": "Çalıştırma başlatılmadı (cihaz bakımda olabilir).",
       "pollDeadline": "Hâlâ sonuç yok — sonucu görmek için çalıştırma geçmişini kontrol edin.",
       "pollFailed": "Çalıştırma sonucu okunamadı — silinmiş olabilir veya erişiminiz değişmiş olabilir."

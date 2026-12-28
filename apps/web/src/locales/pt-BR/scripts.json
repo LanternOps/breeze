@@ -698,7 +698,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Falha ao buscar script",
-      "generic": "Ocorreu um erro",
       "save": "Falha ao salvar script",
       "duplicate": "Falha ao duplicar script"
     },
@@ -711,9 +710,11 @@
       "backToScripts": "Voltar para scripts",
       "executionHistory": "Histórico de execuções",
       "duplicate": "Duplicar",
+      "run": "Executar em dispositivos",
       "create": "Criar script",
       "saveChanges": "Salvar alterações"
     },
+    "runUnsaved": "Salve as alterações para executar o script: a execução usa a versão salva.",
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "Novo script",
@@ -969,6 +970,7 @@
       "source": "Origem",
       "fallbackValue": "Valor de reserva"
     },
+    "categoriesUnread": "Não foi possível carregar as categorias dos outros scripts, por isso só as padrão são oferecidas.",
     "placeholders": {
       "name": "Limpar arquivos temporários",
       "description": "Descreva o que este script faz...",
@@ -1048,7 +1050,9 @@
       "insertTitle": "Inserir uma variável",
       "empty": "Nenhuma variável ainda.",
       "secretUnavailable": "Secreto — vincule por um parâmetro com origem \"De uma variável secreta\".",
-      "unknown": "Não existe variável para {{keys}} — os dispositivos selecionados vão falhar até você criá-la."
+      "unknown": "Não existe variável para {{keys}} — os dispositivos selecionados vão falhar até você criá-la.",
+      "unread": "Não foi possível carregar as variáveis, por isso as desconhecidas no script não são indicadas.",
+      "forbidden": "Você não tem acesso às variáveis, por isso as desconhecidas no script não são indicadas."
     },
     "parameterSources": {
       "runtime": "Perguntado na execução",
@@ -1373,6 +1377,7 @@
     "saveFirst": "Salve o script uma vez para habilitar execuções de teste.",
     "requiredParams": "Parâmetros obrigatórios sem valores padrão ({{params}}) — use a caixa de diálogo Executar script.",
     "offlineWarning": "O dispositivo selecionado está offline — a execução aguardará até que ele reconecte.",
+    "sessionsUnread": "Não foi possível carregar as sessões deste dispositivo, por isso nenhuma pode ser escolhida.",
     "exitCode": "saída {{code}}",
     "viewHistory": "Ver histórico",
     "runAgain": "Executar novamente",
@@ -1389,7 +1394,7 @@
     },
     "errors": {
       "execute": "Falha ao iniciar a execução de teste",
-      "save": "Falha ao salvar — corrija os erros acima e tente novamente.",
+      "save": "Falha ao salvar — corrija o que o formulário indica e tente novamente.",
       "notStarted": "A execução não foi iniciada (o dispositivo pode estar em manutenção).",
       "pollDeadline": "Ainda sem resultado — verifique o histórico de execuções.",
       "pollFailed": "Não foi possível ler o resultado — a execução pode ter sido excluída ou seu acesso mudou."

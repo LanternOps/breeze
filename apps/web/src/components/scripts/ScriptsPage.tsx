@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
-import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
+import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
 import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode, ArrowRight } from 'lucide-react';
 import ScriptList, { type Script, type ScriptLanguage, type OSType } from './ScriptList';
 import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
+import { followRun } from './followRun';
 import { sendAfterUndo, UNDO_MS } from './sendAfterUndo';
 import type { ScriptParameter } from './ScriptForm';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -29,7 +30,6 @@ import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { cloneScript } from '@/lib/api/scripts';
-import { deviceScriptsHref, scriptExecutionsHref } from '@/lib/deviceScriptsLink';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -242,22 +242,7 @@ export default function ScriptsPage() {
       // silent: a loading swap would remount the execution modal and discard
       // its per-device admission result (#8670 sweep, same failure as #6005).
       await fetchScripts({ silent: true });
-      // #4886 — a library run left the operator stranded on this (now stale)
-      // list with no way to see the result land. A single-device run goes to
-      // that device's Scripts tab (same hash-highlight convention DeviceDetails
-      // already uses for anomalies), where the new execution is expanded live;
-      // a multi-device run has no single "the" device, so it goes to the
-      // script's execution-history list instead.
-      // Keep partial admission results visible so the operator can inspect
-      // blocked or suppressed targets before leaving the execute flow.
-      // Same for group-run warnings (e.g. a refused group): navigating would
-      // tear the modal down before the operator ever sees them.
-      if (admittedTargets.length !== data.targets.length || (data.warnings?.length ?? 0) > 0) return data;
-      if (!isGroupTarget(target) && target.length === 1) {
-        void navigateTo(deviceScriptsHref(target[0]!, admittedTargets[0]?.executionId));
-      } else {
-        void navigateTo(scriptExecutionsHref(scriptId));
-      }
+      followRun(scriptId, target, data);
     }
     return data;
   };

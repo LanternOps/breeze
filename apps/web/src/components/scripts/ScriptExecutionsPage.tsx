@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
+import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
 import { Play } from 'lucide-react';
 import ExecutionHistory, { EXECUTION_STATUS_FILTERS, type ExecutionStatusFilter, type ScriptExecution } from './ExecutionHistory';
@@ -7,6 +7,7 @@ import ExecutionDetails, { type ExecutionOutputState } from './ExecutionDetails'
 import { FINISHED_STATUSES, isExecutionFinished } from './executionStatus';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
+import { followRun } from './followRun';
 import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptForm';
 import { fetchWithAuth } from '../../stores/auth';
@@ -21,7 +22,6 @@ import ReadFailed from '../shared/ReadFailed';
 import { PageHeader } from '../shared/PageHeader';
 import { RecordState } from '../shared/record';
 import { LoadErrorState, loadErrorFromThrown, LoadingState, readBody, StateRegion, type LoadError } from '../shared/states';
-import { deviceScriptsHref, scriptExecutionsHref } from '@/lib/deviceScriptsLink';
 import { handleActionError } from '@/lib/runAction';
 import { requestScriptExecutionCancel } from '@/lib/cancelScriptExecution';
 import { usePermissions } from '@/lib/permissions';
@@ -476,20 +476,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
       startedHere.current += 1;
       setOthersOpen(true);
       await fetchExecutions();
-      // #4886 mirror — same post-run navigation as ScriptsPage's library run:
-      // a single-device run (which is what "Run again" always seeds) jumps to
-      // that device's Scripts tab with the new execution highlighted; a
-      // multi-device run has no single "the" device, so it stays on this
-      // execution-history page (already the right place) via a self-navigate
-      // that picks up the just-fetched row.
-      // Keep the modal visible while it has something to read: its warnings (e.g.
-      // a refused group), or why a part of the devices was refused.
-      if ((admission.warnings?.length ?? 0) > 0 || admittedTargets.length !== admission.targets.length) return admission;
-      if (!isGroupTarget(target) && target.length === 1) {
-        void navigateTo(deviceScriptsHref(target[0]!, admittedTargets[0]?.executionId));
-      } else {
-        void navigateTo(scriptExecutionsHref(scriptId));
-      }
+      followRun(scriptId, target, admission);
     }
     return admission;
   };
