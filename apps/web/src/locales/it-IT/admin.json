@@ -1488,9 +1488,7 @@
       "correctsAction": "Corregge la voce: {{action}}",
       "showCorrecting": "Mostra la voce di correzione",
       "showCorrected": "Mostra la voce corretta",
-      "loadFailed": "Impossibile caricare l’altra voce.",
-      "totalWithCorrected_one": "{{total}}, di cui {{count}} corretta",
-      "totalWithCorrected_other": "{{total}}, di cui {{count}} corrette"
+      "loadFailed": "Impossibile caricare l’altra voce."
     },
     "auditLogViewer": {
       "title": "Audit trail",
@@ -1535,39 +1533,6 @@
         "addDates": "Con un intervallo di date la ricerca è più veloce.",
         "lastSevenDays": "Mostra gli ultimi 7 giorni",
         "shortenDates": "Scegli un intervallo di date più breve per velocizzare la ricerca."
-      }
-    },
-    "userActivityReport": {
-      "title": "Report attività utente",
-      "description": "Rivedi le tendenze di attività ed esporta la cronologia.",
-      "allUsers": "Tutti gli utenti",
-      "unknown": "Sconosciuto",
-      "retry": "Riprova",
-      "exportActivity": "Esporta attività",
-      "selectedActivity": "Attività di {{user}}",
-      "totalActions": "Azioni totali",
-      "topAction": "Azione principale",
-      "notApplicable": "n/d",
-      "occurrences": "{{count}} occorrenze",
-      "occurrences_one": "{{count}} occorrenza",
-      "occurrences_other": "{{count}} occorrenze",
-      "distinctActions": "Azioni distinte",
-      "activityTimeline": "Timeline attività",
-      "noActivity": "Nessuna attività trovata.",
-      "actionsByType": "Azioni per tipo",
-      "noActionsRecorded": "Nessuna azione registrata.",
-      "recentActions": "Azioni recenti",
-      "noRecentActions": "Nessuna azione recente trovata.",
-      "errors": {
-        "fetchUsers": "Impossibile recuperare gli utenti",
-        "fetchActivity": "Impossibile recuperare l'attività",
-        "loadData": "Impossibile caricare i dati"
-      },
-      "table": {
-        "time": "Ora",
-        "action": "Azione",
-        "resource": "Risorsa",
-        "ip": "IP"
       }
     }
   },
