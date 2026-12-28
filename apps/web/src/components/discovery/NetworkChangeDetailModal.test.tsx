@@ -17,7 +17,7 @@ const change = (over: Partial<NetworkChangeEvent> = {}): NetworkChangeEvent => (
   eventType: 'device_changed', ipAddress: '10.0.0.9', macAddress: 'aa:bb:cc:dd:ee:ff', hostname: 'prn-1', assetType: 'printer',
   previousState: { macAddress: '00:00:00:00:00:01', hostname: null },
   currentState: { macAddress: 'aa:bb:cc:dd:ee:ff', hostname: 'prn-1', assetType: 'printer' },
-  detectedAt: '2026-12-01T00:00:00.000Z', acknowledged: false, acknowledgedBy: null, acknowledgedAt: null,
+  assetId: null, detectedAt: '2026-12-01T00:00:00.000Z', acknowledged: false, acknowledgedBy: null, acknowledgedAt: null,
   alertId: ALERT, linkedDeviceId: null, notes: null, createdAt: '2026-12-01T00:00:00.000Z', ...over,
 });
 const show = (over: Partial<NetworkChangeEvent> = {}, props: Partial<Parameters<typeof NetworkChangeDetailModal>[0]> = {}) =>
@@ -34,6 +34,15 @@ describe('NetworkChangeDetailModal', () => {
     show();
     expect(screen.getByRole('link', { name: 'Open alert' })).toHaveAttribute('href', `/alerts/${ALERT}`);
     expect(screen.queryByText(ALERT)).not.toBeInTheDocument();
+  });
+
+  it('links the network asset in its title, and is plain text when none is known', () => {
+    const { unmount } = show({ assetId: 'asset-1' });
+    expect(within(screen.getByRole('heading', { level: 2 })).getByRole('link', { name: 'prn-1' })).toHaveAttribute('href', '/devices/network/asset-1');
+    unmount();
+    show();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('prn-1');
+    expect(screen.queryByRole('link', { name: 'prn-1' })).not.toBeInTheDocument();
   });
 
   it('offers no link to a person who may not open alerts', () => {
