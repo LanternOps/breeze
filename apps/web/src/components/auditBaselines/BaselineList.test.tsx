@@ -238,7 +238,7 @@ describe('BaselineList search, filters and order', () => {
       if ((init as RequestInit | undefined)?.method !== 'POST') return jsonResponse({ data: [...rows] });
       const body = JSON.parse(String((init as RequestInit).body)) as Partial<Baseline>;
       const at = rows.findIndex((bl) => bl.id === body.id);
-      const saved = { ...existing, orgId: 'org-1', id: 'b-new', ...rows[at], ...body };
+      const saved = { ...(rows[at] ?? { ...existing, id: 'b-new' }), ...body };
       if (at < 0) rows.push(saved); else rows[at] = saved;
       return jsonResponse(saved);
     });
