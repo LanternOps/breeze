@@ -12,6 +12,7 @@ import {
   HardDrive,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   TrendingDown,
   TrendingUp,
   WifiOff,
@@ -48,10 +49,10 @@ import { utcDateOnly } from '@/lib/dateOnly';
 import { formatPercent } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 
-const dashboardOptions: Array<{ value: AnalyticsTab; labelKey: string }> = [
-  { value: 'operations', labelKey: 'analytics.analyticsPage.dashboardOptions.operations' },
-  { value: 'capacity', labelKey: 'analytics.analyticsPage.dashboardOptions.capacity' },
-  { value: 'sla', labelKey: 'analytics.analyticsPage.dashboardOptions.sla' }
+const dashboardOptions: Array<{ value: AnalyticsTab; labelKey: string; icon: ReactNode }> = [
+  { value: 'operations', labelKey: 'analytics.analyticsPage.dashboardOptions.operations', icon: <Activity className="h-4 w-4" aria-hidden="true" /> },
+  { value: 'capacity', labelKey: 'analytics.analyticsPage.dashboardOptions.capacity', icon: <HardDrive className="h-4 w-4" aria-hidden="true" /> },
+  { value: 'sla', labelKey: 'analytics.analyticsPage.dashboardOptions.sla', icon: <ShieldCheck className="h-4 w-4" aria-hidden="true" /> }
 ];
 
 /** Online devices the Query Builder covers at most. */
@@ -1264,7 +1265,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       )}
 
       <OverflowTabs
-        tabs={dashboardOptions.map(option => ({ id: option.value, label: t(/* i18n-dynamic */ option.labelKey) }))}
+        tabs={dashboardOptions.map(option => ({ id: option.value, icon: option.icon, label: t(/* i18n-dynamic */ option.labelKey) }))}
         activeTab={selectedDashboard}
         onTabChange={selectDashboard}
         testIdPrefix={TAB_PREFIX}

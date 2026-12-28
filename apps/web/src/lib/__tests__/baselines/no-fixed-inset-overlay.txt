@@ -8,7 +8,6 @@ components/admin/ThirdPartyCatalogEditor.tsx
 components/admin/UserDevicesPage.tsx
 components/alerts/AlertDetails.tsx
 components/alerts/delivery/ChannelsSection.tsx
-components/audit/AuditLogDetail.tsx
 components/auth/AuthOverlay.tsx
 components/auth/IdleWarningDialog.tsx
 components/automations/AutomationRunHistory.tsx

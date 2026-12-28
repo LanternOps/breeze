@@ -1,5 +1,4 @@
 components/admin/system/SystemPage.tsx
-components/analytics/AnalyticsPage.tsx
 components/auth/AuthPage.tsx
 components/devices/networkIsolation/BreakGlassCodePopover.tsx
 components/flows/editor/FlowEditorPage.tsx

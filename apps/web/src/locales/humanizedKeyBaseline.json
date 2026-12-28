@@ -2595,7 +2595,6 @@
   "reports.analytics.queryBuilder.labels.timeRange",
   "reports.analytics.queryBuilder.metricNames.diskUsage",
   "reports.analytics.queryBuilder.metricNames.memoryUtilization",
-  "reports.analytics.queryBuilder.metricNames.networkThroughput",
   "reports.analytics.queryBuilder.runQuery",
   "reports.analytics.queryBuilder.timeRanges.customRange",
   "reports.analytics.slaComplianceCard.status.atRisk",
