@@ -1488,7 +1488,9 @@
       "correctsAction": "Korrigiert den Eintrag: {{action}}",
       "showCorrecting": "Korrigierenden Eintrag anzeigen",
       "showCorrected": "Korrigierten Eintrag anzeigen",
-      "loadFailed": "Der andere Eintrag konnte nicht geladen werden."
+      "loadFailed": "Der andere Eintrag konnte nicht geladen werden.",
+      "totalWithCorrected_one": "{{total}}, davon {{count}} korrigiert",
+      "totalWithCorrected_other": "{{total}}, davon {{count}} korrigiert"
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",

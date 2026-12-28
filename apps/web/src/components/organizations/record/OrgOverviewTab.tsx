@@ -8,6 +8,12 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import type { AlertRow, AlertsFeedData, AuditLogEntry } from '@/components/dashboard/types';
 import { auditResourceLink } from '@/components/audit/auditResourceLink';
+import {
+  AuditCorrectionMark,
+  AuditCorrectsNote,
+  useAuditCorrectionText,
+  type AuditCorrectionFields,
+} from '@/components/audit/AuditCorrectionMark';
 import { amountsByCode, formatByCurrency } from '@/components/billing/shared/format';
 import { UserLink } from '@/components/remote/UserLink';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -122,6 +128,8 @@ const CRITICAL_ALERTS_PATH = `/alerts?status=${CRITICAL_ALERTS.status.join(',')}
 const DEVICE_STATES = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'] as const;
 /** The figures of the Invoices tab: the summary has one sum over every currency, which is no amount. */
 const INVOICE_TOTALS_PATH = '/invoices/totals';
+type ActivityRow = AuditLogEntry & AuditCorrectionFields;
+
 const RECENT_ACTIVITY_PATH = '/audit-logs/logs?limit=20&skipCount=true';
 
 /** Feed timestamps: date plus minute-precision time (no seconds). */
@@ -256,11 +264,12 @@ export default function OrgOverviewTab({
   const { can } = usePermissions();
   const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === orgId)?.name);
   const formatAuditAction = useAuditActionFormatter();
+  const correctionText = useAuditCorrectionText();
   const fleetHeadingId = useId();
   const accountHeadingId = useId();
-  const [activity, setActivity] = useState<FeedState<AuditLogEntry[]>>(null);
+  const [activity, setActivity] = useState<FeedState<ActivityRow[]>>(null);
   const [alerts, setAlerts] = useState<FeedState<AlertsFeedData>>(null);
-  const activityLatest = useLatest<AuditLogEntry[] | 'failed'>();
+  const activityLatest = useLatest<ActivityRow[] | 'failed'>();
   const alertsLatest = useLatest<AlertsFeedData | 'failed'>();
   const [outstanding, setOutstanding] = useState<FeedState<OutstandingInvoices>>(null);
   const outstandingLatest = useLatest<OutstandingInvoices | 'failed'>();
@@ -270,9 +279,9 @@ export default function OrgOverviewTab({
     // gets a 403 on activity) must leave the other, and the stats, intact.
     const activityRun = activityLatest
       .run(
-        loadFeed<AuditLogEntry[]>(
+        loadFeed<ActivityRow[]>(
           orgFetch(RECENT_ACTIVITY_PATH),
-          (j) => (j.logs ?? j.auditLogs ?? j.data ?? []) as AuditLogEntry[],
+          (j) => (j.logs ?? j.auditLogs ?? j.data ?? []) as ActivityRow[],
           'activity',
         ),
       )
@@ -765,6 +774,14 @@ export default function OrgOverviewTab({
                 return (
                   <li key={row.id} className="px-4 py-2 text-sm">
                     <span className="font-medium">{formatAuditAction(row.action)}</span>
+                    {row.correction && (
+                      <AuditCorrectionMark
+                        outcome={row.correction.outcome}
+                        sentence={correctionText.sentence(row.correction)}
+                        className="ml-2 max-w-full whitespace-normal px-2 py-0.5"
+                      />
+                    )}
+                    {row.corrects && <AuditCorrectsNote corrects={row.corrects} className="mt-0.5" />}
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {actor && (
                         <>

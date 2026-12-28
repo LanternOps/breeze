@@ -1488,7 +1488,9 @@
       "correctsAction": "Corrige l’entrée : {{action}}",
       "showCorrecting": "Afficher l’entrée de correction",
       "showCorrected": "Afficher l’entrée corrigée",
-      "loadFailed": "Impossible de charger l’autre entrée."
+      "loadFailed": "Impossible de charger l’autre entrée.",
+      "totalWithCorrected_one": "{{total}}, dont {{count}} corrigée",
+      "totalWithCorrected_other": "{{total}}, dont {{count}} corrigées"
     },
     "auditLogViewer": {
       "title": "Trace d’audit",
