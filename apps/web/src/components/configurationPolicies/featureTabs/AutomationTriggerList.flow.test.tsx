@@ -5,6 +5,8 @@ import type { FlowFormTrigger, FlowIssue } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import AutomationTriggerList, { FlowTriggerList, validateTriggers, type TriggerDraft } from './AutomationTriggerList';
 
+vi.mock('@/hooks/useDefaultTimezone', () => ({ useDefaultTimezone: () => 'America/Denver' }));
+
 /** #13824 B2b: the triggers list hosted by the flow editor. */
 
 const ID_A = '11111111-1111-4111-8111-111111111111';
@@ -242,7 +244,7 @@ describe('AutomationTriggerList (host config_policy) is unchanged by the flow ho
     fireEvent.click(screen.getByTestId('p-add-schedule'));
     fireEvent.click(screen.getByTestId('p-add-event'));
     expect(last(onChange)[0]).toEqual([
-      { kind: 'schedule', cron: '0 */6 * * *', timezone: 'UTC' },
+      { kind: 'schedule', cron: '0 */6 * * *', timezone: 'America/Denver' },
       { kind: 'event', eventType: 'device.offline' },
     ]);
     const options = within(screen.getByTestId('p-trigger-1-event')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);

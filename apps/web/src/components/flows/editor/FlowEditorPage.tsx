@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../../stores/auth';
 import { useFlowsGate } from '../../../stores/featuresStore';
 import { useNewRecordOrg } from '../../../hooks/useNewRecordOrg';
+import { useDefaultTimezone } from '../../../hooks/useDefaultTimezone';
 import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { RecordState } from '../../shared/record';
@@ -144,14 +145,6 @@ interface Loaded {
   validation: FlowValidationResult | null;
 }
 
-function browserTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    return 'UTC';
-  }
-}
-
 function errorBody(err: ActionError): { error?: string; message?: string; validation?: FlowValidationResult } {
   const body = err.body;
   return body && typeof body === 'object' ? (body as { error?: string; message?: string; validation?: FlowValidationResult }) : {};
@@ -193,9 +186,10 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   // Set once a new flow is created in place (Save and enable), so a later save updates it.
   const [flowId, setFlowId] = useState<string | undefined>(initialFlowId);
   const isNew = flowId === undefined;
+  const defaultTimezone = useDefaultTimezone(isNew);
   const [status, setStatus] = useState<'loading' | 'ready' | LoadError>(isNew ? 'ready' : 'loading');
   const [loadedState, setLoadedState] = useState<Loaded>({ flow: null, baseline: null, version: null, validation: null });
-  const [editor, setEditor] = useState<EditorState | null>(() => (isNew ? editorFromValues(newFlowValues(browserTimezone())) : null));
+  const [editor, setEditor] = useState<EditorState | null>(() => (isNew ? editorFromValues(newFlowValues(defaultTimezone)) : null));
   const [reloadSeq, setReloadSeq] = useState(0);
   const [tab, setTab] = useHashTab<EditorTab>(EDITOR_TABS, 'form');
 
@@ -302,7 +296,15 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const live = useFlowValidation(ownerUnset ? null : parsedDoc, ownerBody, flowId);
 
   // A new flow is unsaved work once it differs from the empty form it opened with.
-  const [openedText] = useState(editor?.text);
+  const [openedText, setOpenedText] = useState(editor?.text);
+  // The partner's zone is read after the form opened: only a form nobody has edited takes it.
+  useEffect(() => {
+    if (!isNew || edited || editor?.text !== openedText) return;
+    const next = editorFromValues(newFlowValues(defaultTimezone));
+    if (next.text === openedText) return;
+    setEditor(next);
+    setOpenedText(next.text);
+  }, [defaultTimezone]);
   const unsaved = isNew
     ? (edited && editor?.text !== openedText) || (chosenOwner !== null && !(chosenOwner === 'organization' && newOrg.openedForOrg)) || newOrg.chosen
     : edited && !sameFlowDocument(parsedDoc, baseline);

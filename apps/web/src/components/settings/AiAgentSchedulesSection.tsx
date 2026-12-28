@@ -54,7 +54,6 @@ import {
   wallClockNow,
   isWeeklyLiteralCron,
   listIanaTimezones,
-  normalizeTimezone,
   type AiAgentEffectiveScheduleDto,
   type AiAgentKind,
   type AiAgentScheduleKind,
@@ -68,6 +67,8 @@ import { handleActionError, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { browserTimezone } from '@/lib/defaultTimezone';
+import { useDefaultTimezone } from '@/hooks/useDefaultTimezone';
 
 interface Props {
   agentId: string;
@@ -277,16 +278,6 @@ function isScheduleRow(value: unknown): value is AiAgentEffectiveScheduleDto {
     && Array.isArray(row.sweepKinds)
     && !!row.effective
     && Array.isArray(row.effective.sweepKinds);
-}
-
-/** The browser's own zone as the create default — never a hardcoded 'UTC',
- *  which is the #1318 mistake this helper's `normalizeTimezone` exists to end. */
-function defaultTimezone(): string {
-  try {
-    return normalizeTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone);
-  } catch {
-    return 'UTC';
-  }
 }
 
 /** The part of an IANA zone name before its first '/' ("America", "Europe",
@@ -506,6 +497,7 @@ export default function AiAgentSchedulesSection({
     setTouched(false);
   };
 
+  const defaultTimezone = useDefaultTimezone(schedulable);
   const openCreate = () => {
     setConfirmDelete(false);
     const kind = availableScheduleKinds[0] ?? 'sweep';
@@ -514,7 +506,7 @@ export default function AiAgentSchedulesSection({
       id: null,
       kind,
       cron: CRON_DEFAULTS[kind],
-      timezone: defaultTimezone(),
+      timezone: defaultTimezone,
       // Every check by default: a sweep is read-only reconnaissance in this
       // wave, and `sweepKinds` is `.min(1)` server-side, so an empty default
       // would ship a form whose Save is disabled on open. Neither narrative
@@ -853,7 +845,7 @@ export default function AiAgentSchedulesSection({
               </select>
               <button
                 type="button"
-                onClick={() => editDraft({ ...drafted, timezone: defaultTimezone() })}
+                onClick={() => editDraft({ ...drafted, timezone: browserTimezone() })}
                 className="shrink-0 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-medium"
                 data-testid="ai-agent-schedule-use-my-timezone"
               >

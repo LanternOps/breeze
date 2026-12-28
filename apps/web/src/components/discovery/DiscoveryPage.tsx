@@ -353,7 +353,7 @@ export default function DiscoveryPage() {
     if (readsAllowed && currentOrgId && sites.length === 0) void fetchSites();
   }, [readsAllowed, currentOrgId, sites.length, fetchSites]);
 
-  const siteOptions = useMemo(() => sites.map(s => ({ id: s.id, name: s.name })), [sites]);
+  const siteOptions = useMemo(() => sites.map(s => ({ id: s.id, name: s.name, timezone: s.timezone })), [sites]);
 
   const formInitialValues = useMemo<DiscoveryProfileFormValues | undefined>(
     () => (editingProfile ? profileToForm(editingProfile) : undefined),
