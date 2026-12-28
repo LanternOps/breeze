@@ -38,7 +38,7 @@ go away, Security Response keeps tracked incidents only, and every old address s
 | `/security/edr#sentinelone` | `S1ThreatList.tsx`, on `EdrPage.tsx` | SentinelOne threats | kill, quarantine, roll back, create incident | none |
 | `/security/edr#huntress` | `HuntressIncidentList.tsx` | Huntress incidents | create incident | none |
 | `/security/edr#other-edr` | `OtherEdrDetectionList.tsx` | Bitdefender GravityZone and Emsisoft detections, plus a status strip per provider | create incident | none |
-| `/incidents`, called Security Response | `components/incidents/IncidentsPage.tsx` | tracked incidents mixed with open SentinelOne, Huntress and framework findings; **no Breeze findings** | none on a finding, only a link to the EDR page | kind, page |
+| `/incidents`, called Security Response | `components/incidents/IncidentsPage.tsx` | tracked incidents mixed with open SentinelOne, Huntress and framework findings; **no Breeze findings** | none on a finding, only a link to the vendor or to the EDR page | kind, page |
 | Device record, Security tab | `components/devices/DeviceSecurityTab.tsx`, `DeviceEdrPanel.tsx`, `DeviceEdrGenericSection.tsx` | all of these for one device, in separate lists | mixed | none |
 
 More facts that matter here:
@@ -71,7 +71,8 @@ More facts that matter here:
   design below copies this pattern.
 - **A SentinelOne status word is read wrongly.** `normalizeThreatStatus` (`jobs/s1Sync.ts:118`) returns `resolved` for any word that
   contains "mitigated", so `not_mitigated` becomes resolved. That SentinelOne sends this word for an open threat is
-  **assumed** from its public API. If so, open threats are missing from every "open" view. Part 1 fixes it.
+  **assumed** from its public API. If so, open threats are missing from every "open" view. In the same way every word with
+  "quarantine" in it becomes quarantined, also `quarantine_pending`. Part 1 fixes both.
 
 ### 2.3 How a finding becomes an incident
 
@@ -118,8 +119,12 @@ hold, so C stays possible behind the same route.
   process, found at, closed at, incident or null, vendor link or null, `disconnected`, and `actions[]`.
 - **Actions come from the server.** Each entry has a name, and a reason when it cannot run now. The web never works out by
   itself what a provider can do. The action routes still decide when the action is sent.
+- **Which rows.** Each source keeps the row conditions of its own list read: devices no longer in service, detections detached from
+  their device, sites and organizations. The conditions are shared with that read, not written a second time.
+- **Disconnected sources.** Nothing updates their rows any more, so they would stay open for ever. They are left out of the list and all counts unless
+  `disconnected=true` is asked for; `sources[]` says how many there are.
 - **Dates.** A finding without a found date uses the date Breeze first stored it, as the feed does.
-- **No device.** Vendor rows can lack a linked device. They stay in the list with "No linked device".
+- **No device.** Vendor rows can lack a linked device. They read "No linked device" where today's list shows them.
 - **Paging and new data.** If a sync lands between two pages, a row can move from one to the other. Other lists behave the same.
 - **One finding:** `GET /security/findings/:kind/:id` returns the row plus description, recommendation, MITRE techniques and last failed action.
 
@@ -137,8 +142,9 @@ Four states, one mapping in `packages/shared`, used by the SQL and the web. The 
 | **Contained** | quarantined | quarantined | (none) | mitigated |
 | **Closed** | removed; allowed, shown as "Restored" | resolved | resolved, closed, dismissed | resolved, false_positive, dismissed |
 
-- The page opens on **Open and In progress**. This matches what each provider's own count calls open today.
-- Contained is one click away. It is not "open", because nothing is running, and restore or removal is a choice, not an alarm.
+- The page opens on **Open and In progress**: what each provider's own count calls open today, for a connected source.
+- Contained is one click away. It is not "open": the threat was dealt with, and restore or removal is a choice, not an alarm. So a
+  SentinelOne quarantine that is still pending counts as In progress, and one that failed as Open (part 1).
 - An unknown word is Open: a new vendor word must not hide a finding.
 - Severity is critical, high, medium, low, info or unknown. Unknown sorts with medium, as in the feed, and reads "Unknown".
 - A finding with an incident stays in the list while it is open. The Incident column links to it.
@@ -152,7 +158,7 @@ Four states, one mapping in `packages/shared`, used by the SQL and the web. The 
 | Restore | Contained | no | no | no | `devices:execute` |
 | Kill, Roll back | no | Open, connected | no | no | `devices:execute` |
 | Create incident | yes, new | yes | yes | yes | `alerts:write` |
-| Open in vendor | no | when the row has a link | when it has a link | when it has a link | none beyond the list |
+| Open in vendor | no | no, no link is stored | when it has a link | when it has a link | none beyond the list |
 
 - **The provider cannot do it at all:** the action is left out of the row's menu. The drawer says once: "Breeze cannot act on Huntress
   findings. Work on it in Huntress." with the link when there is one. A menu full of grey entries would teach nothing.
@@ -160,8 +166,9 @@ Four states, one mapping in `packages/shared`, used by the SQL and the web. The 
   "Already quarantined", "This device needs a newer agent to restore").
 - **The framework:** its actions appear by themselves when an adapter declares one, because the server fills `actions[]`.
 - **Several rows:** the bar shows an action when at least one ticked row can take it, with the count ("Quarantine 3 of 5"). It acts on ticked rows
-  only, never on "all matching". The web sends Breeze rows one by one and SentinelOne rows grouped per organization, as the two routes ask today.
-  One message sums up what was sent, what was refused and why.
+  only, never on "all matching". Breeze rows go one by one, SentinelOne rows in one request per organization with all its ids (today's
+  helper sends one). One message sums up what was sent, what was refused and why: a refused organization counts all its rows as refused, and an
+  id the route returns as not matched counts as not sent, also when the answer is a success. Two threats of one device go in the same request.
 - After sending, the row says "Quarantine sent" until the state changes, as today.
 - **Confirm:** the existing `ThreatActionDialog.tsx` and `runAction`. Routes, permissions and the second-factor step stay as they are.
 
@@ -176,20 +183,23 @@ Four states, one mapping in `packages/shared`, used by the SQL and the web. The 
 - The four number cards of the old page go; the quick filters carry the counts.
 - **Empty list.** It says what was looked at: "No open threats. Sources: Breeze scans, SentinelOne." If a source is partial or disconnected, it says so
   and does not claim that all is well. With no source connected it links to Integrations.
-- One line above the list names a disconnected or stale source while its rows are shown.
+  If the viewer may not see whether a source is connected, or that read failed, the text says so; it never reads as "no threats".
+- One line above the list names a stale source, and a disconnected one with its rows: "SentinelOne is disconnected. 12 older findings are not shown. Show them."
 - **A click on the name opens a drawer** (`shared/Drawer.tsx`), so the list stays. For a Breeze finding it holds today's detail:
   rule, timeline, other threats of the device. For the others: description, recommendation, path, process, MITRE, status word, vendor link.
 
 **IOC Scans, `/security/scans`.** Keeps Scans and Sweeps. The Threats tab goes. A finished scan with hits links to Threats, filtered to its device.
 
 **EDR, `/security/edr`.** Goes. Its lists are in Threats. Its provider strip (endpoints, unhealthy, last sync, unmapped tenants) and
-coverage note move to `EdrSummaryPanel.tsx` on `/security`, beside the SentinelOne and Huntress cards that are there already.
+coverage note move to `EdrSummaryPanel.tsx` on `/security`, beside the SentinelOne and Huntress cards that are there already. Like those cards they
+show only with the EDR flag on; without it, the lines above the Threats list still say which source is stale or disconnected.
 
 **Security Response, `/incidents`.** Tracked incidents only: work somebody took on. The page asks the feed for `kind=tracked`, drops the kind filter,
 and gets one link, "Open threats", to the list. The feed route itself does not change.
 
 **Device record, Security tab.** One threat list replaces the three: the same `ObjectList`, fixed to the device (`presetChip`), with a hash prefix.
-Isolate, release, scan, endpoint cards and action history stay.
+Isolate, release, scan, endpoint cards and action history stay. The list shows whatever the two flags say, as on the Threats page; the EDR panel
+stays behind `PUBLIC_ENABLE_EDR_INTEGRATIONS` and the scan buttons and scan history behind `PUBLIC_ENABLE_ENDPOINT_AV_FEATURES`.
 
 **Dashboard.** The threat number counts Open and In progress over all sources, with the function the list uses, and links to the default view.
 The security score is not changed.
@@ -210,6 +220,8 @@ Vulnerabilities (missing updates and CVEs: a weakness, not something found runni
 - The first three rows are plain redirects like `pages/security/incidents.astro`. Browsers keep the hash across a redirect, and so does Astro's
   router. The page reads the old hash forms in one file, `oldThreatLinks.ts`, and rewrites them.
 - A server never sees a hash, so the last two are done by the page that loads, with `location.replace`, so that Back works.
+- An old link that filters but names no status opens with **all** states, because that is what it showed. An address without a filter opens the default view.
+- The page number and the `from` part of an old threat link are dropped: the drawer closes onto the list itself.
 - In an old filter, status `active` becomes Open, `quarantined` Contained, `removed` and `restored` Closed.
 
 ### 4.6 Permissions, older agents, other readers
@@ -219,7 +231,7 @@ Vulnerabilities (missing updates and CVEs: a weakness, not something found runni
 - **Older agents:** nothing changes in the agent. An old agent's scan results are listed like new ones. Restore already has a
   minimum agent version; an older agent gets the disabled action and that reason.
 - **Older API behind a newer web:** the two ship together, so there is no fallback.
-- **Other readers** of the four tables (reports, portal, AI tools, score) are untouched, apart from the corrected SentinelOne status.
+- **Other readers** of the four tables (reports, portal, AI tools, score) are untouched, apart from the corrected SentinelOne status (part 1).
   An AI tool over the combined read is a later wish.
 
 ## 5. What goes away
@@ -246,26 +258,35 @@ parts edit `security.json` at once. Paths starting `threats/` mean `components/s
 | **2. Combined read** | 1 | `routes/security/findings.ts`, `routes/security/index.ts`, `services/securityFindings/*`, `services/mcpCoverage.ts` | 800 |
 | **3. Incident from a Breeze finding** | – | `routes/incidents.ts`, `routes/incidents.validation.ts`, web `lib/incidents.ts`, `usePromotion.tsx`, `ThreatDetail.tsx`, `locales/*/threatIncident.json` | 350 |
 | **4. List groundwork** | 1 | `threats/findingsSource.ts`, `findingFilters.ts`, `findingLabels.ts`, `oldThreatLinks.ts` | 450 |
-| **5. The list** | 2, 4 | `threats/ThreatsPage.tsx`, `findingColumns.tsx`, `breezeActions.tsx`, first small versions of `providerActions.tsx` and `FindingDrawer.tsx`, `pages/security/vulnerabilities.astro`, `routes/security/dashboard.ts`, `dashboard/dashboardLinks.ts`, `locales/*/threats.json` | 800 |
+| **5. The list** | 2, 4 | `threats/ThreatsPage.tsx`, `findingColumns.tsx`, `breezeActions.tsx`, first small versions of `providerActions.tsx` and `FindingDrawer.tsx`, `pages/security/vulnerabilities.astro`, `routes/security/dashboard.ts`, `dashboard/dashboardLinks.ts` and its parity test, `locales/*/threats.json` | 800 |
 | **6. Provider actions** | 3, 5 | `threats/providerActions.tsx`, `s1ThreatRequest.ts`, `ThreatActionDialog.tsx`, `locales/*/threatActions.json` | 500 |
 | **7. Drawer** | 3, 5 | `threats/FindingDrawer.tsx`, `ThreatDetail.tsx`, `ThreatRulePanel.tsx`, `locales/*/threatDrawer.json` | 450 |
 | **8. Provider strip on the overview** | – | `EdrSummaryPanel.tsx`, new `EdrProviderStrip.tsx`, `locales/*/edrOverview.json` | 400 |
-| **9. Address and navigation** | 5, 6, 7, 8 | `pages/security/{threats,edr,vulnerabilities}.astro`, `Sidebar.tsx`, `lib/palettePages.ts`, `lib/paletteIndex.ts`, `no-orphan-pages.txt`, `dashboard/dashboardLinks.ts`, `docsMapping.ts`, `featureMaturity.contract.test.ts`, `locales/*/{common,pages}.json`, `components/security/index.ts`; deletes the EDR and old Threats pages | 450 |
-| **10. IOC Scans** | 9 | `SecurityScansPage.tsx`, `FleetScans.tsx`, `scansHash.ts`, `ThreatDetail.tsx`, `components/security/index.ts`; deletes the tab's files | 350 |
-| **11. Security Response** | 9 | `components/incidents/IncidentsPage.tsx`, `locales/*/incidentsPage.json` | 300 |
+| **9a. Address and navigation** | 5, 6, 7 | `pages/security/{threats,vulnerabilities}.astro`, `Sidebar.tsx`, `lib/palettePages.ts`, `no-orphan-pages.txt`, `dashboardLinks.ts`, `docsMapping.ts`, `locales/*/{common,pages}.json`, `components/security/index.ts`; deletes the old Threats page | 350 |
+| **9b. EDR page** | 8, 9a, Q3 | `pages/security/edr.astro`, `EdrSummaryPanel.tsx` (links), `Sidebar.tsx`, `lib/paletteIndex.ts`, `docsMapping.ts`, `featureMaturity.contract.test.ts`, `components/security/index.ts`; deletes the EDR page's files | 250 |
+| **10. IOC Scans** | 9b | `SecurityScansPage.tsx`, `FleetScans.tsx`, `scansHash.ts`, `ThreatDetail.tsx`, `components/security/index.ts`; deletes the tab's files | 350 |
+| **11. Security Response** | 9a | `components/incidents/IncidentsPage.tsx`, `locales/*/incidentsPage.json` | 300 |
 | **12. Device record** | 6, 7 | `DeviceSecurityTab.tsx`, `DeviceEdrPanel.tsx`, `DeviceEdrGenericSection.tsx`, `threats/DeviceThreats.tsx`, `locales/*/devices.json` | 600 |
-| **13. Documentation** | 9–12 | `apps/docs` pages for security, EDR, incidents, environment; glossary and paths in `docs/agents/ui-coherence.md`; unused keys in `security.json` | 350 |
+| **13. Documentation** | all | `apps/docs` pages for security, EDR, incidents, environment; glossary and paths in `docs/agents/ui-coherence.md`; unused keys in `security.json` | 350 |
 
-**At the same time:** 1, 3 and 8; then 2 and 4; then 5; then 6 and 7; then 9 and 12; then 10 and 11; then 13. A file named in two parts
-(`ThreatDetail.tsx`, `index.ts`, `dashboardLinks.ts`, `providerActions.tsx`, `FindingDrawer.tsx`, `vulnerabilities.astro`) is never in two parts that run together.
+**At the same time:** 1, 3 and 8; then 2 and 4; then 5; then 6 and 7; then 9a and 12; then 9b and 11; then 10; then 13. If Q3 is still open,
+part 10 follows 9a and part 9b waits. A file named in two parts
+(`ThreatDetail.tsx`, `index.ts`, `Sidebar.tsx`, `dashboardLinks.ts`, `EdrSummaryPanel.tsx`, `providerActions.tsx`, `FindingDrawer.tsx`, `vulnerabilities.astro`) is never in two parts that run together.
 
-**Between the parts nothing is lost.** Part 5 puts the new list at the old address, where the page is already known. The EDR page stays until part 9, when all
+**Between the parts nothing is lost.** Part 5 puts the new list at the old address, where the page is already known. The EDR page stays until part 9b, when all
 its actions, details and provider numbers have a new home. Until part 7, "open" on a Breeze row still leads to today's detail.
 
-**Part 1, stored rows.** The sync asks SentinelOne only for changed threats, so old rows would keep the wrong word. The raw answer is
-kept in `s1_threats.details`, so the migration sets `active` and clears the closed date where the kept word is `not_mitigated` and the status is
-`resolved`. It must elect system scope first, as the migrations README says. Before that, somebody confirms the word with a real or recorded
-SentinelOne answer (§9). The correction can make open counts rise; the release note says so.
+**A part that deletes or adds a file also edits the guards that name it.** For 9b: `no-silent-mutations.test.ts`, `no-handwritten-list-search.txt`,
+`no-bare-hash-anchor.test.ts`, `usePageHistory.test.tsx`. For 10: `no-silent-mutations.test.ts`, `no-new-handwritten-selection.txt`. Shared suites such as
+`security403Sweep.test.tsx` and `pagedLists.test.tsx` lose the old lists and gain the new one in 5, 9a, 9b and 10. New files that send actions (parts 5 and 6)
+join the list in `no-silent-mutations.test.ts`; when 6 and 7 or 9b and 11 run together, only 6 and 9b touch these guards.
+
+**Part 1, stored rows.** The sync asks SentinelOne only for changed threats, so old rows would keep the wrong state. The word it sent is
+kept in `details.mitigationStatus` of `s1_threats`, so the migration works out the state again for the words part 1 changes, and clears the closed date where the
+row is open again. It must elect system scope first, as the migrations README says. Before that, somebody confirms the word with a real or recorded
+SentinelOne answer (§9). The correction can make open counts rise. The sync also
+publishes `s1.threat_detected` for each new active threat, and an automation can start from that, so new not mitigated threats will now start one. That is
+right, and the release note says both. The migration itself publishes nothing.
 
 ## 7. Tests and browser walks
 
@@ -273,19 +294,20 @@ Every web part: its unit tests, the five states (loading, empty, no match, no ac
 
 | Part | Tests | Browser walk |
 |---|---|---|
-| 1 | every status word of each source maps to one state; `not_mitigated` is active, `mitigated` stays resolved; migration run twice changes nothing more | EDR page, SentinelOne: a not mitigated threat shows as active |
-| 2 | integration, seeded with all four sources: order over three pages has no gap or repeat with equal dates; total equals the rows; each filter; who sees which rows; a finding without device or date; actions per source and state; plans of the open view | none: no page yet. Call the route and compare with the four old lists |
+| 1 | every status word of each source maps to one state; `not_mitigated` is active, `mitigated` stays resolved, quarantine pending and failed as in §4.2; a new `not_mitigated` threat publishes its event once; migration run twice changes nothing more and publishes nothing | EDR page, SentinelOne: a not mitigated threat shows as active |
+| 2 | integration, seeded with all four sources: order over three pages has no gap or repeat with equal dates; total equals the rows; each filter; who sees which rows; a finding without device or date; the same rows as each source's own list; a disconnected source; sources the caller may not read; actions per source and state; plans of the open view | none: no page yet. Call the route and compare with the four old lists |
 | 3 | source type accepted; reference checked; second try answers "already has an incident" | open a Breeze threat, create an incident, follow the link both ways |
-| 4 | filter to request and back; each old link in §4.5 | none: nothing mounted. Old Threats page unchanged |
-| 5 | columns with one and with all organizations; empty text with a disconnected source; dashboard number equals the list total | Threats from the dashboard: same number; sort, page 2, reload, Back; quarantine one Breeze row |
-| 6 | "3 of 5" counting; SentinelOne grouped per organization; one failed call does not hide the others | tick five rows of three sources, quarantine, read the message |
+| 4 | filter to request and back; each old link in §4.5, with and without a status | none: nothing mounted. Old Threats page unchanged |
+| 5 | columns with one and with all organizations; empty text with a source that is disconnected, not readable for the viewer, or failed; a viewer without each of the three permissions of §4.6 and §4.3; dashboard number equals the list total | Threats from the dashboard: same number; sort, page 2, reload, Back; quarantine one Breeze row |
+| 6 | "3 of 5" counting; SentinelOne grouped per organization; a refused group, an id not matched, two threats of one device; one failed call does not hide the others | tick five rows of three sources, quarantine, read the message |
 | 7 | drawer for each kind; a link with `open=`; a finding that is gone | open a Breeze and a Huntress row, reload with the drawer open, close, list unchanged |
 | 8 | strip with healthy, stale, failed and unmapped; partial note | `/security`: compare with the EDR page's strip |
-| 9 | redirects; navigation entry; palette finds "edr", "sentinelone", "huntress"; no link to an old address left | open each of the first three old addresses in §4.5 by hand and from a bookmark |
+| 9a | redirect; navigation entry; palette finds "threats" | old Threats address by hand and from a bookmark, with and without a filter |
+| 9b | redirect with each tab hash; palette finds "edr", "sentinelone", "huntress" | each old EDR address; links on `/security` |
 | 10 | tab strip without Threats; old tab links | old link to one threat opens its drawer; Back does not loop |
 | 11 | page asks for tracked only; `#kind=finding` leaves | Security Response shows incidents only; "Open threats" leads to the list |
-| 12 | only this device's rows; isolate still there | a device with two sources: one list, act on one row |
-| 13 | docs build, link check | follow the changed links |
+| 12 | only this device's rows; all four flag combinations; isolate still there | a device with two sources: one list, act on one row |
+| 13 | docs build, link check; no link in the web to an old address | follow the changed links |
 
 ## 8. Not in this spec
 
@@ -296,10 +318,10 @@ Every web part: its unit tests, the five states (loading, empty, no match, no ac
 
 ## 9. Assumed, to be checked while building
 
-- SentinelOne sends `not_mitigated` for an open threat (part 1).
+- The words SentinelOne sends for not mitigated, pending and failed (part 1).
 - The open view is fast enough without a new index (part 2).
-- Vendor links exist in the stored answers. Framework rows keep one for both providers; for SentinelOne and Huntress the feed already looks for one, but no
-  stored answer was seen (part 2).
+- Huntress answers hold a link; the feed already looks for one (part 2). **Verified:** framework rows keep one under `incidentLink` or `detailsPageLink`, except
+  GravityZone quarantine items; SentinelOne rows hold none, so they say "Work on it in SentinelOne" without a link. Links must be `https`, as in the feed.
 - Line counts in §6 are estimates from the size of today's files.
 
 ## 10. Owner questions
@@ -311,4 +333,4 @@ Every web part: its unit tests, the five states (loading, empty, no match, no ac
 | **Q3** | May the EDR page go entirely, with its provider numbers on the Security overview? | Yes. Keeping it keeps the question "which page?" | The EDR page stays as it is; every other part goes ahead |
 | **Q4** | With the EDR flag off, does the list still show provider findings that are stored? | Yes. They exist only where somebody connected a provider, and Security Response shows them today | Yes |
 | **Q5** | May the dashboard's threat number count all sources? It can rise on the day of the update | Yes, with a release note. The score stays as it is | Yes |
-| **Q6** | Should Defender's own detections be the next source, with a spec of their own? | Yes, after part 9 | Not started |
+| **Q6** | Should Defender's own detections be the next source, with a spec of their own? | Yes, after part 10 | Not started |
