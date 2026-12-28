@@ -3521,13 +3521,13 @@
     "confirmUnlinkMessage": "Keşfedilen varlık ile yönetilen cihaz ayrı öğeler olarak gösterilecek. Bu varlığı tekrar bağlayana kadar otomatik bağlama devre dışı kalacak.",
     "connecting": "Bağlanılıyor",
     "emptyPorts": "Son taramada açık bağlantı noktası bulunamadı.",
-    "emptySnmp": "SNMP verisi toplanmadı — cihaz yanıt vermemiş olabilir veya SNMP incelenmemiş olabilir. SNMP yönteminin etkinleştirildiğini ve topluluk dizesinin keşif profilinde ayarlandığını kontrol edin.",
+    "emptySnmp": "SNMP verisi toplanmadı — varlık yanıt vermemiş olabilir veya SNMP incelenmemiş olabilir. SNMP yönteminin etkinleştirildiğini ve topluluk dizesinin keşif profilinde ayarlandığını kontrol edin.",
     "errors": {
       "unexpected": "Bir sorun oluştu. Lütfen tekrar deneyin.",
-      "load": "Bu ağ cihazı yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
-      "malformed": "Sunucu bu ağ cihazı için beklenmeyen bir yanıt döndürdü. Tekrar deneyin, sorun devam ederse destek ekibiyle iletişime geçin.",
-      "notFound": "Ağ cihazı bulunamadı",
-      "monitoringLoad": "Bu cihazın izleme verileri yüklenemedi. Tekrar deneyin.",
+      "load": "Bu ağ varlığı yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+      "malformed": "Sunucu bu ağ varlığı için beklenmeyen bir yanıt döndürdü. Tekrar deneyin, sorun devam ederse destek ekibiyle iletişime geçin.",
+      "notFound": "Ağ varlığı bulunamadı",
+      "monitoringLoad": "Bu varlığın izleme verileri yüklenemedi. Tekrar deneyin.",
       "checksLoad": "Ağ kontrolleri yüklenemedi.",
       "thresholdsLoad": "Eşik uyarıları yüklenemedi.",
       "templateLoad": "SNMP şablonu yüklenemedi."
@@ -3554,7 +3554,7 @@
       "ipAddress": "IP adresi",
       "macAddress": "MAC adresi",
       "nicVendor": "Ağ kartı üreticisi",
-      "nicVendorHint": "MAC adresinin kayıtlı üreticisi; ağ kartı başka bir şirket tarafından üretilmişse cihaz üreticisinden farklıdır.",
+      "nicVendorHint": "MAC adresinin kayıtlı üreticisi; ağ kartı başka bir şirket tarafından üretilmişse varlık üreticisinden farklıdır.",
       "site": "Konum",
       "sysObjectId": "sysObjectID (ham)",
       "legacyScanVerdict": "Son tarama sonucu",
@@ -3567,26 +3567,26 @@
     "goBack": "Geri dön",
     "live": {
       "webUiOpened": "Web arayüzü yeni bir sekmede açıldı",
-      "refreshed": "Cihaz ayrıntıları yenilendi"
+      "refreshed": "Varlık ayrıntıları yenilendi"
     },
-    "loading": "Ağ cihazı yükleniyor...",
+    "loading": "Ağ varlığı yükleniyor...",
     "manuallySet": "Manüel olarak ayarlandı",
     "manuallySetWithDetected": "Manuel olarak ayarlandı · tarama algılandı {{type}}",
-    "networkDevice": "Ağ Cihazı",
+    "networkDevice": "Ağ Varlığı",
     "notConfigured": "Yapılandırılmadı",
     "notLinked": "Henüz yönetilen bir cihaza bağlanmadı.",
     "openWebUi": "Web kullanıcı arayüzünü aç",
     "webPages": {
-      "none": "Bu cihazda web sayfası bulunamadı",
-      "unchecked": "Bu cihazda henüz web sayfası aranmadı",
+      "none": "Bu varlıkta web sayfası bulunamadı",
+      "unchecked": "Bu varlıkta henüz web sayfası aranmadı",
       "notConfirmed": "Tarama, bu bağlantı noktasında bir web sayfasının yanıt verip vermediğini denetlemedi.",
-      "notVerified": "Bu cihazın sertifikası bu adres için doğrulanamadı. Bağlanmak için aşağıdaki kutuyu işaretleyin.",
+      "notVerified": "Bu varlığın sertifikası bu adres için doğrulanamadı. Bağlanmak için aşağıdaki kutuyu işaretleyin.",
       "otherPort": "Başka bağlantı noktası",
       "otherPortHint": "Taramanın kapsamadığı bir bağlantı noktasında web sayfası aç"
     },
     "ports": {
       "insecure": "Şifrelenmemiş",
-      "insecureHint": "Bu hizmet kimlik bilgilerini düz metin olarak gönderir. Mümkünse cihazda devre dışı bırakın.",
+      "insecureHint": "Bu hizmet kimlik bilgilerini düz metin olarak gönderir. Mümkünse varlıkta devre dışı bırakın.",
       "kind": {
         "mgmt": "Yönetim",
         "remote": "Uzaktan erişim",
@@ -3601,6 +3601,10 @@
       "mfaRequired": "Uzaktan erişim iki faktörlü kimlik doğrulama gerektirir. Bunu profilinizde etkinleştirip tekrar deneyin.",
       "noOnlineAgent": "Şu anda {{ip}} adresine hiçbir çevrimiçi temsilci ulaşamıyor. Bu ağdaki bir temsilciyi çevrimiçi yapıp tekrar deneyin.",
       "agentListFailed": "Temsilci listesi yüklenemedi. Yeniden deneyin."
+    },
+    "agents": {
+      "more": "{{total}} çevrimiçi temsilciden {{listed}} tanesi listeleniyor. Başka birini bulmak için bir ad yazın.",
+      "searchFailed": "Diğer temsilcilerde arama yapılamadı. Yeniden denemek için tekrar yazın."
     },
     "resetToAutoDetected": "Otomatik algılamaya sıfırla",
     "sections": {
@@ -3618,7 +3622,7 @@
       "networkChecks": "Ağ kontrolleri",
       "thresholds": "SNMP eşik uyarıları",
       "history": "Geçmiş",
-      "deviceHealth": "Cihaz sağlığı"
+      "deviceHealth": "Varlık sağlığı"
     },
     "stats": {
       "asOf": "{{time}} itibarıyla",
@@ -3633,11 +3637,11 @@
       "checkNow": "Şimdi kontrol et",
       "checking": "Kontrol ediliyor…",
       "errors": {
-        "noAgentInSite": "Bu konumdaki hiçbir çevrimiçi ajan cihaza erişemiyor. Bu konumda bir ajanı çevrimiçi yapıp tekrar deneyin.",
-        "inFlight": "Bu cihaz için zaten bir kontrol yürütülüyor.",
+        "noAgentInSite": "Bu konumdaki hiçbir çevrimiçi ajan varlığa erişemiyor. Bu konumda bir ajanı çevrimiçi yapıp tekrar deneyin.",
+        "inFlight": "Bu varlık için zaten bir kontrol yürütülüyor.",
         "noIp": "Bu varlığın kontrol edilecek bir IP adresi yok.",
         "timedOut": "Ajan bir dakika içinde yanıt vermedi. Çevrimdışı veya meşgul olabilir.",
-        "unknown": "Bu cihaz şu anda kontrol edilemedi.",
+        "unknown": "Bu varlık şu anda kontrol edilemedi.",
         "noSite": "Bu varlık bir sahaya atanmamış. Bir sahaya atayıp tekrar deneyin.",
         "refreshFailed": "Kaydedildi, ancak sayfa sonucu okuyamadı. Sayfayı yeniden yükleyin."
       }
@@ -3648,10 +3652,10 @@
     },
     "toasts": {
       "proxyConnectFailed": "Web arayüzü açılamadı",
-      "typeReset": "Cihaz türü otomatik algılamaya sıfırlandı",
-      "typeResetFailed": "Cihaz türü sıfırlanamadı",
-      "typeUpdateFailed": "Cihaz türü güncellenemedi",
-      "typeUpdated": "Cihaz türü güncellendi",
+      "typeReset": "Varlık türü otomatik algılamaya sıfırlandı",
+      "typeResetFailed": "Varlık türü sıfırlanamadı",
+      "typeUpdateFailed": "Varlık türü güncellenemedi",
+      "typeUpdated": "Varlık türü güncellendi",
       "unlinkFailed": "Cihazın bağlantısı kaldırılamadı",
       "unlinked": "Cihazın bağlantısı kaldırıldı",
       "linked": "Cihaz bağlandı",
@@ -3698,10 +3702,10 @@
       "identity": {
         "description": "Bu varlığın nasıl tanımlanacağını seçin.",
         "displayName": "Görünen ad",
-        "type": "Cihaz türü",
+        "type": "Varlık türü",
         "typeFixed": "Kaydedilen bu tür yeniden seçilemez. Farklı bir tür seçebilirsiniz.",
         "typeDetected": "Algılanan: {{type}}",
-        "typeConsequence": "Önerilen SNMP şablonunu ve cihaz görünümünü değiştirir.",
+        "typeConsequence": "Önerilen SNMP şablonunu ve varlık görünümünü değiştirir.",
         "resetToDetected": "Algılanan türe sıfırla",
         "tags": "Etiketler",
         "tagsHint": "Etiketleri virgülle ayırın.",
@@ -3791,7 +3795,7 @@
         "approve": "Onayla",
         "dismiss": "Yok say",
         "deleteTitle": "Varlığı sil",
-        "deleteDescription": "Varlığı ve onun için toplanan tüm verileri kaldırır. Cihaz hâlâ ağdaysa keşif, bir sonraki taramada varlığı yeniden oluşturur.",
+        "deleteDescription": "Varlığı ve onun için toplanan tüm verileri kaldırır. Varlık hâlâ ağdaysa keşif, bir sonraki taramada varlığı yeniden oluşturur.",
         "deleteAsset": "Varlığı sil",
         "deleteConfirmTitle": "Bu varlık silinsin mi?",
         "deleteConfirmMessage": "\"{{name}}\" ve aşağıdaki her şey kaldırılacak. Bu işlem geri alınamaz.",
@@ -3868,12 +3872,12 @@
           "never_polled": "Hiç sorgulanmadı"
         },
         "snmpFailures": "Art arda {{count}} başarısızlık",
-        "snmpNote": "Bir SNMP hatası cihazdan ziyade köprü aracısını işaret edebilir — başarısızlıklar sorgu gönderildiğinde sayılır.",
+        "snmpNote": "Bir SNMP hatası varlıktan ziyade köprü aracısını işaret edebilir — başarısızlıklar sorgu gönderildiğinde sayılır.",
         "scan": {
           "seen": "Görüldü",
           "missed": "Görülmedi"
         },
-        "emptyTitle": "Bu cihaz hakkında henüz rapor yok",
+        "emptyTitle": "Bu varlık hakkında henüz rapor yok",
         "emptyDescription": "Henüz hiçbir tarama, kontrol, sorgu veya elle başlatılan yoklama bir gözlem üretmedi."
       }
     },
@@ -3906,18 +3910,18 @@
       },
       "unknownNeedsAgentUpdate": "Bu ajan sürümü tablo değerlerini okuyamıyor. Köprü cihazındaki ajanı güncelleyin.",
       "partialRows": "Kısmi sonuç: tarama satır sınırına ulaştı.",
-      "unsupportedWithCode": "Cihaz {{code}} yanıtını verdi — bu OID cihazda uygulanmamış."
+      "unsupportedWithCode": "Varlık {{code}} yanıtını verdi — bu OID varlıkta uygulanmamış."
     },
     "health": {
       "empty": {
         "title": "Henüz hiçbir şey izlenmiyor",
         "titleWithCheck": "SNMP sağlık verisi yok",
-        "descriptionWithCheck": "Bu cihaz için etkin bir ağ denetimi var, bu nedenle erişilebilirlik izlenmeye devam ediyor. Ayrıca sağlık verisi toplamak için SNMP'yi açın.",
+        "descriptionWithCheck": "Bu varlık için etkin bir ağ denetimi var, bu nedenle erişilebilirlik izlenmeye devam ediyor. Ayrıca sağlık verisi toplamak için SNMP'yi açın.",
         "action": "İzlemeyi ayarla",
         "benefit": {
           "printer": "Toner ve mürekkep seviyelerini, kağıt tepsilerini, sayfa sayaçlarını ve yazıcı hatalarını görmek için SNMP’yi açın.",
           "switch": "Arayüz durumunu, bağlantı noktası başına aktarım hızını ve çalışma süresini görmek için SNMP’yi açın.",
-          "generic": "Bu cihazdan sağlık verileri toplamak için SNMP’yi açın veya bir ping ya da bağlantı noktası denetimi ekleyin."
+          "generic": "Bu varlıktan sağlık verileri toplamak için SNMP’yi açın veya bir ping ya da bağlantı noktası denetimi ekleyin."
         }
       },
       "noTemplate": "SNMP açık, ancak bir şablon atanmamış; bu nedenle hiçbir şey sorgulanmıyor.",
@@ -3988,8 +3992,8 @@
       "everyHours": "her {{count}} sa."
     },
     "checks": {
-      "emptyTitle": "Bu cihazda ağ kontrolü yok",
-      "emptyDescription": "Ping veya bağlantı noktası kontrolü, keşif taramasından bağımsız olarak bu cihazın erişilebilirliğini belirler.",
+      "emptyTitle": "Bu varlıkta ağ kontrolü yok",
+      "emptyDescription": "Ping veya bağlantı noktası kontrolü, keşif taramasından bağımsız olarak bu varlığın erişilebilirliğini belirler.",
       "add": "Kontrol ekle",
       "paused": "Duraklatıldı",
       "status": {
@@ -4001,7 +4005,7 @@
     },
     "thresholds": {
       "emptyTitle": "Yapılandırılmış SNMP eşik uyarısı yok",
-      "emptyDescription": "Bu cihazda sorgulanan değerler henüz herhangi bir uyarı oluşturmayacak."
+      "emptyDescription": "Bu varlıkta sorgulanan değerler henüz herhangi bir uyarı oluşturmayacak."
     },
     "loadingMonitoring": "İzleme verileri yükleniyor…"
   },

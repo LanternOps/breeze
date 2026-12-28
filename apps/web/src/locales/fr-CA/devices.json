@@ -3521,13 +3521,13 @@
     "confirmUnlinkMessage": "L'actif découvert et l'appareil géré s'afficheront comme des éléments distincts. La liaison automatique restera désactivée pour cet actif jusqu'à ce que vous le liiez de nouveau.",
     "connecting": "Connexion en cours",
     "emptyPorts": "Aucun port ouvert trouvé lors de la dernière analyse.",
-    "emptySnmp": "Aucune donnée SNMP n’a été collectée — l’appareil n’a peut-être pas répondu ou n’a pas été interrogé via SNMP. Vérifiez que la méthode SNMP est activée et que la chaîne de communauté est définie dans le profil de découverte.",
+    "emptySnmp": "Aucune donnée SNMP n’a été collectée — l’actif n’a peut-être pas répondu ou n’a pas été interrogé via SNMP. Vérifiez que la méthode SNMP est activée et que la chaîne de communauté est définie dans le profil de découverte.",
     "errors": {
       "unexpected": "Une erreur est survenue. Veuillez réessayer.",
-      "load": "Impossible de charger cet appareil réseau. Vérifiez votre connexion et réessayez.",
-      "malformed": "Le serveur a renvoyé une réponse inattendue pour cet appareil réseau. Réessayez et, si le problème persiste, communiquez avec le soutien technique.",
-      "notFound": "Périphérique réseau non trouvé",
-      "monitoringLoad": "Impossible de charger les données de surveillance de cet appareil. Réessayez.",
+      "load": "Impossible de charger cet actif réseau. Vérifiez votre connexion et réessayez.",
+      "malformed": "Le serveur a renvoyé une réponse inattendue pour cet actif réseau. Réessayez et, si le problème persiste, communiquez avec le soutien technique.",
+      "notFound": "Actif réseau non trouvé",
+      "monitoringLoad": "Impossible de charger les données de surveillance de cet actif. Réessayez.",
       "checksLoad": "Impossible de charger les vérifications réseau.",
       "thresholdsLoad": "Impossible de charger les alertes de seuil.",
       "templateLoad": "Impossible de charger le modèle SNMP."
@@ -3554,7 +3554,7 @@
       "ipAddress": "Adresse IP",
       "macAddress": "Adresse MAC",
       "nicVendor": "Fabricant de la carte réseau",
-      "nicVendorHint": "Le fabricant enregistré pour l’adresse MAC, qui diffère du fabricant de l’appareil lorsque la carte réseau est fabriquée par une autre entreprise.",
+      "nicVendorHint": "Le fabricant enregistré pour l’adresse MAC, qui diffère du fabricant de l’actif lorsque la carte réseau est fabriquée par une autre entreprise.",
       "site": "Emplacement",
       "sysObjectId": "sysObjectID (brut)",
       "legacyScanVerdict": "Résultat de la dernière analyse",
@@ -3567,26 +3567,26 @@
     "goBack": "Retour",
     "live": {
       "webUiOpened": "L'interface Web s'est ouverte dans un nouvel onglet",
-      "refreshed": "Détails de l'appareil actualisés"
+      "refreshed": "Détails de l'actif actualisés"
     },
-    "loading": "Chargement du dispositif réseau...",
+    "loading": "Chargement de l’actif réseau...",
     "manuallySet": "Réglé manuellement",
     "manuallySetWithDetected": "Réglé manuellement · balayage détecté {{type}}",
-    "networkDevice": "Appareil réseau",
+    "networkDevice": "Actif réseau",
     "notConfigured": "Non configuré",
     "notLinked": "Pas encore lié à un appareil géré.",
     "openWebUi": "Ouvrir l'interface Web",
     "webPages": {
-      "none": "Aucune page Web n'a été trouvée sur cet appareil",
-      "unchecked": "Les pages Web de cet appareil n'ont pas encore été recherchées",
+      "none": "Aucune page Web n'a été trouvée sur cet actif",
+      "unchecked": "Les pages Web de cet actif n'ont pas encore été recherchées",
       "notConfirmed": "L'analyse n'a pas vérifié si une page Web répond sur ce port.",
-      "notVerified": "Le certificat de cet appareil n'a pas pu être vérifié pour cette adresse. Pour vous connecter, cochez la case ci-dessous.",
+      "notVerified": "Le certificat de cet actif n'a pas pu être vérifié pour cette adresse. Pour vous connecter, cochez la case ci-dessous.",
       "otherPort": "Autre port",
       "otherPortHint": "Ouvrir une page Web sur un port que l'analyse ne couvre pas"
     },
     "ports": {
       "insecure": "Non chiffré",
-      "insecureHint": "Ce service transmet les identifiants en clair. Désactivez-le sur l'appareil si possible.",
+      "insecureHint": "Ce service transmet les identifiants en clair. Désactivez-le sur l'actif si possible.",
       "kind": {
         "mgmt": "Gestion",
         "remote": "Accès à distance",
@@ -3601,6 +3601,10 @@
       "mfaRequired": "L'accès à distance nécessite l'authentification à deux facteurs. Activez-la dans votre profil, puis réessayez.",
       "noOnlineAgent": "Aucun agent en ligne ne peut joindre {{ip}} pour le moment. Mettez un agent de ce réseau en ligne, puis réessayez.",
       "agentListFailed": "Impossible de charger la liste des agents. Réessayer."
+    },
+    "agents": {
+      "more": "{{listed}} agents en ligne sur {{total}} sont affichés. Saisissez un nom pour en trouver un autre.",
+      "searchFailed": "Impossible de chercher parmi les autres agents. Saisissez de nouveau le nom pour réessayer."
     },
     "resetToAutoDetected": "Réinitialiser en détection automatique",
     "sections": {
@@ -3618,7 +3622,7 @@
       "networkChecks": "Vérifications réseau",
       "thresholds": "Alertes de seuil SNMP",
       "history": "Historique",
-      "deviceHealth": "État de l’appareil"
+      "deviceHealth": "État de l’actif"
     },
     "stats": {
       "asOf": "en date de {{time}}",
@@ -3633,11 +3637,11 @@
       "checkNow": "Vérifier maintenant",
       "checking": "Vérification…",
       "errors": {
-        "noAgentInSite": "Aucun agent en ligne sur ce site ne peut joindre cet appareil. Mettez un agent en ligne sur ce site, puis réessayez.",
-        "inFlight": "Une vérification est déjà en cours pour cet appareil.",
+        "noAgentInSite": "Aucun agent en ligne sur ce site ne peut joindre cet actif. Mettez un agent en ligne sur ce site, puis réessayez.",
+        "inFlight": "Une vérification est déjà en cours pour cet actif.",
         "noIp": "Cet actif ne possède aucune adresse IP à vérifier.",
         "timedOut": "L’agent n’a pas répondu dans un délai d’une minute. Il est peut-être hors ligne ou occupé.",
-        "unknown": "Impossible de vérifier cet appareil pour le moment.",
+        "unknown": "Impossible de vérifier cet actif pour le moment.",
         "noSite": "Cet actif n’est associé à aucun site. Associez-le à un site, puis réessayez.",
         "refreshFailed": "Enregistré, mais la page n’a pas pu lire le résultat. Rechargez la page."
       }
@@ -3648,10 +3652,10 @@
     },
     "toasts": {
       "proxyConnectFailed": "Impossible d'ouvrir l'interface Web",
-      "typeReset": "Type d'appareil réinitialisé à la détection automatique",
-      "typeResetFailed": "Impossible de réinitialiser le type d'appareil",
-      "typeUpdateFailed": "Impossible de mettre à jour le type d'appareil",
-      "typeUpdated": "Type d'appareil mis à jour",
+      "typeReset": "Type d'actif réinitialisé à la détection automatique",
+      "typeResetFailed": "Impossible de réinitialiser le type d'actif",
+      "typeUpdateFailed": "Impossible de mettre à jour le type d'actif",
+      "typeUpdated": "Type d'actif mis à jour",
       "unlinkFailed": "Impossible de dissocier l'appareil",
       "unlinked": "Appareil dissocié",
       "linked": "Appareil lié",
@@ -3698,10 +3702,10 @@
       "identity": {
         "description": "Choisissez comment identifier cet actif.",
         "displayName": "Nom affiché",
-        "type": "Type d’appareil",
+        "type": "Type d’actif",
         "typeFixed": "Ce type enregistré ne peut pas être sélectionné à nouveau. Vous pouvez choisir un autre type.",
         "typeDetected": "Détecté : {{type}}",
-        "typeConsequence": "Modifie le modèle SNMP suggéré et la présentation de l’appareil.",
+        "typeConsequence": "Modifie le modèle SNMP suggéré et la présentation de l’actif.",
         "resetToDetected": "Rétablir le type détecté",
         "tags": "Étiquettes",
         "tagsHint": "Séparez les étiquettes par des virgules.",
@@ -3791,7 +3795,7 @@
         "approve": "Approuver",
         "dismiss": "Ignorer",
         "deleteTitle": "Supprimer l’actif",
-        "deleteDescription": "Supprime l’actif et toutes les données recueillies à son sujet. La découverte le recréera lors de la prochaine analyse si l’appareil est toujours sur le réseau.",
+        "deleteDescription": "Supprime l’actif et toutes les données recueillies à son sujet. La découverte le recréera lors de la prochaine analyse si l’actif est toujours sur le réseau.",
         "deleteAsset": "Supprimer l’actif",
         "deleteConfirmTitle": "Supprimer cet actif?",
         "deleteConfirmMessage": "« {{name}} » et tous les éléments ci-dessous seront supprimés. Cette action est irréversible.",
@@ -3868,12 +3872,12 @@
           "never_polled": "Jamais interrogé"
         },
         "snmpFailures": "{{count}} échecs consécutifs",
-        "snmpNote": "Un échec SNMP peut concerner l’agent relais plutôt que l’appareil — les échecs sont comptés lors de l’envoi de l’interrogation.",
+        "snmpNote": "Un échec SNMP peut concerner l’agent relais plutôt que l’actif — les échecs sont comptés lors de l’envoi de l’interrogation.",
         "scan": {
           "seen": "Détecté",
           "missed": "Non détecté"
         },
-        "emptyTitle": "Aucun rapport reçu pour cet appareil",
+        "emptyTitle": "Aucun rapport reçu pour cet actif",
         "emptyDescription": "Aucune analyse, vérification, interrogation ou sonde manuelle n’a encore produit d’observation."
       }
     },
@@ -3906,18 +3910,18 @@
       },
       "unknownNeedsAgentUpdate": "Cette version de l’agent ne peut pas lire les valeurs des tables. Mettez à jour l’agent sur l’appareil relais.",
       "partialRows": "Résultats partiels : le parcours a atteint sa limite de lignes.",
-      "unsupportedWithCode": "L’appareil a répondu {{code}} — cet OID n’est pas implémenté sur cet appareil."
+      "unsupportedWithCode": "L’actif a répondu {{code}} — cet OID n’est pas implémenté sur cet actif."
     },
     "health": {
       "empty": {
         "title": "Aucune surveillance n’est encore en place",
         "titleWithCheck": "Aucune donnée de santé SNMP",
-        "descriptionWithCheck": "Un contrôle réseau est actif pour cet appareil : la joignabilité reste donc suivie. Activez SNMP pour collecter aussi des données de santé.",
+        "descriptionWithCheck": "Un contrôle réseau est actif pour cet actif : la joignabilité reste donc suivie. Activez SNMP pour collecter aussi des données de santé.",
         "action": "Configurer la surveillance",
         "benefit": {
           "printer": "Activez SNMP pour afficher les niveaux de toner et d’encre, les bacs à papier, les compteurs de pages et les erreurs de l’imprimante.",
           "switch": "Activez SNMP pour afficher l’état des interfaces, le débit par port et la durée de fonctionnement.",
-          "generic": "Activez SNMP pour recueillir les données d’état de cet appareil, ou ajoutez une vérification ping ou de port."
+          "generic": "Activez SNMP pour recueillir les données d’état de cet actif, ou ajoutez une vérification ping ou de port."
         }
       },
       "noTemplate": "SNMP est activé, mais aucun modèle n’est attribué : aucune donnée n’est donc interrogée.",
@@ -3988,8 +3992,8 @@
       "everyHours": "toutes les {{count}} h"
     },
     "checks": {
-      "emptyTitle": "Aucune vérification réseau pour cet appareil",
-      "emptyDescription": "Une vérification par ping ou par port détermine si cet appareil est joignable, indépendamment du balayage de découverte.",
+      "emptyTitle": "Aucune vérification réseau pour cet actif",
+      "emptyDescription": "Une vérification par ping ou par port détermine si cet actif est joignable, indépendamment du balayage de découverte.",
       "add": "Ajouter une vérification",
       "paused": "En pause",
       "status": {
@@ -4001,7 +4005,7 @@
     },
     "thresholds": {
       "emptyTitle": "Aucune alerte de seuil SNMP configurée",
-      "emptyDescription": "Aucune valeur relevée sur cet appareil ne déclenchera d’alerte pour le moment."
+      "emptyDescription": "Aucune valeur relevée sur cet actif ne déclenchera d’alerte pour le moment."
     },
     "loadingMonitoring": "Chargement des données de surveillance…"
   },

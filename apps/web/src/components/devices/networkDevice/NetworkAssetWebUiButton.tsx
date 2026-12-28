@@ -29,7 +29,7 @@ function WebUiPress({ assetId, onReady, onNoPage, onFailed, onClosed, onAnnounce
   onClosed: () => void;
   onAnnounce: (message: string) => void;
 }) {
-  const { asset, extras, error, devices, devicesError, devicesLoaded, fetchDevices } = useNetworkAsset(assetId);
+  const { asset, extras, error, devices, devicesError, devicesLoaded, moreAgents, fetchDevices } = useNetworkAsset(assetId);
   const [ready, setReady] = useState(false);
   const callbacks = useRef({ onReady, onNoPage, onFailed });
   callbacks.current = { onReady, onNoPage, onFailed };
@@ -63,6 +63,7 @@ function WebUiPress({ assetId, onReady, onNoPage, onFailed, onClosed, onAnnounce
       devices={devices}
       devicesError={devicesError}
       onRetryDevices={fetchDevices}
+      moreAgents={moreAgents}
       onAnnounce={onAnnounce}
     />
   );

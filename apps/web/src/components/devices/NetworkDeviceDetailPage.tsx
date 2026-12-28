@@ -42,7 +42,7 @@ import { OpenPortsSection } from './networkDevice/OpenPortsSection';
 import { SnmpSection } from './networkDevice/SnmpSection';
 
 import { NetworkAssetSettingsModal } from './networkDevice/settings/NetworkAssetSettingsModal';
-import { buildDetailHash, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
+import { buildDetailHash, detailHashParams, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
 import { usePageItemName } from '../layout/usePageItemName';
 
 const NOT_CHECKED = findWebPages(null);
@@ -62,6 +62,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     fetchAsset,
     devices,
     devicesError,
+    moreAgents,
     fetchDevices,
   } = useNetworkAsset(assetId);
 
@@ -87,8 +88,12 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     (h) => parseDetailHash(h).settings,
   );
 
+  // What the history charts keep behind `&` goes along to every address of this
+  // page. The map's tab has an address form of its own, so there it waits here.
+  const hashParams = useRef('');
   const goTo = useCallback((tab: Tab, section: SettingsSection | null) => {
-    window.location.hash = buildDetailHash(tab, section);
+    if (parseDetailHash(window.location.hash).tab !== 'topology') hashParams.current = detailHashParams(window.location.hash);
+    window.location.hash = buildDetailHash(tab, section) + (tab === 'topology' ? '' : hashParams.current);
     setActiveTab(tab);
     setSettingsSection(section);
   }, [setActiveTab, setSettingsSection]);
@@ -265,6 +270,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         timezone={resolveAssetTimezone(extras.siteTimezone)}
         nicVendor={extras.nicVendor ?? null}
         displayName={displayName}
+        siteId={extras.siteId ?? null}
         siteName={extras.siteName ?? null}
         typeMeta={typeMeta}
         typeLabel={typeLabel}
@@ -277,6 +283,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         devices={devices}
         devicesError={devicesError}
         onRetryDevices={fetchDevices}
+        moreAgents={moreAgents}
         onAnnounce={announce}
         onOpenSettings={() => openSettings('identity')}
       />
@@ -399,6 +406,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
               devices={devices}
               devicesError={devicesError}
               onRetryDevices={fetchDevices}
+              moreAgents={moreAgents}
               onAnnounce={announce}
               expanded={portsExpanded}
               onToggle={() => setPortsExpanded((expanded) => !expanded)}

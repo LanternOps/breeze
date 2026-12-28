@@ -87,5 +87,13 @@ export type NetworkAssetExtras = {
 
 export type DeviceOption = { id: string; name: string; online: boolean };
 
+/** Set when a site has more online agents than one page of the device list holds. */
+export type MoreAgents = {
+  listed: number;
+  total: number;
+  /** Adds the agents that match on the server to the list. False when the read failed. */
+  search: (text: string) => Promise<boolean>;
+};
+
 export const VALID_TABS = ['overview', 'monitoring', 'topology'] as const;
 export type Tab = (typeof VALID_TABS)[number];

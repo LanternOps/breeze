@@ -68,7 +68,7 @@
     "devicesUnassigned": "Dispositivi non assegnati",
     "devicesDetail": "Dettagli dispositivo",
     "devices": "Dispositivi e asset",
-    "devicesNetworkDetail": "Dettagli dispositivo di rete",
+    "devicesNetworkDetail": "Dettagli asset di rete",
     "devicesPosture": "Postura della flotta",
     "discovery": "Rilevamento rete",
     "dnsSecurity": "Sicurezza DNS",

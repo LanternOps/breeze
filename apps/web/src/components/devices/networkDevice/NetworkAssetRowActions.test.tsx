@@ -97,8 +97,8 @@ describe('NetworkAssetRowActions', () => {
   });
 
   it.each([
-    ['none was found', [{ port: 443, service: 'https', web: null }], 'No web page was found on this device'],
-    ['none was looked for', null, 'This device was not checked for web pages yet'],
+    ['none was found', [{ port: 443, service: 'https', web: null }], 'No web page was found on this asset'],
+    ['none was looked for', null, 'This asset was not checked for web pages yet'],
   ])('says after the press that %s, with a way to the device page, and opens no panel', async (_what, openPorts, message) => {
     fetchMock.mockImplementation((url: string) => Promise.resolve(res({ data: url === '/discovery/assets/a1' ? { ...RECORD, openPorts } : [] })));
     render(<NetworkAssetRowActions asset={ASSET} />);
@@ -137,7 +137,7 @@ describe('NetworkAssetRowActions', () => {
     answerPorts([{ port: 80, service: 'http', web: null }]);
     await pressButton();
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(showToast).mock.calls[0]![0]).toMatchObject({ type: 'info', message: 'No web page was found on this device' });
+    expect(vi.mocked(showToast).mock.calls[0]![0]).toMatchObject({ type: 'info', message: 'No web page was found on this asset' });
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
   });
 

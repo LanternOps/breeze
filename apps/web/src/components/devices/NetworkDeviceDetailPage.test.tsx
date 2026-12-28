@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 
-import { render, screen, waitFor, fireEvent, cleanup, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, cleanup, act, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NetworkDeviceDetailPage from './NetworkDeviceDetailPage';
@@ -161,7 +161,7 @@ describe('NetworkDeviceDetailPage', () => {
     expect(await screen.findByTestId('network-detail-reachability-card')).toBeInTheDocument();
     expect(screen.getByTestId('network-detail-health')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('network-detail-reach-snmp')).toHaveTextContent('Polling'));
-    expect(screen.getByTestId('network-detail-health')).toHaveTextContent('Device health');
+    expect(screen.getByTestId('network-detail-health')).toHaveTextContent('Asset health');
     openMonitoringTab();
     for (const id of ['poll-config', 'oid-table', 'charts', 'checks', 'thresholds']) {
       expect(await screen.findByTestId(`network-detail-${id}`)).toBeInTheDocument();
@@ -480,7 +480,7 @@ describe('NetworkDeviceDetailPage', () => {
     expect(screen.queryByTestId('network-device-detail')).toBeNull();
     expect(
       screen.getByText(
-        "The server returned an unexpected response for this network device. Try again, and contact support if it keeps happening.",
+        "The server returned an unexpected response for this network asset. Try again, and contact support if it keeps happening.",
       ),
     ).toBeTruthy();
   });
@@ -495,7 +495,7 @@ describe('NetworkDeviceDetailPage', () => {
 
     await screen.findByTestId('network-device-detail-error');
     expect(
-      screen.getByText("Couldn't load this network device. Check your connection and try again."),
+      screen.getByText("Couldn't load this network asset. Check your connection and try again."),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('network-detail-retry'));
@@ -685,7 +685,7 @@ describe('NetworkDeviceDetailPage', () => {
     render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
 
     await screen.findByTestId('network-device-detail-error');
-    expect(screen.getByText('Network device not found')).toBeTruthy();
+    expect(screen.getByText('Network asset not found')).toBeTruthy();
   });
 
   it('navigates back to /devices from the error state', async () => {
@@ -874,6 +874,30 @@ describe('NetworkDeviceDetailPage', () => {
     expect(screen.getByTestId('network-detail-edit-identity')).toBeInTheDocument();
   });
 
+  describe('the choice of the history charts in the address', () => {
+    const CHART = '&chart.range=7d&chart.oids=1.3.6.1';
+
+    it('stays while the settings open and close, and while another tab is open', async () => {
+      window.location.hash = `#monitoring${CHART}`;
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { ...baseAsset, siteId: 'site-7' } }));
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await screen.findByTestId('network-device-detail');
+
+      fireEvent.click(screen.getByTestId('network-detail-settings'));
+      expect(window.location.hash).toBe(`#monitoring/settings/identity${CHART}`);
+      fireEvent.click(screen.getAllByTestId('network-detail-tab-overview')[0]!);
+      expect(window.location.hash).toBe(`#overview${CHART}`);
+      // The map reads its own address form, which has no room for the choice.
+      fireEvent.click(screen.getByTestId('network-detail-tab-more'));
+      fireEvent.click(await screen.findByTestId('network-detail-tab-topology'));
+      expect(window.location.hash).toMatch(/^#topology/);
+      expect(window.location.hash).not.toContain('chart.');
+      if (!screen.queryByTestId('network-detail-tab-monitoring')) fireEvent.click(screen.getByTestId('network-detail-tab-more'));
+      fireEvent.click(await screen.findByTestId('network-detail-tab-monitoring'));
+      expect(window.location.hash).toBe(`#monitoring${CHART}`);
+    });
+  });
+
   describe('site name in the header', () => {
     it('renders the site name before the IP address when the asset endpoint returns one', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(
@@ -888,6 +912,14 @@ describe('NetworkDeviceDetailPage', () => {
 
       const subtitle = site.parentElement!.parentElement as HTMLElement;
       expect(subtitle.textContent).toContain(`HQ Office·${baseAsset.ipAddress}`);
+    });
+
+    it('links the site name to the record of the site', async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(
+        makeJsonResponse({ data: { ...baseAsset, siteId: 'site-7', siteName: 'HQ Office' } }),
+      );
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      expect(within(await screen.findByTestId('network-detail-site')).getByRole('link', { name: 'HQ Office' })).toHaveAttribute('href', '/settings/sites/site-7');
     });
 
     it('omits the site element when the asset endpoint returns no site name', async () => {
@@ -941,7 +973,7 @@ describe('NetworkDeviceDetailPage', () => {
       const { unmount } = render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
       await screen.findByTestId('network-device-detail');
       await waitFor(() =>
-        expect(fetchWithAuthMock).toHaveBeenCalledWith('/devices?siteId=site-1'),
+        expect(fetchWithAuthMock).toHaveBeenCalledWith('/devices?siteId=site-1&status=online&includeTotal=true'),
       );
 
       unmount();
@@ -953,7 +985,7 @@ describe('NetworkDeviceDetailPage', () => {
 
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
       await screen.findByTestId('network-device-detail');
-      await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/devices'));
+      await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/devices?status=online&includeTotal=true'));
     });
 
     it('prepends the suggested bridge device with a fetch-by-id when the site-scoped list omits it', async () => {
@@ -1135,9 +1167,9 @@ describe('NetworkDeviceDetailPage', () => {
     });
 
     it.each([
-      ['none was found', [{ port: 443, service: 'https', web: null }], 'No web page was found on this device'],
-      ['no port is open', [], 'No web page was found on this device'],
-      ['the ports were not scanned', null, 'This device was not checked for web pages yet'],
+      ['none was found', [{ port: 443, service: 'https', web: null }], 'No web page was found on this asset'],
+      ['no port is open', [], 'No web page was found on this asset'],
+      ['the ports were not scanned', null, 'This asset was not checked for web pages yet'],
     ])('says in the header when %s, and offers only another port', async (_why, openPorts, message) => {
       fetchWithAuthMock
         .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, openPorts } }))
@@ -1278,7 +1310,7 @@ describe('NetworkDeviceDetailPage', () => {
         document.dispatchEvent(new Event('visibilitychange'));
 
         await waitFor(() =>
-          expect(screen.getByTestId('network-detail-live').textContent).toBe('Device details refreshed'),
+          expect(screen.getByTestId('network-detail-live').textContent).toBe('Asset details refreshed'),
         );
 
         // The refresh did bring the other page, and the open choice did not follow it.
@@ -1857,7 +1889,7 @@ describe('NetworkDeviceDetailPage', () => {
       await screen.findByTestId('network-device-detail');
 
       expect(
-        screen.getByText('This service sends credentials in clear text. Disable it on the device if you can.'),
+        screen.getByText('This service sends credentials in clear text. Disable it on the asset if you can.'),
       ).toBeTruthy();
     });
 
@@ -1994,7 +2026,7 @@ describe('NetworkDeviceDetailPage', () => {
         expect(screen.getByTestId('network-device-detail')).toBeTruthy();
         // It's otherwise silent, so screen reader users hear it happened.
         await waitFor(() =>
-          expect(screen.getByTestId('network-detail-live').textContent).toBe('Device details refreshed'),
+          expect(screen.getByTestId('network-detail-live').textContent).toBe('Asset details refreshed'),
         );
       } finally {
         vi.useRealTimers();

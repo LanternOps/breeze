@@ -141,3 +141,55 @@ it('returns true for a successful refresh and false on failure while preserving 
   expect(warning).toHaveBeenCalledWith('[network-device] background refresh failed', ASSET_ID, expect.any(Error));
   warning.mockRestore();
 });
+
+describe('useNetworkAsset: the agents a web session can go through', () => {
+  const agent = (id: string, name: string) => ({ id, displayName: name, status: 'online' });
+  const urls = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices'));
+  const serve = (page: unknown, found: unknown = { data: [] }) =>
+    fetchWithAuthMock.mockReset().mockImplementation(async (url) =>
+      makeJsonResponse(url.startsWith('/discovery/') ? { data: { ...baseAsset, siteId: 'site-1' } } : url.includes('search=') ? found : page));
+  const ready = async () => {
+    const view = renderHook(() => useNetworkAsset(ASSET_ID));
+    await waitFor(() => expect(view.result.current.devicesLoaded).toBe(true));
+    return view.result;
+  };
+
+  it('asks for the online agents of the site only, so offline ones take no place in the page', async () => {
+    serve({ data: [agent('d1', 'Alpha')], pagination: { nextCursor: null, limit: 500, total: 1 } });
+    const result = await ready();
+    const query = new URLSearchParams(urls()[0]!.split('?')[1]);
+    expect(Object.fromEntries(query)).toEqual({ siteId: 'site-1', status: 'online', includeTotal: 'true' });
+    expect(result.current.moreAgents).toBeNull();
+  });
+
+  it('tells how many agents the page leaves out', async () => {
+    serve({ data: [agent('d1', 'Alpha'), agent('d2', 'Beta')], pagination: { nextCursor: 'c', limit: 2, total: 7 } });
+    const result = await ready();
+    expect(result.current.moreAgents).toMatchObject({ listed: 2, total: 7 });
+  });
+
+  it('adds what a search on the server finds, behind the agents already listed', async () => {
+    serve(
+      { data: [agent('d1', 'Beta')], pagination: { nextCursor: 'c', limit: 1, total: 7 } },
+      { data: [agent('d1', 'Beta'), agent('d9', 'Aardvark')] },
+    );
+    const result = await ready();
+    await act(async () => { await result.current.moreAgents!.search(' aard & co '); });
+    const query = new URLSearchParams(urls().at(-1)!.split('?')[1]);
+    expect(query.get('search')).toBe('aard & co');
+    expect(query.get('siteId')).toBe('site-1');
+    expect(query.get('status')).toBe('online');
+    expect(result.current.devices.map((d) => d.name)).toEqual(['Beta', 'Aardvark']);
+    expect(result.current.devicesError).toBe(false);
+  });
+
+  it('says when that search failed and keeps the list', async () => {
+    serve({ data: [agent('d1', 'Beta')], pagination: { nextCursor: 'c', limit: 1, total: 7 } });
+    const result = await ready();
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false));
+    let ok: boolean | undefined;
+    await act(async () => { ok = await result.current.moreAgents!.search('aard'); });
+    expect(ok).toBe(false);
+    expect(result.current.devices).toHaveLength(1);
+  });
+});

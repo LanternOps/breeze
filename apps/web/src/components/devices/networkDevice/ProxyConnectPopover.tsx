@@ -19,7 +19,7 @@ import type { WebPage } from '@breeze/shared';
 import { defaultSchemeForPort } from '../../discovery/portCatalog';
 import { formatTimestamp } from './format';
 import { isOldSighting } from './lastSeen';
-import type { DeviceOption } from './types';
+import type { DeviceOption, MoreAgents } from './types';
 
 /** The small trigger, shared with the row button that loads the asset first. */
 export const WEB_UI_PILL_CLASS =
@@ -57,6 +57,7 @@ export function ProxyConnectPopover({
   devices,
   devicesError,
   onRetryDevices,
+  moreAgents = null,
   onAnnounce,
   variant = 'pill',
   defaultOpen = false,
@@ -79,6 +80,8 @@ export function ProxyConnectPopover({
   // tell an operator to retry instead of implying no agent will ever work.
   devicesError: boolean;
   onRetryDevices: () => void;
+  /** Set when `devices` does not hold every online agent. */
+  moreAgents?: MoreAgents | null;
   // Posts a message to the page's shared polite live region — used here to
   // tell screen reader users the web UI opened in a new tab, since that
   // outcome is otherwise silent (no visible page change to announce it).
@@ -256,7 +259,8 @@ export function ProxyConnectPopover({
   // A plain <select> gets unwieldy past a handful of agents; swap in a
   // searchable input+datalist combobox once there are enough candidates
   // that scanning the list stops being the fast path.
-  const useBridgeCombobox = onlineDevices.length > 8;
+  // Also when the list leaves agents out: only typed text can reach those.
+  const useBridgeCombobox = onlineDevices.length > 8 || moreAgents !== null;
 
   const labelFor = useCallback(
     (d: DeviceOption) =>
@@ -289,9 +293,31 @@ export function ProxyConnectPopover({
   // default arriving async, same as the plain-select `deviceId` sync above).
   const [bridgeSearchText, setBridgeSearchText] = useState('');
   useEffect(() => {
+    // No agent chosen: the text is what a person is typing, and stays.
     const selected = onlineDevices.find((d) => d.id === deviceId);
-    setBridgeSearchText(selected ? labelFor(selected) : '');
+    if (selected) setBridgeSearchText(labelFor(selected));
   }, [deviceId, onlineDevices, labelFor]);
+
+  // Typed text that names no listed agent is looked up on the server; what that
+  // finds joins the list.
+  const [agentSearchFailed, setAgentSearchFailed] = useState(false);
+  const searchAgents = moreAgents?.search;
+  useEffect(() => {
+    setAgentSearchFailed(false);
+    const text = bridgeSearchText.trim();
+    if (!open || !searchAgents || deviceId || !text) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      void searchAgents(text).then((ok) => { if (current) setAgentSearchFailed(!ok); });
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [open, searchAgents, deviceId, bridgeSearchText]);
+  // The text named no agent when it was typed, and does now that the list has more.
+  useEffect(() => {
+    if (deviceId || !bridgeSearchText) return;
+    const match = matchBridgeDevice(bridgeSearchText);
+    if (match) setDeviceId(match.id);
+  }, [deviceId, bridgeSearchText, matchBridgeDevice]);
 
   // The scan says which scheme a confirmed page speaks. Any other scheme is a
   // guess from the port number, which the operator can change.
@@ -578,6 +604,17 @@ export function ProxyConnectPopover({
                       </option>
                     ))}
                   </select>
+                )}
+                {moreAgents && (
+                  <p
+                    className={`mt-1 text-xs ${agentSearchFailed ? 'text-destructive' : 'text-muted-foreground'}`}
+                    role="status"
+                    data-testid="proxy-popover-more-agents"
+                  >
+                    {agentSearchFailed
+                      ? t('networkDeviceDetailPage.agents.searchFailed')
+                      : t('networkDeviceDetailPage.agents.more', { listed: moreAgents.listed, total: moreAgents.total })}
+                  </p>
                 )}
                 {showBridgeHint && (
                   <p className="mt-1 text-xs text-muted-foreground" data-testid="proxy-popover-bridge-hint">

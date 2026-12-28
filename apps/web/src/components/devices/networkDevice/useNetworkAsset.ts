@@ -4,7 +4,7 @@
 // proxy/manual-link pickers. Returns plain data and callbacks so the page
 // component stays presentation-only.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
 import { asList } from '@/lib/asList';
@@ -13,8 +13,18 @@ import {
   type ApiDiscoveryAsset,
   type DiscoveredAsset,
 } from '../../discovery/DiscoveredAssetList';
-import type { DeviceOption, NetworkAssetExtras } from './types';
+import type { DeviceOption, MoreAgents, NetworkAssetExtras } from './types';
 import { useStableT } from '@/lib/i18n/useStableT';
+
+const toOption = (d: any): DeviceOption => ({
+  id: d.id,
+  name: d.displayName || d.hostname || d.id,
+  online: d.status === 'online',
+});
+
+/** The agents a web session can go through: online, and of the asset's site when that is known. */
+const agentsUrl = (siteId: string | null | undefined, extra: Record<string, string>) =>
+  `/devices?${new URLSearchParams({ ...(siteId ? { siteId } : {}), status: 'online', ...extra })}`;
 
 export function useNetworkAsset(assetId: string) {
   const { t } = useTranslation('devices');
@@ -140,12 +150,16 @@ export function useNetworkAsset(assetId: string) {
   // Device list for the proxy "through agent" picker. Site-scoped to the
   // asset's site when known — same call shape LinkManuallyControl already
   // uses — so an operator only sees agents that can plausibly bridge to this
-  // network, instead of an unscoped list across every site. Falls back to
+  // network, instead of an unscoped list across every site. Only the online
+  // ones, since no other can carry a session: offline devices would use up the
+  // page the server answers with. Falls back to
   // the unscoped list when the asset has no site on record.
   const [devices, setDevices] = useState<DeviceOption[]>([]);
   const [devicesError, setDevicesError] = useState(false);
   // An empty `devices` means "no agent" only once this is true.
   const [devicesLoaded, setDevicesLoaded] = useState(false);
+  // What the page of the server left out; null when it holds every online agent.
+  const [agentCount, setAgentCount] = useState<{ listed: number; total: number } | null>(null);
   const assetLoaded = asset != null;
   // Guards against a slower, earlier fetchDevices call resolving AFTER a
   // later one (e.g. a manual "Retry" firing while the initial load is still
@@ -160,10 +174,7 @@ export function useNetworkAsset(assetId: string) {
     const seq = ++fetchSeqRef.current;
     setDevicesError(false);
     try {
-      const url = extras.siteId
-        ? `/devices?siteId=${encodeURIComponent(extras.siteId)}`
-        : '/devices';
-      const response = await fetchWithAuth(url);
+      const response = await fetchWithAuth(agentsUrl(extras.siteId, { includeTotal: 'true' }));
       if (seq !== fetchSeqRef.current) return; // superseded by a newer call
       if (!response.ok) {
         setDevicesError(true);
@@ -172,11 +183,9 @@ export function useNetworkAsset(assetId: string) {
       const data = await response.json();
       if (seq !== fetchSeqRef.current) return;
       const raw: any[] = asList(data, 'devices');
-      let list: DeviceOption[] = raw.map((d: any) => ({
-        id: d.id,
-        name: d.displayName || d.hostname || d.id,
-        online: d.status === 'online',
-      }));
+      let list: DeviceOption[] = raw.map(toOption);
+      const total = data?.pagination?.nextCursor ? data.pagination.total : undefined;
+      const left = typeof total === 'number' && total > raw.length ? { listed: raw.length, total } : null;
 
       // The suggested bridge (the agent that ran the discovery scan) can
       // live outside the asset's site-scoped page of results — never
@@ -191,14 +200,7 @@ export function useNetworkAsset(assetId: string) {
             const suggestedRaw = await suggestedResponse.json();
             if (seq !== fetchSeqRef.current) return;
             if (suggestedRaw && typeof suggestedRaw.id === 'string') {
-              list = [
-                {
-                  id: suggestedRaw.id,
-                  name: suggestedRaw.displayName || suggestedRaw.hostname || suggestedRaw.id,
-                  online: suggestedRaw.status === 'online',
-                },
-                ...list,
-              ];
+              list = [toOption(suggestedRaw), ...list];
             }
           }
         } catch {
@@ -213,6 +215,7 @@ export function useNetworkAsset(assetId: string) {
       });
 
       setDevices(list);
+      setAgentCount(left);
       setDevicesLoaded(true);
     } catch {
       if (seq === fetchSeqRef.current) setDevicesError(true);
@@ -222,6 +225,26 @@ export function useNetworkAsset(assetId: string) {
   useEffect(() => {
     void fetchDevices();
   }, [fetchDevices]);
+
+  const searchAgents = useCallback(async (text: string): Promise<boolean> => {
+    const seq = fetchSeqRef.current;
+    try {
+      const response = await fetchWithAuth(agentsUrl(extras.siteId, { search: text.trim(), limit: '50' }));
+      if (!response.ok) return false;
+      const found: DeviceOption[] = asList<any>(await response.json(), 'devices').map(toOption);
+      // The list was read again, or for another asset: that answer stands.
+      if (seq !== fetchSeqRef.current) return true;
+      // Behind the listed ones, so that the agent chosen by default stays the first.
+      setDevices((current) => [...current, ...found.filter((d) => !current.some((c) => c.id === d.id))]);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [extras.siteId]);
+  const moreAgents = useMemo<MoreAgents | null>(
+    () => (agentCount ? { ...agentCount, search: searchAgents } : null),
+    [agentCount, searchAgents],
+  );
 
   return {
     asset,
@@ -234,6 +257,7 @@ export function useNetworkAsset(assetId: string) {
     devices,
     devicesError,
     devicesLoaded,
+    moreAgents,
     fetchDevices,
   };
 }
