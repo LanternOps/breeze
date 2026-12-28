@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, desc, eq, gte, lte, ilike, inArray, not, or, sql, SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, ilike, inArray, ne, not, or, sql, SQL } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
 import { lockTimeoutWasChanged, tightenStatementTimeout } from '../db/lockTimeout';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
@@ -680,9 +680,20 @@ function csvCutNote(rowCount: number, matched: number | null, width: number): st
   return csvRow([note, ...Array<string>(Math.max(0, width - 1)).fill('')]);
 }
 
+/** What the reports count: actions. A correcting entry is none; it shows as `corrected` beside the count (#14783). */
 async function fetchAllForReports(orgCond: SQL | undefined, filters: { from?: string; to?: string }): Promise<DbRow[]> {
-  const where = buildFilterConditions(orgCond, filters);
+  const where = and(buildFilterConditions(orgCond, filters), ne(auditLogsTable.action, AUDIT_CORRECTION_ACTION));
   return queryRows(where, 5000, 0);
+}
+
+/** How many of the counted entries have a correction. A corrected entry is still counted: the effect may stand. */
+function countCorrected(rows: DbRow[], corrections: Corrections): number {
+  return rows.filter((row) => corrections.has(row.log.id)).length;
+}
+
+/** `{ <name>: how many, <name>Corrected: how many of them were corrected }` */
+function countWithCorrected<K extends string>(name: K, rows: DbRow[], corrections: Corrections) {
+  return { [name]: rows.length, [`${name}Corrected`]: countCorrected(rows, corrections) } as Record<K | `${K}Corrected`, number>;
 }
 
 function normalizeExportColumns(columns: AuditExportColumn[] | undefined, includeDetails: boolean): AuditExportColumn[] {
@@ -754,13 +765,14 @@ function toCsv(
   return lines.join('\n');
 }
 
-function summarizeUsers(rows: DbRow[]) {
-  const byUser = new Map<string, { userId: string; userName: string; userEmail: string; actionCount: number; lastActiveAt: string }>();
+function summarizeUsers(rows: DbRow[], corrections: Corrections) {
+  const byUser = new Map<string, { userId: string; userName: string; userEmail: string; actionCount: number; corrected: number; lastActiveAt: string }>();
 
   for (const row of rows) {
     const userId = row.log.actorId;
     const details = row.log.details as Record<string, unknown> | null;
     const actorName = resolveActorName(row, details);
+    const corrected = corrections.has(row.log.id) ? 1 : 0;
     const existing = byUser.get(userId);
     if (!existing) {
       byUser.set(userId, {
@@ -768,11 +780,13 @@ function summarizeUsers(rows: DbRow[]) {
         userName: actorName,
         userEmail: row.log.actorEmail ?? '',
         actionCount: 1,
+        corrected,
         lastActiveAt: row.log.timestamp.toISOString()
       });
       continue;
     }
     existing.actionCount += 1;
+    existing.corrected += corrected;
     if (row.log.timestamp.getTime() > new Date(existing.lastActiveAt).getTime()) {
       existing.lastActiveAt = row.log.timestamp.toISOString();
     }
@@ -781,25 +795,24 @@ function summarizeUsers(rows: DbRow[]) {
   return Array.from(byUser.values()).sort((a, b) => b.actionCount - a.actionCount);
 }
 
-function summarizeActions(rows: DbRow[]) {
-  const counts = new Map<string, number>();
+function countByKey(rows: DbRow[], corrections: Corrections, keyOf: (action: string) => string) {
+  const counts = new Map<string, { count: number; corrected: number }>();
   for (const row of rows) {
-    counts.set(row.log.action, (counts.get(row.log.action) ?? 0) + 1);
+    const key = keyOf(row.log.action);
+    const entry = counts.get(key) ?? { count: 0, corrected: 0 };
+    entry.count += 1;
+    if (corrections.has(row.log.id)) entry.corrected += 1;
+    counts.set(key, entry);
   }
-  return Array.from(counts.entries())
-    .map(([action, count]) => ({ action, count }))
-    .sort((a, b) => b.count - a.count);
+  return Array.from(counts.entries()).sort(([, a], [, b]) => b.count - a.count);
 }
 
-function summarizeCategories(rows: DbRow[]) {
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    const cat = deriveCategory(row.log.action);
-    counts.set(cat, (counts.get(cat) ?? 0) + 1);
-  }
-  return Array.from(counts.entries())
-    .map(([category, count]) => ({ category, count }))
-    .sort((a, b) => b.count - a.count);
+function summarizeActions(rows: DbRow[], corrections: Corrections) {
+  return countByKey(rows, corrections, (action) => action).map(([action, counts]) => ({ action, ...counts }));
+}
+
+function summarizeCategories(rows: DbRow[], corrections: Corrections) {
+  return countByKey(rows, corrections, deriveCategory).map(([category, counts]) => ({ category, ...counts }));
 }
 
 // ============================================
@@ -1123,12 +1136,14 @@ auditLogRoutes.get(
     const orgCond = auditLogReadCondition(auth);
     const rows = await fetchAllForReports(orgCond, query);
 
-    const actionsPerUser = summarizeUsers(rows);
-    const recentActivity = rows.slice(0, 10).map((row) => toFullEntry(row));
+    const corrections = await correctionsFor(rows);
+    const actionsPerUser = summarizeUsers(rows, corrections);
+    const recentActivity = rows.slice(0, 10).map((row) => withCorrection(toFullEntry(row), row, corrections));
 
     return c.json({
       totalUsers: actionsPerUser.length,
       totalEvents: rows.length,
+      corrected: countCorrected(rows, corrections),
       actionsPerUser,
       topUsers: actionsPerUser.slice(0, 5),
       recentActivity
@@ -1148,18 +1163,20 @@ auditLogRoutes.get(
     const allRows = await fetchAllForReports(orgCond, query);
 
     const securityRows = allRows.filter((r) => securityActions.has(r.log.action));
-    const byAction = summarizeActions(securityRows);
-    const loginAttempts = securityRows.filter((r) => r.log.action.startsWith('user.login')).length;
-    const failedLogins = securityRows.filter((r) => r.log.action === 'user.login.failed').length;
-    const permissionChanges = securityRows.filter((r) => r.log.action === 'user.permission.change').length;
+    const corrections = await correctionsFor(securityRows);
+    const byAction = summarizeActions(securityRows, corrections);
+    const loginAttempts = securityRows.filter((r) => r.log.action.startsWith('user.login'));
+    const failedLogins = securityRows.filter((r) => r.log.action === 'user.login.failed');
+    const permissionChanges = securityRows.filter((r) => r.log.action === 'user.permission.change');
 
     return c.json({
       totalEvents: securityRows.length,
-      loginAttempts,
-      failedLogins,
-      permissionChanges,
+      corrected: countCorrected(securityRows, corrections),
+      ...countWithCorrected('loginAttempts', loginAttempts, corrections),
+      ...countWithCorrected('failedLogins', failedLogins, corrections),
+      ...countWithCorrected('permissionChanges', permissionChanges, corrections),
       byAction,
-      recentEvents: securityRows.slice(0, 10).map((row) => toFullEntry(row))
+      recentEvents: securityRows.slice(0, 10).map((row) => withCorrection(toFullEntry(row), row, corrections))
     });
   }
 );
@@ -1178,18 +1195,20 @@ auditLogRoutes.get(
     const complianceRows = allRows.filter((r) =>
       complianceActions.has(r.log.action) || deriveCategory(r.log.action) === 'compliance'
     );
-    const byAction = summarizeActions(complianceRows);
-    const dataAccess = complianceRows.filter((r) => dataAccessActions.has(r.log.action)).length;
-    const dataChanges = complianceRows.filter((r) => dataChangeActions.has(r.log.action)).length;
-    const exports = complianceRows.filter((r) => exportActions.has(r.log.action)).length;
+    const corrections = await correctionsFor(complianceRows);
+    const byAction = summarizeActions(complianceRows, corrections);
+    const dataAccess = complianceRows.filter((r) => dataAccessActions.has(r.log.action));
+    const dataChanges = complianceRows.filter((r) => dataChangeActions.has(r.log.action));
+    const exports = complianceRows.filter((r) => exportActions.has(r.log.action));
 
     return c.json({
       totalEvents: complianceRows.length,
-      dataAccess,
-      dataChanges,
-      exports,
+      corrected: countCorrected(complianceRows, corrections),
+      ...countWithCorrected('dataAccess', dataAccess, corrections),
+      ...countWithCorrected('dataChanges', dataChanges, corrections),
+      ...countWithCorrected('exports', exports, corrections),
       byAction,
-      recentEvents: complianceRows.slice(0, 10).map((row) => toFullEntry(row))
+      recentEvents: complianceRows.slice(0, 10).map((row) => withCorrection(toFullEntry(row), row, corrections))
     });
   }
 );
@@ -1205,15 +1224,18 @@ auditLogRoutes.get(
     const orgCond = auditLogReadCondition(auth);
     const rows = await fetchAllForReports(orgCond, query);
 
-    const byCategory = summarizeCategories(rows);
-    const byUser = summarizeUsers(rows).map((entry) => ({
+    const corrections = await correctionsFor(rows);
+    const byCategory = summarizeCategories(rows, corrections);
+    const byUser = summarizeUsers(rows, corrections).map((entry) => ({
       userId: entry.userId,
       userName: entry.userName,
-      actionCount: entry.actionCount
+      actionCount: entry.actionCount,
+      corrected: entry.corrected
     }));
 
     return c.json({
       totalEvents: rows.length,
+      corrected: countCorrected(rows, corrections),
       byCategory,
       byUser,
       range: {
