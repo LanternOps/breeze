@@ -13,7 +13,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { JOB_LIST_KEYS, jobListAcrossOrgSwitch } from './backupJobFilter';
 import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
-import { ALL_TABS, BackupTabStrip, ENCRYPTION_TAB, tabLabel, useBackupTab, type BackupTab } from './BackupTabStrip';
+import { ALL_TABS, BackupTabPanel, BackupTabStrip, ENCRYPTION_TAB, tabLabel, useBackupTab, type BackupTab } from './BackupTabStrip';
 import { useOverdueRun } from './useOverdueRun';
 import BackupVerificationOverview from './BackupVerificationOverview';
 import {
@@ -421,7 +421,7 @@ function BackupDashboardInner() {
     return (
       <div className="space-y-6">
         <BackupTabStrip activeTab={activeTab} {...tabs} />
-        <AccessDenied testId="backup-access-denied" />
+        <BackupTabPanel activeTab={activeTab}><AccessDenied testId="backup-access-denied" /></BackupTabPanel>
       </div>
     );
   }
@@ -430,6 +430,7 @@ function BackupDashboardInner() {
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
 
+      <BackupTabPanel activeTab={activeTab}>
       {activeTab === 'overview' && loading && (
         <div className="flex items-center justify-center py-16">
           <div className="text-center">
@@ -547,6 +548,7 @@ function BackupDashboardInner() {
           <RecoveryBootstrapTab />
         </Suspense>
       )}
+      </BackupTabPanel>
     </div>
   );
 }
@@ -559,6 +561,7 @@ function BackupAllOrganizations() {
   return (
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
+      <BackupTabPanel activeTab={activeTab}>
       {!mayRead(activeTab) ? (
         <AccessDenied testId="backup-access-denied" />
       ) : activeTab === 'overview' ? (
@@ -574,6 +577,7 @@ function BackupAllOrganizations() {
       ) : (
         <OrgRequiredState description={t('backupDashboard.tabNeedsOrganization', { tab: tabLabel(activeTab, t) })} />
       )}
+      </BackupTabPanel>
     </div>
   );
 }

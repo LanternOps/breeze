@@ -8,6 +8,10 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useOrgStore } from '../../stores/orgStore';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
+
 const ALL = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
 const ONE = { ...ALL, scope: 'org', orgId: 'org-1' };
 const state = vi.hoisted(() => ({ scope: null as unknown }));
@@ -48,9 +52,21 @@ it('has one title, above the tabs, and no second one in the overview', async () 
 it('keeps the title on another tab, where Run all backups is not on offer', async () => {
   render(<BackupDashboard />);
   await screen.findByRole('button', { name: 'Run all backups' });
-  fireEvent.click(screen.getByRole('button', { name: /Snapshots/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Snapshots/ }));
   expect(title()).toBeInTheDocument();
   expect(runAll()).toBeNull();
+});
+
+it('has tabs that name the open one and its content, and that the arrow keys move through (SF4)', async () => {
+  render(<BackupDashboard />);
+  await screen.findByRole('button', { name: 'Run all backups' });
+  expect(screen.getByRole('tablist', { name: 'Device Backup' })).toBeInTheDocument();
+  const overview = screen.getByRole('tab', { name: 'Overview' });
+  expect(overview).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tabpanel', { name: 'Overview' })).toContainElement(runAll());
+  fireEvent.keyDown(overview, { key: 'ArrowRight' });
+  expect(screen.getByRole('tab', { name: 'Verification' })).toHaveAttribute('aria-selected', 'true');
+  expect(window.location.hash).toBe('#verification');
 });
 
 it('has the title with all organizations in view, without a run that needs one of them', () => {

@@ -10,6 +10,10 @@ import { i18n, loadLocale } from '../../lib/i18n';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
+
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
 const scopeState = vi.hoisted(() => ({ scope: 'org' as 'org' | 'all', orgId: 'org-1' as string | null }));
 vi.mock('@/hooks/useOrgScope', () => ({
@@ -283,7 +287,7 @@ describe('BackupDashboard usage history chart', () => {
 
     render(<BackupDashboard />);
 
-    expect(await screen.findByRole('button', { name: /Recovery Bootstrap/i })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: /Recovery Bootstrap/i })).toBeTruthy();
   });
 
   it('mounts the file restore wizard on the Restore tab (#6349)', async () => {
@@ -613,7 +617,7 @@ describe('BackupDashboard usage history chart', () => {
 
     render(<BackupDashboard />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Hyper-V/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Hyper-V/i }));
 
     expect(await screen.findByText('Hyper-V Dashboard Stub')).toBeTruthy();
     expect(screen.getByText('VM Restore Wizard')).toBeTruthy();
@@ -1447,8 +1451,8 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
     render(<BackupDashboard />);
 
-    expect(await screen.findByRole('button', { name: /Recovery Bootstrap/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Encryption/i })).toBeNull();
+    expect(await screen.findByRole('tab', { name: /Recovery Bootstrap/i })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Encryption/i })).toBeNull();
   });
 
   it('client encryption not previewed: the #encryption hash falls back to the overview', async () => {
@@ -1464,7 +1468,7 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
     render(<BackupDashboard />);
 
-    const tabButton = async (name: RegExp) => within(await screen.findByRole('button', { name }));
+    const tabButton = async (name: RegExp) => within(await screen.findByRole('tab', { name }));
     const expected: Array<[RegExp, string]> = [
       [/SQL Server/i, 'backup_mssql'],
       [/Hyper-V/i, 'backup_hyperv'],
@@ -1476,7 +1480,7 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
       expect((await tabButton(name)).getByTestId(`maturity-badge-${key}`)).toBeTruthy();
     }
     for (const name of [/Overview/i, /Verification/i, /Profiles/i, /Snapshots/i, /Restore/i]) {
-      const btn = await screen.findByRole('button', { name: new RegExp(`^${name.source}$`, 'i') });
+      const btn = await screen.findByRole('tab', { name: new RegExp(`^${name.source}$`, 'i') });
       expect(btn.querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
       expect(btn.textContent).not.toMatch(/alpha|beta/i);
     }
@@ -1486,10 +1490,10 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_client_encryption'] });
     render(<BackupDashboard />);
 
-    const tab = await screen.findByRole('button', { name: /Encryption/i });
+    const tab = await screen.findByRole('tab', { name: /Encryption/i });
     expect(tab.textContent?.trim()).toBe('Encryption');
     // The other Beta tabs keep their badge.
-    expect(within(screen.getByRole('button', { name: /Vault/i })).getByTestId('maturity-badge-backup_local_vault')).toBeTruthy();
+    expect(within(screen.getByRole('tab', { name: /Vault/i })).getByTestId('maturity-badge-backup_local_vault')).toBeTruthy();
     fireEvent.click(tab);
     expect(await screen.findByText('Encryption Key List Stub')).toBeTruthy();
     expect(window.location.hash).toBe('#encryption');
@@ -1507,7 +1511,7 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
     render(<BackupDashboard />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Hyper-V/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Hyper-V/i }));
 
     expect(await screen.findByText('Hyper-V Dashboard Stub')).toBeTruthy();
     expect(screen.getByText('VM Restore Wizard')).toBeTruthy();

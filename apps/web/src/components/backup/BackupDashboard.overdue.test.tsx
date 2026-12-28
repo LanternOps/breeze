@@ -6,6 +6,10 @@ import { runLogoutHooks } from '../../stores/logoutHooks';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
+
 const scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => scope, getOrgScope: () => scope }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
@@ -484,7 +488,7 @@ describe('Run overdue', () => {
     let answer!: (response: Response) => void;
     run = () => new Promise<Response>((resolve) => { answer = resolve; });
     confirm();
-    fireEvent.click(screen.getByRole('button', { name: /Snapshots/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Snapshots/ }));
     fireEvent.change(await screen.findByLabelText('snapshot search'), { target: { value: 'half a word' } });
     const before = calls('/backup/dashboard').length;
     overdue = [];
@@ -500,7 +504,7 @@ describe('Run overdue', () => {
     expect(screen.getByLabelText('snapshot search')).toHaveValue('half a word');
     await act(async () => { read(); });
     expect(screen.getByLabelText('snapshot search')).toHaveValue('half a word');
-    fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
     expect(await screen.findByText('All devices are on schedule. Nothing overdue.')).toBeInTheDocument();
   });
 
@@ -768,11 +772,11 @@ describe('Run overdue', () => {
       const held = new Promise<void>((resolve) => { answer = resolve; });
       run = async () => { await held; return json({}, 201); };
       await start(1);
-      fireEvent.click(screen.getByRole('button', { name: /Snapshots/ }));
+      fireEvent.click(screen.getByRole('tab', { name: /Snapshots/ }));
       await screen.findByLabelText('snapshot search');
       await act(async () => { answer(); });
       await waitFor(() => expect(toast()).toEqual([{ type: 'success', message: 'Overdue devices: 1 started, 0 refused, 0 not known.' }]));
-      fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
+      fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
       expect(await result()).toHaveTextContent('1 started');
     });
 

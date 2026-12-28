@@ -5,6 +5,10 @@ import BackupDashboard from './BackupDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { clearUnansweredActions } from '../../lib/unansweredActions';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
+
 const current = vi.hoisted(() => ({ orgId: 'org-1' }));
 vi.mock('@/hooks/useOrgScope', () => {
   const scope = () => ({ ready: true, status: 'resolved', scope: 'org', orgId: current.orgId, org: null, error: null });
@@ -52,11 +56,11 @@ describe('BackupDashboard: Hyper-V actions and the tabs', () => {
     render(<BackupDashboard />);
     const start = () => screen.getByRole('button', { name: /^Start$/ });
     const leave = async () => {
-      fireEvent.click(screen.getByRole('button', { name: /^Overview/ }));
+      fireEvent.click(screen.getByRole('tab', { name: /^Overview/ }));
       await waitFor(() => expect(screen.queryByText('Alpha')).toBeNull());
     };
     const comeBack = async () => {
-      fireEvent.click(screen.getByRole('button', { name: /^Hyper-V/ }));
+      fireEvent.click(screen.getByRole('tab', { name: /^Hyper-V/ }));
       await manage();
     };
     await manage();

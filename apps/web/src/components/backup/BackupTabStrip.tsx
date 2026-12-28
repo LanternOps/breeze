@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo, type ReactNode } from 'react';
+import { Archive, Camera, Database, KeyRound, LayoutDashboard, LifeBuoy, Monitor, RotateCcw, ShieldCheck, SlidersHorizontal, Timer, type LucideIcon } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { usePageHistory } from '@/lib/usePageHistory';
 import type { FeatureKey } from '@breeze/shared';
-import { panIntoView } from '@/lib/scrollWithin';
-import { cn } from '@/lib/utils';
 import { useHashState } from '@/lib/useHashState';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
-import MaturityBadge from '../shared/MaturityBadge';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 
 export type BackupTab = 'overview' | 'verification' | 'profiles' | 'snapshots' | 'restore' | 'mssql' | 'hyperv' | 'vault' | 'sla' | 'encryption' | 'recovery-bootstrap';
 
@@ -38,11 +37,6 @@ const TAB_FEATURE: Partial<Record<BackupTab, FeatureKey>> = {
   sla: 'backup_sla',
   vault: 'backup_local_vault',
 };
-
-function renderTabBadge(tab: BackupTab) {
-  const feature = TAB_FEATURE[tab];
-  return feature ? <MaturityBadge feature={feature} /> : null;
-}
 
 function isValidTab(hash: string): hash is BackupTab {
   return ALL_TABS.includes(hash as BackupTab);
@@ -81,32 +75,46 @@ export function useBackupTab() {
   return { activeTab, visibleTabs, selectTab };
 }
 
+const TAB_ICON: Record<BackupTab, LucideIcon> = {
+  overview: LayoutDashboard,
+  verification: ShieldCheck,
+  profiles: SlidersHorizontal,
+  snapshots: Camera,
+  restore: RotateCcw,
+  mssql: Database,
+  hyperv: Monitor,
+  vault: Archive,
+  sla: Timer,
+  encryption: KeyRound,
+  'recovery-bootstrap': LifeBuoy,
+};
+
+const TAB_PREFIX = 'backup-tab-';
+
 export function BackupTabStrip({ activeTab, visibleTabs, selectTab }: ReturnType<typeof useBackupTab>) {
-  const { t } = useTranslation('backup');
-  const activeRef = useRef<HTMLButtonElement>(null);
-  // On a narrow screen a link can open a tab that lies outside the strip.
-  useEffect(() => {
-    if (activeRef.current) panIntoView(activeRef.current);
-  }, [activeTab, visibleTabs]);
+  const { t } = useTranslation(['backup', 'common']);
   return (
-    <div data-testid="backup-tabs" className="flex gap-1 overflow-x-auto border-b">
-      {visibleTabs.map((tab) => (
-        <button
-          key={tab}
-          ref={activeTab === tab ? activeRef : undefined}
-          type="button"
-          onClick={() => selectTab(tab)}
-          className={cn(
-            'flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-            activeTab === tab
-              ? 'border-primary text-primary'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {tabLabel(tab, t)}
-          {renderTabBadge(tab)}
-        </button>
-      ))}
+    <div data-testid="backup-tabs">
+      <OverflowTabs
+        tabs={visibleTabs.map((id) => {
+          const Icon = TAB_ICON[id];
+          return { id, label: tabLabel(id, t), icon: <Icon className="h-4 w-4" aria-hidden="true" />, feature: TAB_FEATURE[id] };
+        })}
+        activeTab={activeTab}
+        onTabChange={(id) => selectTab(id as BackupTab)}
+        testIdPrefix={TAB_PREFIX}
+        ariaLabel={t('common:nav.deviceBackup')}
+        mobileMode="scroll"
+      />
+    </div>
+  );
+}
+
+/** What the open tab shows, tied to its tab. */
+export function BackupTabPanel({ activeTab, children }: { activeTab: BackupTab; children: ReactNode }) {
+  return (
+    <div role="tabpanel" id={overflowPanelId(activeTab, TAB_PREFIX)} aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)} className="space-y-6">
+      {children}
     </div>
   );
 }
