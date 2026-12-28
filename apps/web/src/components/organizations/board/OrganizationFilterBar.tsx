@@ -2,13 +2,13 @@
 import '@/lib/i18n';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FilterCondition, FilterFieldDefinition } from '@breeze/shared';
+import type { FilterCondition } from '@breeze/shared';
 import type { BoardRow, ReadinessCapabilities } from '@/lib/orgReadiness';
-import { statusLabelKeys } from '@/lib/orgStatus';
 import { FilterBar } from '../../shared/filter/FilterBar';
 import { quickFilterOn, toggleQuickFilter } from '../../shared/filter/filterGroup';
 import type { FilterBarState, FilterSupports, QuickFilter } from '../../shared/filter/types';
-import { boardVerdict, CHECKED_FIELDS, hasFigures, STATUS_OPERATORS, STATUS_VALUES, type CheckedField } from './boardFilterQuery';
+import { boardVerdict, CHECKED_FIELDS, hasFigures, type CheckedField } from './boardFilterQuery';
+import { organizationFilterFields } from './organizationFilterCatalog';
 
 export const isYes = (field: CheckedField): FilterCondition => ({ field, operator: 'equals', value: true });
 const isStatus = (value: string): FilterCondition => ({ field: 'status', operator: 'equals', value });
@@ -32,24 +32,7 @@ export function OrganizationFilterBar({ state, supports, capabilities, rows, arc
   const { filter, search } = state;
   const checked = useMemo(() => CHECKED_FIELDS.filter((field) => hasFigures(field, capabilities)), [capabilities]);
 
-  const fields = useMemo((): FilterFieldDefinition[] => {
-    const own = { category: 'organization', categoryLabel: t('organizations:orgBoard.title') };
-    return [
-      // Also one that `supports` refuses: a link can name it, and the bar then says it by its name.
-      ...CHECKED_FIELDS.map((key): FilterFieldDefinition => ({
-        ...own, key, label: t(/* i18n-dynamic */ `organizations:orgBoard.band.${key}`), type: 'boolean', operators: ['equals'],
-      })),
-      {
-        ...own,
-        key: 'status',
-        label: t('organizations:orgBoard.columns.status'),
-        type: 'enum',
-        operators: [...STATUS_OPERATORS],
-        enumValues: [...STATUS_VALUES],
-        enumLabels: Object.fromEntries(STATUS_VALUES.map((v) => [v, t(/* i18n-dynamic */ `settings:${statusLabelKeys[v]}`)])),
-      },
-    ];
-  }, [t]);
+  const fields = useMemo(() => organizationFilterFields(t), [t]);
 
   const quickFilters = useMemo((): QuickFilter[] => {
     const label = (key: string) => t(/* i18n-dynamic */ `organizations:orgBoard.filters.${key}`);
