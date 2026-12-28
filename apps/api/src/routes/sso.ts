@@ -132,6 +132,7 @@ import {
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { createDeviceMoveSsoStepUp } from './ssoDeviceMoveStepUp';
+import { createReauthReturn, parseReauthStartBody } from './ssoReauthReturn';
 export const ssoRoutes = new Hono();
 const deviceMoveStepUp = createDeviceMoveSsoStepUp({
   getOIDCConfig,
@@ -2588,6 +2589,8 @@ ssoRoutes.post(
 // user already has a binding with.
 ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
   const auth = c.get('auth') as AuthContext;
+  const returnPath = parseReauthStartBody(await c.req.text());
+  if (!returnPath) return c.json({ error: 'Invalid request body' }, 400);
 
   const redis = getRedis();
   const rateCheck = await rateLimiter(redis, `sso:reauth:${auth.user.id}`, 5, 15 * 60);
@@ -2673,7 +2676,7 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
         state,
         nonce,
         codeVerifier: pkce.codeVerifier,
-        redirectUrl: '/settings/profile',
+        redirectUrl: returnPath,
         reauthUserId: auth.user.id,
         providerVersion: provider.configVersion,
         initiatingAuthEpoch: initiatorEpochs.authEpoch,
@@ -2972,6 +2975,8 @@ ssoRoutes.get('/login/:orgId', zValidator('param', orgIdParamSchema), async (c) 
 // (services/ssoCallbackAddress.ts).
 const callbackProviderIdSchema = z.string().guid();
 
+// A re-authentication returns to the page it started from (./ssoReauthReturn).
+ssoRoutes.use('/callback/*', createReauthReturn({ isValidStateCookie: isValidSsoStateCookie }));
 ssoRoutes.get('/callback', (c) => handleSsoCallback(c, null));
 
 ssoRoutes.get('/callback/:providerId', (c) => {
@@ -3098,6 +3103,7 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
     return c.redirect('/login?error=session_expired');
   }
   const session = callbackClaim.session;
+  if (session.reauthUserId) c.set('ssoReauthReturnUrl', session.redirectUrl ?? '');
   let loginCapability = callbackClaim.kind === 'login'
     ? callbackClaim.capability
     : undefined;

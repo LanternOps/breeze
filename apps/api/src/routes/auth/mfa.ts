@@ -186,7 +186,7 @@ mfaRoutes.get('/mfa/enrollment-options', authMiddleware, async (c) => {
 
   const auth = c.get('auth');
   const [user] = await db
-    .select({ phoneNumber: users.phoneNumber, phoneVerified: users.phoneVerified })
+    .select({ phoneNumber: users.phoneNumber, phoneVerified: users.phoneVerified, passwordHash: users.passwordHash })
     .from(users)
     .where(eq(users.id, auth.user.id))
     .limit(1);
@@ -202,6 +202,11 @@ mfaRoutes.get('/mfa/enrollment-options', authMiddleware, async (c) => {
   return c.json({
     allowedMethods: policy.allowedMethods,
     phoneConfigured: user.phoneVerified === true && Boolean(user.phoneNumber),
+    // Which identity proof the enrollment takes from this account: its password,
+    // or, for an account without one, a re-authentication at its identity
+    // provider. Same rule as resolveEnrollmentStepUp. The caller's own account
+    // only, like `hasPassword` on /users/me.
+    hasPassword: user.passwordHash != null,
     // #5306 — forced-enrollment discovery now also answers "how long have I
     // got". `mfaGraceEndsAt` is non-null exactly while this user's enrolment
     // grace window is open, and it is what the dashboard banner nudges from.

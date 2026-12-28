@@ -3537,7 +3537,7 @@ describe('auth routes', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ phoneNumber: '+15551234567', phoneVerified: true }])
+            limit: vi.fn().mockResolvedValue([{ phoneNumber: '+15551234567', phoneVerified: true, passwordHash: '$argon2id$hash' }])
           })
         })
       } as any);
@@ -3550,9 +3550,28 @@ describe('auth routes', () => {
       expect(await res.json()).toEqual({
         allowedMethods: { totp: true, sms: true, passkey: true },
         phoneConfigured: true,
+        hasPassword: true,
         mfaEnrollmentRequired: false,
         mfaGraceEndsAt: null,
       });
+    });
+
+    it('GET /auth/mfa/enrollment-options says when the account has no password, never the hash', async () => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ phoneNumber: null, phoneVerified: false, passwordHash: null }])
+          })
+        })
+      } as any);
+
+      const res = await app.request('/auth/mfa/enrollment-options', {
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+
+      const body = await res.json();
+      expect(body.hasPassword).toBe(false);
+      expect(body).not.toHaveProperty('passwordHash');
     });
 
     it('GET /auth/mfa/enrollment-options returns NOT_FOUND when the user row is missing', async () => {
