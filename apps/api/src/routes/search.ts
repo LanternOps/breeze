@@ -499,7 +499,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   ]);
 
   const preferredPlace = (row: { orgId: string }) => (preferOrgId && row.orgId !== preferOrgId ? 1 : 0);
-  const deviceRows: DeviceSearchRow[] = deviceIdentifiers
+  const deviceMatches: { rows: DeviceSearchRow[]; beside: DeviceSearchRow[] } = deviceIdentifiers
     ? mergeDeviceMatches(
         deviceNameRows.map((row) => ({ ...row, preferred: preferredPlace(row), rank: 'rank' in row ? Number(row.rank) : 2 })),
         deviceIdentifierRows.map(({ matchField, matchValue, ...row }) => ({
@@ -510,10 +510,10 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
         })),
         perCategoryLimit,
       )
-    : deviceNameRows;
+    : { rows: deviceNameRows, beside: [] };
 
   const results: Array<Record<string, unknown> & { orgId: string | null }> = [
-    ...deviceRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
+    ...deviceMatches.rows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
     ...siteRows.map((row) => ({
       id: row.id,
       type: 'sites',
@@ -537,6 +537,8 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       description: row.severity || row.message || undefined
     }))
   ].slice(0, limit);
+  // Beside `limit`, so that they take no place from another kind.
+  results.push(...deviceMatches.beside.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }));
 
   const ticketResults = ticketRows.map(ticketSearchResult);
   // Beside `limit`, as organizations and tickets.

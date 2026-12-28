@@ -224,7 +224,7 @@ curl "https://breeze.yourdomain.com/api/v1/search?q=workstation&limit=20" \
 ```
 
 <Aside type="tip">
-  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across devices, sites, scripts and alerts. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly. Organizations, tickets and flows each get the same share on top of `limit`.
+  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across devices, sites, scripts and alerts. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly. Organizations, tickets and flows each get the same share on top of `limit`. With `deviceFields=identifiers`, devices found by a serial number or address that names would push out are also returned on top of `limit`.
 </Aside>
 
 ### Command Palette and Keyboard Shortcuts

@@ -1199,7 +1199,18 @@ export default function CommandPalette() {
                   </div>
                 ))}
 
-              {lookupState === 'pending' && (
+              {/* Always there while searching: a live region has to exist before its text changes. */}
+              {showResults && (
+                <div role="status" data-testid="palette-lookup-status" className="sr-only">
+                  {lookupState === 'pending'
+                    ? t('layout.search.searchingIdentifiers')
+                    : lateDeviceItems.length > 0
+                      ? `${t('layout.search.sections.devices-by-identifier')}: ${lateDeviceItems.length}`
+                      : null}
+                </div>
+              )}
+
+              {showResults && lookupState === 'pending' && (
                 <div
                   data-testid="palette-lookup-pending"
                   className="flex items-center gap-2 border-t px-4 py-3 text-sm text-muted-foreground first:border-t-0"
@@ -1209,7 +1220,7 @@ export default function CommandPalette() {
                 </div>
               )}
 
-              {lookupState === 'failed' && (
+              {showResults && lookupState === 'failed' && (
                 <div role="alert" className="border-t px-4 py-3 text-sm text-destructive first:border-t-0">
                   {t('layout.search.identifiersFailed')}
                 </div>

@@ -165,6 +165,58 @@ describe('CommandPalette: devices by a part of an address', () => {
     expect(screen.queryByTestId('palette-lookup-pending')).toBeNull();
   });
 
+  it('sends the second request with the same reach as the first, without a refused organization', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_A });
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      String(url).includes('preferOrgId') ? { ok: false, status: 403, json: async () => ({}) } : ok([]));
+    open();
+    search('10.1.2');
+    await waitFor(() => expect(calls()).toEqual([
+      `/search?q=10.1.2&preferOrgId=${ORG_A}`,
+      '/search?q=10.1.2',
+      '/search?q=10.1.2&deviceFields=identifiers',
+    ]));
+    for (const [url, options] of fetchWithAuthMock.mock.calls) {
+      if (String(url).startsWith('/search?')) expect(options).toEqual({ orgIdOverride: null });
+    }
+  });
+
+  it.each([
+    ['the palette was closed', () => useUiStore.getState().closeCommandPalette()],
+    ['the organization was changed', () => useOrgStore.setState({ currentOrgId: ORG_A })],
+  ])('drops the late answer when %s', async (_name, leave) => {
+    let release: ((value: unknown) => void) | undefined;
+    answer(() => ok([]), () => (release ? ok([]) : new Promise((resolve) => { release = resolve; })));
+    open();
+    search('10.1.2');
+    await screen.findByTestId('palette-lookup-pending');
+    act(() => { leave(); });
+    await act(async () => { release!(ok([BY_IP])); });
+    act(() => { useUiStore.getState().openCommandPalette(); });
+    await waitFor(() => expect(screen.queryByTestId('palette-lookup-pending')).toBeNull());
+    expect(screen.queryByText('reception')).toBeNull();
+  });
+
+  it('takes the search row away as soon as the text is cleared', async () => {
+    answer(() => ok([]), () => new Promise(() => {}));
+    open();
+    search('10.1.2');
+    await screen.findByTestId('palette-lookup-pending');
+    search('');
+    expect(screen.queryByTestId('palette-lookup-pending')).toBeNull();
+  });
+
+  it('tells a screen reader that addresses are searched and that devices were added', async () => {
+    let release!: (value: unknown) => void;
+    answer(() => ok([NAMED]), () => new Promise((resolve) => { release = resolve; }));
+    open();
+    search('10.1.2');
+    await screen.findByTestId('palette-lookup-pending');
+    expect(screen.getByTestId('palette-lookup-status')).toHaveTextContent('Searching serial numbers and addresses…');
+    await act(async () => { release(ok([BY_IP])); });
+    expect(screen.getByTestId('palette-lookup-status')).toHaveTextContent('Devices by address or serial number: 1');
+  });
+
   it.each([
     ['an error', () => ({ ok: false, status: 500, json: async () => ({}) })],
     ['no connection', () => { throw new Error('offline'); }],

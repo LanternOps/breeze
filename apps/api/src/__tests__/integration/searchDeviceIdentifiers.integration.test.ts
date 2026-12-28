@@ -137,12 +137,30 @@ describe('GET /search: devices by serial number and address', () => {
     await clearPermissionCache(client.env.user.id);
 
     expect(ids(await find(client, 'sn77'))).toEqual([whole, named, early, late]);
-    // The limit cuts the same order, and a second request cuts it the same way.
-    const firstTwo = ids(await find(client, 'sn77', '&deviceFields=identifiers&limit=8'));
-    expect(firstTwo).toEqual([whole, named]);
-    expect(ids(await find(client, 'sn77', '&deviceFields=identifiers&limit=8'))).toEqual(firstTwo);
+    // The limit cuts names and numbers in the same order, a number that a name
+    // pushed out follows, and a second request cuts it the same way.
+    const cut = ids(await find(client, 'sn77', '&deviceFields=identifiers&limit=8'));
+    expect(cut).toEqual([whole, named, early]);
+    expect(ids(await find(client, 'sn77', '&deviceFields=identifiers&limit=8'))).toEqual(cut);
     for (const typed of ['10.1.1.1', '02-00-00-00-00-01']) expect(await find(client, typed)).toEqual([]);
     expect((await client.get(`/search?q=sn77&deviceFields=identifiers&orgId=${foreignOrg}`)).status).toBe(403);
+  });
+
+  it('finds a device by a part of its address also when as many devices as fit are found by name', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const orgId = client.env.organization.id;
+    const siteId = (await createSite({ orgId }))!.id;
+    const db = getTestDb();
+    const named: string[] = [];
+    for (const n of [1, 2, 3]) named.push((await createDevice({ orgId, siteId, hostname: `pc-5cd012-${n}` }))!.id);
+    const byMac = (await createDevice({ orgId, siteId, hostname: 'reception' }))!.id;
+    await db.insert(deviceNetwork).values({ deviceId: byMac, orgId, interfaceName: 'eth0', macAddress: '5c:d0:12:00:00:01' });
+
+    const cut = await find(client, '5cd012', '&deviceFields=identifiers&limit=8');
+    expect(ids(cut)).toEqual([named[0], named[1], byMac]);
+    expect(cut[2]!.match).toEqual({ field: 'macAddress', value: '5c:d0:12:00:00:01' });
+    // Without the parameter the names are cut as before.
+    expect(ids(await find(client, '5cd012', '&limit=8'))).toEqual([named[0], named[1]]);
   });
 
   it('lists the organization selected in the header first, also when the limit cuts', async () => {
