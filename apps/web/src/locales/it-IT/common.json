@@ -1833,6 +1833,7 @@
           "active": "attivo",
           "completed": "completato",
           "failed": "fallito",
+          "cancelled": "annullato",
           "error": "errore",
           "revoked": "revocato",
           "running": "in esecuzione",
@@ -1851,6 +1852,12 @@
           "configs": "Configurazioni",
           "jobs": "Processi",
           "items": "Elementi"
+        },
+        "objects": {
+          "connections": "connessioni",
+          "configs": "configurazioni",
+          "jobs": "processi",
+          "items": "elementi"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
@@ -1897,9 +1904,8 @@
         "syncNotImplemented": "I lavori di sincronizzazione non sono ancora implementati",
         "connectionActions": {
           "sync": "Sincronizza",
-          "syncName": "Sincronizza {{name}}",
           "test": "Verifica",
-          "testName": "Verifica {{name}}",
+          "testRunning": "La verifica è in corso.",
           "testFailed": "Impossibile verificare la connessione \"{{name}}\"",
           "testUnknown": "Nessuna risposta per la verifica di \"{{name}}\". Il risultato non è noto.",
           "testNoMessage": "Il server non ha inviato alcun messaggio.",
@@ -1907,7 +1913,6 @@
           "triedToken": "Breeze ha verificato se dispone di un token di accesso valido di Microsoft o se può ottenerne uno nuovo. Non ha letto alcuna casella di posta né alcun file.",
           "triedStatus": "Breeze ha guardato solo lo stato salvato. Non ha contattato il fornitore e non ha provato le credenziali.",
           "checkedAt": "Verificato: {{time}}",
-          "removeName": "Rimuovi {{name}}",
           "removeTitle": "Rimuovere la connessione \"{{name}}\"?",
           "removeMessage": "Breeze contrassegna la connessione come revocata. Resta in questo elenco. Breeze non revoca l’accesso presso il fornitore. La rimozione non può essere annullata: per usarla di nuovo devi aggiungere nuovamente la connessione.",
           "uses": "Queste configurazioni la usano. Non vengono modificate né eliminate: una attiva resta attiva. Disattivale o eliminale in \"{{tab}}\":",
@@ -1924,10 +1929,9 @@
           "new": "Nuova configurazione",
           "needsConnection": "Aggiungi prima una connessione: una configurazione ne richiede una non revocata.",
           "connectionsUnread": "Non è stato possibile leggere le connessioni, quindi ora non si può creare alcuna configurazione.",
+          "linkMissing": "La configurazione indicata da questo link non è in questo elenco.",
           "connectionRemoved": "La sua connessione \"{{name}}\" è stata rimossa.",
           "switchOffRemoved": "Disattiva la configurazione o eliminala.",
-          "editName": "Modifica {{name}}",
-          "deleteName": "Elimina {{name}}",
           "deleteTitle": "Eliminare la configurazione \"{{name}}\"?",
           "deleteMessage": "La configurazione viene eliminata e non può essere recuperata. Se ha già processi o elementi di backup, il server rifiuta e non viene eliminato nulla.",
           "deleted": "La configurazione \"{{name}}\" è stata eliminata",
@@ -1941,9 +1945,9 @@
         "itemTypes": {
           "email": "email",
           "file": "File",
-          "calendar": "Calendario",
+          "calendar_event": "Calendario",
           "contact": "Contatto",
-          "chat": "Chat"
+          "chat_message": "Chat"
         },
         "filterByUserEmail": "Indirizzo email completo dell'utente",
         "browseItems": "Sfoglia elementi",
@@ -2076,7 +2080,8 @@
         "redirectingToMicrosoft": "Reindirizzamento a Microsoft...",
         "grantAccessWithMicrosoft": "Concedi l'accesso con Microsoft",
         "validationUnavailable": "La convalida della connessione non è ancora disponibile. Salva la connessione per completare la configurazione.",
-        "saveConnection": "Salva connessione"
+        "saveConnection": "Salva connessione",
+        "saved": "La connessione \"{{name}}\" è stata salvata"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2086,25 +2091,10 @@
         "description": "Il ripristino non è ancora disponibile. Puoi cercare e consultare gli elementi di backup.",
         "searchItems": "Cerca elementi",
         "searchPlaceholder": "Cerca oggetto o nome file",
-        "allTypes": "Tutti i tipi",
-        "itemTypes": {
-          "email": "email",
-          "file": "File",
-          "calendar_event": "Calendario",
-          "contact": "Contatto",
-          "chat_message": "Chat"
-        },
         "reset": "Azzera",
         "selectItems": "Seleziona elementi",
         "shownOfTotal": "{{shown}} elementi mostrati su {{total}}, {{selected}} selezionati",
         "shownTotalUnknown": "{{shown}} elementi mostrati, {{selected}} selezionati. Possono essercene altri.",
-        "table": {
-          "item": "Elemento",
-          "path": "Percorso",
-          "size": "Dimensioni",
-          "date": "Data"
-        },
-        "emptySearch": "Nessun elemento di backup corrisponde alla ricerca corrente.",
         "untitledItem": "Elemento senza titolo",
         "selectedItems": "Elementi selezionati",
         "noUser": "Nessun utente"

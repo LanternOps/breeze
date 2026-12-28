@@ -9,7 +9,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import C2CRestoreDialog from './C2CRestoreDialog';
-import { answer, item, itemParams } from './c2cTestApi';
+import { answer, item, itemParams, findCell, getCell } from './c2cTestApi';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 let items: (url: string) => Response;
@@ -36,7 +36,7 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
 
   it('previewed: reads only the items, of its organization', async () => {
     draw();
-    await screen.findByText('Item a');
+    await findCell('Item a');
     expect(fetchMock.mock.calls.map(([url]) => String(url).split('?')[0]).sort()).toEqual(['/c2c/items']);
     for (const [, options] of fetchMock.mock.calls) expect(options).toMatchObject({ orgIdOverride: 'org-1' });
   });
@@ -47,12 +47,12 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
       return answer({ data: [item(`at-${offset}`)], total: 120 });
     };
     draw();
-    await screen.findByText('Item at-0');
+    await findCell('Item at-0');
     expect(screen.getByTestId('c2c-restore-count').textContent).toBe('1 of 120 items shown, 0 selected');
 
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Select Item at-0' })[0]!);
     fireEvent.click(screen.getByTestId('c2c-restore-items-pager-next'));
-    await screen.findByText('Item at-50');
+    await findCell('Item at-50');
     expect(screen.getByTestId('c2c-restore-count').textContent).toBe('1 of 120 items shown, 1 selected');
     // A selected item of another page is still named.
     expect(screen.getByTestId('c2c-restore-selection').textContent).toContain('Item at-0');
@@ -60,12 +60,12 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
 
   it('waits for a pause in typing, keeps the rows, and says that the user filter needs the whole address', async () => {
     draw();
-    await screen.findByText('Item a');
+    await findCell('Item a');
     const box = screen.getByPlaceholderText('Whole email address of the user');
-    expect(document.getElementById(box.getAttribute('aria-describedby')!)?.textContent).toContain('only the whole address');
+    expect(document.getElementById(box.closest('[aria-describedby]')!.getAttribute('aria-describedby')!)?.textContent).toContain('only the whole address');
     for (const value of ['a', 'an', 'ann@example.com']) fireEvent.change(box, { target: { value } });
     expect(itemCalls()).toHaveLength(1);
-    expect(screen.getByText('Item a')).toBeTruthy();
+    expect(getCell('Item a')).toBeTruthy();
     await waitFor(() => expect(itemCalls()).toHaveLength(2));
     expect(itemParams(itemCalls()[1]!).get('userEmail')).toBe('ann@example.com');
   });
@@ -77,16 +77,16 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
     expect(screen.queryByText(/No backup items matched/)).toBeNull();
     items = () => answer({ data: [item('a')], total: 1 });
     fireEvent.click(screen.getByTestId('c2c-restore-items-error-retry'));
-    await screen.findByText('Item a');
+    await findCell('Item a');
     expect(screen.queryByTestId('c2c-restore-items-error')).toBeNull();
   });
 
   it('says first that restore is not available, and offers nothing that looks like one', async () => {
     draw();
-    await screen.findByText('Item a');
+    await findCell('Item a');
     const dialog = screen.getByRole('dialog');
     expect(dialog.querySelector('p')?.textContent).toBe('Restore is not available yet. You can search and look at the backed-up items.');
-    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Select Item a' })[0]!);
     expect(screen.getByTestId('c2c-restore-count').textContent).toContain('1 selected');
     expect(dialog.textContent).not.toMatch(/ready/i);
     const names = screen.getAllByRole('button').map((button) => button.textContent ?? '');
@@ -98,8 +98,8 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
 
   it('Reset clears the filters and the selection, reads again, and shows a failure', async () => {
     draw();
-    await screen.findByText('Item a');
-    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    await findCell('Item a');
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Select Item a' })[0]!);
     fireEvent.change(screen.getByPlaceholderText('Search subject or file name'), { target: { value: 'inv' } });
     await waitFor(() => expect(itemParams(itemCalls().at(-1)!).get('search')).toBe('inv'));
 

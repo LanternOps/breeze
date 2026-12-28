@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { MissingValue } from '../shared/states';
+import { ALL_SCOPES, PRODUCT_SCOPES } from './c2cConfigDraft';
 
 const TONES = {
   good: { className: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400', Icon: CheckCircle2, spin: false },
@@ -51,13 +52,18 @@ export function useProviderLabel(): (provider: string) => string {
   };
 }
 
+/** What a configuration backs up, by its name. A value that the page does not know is shown as it is stored. */
+export function useScopeLabel(): (scope: string) => string {
+  const { t } = useTranslation('common');
+  return (scope) => {
+    if (PRODUCT_SCOPES[scope]) return PRODUCT_SCOPES[scope];
+    return ALL_SCOPES.includes(scope) ? t(/* i18n-dynamic */ `longTail.c2c.configForm.scopes.${scope}`) : scope;
+  };
+}
+
 export function formatBytes(bytes: number | null): string {
   if (!bytes) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   return `${formatNumber(bytes / 1024 ** exp, { maximumFractionDigits: 1 })} ${units[exp]}`;
 }
-
-/** A labelled action in a table row. `aria-disabled` keeps focus while a request runs. */
-export const ROW_BUTTON =
-  'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent aria-disabled:cursor-not-allowed aria-disabled:opacity-50';

@@ -1833,6 +1833,7 @@
           "active": "ativo",
           "completed": "concluído",
           "failed": "falhou",
+          "cancelled": "cancelado",
           "error": "erro",
           "revoked": "revogado",
           "running": "em execução",
@@ -1851,6 +1852,12 @@
           "configs": "Configurações",
           "jobs": "Tarefas",
           "items": "Itens"
+        },
+        "objects": {
+          "connections": "conexões",
+          "configs": "configurações",
+          "jobs": "tarefas",
+          "items": "itens"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
@@ -1897,9 +1904,8 @@
         "syncNotImplemented": "As tarefas de sincronização ainda não foram implementadas",
         "connectionActions": {
           "sync": "Sincronizar",
-          "syncName": "Sincronizar {{name}}",
           "test": "Testar",
-          "testName": "Testar {{name}}",
+          "testRunning": "O teste está em andamento.",
           "testFailed": "Não foi possível testar a conexão \"{{name}}\"",
           "testUnknown": "Não houve resposta para o teste de \"{{name}}\". O resultado não é conhecido.",
           "testNoMessage": "O servidor não enviou nenhuma mensagem.",
@@ -1907,7 +1913,6 @@
           "triedToken": "O Breeze verificou se tem um token de acesso válido da Microsoft ou se consegue obter um novo. Nenhuma caixa de correio e nenhum arquivo foram lidos.",
           "triedStatus": "O Breeze olhou apenas o status armazenado. Não contatou o provedor nem testou as credenciais.",
           "checkedAt": "Verificado: {{time}}",
-          "removeName": "Remover {{name}}",
           "removeTitle": "Remover a conexão \"{{name}}\"?",
           "removeMessage": "O Breeze marca a conexão como revogada. Ela permanece nesta lista. O Breeze não retira o acesso no provedor. A remoção não pode ser desfeita: para usá-la de novo, você precisa adicionar a conexão novamente.",
           "uses": "Estas configurações a utilizam. Elas não são alteradas nem excluídas: uma ativa continua ativa. Desative-as ou exclua-as em \"{{tab}}\":",
@@ -1924,10 +1929,9 @@
           "new": "Nova configuração",
           "needsConnection": "Adicione primeiro uma conexão: uma configuração precisa de uma que não esteja revogada.",
           "connectionsUnread": "Não foi possível ler as conexões, portanto nenhuma configuração pode ser criada agora.",
+          "linkMissing": "A configuração indicada por este link não está nesta lista.",
           "connectionRemoved": "A conexão \"{{name}}\" dela foi removida.",
           "switchOffRemoved": "Desative a configuração ou exclua-a.",
-          "editName": "Editar {{name}}",
-          "deleteName": "Excluir {{name}}",
           "deleteTitle": "Excluir a configuração \"{{name}}\"?",
           "deleteMessage": "A configuração é excluída e não pode ser recuperada. Se já tiver tarefas ou itens de backup, o servidor recusa e nada é excluído.",
           "deleted": "A configuração \"{{name}}\" foi excluída",
@@ -1941,9 +1945,9 @@
         "itemTypes": {
           "email": "Email",
           "file": "Arquivo",
-          "calendar": "Calendário",
+          "calendar_event": "Calendário",
           "contact": "Contato",
-          "chat": "Chat"
+          "chat_message": "Chat"
         },
         "filterByUserEmail": "Endereço de email completo do usuário",
         "browseItems": "Explorar itens",
@@ -2076,7 +2080,8 @@
         "redirectingToMicrosoft": "Redirecionando para a Microsoft...",
         "grantAccessWithMicrosoft": "Conceder Acesso com a Microsoft",
         "validationUnavailable": "A validação da conexão ainda não está disponível. Salve a conexão para concluir a configuração.",
-        "saveConnection": "Salvar Conexão"
+        "saveConnection": "Salvar Conexão",
+        "saved": "A conexão \"{{name}}\" foi salva"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2086,25 +2091,10 @@
         "description": "A restauração ainda não está disponível. Você pode pesquisar e ver os itens de backup.",
         "searchItems": "Pesquisar itens",
         "searchPlaceholder": "Pesquisar assunto ou nome de arquivo",
-        "allTypes": "Todos os tipos",
-        "itemTypes": {
-          "email": "Email",
-          "file": "Arquivo",
-          "calendar_event": "Calendário",
-          "contact": "Contato",
-          "chat_message": "Chat"
-        },
         "reset": "Redefinir",
         "selectItems": "Selecionar itens",
         "shownOfTotal": "{{shown}} de {{total}} itens exibidos, {{selected}} selecionados",
         "shownTotalUnknown": "{{shown}} itens exibidos, {{selected}} selecionados. Pode haver mais.",
-        "table": {
-          "item": "Item",
-          "path": "Caminho",
-          "size": "Tamanho",
-          "date": "Data"
-        },
-        "emptySearch": "Nenhum item de backup correspondeu à pesquisa atual.",
         "untitledItem": "Item sem título",
         "selectedItems": "Itens selecionados",
         "noUser": "Nenhum usuário"

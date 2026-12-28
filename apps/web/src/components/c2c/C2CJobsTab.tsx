@@ -1,5 +1,9 @@
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
+import { EmptyState } from '../shared/EmptyState';
+import { ObjectList } from '../shared/list/ObjectList';
+import type { ListColumn } from '../shared/list/types';
 import { C2CStatus, DateCell, formatBytes } from './c2cCells';
 import type { C2CConfig, C2CConnection, C2CJob } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
@@ -23,6 +27,52 @@ export function C2CJobsTab({ jobs, configs, connections }: C2CJobsTabProps): JSX
     if (errorLog === 'c2c_restore_not_implemented') return t('longTail.c2c.C2CDashboard.jobReasons.restoreNotImplemented');
     return errorLog;
   };
+  const configName = (job: C2CJob) => configs.rows?.find((config) => config.id === job.configId)?.name ?? null;
+  // Beyond the limit the oldest jobs are missing, so another order would present the wrong ones as first.
+  const limited = (jobs.rows?.length ?? 0) >= JOBS_LIMIT;
+  const limitText = t('longTail.c2c.C2CDashboard.jobsLimit', { limit: JOBS_LIMIT });
+  const sortable = (key: string) => (limited ? { sortDisabledReason: limitText } : { sortKey: key });
+  const columns: ListColumn<C2CJob>[] = [
+    {
+      id: 'job', label: t('longTail.c2c.C2CDashboard.table.jobId'), card: 'title', locked: true, ...sortable('job'),
+      exportValue: configName,
+      cell: (job) => (
+        <>
+          <JobNames job={job} configs={configs} connections={connections} />
+          <p className="font-mono text-xs text-muted-foreground">{job.id.slice(0, 8)}</p>
+        </>
+      ),
+    },
+    {
+      id: 'status', label: t('common:labels.status'), ...sortable('status'),
+      exportValue: (job) => job.status,
+      cell: (job) => (
+        <>
+          <C2CStatus status={job.status} />
+          {job.status.toLowerCase() === 'failed' && (
+            <p className="mt-1 max-w-[320px] break-words text-xs text-destructive">{failureReason(job.errorLog)}</p>
+          )}
+        </>
+      ),
+    },
+    {
+      id: 'started', label: t('longTail.c2c.C2CDashboard.table.started'), ...sortable('started'),
+      exportValue: (job) => job.startedAt, cell: (job) => <DateCell value={job.startedAt} />,
+    },
+    {
+      id: 'completed', label: t('longTail.c2c.C2CDashboard.table.completed'), ...sortable('completed'),
+      exportValue: (job) => job.completedAt, cell: (job) => <DateCell value={job.completedAt} />,
+    },
+    {
+      id: 'items', label: t('longTail.c2c.C2CDashboard.tabs.items'), align: 'right', ...sortable('items'),
+      exportValue: (job) => job.itemsProcessed, cell: (job) => formatNumber(job.itemsProcessed),
+    },
+    {
+      id: 'transferred', label: t('longTail.c2c.C2CDashboard.table.transferred'), align: 'right', ...sortable('transferred'),
+      exportValue: (job) => job.bytesTransferred, cell: (job) => formatBytes(job.bytesTransferred),
+    },
+  ];
+
   return (
     <KeptListRegion
       list={jobs}
@@ -34,51 +84,21 @@ export function C2CJobsTab({ jobs, configs, connections }: C2CJobsTabProps): JSX
     >
       {(rows, emptyText) => (
         <div className="space-y-2">
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-muted/50">
-                  <th className="px-4 py-3 text-left font-medium">{t('longTail.c2c.C2CDashboard.table.jobId')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('common:labels.status')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('longTail.c2c.C2CDashboard.table.started')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('longTail.c2c.C2CDashboard.table.completed')}</th>
-                  <th className="px-4 py-3 text-right font-medium">{t('longTail.c2c.C2CDashboard.tabs.items')}</th>
-                  <th className="px-4 py-3 text-right font-medium">{t('longTail.c2c.C2CDashboard.table.transferred')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">{emptyText}</td>
-                  </tr>
-                ) : (
-                  rows.map((job) => (
-                    <tr key={job.id} className="border-b last:border-0 hover:bg-muted/30">
-                      <td className="px-4 py-3">
-                        <JobNames job={job} configs={configs} connections={connections} />
-                        <p className="font-mono text-xs text-muted-foreground">{job.id.slice(0, 8)}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <C2CStatus status={job.status} />
-                        {job.status.toLowerCase() === 'failed' && (
-                          <p className="mt-1 max-w-[320px] break-words text-xs text-destructive">{failureReason(job.errorLog)}</p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground"><DateCell value={job.startedAt} /></td>
-                      <td className="px-4 py-3 text-muted-foreground"><DateCell value={job.completedAt} /></td>
-                      <td className="px-4 py-3 text-right">{job.itemsProcessed}</td>
-                      <td className="px-4 py-3 text-right">{formatBytes(job.bytesTransferred)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          {rows.length >= JOBS_LIMIT && (
-            <p className="text-xs text-muted-foreground" data-testid="c2c-jobs-limit">
-              {t('longTail.c2c.C2CDashboard.jobsLimit', { limit: JOBS_LIMIT })}
-            </p>
-          )}
+          <ObjectList<C2CJob>
+            listId="c2c-jobs"
+            hashPrefix="jobs"
+            label={t('longTail.c2c.C2CDashboard.tabs.jobs')}
+            object={t('longTail.c2c.C2CDashboard.objects.jobs')}
+            columns={columns}
+            defaultColumns={columns.map((column) => column.id)}
+            source={{ kind: 'static', rows }}
+            sortAllowed={() => !limited}
+            getRowId={(job) => job.id}
+            rowSelection={false}
+            states={{ empty: <EmptyState title={emptyText} testId="c2c-jobs-empty" /> }}
+            testId="c2c-jobs-table"
+          />
+          {limited && <p className="text-xs text-muted-foreground" data-testid="c2c-jobs-limit">{limitText}</p>}
         </div>
       )}
     </KeptListRegion>

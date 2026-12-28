@@ -1,16 +1,24 @@
-import { useState, type JSX } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState, type JSX } from 'react';
+import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
+import { useHashParams } from '@/lib/useHashParams';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EmptyState } from '../shared/EmptyState';
 import FeatureGate from '../shared/FeatureGate';
+import { ObjectList } from '../shared/list/ObjectList';
+import type { ActionTargets, ListColumn, ObjectAction } from '../shared/list/types';
 import { runC2cAction } from './c2cAction';
+import { C2C_TABS } from './c2cAddress';
 import { C2CConfigForm } from './C2CConfigForm';
-import { DateCell, ROW_BUTTON } from './c2cCells';
+import { DateCell, useScopeLabel } from './c2cCells';
 import { isRevoked, type C2CConfig, type C2CConnection } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
 import type { KeptList } from './useKeptList';
+
+/** What the routes that change a configuration ask for. */
+const WRITE = 'organizations:write';
 
 interface C2CConfigsTabProps {
   orgId: string;
@@ -29,6 +37,7 @@ export function C2CConfigsTab(props: C2CConfigsTabProps): JSX.Element {
 
 function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.Element {
   const { t } = useTranslation('common');
+  const scopeLabel = useScopeLabel();
   const canWrite = usePermissions().can('organizations', 'write');
   // The record as it was when the form or the question opened: the request goes to it.
   const [form, setForm] = useState<{ config: C2CConfig | null } | null>(null);
@@ -44,6 +53,23 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
     else noNewReason = t('stateParts.loading');
   }
 
+  // The configuration that is open is named in the address, so a reload opens it again.
+  const [params, write] = useHashParams(C2C_TABS);
+  const linkedId = params?.config?.[0];
+  const linked = linkedId === undefined ? undefined : configs.rows?.find((config) => config.id === linkedId);
+  const linkedMissing = linkedId !== undefined && !linked && configs.rows !== null && !configs.loading && !configs.error;
+  useEffect(() => {
+    if (linked && canWrite) setForm((open) => open ?? { config: linked });
+  }, [linked, canWrite]);
+  const openForm = (config: C2CConfig | null) => {
+    write({ config: config?.id ?? null });
+    setForm({ config });
+  };
+  const closeForm = () => {
+    write({ config: null });
+    setForm(null);
+  };
+
   const remove = async (config: C2CConfig) => {
     const { id, name } = config;
     setDeleteBusy(true);
@@ -58,14 +84,78 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
     if (outcome.kind !== 'signedOut') configs.reload();
   };
 
+  const usersText = (config: C2CConfig) =>
+    (config.targetUsers == null || Array.isArray(config.targetUsers)
+      ? t('longTail.c2c.C2CDashboard.targetUsersCount', { count: config.targetUsers?.length ?? 0 })
+      : t('longTail.c2c.C2CDashboard.targetUsersUnreadable'));
+  const columns: ListColumn<C2CConfig>[] = [
+    {
+      id: 'name', label: t('common:labels.name'), sortKey: 'name', card: 'title', locked: true,
+      exportValue: (config) => config.name,
+      cell: (config) => (
+        <div className="font-medium">
+          {config.name}
+          {removed.has(config.connectionId) && (
+            <p className="max-w-xs text-xs font-normal text-muted-foreground">
+              {t('longTail.c2c.C2CDashboard.configActions.connectionRemoved', { name: removed.get(config.connectionId) })}
+              {canWrite && config.isActive && ` ${t('longTail.c2c.C2CDashboard.configActions.switchOffRemoved')}`}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'scope', label: t('longTail.c2c.C2CDashboard.table.scope'), sortKey: 'scope', card: 'subtitle',
+      exportValue: (config) => scopeLabel(config.backupScope),
+      cell: (config) => scopeLabel(config.backupScope),
+    },
+    {
+      id: 'users', label: t('longTail.c2c.C2CDashboard.table.targetUsers'), sortKey: 'users',
+      exportValue: (config) => (Array.isArray(config.targetUsers) ? config.targetUsers.length : config.targetUsers == null ? 0 : null),
+      cell: usersText,
+    },
+    {
+      id: 'active', label: t('common:states.active'), sortKey: 'active',
+      exportValue: (config) => (config.isActive ? 0 : 1),
+      cell: (config) => (config.isActive
+        ? <span className="text-success-ink">{t('common:labels.yes')}</span>
+        : <span className="text-muted-foreground">{t('common:labels.no')}</span>),
+    },
+    {
+      id: 'created', label: t('common:labels.createdAt'), sortKey: 'created',
+      exportValue: (config) => config.createdAt,
+      cell: (config) => <DateCell value={config.createdAt} />,
+    },
+  ];
+
+  const withRow = (run: (config: C2CConfig) => void) => async (targets: ActionTargets<unknown>) => {
+    const config = targets.mode === 'ids' ? configs.rows?.find((row) => row.id === targets.ids[0]) : undefined;
+    if (config) run(config);
+  };
+  const actions: ObjectAction<C2CConfig, unknown>[] = [
+    {
+      id: 'edit', label: t('common:actions.edit'), permission: WRITE, surfaces: ['row'], primary: true,
+      appliesTo: () => true, run: withRow(openForm),
+    },
+    {
+      id: 'delete', label: t('common:actions.delete'), permission: WRITE, surfaces: ['row'], confirm: 'destructive',
+      appliesTo: () => true, run: withRow(setDeleting),
+    },
+  ];
+
   return (
     <div className="space-y-3">
+      {linkedMissing && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="c2c-config-link-missing">
+          {t('longTail.c2c.C2CDashboard.configActions.linkMissing')}
+        </p>
+      )}
       {canWrite && (
         <div className="flex flex-wrap items-center justify-end gap-3">
           {noNewReason && <p id="c2c-new-config-reason" className="text-xs text-muted-foreground">{noNewReason}</p>}
           <button
             type="button"
-            onClick={() => setForm({ config: null })}
+            onClick={() => openForm(null)}
             disabled={noNewReason !== null}
             aria-describedby={noNewReason ? 'c2c-new-config-reason' : undefined}
             className="inline-flex items-center gap-1 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
@@ -79,79 +169,25 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
         label={t('longTail.c2c.C2CDashboard.tabs.configs')}
         errorTitle={t('longTail.c2c.C2CDashboard.errors.loadConfigs')}
         emptyText={t('longTail.c2c.C2CDashboard.empty.configs')}
-        columns={canWrite ? 6 : 5}
+        columns={5}
         testId="c2c-configs"
       >
         {(rows, emptyText) => (
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-muted/50">
-                  <th className="px-4 py-3 text-left font-medium">{t('common:labels.name')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('longTail.c2c.C2CDashboard.table.scope')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('longTail.c2c.C2CDashboard.table.targetUsers')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('common:states.active')}</th>
-                  <th className="px-4 py-3 text-left font-medium">{t('common:labels.createdAt')}</th>
-                  {canWrite && <th className="px-4 py-3 text-right font-medium">{t('common:labels.actions')}</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={canWrite ? 6 : 5} className="px-4 py-8 text-center text-muted-foreground">{emptyText}</td>
-                  </tr>
-                ) : (
-                  rows.map((cfg) => (
-                    <tr key={cfg.id} className="border-b last:border-0 hover:bg-muted/30">
-                      <td className="px-4 py-3 font-medium">
-                        {cfg.name}
-                        {removed.has(cfg.connectionId) && (
-                          <p className="text-xs font-normal text-muted-foreground">
-                            {t('longTail.c2c.C2CDashboard.configActions.connectionRemoved', { name: removed.get(cfg.connectionId) })}
-                            {canWrite && cfg.isActive && ` ${t('longTail.c2c.C2CDashboard.configActions.switchOffRemoved')}`}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">{cfg.backupScope}</td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {cfg.targetUsers == null || Array.isArray(cfg.targetUsers)
-                          ? t('longTail.c2c.C2CDashboard.targetUsersCount', { count: cfg.targetUsers?.length ?? 0 })
-                          : t('longTail.c2c.C2CDashboard.targetUsersUnreadable')}
-                      </td>
-                      <td className="px-4 py-3">
-                        {cfg.isActive
-                          ? <span className="text-emerald-600 dark:text-emerald-400">{t('common:labels.yes')}</span>
-                          : <span className="text-muted-foreground">{t('common:labels.no')}</span>}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground"><DateCell value={cfg.createdAt} /></td>
-                      {canWrite && (
-                        <td className="px-4 py-3">
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              className={ROW_BUTTON}
-                              aria-label={t('longTail.c2c.C2CDashboard.configActions.editName', { name: cfg.name })}
-                              onClick={() => setForm({ config: cfg })}
-                            >
-                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {t('common:actions.edit')}
-                            </button>
-                            <button
-                              type="button"
-                              className={ROW_BUTTON}
-                              aria-label={t('longTail.c2c.C2CDashboard.configActions.deleteName', { name: cfg.name })}
-                              onClick={() => setDeleting(cfg)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('common:actions.delete')}
-                            </button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <ObjectList<C2CConfig>
+            listId="c2c-configs"
+            hashPrefix="configs"
+            label={t('longTail.c2c.C2CDashboard.tabs.configs')}
+            object={t('longTail.c2c.C2CDashboard.objects.configs')}
+            columns={columns}
+            defaultColumns={columns.map((column) => column.id)}
+            source={{ kind: 'static', rows }}
+            getRowId={(config) => config.id}
+            getRowLabel={(config) => config.name}
+            rowSelection={false}
+            actions={actions}
+            states={{ empty: <EmptyState title={emptyText} testId="c2c-configs-empty" /> }}
+            testId="c2c-configs-table"
+          />
         )}
       </KeptListRegion>
 
@@ -160,7 +196,7 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
           orgId={orgId}
           config={form.config}
           connections={connections}
-          onClose={() => setForm(null)}
+          onClose={closeForm}
           onSettled={configs.reload}
         />
       )}

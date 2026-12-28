@@ -1833,6 +1833,7 @@
           "active": "aktif",
           "completed": "tamamlandı",
           "failed": "başarısız oldu",
+          "cancelled": "iptal edildi",
           "error": "hatası",
           "revoked": "iptal edildi",
           "running": "çalışıyor",
@@ -1849,8 +1850,14 @@
         "tabs": {
           "connections": "Bağlantılar",
           "configs": "Yapılandırmalar",
-          "jobs": "İş İlanları",
+          "jobs": "İşler",
           "items": "Öğeler"
+        },
+        "objects": {
+          "connections": "bağlantı",
+          "configs": "yapılandırma",
+          "jobs": "iş",
+          "items": "öğe"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
@@ -1897,9 +1904,8 @@
         "syncNotImplemented": "Senkronizasyon işleri henüz uygulanmadı",
         "connectionActions": {
           "sync": "Senkronize et",
-          "syncName": "{{name}} bağlantısını senkronize et",
           "test": "Sına",
-          "testName": "{{name}} bağlantısını sına",
+          "testRunning": "Sınama sürüyor.",
           "testFailed": "\"{{name}}\" bağlantısı sınanamadı",
           "testUnknown": "\"{{name}}\" sınaması için yanıt gelmedi. Sonuç bilinmiyor.",
           "testNoMessage": "Sunucu bir ileti göndermedi.",
@@ -1907,7 +1913,6 @@
           "triedToken": "Breeze, Microsoft’tan geçerli bir erişim belirteci olup olmadığını veya yenisini alıp alamadığını denetledi. Hiçbir posta kutusu veya dosya okunmadı.",
           "triedStatus": "Breeze yalnızca kayıtlı duruma baktı. Sağlayıcıya bağlanmadı ve kimlik bilgilerini denemedi.",
           "checkedAt": "Denetlendi: {{time}}",
-          "removeName": "{{name}} bağlantısını kaldır",
           "removeTitle": "\"{{name}}\" bağlantısı kaldırılsın mı?",
           "removeMessage": "Breeze bağlantıyı iptal edildi olarak işaretler. Bağlantı bu listede kalır. Breeze sağlayıcıdaki erişimi geri almaz. Kaldırma işlemi geri alınamaz: yeniden kullanmak için bağlantıyı tekrar eklemeniz gerekir.",
           "uses": "Bu yapılandırmalar onu kullanıyor. Değiştirilmez ve silinmezler: etkin olan etkin kalır. Onları \"{{tab}}\" altında kapatın veya silin:",
@@ -1924,10 +1929,9 @@
           "new": "Yeni yapılandırma",
           "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
           "connectionsUnread": "Bağlantılar okunamadığı için şu anda yapılandırma oluşturulamıyor.",
+          "linkMissing": "Bu bağlantının gösterdiği yapılandırma bu listede yok.",
           "connectionRemoved": "Bağlantısı \"{{name}}\" kaldırıldı.",
           "switchOffRemoved": "Yapılandırmayı kapatın veya silin.",
-          "editName": "{{name}} yapılandırmasını düzenle",
-          "deleteName": "{{name}} yapılandırmasını sil",
           "deleteTitle": "\"{{name}}\" yapılandırması silinsin mi?",
           "deleteMessage": "Yapılandırma silinir ve geri getirilemez. Zaten işleri veya yedeklenmiş öğeleri varsa sunucu reddeder ve hiçbir şey silinmez.",
           "deleted": "\"{{name}}\" yapılandırması silindi",
@@ -1941,9 +1945,9 @@
         "itemTypes": {
           "email": "E-posta",
           "file": "Dosya",
-          "calendar": "Takvim",
+          "calendar_event": "Takvim",
           "contact": "İletişim",
-          "chat": "Sohbet"
+          "chat_message": "Sohbet"
         },
         "filterByUserEmail": "Kullanıcının tam e-posta adresi",
         "browseItems": "Öğelere göz at",
@@ -2048,7 +2052,7 @@
           "mailbox": "Exchange Posta Kutusu",
           "onedrive": "OneDrive",
           "sharepoint": "SharePoint",
-          "teams": "Takımlar",
+          "teams": "Teams",
           "gmail": "Gmail",
           "drive": "Google Drive",
           "calendar": "Takvim"
@@ -2076,7 +2080,8 @@
         "redirectingToMicrosoft": "Microsoft'a yönlendiriliyor...",
         "grantAccessWithMicrosoft": "Microsoft ile Erişim Verme",
         "validationUnavailable": "Bağlantı doğrulama henüz mevcut değil. Kurulumu tamamlamak için bağlantıyı kaydedin.",
-        "saveConnection": "Bağlantıyı Kaydet"
+        "saveConnection": "Bağlantıyı Kaydet",
+        "saved": "\"{{name}}\" bağlantısı kaydedildi"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2086,25 +2091,10 @@
         "description": "Geri yükleme henüz kullanılamıyor. Yedeklenen öğeleri arayabilir ve görüntüleyebilirsiniz.",
         "searchItems": "Öğeleri ara",
         "searchPlaceholder": "Konuyu veya dosya adını arayın",
-        "allTypes": "Tüm türler",
-        "itemTypes": {
-          "email": "E-posta",
-          "file": "Dosya",
-          "calendar_event": "Takvim",
-          "contact": "İletişim",
-          "chat_message": "Sohbet"
-        },
         "reset": "Sıfırla",
         "selectItems": "Öğeleri seçin",
         "shownOfTotal": "{{total}} öğeden {{shown}} tanesi gösteriliyor, {{selected}} seçili",
         "shownTotalUnknown": "{{shown}} öğe gösteriliyor, {{selected}} seçili. Daha fazlası olabilir.",
-        "table": {
-          "item": "Öğe",
-          "path": "Yol",
-          "size": "Boyut",
-          "date": "Tarih"
-        },
-        "emptySearch": "Mevcut aramayla eşleşen hiçbir yedek öğe yok.",
         "untitledItem": "Başlıksız öğe",
         "selectedItems": "Seçilen öğeler",
         "noUser": "Kullanıcı yok"

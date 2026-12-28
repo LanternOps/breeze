@@ -1833,6 +1833,7 @@
           "active": "aktiv",
           "completed": "abgeschlossen",
           "failed": "gescheitert",
+          "cancelled": "abgebrochen",
           "error": "Fehler",
           "revoked": "widerrufen",
           "running": "wird ausgeführt",
@@ -1847,6 +1848,12 @@
           "loadItems": "Elemente konnten nicht geladen werden"
         },
         "tabs": {
+          "connections": "Verbindungen",
+          "configs": "Konfigurationen",
+          "jobs": "Jobs",
+          "items": "Elemente"
+        },
+        "objects": {
           "connections": "Verbindungen",
           "configs": "Konfigurationen",
           "jobs": "Jobs",
@@ -1897,9 +1904,8 @@
         "syncNotImplemented": "Synchronisierungsjobs sind noch nicht implementiert",
         "connectionActions": {
           "sync": "Synchronisieren",
-          "syncName": "{{name}} synchronisieren",
           "test": "Testen",
-          "testName": "{{name}} testen",
+          "testRunning": "Der Test läuft.",
           "testFailed": "Die Verbindung „{{name}}“ konnte nicht getestet werden",
           "testUnknown": "Für den Test von „{{name}}“ kam keine Antwort. Das Ergebnis ist nicht bekannt.",
           "testNoMessage": "Der Server hat keine Meldung gesendet.",
@@ -1907,7 +1913,6 @@
           "triedToken": "Breeze hat geprüft, ob ein gültiges Zugriffstoken von Microsoft vorliegt oder ein neues geholt werden kann. Es wurden kein Postfach und keine Datei gelesen.",
           "triedStatus": "Breeze hat nur den gespeicherten Status angesehen. Der Anbieter wurde nicht kontaktiert und die Zugangsdaten wurden nicht ausprobiert.",
           "checkedAt": "Geprüft: {{time}}",
-          "removeName": "{{name}} entfernen",
           "removeTitle": "Verbindung „{{name}}“ entfernen?",
           "removeMessage": "Breeze markiert die Verbindung als widerrufen. Sie bleibt in dieser Liste. Breeze entzieht den Zugriff beim Anbieter nicht. Das Entfernen kann nicht rückgängig gemacht werden: Um sie wieder zu nutzen, müssen Sie die Verbindung neu hinzufügen.",
           "uses": "Diese Konfigurationen verwenden sie. Sie werden weder geändert noch gelöscht: Eine aktive bleibt aktiv. Schalten Sie sie unter „{{tab}}“ aus oder löschen Sie sie dort:",
@@ -1924,10 +1929,9 @@
           "new": "Neue Konfiguration",
           "needsConnection": "Fügen Sie zuerst eine Verbindung hinzu: Eine Konfiguration braucht eine, die nicht widerrufen ist.",
           "connectionsUnread": "Die Verbindungen konnten nicht gelesen werden, daher kann jetzt keine Konfiguration erstellt werden.",
+          "linkMissing": "Die Konfiguration, die dieser Link nennt, ist nicht in dieser Liste.",
           "connectionRemoved": "Ihre Verbindung „{{name}}“ wurde entfernt.",
           "switchOffRemoved": "Schalten Sie die Konfiguration aus oder löschen Sie sie.",
-          "editName": "{{name}} bearbeiten",
-          "deleteName": "{{name}} löschen",
           "deleteTitle": "Konfiguration „{{name}}“ löschen?",
           "deleteMessage": "Die Konfiguration wird gelöscht und kann nicht wiederhergestellt werden. Hat sie bereits Jobs oder gesicherte Elemente, lehnt der Server ab und es wird nichts gelöscht.",
           "deleted": "Die Konfiguration „{{name}}“ wurde gelöscht",
@@ -1941,9 +1945,9 @@
         "itemTypes": {
           "email": "E-Mail",
           "file": "Datei",
-          "calendar": "Kalender",
+          "calendar_event": "Kalender",
           "contact": "Kontakt",
-          "chat": "Chatten"
+          "chat_message": "Chatten"
         },
         "filterByUserEmail": "Vollständige E-Mail-Adresse des Benutzers",
         "browseItems": "Elemente durchsuchen",
@@ -2076,7 +2080,8 @@
         "redirectingToMicrosoft": "Weiterleitung an Microsoft...",
         "grantAccessWithMicrosoft": "Gewähren Sie Zugriff mit Microsoft",
         "validationUnavailable": "Die Verbindungsvalidierung ist noch nicht verfügbar. Speichern Sie die Verbindung, um die Einrichtung abzuschließen.",
-        "saveConnection": "Verbindung speichern"
+        "saveConnection": "Verbindung speichern",
+        "saved": "Die Verbindung „{{name}}“ wurde gespeichert"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2086,25 +2091,10 @@
         "description": "Die Wiederherstellung ist noch nicht verfügbar. Sie können die gesicherten Elemente suchen und ansehen.",
         "searchItems": "Elemente suchen",
         "searchPlaceholder": "Nach Betreff oder Dateiname suchen",
-        "allTypes": "Alle Arten",
-        "itemTypes": {
-          "email": "E-Mail",
-          "file": "Datei",
-          "calendar_event": "Kalender",
-          "contact": "Kontakt",
-          "chat_message": "Chatten"
-        },
         "reset": "Zurücksetzen",
         "selectItems": "Elemente auswählen",
         "shownOfTotal": "{{shown}} von {{total}} Elementen angezeigt, {{selected}} ausgewählt",
         "shownTotalUnknown": "{{shown}} Elemente angezeigt, {{selected}} ausgewählt. Es kann mehr geben.",
-        "table": {
-          "item": "Element",
-          "path": "Pfad",
-          "size": "Größe",
-          "date": "Datum"
-        },
-        "emptySearch": "Mit der aktuellen Suche stimmten keine Sicherungselemente überein.",
         "untitledItem": "Element ohne Titel",
         "selectedItems": "Ausgewählte Elemente",
         "noUser": "Kein Benutzer"

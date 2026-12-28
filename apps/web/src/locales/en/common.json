@@ -1833,6 +1833,7 @@
           "active": "active",
           "completed": "completed",
           "failed": "failed",
+          "cancelled": "cancelled",
           "error": "error",
           "revoked": "revoked",
           "running": "running",
@@ -1851,6 +1852,12 @@
           "configs": "Configs",
           "jobs": "Jobs",
           "items": "Items"
+        },
+        "objects": {
+          "connections": "connections",
+          "configs": "configurations",
+          "jobs": "jobs",
+          "items": "items"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
@@ -1897,9 +1904,8 @@
         "syncNotImplemented": "Sync jobs are not yet implemented",
         "connectionActions": {
           "sync": "Sync",
-          "syncName": "Sync {{name}}",
           "test": "Test",
-          "testName": "Test {{name}}",
+          "testRunning": "The test is running.",
           "testFailed": "The connection \"{{name}}\" could not be tested",
           "testUnknown": "No answer came for the test of \"{{name}}\". The result is not known.",
           "testNoMessage": "The server gave no message.",
@@ -1907,7 +1913,6 @@
           "triedToken": "Breeze checked whether it has a valid access token from Microsoft or can get a new one. It read no mailbox and no file.",
           "triedStatus": "Breeze looked only at the stored status. It did not contact the provider and did not try the credentials.",
           "checkedAt": "Checked: {{time}}",
-          "removeName": "Remove {{name}}",
           "removeTitle": "Remove the connection \"{{name}}\"?",
           "removeMessage": "Breeze marks the connection as revoked. It stays in this list. Breeze does not withdraw the access at the provider. A removal cannot be undone: to use it again, you have to add the connection again.",
           "uses": "These configurations use it. They are not changed and not deleted: an active one stays active. Switch them off or delete them under \"{{tab}}\":",
@@ -1924,10 +1929,9 @@
           "new": "New configuration",
           "needsConnection": "Add a connection first: a configuration needs one that is not revoked.",
           "connectionsUnread": "The connections could not be read, so no configuration can be created now.",
+          "linkMissing": "The configuration that this link names is not in this list.",
           "connectionRemoved": "Its connection \"{{name}}\" was removed.",
           "switchOffRemoved": "Switch the configuration off or delete it.",
-          "editName": "Edit {{name}}",
-          "deleteName": "Delete {{name}}",
           "deleteTitle": "Delete the configuration \"{{name}}\"?",
           "deleteMessage": "The configuration is deleted and cannot be brought back. If it already has jobs or backed-up items, the server refuses and nothing is deleted.",
           "deleted": "The configuration \"{{name}}\" was deleted",
@@ -1941,9 +1945,9 @@
         "itemTypes": {
           "email": "Email",
           "file": "File",
-          "calendar": "Calendar",
+          "calendar_event": "Calendar",
           "contact": "Contact",
-          "chat": "Chat"
+          "chat_message": "Chat"
         },
         "filterByUserEmail": "Whole email address of the user",
         "browseItems": "Browse items",
@@ -2076,7 +2080,8 @@
         "redirectingToMicrosoft": "Redirecting to Microsoft...",
         "grantAccessWithMicrosoft": "Grant Access with Microsoft",
         "validationUnavailable": "Connection validation is not yet available. Save the connection to finish setup.",
-        "saveConnection": "Save Connection"
+        "saveConnection": "Save Connection",
+        "saved": "The connection \"{{name}}\" was saved"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2086,25 +2091,10 @@
         "description": "Restore is not available yet. You can search and look at the backed-up items.",
         "searchItems": "Search items",
         "searchPlaceholder": "Search subject or file name",
-        "allTypes": "All types",
-        "itemTypes": {
-          "email": "Email",
-          "file": "File",
-          "calendar_event": "Calendar",
-          "contact": "Contact",
-          "chat_message": "Chat"
-        },
         "reset": "Reset",
         "selectItems": "Select items",
         "shownOfTotal": "{{shown}} of {{total}} items shown, {{selected}} selected",
         "shownTotalUnknown": "{{shown}} items shown, {{selected}} selected. There can be more.",
-        "table": {
-          "item": "Item",
-          "path": "Path",
-          "size": "Size",
-          "date": "Date"
-        },
-        "emptySearch": "No backup items matched the current search.",
         "untitledItem": "Untitled item",
         "selectedItems": "Selected items",
         "noUser": "No user"

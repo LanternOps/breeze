@@ -6,18 +6,15 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
 import FeatureGate from '../shared/FeatureGate';
 import { formatNumber } from '@/lib/i18n/format';
-import { ListPager } from '../shared/list/ListPager';
 import { useListSelection } from '../shared/list/useListSelection';
-import { MissingValue } from '../shared/states';
-import { DateCell, formatBytes } from './c2cCells';
+import { C2CItemsFilters } from './C2CItemsFilters';
+import { C2CItemsTable } from './C2CItemsTable';
 import type { C2CItem } from './c2cTypes';
-import { KeptListRegion } from './KeptListRegion';
-import { useC2cItems } from './useC2cItems';
+import { useC2cItems, useLocalItemsView } from './useC2cItems';
 
 type C2CRestoreDialogProps = {
   /** The organization the page showed when it opened this dialog. */
@@ -41,17 +38,11 @@ function C2CRestoreDialogBody({
 }: C2CRestoreDialogProps) {
   const { t } = useTranslation('common');
   const items = useC2cItems((query, signal) =>
-    fetchWithAuth(`/c2c/items?${query}`, { orgIdOverride: orgId, signal }));
+    fetchWithAuth(`/c2c/items?${query}`, { orgIdOverride: orgId, signal }), useLocalItemsView());
   // One key: a selection outlives other filters and pages, until Reset.
   const selection = useListSelection<C2CItem, never>({ getRowId: (item) => item.id, resetKey: orgId });
   const { selectedCount, clear: clearSelection } = selection;
   const selectedItems = Array.from(selection.tickedRows().values(), (ticked) => ticked.row);
-
-  const itemTypeLabel = (type: string) => {
-    const key = `longTail.c2c.C2CRestoreDialog.itemTypes.${type}`;
-    const label = t(/* i18n-dynamic */ key);
-    return label === key ? type : label;
-  };
 
   const rows = items.list.rows;
 
@@ -61,7 +52,7 @@ function C2CRestoreDialogBody({
       onClose={onClose}
       title={t('longTail.c2c.C2CRestoreDialog.title')}
       maxWidth="5xl"
-      className="overflow-hidden"
+      alignTop
     >
       <div className="flex items-center justify-between border-b px-6 py-4">
         <div>
@@ -81,38 +72,8 @@ function C2CRestoreDialogBody({
             <Search className="h-4 w-4" />
             {t('longTail.c2c.C2CRestoreDialog.searchItems')}
           </div>
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_220px_auto_auto]">
-            <label className="relative block">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                value={items.search}
-                onChange={(event) => items.setSearch(event.target.value)}
-                placeholder={t('longTail.c2c.C2CRestoreDialog.searchPlaceholder')}
-                className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm"
-              />
-            </label>
-            <select
-              value={items.itemType}
-              aria-label={t('common:labels.type')}
-              onChange={(event) => items.setItemType(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-            >
-              <option value="">{t('longTail.c2c.C2CRestoreDialog.allTypes')}</option>
-              <option value="email">{t('longTail.c2c.C2CRestoreDialog.itemTypes.email')}</option>
-              <option value="file">{t('longTail.c2c.C2CRestoreDialog.itemTypes.file')}</option>
-              <option value="calendar_event">{t('longTail.c2c.C2CRestoreDialog.itemTypes.calendar_event')}</option>
-              <option value="contact">{t('longTail.c2c.C2CRestoreDialog.itemTypes.contact')}</option>
-              <option value="chat_message">{t('longTail.c2c.C2CRestoreDialog.itemTypes.chat_message')}</option>
-            </select>
-            <input
-              type="text"
-              value={items.userEmail}
-              onChange={(event) => items.setUserEmail(event.target.value)}
-              aria-describedby="c2c-restore-user-hint"
-              placeholder={t('longTail.c2c.C2CDashboard.filterByUserEmail')}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-            />
+          <div className="flex flex-wrap items-center gap-3">
+            <C2CItemsFilters items={items} searchScope={t('longTail.c2c.C2CRestoreDialog.searchPlaceholder')} testId="c2c-restore-filter" />
             <button
               type="button"
               onClick={items.list.reload}
@@ -133,9 +94,6 @@ function C2CRestoreDialogBody({
               {t('longTail.c2c.C2CRestoreDialog.reset')}
             </button>
           </div>
-          <p id="c2c-restore-user-hint" className="text-xs text-muted-foreground">
-            {t('longTail.c2c.C2CDashboard.userFilterHint')}
-          </p>
         </section>
 
         <section className="space-y-3">
@@ -155,91 +113,21 @@ function C2CRestoreDialogBody({
               )}
             </div>
           </div>
-          <KeptListRegion
-            list={items.list}
+          <C2CItemsTable
+            items={items}
+            listId="c2c-restore-items"
             label={t('longTail.c2c.C2CRestoreDialog.selectItems')}
             errorTitle={t('longTail.c2c.C2CRestoreDialog.errors.loadBackupItems')}
-            emptyText={t('longTail.c2c.C2CRestoreDialog.emptySearch')}
-            columns={7}
             testId="c2c-restore-items"
-          >
-            {(shown, emptyText) => (
-              <div>
-            {items.older && (
-              <p className="border-b px-4 py-2 text-xs text-muted-foreground" data-testid="c2c-restore-items-older">
-                {t('longTail.c2c.C2CDashboard.olderRows')}
-              </p>
-            )}
-              <div className="max-h-[320px] overflow-auto rounded-lg border">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-background">
-                    <tr className="border-b bg-muted/50">
-                      <th className="w-12 px-4 py-3 text-left font-medium" />
-                      <th className="px-4 py-3 text-left font-medium">{t('longTail.c2c.C2CRestoreDialog.table.item')}</th>
-                      <th className="px-4 py-3 text-left font-medium">{t('common:labels.type')}</th>
-                      <th className="px-4 py-3 text-left font-medium">{t('common:labels.user')}</th>
-                      <th className="px-4 py-3 text-left font-medium">{t('longTail.c2c.C2CRestoreDialog.table.path')}</th>
-                      <th className="px-4 py-3 text-right font-medium">{t('longTail.c2c.C2CRestoreDialog.table.size')}</th>
-                      <th className="px-4 py-3 text-left font-medium">{t('longTail.c2c.C2CRestoreDialog.table.date')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
-                          {emptyText}
-                        </td>
-                      </tr>
-                    ) : (
-                      shown.map((item) => (
-                        <tr
-                          key={item.id}
-                          className={cn(
-                            'border-b last:border-0 hover:bg-muted/30',
-                            selection.isSelected(item.id) && 'bg-primary/5'
-                          )}
-                        >
-                          <td className="px-4 py-3">
-                            <input
-                              type="checkbox"
-                              checked={selection.isSelected(item.id)}
-                              aria-label={item.subjectOrName ?? t('longTail.c2c.C2CRestoreDialog.untitledItem')}
-                              onChange={() => selection.toggleRow(item)}
-                              className="h-4 w-4 rounded"
-                            />
-                          </td>
-                          <td className="max-w-[280px] px-4 py-3 font-medium text-foreground">
-                            <div className="truncate">{item.subjectOrName ?? t('longTail.c2c.C2CRestoreDialog.untitledItem')}</div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium text-primary">
-                              {itemTypeLabel(item.itemType)}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">{item.userEmail ?? <MissingValue reason="notReported" />}</td>
-                          <td className="max-w-[220px] px-4 py-3 text-muted-foreground">
-                            <div className="truncate">{item.parentPath ?? <MissingValue reason="notReported" />}</div>
-                          </td>
-                          <td className="px-4 py-3 text-right text-muted-foreground">{formatBytes(item.sizeBytes)}</td>
-                          <td className="px-4 py-3 text-muted-foreground"><DateCell value={item.itemDate} /></td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-                <ListPager
-                  page={items.page}
-                  pageSize={items.pageSize}
-                  total={items.list.total}
-                  pageRowCount={shown.length}
-                  onPageChange={items.setPage}
-                  onPageSizeChange={items.setPageSize}
-                  testId="c2c-restore-items-pager"
-                />
-              </div>
-            )}
-          </KeptListRegion>
+            selection={{
+              isSelected: selection.isSelected,
+              selectableReason: selection.selectableReason,
+              onToggleRow: (item, shiftKey) => selection.toggleRow(item, { shiftKey, pageRows: rows ?? [] }),
+              pageState: selection.pageState(rows ?? []),
+              onTogglePage: () => selection.togglePage(rows ?? []),
+              rowLabel: (item) => item.subjectOrName ?? t('longTail.c2c.C2CRestoreDialog.untitledItem'),
+            }}
+          />
         </section>
 
         <section className="space-y-3 rounded-lg border bg-muted/20 p-4">

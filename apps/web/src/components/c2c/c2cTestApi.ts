@@ -81,3 +81,8 @@ export const item = (id: string, subjectOrName = `Item ${id}`) => ({
   sizeBytes: 2048,
   itemDate: '2026-03-28T00:00:00.000Z',
 });
+
+// jsdom has no widths, so a list draws its table and its phone cards at once: every text of a row stands twice.
+/** A text of a row, once the list has it. The table comes first. */
+export const findCell = async (text: string | RegExp): Promise<HTMLElement> => (await screen.findAllByText(text))[0]!;
+export const getCell = (text: string | RegExp): HTMLElement => screen.getAllByText(text)[0]!;

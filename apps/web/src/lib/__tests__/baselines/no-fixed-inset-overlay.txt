@@ -12,7 +12,6 @@ components/automations/AutomationRunHistory.tsx
 components/automations/AutomationsPage.tsx
 components/backup/SLAConfigDialog.tsx
 components/backup/VaultConfigDialog.tsx
-components/c2c/C2CConnectionWizard.tsx
 components/cisHardening/CisBaselineForm.tsx
 components/devices/DeviceEdrPanel.tsx
 components/devices/DeviceSoftwareInventory.tsx

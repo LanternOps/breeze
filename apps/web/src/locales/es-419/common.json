@@ -1833,6 +1833,7 @@
           "active": "activo",
           "completed": "terminado",
           "failed": "fallido",
+          "cancelled": "cancelado",
           "error": "error",
           "revoked": "revocado",
           "running": "en ejecución",
@@ -1851,6 +1852,12 @@
           "configs": "Configuraciones",
           "jobs": "Trabajos",
           "items": "Elementos"
+        },
+        "objects": {
+          "connections": "conexiones",
+          "configs": "configuraciones",
+          "jobs": "trabajos",
+          "items": "elementos"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
@@ -1897,9 +1904,8 @@
         "syncNotImplemented": "Los trabajos de sincronización aún no están implementados",
         "connectionActions": {
           "sync": "Sincronizar",
-          "syncName": "Sincronizar {{name}}",
           "test": "Probar",
-          "testName": "Probar {{name}}",
+          "testRunning": "La prueba está en curso.",
           "testFailed": "No se pudo probar la conexión \"{{name}}\"",
           "testUnknown": "No llegó respuesta para la prueba de \"{{name}}\". No se conoce el resultado.",
           "testNoMessage": "El servidor no envió ningún mensaje.",
@@ -1907,7 +1913,6 @@
           "triedToken": "Breeze comprobó si tiene un token de acceso válido de Microsoft o si puede obtener uno nuevo. No leyó ningún buzón ni archivo.",
           "triedStatus": "Breeze solo miró el estado guardado. No contactó al proveedor ni probó las credenciales.",
           "checkedAt": "Comprobado: {{time}}",
-          "removeName": "Quitar {{name}}",
           "removeTitle": "¿Quitar la conexión \"{{name}}\"?",
           "removeMessage": "Breeze marca la conexión como revocada. Permanece en esta lista. Breeze no retira el acceso en el proveedor. Esta acción no se puede deshacer: para volver a usarla, debe agregar la conexión de nuevo.",
           "uses": "Estas configuraciones la usan. No se modifican ni se eliminan: una activa sigue activa. Desactívelas o elimínelas en \"{{tab}}\":",
@@ -1924,10 +1929,9 @@
           "new": "Nueva configuración",
           "needsConnection": "Agregue primero una conexión: una configuración necesita una que no esté revocada.",
           "connectionsUnread": "No se pudieron leer las conexiones, por lo que ahora no se puede crear ninguna configuración.",
+          "linkMissing": "La configuración que indica este enlace no está en esta lista.",
           "connectionRemoved": "Se quitó su conexión \"{{name}}\".",
           "switchOffRemoved": "Desactive la configuración o elimínela.",
-          "editName": "Editar {{name}}",
-          "deleteName": "Eliminar {{name}}",
           "deleteTitle": "¿Eliminar la configuración \"{{name}}\"?",
           "deleteMessage": "La configuración se elimina y no se puede recuperar. Si ya tiene trabajos o elementos respaldados, el servidor lo rechaza y no se elimina nada.",
           "deleted": "Se eliminó la configuración \"{{name}}\"",
@@ -1941,9 +1945,9 @@
         "itemTypes": {
           "email": "Correo electrónico",
           "file": "Archivo",
-          "calendar": "Calendario",
+          "calendar_event": "Calendario",
           "contact": "Contacto",
-          "chat": "Chat"
+          "chat_message": "Chat"
         },
         "filterByUserEmail": "Correo electrónico completo del usuario",
         "browseItems": "Explorar elementos",
@@ -2045,12 +2049,12 @@
         "manualDisplayNamePlaceholder": "Mi conexión M365",
         "selectBackupScope": "Seleccione qué respaldar",
         "scopes": {
-          "mailbox": "Buzón de intercambio",
+          "mailbox": "Buzón de Exchange",
           "onedrive": "OneDrive",
           "sharepoint": "SharePoint",
           "teams": "Teams",
           "gmail": "Gmail",
-          "drive": "Unidad Google",
+          "drive": "Google Drive",
           "calendar": "Calendario"
         },
         "useOwnAppRegistration": "O utilice su propia aplicación de registro",
@@ -2076,7 +2080,8 @@
         "redirectingToMicrosoft": "Redirigiendo a Microsoft...",
         "grantAccessWithMicrosoft": "Conceder acceso con Microsoft",
         "validationUnavailable": "La validación de la conexión aún no está disponible. Guarde la conexión para finalizar la configuración.",
-        "saveConnection": "Guardar conexión"
+        "saveConnection": "Guardar conexión",
+        "saved": "Se guardó la conexión \"{{name}}\""
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2086,25 +2091,10 @@
         "description": "La restauración aún no está disponible. Puede buscar y ver los elementos respaldados.",
         "searchItems": "Buscar elementos",
         "searchPlaceholder": "Buscar tema o nombre de archivo",
-        "allTypes": "Todos los tipos",
-        "itemTypes": {
-          "email": "Correo electrónico",
-          "file": "Archivo",
-          "calendar_event": "Calendario",
-          "contact": "Contacto",
-          "chat_message": "Chat"
-        },
         "reset": "Reiniciar",
         "selectItems": "Seleccionar elementos",
         "shownOfTotal": "{{shown}} de {{total}} elementos mostrados, {{selected}} seleccionados",
         "shownTotalUnknown": "{{shown}} elementos mostrados, {{selected}} seleccionados. Puede haber más.",
-        "table": {
-          "item": "Artículo",
-          "path": "Ruta",
-          "size": "Tamaño",
-          "date": "Fecha"
-        },
-        "emptySearch": "Ningún elemento de respaldo coincidió con la búsqueda actual.",
         "untitledItem": "Artículo sin título",
         "selectedItems": "Artículos seleccionados",
         "noUser": "Ningún usuario"

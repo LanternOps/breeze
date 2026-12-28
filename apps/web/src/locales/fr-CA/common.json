@@ -1833,6 +1833,7 @@
           "active": "Actif",
           "completed": "Achevé",
           "failed": "Échec",
+          "cancelled": "Annulé",
           "error": "Erreur",
           "revoked": "Annulé",
           "running": "En cours",
@@ -1850,6 +1851,12 @@
           "connections": "Connexions",
           "configs": "Configurations",
           "jobs": "Tâches",
+          "items": "éléments"
+        },
+        "objects": {
+          "connections": "connexions",
+          "configs": "configurations",
+          "jobs": "tâches",
           "items": "éléments"
         },
         "providers": {
@@ -1897,9 +1904,8 @@
         "syncNotImplemented": "Les tâches de synchronisation ne sont pas encore disponibles",
         "connectionActions": {
           "sync": "Synchroniser",
-          "syncName": "Synchroniser {{name}}",
           "test": "Tester",
-          "testName": "Tester {{name}}",
+          "testRunning": "Le test est en cours.",
           "testFailed": "La connexion « {{name}} » n’a pas pu être testée",
           "testUnknown": "Aucune réponse n’est arrivée pour le test de « {{name}} ». Le résultat est inconnu.",
           "testNoMessage": "Le serveur n’a transmis aucun message.",
@@ -1907,7 +1913,6 @@
           "triedToken": "Breeze a vérifié s’il détient un jeton d’accès valide de Microsoft ou s’il peut en obtenir un nouveau. Aucune boîte aux lettres ni aucun fichier n’a été lu.",
           "triedStatus": "Breeze a seulement regardé l’état enregistré. Il n’a pas communiqué avec le fournisseur ni essayé les identifiants.",
           "checkedAt": "Vérifié : {{time}}",
-          "removeName": "Retirer {{name}}",
           "removeTitle": "Retirer la connexion « {{name}} » ?",
           "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès chez le fournisseur. Ce retrait est irréversible : pour l’utiliser de nouveau, vous devez ajouter la connexion une nouvelle fois.",
           "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées : une configuration active reste active. Désactivez-les ou supprimez-les sous « {{tab}} » :",
@@ -1924,10 +1929,9 @@
           "new": "Nouvelle configuration",
           "needsConnection": "Ajoutez d’abord une connexion : une configuration en exige une qui n’est pas révoquée.",
           "connectionsUnread": "Les connexions n’ont pas pu être lues; aucune configuration ne peut être créée pour l’instant.",
+          "linkMissing": "La configuration indiquée par ce lien n’est pas dans cette liste.",
           "connectionRemoved": "Sa connexion « {{name}} » a été retirée.",
           "switchOffRemoved": "Désactivez la configuration ou supprimez-la.",
-          "editName": "Modifier {{name}}",
-          "deleteName": "Supprimer {{name}}",
           "deleteTitle": "Supprimer la configuration « {{name}} » ?",
           "deleteMessage": "La configuration est supprimée et ne peut pas être récupérée. Si elle a déjà des tâches ou des éléments sauvegardés, le serveur refuse et rien n’est supprimé.",
           "deleted": "La configuration « {{name}} » a été supprimée",
@@ -1941,9 +1945,9 @@
         "itemTypes": {
           "email": "Courriel",
           "file": "Fichier",
-          "calendar": "Calendrier",
+          "calendar_event": "Calendrier",
           "contact": "Contact",
-          "chat": "Conversation"
+          "chat_message": "Conversation"
         },
         "filterByUserEmail": "Adresse courriel complète de l’utilisateur",
         "browseItems": "Parcourir les éléments",
@@ -2045,7 +2049,7 @@
         "manualDisplayNamePlaceholder": "Ma connexion M365",
         "selectBackupScope": "Sélectionnez ce que vous souhaitez sauvegarder",
         "scopes": {
-          "mailbox": "Boîte aux lettres d’échange",
+          "mailbox": "Boîte aux lettres Exchange",
           "onedrive": "OneDrive",
           "sharepoint": "SharePoint",
           "teams": "Teams",
@@ -2076,7 +2080,8 @@
         "redirectingToMicrosoft": "Redirection vers Microsoft...",
         "grantAccessWithMicrosoft": "Accorder l’accès avec Microsoft",
         "validationUnavailable": "La validation de la connexion n’est pas encore disponible. enregistrez la connexion pour finir la configuration.",
-        "saveConnection": "Enregistrer la connexion"
+        "saveConnection": "Enregistrer la connexion",
+        "saved": "La connexion « {{name}} » a été enregistrée"
       },
       "C2CRestoreDialog": {
         "errors": {
@@ -2086,25 +2091,10 @@
         "description": "La restauration n’est pas encore offerte. Vous pouvez rechercher et consulter les éléments sauvegardés.",
         "searchItems": "Rechercher des éléments",
         "searchPlaceholder": "Rechercher par objet ou nom de fichier",
-        "allTypes": "Tous types",
-        "itemTypes": {
-          "email": "Courriel",
-          "file": "Fichier",
-          "calendar_event": "Calendrier",
-          "contact": "Contact",
-          "chat_message": "Conversation"
-        },
         "reset": "Réinitialiser",
         "selectItems": "Éléments sélectionnés",
         "shownOfTotal": "{{shown}} éléments affichés sur {{total}}, {{selected}} sélectionnés",
         "shownTotalUnknown": "{{shown}} éléments affichés, {{selected}} sélectionnés. Il peut y en avoir d’autres.",
-        "table": {
-          "item": "élément",
-          "path": "Chemin",
-          "size": "Taille",
-          "date": "Date"
-        },
-        "emptySearch": "Aucun élément de sauvegarde ne correspondait à la recherche actuelle.",
         "untitledItem": "élément sans titre",
         "selectedItems": "Éléments sélectionnés",
         "noUser": "Aucun utilisateur"
