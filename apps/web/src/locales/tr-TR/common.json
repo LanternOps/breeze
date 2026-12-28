@@ -709,10 +709,10 @@
     "reason": "Sebep (isteğe bağlı)",
     "revoke": "İptal Et",
     "revoked": "İptal edildi",
-    "revoking": "İptal ediliyor…",
+    "never": "Hiçbir zaman",
     "errors": {
       "network": "Ağ hatası. Lütfen tekrar deneyin.",
-      "revokeNetwork": "İptal sırasında ağ hatası"
+      "revoke": "Erişim iptal edilemedi. Lütfen tekrar deneyin."
     },
     "approval": {
       "title": "Onay akışını test edin",
@@ -761,12 +761,15 @@
       "description": "Breeze mobil uygulamasıyla eşleştirdiğiniz telefonlar ve tabletler. Bu cihazlar sizin adınıza yüksek riskli MCP isteklerini onaylayabilir. Artık kullanmadığınız tüm cihazları iptal edin.",
       "empty": "Eşleştirilmiş cihaz yok",
       "emptyDescription": "Breeze mobil uygulamasını yükleyin ve bir cihazı eşleştirmek için oturum açın. Onaylar daha sonra telefonunuzda görünecektir.",
+      "loadFailed": "Güvenilir cihazlarınız yüklenemedi",
       "thisDevice": "Bu cihaz",
+      "unknownDevice": "Bilinmeyen cihaz",
       "blocked": "Engellendi",
       "platform": "Platform",
+      "appVersion": "uygulama sürümü {{version}}",
       "lastActive": "Son aktif",
       "revokeElsewhere": "Başka bir cihazdan iptal et",
-      "revokedToast": "Cihaz iptal edildi.",
+      "revokedToast": "{{device}} iptal edildi.",
       "revokeTitle": "{{device}} iptal edilsin mi?",
       "revokeDescription": "Cihazın push jetonları hemen silinir ve uçuş sırasındaki onaylar başarısız olur. Uygulamayı tekrar kullanmak için oturum açarak yeniden eşleştirme yapmanız gerekir.",
       "onlyDeviceTitle": "Bu sizin tek güvenilir cihazınızdır.",
@@ -779,6 +782,7 @@
       "description": "Sizin adınıza hareket etme yetkisi verdiğiniz AI istemcileri (Claude.ai, ChatGPT, Cursor, …). Erişimi istediğiniz zaman iptal edin; jetonlar 10 dakika içinde çalışmayı durdurur.",
       "empty": "Bağlı uygulama yok",
       "emptyDescription": "Bir Claude.ai sohbetine, ChatGPT'ye, Cursor'a veya başka bir MCP istemcisine yetki verdiğinizde, daha sonra iptal edebilmeniz için burada görünecektir.",
+      "loadFailed": "Bağlı uygulamalarınız yüklenemedi",
       "authorized": "Yetkili",
       "lastUsed": "Son kullanılan",
       "lastDecision": "Son karar",

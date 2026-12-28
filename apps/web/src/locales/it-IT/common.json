@@ -709,10 +709,10 @@
     "reason": "Motivo (facoltativo)",
     "revoke": "Revoca",
     "revoked": "Revocato",
-    "revoking": "Revoca…",
+    "never": "Mai",
     "errors": {
       "network": "Errore di rete. Riprova.",
-      "revokeNetwork": "Errore di rete durante la revoca"
+      "revoke": "Non è stato possibile revocare l’accesso. Riprova."
     },
     "approval": {
       "title": "Testa il flusso di approvazione",
@@ -761,12 +761,15 @@
       "description": "Telefoni e tablet che hai accoppiato con l'app mobile Breeze. Questi dispositivi possono approvare richieste MCP ad alto rischio per tuo conto. Revoca qualsiasi dispositivo che non usi più.",
       "empty": "Nessun dispositivo accoppiato",
       "emptyDescription": "Installa l'app mobile Breeze e accedi per associare un dispositivo. Le approvazioni verranno quindi visualizzate sul tuo telefono.",
+      "loadFailed": "Impossibile caricare i tuoi dispositivi affidabili",
       "thisDevice": "Questo dispositivo",
+      "unknownDevice": "Dispositivo sconosciuto",
       "blocked": "Bloccato",
       "platform": "Piattaforma",
+      "appVersion": "versione app {{version}}",
       "lastActive": "Ultimo attivo",
       "revokeElsewhere": "Revoca da un altro dispositivo",
-      "revokedToast": "Dispositivo revocato.",
+      "revokedToast": "{{device}}: accesso revocato.",
       "revokeTitle": "Revoca {{device}}?",
       "revokeDescription": "I token push del dispositivo verranno cancellati immediatamente e qualsiasi approvazione in corso non riuscirà. Per utilizzare nuovamente l'app dovrai associarla di nuovo effettuando l'accesso.",
       "onlyDeviceTitle": "Questo è il tuo unico dispositivo affidabile.",
@@ -779,6 +782,7 @@
       "description": "Client AI (Claude.ai, ChatGPT, Cursor, …) che hai autorizzato ad agire per tuo conto. Revoca l'accesso in qualsiasi momento — i token smettono di funzionare entro 10 minuti.",
       "empty": "Nessuna app connessa",
       "emptyDescription": "Quando autorizzi una chat Claude.ai, ChatGPT, Cursor o qualsiasi altro client MCP, apparirà qui in modo da poterlo revocare in seguito.",
+      "loadFailed": "Impossibile caricare le tue app connesse",
       "authorized": "Autorizzato",
       "lastUsed": "Ultimo usato",
       "lastDecision": "Ultima decisione",

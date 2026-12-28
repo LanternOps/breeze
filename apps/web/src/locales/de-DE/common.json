@@ -709,10 +709,10 @@
     "reason": "Grund (optional)",
     "revoke": "Widerrufen",
     "revoked": "Widerrufen",
-    "revoking": "Wird widerrufen…",
+    "never": "Nie",
     "errors": {
       "network": "Netzwerkfehler. Bitte versuchen Sie es erneut.",
-      "revokeNetwork": "Netzwerkfehler beim Widerrufen"
+      "revoke": "Der Zugriff konnte nicht widerrufen werden. Bitte versuchen Sie es erneut."
     },
     "approval": {
       "title": "Genehmigungsablauf testen",
@@ -761,12 +761,15 @@
       "description": "Mobiltelefone und Tablets, die Sie mit der Breeze Mobile-App gekoppelt haben. Diese Geräte können in Ihrem Namen MCP-Anfragen mit hohem Risiko genehmigen. Widerrufen Sie nicht mehr verwendete Geräte.",
       "empty": "Keine gekoppelten Geräte",
       "emptyDescription": "Installieren Sie die Breeze Mobile-App und melden Sie sich an, um ein Gerät zu koppeln. Genehmigungen werden anschließend auf Ihrem Mobilgerät angezeigt.",
+      "loadFailed": "Ihre vertrauenswürdigen Geräte konnten nicht geladen werden",
       "thisDevice": "Dieses Gerät",
+      "unknownDevice": "Unbekanntes Gerät",
       "blocked": "Gesperrt",
       "platform": "Plattform",
+      "appVersion": "App-Version {{version}}",
       "lastActive": "Zuletzt aktiv",
       "revokeElsewhere": "Von einem anderen Gerät widerrufen",
-      "revokedToast": "Gerät widerrufen.",
+      "revokedToast": "{{device}} widerrufen.",
       "revokeTitle": "{{device}} widerrufen?",
       "revokeDescription": "Die Push-Token des Geräts werden sofort gelöscht und laufende Genehmigungen schlagen fehl. Um die App erneut zu verwenden, müssen Sie das Gerät bei einer Anmeldung neu koppeln.",
       "onlyDeviceTitle": "Dies ist Ihr einziges vertrauenswürdiges Gerät.",
@@ -779,6 +782,7 @@
       "description": "KI-Clients (Claude.ai, ChatGPT, Cursor, …), die Sie autorisiert haben, in Ihrem Namen zu handeln. Der Zugriff kann jederzeit widerrufen werden – Tokens funktionieren dann nach spätestens 10 Minuten nicht mehr.",
       "empty": "Keine verbundenen Apps",
       "emptyDescription": "Wenn Sie einen Claude.ai-Chat, ChatGPT, Cursor oder einen anderen MCP-Client autorisieren, wird dieser hier angezeigt und kann später widerrufen werden.",
+      "loadFailed": "Ihre verbundenen Apps konnten nicht geladen werden",
       "authorized": "Autorisiert",
       "lastUsed": "Zuletzt verwendet",
       "lastDecision": "Letzte Entscheidung",

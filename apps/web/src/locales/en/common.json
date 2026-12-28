@@ -709,10 +709,10 @@
     "reason": "Reason (optional)",
     "revoke": "Revoke",
     "revoked": "Revoked",
-    "revoking": "Revoking…",
+    "never": "Never",
     "errors": {
       "network": "Network error. Please try again.",
-      "revokeNetwork": "Network error during revoke"
+      "revoke": "The access could not be revoked. Please try again."
     },
     "approval": {
       "title": "Test the approval flow",
@@ -761,12 +761,15 @@
       "description": "Phones and tablets you've paired with the Breeze mobile app. These devices can approve high-risk MCP requests on your behalf. Revoke any device you no longer use.",
       "empty": "No paired devices",
       "emptyDescription": "Install the Breeze mobile app and sign in to pair a device. Approvals will then surface on your phone.",
+      "loadFailed": "Your trusted devices could not be loaded",
       "thisDevice": "This device",
+      "unknownDevice": "Unknown device",
       "blocked": "Blocked",
       "platform": "Platform",
+      "appVersion": "app {{version}}",
       "lastActive": "Last active",
       "revokeElsewhere": "Revoke from another device",
-      "revokedToast": "Device revoked.",
+      "revokedToast": "{{device}} revoked.",
       "revokeTitle": "Revoke {{device}}?",
       "revokeDescription": "The device's push tokens are wiped immediately and any in-flight approvals will fail. To use the app again you'll need to re-pair from a sign-in.",
       "onlyDeviceTitle": "This is your only trusted device.",
@@ -779,6 +782,7 @@
       "description": "AI clients (Claude.ai, ChatGPT, Cursor, …) you've authorized to act on your behalf. Revoke access at any time — tokens stop working within 10 minutes.",
       "empty": "No connected apps",
       "emptyDescription": "When you authorize a Claude.ai chat, ChatGPT, Cursor, or any other MCP client, it will appear here so you can revoke it later.",
+      "loadFailed": "Your connected apps could not be loaded",
       "authorized": "Authorized",
       "lastUsed": "Last used",
       "lastDecision": "Last decision",

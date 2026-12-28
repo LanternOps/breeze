@@ -218,6 +218,9 @@ const TARGET_GLOBS = [
   // Bulk scan (aggregate outcome, exempt by marker) and bulk install (runAction).
   'src/components/patches/patchBulkRequests.ts',
   'src/components/settings/RolesPage.tsx',
+  // Revoking a phone or an app of one's own account ends its access.
+  'src/components/account/MobileDevicesPage.tsx',
+  'src/components/account/MyConnectedAppsPage.tsx',
   // AI agent policy rows: a bare fetchWithAuth POST here would silently ship
   // an unreported failure on the surface that governs autonomous agents.
   'src/components/settings/AiAgentsPage.tsx',

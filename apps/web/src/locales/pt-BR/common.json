@@ -709,10 +709,10 @@
     "reason": "Motivo (opcional)",
     "revoke": "Revogar",
     "revoked": "Revogado",
-    "revoking": "Revogando…",
+    "never": "Nunca",
     "errors": {
       "network": "Erro de rede. Tente novamente.",
-      "revokeNetwork": "Erro de rede durante a revogação"
+      "revoke": "Não foi possível revogar o acesso. Tente novamente."
     },
     "approval": {
       "title": "Testar o fluxo de aprovação",
@@ -761,12 +761,15 @@
       "description": "Telefones e tablets pareados com o aplicativo Breeze Mobile. Esses dispositivos podem aprovar solicitações MCP de alto risco em seu nome. Revogue os dispositivos que não usa mais.",
       "empty": "Nenhum dispositivo pareado",
       "emptyDescription": "Instale o aplicativo Breeze Mobile e entre para parear um dispositivo. As aprovações aparecerão no seu telefone.",
+      "loadFailed": "Não foi possível carregar seus dispositivos confiáveis",
       "thisDevice": "Este dispositivo",
+      "unknownDevice": "Dispositivo desconhecido",
       "blocked": "Bloqueado",
       "platform": "Plataforma",
+      "appVersion": "versão do app {{version}}",
       "lastActive": "Última atividade",
       "revokeElsewhere": "Revogue em outro dispositivo",
-      "revokedToast": "Dispositivo revogado.",
+      "revokedToast": "{{device}}: acesso revogado.",
       "revokeTitle": "Revogar {{device}}?",
       "revokeDescription": "Os tokens de notificação do dispositivo serão apagados imediatamente e aprovações em andamento falharão. Para usar o aplicativo novamente, será necessário pareá-lo em um novo login.",
       "onlyDeviceTitle": "Este é seu único dispositivo confiável.",
@@ -779,6 +782,7 @@
       "description": "Clientes de IA (Claude.ai, ChatGPT, Cursor, …) que você autorizou a agir em seu nome. Revogue o acesso a qualquer momento — os tokens param de funcionar em até 10 minutos.",
       "empty": "Nenhum aplicativo conectado",
       "emptyDescription": "Ao autorizar uma conversa no Claude.ai, ChatGPT, Cursor ou outro cliente MCP, ele aparecerá aqui para que você possa revogá-lo depois.",
+      "loadFailed": "Não foi possível carregar seus aplicativos conectados",
       "authorized": "Autorizado",
       "lastUsed": "Usado pela última vez",
       "lastDecision": "Última decisão",

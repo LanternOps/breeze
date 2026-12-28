@@ -709,10 +709,10 @@
     "reason": "Razón (opcional)",
     "revoke": "Revocar",
     "revoked": "Revocado",
-    "revoking": "Revocando…",
+    "never": "Nunca",
     "errors": {
       "network": "Error de red. Inténtelo de nuevo.",
-      "revokeNetwork": "Error de red durante la revocación"
+      "revoke": "No se pudo revocar el acceso. Inténtelo de nuevo."
     },
     "approval": {
       "title": "Probar el flujo de aprobación",
@@ -761,12 +761,15 @@
       "description": "Teléfonos y tabletas que haya vinculado con la aplicación móvil Breeze. Estos dispositivos pueden aprobar solicitudes MCP de alto riesgo en su nombre. Revoque cualquier dispositivo que ya no utilice.",
       "empty": "No hay dispositivos emparejados",
       "emptyDescription": "Instale la aplicación móvil Breeze e inicie sesión para vincular un dispositivo. Las aprobaciones aparecerán en su teléfono.",
-      "thisDevice": "este dispositivo",
+      "loadFailed": "No se pudieron cargar sus dispositivos confiables",
+      "thisDevice": "Este dispositivo",
+      "unknownDevice": "Dispositivo desconocido",
       "blocked": "Bloqueado",
       "platform": "Plataforma",
+      "appVersion": "versión de la app {{version}}",
       "lastActive": "Último activo",
       "revokeElsewhere": "Revocar desde otro dispositivo",
-      "revokedToast": "Dispositivo revocado.",
+      "revokedToast": "{{device}}: acceso revocado.",
       "revokeTitle": "¿Revocar {{device}}?",
       "revokeDescription": "Los tokens de inserción del dispositivo se borran inmediatamente y cualquier aprobación en vuelo fallará. Para volver a utilizar la aplicación, deberá volver a vincularla desde un inicio de sesión.",
       "onlyDeviceTitle": "Este es su único dispositivo confiable.",
@@ -779,6 +782,7 @@
       "description": "Clientes de IA (Claude.ai, ChatGPT, Cursor, …) que autorizaste para actuar en tu nombre. Revoca el acceso en cualquier momento: los tokens dejan de funcionar en un plazo de 10 minutos.",
       "empty": "No hay aplicaciones conectadas",
       "emptyDescription": "Cuando autorizas un chat Claude.ai, ChatGPT, Cursor o cualquier otro cliente MCP, aparecerá aquí para que puedas revocarlo más tarde.",
+      "loadFailed": "No se pudieron cargar sus aplicaciones conectadas",
       "authorized": "Autorizado",
       "lastUsed": "último usado",
       "lastDecision": "Última decisión",
