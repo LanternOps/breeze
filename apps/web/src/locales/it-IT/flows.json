@@ -69,7 +69,8 @@
     "schedule": "Pianificazione",
     "event": "Evento",
     "webhook": "Webhook",
-    "manual": "Manuale"
+    "manual": "Manuale",
+    "unknown": "Un avvio che questa versione non riconosce"
   },
   "detail": {
     "back": "Torna ai flussi",

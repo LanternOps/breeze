@@ -69,7 +69,8 @@
     "schedule": "Agendamento",
     "event": "Evento",
     "webhook": "Webhook",
-    "manual": "Manual"
+    "manual": "Manual",
+    "unknown": "Um início que esta versão não reconhece"
   },
   "detail": {
     "back": "Voltar aos fluxos",

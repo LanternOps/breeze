@@ -248,7 +248,9 @@ export function flowTriggersOf(doc: FlowDocument): FlowJobTrigger[] {
 
 /** The flow's webhook trigger, when it has one (at most one in either version). */
 export function flowWebhookTriggerOf(doc: FlowDocument): Extract<FlowJobTrigger, { kind: 'webhook' }> | null {
-  return flowTriggersOf(doc).find((t) => t.kind === 'webhook') ?? null;
+  // The web app calls this on a document it did not parse: a v1 trigger of an unknown kind gives no list.
+  const triggers: FlowJobTrigger[] | undefined = flowTriggersOf(doc);
+  return triggers?.find((t) => t.kind === 'webhook') ?? null;
 }
 
 /** Minutes in which a device runs at most once for this flow; 0 for a v1 document, which has no quiet period. */
@@ -256,15 +258,28 @@ export function flowQuietPeriodMinutes(doc: FlowDocument): number {
   return doc.version === 2 ? doc.quietPeriodMinutes : 0;
 }
 
-/** Every trigger in the single-trigger display shape; an on-demand flow gives one `manual`. */
-export function flowTriggerViews(doc: FlowDocument): Array<FlowDocumentV1['trigger']> {
-  if (doc.version !== 2) return [doc.trigger];
+/** A trigger as it is shown; `unknown` is a kind that a newer version stored and this one cannot parse. */
+export type FlowTriggerView = FlowDocumentV1['trigger'] | { type: 'unknown'; kind: string };
+
+/**
+ * Every trigger in the single-trigger display shape; an on-demand flow gives one `manual`.
+ * The API sends a stored document as it is, so the default branches are reached at run time
+ * although the types rule them out.
+ */
+export function flowTriggerViews(doc: FlowDocument): FlowTriggerView[] {
+  if (doc.version !== 2) {
+    switch (doc.trigger.type) {
+      case 'schedule': case 'event': case 'webhook': case 'manual': return [doc.trigger];
+      default: return [{ type: 'unknown', kind: (doc.trigger as { type: string }).type }];
+    }
+  }
   if (doc.triggers.length === 0) return [{ type: 'manual' }];
-  return doc.triggers.map((t) => {
+  return doc.triggers.map((t): FlowTriggerView => {
     switch (t.kind) {
       case 'schedule': return { type: 'schedule', cron: t.cron, timezone: t.timezone };
       case 'event': return { type: 'event', event: t.eventType, filter: t.filter };
       case 'webhook': return { type: 'webhook', auth: t.auth, ...(t.orgResolver ? { orgResolver: t.orgResolver } : {}) };
+      default: return { type: 'unknown', kind: (t as { kind: string }).kind };
     }
   });
 }

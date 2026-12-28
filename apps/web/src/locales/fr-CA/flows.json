@@ -69,7 +69,8 @@
     "schedule": "Planification",
     "event": "Événement",
     "webhook": "Webhook",
-    "manual": "Manuel"
+    "manual": "Manuel",
+    "unknown": "Un démarrage que cette version ne connaît pas"
   },
   "detail": {
     "back": "Retour aux flux",

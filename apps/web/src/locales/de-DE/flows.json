@@ -69,7 +69,8 @@
     "schedule": "Zeitplan",
     "event": "Ereignis",
     "webhook": "Webhook",
-    "manual": "Manuell"
+    "manual": "Manuell",
+    "unknown": "Ein Start, den diese Version nicht kennt"
   },
   "detail": {
     "back": "Zurück zu den Abläufen",

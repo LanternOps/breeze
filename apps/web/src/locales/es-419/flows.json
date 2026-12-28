@@ -69,7 +69,8 @@
     "schedule": "Programación",
     "event": "Evento",
     "webhook": "Webhook",
-    "manual": "Manual"
+    "manual": "Manual",
+    "unknown": "Un inicio que esta versión no reconoce"
   },
   "detail": {
     "back": "Volver a los flujos",
