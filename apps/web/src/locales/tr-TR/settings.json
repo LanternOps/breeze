@@ -9073,6 +9073,7 @@
     "graceWarning": "{{expiresAt}} tarihinde sona erdi — ek süre {{graceUntil}} tarihine kadar",
     "noExpiry": "Hiçbir zaman",
     "noLimits": "—",
+    "noCap": "Sınırsız",
     "reason": "Neden: {{reason}}",
     "features": {
       "onboarding_supervisor": {

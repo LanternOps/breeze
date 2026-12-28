@@ -9073,6 +9073,7 @@
     "graceWarning": "Scaduta il {{expiresAt}} — periodo di tolleranza fino al {{graceUntil}}",
     "noExpiry": "Mai",
     "noLimits": "—",
+    "noCap": "Nessun limite",
     "reason": "Motivo: {{reason}}",
     "features": {
       "onboarding_supervisor": {

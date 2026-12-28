@@ -9073,6 +9073,7 @@
     "graceWarning": "Venció el {{expiresAt}} — período de gracia hasta el {{graceUntil}}",
     "noExpiry": "Nunca",
     "noLimits": "—",
+    "noCap": "Sin límite",
     "reason": "Motivo: {{reason}}",
     "features": {
       "onboarding_supervisor": {

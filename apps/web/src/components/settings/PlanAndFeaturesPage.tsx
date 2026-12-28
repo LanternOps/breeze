@@ -79,19 +79,20 @@ function isExpiredWithinGrace(e: ClientEntitlement, now: number): boolean {
   return Number.isFinite(expires) && Number.isFinite(grace) && expires <= now && grace > now;
 }
 
-// A null limit value means "no cap" (e.g. verified_library.maxVerifiedPackages),
-// rendered with the same placeholder as an absent limits object.
-function formatLimitValue(key: string, value: unknown, none: string): string {
-  if (value === null || value === undefined) return none;
+/** `noCap` is said for null ("no cap", e.g. verified_library.maxVerifiedPackages), `unknown` for a value that is absent. */
+type LimitWords = { noCap: string; unknown: string };
+function formatLimitValue(key: string, value: unknown, words: LimitWords): string {
+  if (value === null) return words.noCap;
+  if (value === undefined) return words.unknown;
   if (typeof value === 'number') return /Cents(?![a-z])/.test(key) ? formatCurrency(value / 100) : formatNumber(value);
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
 }
 
 // A limit this version has no name for (a newer API) is shown in words made from its key.
-function limitPairs(limits: unknown, labels: Record<string, string>, none: string): string[] {
+function limitPairs(limits: unknown, labels: Record<string, string>, words: LimitWords): string[] {
   if (!limits || typeof limits !== 'object' || Array.isArray(limits)) return [];
-  return Object.entries(limits as Record<string, unknown>).map(([k, v]) => `${labels[k] ?? humanizeFieldPath(k)}: ${formatLimitValue(k, v, none)}`);
+  return Object.entries(limits as Record<string, unknown>).map(([k, v]) => `${labels[k] ?? humanizeFieldPath(k)}: ${formatLimitValue(k, v, words)}`);
 }
 
 export default function PlanAndFeaturesPage() {
@@ -238,7 +239,7 @@ export default function PlanAndFeaturesPage() {
                   // A key the API did not return (older API) is shown locked —
                   // never included by default.
                   const state: ClientEntitlement['state'] = entry?.state ?? 'disabled';
-                  const pairs = limitPairs(entry?.limits, limitLabels, t('planAndFeatures.noLimits'));
+                  const pairs = limitPairs(entry?.limits, limitLabels, { noCap: t('planAndFeatures.noCap'), unknown: t('planAndFeatures.noLimits') });
                   const inGrace = entry ? isExpiredWithinGrace(entry, now) : false;
                   return (
                     <tr key={key} className="align-top" data-testid={`entitlement-row-${key}`}>

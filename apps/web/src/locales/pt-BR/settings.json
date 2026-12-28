@@ -9073,6 +9073,7 @@
     "graceWarning": "Expirou em {{expiresAt}} — carência até {{graceUntil}}",
     "noExpiry": "Nunca",
     "noLimits": "—",
+    "noCap": "Sem limite",
     "reason": "Motivo: {{reason}}",
     "features": {
       "onboarding_supervisor": {

@@ -9073,6 +9073,7 @@
     "graceWarning": "Abgelaufen am {{expiresAt}} — Kulanzfrist bis {{graceUntil}}",
     "noExpiry": "Nie",
     "noLimits": "—",
+    "noCap": "Unbegrenzt",
     "reason": "Grund: {{reason}}",
     "features": {
       "onboarding_supervisor": {
