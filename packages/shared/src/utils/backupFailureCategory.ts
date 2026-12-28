@@ -70,9 +70,10 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
     pattern: /\bdisk_full: /,
   },
   {
-    // A publish or helper error can wrap the server's manifest size limit.
+    // A publish or helper error can wrap the size limit of the server or of the
+    // manifest format.
     category: 'configuration',
-    pattern: /\bmanifest_over_server_cap\b/i,
+    pattern: /\bmanifest_over_(?:server_cap|format_limit)\b/i,
   },
   {
     category: 'device_offline',
