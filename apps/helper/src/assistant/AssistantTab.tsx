@@ -58,10 +58,27 @@ function TalkToPersonButton({ className, ref }: { className: string; ref?: Ref<H
   );
 }
 
+/** Opens an empty request form. */
+function SendRequestButton({ className }: { className: string }) {
+  const t = useT();
+  const { go } = useShellNav();
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={() => {
+        useRequestsStore.getState().show({ kind: 'form', focus: true });
+        go('requests');
+      }}
+    >
+      {t('assistant.sendRequest')}
+    </button>
+  );
+}
+
 function AssistantUnavailable() {
   const t = useT();
   const caps = useCapabilities();
-  const { go } = useShellNav();
   const talk = useRef<HTMLButtonElement>(null);
   // Cards in this chat stay usable while the assistant cannot answer.
   const cards = useChatStore((s) => s.messages).filter((m) => m.role === 'request_proposal' && m.proposalId);
@@ -71,16 +88,7 @@ function AssistantUnavailable() {
       {caps.requests === 'on' && (
         <>
           <div className="ws-request-actions">
-            <button
-              type="button"
-              className="ws-button-primary"
-              onClick={() => {
-                useRequestsStore.getState().show({ kind: 'form', focus: true });
-                go('requests');
-              }}
-            >
-              {t('assistant.sendRequest')}
-            </button>
+            <SendRequestButton className="ws-button-primary" />
             <TalkToPersonButton ref={talk} className="ws-button-ghost" />
           </div>
           {cards.map((m) => (
@@ -96,6 +104,10 @@ function AssistantChat() {
   const t = useT();
   const { draft, setDraft } = useChatDraft();
   const { sessionId, error, isFlagged, clearMessages, flagSession } = useChatStore();
+  const requestsOn = useCapabilities().requests === 'on';
+  // The server has no model to answer with: a code, not a sentence (#14420).
+  // The chat stays, because the next message may well be answered.
+  const noModel = error === 'ai_unavailable';
   const [showHistory, setShowHistory] = useState(false);
   const principal = usePrincipal();
   const principalBlocked = useChatStore((s) => s.principalBlocked);
@@ -158,7 +170,8 @@ function AssistantChat() {
 
       {error && (
         <div className="helper-error-banner">
-          <span>{error}</span>
+          <span>{noModel ? t('assistant.unavailable') : error}</span>
+          {noModel && requestsOn && <SendRequestButton className="helper-btn helper-btn-sm" />}
           <button onClick={() => useChatStore.setState({ error: null })} className="helper-btn-close">
             ×
           </button>
