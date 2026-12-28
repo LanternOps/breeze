@@ -1,6 +1,6 @@
 ---
 title: Self-service apps in Breeze Assist
-status: OD-1 to OD-5 are settled (2026-12-28). In review
+status: Approved 2026-12-28. OD-1 to OD-5 are settled as recommended
 date: 2026-12-27
 issues: "#15484 (this spec)"
 related: "#10276 (Intune side), #13121 (self-service scripts), #8835 (primary user), #8485, #12587, #12648"
