@@ -476,7 +476,7 @@ The agent reads the apps of each user who is signed in and remembers them after 
 Breeze observes these apps only:
 
 - Software policies, removals from the inventory, and software alerts do not count them.
-- They are not checked for known vulnerabilities yet.
+- Only these apps are checked for known vulnerabilities: 3D Viewer, App Installer, Gaming Services, MPEG-2 Video Extension, Notepad, Outlook for Windows, Paint, Photos, WebP Image Extension and Windows App. The number of open findings can rise after an upgrade. For other apps, such as the new Teams, no finding does not mean that the app is up to date.
 - Breeze does not update or uninstall them. The API answers `409` with the code `SOFTWARE_STORE_APP`.
 
 ### Inventory Source Types

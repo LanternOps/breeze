@@ -9,6 +9,7 @@
 
 import curatedJson from './__fixtures__/cpe-translations.json';
 import cpedictJson from './__fixtures__/cpe-dictionary.json';
+import storeAppsJson from './__fixtures__/store-app-products.json';
 
 // Raise this when a rule or a dictionary entry changes: cached matches from an older
 // version are resolved again.
@@ -349,4 +350,31 @@ export function resolve(
     matchedVia: 'token',
     tokensMatched: best.score,
   };
+}
+
+/**
+ * Store apps (#15369) by lowercase package name, with the name of their MSRC product.
+ * By name and not by CPE, because several MSRC products can share one CPE.
+ *
+ * Add an app only when its package version counts like MSRC's fixed version and one
+ * product covers it on every Windows version. Left out for that reason: Teams, Microsoft
+ * 365 Copilot, Power Automate, Snipping Tool, Windows Terminal, and the HEIF, HEVC, Raw
+ * and Web Media extensions.
+ */
+const STORE_APPS = new Map(storeAppsJson.map((app) => [app.package.toLowerCase(), app]));
+
+export const STORE_APP_PACKAGES: readonly string[] = [...STORE_APPS.keys()];
+
+/**
+ * The product of a package in the Store dictionary, or undefined for any other name.
+ * Such a package matches its own product or nothing, never a product with similar words.
+ */
+export function resolveStoreApp(lookupName: string, vendor: string | null, index: CatalogIndex): Resolution | undefined {
+  const app = STORE_APPS.get(lookupName);
+  if (!app) return undefined;
+  if (vendor && !vendorAgrees(vendor, app.vendor)) return NONE;
+  const productId = index.byExactName.get(normalizeDisplayName(app.product));
+  const product = productId ? index.meta.get(productId) : undefined;
+  if (!productId || !product || !vendorAgrees(product.catalogVendor, app.vendor)) return { ...NONE, matchedVia: 'dictionary' };
+  return { productId, cpe: product.cpe, confidence: 'curated', matchedVia: 'dictionary', tokensMatched: 0 };
 }

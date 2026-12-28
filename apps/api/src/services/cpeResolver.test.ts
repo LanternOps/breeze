@@ -33,6 +33,7 @@ import {
   parseCpe,
   isWellFormedCpe,
   resolve,
+  resolveStoreApp,
   type CatalogProduct,
 } from './cpeResolver';
 
@@ -453,5 +454,33 @@ describe('resolve - Layer B (token) + guardrails', () => {
     });
     const r = resolve('Acme Console', 'Acme', malformed, new Map());
     expect(r.confidence).toBe('none');
+  });
+});
+
+describe('resolveStoreApp - Store apps by package name (#15369)', () => {
+  const product = (id: string, normalizedName: string, normalizedVendor = 'microsoft'): CatalogProduct => ({ id, normalizedName, normalizedVendor, cpe: null });
+  const idx = buildCatalogIndex([
+    product('p-notepad', 'Windows Notepad'),
+    product('p-teams', 'Microsoft Teams for Desktop'),
+    product('p-photos', 'Microsoft Photos', 'acme'),
+  ]);
+
+  it('matches a listed package to its MSRC product, also without a publisher', () => {
+    for (const vendor of ['microsoft corporation', null, '']) {
+      expect(resolveStoreApp('microsoft.windowsnotepad', vendor, idx)).toMatchObject({ productId: 'p-notepad', confidence: 'curated', matchedVia: 'dictionary' });
+    }
+  });
+
+  it('matches nothing for another publisher, a product of another vendor or one missing in the catalog', () => {
+    expect(resolveStoreApp('microsoft.windowsnotepad', 'acme', idx)?.productId).toBeNull();
+    expect(resolveStoreApp('microsoft.windows.photos', 'microsoft corporation', idx)?.productId).toBeNull();
+    expect(resolveStoreApp('microsoft.paint', 'microsoft corporation', idx)?.productId).toBeNull();
+  });
+
+  it.each([
+    'msteams', 'microsoft.microsoftofficehub', 'microsoft.powerautomatedesktop', 'microsoft.screensketch', 'microsoft.windowsterminal',
+    'microsoft.heifimageextension', 'microsoft.hevcvideoextension', 'microsoft.rawimageextension', 'microsoft.webmediaextensions',
+  ])('%s is not in the dictionary: its versions cannot be compared yet', (name) => {
+    expect(resolveStoreApp(name, 'microsoft corporation', idx)).toBeUndefined();
   });
 });

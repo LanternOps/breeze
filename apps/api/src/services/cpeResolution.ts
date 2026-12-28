@@ -4,7 +4,7 @@ import { db, withSystemDbAccessContext } from '../db';
 import { softwareInventory, softwareProducts, softwareProductResolutions } from '../db/schema';
 import { vulnerabilityMatchedSoftware } from './softwareInventoryScope';
 import {
-  RESOLVER_VERSION, buildCatalogIndex, loadCuratedDictionary, normalizeDisplayName, resolve,
+  RESOLVER_VERSION, buildCatalogIndex, loadCuratedDictionary, normalizeDisplayName, resolve, resolveStoreApp,
   type CatalogProduct, type ResolutionConfidence,
 } from './cpeResolver';
 
@@ -75,7 +75,7 @@ export async function refreshResolutionCache(): Promise<Record<ResolutionConfide
       const dedupeKey = `${k.lookupName}\0${k.lookupVendor ?? ''}`;
       if (settledKeys.has(dedupeKey)) continue;
 
-      const r = resolve(k.sampleName, k.lookupVendor, index, curated);
+      const r = resolveStoreApp(k.lookupName, k.lookupVendor, index) ?? resolve(k.sampleName, k.lookupVendor, index, curated);
       counts[r.confidence] += 1;
 
       await db

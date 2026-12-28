@@ -50,6 +50,7 @@ beforeEach(async () => {
     { name: 'VLC', version: '3.0', vendor: 'VideoLAN' },
     { name: 'VLC', version: '4.0', vendor: 'VideoLAN', scope: 'user' },
     { name: 'Microsoft.Paint', version: '11.0.0.0', vendor: 'Microsoft Corporation', scope: 'store' },
+    { name: 'MSTeams', version: '25.0.0.0', vendor: 'Microsoft Corporation', scope: 'store' },
   ]);
   expect(decision.acceptedForInventory).toBe(true);
 });
@@ -57,7 +58,7 @@ beforeEach(async () => {
 describe('per-user programs in the software inventory (#15396)', () => {
   it('stores the scope, and NULL when the agent sends none', async () => {
     const rows = await getTestDb().select().from(softwareInventory).where(eq(softwareInventory.deviceId, device.id));
-    expect(rows.map((r) => `${r.name} ${r.version} ${r.scope}`).sort()).toEqual(['Microsoft.Paint 11.0.0.0 store', 'VLC 3.0 null', 'VLC 4.0 user', 'Zoom 6.1 user']);
+    expect(rows.map((r) => `${r.name} ${r.version} ${r.scope}`).sort()).toEqual(['MSTeams 25.0.0.0 store', 'Microsoft.Paint 11.0.0.0 store', 'VLC 3.0 null', 'VLC 4.0 user', 'Zoom 6.1 user']);
   });
 
   it('the table refuses any other scope', async () => {
@@ -76,15 +77,16 @@ describe('per-user programs in the software inventory (#15396)', () => {
     expect(alert.passed).toBe(false);
   });
 
-  it('a Store app is not matched against known vulnerabilities', async () => {
+  it('of the Store apps only those in the dictionary are matched against known vulnerabilities', async () => {
     const products = await getTestDb().insert(softwareProducts)
-      .values(['Microsoft.Paint', 'VLC'].map((name) => ({ name, vendor: 'x', normalizedName: name.toLowerCase(), normalizedVendor: 'x' })))
+      .values(['MSTeams', 'VLC'].map((name) => ({ name, vendor: 'x', normalizedName: name.toLowerCase(), normalizedVendor: 'x' })))
       .returning({ id: softwareProducts.id });
     expect(products).toHaveLength(2);
     await refreshResolutionCache();
     const names = (await getTestDb().select({ name: softwareProductResolutions.lookupName }).from(softwareProductResolutions)).map((r) => r.name);
     expect(names).toContain('vlc');
-    expect(names).not.toContain('microsoft.paint');
+    expect(names).toContain('microsoft.paint');
+    expect(names).not.toContain('msteams');
   });
 
   it('a blocklist does not judge them, but still judges the machine-wide copy', async () => {

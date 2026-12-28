@@ -4,19 +4,23 @@
  * #15369). They are shown and searched, but never judged by a software policy
  * and never the target of an uninstall or update.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { softwareInventory } from '../db/schema';
+import { STORE_APP_PACKAGES } from './cpeResolver';
 
 /** Rows Breeze may act on. NULL is machine-wide or an agent without the field. */
 export const machineWideSoftware = () => sql`coalesce(${softwareInventory.scope}, 'machine') = 'machine'`;
 
 /**
- * Rows that are matched against known vulnerabilities. Store apps are not yet:
- * their package names (`Microsoft.WindowsNotepad`) must only match through
- * curated entries, not by shared words.
+ * Rows that are matched against known vulnerabilities. Of the Store apps only
+ * those in the Store dictionary: a package name such as `Microsoft.WindowsNotepad`
+ * must not match by shared words.
  */
-export const vulnerabilityMatchedSoftware = () => sql`${softwareInventory.scope} IS DISTINCT FROM 'store'`;
+export const vulnerabilityMatchedSoftware = () => or(
+  sql`${softwareInventory.scope} IS DISTINCT FROM 'store'`,
+  inArray(sql`lower(trim(${softwareInventory.name}))`, [...STORE_APP_PACKAGES]),
+);
 
 const REFUSALS = {
   user: {

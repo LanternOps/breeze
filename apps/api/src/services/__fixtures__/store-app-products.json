@@ -1,0 +1,12 @@
+[
+  {"package": "Microsoft.DesktopAppInstaller", "vendor": "microsoft", "product": "App Installer"},
+  {"package": "Microsoft.GamingServices", "vendor": "microsoft", "product": "Xbox Gaming Services"},
+  {"package": "Microsoft.Microsoft3DViewer", "vendor": "microsoft", "product": "3D Viewer"},
+  {"package": "Microsoft.MPEG2VideoExtension", "vendor": "microsoft", "product": "MPEG-2 Video Extension"},
+  {"package": "Microsoft.OutlookForWindows", "vendor": "microsoft", "product": "Outlook for Windows"},
+  {"package": "Microsoft.Paint", "vendor": "microsoft", "product": "Microsoft Paint"},
+  {"package": "Microsoft.WebpImageExtension", "vendor": "microsoft", "product": "WebP Image Extension"},
+  {"package": "Microsoft.Windows.Photos", "vendor": "microsoft", "product": "Microsoft Photos"},
+  {"package": "Microsoft.WindowsNotepad", "vendor": "microsoft", "product": "Windows Notepad"},
+  {"package": "MicrosoftCorporationII.Windows365", "vendor": "microsoft", "product": "Windows App Client for Windows Desktop"}
+]
