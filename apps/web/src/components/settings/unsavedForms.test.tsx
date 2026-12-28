@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useHashTab } from '../../lib/useHashState';
 import { UnsavedFormsContext, useUnsavedForm, useUnsavedForms } from './unsavedForms';
 import { asksBeforeLeaving } from './unsavedFormsFixture';
@@ -67,6 +69,33 @@ describe('useUnsavedForms', () => {
       await waitFor(() => expect(screen.getByTestId('tab')).toHaveTextContent('two'));
       expect(window.location.hash).toBe('#two');
       expect(asksBeforeLeaving()).toBe(false);
+    });
+
+    // Chromium calls the listeners on window in the order they were added, capture or not.
+    // The page listens from its layout effect, so before the guard.
+    it('asks in a browser that calls the page before the guard', async () => {
+      const { addEventListener, removeEventListener } = window;
+      const inOrder = (original: typeof addEventListener) => (name: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) =>
+        original.call(window, name, listener, name === 'hashchange' ? true : options);
+      vi.spyOn(window, 'addEventListener').mockImplementation(inOrder(addEventListener));
+      vi.spyOn(window, 'removeEventListener').mockImplementation(inOrder(removeEventListener as typeof addEventListener));
+      // Our own committed file, which every layout loads before anything else listens.
+      // eslint-disable-next-line no-new-func -- executes the trusted file under test
+      new Function(readFileSync(join(process.cwd(), 'public/same-page-history.js'), 'utf8'))();
+      const { unmount } = render(<Page />);
+      try {
+        type('First', 'a');
+        act(() => { window.location.hash = '#two'; });
+        expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+        expect(window.location.hash).toBe('#one');
+        expect(screen.getByLabelText('First')).toHaveValue('a');
+        fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+        await waitFor(() => expect(screen.getByTestId('tab')).toHaveTextContent('two'));
+      } finally {
+        unmount();
+        vi.restoreAllMocks();
+        delete (window as { __breezeSamePageHistory?: unknown }).__breezeSamePageHistory;
+      }
     });
 
     it('does not ask without edits', async () => {
