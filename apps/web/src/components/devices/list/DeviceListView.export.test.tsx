@@ -276,6 +276,17 @@ describe('DeviceListView: grid view', () => {
     expect(server.queries[0]).toMatchObject({ page: 1, class: 'agent' });
   });
 
+  it('ticks a card into the bulk bar, and does not open the device', async () => {
+    serve(120);
+    const open = vi.fn();
+    renderView({ gridCard: (row) => <div key={row.rowId} onClick={open} data-testid={`card-${row.hostname}`}>{row.hostname}</div> });
+    await screen.findByTestId('card-host-1');
+    const box = within(screen.getByTestId(`${LIST}-grid`)).getByRole('checkbox', { name: 'Select host-1' });
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('1 selected');
+    expect(open).not.toHaveBeenCalled();
+  });
 });
 
 /** A list server whose answer to each list read the test decides (the nth read, from 1). */

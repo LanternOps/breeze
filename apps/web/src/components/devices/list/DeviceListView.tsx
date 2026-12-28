@@ -1071,20 +1071,27 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   if (!ready) return null;
 
-  const renderGrid = (rows: DeviceRow[]) => {
+  const renderGrid = (rows: DeviceRow[], select?: (row: DeviceRow) => ReactNode) => {
     if (!gridCard) return null;
+    // Beside the card, not in it: a press anywhere on the card opens the device.
+    const card = (row: DeviceRow) => (select ? (
+      <div className="flex items-start gap-2">
+        <div className="pt-4">{select(row)}</div>
+        <div className="min-w-0 flex-1">{gridCard(row)}</div>
+      </div>
+    ) : gridCard(row));
     // Columns wide enough for a name beside the card's Connect button and menu, never wider than the page.
     return (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" data-testid={`${testId}-grid`}>
         {rows.map((row) => {
           const parts = linkGroups.gridParts(row.id);
-          if (parts === undefined) return <div key={row.rowId} className="contents" data-focus-row={row.rowId}>{gridCard(row)}</div>;
+          if (parts === undefined) return <div key={row.rowId} className="contents" data-focus-row={row.rowId}>{card(row)}</div>;
           // A VM host carries its guests' toggle; a grouped device follows its
           // group's lead, with a small caption naming it (#14460, #14464, #14506).
           return (
             <div key={row.rowId} className="space-y-1" data-focus-row={row.rowId}>
               {parts.above}
-              {gridCard(row)}
+              {card(row)}
               {parts.below}
             </div>
           );

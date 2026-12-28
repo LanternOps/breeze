@@ -1321,6 +1321,63 @@ describe('ObjectList: arranged rows (#14460)', () => {
     expect(within(screen.getByTestId('grid')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['f0', 'f2', 'f3']);
   });
 
+  describe('the grid body and the selection', () => {
+    const grid = (rows: Fruit[], select?: (row: Fruit) => React.ReactNode) => (
+      <ol data-testid="grid">{rows.map((r) => <li key={r.id}>{select?.(r)}{r.id}</li>)}</ol>
+    );
+    const box = (id: string) => screen.getByTestId(`fruit-list-body-select-${id}`) as HTMLInputElement;
+    const count = () => screen.queryByTestId('fruit-list-bulk-count');
+
+    it('ticks rows one by one, by range and as a page, into the bulk bar of the table', async () => {
+      const { source, calls } = serverSource();
+      const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(5), total: 3214 });
+      const page = screen.getByRole('checkbox', { name: 'Select all on this page' }) as HTMLInputElement;
+      fireEvent.click(box('f1'));
+      expect(count()).toHaveTextContent('1 selected');
+      expect(page.indeterminate).toBe(true);
+      fireEvent.click(box('f3'), { shiftKey: true });
+      expect(count()).toHaveTextContent('3 selected');
+      fireEvent.click(page);
+      expect(count()).toHaveTextContent('5 selected');
+      expect(page).toBeChecked();
+      expect(screen.getByTestId('fruit-list-select-all-matching')).toBeInTheDocument();
+      // The same rows are ticked when the page goes back to the table.
+      rerender(<ObjectList {...props} renderBody={undefined} />);
+      expect(screen.getByTestId('fruit-list-table-select-f3')).toBeChecked();
+      expect(count()).toHaveTextContent('5 selected');
+    });
+
+    it('is worked with the keyboard', async () => {
+      const user = userEvent.setup();
+      const { source, calls } = serverSource();
+      renderList({ source, actions: [action({ id: 'Peel' })], renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      box('f0').focus();
+      await user.keyboard(' ');
+      expect(box('f0')).toBeChecked();
+      await user.tab();
+      expect(box('f1')).toHaveFocus();
+    });
+
+    it('says why a row cannot be ticked', async () => {
+      const { source, calls } = serverSource();
+      renderList({ source, isSelectable: (row) => row.id !== 'f1' || { reason: 'Not ripe' }, renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      expect(box('f0')).toBeEnabled();
+      expect(box('f1')).toBeDisabled();
+      expect(box('f1')).toHaveAttribute('title', 'Not ripe');
+    });
+
+    it('draws no checkbox in a list that takes no selection', async () => {
+      const { source, calls } = serverSource();
+      renderList({ source, rowSelection: false, renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      expect(screen.getByTestId('grid')).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    });
+  });
+
   it('passes each arranged row\'s lead and line to the table', async () => {
     const { source, calls } = serverSource();
     renderList({
