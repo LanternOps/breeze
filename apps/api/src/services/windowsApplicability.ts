@@ -84,6 +84,21 @@ export function parseMsrcWindowsProduct(productName: string, fixedVersion: strin
   return SERVER_PRODUCT.test(name) ? { family: 'server', buildMajor: fixed.buildMajor, arch: 'x64' } : null;
 }
 
+// The start of a Windows 10 or later name; not an ADK or HLK "for Windows 11".
+const WINDOWS_NAME = /^Windows (?:\d|Server\b)/i;
+/** Builds of Windows 8.1, Server 2012 R2 and older: known, and left out on purpose. */
+const OLDER_WINDOWS_BUILD = /^6\.\d\./;
+
+/**
+ * Looks like Windows itself, but `parseMsrcWindowsProduct` cannot read the name
+ * or the build: a spelling that MSRC did not use before.
+ */
+export function isUnreadWindowsProduct(productName: string, fixedVersion: string): boolean {
+  return WINDOWS_NAME.test(productName.trim())
+    && !OLDER_WINDOWS_BUILD.test(fixedVersion.trim())
+    && parseMsrcWindowsProduct(productName, fixedVersion) === null;
+}
+
 /**
  * MSRC's `SubType`, without spaces and case: the documents of 2023 to 2025 write
  * the hotpatch as "SecurityHotpatchUpdate", "Security HotPatch Update" and

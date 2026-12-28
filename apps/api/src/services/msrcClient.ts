@@ -3,6 +3,9 @@ import { assertSomeValidCveIds, isValidCveId, warnMalformedCveIds } from './cveI
 
 const BASE_URL = 'https://api.msrc.microsoft.com/cvrf/v3.0';
 
+/** Start of the name of a product that the document lists by id only. */
+export const UNRESOLVED_PRODUCT = 'ProductID ';
+
 export interface MsrcRecord {
   cveId: string;
   productName: string;
@@ -223,7 +226,7 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
 
         records.push({
           cveId,
-          productName: productNames.get(productId) ?? `ProductID ${productId}`,
+          productName: productNames.get(productId) ?? `${UNRESOLVED_PRODUCT}${productId}`,
           cpe: productCpes.get(productId) ?? null,
           cvssScore,
           cvssVector,
