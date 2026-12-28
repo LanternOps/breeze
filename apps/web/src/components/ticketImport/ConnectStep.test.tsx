@@ -196,3 +196,30 @@ describe('ConnectStep — an existing source (#8313 W6)', () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 });
+
+describe('ConnectStep — why a button is off', () => {
+  const reason = (testId: string) => {
+    const id = screen.getByTestId(testId).getAttribute('aria-describedby');
+    return id ? document.getElementById(id)?.textContent ?? '' : '';
+  };
+
+  it('names what a new source still needs', () => {
+    route({ 'GET /partner-service-principals': () => json(200, { data: [] }) });
+    render(<ConnectStep modules={modules} sources={[]} source={null} onCreated={vi.fn()} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+    expect(reason('ticket-import-connect-submit')).toBe('Still needed: Label, Base URL, and API token');
+    fill();
+    expect(screen.getByTestId('ticket-import-connect-submit')).toBeEnabled();
+    expect(reason('ticket-import-connect-submit')).toBe('');
+  });
+
+  it('names what an existing source still needs', () => {
+    const { unmount } = render(<ConnectStep modules={modules} sources={[]} source={sourceDetail({ hasCredentials: false })} onCreated={vi.fn()} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+    expect(reason('ticket-import-source-save')).toBe('Still needed: New API token');
+    unmount();
+    render(<ConnectStep modules={modules} sources={[]} source={sourceDetail()} onCreated={vi.fn()} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('ticket-import-source-label'), { target: { value: ' ' } });
+    fireEvent.change(screen.getByTestId('ticket-import-source-base-url-input'), { target: { value: '' } });
+    expect(screen.getByTestId('ticket-import-source-save')).toBeDisabled();
+    expect(reason('ticket-import-source-save')).toBe('Still needed: Label and Base URL');
+  });
+});

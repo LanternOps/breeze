@@ -4068,6 +4068,19 @@
     "disconnectedNotShadowable": "Bağlantısı kesilen oturumlar görüntülenemiyor; yakalanacak aktif masaüstü yok",
     "cancel": "İptal"
   },
+  "deviceOptionPicker": {
+    "search": "Cihaz ara",
+    "loading": "Cihazlar yükleniyor…",
+    "stale": "Cihaz seçenekleri güncelleniyor. İşlem bitene kadar gösterilen adlar güncel değildir.",
+    "failed": "Cihazlar yüklenemedi.",
+    "unresolved_one": "Seçilen bir cihaz erişim kapsamınızda bulunamadı.",
+    "unresolved_other": "Seçilen {{count}} cihaz erişim kapsamınızda bulunamadı.",
+    "truncated": "Bu eksiksiz seçim gönderilmeden önce daha fazla cihaz yüklenmelidir.",
+    "empty": "Cihaz bulunamadı.",
+    "choices": "Cihaz seçenekleri",
+    "loadMore": "Daha fazla yükle",
+    "selectAll": "Tümünü seç"
+  },
   "possibleReplacementBanner": {
     "decommissionFailed": "Eski cihaz çıkarılamadı",
     "decommissionOldDevice": "Eski cihazı çıkar",
