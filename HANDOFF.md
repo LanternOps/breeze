@@ -107,8 +107,8 @@ All ran on the final code, `3e741abd8e`.
 ## Not verified
 
 - The full API typecheck, the whole API unit suite and the other integration files. **Without a pull request no CI has run on this branch.**
+- **The agent's half of point 1: read, not run.** The agent branch at `5f982eae51` writes `openPorts: null` with the web check where it does not know the ports, which matches this side. Earlier commits of that branch leave the key out; such a host is read as an older agent's and loses its stored ports after a port scan, so only agents built from `5f982eae51` or later should be used with this.
 - Both halves together, or any real device.
-- **The agent's half of point 1.** At `353f8dd8d1` the agent branch still leaves `openPorts` out where it should now send `null`. Until it changes, such a host is read as an older agent's and loses its stored ports after a port scan.
 - Two scans writing the same host at the same moment (one SQL statement; no concurrency test).
 - The web pages with the new key: checked by reading only, in round 1.
 
