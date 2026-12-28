@@ -70,7 +70,8 @@ import { DeviceClassSegment } from '../DeviceClassSegment';
 import { ListOptionsOrgContext, listOptionsOrgId } from '../listOptionsOrg';
 import { useOrgStore } from '../../../stores/orgStore';
 import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
-import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
+import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type PageRule, type QuickFilter } from '../DeviceFilterToolbar';
+import { V2_FILTER_FIELDS } from '../filterFields';
 import { PageFilterFieldsContext } from '../pageFilterFields';
 import RestartBitLockerChoiceBox from '../RestartBitLockerChoiceBox';
 import { isRestartAction, restartBitLockerAnswer, restartReachesWindows } from '../restartBitLockerChoice';
@@ -305,13 +306,31 @@ export function presetPinnedFields(preset: FilterConditionGroup | null): string[
   return fields;
 }
 
+const CATALOG_KEYS: ReadonlySet<string> = new Set(V2_FILTER_FIELDS.map((field) => field.key));
+
+/**
+ * Whether a page's own filter can be part of a group's rule: every field in it, at
+ * any depth, is the device catalog's or a custom field. Not asked of the fields the
+ * page offers: a page can lock its list by a field that it does not offer.
+ */
+function canBeGroupRule(filter: FilterConditionGroup): boolean {
+  return filter.conditions.every((condition) =>
+    'conditions' in condition
+      ? canBeGroupRule(condition as FilterConditionGroup)
+      : CATALOG_KEYS.has(condition.field) || condition.field.startsWith('custom.'),
+  );
+}
+
 const NO_LIST_FILTER: ListGroupState = { filter: null, groupIds: [] };
 
 const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
 
 /** The class the list shows: the URL's, else the host's default (the page opens on Agent, #5874). */
 export function listClassFromHash(hash: string, hashPrefix?: string, defaultClass: DeviceListClass = 'agent'): DeviceListClass {
-  const cls = parseListHash(hash, { hashPrefix }).cls;
+  return knownClass(parseListHash(hash, { hashPrefix }).cls, defaultClass);
+}
+
+function knownClass(cls: string | null, defaultClass: DeviceListClass): DeviceListClass {
   return cls && (LIST_CLASSES as readonly string[]).includes(cls) ? (cls as DeviceListClass) : defaultClass;
 }
 
@@ -1009,6 +1028,20 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     !agentOnly && classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
+  // What narrows the list beside the person's filter, as part of the rule Save as
+  // group makes. Groups the list is fixed to, or that the address names, narrow it
+  // outside every filter, so such a list has no rule.
+  const pageRuleOf = (named: readonly string[]): PageRule | null => {
+    const own = preset && preset.filter.conditions.length > 0 ? preset : null;
+    if (own && !canBeGroupRule(own.filter)) return { label: own.label, filter: null };
+    const groupIds = fixedGroupIds ?? named;
+    if (groupIds.length > 0) {
+      const names = groupIds.map((id) => toolbarOptions?.groups?.find((group) => group.id === id)?.name ?? t('filterAddDropdown.fields.groupId'));
+      return { label: [...new Set(names)].join(', '), filter: null };
+    }
+    return own && { label: own.label, filter: own.filter };
+  };
+
   const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
     <>
       {showClassSegment && classCounts && !api.held && (
@@ -1035,6 +1068,8 @@ export function DeviceListView(props: DeviceListViewProps) {
           unreadable={api.unreadable}
           unreadableFilter={api.unreadableFilter}
           listKey={contextKey}
+          deviceClass={agentOnly ? 'agent' : knownClass(api.cls, defaultClass)}
+          pageRule={pageRuleOf(api.groupIds)}
           supports={supports}
           rowsCurrent={api.rowsCurrent && !api.held}
           presetChip={preset ? { label: preset.label, testId: `${testId}-preset`, onRemove: preset.onRemove } : undefined}
