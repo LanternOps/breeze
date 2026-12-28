@@ -71,6 +71,7 @@
 - `/security/dashboard`: the organization of a flagged device (44).
 - `/vulnerabilities`: the number of organizations of a CVE or software row (33).
 - User risk: event descriptions come in English from the server.
+- Admin audit: how many accounts have a password age, so that 0 can mean 0 (9). Until then the page shows "Not reported" for 0.
 
 ## Checks
 
@@ -133,3 +134,34 @@ None on GitHub. Commands: none refused.
 ## Release note
 
 Security pages: tiles, providers, score parts and people open what they count; User Risk can be searched, filtered and paged; the encryption card counts LUKS devices; recommendations say that a completed one opens again when a later reading still shows the problem.
+
+## Round 2
+
+Branch tip `ad3bd976f5`, `main` merged (one conflict, in the list `no-fixed-inset-overlay.txt`: both sides had taken entries out, so all of them are out).
+
+| # | Point | Result |
+|---|---|---|
+| 1 | ids of `#user=` | fixed: only two UUIDs name a person, both encoded in every path; another form opens the list as if it named nobody. Same treatment: `details=` on encryption and password policy (UUID only), and the open record of `/vulnerabilities` (CVE or `sw:`/`os:` key only) |
+| 2 | drawers of `/vulnerabilities` | fixed: `key` from the selection, and only the last read's answer is shown, also for the findings of one device in the software drawer |
+| 3 | 2,000 devices sentence | fixed in 8 languages and in the comment: score and recommendations |
+| 4 | Back and details | fixed: `usePageHistory()` on the six pages; closing steps back when the page added the entry, once also when closed twice; details opened by a link are closed in place |
+| 5 | unknown filter values | fixed on admin audit, recommendations and `/vulnerabilities` (there also days above 365 and a search above 200 characters, which is cut) |
+| 6 | devices reviewed | fixed: the devices that reported |
+| 7 | user-risk.mdx | fixed |
+| 8 | password age | left as asked, see "Needs the API" |
+
+Notes:
+
+- Point 1: "no request for a person" is read as "none for what the address names". The first person of the list still opens by itself, as without an address.
+- Seen red first: 28 tests with the sources of round 1. The test "step back once when they are closed twice" was written after the fix and seen red with the guard taken out.
+- One test of round 1 (search in User Risk) failed now and then on a busy machine: it typed in the same moment as the box appeared. It and its neighbours now wait until the page has read the person; 16 runs, 8 at a time, all passed.
+- No second reviewer was run for round 2.
+- Still not verified: a browser, Playwright, the whole web and API suites (CI). Look at: `/security/encryption`, open details, close, Back (leaves the page); tick rows, open details, Back (ticks stay).
+
+Checks of round 2, after the merge:
+
+- `npx vitest run src/components/security src/components/vulnerabilities DeviceSecurityTab`: 80 files, 1360 passed
+- `npx vitest run src/components/shared src/lib/__tests__ src/lib/i18n src/locales`: 210 files, 3377 passed, 1 todo
+- `pnpm pre-pr`: 59 passed, 0 failed, 0 skipped (eslint on the changed files, Node contracts, `astro check` for web and docs)
+
+`main` got one more commit after the last push. It merges without a conflict and changes none of these pages, so it was not merged.
