@@ -238,7 +238,7 @@ Policy configuration is API-only today — there is no policy editor in the dash
 
 ## Security Training Assignment
 
-When a user's risk score exceeds the configured threshold, Breeze can automatically assign security training. To assign the default training by hand, open the user under **Security → User Risk** and select **Assign training**. It needs the `users:write` permission. To choose the module or give a reason, send a `POST` request to the assign-training endpoint. The assignment is recorded as a risk event. Breeze sends the user no message, so tell them yourself.
+When a user's risk score exceeds the configured threshold, Breeze can automatically assign security training. To assign the default training by hand, open the user under **Security → User Risk** and select **Assign training**. The question names the user's organization. It needs the `users:write` permission, and the user's account must be active. To choose the module or give a reason, send a `POST` request to the assign-training endpoint. The assignment is recorded as a risk event. Breeze sends the user no message, so tell them yourself.
 
 ### Assignment Fields
 

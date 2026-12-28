@@ -214,7 +214,6 @@
     "administrators": "Administradores",
     "allAccounts": "Todas las cuentas",
     "namesNotSent": "Nombre no enviado",
-    "noAccountMatches": "Ninguna cuenta de administrador coincide en esta página",
     "noAdministrators": "Este dispositivo no tiene administradores",
     "numberUnknown": "Número de administradores desconocido",
     "leftOut": "La auditoría no incluye este dispositivo. Deja fuera los dispositivos que ya no se administran.",
@@ -234,13 +233,10 @@
     "linux": "Linux",
     "loadFailed": "No se pudieron cargar las cuentas de administrador",
     "macos": "macOS",
-    "next": "Siguiente",
     "no": "No",
     "noDevicesFound": "No se encontraron dispositivos.",
     "none": "Ninguno",
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "passwordAge": "Edad de la contraseña",
-    "previous": "Anterior",
     "privilegedAccountReviewAcrossAllDevices": "Revisión de cuenta privilegiada en todos los dispositivos",
     "searchDevicesOrUsers": "Buscar dispositivos o usuarios...",
     "stale": "Desactualizado",
@@ -254,7 +250,16 @@
     "windows": "Windows",
     "withIssues": "Con problemas",
     "yes": "Sí",
-    "issueFilterLabel": "Filtro de problemas"
+    "issueFilterLabel": "Filtro de problemas",
+    "osFilterLabel": "Sistema operativo",
+    "allOs": "Todos los sistemas operativos",
+    "devicesRead": "{{read}} de {{total}} dispositivos leídos",
+    "readMore": "Leer más",
+    "oldLinkNoIssues": "La lista de dispositivos no puede mostrar solo los dispositivos sin problemas.",
+    "oldLinkWithout": "Abrir la lista sin esa condición",
+    "oldLinkNames": "Este enlace también buscaba “{{search}}” en los nombres de las cuentas. La lista de dispositivos solo busca dispositivos.",
+    "oldLinkAccounts": "Buscar en las cuentas",
+    "noAccountMatches": "Ninguna cuenta de administrador coincide"
   },
   "securityAntivirusPage": {
     "active": "Activo",
@@ -1135,8 +1140,10 @@
       "question": "Breeze registra que {{name}} debe hacer la capacitación de seguridad y lo muestra aquí con las pruebas. No le envía ningún mensaje a {{name}}, así que avísele usted.",
       "assigned": "Capacitación de seguridad asignada a {{name}}. Breeze no envió ningún mensaje.",
       "already": "A {{name}} se le asignó esta capacitación hace poco. No se registró nada nuevo.",
-      "failed": "No se pudo asignar la capacitación"
+      "failed": "No se pudo asignar la capacitación",
+      "refused": "No se puede asignar la capacitación a {{name}}: la cuenta está desactivada o ya no pertenece a esta organización."
     },
+    "otherOrganization": "Esta persona pertenece a {{organization}}, no a {{chosen}}, que es la organización elegida en el encabezado.",
     "userRisk": "Riesgo del usuario",
     "userRiskScoringIsDisabledForThis": "La puntuación de riesgo del usuario está deshabilitada para esta organización.",
     "factors": {

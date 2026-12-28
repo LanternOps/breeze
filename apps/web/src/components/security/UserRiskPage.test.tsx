@@ -793,12 +793,95 @@ describe('UserRiskPage as a list of people', () => {
     });
 
     it('a refusal is said, and the question stays for another try', async () => {
-      withTraining(response({ error: 'User not found in this organization' }, false, 404));
+      withTraining(response({ error: 'down' }, false, 503));
       render(<UserRiskPage />);
       await ask();
       fireEvent.click(screen.getByTestId('user-risk-training-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
       expect(screen.getByTestId('user-risk-training-dialog')).toBeInTheDocument();
+    });
+
+    it('says why a switched-off person cannot get the training, and offers it no more', async () => {
+      withTraining(response({ error: 'User not found in this organization' }, false, 404));
+      render(<UserRiskPage />);
+      await ask();
+      fireEvent.click(screen.getByTestId('user-risk-training-confirm'));
+      const why = 'Alice Admin cannot be assigned the training: the account is switched off, or is not in this organization any more.';
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: why })));
+      await waitFor(() => expect(screen.queryByTestId('user-risk-training-dialog')).toBeNull());
+      expect(screen.queryByTestId('user-risk-assign-training')).toBeNull();
+      expect(screen.getByTestId('user-risk-training-refused')).toHaveTextContent(why);
+      // Another person is not concerned.
+      fireEvent.click(screen.getByRole('button', { name: /Bob Builder/ }));
+      expect(await screen.findByTestId('user-risk-assign-training')).toBeInTheDocument();
+    });
+
+    it('names the organization of a person who is not in the chosen one, on the page and in the question', async () => {
+      withTraining(response({ success: true, deduplicated: false }, true, 201));
+      const other = '00000000-0000-4000-8000-000000000002';
+      useOrgStore.setState({ currentOrgId: ALICE.orgId, organizations: [{ id: ALICE.orgId, name: 'Alpha Org' }, { id: other, name: 'Beta Org' }] } as never);
+      window.history.replaceState(null, '', `/security/user-risk#user=${other}:${ALICE.userId}`);
+      render(<UserRiskPage />);
+      const words = 'This person is in Beta Org, not in Alpha Org, which is chosen in the header.';
+      expect(await screen.findByTestId('user-risk-other-organization')).toHaveTextContent(words);
+      const dialog = await ask();
+      expect(dialog).toHaveTextContent('Organization: Beta Org');
+      expect(dialog).toHaveTextContent(words);
+      fireEvent.click(screen.getByTestId('user-risk-training-confirm'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(JSON.parse(String(posts()[0]![1]!.body))).toEqual({ orgId: other, userId: ALICE.userId });
+    });
+
+    it('says that the name of the organization is not known, never a blank', async () => {
+      serve();
+      useOrgStore.setState({ currentOrgId: ALICE.orgId } as never);
+      window.history.replaceState(null, '', `/security/user-risk#user=00000000-0000-4000-8000-000000000002:${ALICE.userId}`);
+      render(<UserRiskPage />);
+      expect(await ask()).toHaveTextContent('Organization: Unknown');
+    });
+
+    it('names the organization in the question also for a person of the chosen one, without the remark', async () => {
+      serve();
+      useOrgStore.setState({ currentOrgId: ALICE.orgId } as never);
+      render(<UserRiskPage />);
+      expect(await ask()).toHaveTextContent('Organization: Alpha Org');
+      expect(screen.queryByTestId('user-risk-other-organization')).toBeNull();
+    });
+
+    it('stays open while it is sent, and then reads the list with the filter of now', async () => {
+      serve();
+      const served = fetchWithAuthMock.getMockImplementation()!;
+      let answer!: (r: Response) => void;
+      fetchWithAuthMock.mockImplementation((url, init) => (url === '/user-risk/assign-training' ? new Promise((resolve) => { answer = resolve; }) : served(url, init)));
+      render(<UserRiskPage />);
+      await ask();
+      fireEvent.click(screen.getByTestId('user-risk-training-confirm'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      expect(screen.getByTestId('user-risk-training-dialog')).toBeInTheDocument();
+      // Back, or a link, can still change the filter.
+      act(() => {
+        window.history.replaceState(null, '', '/security/user-risk#band=70');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      await waitFor(() => expect(reads().at(-1)).toContain('maxScore=84'));
+      const before = reads().length;
+      await act(async () => answer(response({ success: true, deduplicated: false }, true, 201)));
+      await waitFor(() => expect(reads().length).toBeGreaterThan(before));
+      expect(reads().slice(before).every((url) => url.includes('maxScore=84'))).toBe(true);
+      expect(screen.queryByTestId('user-risk-training-dialog')).toBeNull();
+    });
+
+    it('is not held by the list being read again after the one before', async () => {
+      withTraining(response({ success: true, deduplicated: false }, true, 201));
+      render(<UserRiskPage />);
+      await ask();
+      const served = fetchWithAuthMock.getMockImplementation()!;
+      fetchWithAuthMock.mockImplementation((url, init) => (String(url).startsWith('/user-risk/scores?limit=25') ? new Promise(() => {}) : served(url, init)));
+      fireEvent.click(screen.getByTestId('user-risk-training-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('user-risk-training-dialog')).toBeNull());
+      await ask();
+      expect(screen.getByTestId('user-risk-training-confirm')).toHaveTextContent('Assign training');
     });
 
     it('leads to what the person did, in the form the audit log reads', async () => {

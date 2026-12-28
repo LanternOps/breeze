@@ -214,7 +214,6 @@
     "administrators": "Amministratori",
     "allAccounts": "Tutti gli account",
     "namesNotSent": "Nome non inviato",
-    "noAccountMatches": "Nessun account amministratore corrisponde in questa pagina",
     "noAdministrators": "Questo dispositivo non ha amministratori",
     "numberUnknown": "Numero di amministratori sconosciuto",
     "leftOut": "Il controllo non comprende questo dispositivo. Esclude i dispositivi non più gestiti.",
@@ -234,13 +233,10 @@
     "linux": "Linux",
     "loadFailed": "Impossibile caricare gli account amministratore",
     "macos": "macOS",
-    "next": "Avanti",
     "no": "No",
     "noDevicesFound": "Nessun dispositivo trovato.",
     "none": "Nessuno",
-    "pageOf": "Pagina {{page}} di {{totalPages}}",
     "passwordAge": "Età password",
-    "previous": "Indietro",
     "privilegedAccountReviewAcrossAllDevices": "Revisione degli account privilegiati su tutti i dispositivi",
     "searchDevicesOrUsers": "Cerca dispositivi o utenti...",
     "stale": "Obsoleto",
@@ -254,7 +250,16 @@
     "windows": "Windows",
     "withIssues": "Con problemi",
     "yes": "Sì",
-    "issueFilterLabel": "Filtro problemi"
+    "issueFilterLabel": "Filtro problemi",
+    "osFilterLabel": "Sistema operativo",
+    "allOs": "Tutti i sistemi operativi",
+    "devicesRead": "{{read}} dispositivi letti su {{total}}",
+    "readMore": "Leggi altri",
+    "oldLinkNoIssues": "L’elenco dei dispositivi non può mostrare solo i dispositivi senza problemi.",
+    "oldLinkWithout": "Apri l’elenco senza questa condizione",
+    "oldLinkNames": "Questo link cercava “{{search}}” anche nei nomi degli account. L’elenco dei dispositivi cerca solo i dispositivi.",
+    "oldLinkAccounts": "Cerca negli account",
+    "noAccountMatches": "Nessun account amministratore corrisponde"
   },
   "securityAntivirusPage": {
     "active": "Attivo",
@@ -1135,8 +1140,10 @@
       "question": "Breeze registra che {{name}} deve seguire la formazione sulla sicurezza e lo mostra qui tra le prove. Non invia alcun messaggio a {{name}}: avvisa tu questa persona.",
       "assigned": "Formazione sulla sicurezza assegnata a {{name}}. Breeze non ha inviato messaggi.",
       "already": "Questa formazione è stata assegnata a {{name}} poco fa. Non è stato registrato nulla di nuovo.",
-      "failed": "Impossibile assegnare la formazione"
+      "failed": "Impossibile assegnare la formazione",
+      "refused": "Impossibile assegnare la formazione a {{name}}: l’account è disattivato o non fa più parte di questa organizzazione."
     },
+    "otherOrganization": "Questa persona fa parte di {{organization}}, non di {{chosen}}, l’organizzazione scelta nell’intestazione.",
     "userRisk": "Rischio utente",
     "userRiskScoringIsDisabledForThis": "Il calcolo del rischio utente è disabilitato per questa organizzazione.",
     "factors": {

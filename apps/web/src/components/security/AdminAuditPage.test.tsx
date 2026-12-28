@@ -61,6 +61,9 @@ const table = () => screen.findByTestId(`${LIST}-table`);
 const lastQuery = (server: ReturnType<typeof serve>) => server.queries[server.queries.length - 1];
 const openDetails = (n: number) => fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(n)}`)[0]!);
 const auditCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(AUDIT) && !String(url).endsWith('page=1&limit=1'));
+const WINDOWS = { field: 'osType', operator: 'equals', value: 'windows' };
+/** What the browser does with a link to the page's own address. */
+const followLink = (link: HTMLElement) => act(() => { window.location.hash = new URL(link.getAttribute('href')!, 'http://x').hash; });
 const accountsOf = (el: HTMLElement) => within(el).getAllByTestId('admin-account').map((row) => row.textContent);
 
 beforeEach(() => {
@@ -132,12 +135,45 @@ describe('Admin audit on the shared device list', () => {
     await waitFor(() => expect(lastQuery(server)!.filter).toEqual({ operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] }));
   });
 
-  it('holds the list for a link to the devices without issues, which the list cannot be asked for', async () => {
-    window.history.replaceState(null, '', `${AUDIT}#issue=no_issues`);
+  it('holds the list for a link to the devices without issues, which the list cannot be asked for, and offers the rest of the link', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#issue=no_issues&os=windows&q=host`);
     const server = serve();
     render(<AdminAuditPage />);
     expect(await screen.findByText("This link's filter cannot be applied here")).toBeInTheDocument();
     expect(server.queries).toHaveLength(0);
+    const note = screen.getByTestId('admin-audit-old-link');
+    expect(note).toHaveTextContent('The device list cannot show only the devices without issues.');
+    followLink(within(note).getByRole('link', { name: 'Open the list without that condition' }));
+    await waitFor(() => expect(lastQuery(server)).toMatchObject({ search: 'host', filter: { operator: 'AND', conditions: [WINDOWS] } }));
+    expect(screen.queryByTestId('admin-audit-old-link')).toBeNull();
+  });
+
+  it('a link to an issue keeps its operating system and its search: the accounts drawer opens with them', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#issue=stale_account&os=windows&q=alice&page=3`);
+    const server = serve(auditOf([audited(1, [account('alice', { issues: ['stale_account'] }), account('bob', { issues: ['stale_account'] })])]));
+    render(<AdminAuditPage />);
+    const drawer = await screen.findByTestId('admin-accounts');
+    await waitFor(() => expect(accountsOf(drawer)).toEqual([expect.stringMatching(/^alice/)]));
+    expect(auditCalls().map(([url]) => String(url))).toEqual([`${AUDIT}?page=1&limit=100&search=alice&issue=stale_account&os=windows`]);
+    expect(within(drawer).getByTestId('admin-accounts-search')).toHaveValue('alice');
+    expect(within(drawer).getByTestId('admin-accounts-os')).toHaveValue('windows');
+    // The list behind it is not searched for a device named after an account.
+    expect(server.queries.every((q) => q.search === undefined && JSON.stringify(q.filter?.conditions) === JSON.stringify([WINDOWS]))).toBe(true);
+    expect(window.location.hash).not.toMatch(/issue=|[&#](os|q|page)=/);
+    // All of the link is applied, so nothing is said.
+    expect(screen.queryByTestId('admin-audit-old-link')).toBeNull();
+  });
+
+  it('a link with a search says that the list looks for devices only, and leads to the accounts', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#os=windows&q=alice`);
+    const server = serve(auditOf([audited(1, [account('alice')])]));
+    render(<AdminAuditPage />);
+    await waitFor(() => expect(lastQuery(server)).toMatchObject({ search: 'alice', filter: { conditions: [WINDOWS] } }));
+    const note = await screen.findByTestId('admin-audit-old-link');
+    expect(note).toHaveTextContent('This link also searched the names of accounts for “alice”. The device list searches devices only.');
+    followLink(within(note).getByRole('link', { name: 'Search the accounts' }));
+    await waitFor(() => expect(accountsOf(screen.getByTestId('admin-accounts'))).toEqual([expect.stringMatching(/^alice/)]));
+    expect(String(auditCalls().at(-1)![0])).toContain('search=alice&os=windows');
   });
 });
 
@@ -275,17 +311,17 @@ describe('Admin audit: the accounts with an issue', () => {
     await within(drawer).findByText('root');
     // Only the accounts with the issue; a device that sent a number without names says so.
     expect(accountsOf(drawer)).toEqual([expect.stringMatching(/^roothost-1/), 'Name not senthost-3']);
-    expect(window.location.hash).toMatch(/^#q=host&.*issue=default_account$/);
+    expect(window.location.hash).toMatch(/^#q=host&.*accounts=default_account$/);
     fireEvent.change(within(drawer).getByTestId('admin-accounts-issue'), { target: { value: 'stale_account' } });
     expect(await within(drawer).findByText('old')).toBeInTheDocument();
     expect(within(drawer).queryByText('root')).toBeNull();
     fireEvent.click(within(drawer).getByRole('button', { name: /close/i }));
     await waitFor(() => expect(screen.queryByTestId('admin-accounts')).toBeNull());
-    expect(window.location.hash).toMatch(/^#q=host(?!.*issue)/);
+    expect(window.location.hash).toMatch(/^#q=host(?!.*accounts)/);
   });
 
   it('open from a link', async () => {
-    window.history.replaceState(null, '', `${AUDIT}#issue=stale_account`);
+    window.history.replaceState(null, '', `${AUDIT}#accounts=stale_account`);
     serve(byIssue);
     render(<AdminAuditPage />);
     expect(await screen.findByText('old')).toBeInTheDocument();
@@ -293,7 +329,7 @@ describe('Admin audit: the accounts with an issue', () => {
 
   it('counted without a name stay in the list of all', async () => {
     serve(auditOf([audited(1, ADMINS, { totalAdmins: 5 })]));
-    window.history.replaceState(null, '', `${AUDIT}#issue=all`);
+    window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
     render(<AdminAuditPage />);
     const drawer = await screen.findByTestId('admin-accounts');
     await waitFor(() => expect(accountsOf(drawer)).toHaveLength(3));
@@ -311,21 +347,76 @@ describe('Admin audit: the accounts with an issue', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('admin-accounts')).toBeNull());
     expect(back).toHaveBeenCalledTimes(1);
-    expect(window.location.hash).not.toContain('issue');
+    expect(window.location.hash).not.toContain('accounts');
   });
 
   it('are found by the name of the account', async () => {
-    window.history.replaceState(null, '', `${AUDIT}#issue=all`);
+    window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
     serve();
     render(<AdminAuditPage />);
     await screen.findByText('root');
     fireEvent.change(screen.getByTestId('admin-accounts-search'), { target: { value: 'ADA' } });
-    await waitFor(() => expect(String(auditCalls().at(-1)![0])).toBe(`${AUDIT}?page=1&limit=50&search=ADA`));
+    await waitFor(() => expect(String(auditCalls().at(-1)![0])).toBe(`${AUDIT}?page=1&limit=100&search=ADA`));
     await waitFor(() => expect(accountsOf(screen.getByTestId('admin-accounts'))).toEqual([expect.stringMatching(/^ada/)]));
   });
 
+  /** Three pages of the audit: devices without administrators, then one with some. */
+  const threePages: Audit = (query) => json({
+    data: query.get('page') === '3' ? [audited(3, ADMINS)] : [audited(Number(query.get('page')), [])],
+    pagination: { totalPages: 3, total: 201 },
+  });
+
+  it('reads on past devices without administrators, and says how far it read', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
+    serve(threePages);
+    render(<AdminAuditPage />);
+    const drawer = await screen.findByTestId('admin-accounts');
+    await waitFor(() => expect(accountsOf(drawer)).toHaveLength(2));
+    expect(auditCalls().map(([url]) => new URL(String(url), 'http://x').searchParams.get('page'))).toEqual(['1', '2', '3']);
+    expect(within(drawer).getByTestId('admin-accounts-read')).toHaveTextContent('201 of 201 devices read');
+    expect(within(drawer).queryByRole('button', { name: 'Read more' })).toBeNull();
+  });
+
+  it('adds the accounts of the next devices, keeps how far it read in the address, and reads no page twice', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
+    serve((query) => json({ data: [audited(Number(query.get('page')), [account(`admin-${query.get('page')}`)])], pagination: { totalPages: 2, total: 150 } }));
+    const { unmount } = render(<AdminAuditPage />);
+    const drawer = await screen.findByTestId('admin-accounts');
+    await within(drawer).findByText('admin-1');
+    expect(within(drawer).getByTestId('admin-accounts-read')).toHaveTextContent('100 of 150 devices read');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Read more' }));
+    expect(await within(drawer).findByText('admin-2')).toBeInTheDocument();
+    expect(within(drawer).getByText('admin-1')).toBeInTheDocument();
+    expect(auditCalls()).toHaveLength(2);
+    expect(window.location.hash).toContain('accountpage=2');
+    unmount();
+    render(<AdminAuditPage />);
+    expect(await screen.findByText('admin-2')).toBeInTheDocument();
+    expect(screen.getByText('admin-1')).toBeInTheDocument();
+  });
+
+  it('keeps its search in the address', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
+    serve();
+    render(<AdminAuditPage />);
+    await screen.findByText('root');
+    fireEvent.change(screen.getByTestId('admin-accounts-search'), { target: { value: 'ada' } });
+    await waitFor(() => expect(window.location.hash).toContain('accountq=ada'));
+  });
+
+  it('of another issue do not stay under the new choice', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#accounts=default_account`);
+    serve((query) => (query.get('issue') === 'stale_account' ? new Promise<Response>(() => {}) : byIssue(query)));
+    render(<AdminAuditPage />);
+    const drawer = await screen.findByTestId('admin-accounts');
+    await within(drawer).findByText('root');
+    fireEvent.change(within(drawer).getByTestId('admin-accounts-issue'), { target: { value: 'stale_account' } });
+    expect(within(drawer).queryByText('root')).toBeNull();
+    expect(within(drawer).queryByTestId('admin-accounts-none')).toBeNull();
+  });
+
   it('of the former organization do not stay after a switch, nor arrive late', async () => {
-    window.history.replaceState(null, '', `${AUDIT}#issue=all`);
+    window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
     let late!: (value: Response) => void;
     const answers = [new Promise<Response>((resolve) => { late = resolve; }), new Promise<Response>(() => {})];
     serve(() => answers.shift()!);

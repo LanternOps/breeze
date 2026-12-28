@@ -24,7 +24,7 @@ export type AdminDevice = {
   adminAccounts: AdminAccount[];
   totalAdmins: number;
 };
-export type AdminAuditAnswer = { data?: AdminDevice[]; pagination?: { totalPages?: number } };
+export type AdminAuditAnswer = { data?: AdminDevice[]; pagination?: { total?: number; totalPages?: number } };
 
 /** What an account can have wrong; also what the audit can be asked for. */
 export const ADMIN_ISSUES = ["default_account", "weak_password", "stale_account"] as const;

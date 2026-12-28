@@ -214,7 +214,6 @@
     "administrators": "Administrateurs",
     "allAccounts": "Tous les comptes",
     "namesNotSent": "Nom non envoyé",
-    "noAccountMatches": "Aucun compte administrateur ne correspond sur cette page",
     "noAdministrators": "Cet appareil n’a aucun administrateur",
     "numberUnknown": "Nombre d’administrateurs inconnu",
     "leftOut": "L’audit ne couvre pas cet appareil. Il laisse de côté les appareils qui ne sont plus gérés.",
@@ -234,13 +233,10 @@
     "linux": "Linux",
     "loadFailed": "Impossible de charger les comptes administrateur",
     "macos": "macOS",
-    "next": "Suivant",
     "no": "Non",
     "noDevicesFound": "Aucun appareil trouvé.",
     "none": "Aucun",
-    "pageOf": "Page {{page}} de {{totalPages}}",
     "passwordAge": "Âge du mot de passe",
-    "previous": "Précédent",
     "privilegedAccountReviewAcrossAllDevices": "Examen des comptes privilégiés sur tous les appareils",
     "searchDevicesOrUsers": "Rechercher des appareils ou des utilisateurs...",
     "stale": "Étis",
@@ -254,7 +250,16 @@
     "windows": "Windows",
     "withIssues": "Avec des numéros",
     "yes": "Oui",
-    "issueFilterLabel": "Filtre de problèmes"
+    "issueFilterLabel": "Filtre de problèmes",
+    "osFilterLabel": "Système d’exploitation",
+    "allOs": "Tous les systèmes d’exploitation",
+    "devicesRead": "{{read}} appareils lus sur {{total}}",
+    "readMore": "Lire la suite",
+    "oldLinkNoIssues": "La liste des appareils ne peut pas afficher uniquement les appareils sans problème.",
+    "oldLinkWithout": "Ouvrir la liste sans cette condition",
+    "oldLinkNames": "Ce lien cherchait aussi « {{search}} » dans les noms des comptes. La liste des appareils ne cherche que des appareils.",
+    "oldLinkAccounts": "Chercher dans les comptes",
+    "noAccountMatches": "Aucun compte administrateur ne correspond"
   },
   "securityAntivirusPage": {
     "active": "Actif",
@@ -1135,8 +1140,10 @@
       "question": "Breeze note que {{name}} doit suivre la formation en sécurité et l’affiche ici parmi les preuves. Aucun message n’est envoyé à {{name}} : prévenez cette personne vous-même.",
       "assigned": "Formation en sécurité attribuée à {{name}}. Breeze n’a envoyé aucun message.",
       "already": "Cette formation a été attribuée à {{name}} il y a peu. Rien de nouveau n’a été enregistré.",
-      "failed": "Impossible d’attribuer la formation"
+      "failed": "Impossible d’attribuer la formation",
+      "refused": "Impossible d’attribuer la formation à {{name}} : le compte est désactivé ou ne fait plus partie de cette organisation."
     },
+    "otherOrganization": "Cette personne fait partie de {{organization}}, et non de {{chosen}}, l’organisation choisie dans l’en-tête.",
     "userRisk": "Risque utilisateur",
     "userRiskScoringIsDisabledForThis": "Le score de risque utilisateur est désactivé pour cette organisation.",
     "factors": {

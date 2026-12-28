@@ -214,7 +214,6 @@
     "administrators": "Administradores",
     "allAccounts": "Todas as contas",
     "namesNotSent": "Nome não enviado",
-    "noAccountMatches": "Nenhuma conta de administrador corresponde nesta página",
     "noAdministrators": "Este dispositivo não tem administradores",
     "numberUnknown": "Número de administradores desconhecido",
     "leftOut": "A auditoria não inclui este dispositivo. Ela deixa de fora os dispositivos que não são mais gerenciados.",
@@ -234,13 +233,10 @@
     "linux": "Linux",
     "loadFailed": "Não foi possível carregar as contas de administrador",
     "macos": "macOS",
-    "next": "Próximo",
     "no": "Não",
     "noDevicesFound": "Nenhum dispositivo encontrado.",
     "none": "Nenhum",
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "passwordAge": "Idade da senha",
-    "previous": "Anterior",
     "privilegedAccountReviewAcrossAllDevices": "Revisão de contas privilegiadas em todos os dispositivos",
     "searchDevicesOrUsers": "Pesquisar dispositivos ou usuários...",
     "stale": "Obsoleto",
@@ -254,7 +250,16 @@
     "windows": "Windows",
     "withIssues": "Com problemas",
     "yes": "Sim",
-    "issueFilterLabel": "Filtro de problemas"
+    "issueFilterLabel": "Filtro de problemas",
+    "osFilterLabel": "Sistema operacional",
+    "allOs": "Todos os sistemas operacionais",
+    "devicesRead": "{{read}} de {{total}} dispositivos lidos",
+    "readMore": "Ler mais",
+    "oldLinkNoIssues": "A lista de dispositivos não pode mostrar apenas os dispositivos sem problemas.",
+    "oldLinkWithout": "Abrir a lista sem essa condição",
+    "oldLinkNames": "Este link também procurava “{{search}}” nos nomes das contas. A lista de dispositivos procura apenas dispositivos.",
+    "oldLinkAccounts": "Procurar nas contas",
+    "noAccountMatches": "Nenhuma conta de administrador corresponde"
   },
   "securityAntivirusPage": {
     "active": "Ativo",
@@ -1135,8 +1140,10 @@
       "question": "O Breeze registra que {{name}} deve fazer o treinamento de segurança e mostra isso aqui com as evidências. Ele não envia mensagem a {{name}}, então avise você mesmo.",
       "assigned": "Treinamento de segurança atribuído a {{name}}. O Breeze não enviou mensagem.",
       "already": "Este treinamento foi atribuído a {{name}} há pouco tempo. Nada de novo foi registrado.",
-      "failed": "Não foi possível atribuir o treinamento"
+      "failed": "Não foi possível atribuir o treinamento",
+      "refused": "Não é possível atribuir o treinamento a {{name}}: a conta está desativada ou não pertence mais a esta organização."
     },
+    "otherOrganization": "Esta pessoa pertence a {{organization}}, e não a {{chosen}}, a organização escolhida no cabeçalho.",
     "userRisk": "Risco do usuário",
     "userRiskScoringIsDisabledForThis": "A pontuação de risco do usuário está desabilitada para esta organização.",
     "factors": {
