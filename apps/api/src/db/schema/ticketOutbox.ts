@@ -45,6 +45,7 @@ export const ticketOutboxEventEnum = [
   // #8972 ticket merge (spec §3.7): written on the SURVIVOR, payload
   // { sourceTicketId, targetTicketId, sourceInternalNumber, targetInternalNumber }.
   'ticket.merged',
+  'ticket.requester_replied',
 ] as const;
 export type TicketOutboxEvent = (typeof ticketOutboxEventEnum)[number];
 

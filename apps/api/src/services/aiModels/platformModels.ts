@@ -14,7 +14,7 @@ import {
   type PromptProfile,
 } from '@breeze/shared';
 import { and, asc, eq, ne } from 'drizzle-orm';
-import { db, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { isPgUniqueViolation } from '../../utils/pgErrors';
 import { aiPlatformModels, type AiPlatformModelRow } from '../../db/schema';
 import { derivePromptProfile } from '../aiModel';
@@ -256,7 +256,7 @@ export async function updatePlatformModelAdmin(
   now: Date = new Date(),
 ): Promise<{ before: PlatformModel; after: PlatformModel }> {
   try {
-    return await withSystemDbAccessContext(async () => {
+    return await withSystemDbAccessContextIsolated(async () => {
       const [row] = await db.select().from(aiPlatformModels).where(eq(aiPlatformModels.id, id)).for('update').limit(1);
       if (!row) throw new PlatformModelError('Platform model not found.', 404);
       const before = toPlatformModel(row);
@@ -284,7 +284,7 @@ export async function updatePlatformModelAdmin(
 
       runAfterDbContextExit('aiModels.snapshotRefresh', () => refreshPlatformModelSnapshot());
       return { before, after: toPlatformModel(updated!) };
-    }, 'aiModels.updateAdmin');
+    });
   } catch (error) {
     // Two admins promoting different models at once: the loser's swap trips
     // the one-default index. Report it as a conflict the operator can retry.

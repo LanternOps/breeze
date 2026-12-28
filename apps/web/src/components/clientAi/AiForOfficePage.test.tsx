@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Stub the five tab islands — each has its own test file; here we only test
@@ -11,8 +11,9 @@ vi.mock('./OrgsTab', () => ({
   ),
 }));
 vi.mock('./PolicyEditor', () => ({
-  default: ({ orgId, onBack }: { orgId: string; onBack: () => void }) => (
+  default: ({ orgId, onBack, onDirtyChange }: { orgId: string; onBack: () => void; onDirtyChange?: (d: boolean) => void }) => (
     <div data-testid="stub-policy">
+      <button data-testid="stub-policy-edit" onClick={() => onDirtyChange?.(true)}>edit</button>
       <span data-testid="stub-policy-org">{orgId}</span>
       <button data-testid="stub-policy-back" onClick={onBack}>
         back
@@ -131,5 +132,33 @@ describe('AiForOfficePage', () => {
       expect(screen.getByTestId('ai-office-tab-templates')).toBeInTheDocument();
       expect(screen.getByTestId('stub-templates')).toBeInTheDocument();
     });
+  });
+
+  it('asks before a tab or the browser takes away an edited policy', async () => {
+    const keepEditing = async () => {
+      const discard = await screen.findByTestId('ai-office-policy-discard-confirm');
+      fireEvent.click(within(discard.parentElement!).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByTestId('ai-office-policy-discard-confirm')).toBeNull();
+      expect(screen.getByTestId('stub-policy')).toBeInTheDocument();
+      expect(window.location.hash).toBe('#policy/ORG-1');
+    };
+    window.location.hash = '#policy/ORG-1';
+    render(<AiForOfficePage />);
+    fireEvent.click(await screen.findByTestId('stub-policy-edit'));
+
+    fireEvent.click(screen.getByTestId('ai-office-tab-usage'));
+    await keepEditing();
+    fireEvent.click(screen.getByTestId('stub-policy-back'));
+    await keepEditing();
+
+    // Back, or a link that only changes the hash.
+    window.history.replaceState(null, '', '#sessions');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await keepEditing();
+
+    fireEvent.click(screen.getByTestId('ai-office-tab-usage'));
+    fireEvent.click(await screen.findByTestId('ai-office-policy-discard-confirm'));
+    expect(screen.getByTestId('stub-usage')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#usage');
   });
 });

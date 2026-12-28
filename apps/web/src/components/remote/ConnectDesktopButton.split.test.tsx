@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ConnectDesktopButton, { type RemoteToolOption } from './ConnectDesktopButton';
@@ -351,5 +351,56 @@ describe('ConnectDesktopButton — choose a remote tool (#10922)', () => {
     fireEvent.click(within(openMenu()).getByRole('menuitem', { name: /ScreenConnect/ }));
     await new Promise((r) => setTimeout(r, 20));
     expect(launchCalls()).toHaveLength(1);
+  });
+
+  // The button says "launching" for a moment after a tool was opened. When it
+  // has gone by then, its timer must not run on: it would fire into a page that
+  // no longer has the button.
+  describe('leaves no timer behind', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const settle = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    it('when it goes away right after a tool was opened', async () => {
+      routeFetches();
+      const { unmount } = render(<ConnectDesktopButton deviceId="dev-1" remoteAccessProviders={PROVIDERS} remoteAccessDefaultProviderId="rustdesk" />);
+      fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'AnyDesk' }));
+      await settle(200); // the link that opened the tool is removed after 100 ms
+      expect(anchorClicks).toContain('anydesk:7300418');
+      expect(vi.getTimerCount()).toBe(1);
+
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('when it goes away before the server has answered', async () => {
+      routeFetches();
+      const answer = fetchMock.getMockImplementation()!;
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => { open = resolve; });
+      fetchMock.mockImplementation(async (path, init) => {
+        if (String(path).endsWith('/remote-access-launch')) await gate;
+        return answer(path, init);
+      });
+      const { unmount } = render(<ConnectDesktopButton deviceId="dev-1" remoteAccessProviders={PROVIDERS} remoteAccessDefaultProviderId="rustdesk" />);
+      fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'AnyDesk' }));
+      await settle(0);
+      unmount();
+
+      open();
+      await settle(200);
+      expect(anchorClicks).toContain('anydesk:7300418');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('and is ready again after that moment while it stays', async () => {
+      routeFetches();
+      render(<ConnectDesktopButton deviceId="dev-1" remoteAccessProviders={PROVIDERS} remoteAccessDefaultProviderId="rustdesk" />);
+      fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'AnyDesk' }));
+      await settle(1600);
+      fireEvent.click(within(openMenu()).getByRole('menuitem', { name: /ScreenConnect/ }));
+      await settle(0);
+      expect(launchCalls()).toHaveLength(2);
+    });
   });
 });

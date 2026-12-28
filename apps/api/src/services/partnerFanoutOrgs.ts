@@ -25,8 +25,9 @@
  * fan-out: an org-owned flow was authored in that org on purpose and runs
  * only there, so its org type does not stop it.
  */
-import { and, inArray, isNull, ne, type SQL } from 'drizzle-orm';
-import { organizations } from '../db/schema/orgs';
+import { and, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { organizations, partners } from '../db/schema/orgs';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 
 /**
@@ -53,4 +54,40 @@ export function partnerFanoutOrgCondition(): SQL {
     notHoldingOrgCondition(),
     liveOrgCondition(),
   )!;
+}
+
+/**
+ * A per-org background job's tenant gate over an `org_id` column: the org is
+ * live (`liveOrgCondition`: active/trial, not soft-deleted) and so is its
+ * partner (status active, not soft-deleted) — the same lifecycle bail the
+ * peripheral-policy reconcile applies (#10362). A suspended, churned,
+ * offboarding or deleted tenant's scheduled analytics stop with it, and
+ * resume on reactivation.
+ */
+export function orgIsLiveTenant(orgIdColumn: AnyPgColumn | SQL): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM ${organizations}
+    INNER JOIN ${partners} ON ${partners.id} = ${organizations.partnerId}
+    WHERE ${organizations.id} = ${orgIdColumn}
+      AND ${liveOrgCondition()}
+      AND ${partners.status} = 'active'
+      AND ${partners.deletedAt} IS NULL
+  )`;
+}
+
+/**
+ * `orgIsLiveTenant` for one org id, asked when a per-org job runs rather than
+ * when the sweep queued it: a tenant suspended (or deleted) after the sweep,
+ * or a job an earlier release queued, must not compute or write another
+ * round for it. Runs on the executor it is given (the caller's `db`, at system
+ * scope, since `organizations` and `partners` are RLS-forced).
+ */
+export async function isLiveTenantOrg(
+  executor: { execute: (query: SQL) => Promise<unknown> },
+  orgId: string,
+): Promise<boolean> {
+  const rows = (await executor.execute(
+    sql`SELECT ${orgIsLiveTenant(sql`${orgId}::uuid`)} AS live`,
+  )) as Array<{ live?: unknown }>;
+  return rows[0]?.live === true;
 }

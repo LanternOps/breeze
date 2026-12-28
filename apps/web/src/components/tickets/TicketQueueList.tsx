@@ -20,9 +20,12 @@ interface Props {
   config?: TicketConfig | null;
   /** When set, the empty state offers a "Clear filters" action (UI brief: "View empty (filters)"). */
   onClearFilters?: () => void;
+  onClearUnreadReplies?: () => void;
   /** Bulk selection (UI brief §6). Checkboxes render only when onToggleSelect is provided. */
   bulkSelectedIds?: Set<string>;
   onToggleSelect?: (id: string) => void;
+  /** Why no row can be ticked now: the boxes are off and say it. */
+  selectionOff?: string;
   /** Suppresses the per-row org name — for a host that already pins one org
    *  (the organization record's Tickets tab), where every row would otherwise
    *  repeat the same name the page's own header already shows. */
@@ -57,7 +60,7 @@ function translatedStatusLabel(config: TicketConfig | null, status: TicketStatus
 }
 
 /** A row's "deviates from the default" chips: priority unless Normal, type
- *  unless Incident, status unless Open, plus the wants-a-person, merged, imported
+ *  unless Incident, status unless Open, plus the wants-a-person, unread reply, merged, imported
  *  and checklist marks.
  *  Defaults carry no information on a board of mostly-default rows. */
 function RowChips({ ticket, config, t }: { ticket: TicketSummary; config: TicketConfig | null; t: TFunction }) {
@@ -82,6 +85,16 @@ function RowChips({ ticket, config, t }: { ticket: TicketSummary; config: Ticket
         <TicketTypeChip type={type} testId={`ticket-type-chip-${ticket.id}`} className="shrink-0 whitespace-nowrap" />
       )}
       {ticket.assist?.wantsPerson && <WantsPersonChip testId={`ticket-row-wants-person-${ticket.id}`} />}
+      {ticket.unreadReplies != null && ticket.unreadReplies > 0 && (
+        <span
+          role="img"
+          aria-label={t('ticketQueueList.unreadReplies', { count: ticket.unreadReplies })}
+          className={cn(chip, 'rounded-full border-warning/30 bg-warning/15 text-warning-strong tabular-nums')}
+          data-testid={`ticket-row-unread-${ticket.id}`}
+        >
+          {ticket.unreadReplies}
+        </span>
+      )}
       {ticket.mergedIntoTicketId && (
         // #8972: a merged tombstone, listed only under "Show merged".
         <span className={cn(chip, 'border-primary/30 bg-primary/10 text-primary-ink')} data-testid={`ticket-row-merged-${ticket.id}`}>
@@ -144,7 +157,7 @@ function OwnerBadge({ ticket, t }: { ticket: TicketSummary; t: TFunction }) {
   );
 }
 
-function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, bulkSelectedIds, onToggleSelect, hideOrg = false, hostHandlesArrowKeys = false }: Props) {
+function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hostHandlesArrowKeys = false }: Props) {
   const { t } = useTranslation('tickets');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const anyBulkSelected = (bulkSelectedIds?.size ?? 0) > 0;
@@ -187,7 +200,17 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
   if (tickets.length === 0) {
     return (
       <div className="px-4 py-12 text-center text-sm text-muted-foreground" data-testid="tickets-queue-empty">
-        <p>{t('ticketQueueList.empty')}</p>
+        <p>{onClearUnreadReplies ? t('ticketQueueList.emptyUnreadReplies') : t('ticketQueueList.empty')}</p>
+        {onClearUnreadReplies && (
+          <button
+            type="button"
+            onClick={onClearUnreadReplies}
+            data-testid="ticket-empty-clear-unread-replies"
+            className="mt-2 me-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+          >
+            {t('ticketQueueList.clearUnreadReplies')}
+          </button>
+        )}
         {onClearFilters && (
           <button
             type="button"
@@ -221,10 +244,11 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
               checked={bulkSelectedIds?.has(ticket.id) ?? false}
               onChange={() => onToggleSelect(ticket.id)}
               onClick={(e) => e.stopPropagation()}
-              title={t('ticketQueueList.selectTicket', { ticket: ticket.internalNumber ?? ticket.subject })}
+              disabled={selectionOff !== undefined}
+              title={selectionOff ?? t('ticketQueueList.selectTicket', { ticket: ticket.internalNumber ?? ticket.subject })}
               data-testid={`ticket-select-${ticket.id}`}
               className={cn(
-                'absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 cursor-pointer accent-primary transition-opacity',
+                'absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 cursor-pointer accent-primary transition-opacity disabled:cursor-not-allowed',
                 anyBulkSelected || bulkSelectedIds?.has(ticket.id)
                   ? 'opacity-100'
                   : 'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100'

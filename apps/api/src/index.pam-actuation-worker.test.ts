@@ -23,7 +23,7 @@ describe('PAM actuation worker runtime lifecycle', () => {
 
   it('the workers shutdown phase precedes Redis teardown in the shutdown plan', () => {
     const indexSource = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
-    const workersPhase = indexSource.indexOf("{ name: 'workers', tasks: workerShutdownTasks }");
+    const workersPhase = indexSource.indexOf('workersShutdownPhase(workerShutdownTasks)');
     const redisPhase = indexSource.indexOf("{ name: 'redis', tasks: [closeRedis] }");
     expect(workersPhase).toBeGreaterThan(-1);
     expect(redisPhase).toBeGreaterThan(workersPhase);

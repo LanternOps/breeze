@@ -137,7 +137,7 @@ export type CancelAutomationRunOutcome =
   /** No such run — a race with a delete, or a bad id. */
   | { kind: 'not_found' }
   /** The run already finished on its own; relabelling it would be a lie. */
-  | { kind: 'already_terminal'; status: 'completed' | 'failed' | 'partial' }
+  | { kind: 'already_terminal'; status: 'completed' | 'failed' | 'partial' | 'skipped' }
   | {
       kind: 'cancelled';
       /** True when the run was ALREADY cancelled; the sweep still re-ran. */

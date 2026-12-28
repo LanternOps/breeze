@@ -15,7 +15,7 @@
  */
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
-import type { FlowConversionState, FlowConvertedFromDto, FlowDocumentV1, FlowIssue } from '@breeze/shared';
+import type { FlowConversionState, FlowConvertedFromDto, FlowDocument, FlowIssue } from '@breeze/shared';
 import { db } from '../../../db';
 import { automations, flowAutomationConversions, flows } from '../../../db/schema';
 import { canonicalizeArguments } from '../../actionIntents/canonicalize';
@@ -206,7 +206,7 @@ export function hasScriptOwnershipRefusal(v: { issues: readonly FlowIssue[] }): 
  * real script another tenant owns, is kept. Enable and run time never call
  * this: a placeholder can never publish, run or be pre-approved.
  */
-export function allowGeneratedScriptPlaceholders<V extends { valid: boolean; issues: FlowIssue[]; document?: FlowDocumentV1 }>(
+export function allowGeneratedScriptPlaceholders<V extends { valid: boolean; issues: FlowIssue[]; document?: FlowDocument }>(
   v: V,
   allowed: ReadonlySet<string>,
 ): V {

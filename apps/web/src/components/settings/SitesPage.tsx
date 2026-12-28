@@ -4,8 +4,10 @@ import '@/lib/i18n';
 import SiteList, { type Site } from './SiteList';
 import SiteModals from './SiteModals';
 import { useSiteCrud } from './useSiteCrud';
-import { siteDevicesHref } from '../contracts/deviceCoverageLinks';
+import { siteDevicesHref, siteRemovedDevicesHref } from '../contracts/deviceCoverageLinks';
 import { navigateTo } from '@/lib/navigation';
+import { useJwtClaims } from '@/lib/authScope';
+import { siteRecordHref } from '@/lib/siteLinks';
 import { usePermissions } from '../../lib/permissions';
 import { handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -32,6 +34,9 @@ export default function SitesPage() {
   const organizations = useOrgStore((s) => s.organizations);
   const { can } = usePermissions();
   const canWrite = can('sites', 'write');
+  const canReadDevices = can('devices', 'read');
+  const claims = useJwtClaims();
+  const canOpenOrg = claims.status === 'resolved' && claims.claims.scope !== 'organization' && can('organizations', 'read');
   const isFleet = currentOrgId === null;
 
   const siteCrud = useSiteCrud(currentOrgId, { onUnauthorized: handleSessionExpired, t, fleet: true });
@@ -98,11 +103,13 @@ export default function SitesPage() {
         <SiteList
           sites={sites}
           onAddSite={canWrite ? openAdd : undefined}
-          onEdit={canWrite ? siteCrud.openEdit : undefined}
+          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}
           onDelete={canWrite ? siteCrud.openDelete : undefined}
           onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
           showOrgColumn={showOrgColumn}
           deviceCountHref={(site) => (site.orgId ? siteDevicesHref(site.orgId, site.id) : null)}
+          removedDevicesHref={(site) => (canReadDevices && site.orgId ? siteRemovedDevicesHref(site.orgId, site.id) : null)}
+          linkOrg={canOpenOrg}
           rowTestIdPrefix="sites-row"
           addButtonTestId="sites-add-button"
           emptyMessage={t('sites.page.empty')}

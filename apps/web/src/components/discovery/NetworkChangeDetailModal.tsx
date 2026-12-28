@@ -1,13 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { eventTypeConfig, formatDateTime, type NetworkChangeEvent } from './networkTypes';
 import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
+import { MissingValue } from '../shared/states';
+import { usePermissions } from '../../lib/permissions';
+import NetworkChangeStates from './NetworkChangeStates';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 
 type NetworkChangeDetailModalProps = {
   open: boolean;
   event: NetworkChangeEvent | null;
+  /** Opened to link a device: the dialog starts at that part instead of at its top. */
+  startAtLink?: boolean;
   timezone?: string;
   currentOrgId: string | null;
   canAcknowledge: boolean;
@@ -17,14 +23,10 @@ type NetworkChangeDetailModalProps = {
   onLinkDevice: (eventId: string, deviceId: string) => Promise<void>;
 };
 
-function prettyState(state: Record<string, unknown> | null, noneLabel: string): string {
-  if (!state) return noneLabel;
-  return JSON.stringify(state, null, 2);
-}
-
 export default function NetworkChangeDetailModal({
   open,
   event,
+  startAtLink = false,
   timezone,
   currentOrgId,
   canAcknowledge,
@@ -34,6 +36,7 @@ export default function NetworkChangeDetailModal({
   onLinkDevice
 }: NetworkChangeDetailModalProps) {
   const { t } = useTranslation('discovery');
+  const { can } = usePermissions();
   const [ackNotes, setAckNotes] = useState('');
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const [deviceSearch, setDeviceSearch] = useState('');
@@ -53,6 +56,12 @@ export default function NetworkChangeDetailModal({
     setWorking(null);
     setError(null);
   }, [event]);
+
+  const linkPart = useRef<HTMLDivElement>(null);
+  const eventId = event?.id;
+  useEffect(() => {
+    if (open && startAtLink && eventId) linkPart.current?.focus();
+  }, [open, startAtLink, eventId]);
 
   const selectedDeviceLabel = useMemo(() => {
     if (!event?.linkedDeviceId) return null;
@@ -156,8 +165,14 @@ export default function NetworkChangeDetailModal({
                   <dd className="font-medium">{selectedDeviceLabel ?? t('networkChangeDetailModal.notLinked')}</dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.alertId')}</dt>
-                  <dd className="font-mono text-xs">{event.alertId ?? t('common:labels.none')}</dd>
+                  <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.alert')}</dt>
+                  <dd className="font-medium">
+                    {!event.alertId
+                      ? <MissingValue reason="none" />
+                      : can('alerts', 'read')
+                        ? <EntityLink kind="alert" id={event.alertId} name={t('networkChangeDetailModal.openAlert')} />
+                        : t('networkChangeDetailModal.alertRaised')}
+                  </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.acknowledgedAt')}</dt>
@@ -176,16 +191,8 @@ export default function NetworkChangeDetailModal({
 
           <div className="space-y-4">
             <div className="rounded-md border bg-muted/30 p-4">
-              <h3 className="text-sm font-semibold">{t('networkChangeDetailModal.previousState')}</h3>
-              <pre className="mt-3 max-h-48 overflow-auto rounded bg-background p-3 text-xs">
-                {prettyState(event.previousState, t('common:labels.none'))}
-              </pre>
-            </div>
-            <div className="rounded-md border bg-muted/30 p-4">
-              <h3 className="text-sm font-semibold">{t('networkChangeDetailModal.currentState')}</h3>
-              <pre className="mt-3 max-h-48 overflow-auto rounded bg-background p-3 text-xs">
-                {prettyState(event.currentState, t('common:labels.none'))}
-              </pre>
+              <h3 className="text-sm font-semibold">{t('networkChangeDetailModal.statesTitle')}</h3>
+              <NetworkChangeStates previous={event.previousState} current={event.currentState} timezone={timezone} />
             </div>
           </div>
         </div>
@@ -195,7 +202,7 @@ export default function NetworkChangeDetailModal({
             <h3 className="text-sm font-semibold">{t('networkChangeDetailModal.acknowledgeTitle')}</h3>
             {!canAcknowledge && (
               <p className="mt-2 text-xs text-muted-foreground">
-                {t('networkChangeDetailModal.permissionAcknowledge')}
+                {t('networkChangesPanel.permissionAcknowledge')}
               </p>
             )}
             {canAcknowledge && event.acknowledged && (
@@ -222,11 +229,18 @@ export default function NetworkChangeDetailModal({
             )}
           </div>
 
-          <div className="rounded-md border p-4">
+          <div
+            ref={linkPart}
+            tabIndex={-1}
+            role="group"
+            aria-label={t('networkChangeDetailModal.linkManagedDeviceTitle')}
+            className="rounded-md border p-4 focus:outline-hidden focus:ring-2 focus:ring-ring"
+            data-testid="network-change-link"
+          >
             <h3 className="text-sm font-semibold">{t('networkChangeDetailModal.linkManagedDeviceTitle')}</h3>
             {!canLinkDevice && (
               <p className="mt-2 text-xs text-muted-foreground">
-                {t('networkChangeDetailModal.permissionLinkDevice')}
+                {t('networkChangesPanel.permissionLink')}
               </p>
             )}
             {canLinkDevice && (

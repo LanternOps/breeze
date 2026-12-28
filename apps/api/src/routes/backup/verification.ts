@@ -1,3 +1,4 @@
+import { PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq } from 'drizzle-orm';
@@ -7,7 +8,10 @@ import { requireMfa, requirePermission, requireScope } from '../../middleware/au
 import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { resolveScopedOrgId, toDateOrNull } from './helpers';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { attachDeviceNames } from './deviceNames';
+import { tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import {
   backupHealthQuerySchema,
   recoveryReadinessQuerySchema,
@@ -18,7 +22,9 @@ import {
   BACKUP_HIGH_READINESS_THRESHOLD,
   BACKUP_LOW_READINESS_THRESHOLD,
   BackupVerificationDispatchError,
+  BackupVerificationTenantInactiveError,
   getBackupHealthSummary,
+  countBackupVerifications,
   listBackupVerifications,
   listRecoveryReadiness,
   recalculateReadinessScores,
@@ -98,6 +104,7 @@ export function classifyVerificationRunError(error: unknown): { message: string;
     return { message, code: 'DISPATCH', status: error.statusCode };
   }
   const isValidation = error instanceof Error && (
+    message === PRIVATE_CHECKPOINT.error ||
     message.includes('not found') ||
     message.includes('does not belong') ||
     message.includes('required')
@@ -107,7 +114,7 @@ export function classifyVerificationRunError(error: unknown): { message: string;
     : { message: 'Internal server error', code: 'INTERNAL', status: 500 };
 }
 
-backupVerificationRoutes.get('/health', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('query', backupHealthQuerySchema), async (c) => {
+backupVerificationRoutes.get('/health', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', backupHealthQuerySchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -183,6 +190,7 @@ backupVerificationRoutes.post(
       }
     }, 201);
   } catch (error) {
+    if (error instanceof BackupVerificationTenantInactiveError) return tenantInactiveRefusalResponse(c);
     const classified = classifyVerificationRunError(error);
     if (classified.code === 'INTERNAL') {
       console.error('[backupVerification] Unexpected error in POST /verify:', error);
@@ -191,7 +199,7 @@ backupVerificationRoutes.post(
   }
 });
 
-backupVerificationRoutes.get('/verifications', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('query', verificationListSchema), async (c) => {
+backupVerificationRoutes.get('/verifications', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', verificationListSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -200,8 +208,11 @@ backupVerificationRoutes.get('/verifications', requirePermission(PERMISSIONS.ORG
 
   const query = c.req.valid('query');
   const siteIds = allowedSiteIds(auth, c);
-  if (siteIds?.length === 0) return c.json({ data: [] });
-  const rows = await listBackupVerifications(orgId, {
+  const currentFailures = query.currentFailures === true;
+  if (siteIds?.length === 0) return c.json({ data: [], ...(currentFailures ? { total: 0 } : {}) });
+  let readFailed = false;
+  const filters = {
+    onDbReadFailure: () => { readFailed = true; },
     deviceId: query.deviceId,
     backupJobId: query.backupJobId,
     verificationType: query.verificationType,
@@ -209,17 +220,26 @@ backupVerificationRoutes.get('/verifications', requirePermission(PERMISSIONS.ORG
     from: toDateOrNull(query.from),
     to: toDateOrNull(query.to),
     limit: query.limit ?? 100,
+    currentFailures,
     allowedSiteIds: siteIds,
-  });
+  };
+  const rows = await listBackupVerifications(orgId, filters);
+  // Only a full page can be cut.
+  const total = currentFailures && rows.length >= filters.limit
+    ? Math.max(rows.length, await countBackupVerifications(orgId, filters))
+    : rows.length;
 
   return c.json({
     // Keep the HTTP serialization boundary explicit even though the shared
     // list service also projects for its internal callers.
-    data: await attachDeviceNames(orgId, rows.map(toVerificationListItem))
+    data: await attachDeviceNames(orgId, rows.map(toVerificationListItem)),
+    ...(currentFailures && !readFailed ? { total } : {}),
+    // The list is then incomplete or empty for another reason than "none".
+    ...(readFailed ? { readFailed } : {}),
   });
 });
 
-backupVerificationRoutes.get('/recovery-readiness', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('query', recoveryReadinessQuerySchema), async (c) => {
+backupVerificationRoutes.get('/recovery-readiness', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', recoveryReadinessQuerySchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -234,7 +254,8 @@ backupVerificationRoutes.get('/recovery-readiness', requirePermission(PERMISSION
   if (query.refresh === true) {
     await recalculateReadinessScores(orgId, siteIds);
   }
-  let rows = await listRecoveryReadiness(orgId, siteIds);
+  let readFailed = false;
+  let rows = await listRecoveryReadiness(orgId, siteIds, () => { readFailed = true; });
   if (query.deviceId) {
     rows = rows.filter((row) => row.deviceId === query.deviceId);
   }
@@ -242,7 +263,8 @@ backupVerificationRoutes.get('/recovery-readiness', requirePermission(PERMISSION
   return c.json({
     data: {
       summary: summarizeRecoveryReadiness(rows),
-      devices: await attachDeviceNames(orgId, rows)
+      devices: await attachDeviceNames(orgId, rows),
+      ...(readFailed ? { readFailed } : {}),
     }
   });
 });

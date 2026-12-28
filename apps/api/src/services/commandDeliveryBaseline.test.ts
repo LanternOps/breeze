@@ -40,7 +40,7 @@ const { store, fakeRedis, redisHooks } = vi.hoisted(() => {
     del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
     // The two relay claim scripts (agentCommandRelay.ts CLAIM_LUA and
     // RELEASE_CLAIM_LUA), implemented with their Redis semantics.
-    eval: vi.fn(async (script: string, _numKeys: number, key: string) => {
+    eval: vi.fn(async (script: string, _numKeys: number, key: string, second?: string) => {
       if (script.includes("existing == 'sent'")) {
         if (redisHooks.claimThrows) throw redisHooks.claimThrows;
         const existing = store.get(key);
@@ -61,6 +61,18 @@ const { store, fakeRedis, redisHooks } = vi.hoisted(() => {
         }
         return 0;
       }
+      // The relay permit (#15336, agentCommandRelayPermit.ts): opened only for
+      // an owner whose record has it, withdrawn only while nobody took it.
+      if (script.includes('owner.relayPermit')) {
+        if (!store.get(second!)?.includes('"relayPermit":true')) return null;
+        store.set(key, 'open');
+        return 'run-1';
+      }
+      if (script.includes("'withdrawn'")) {
+        if (store.get(key) !== 'open' || store.has(second!)) return 0;
+        store.set(key, 'withdrawn');
+        return 1;
+      }
       throw new Error(`commandDeliveryBaseline: unexpected Redis script: ${script.slice(0, 60)}`);
     }),
   };
@@ -79,9 +91,7 @@ vi.mock('./agentPresence', async (importOriginal) => ({
   readAgentPresence: vi.fn(async () => null),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
 
 vi.mock('../db', async (importOriginal) => ({
@@ -126,6 +136,8 @@ import {
   HELD_DB_CONTEXT_REFUSAL,
   RELAY_SEND_JOB_NAME,
   RELAY_TRANSPORT_DEADLINE_MS,
+  openRelayAck,
+  sealRelayAck,
   sealRelayCommand,
   shutdownAgentCommandRelayQueue,
   type DispatchOutcome,
@@ -139,7 +151,7 @@ import {
   type AgentCommand,
 } from '../routes/agentWs';
 import { RELAY_EVICT_JOB_NAME } from './agentCommandRelayEvict';
-import { clearAgentPresenceUnfenced, readAgentPresence } from './agentPresence';
+import { readAgentPresence, releaseAgentPresence } from './agentPresence';
 import { createInstrumentedQueue } from './bullmqQueue';
 import { hasDbAccessContext } from '../db';
 import { breezeRole } from '../config/env';
@@ -166,9 +178,9 @@ function command(id = `cmd-${seq}`, type = 'script'): AgentCommand {
   return { id, type, payload: { scriptId: 's-1' } } as AgentCommand;
 }
 
-type FakeWs = { send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
+type FakeWs = { readyState: number; send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
 function fakeWs(): FakeWs {
-  return { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
+  return { readyState: 1, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
 }
 
 type ConnOpts = { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string };
@@ -182,8 +194,8 @@ function connect(agentId: string, ws: FakeWs, opts: ConnOpts = {}): void {
 }
 
 function ackFor(relayId: string): unknown {
-  const raw = store.get(`agent-relay-ack:${relayId}`);
-  return raw === undefined ? undefined : JSON.parse(raw);
+  const raw = store.get(`agent-relay-ack:v1:${relayId}`);
+  return raw === undefined ? undefined : openRelayAck(relayId, raw);
 }
 
 function claimFor(agentId: string, commandId: string): string | undefined {
@@ -249,7 +261,7 @@ function remoteAgent(label: string): { agentId: string; cmd: AgentCommand } {
 /** The consumer's ack, written the moment the job is added. */
 function ackOnAdd(ack: unknown): void {
   queue.add.mockImplementation(async (_name: string, data: RelayJobData) => {
-    store.set(`agent-relay-ack:${data.relayId}`, JSON.stringify(ack));
+    store.set(`agent-relay-ack:v1:${data.relayId}`, sealRelayAck(data.relayId, ack));
   });
 }
 
@@ -289,7 +301,8 @@ const DISPATCH_ROWS: DispatchRow[] = [
     localWrite: false, presenceRead: false, enqueued: false,
   },
   {
-    row: 'local socket, ws.send throws → offline (attempted write), no relay fallback',
+    // #14621 W2: was `offline`, which released the claim and wrote the frame again.
+    row: 'local socket, ws.send throws → indeterminate (attempted write), no relay fallback',
     arrange: () => {
       const agentId = nextAgent('local-throw');
       const ws = fakeWs();
@@ -297,7 +310,7 @@ const DISPATCH_ROWS: DispatchRow[] = [
       connect(agentId, ws);
       return { agentId, cmd: command(), ws };
     },
-    outcome: { status: 'offline' },
+    outcome: { status: 'indeterminate' },
     localWrite: true, presenceRead: false, enqueued: false,
   },
   {
@@ -440,6 +453,13 @@ const DISPATCH_ROWS: DispatchRow[] = [
     localWrite: false, presenceRead: true, enqueued: true,
   },
   {
+    // #13656 W2b: the owner's write threw; the frame may have gone out.
+    row: 'enqueued, ack send_failed → indeterminate, never relayed again',
+    arrange: () => { const r = remoteAgent('ack-send-failed'); ackOnAdd({ status: 'send_failed' }); return r; },
+    outcome: { status: 'indeterminate' },
+    localWrite: false, presenceRead: true, enqueued: true,
+  },
+  {
     row: 'enqueued, ack expired → expired (passed through)',
     arrange: () => { const r = remoteAgent('ack-expired'); ackOnAdd({ status: 'expired' }); return r; },
     outcome: { status: 'expired' },
@@ -474,10 +494,22 @@ const DISPATCH_ROWS: DispatchRow[] = [
     localWrite: false, presenceRead: true, enqueued: true,
   },
   {
-    row: 'enqueued, no ack before the transport deadline → indeterminate',
+    row: 'enqueued to an owner of a build without permits, no ack before the transport deadline → indeterminate',
     arrange: () => remoteAgent('ack-none'),
     advanceMs: RELAY_TRANSPORT_DEADLINE_MS,
     outcome: { status: 'indeterminate' },
+    localWrite: false, presenceRead: true, enqueued: true,
+  },
+  {
+    // #15336: such an owner writes nothing without the permit the caller took back.
+    row: 'enqueued to an owner that takes permits, no ack, permit still open → expired, before the transport deadline',
+    arrange: () => {
+      const r = remoteAgent('ack-none-permit');
+      store.set(`agent-relay-shard:${OTHER}`, JSON.stringify({ v: 1, relayPermit: true }));
+      return r;
+    },
+    advanceMs: RELAY_TRANSPORT_DEADLINE_MS,
+    outcome: { status: 'expired' },
     localWrite: false, presenceRead: true, enqueued: true,
   },
   {
@@ -486,6 +518,7 @@ const DISPATCH_ROWS: DispatchRow[] = [
       const r = remoteAgent('post-enqueue-throw');
       vi.mocked(getRedis)
         .mockImplementationOnce(() => fakeRedis as never) // isRelayShardLive
+        .mockImplementationOnce(() => fakeRedis as never) // openRelayPermit
         .mockImplementationOnce(() => { throw new Error('redis client gone'); }); // awaitRelayAck
       return r;
     },
@@ -663,9 +696,11 @@ const CONSUMER_ROWS: ConsumerRow[] = [
     write: false, claimAfter: undefined, claimTaken: false,
   },
   {
-    row: 'relay-send, no local connection → offline, no claim',
+    // #13656 W2b: marked as answered before the claim, so the producer may
+    // relay the command to the agent's new owner.
+    row: 'relay-send, no local connection → offline before the claim, no claim',
     arrange: () => relaySendJob('no-conn', { conn: null }),
-    ack: { status: 'offline' },
+    ack: { status: 'offline', beforeClaim: true },
     write: false, claimAfter: undefined, claimTaken: false,
   },
   {
@@ -769,14 +804,17 @@ const CONSUMER_ROWS: ConsumerRow[] = [
     write: false, claimAfter: undefined, claimTaken: true,
   },
   {
-    row: 'relay-send, sendCommandToAgent false (ws.send threw) → offline, claim RELEASED',
+    // #13656 W2b changed this row: a throwing write may have put part of the
+    // frame on the wire, so it is no longer answered `offline` with the claim
+    // released (which let the heartbeat send the command again).
+    row: 'relay-send, ws.send threw → send_failed, claim KEPT (the frame may be partly written)',
     arrange: () => {
       const r = relaySendJob('send-throws');
       r.ws.send.mockImplementation(() => { throw new Error('socket closed'); });
       return r;
     },
-    ack: { status: 'offline' },
-    write: true, claimAfter: undefined, claimTaken: true,
+    ack: { status: 'send_failed' },
+    write: true, claimAfter: 'claimed', claimTaken: true,
   },
 ];
 
@@ -999,7 +1037,8 @@ describe('baseline 3: sendCommandToAgent, one row per branch', () => {
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
     expect(vi.mocked(evaluateCapability).mock.calls.length > 0).toBe(r.shadowEvaluated === true);
     if (ws && !r.connectedAfter) {
-      expect(clearAgentPresenceUnfenced).toHaveBeenCalledWith(agentId);
+      // Fenced by the evicted connection's own identity (#13656 W2a).
+      expect(releaseAgentPresence).toHaveBeenCalledWith(agentId, expect.objectContaining({ connectionToken: expect.any(String) }));
     }
   });
 });

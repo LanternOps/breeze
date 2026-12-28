@@ -108,7 +108,7 @@ ticketFormRoutes.get('/ticket-forms', authMiddleware, scopes, requireTicketRead,
     .where(ticketFormAccessCondition(auth))
     .orderBy(asc(ticketForms.sortOrder), asc(ticketForms.name));
   // Management list only (NOT /available — pickers don't need the allowlist).
-  const linkMap = await getTicketFormOrgLinkMap(rows.map((r) => r.id));
+  const linkMap = await getTicketFormOrgLinkMap(rows.map((r) => r.id), auth);
   const data = rows.map((r) => ({ ...r, visibleOrgIds: linkMap.get(r.id) ?? null }));
   return c.json({ data });
 });
@@ -215,7 +215,7 @@ ticketFormRoutes.post(
       try {
         // Savepoint so a SQL failure in the sync rolls back and the cleanup
         // delete below can still run (#11203).
-        await withDbTransaction(async () => syncTicketFormOrgLinks(row.id, normalizedVisibleOrgIds, auth.partnerId!));
+        await withDbTransaction(async () => syncTicketFormOrgLinks(row.id, normalizedVisibleOrgIds, auth.partnerId!, auth));
       } catch (err) {
         // A failed sync (e.g. cross-partner org id) must not leave an
         // orphaned half-created form behind — delete it and surface the 400.
@@ -287,7 +287,7 @@ ticketFormRoutes.put(
     if (payload.visibleOrgIds !== undefined) {
       const normalized = normalizeVisibleOrgIds(payload.visibleOrgIds);
       try {
-        await syncTicketFormOrgLinks(id, normalized, row.partnerId!);
+        await syncTicketFormOrgLinks(id, normalized, row.partnerId!, auth);
       } catch (err) {
         return handleServiceError(c, err);
       }

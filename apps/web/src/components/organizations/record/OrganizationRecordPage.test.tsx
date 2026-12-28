@@ -7,6 +7,13 @@ import '@/lib/i18n';
 import OrganizationRecordPage from './OrganizationRecordPage';
 import { registerOrgIdProvider, useAuthStore, type Permission } from '@/stores/auth';
 import { useOrgStore, type Organization } from '@/stores/orgStore';
+import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
+
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('@/components/shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/shared/Toast')>()),
+  showToast,
+}));
 
 const RECORD_ORG = '11111111-1111-4111-8111-111111111111';
 const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
@@ -74,10 +81,10 @@ const ORG_TOKEN = `h.${btoa(JSON.stringify({ scope: 'organization', orgId: RECOR
 
 const ADMIN_PERMISSIONS = [{ resource: '*', action: '*' }] as Permission[];
 
-function seedAuth(token: string, permissions: Permission[] = ADMIN_PERMISSIONS) {
+function seedAuth(token: string, permissions: Permission[] = ADMIN_PERMISSIONS, canManagePartnerWide?: boolean) {
   useAuthStore.setState({
     tokens: { accessToken: token, expiresAt: Date.now() + 60_000 } as never,
-    user: { id: 'u1', email: 'u@example.com', permissions } as never,
+    user: { id: 'u1', email: 'u@example.com', permissions, canManagePartnerWide } as never,
     isAuthenticated: true,
   });
 }
@@ -139,6 +146,7 @@ function routeFetch(handlers: Record<string, () => Response>) {
 
 beforeEach(() => {
   requestedUrls.length = 0;
+  showToast.mockReset();
   applyOrgSwitchMock.mockReset();
   navigateToMock.mockReset();
   window.location.hash = '';
@@ -325,7 +333,7 @@ describe('OrganizationRecordPage — happy path', () => {
     await user.click(screen.getByTestId('contact-form-submit'));
 
     await waitFor(() =>
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`summary refresh after a contact change failed for org ${RECORD_ORG}`)),
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`summary refresh after a contact or site change failed for org ${RECORD_ORG}`)),
     );
     expect(screen.getByTestId('org-record-primary-contact').textContent).toContain('Dana Reed');
     errorSpy.mockRestore();
@@ -341,11 +349,38 @@ describe('OrganizationRecordPage — happy path', () => {
   });
 
   it('#devices renders OrgDevicesTab, pinned to the record org', async () => {
+    // A cache filled by an earlier test would leave nothing to read.
+    useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle', byOrg: {} });
     window.location.hash = '#devices';
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     await waitFor(() => expect(screen.getByTestId('org-devices-tab')).toBeTruthy());
-    await waitFor(() => expect(requestedUrls.some((u) => u.includes('/devices') && u.includes(`orgId=${RECORD_ORG}`))).toBe(true));
-    for (const url of requestedUrls) expect(url).not.toContain(OTHER_ORG);
+    // The shared device list (#13852 W3a4) pins the record org in its query scope.
+    const queryScopes = () =>
+      (fetchSpy.mock.calls as Array<[RequestInfo | URL, RequestInit | undefined]>)
+        .filter(([input]) => String(input).includes('/devices/query'))
+        .map(([, init]) => JSON.parse(String(init?.body ?? '{}')).scope);
+    await waitFor(() => expect(queryScopes().length).toBeGreaterThan(0));
+    for (const scope of queryScopes()) expect(scope).toEqual({ orgIds: [RECORD_ORG] });
+    // The filter toolbar's option lists (custom fields, device groups, saved
+    // filters) are read in the record's org too (#14214).
+    const TOOLBAR_OPTION_READS = ['/custom-fields?', '/device-groups?', '/filters?'];
+    await waitFor(() => {
+      for (const path of TOOLBAR_OPTION_READS) {
+        expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);
+      }
+    });
+    // The Devices page's pickers and dialogs read in the record's org too (#14310).
+    await waitFor(() => {
+      for (const path of ['/orgs/sites?', '/device-groups?orgId=', '/agent-versions/effective?']) {
+        expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);
+      }
+    });
+    // No read in this tab carries the switcher's org, but the workspace's
+    // feature settings, which the app shell reads in it on every page.
+    const WORKSPACE_READS = ['/api/v1/config?', '/api/v1/config/preview-features?'];
+    expect(
+      requestedUrls.filter((url) => url.includes(OTHER_ORG) && !WORKSPACE_READS.some((path) => url.startsWith(path))),
+    ).toEqual([]);
   });
 
   it('#activity renders OrgActivityTab, pinned to the record org', async () => {
@@ -473,6 +508,96 @@ describe('OrganizationRecordPage — archive (#8371)', () => {
     storeFetch.mockClear();
     await userEvent.click(await screen.findByTestId('org-archive-submit'));
     await waitFor(() => expect(storeFetch).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('OrganizationRecordPage — merge and restore', () => {
+  it('refreshes the global org store after a merge so the header switcher drops the organization that is gone', async () => {
+    let merged = false;
+    routeFetch({
+      '/merge-preview': () => json({ tables: [], totalMovableRows: 0, verdict: 'ok', warnings: [], blockers: [] }),
+      '/merge-runs/': () => json({ state: 'completed', result: { tables: {}, warnings: [], mergeEventId: 'm1' } }),
+      [`/${RECORD_ORG}/merge`]: () => {
+        merged = true;
+        return json({ jobId: 'job-1' }, 202);
+      },
+      '/summary': () => json(SUMMARY_BODY),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json(ORG_BODY),
+    });
+    const storeFetch = vi.fn().mockResolvedValue(undefined);
+    useOrgStore.setState({ fetchOrganizations: storeFetch });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByTestId('org-record-more'));
+    await userEvent.click(await screen.findByTestId('org-record-merge'));
+    await userEvent.selectOptions(await screen.findByTestId('org-merge-survivor-select'), OTHER_ORG);
+    await userEvent.type(await screen.findByTestId('org-merge-confirm-input'), ORG_BODY.name);
+    storeFetch.mockClear();
+    await userEvent.click(screen.getByTestId('org-merge-submit'));
+    await screen.findByTestId('org-merge-done');
+    expect(merged).toBe(true);
+    await waitFor(() => expect(storeFetch).toHaveBeenCalledTimes(1));
+    // The header showed another organization, which stays.
+    expect(useOrgStore.getState().currentOrgId).toBe(OTHER_ORG);
+  });
+
+  it('selects the organization it was merged into when the header showed the one that is gone', async () => {
+    // Without that, the store takes the first organization of its new list: another customer.
+    seedStore([{ id: 'c0000000-0000-4000-8000-000000000000', name: 'Aardvark' }, { id: RECORD_ORG, name: 'Acme Dental' }, { id: OTHER_ORG, name: 'Beta Legal' }], RECORD_ORG);
+    let atRefresh: unknown;
+    useOrgStore.setState({
+      fetchOrganizations: async () => { atRefresh = { ...useOrgStore.getState() }; },
+    });
+    routeFetch({
+      '/merge-preview': () => json({ tables: [], totalMovableRows: 0, verdict: 'ok', warnings: [], blockers: [] }),
+      '/merge-runs/': () => json({ state: 'completed', result: { tables: {}, warnings: [], mergeEventId: 'm1' } }),
+      [`/${RECORD_ORG}/merge`]: () => json({ jobId: 'job-1' }, 202),
+      '/summary': () => json(SUMMARY_BODY),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json(ORG_BODY),
+    });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByTestId('org-record-more'));
+    await userEvent.click(await screen.findByTestId('org-record-merge'));
+    await userEvent.selectOptions(await screen.findByTestId('org-merge-survivor-select'), OTHER_ORG);
+    await userEvent.type(await screen.findByTestId('org-merge-confirm-input'), ORG_BODY.name);
+    atRefresh = undefined;
+    await userEvent.click(screen.getByTestId('org-merge-submit'));
+    await screen.findByTestId('org-merge-done');
+    await waitFor(() => expect(atRefresh).toMatchObject({ currentOrgId: OTHER_ORG, allOrgs: false }));
+  });
+
+  const archivedWith = (restore: () => Response) =>
+    routeFetch({
+      '/restore': restore,
+      '/summary': () => json(SUMMARY_BODY),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json({ ...ORG_BODY, status: 'archived', archived: true }),
+    });
+
+  it('says after Restore that the organization was restored, and sends one request for two presses', async () => {
+    archivedWith(() => json({ ok: true }));
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    const button = await screen.findByTestId('org-record-restore');
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Acme Dental was restored.' })));
+    expect(requestedUrls.filter((u) => u.includes('/restore'))).toHaveLength(1);
+  });
+
+  it('says that the result of a restore without an answer is not known, and reads the record again', async () => {
+    archivedWith(() => { throw new TypeError('Failed to fetch'); });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    const button = await screen.findByTestId('org-record-restore');
+    const reads = () => requestedUrls.filter((u) => new URL(u, 'http://localhost').pathname.endsWith(`/orgs/organizations/${RECORD_ORG}`)).length;
+    const before = reads();
+    const storeFetch = vi.fn().mockResolvedValue(undefined);
+    useOrgStore.setState({ fetchOrganizations: storeFetch });
+    await userEvent.click(button);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // It may have worked, and then the switcher lists the organization again.
+    await waitFor(() => expect(storeFetch).toHaveBeenCalledTimes(1));
+    expect(requestedUrls.filter((u) => u.includes('/restore'))).toHaveLength(1);
   });
 });
 
@@ -690,5 +815,76 @@ describe('OrganizationRecordPage — Service Management mode gate (#5075 W04)', 
 
     expect(screen.getByRole('tab', { name: 'Tickets' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Contracts & Billing' })).toBeTruthy();
+  });
+});
+
+// #12683 spec D1: the tab's routes answer full-partner members only, so nobody else is shown it.
+describe('OrganizationRecordPage — Users tab', () => {
+  const READER = [{ resource: 'organizations', action: 'read' }, { resource: 'users', action: 'read' }] as Permission[];
+  const SYSTEM_TOKEN = `h.${btoa(JSON.stringify({ scope: 'system' }))}.s`;
+  const serve = (org: Record<string, unknown> = ORG_BODY) =>
+    routeFetch({
+      '/summary': () => json(SUMMARY_BODY),
+      [`/orgs/${RECORD_ORG}/users`]: () => json({ data: [] }),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json(org),
+    });
+  const usersTab = () => screen.queryByRole('tab', { name: 'Users' });
+  const memberReads = () => requestedUrls.filter((url) => url.includes(`/orgs/${RECORD_ORG}/users`));
+
+  it('is there for a full-partner member and reads this organization, not the switcher one', async () => {
+    seedAuth(PARTNER_TOKEN, READER, true);
+    serve();
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Users' }));
+    expect(await screen.findByTestId('org-users-empty')).toHaveTextContent('Acme Dental');
+    expect(window.location.hash).toBe('#users');
+    expect(memberReads()).toHaveLength(1);
+    expect(memberReads()[0]).not.toContain(OTHER_ORG);
+  });
+
+  it.each<[string, string, Permission[], boolean | undefined]>([
+    ['a partner member with selected organizations', PARTNER_TOKEN, ADMIN_PERMISSIONS, false],
+    ['a system session', SYSTEM_TOKEN, ADMIN_PERMISSIONS, true],
+    ['a full-partner member without users:read', PARTNER_TOKEN, READER.slice(0, 1), true],
+  ])('is not there for %s, whose #users link opens Overview without a 403', async (_who, token, permissions, wide) => {
+    seedAuth(token, permissions, wide);
+    serve();
+    window.location.hash = '#users';
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await waitFor(() => expect(window.location.hash).toBe('#overview'));
+    expect(usersTab()).toBeNull();
+    expect(memberReads()).toEqual([]);
+  });
+
+  it('an organization user, who has no record page at all, causes no member read', async () => {
+    seedAuth(ORG_TOKEN, ADMIN_PERMISSIONS, false);
+    serve();
+    window.location.hash = '#users';
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await act(async () => undefined);
+    expect(usersTab()).toBeNull();
+    expect(screen.queryByTestId('org-users-tab')).toBeNull();
+    expect(memberReads()).toEqual([]);
+  });
+
+  it('waits for the answer: a #users link stays, and opens the tab when the member proves to have full access', async () => {
+    seedAuth(PARTNER_TOKEN, READER, undefined);
+    serve();
+    window.location.hash = '#users';
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await screen.findByRole('tab', { name: 'Overview' });
+    expect(usersTab()).toBeNull();
+    expect(window.location.hash).toBe('#users');
+    act(() => seedAuth(PARTNER_TOKEN, READER, true));
+    expect(await screen.findByTestId('org-users-empty')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#users');
+  });
+
+  it('is not there for an archived organization, whose member routes answer 404', async () => {
+    seedAuth(PARTNER_TOKEN, ADMIN_PERMISSIONS, true);
+    serve({ ...ORG_BODY, status: 'archived', archivedAt: '2026-10-01T00:00:00.000Z' });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await screen.findByRole('tab', { name: 'Overview' });
+    expect(usersTab()).toBeNull();
   });
 });

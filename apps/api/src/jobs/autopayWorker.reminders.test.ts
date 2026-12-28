@@ -14,6 +14,7 @@ vi.mock('../services/redis', async original => ({
 vi.mock('../services/autopay/cardExpiryCheck', () => ({ checkExpiringAutopayCards: vi.fn() }));
 vi.mock('../services/autopay/noticeOutbox', () => ({ dispatchPendingBillingNotices: vi.fn() }));
 vi.mock('../services/autopay/merge', () => ({ drainAutopayMethodDetaches: vi.fn() }));
+vi.mock('../services/contractAutoIssue', () => ({ drainContractAutoIssues: vi.fn() }));
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 vi.mock('bullmq', () => ({
   Queue: class {

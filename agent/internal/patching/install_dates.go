@@ -67,6 +67,12 @@ type uninstallEntry struct {
 	DisplayName    string
 	DisplayVersion string
 	InstallDate    string // raw registry value, normally yyyyMMdd
+	// KeyName is the Uninstall subkey's own name (a product code or an
+	// installer-chosen name) and View the registry view it was read from
+	// ("64" or "32"), so a key recorded before an install can be looked up
+	// again afterwards (#14130).
+	KeyName string
+	View    string
 }
 
 // readUninstallEntries lists the machine-wide Uninstall keys. A package var so

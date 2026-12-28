@@ -17,7 +17,7 @@
  * logged and reported, never thrown.
  */
 import { and, eq } from 'drizzle-orm';
-import type { FlowDocumentV1 } from '@breeze/shared';
+import type { FlowDocument } from '@breeze/shared';
 import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { flows, flowVersions, organizations } from '../../db/schema';
 import { sendChannelMessage } from '../notificationSenders/channelMessage';
@@ -54,7 +54,7 @@ function noticeChannelOf(doc: unknown): string | null {
 /** The notice channel and the owner for its visibility rule; null when there is no channel. */
 async function resolveNoticeChannel(
   flow: Pick<FlowNoticeTarget, 'id'>,
-  doc: FlowDocumentV1 | null,
+  doc: FlowDocument | null,
 ): Promise<{ channelId: string; owner: { orgId: string | null; partnerId: string } } | null> {
   const [row] = await db
     .select({ orgId: flows.orgId, partnerId: flows.partnerId, enabledPublicationSeq: flows.enabledPublicationSeq })
@@ -122,7 +122,7 @@ async function releaseChannelNotice(dedupeKey: string): Promise<void> {
  */
 export async function sendFlowNoticeToChannel(
   flow: { id: string; orgId: string | null },
-  doc: FlowDocumentV1 | null,
+  doc: FlowDocument | null,
   notice: Pick<FlowNotice, 'kind' | 'title' | 'text' | 'dedupeKey'>,
 ): Promise<void> {
   const channelLabel = 'flows.notice.channel';
@@ -160,7 +160,7 @@ export async function sendFlowNoticeToChannel(
   });
 }
 
-export async function sendFlowNotice(flow: FlowNoticeTarget, doc: FlowDocumentV1 | null, notice: FlowNotice): Promise<void> {
+export async function sendFlowNotice(flow: FlowNoticeTarget, doc: FlowDocument | null, notice: FlowNotice): Promise<void> {
   const delegator = flow.enabledByUserId;
   const label = `flows.notice.${notice.kind}`;
   const report = (err: unknown, site: string) => reportNoticeFailure(flow, err, site);

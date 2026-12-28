@@ -29,8 +29,7 @@ import { partnerFanoutOrgCondition } from '../services/partnerFanoutOrgs';
 import { EVENT_TYPES } from '../services/eventBus';
 import { storedOutboundFailureText } from '../services/outboundFailureMessage';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const webhookRoutes = new Hono();
 
 type ApiWebhookStatus = 'active' | 'paused' | 'failed';
@@ -632,8 +631,11 @@ webhookRoutes.post(
         }
         if (!auth.canAccessOrg(orgId)) return c.json({ error: 'Access to this organization denied' }, 403);
       } else if (!orgId) return c.json({ error: 'orgId is required' }, 400);
-      // canAccessOrg is true for system scope: the holding org is never a target.
-      if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+      // Neither Breeze-managed org is a target: canAccessOrg is true for the
+      // holding org under system scope, and the Quick Support org is in every
+      // partner member's accessible set.
+      const managedOrg = await managedOrgRefusal(orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
     }
 
     if (!data.secret && !hasBearerAuthorizationHeader(data.headers)) {
@@ -734,6 +736,10 @@ webhookRoutes.patch(
     const webhook = await getWebhookWithOwnerCheck(webhookId, auth);
     if (!webhook) {
       return c.json({ error: 'Webhook not found' }, 404);
+    }
+    if (webhook.orgId) {
+      const managedOrg = await managedOrgRefusal(webhook.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
     }
 
     // The editor pre-fills the masked URL we returned and re-submits it on save.

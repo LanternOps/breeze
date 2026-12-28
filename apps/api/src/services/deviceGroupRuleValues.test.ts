@@ -96,6 +96,7 @@ const KIND_OF_FIELD: Record<string, Kind> = {
   'patches.pending': 'polarity',
   'alerts.critical': 'polarity',
   'system.rebootRequired': 'polarity',
+  hasBrokenInstall: 'polarity',
   logShippingFailing: 'polarity',
   orgId: 'id',
   siteId: 'id',
@@ -180,7 +181,7 @@ const KIND_EXTRA_SHAPES: Partial<Record<Kind, Record<string, unknown>>> = {
     relativeUnknownUnit: { amount: 3, unit: 'years' },
     relativeExtraKey: { amount: 3, unit: 'days', from: 1 },
   },
-  tags: { twoItems: ['gamma-3', 'delta-4'], arrayWithEmpty: ['gamma-3', ''], numberList: [1] },
+  tags: { twoItems: ['gamma-3', 'delta-4'], arrayWithEmpty: ['gamma-3', ''], numberList: [1], blank: ' \t ', percent: '50%_off' },
   workloadRuntimes: { twoItems: ['docker', 'podman'], arrayWithEmpty: ['docker', ''] },
   softwareInstalled: { twoItems: ['gamma-3', 'delta-4'], arrayWithEmpty: ['gamma-3', ''], numberList: [1] },
   softwareNotInstalled: { twoItems: ['gamma-3', 'delta-4'], arrayWithEmpty: ['gamma-3', ''], numberList: [1] },
@@ -251,25 +252,35 @@ const RELATED_TABLE_ROWS: Record<string, 'one' | 'many'> = {
   software: 'many', // software_inventory: a row per installed item
   groups: 'many', // device_group_memberships: a row per group
 };
-const OWN_CODE_ROWS: Record<string, 'one' | 'many' | 'deviceState'> = {
+/** `ownRowList`: a list column on the device's own row (one row per device, several values in it). */
+type Rows = 'one' | 'many' | 'deviceState' | 'ownRowList';
+const OWN_CODE_ROWS: Record<string, Rows> = {
   'patches.pending': 'deviceState',
   'alerts.critical': 'deviceState',
   'system.rebootRequired': 'deviceState',
   'networkIsolation.active': 'deviceState',
+  hasBrokenInstall: 'deviceState',
   logShippingFailing: 'deviceState',
   'software.installed': 'many',
   'software.version': 'many',
   'software.vendor': 'many',
-  workloadRuntimes: 'one',
+  tags: 'ownRowList',
+  workloadRuntimes: 'ownRowList',
 };
 /** The kinds whose words say what runs over many rows ("any ...", "has installed software ...", membership). */
 const MANY_ROW_KINDS = new Set<Kind>(['networkText', 'groupId', 'softwareInstalled', 'softwareNotInstalled', 'softwareVendor', 'softwareVersion']);
 
-function rowsOf(field: string): 'one' | 'many' | 'deviceState' {
+function rowsOf(field: string): Rows {
   const branch = engineBranch(field);
   if (branch.by === 'ownCode') {
-    expect(OWN_CODE_ROWS, `classify ${field}: one value per device, or many rows`).toHaveProperty([field]);
-    return OWN_CODE_ROWS[field]!;
+    expect(OWN_CODE_ROWS, `classify ${field}: one value per device, a list on the device's own row, or many rows`).toHaveProperty([field]);
+    const rows = OWN_CODE_ROWS[field]!;
+    if (rows === 'ownRowList') {
+      // Read from the schema: an array column of the devices table itself.
+      const column = devices[field as keyof typeof devices] as { columnType?: string } | undefined;
+      expect(column?.columnType, `${field} is classified as a list on the device's own row`).toBe('PgArray');
+    }
+    return rows;
   }
   if (branch.by === 'computed') return 'one';
   if (branch.table === 'software') return 'many';
@@ -453,7 +464,11 @@ function accepted(kind: Kind, operator: string, label: string, definition: Filte
       },
       isEmpty: { missing: `${label} is empty` },
       isNotEmpty: { missing: `${label} is not empty` },
-      // contains: the engine runs a text match on the list column, which the database refuses.
+      // One non-blank text only: a one-item list, several values, blank text and non-text are refused.
+      contains: {
+        string: `At least one tag contains "gamma-3" ${ANY_CASE}`, sample: `At least one tag contains "gamma-3" ${ANY_CASE}`,
+        percent: `At least one tag contains "50%_off" ${ANY_CASE}`,
+      },
     } as Record<string, Record<string, string>>)[operator] ?? {};
     case 'workloadRuntimes': return ({
       contains: { string: `${label} includes "gamma-3"`, sample: `${label} includes "docker"` },
@@ -590,6 +605,28 @@ describe('the rule text shows spaces as they are stored', () => {
   });
 });
 
+describe('tags contains (#14329)', () => {
+  const text = (value: unknown) => describeGroupRule(one('tags', 'contains', value));
+
+  it('says what runs: at least one tag contains the text, in any letter case', () => {
+    expect(text('POS')).toMatchObject({ renderable: true, text: `At least one tag contains "POS" ${ANY_CASE}` });
+    expect(toolAccepts('tags', 'contains', 'POS')).toBe(true);
+  });
+
+  it('refuses blank text, several values, a one-item list and non-text values', () => {
+    for (const value of ['', ' ', ' \t\n ', '\u00A0', ['pos'], ['pos', 'lab'], [], 7, true, null, { a: 1 }]) {
+      expect(text(value).renderable, JSON.stringify(value)).toBe(false);
+      expect(toolAccepts('tags', 'contains', value), JSON.stringify(value)).toBe(false);
+    }
+  });
+
+  it('shows invisible characters in the text as escapes', () => {
+    expect(text('pos\u200Bfront').text).toBe(`At least one tag contains "pos\\u200Bfront" ${ANY_CASE}`);
+    expect(text('\u2003pos').text).toBe(`At least one tag contains "\\u2003pos" ${ANY_CASE}`);
+    expect(text('a\u00A0b').text).toBe(`At least one tag contains "a\\u00A0b" ${ANY_CASE}`);
+  });
+});
+
 describe('a field with no allowlist entry', () => {
   const added: FilterFieldDefinition = {
     key: 'hardware.tpmVersion', label: 'TPM Version', category: 'hardware', type: 'string',
@@ -650,8 +687,8 @@ describe('the allowlist follows the engine', () => {
     // way of its own; a new one must be given a kind above and listed here.
     const ownCode = [
       'alerts.critical', 'architecture', 'daysSinceEnrolled', 'daysSinceLastSeen', 'groupId', 'hardware.health',
-      'logShippingFailing', 'networkIsolation.active', 'patches.pending', 'software.installed', 'software.vendor',
-      'software.version', 'system.rebootRequired', 'warranty.status', 'workloadRuntimes',
+      'hasBrokenInstall', 'logShippingFailing', 'networkIsolation.active', 'patches.pending', 'software.installed', 'software.vendor',
+      'software.version', 'system.rebootRequired', 'tags', 'warranty.status', 'workloadRuntimes',
     ];
     const named = new Set<string>();
     for (const name of ['buildConditionSQL', 'getColumnForField']) {

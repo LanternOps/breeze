@@ -42,11 +42,11 @@ export type BackupFullRunDisplayReason = BackupFullRunReason | 'nothing_reused' 
 export interface BackupJobDataAccounting {
   /** Restorable runs only: total_size. */
   protectedBytes: number | null;
-  /** Restorable runs only: total_size minus the bytes reused. */
+  /** Restorable runs only: reported uploads, or the legacy estimate. */
   uploadedBytes: number | null;
   /** Restorable runs only: referenced_size, or 0 when the agent reported none. */
   reusedBytes: number | null;
-  /** In-flight, failed and cancelled runs: transferred_size, reused files included. */
+  /** Logical progress, including reused files when reported. */
   processedBytes: number | null;
   /** Null unless the run is a file or system_image backup. */
   runKind: BackupRunKind | null;
@@ -64,9 +64,9 @@ const INCREMENTAL_MODES: readonly (string | null)[] = ['file', 'system_image'];
 
 /**
  * The one reading of a job's byte columns, so the job list, the device tab and
- * the dashboard cannot disagree. transferred_size means bytes processed while a
- * run is in flight and keeps that meaning on a run that fails, so it is never
- * reported as uploaded. Uploaded is only known once a run ended restorable.
+ * the dashboard cannot disagree. Older jobs counted processed bytes during
+ * the run. Only use transferred_size as an exact upload count when the
+ * helper explicitly reported one.
  */
 export function deriveBackupJobDataAccounting(row: {
   status: string;
@@ -74,6 +74,8 @@ export function deriveBackupJobDataAccounting(row: {
   backupType: string | null;
   totalSize: number | null;
   transferredSize: number | null;
+  uploadCountReported?: boolean;
+  bytesProcessed?: number | null;
   referencedSize: number | null;
   baseSnapshotId: string | null;
   fullBackupReason: string | null;
@@ -98,9 +100,11 @@ export function deriveBackupJobDataAccounting(row: {
 
   return {
     protectedBytes: restorable ? totalSize : null,
-    uploadedBytes: restorable && totalSize !== null ? Math.max(0, totalSize - (reusedBytes ?? 0)) : null,
+    uploadedBytes: restorable && row.uploadCountReported
+      ? row.transferredSize
+      : restorable && totalSize !== null ? Math.max(0, totalSize - (reusedBytes ?? 0)) : null,
     reusedBytes,
-    processedBytes: restorable ? null : (row.transferredSize ?? null),
+    processedBytes: restorable ? null : (row.bytesProcessed ?? row.transferredSize ?? null),
     runKind,
     fullRunReason,
   };

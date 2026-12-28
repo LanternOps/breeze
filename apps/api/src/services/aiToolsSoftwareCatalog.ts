@@ -32,7 +32,7 @@ import { mfaGatedToolError } from './aiToolMfaGate';
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
 import { escapeLikePattern } from './packageSearch';
 import {
-  activeCatalog, authorizeCatalogItemWrite, createCatalogSchema, createVersionSchema, deleteCatalogAndUploadedObjects,
+  activeCatalog, authorizeCatalogItemWrite, createCatalogSchema, createVersionSchema, deleteCatalogAndUploadedObjects, type DevicesExecuteReason,
   importCatalogPackage, nullOrgCatalogBranches, prepareSoftwareVersionCreate, prepareSoftwareVersionUpdate, updateCatalogSchema, updateVersionSchema,
 } from './softwareCatalogOps';
 import { importPackageSchema, installMethodBodySchema, installMethodPatchSchema, validatePackageIdForKind } from './softwareInstallMethodSchemas';
@@ -130,6 +130,13 @@ async function writableItem(auth: AuthContext, catalogId: string, orgId: string 
 
 /** prepareSoftwareVersion* call this only when a version carries install scripts, which the tool never writes. */
 const refuseScripts = async () => jsonError('Install scripts are managed in the Breeze web app', 'ACCESS_DENIED');
+// The version prep asks for devices:execute for an install script (always
+// refused here) or for a change to what runs. The latter is already required
+// by the permission resolver (aiGuardrails inputConditionalExtraPermissions),
+// which the requester check, approver eligibility and the release re-check all
+// read, so it passes here.
+const versionExecuteGate = async (reason: DevicesExecuteReason) =>
+  (reason === 'install_script' ? refuseScripts() : null);
 
 export function registerSoftwareCatalogTools(aiTools: Map<string, AiTool>): void {
   aiTools.set(TOOL, {
@@ -339,7 +346,7 @@ export function registerSoftwareCatalogTools(aiTools: Map<string, AiTool>): void
           ]));
           if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? 'Invalid version', 'VALIDATION_ERROR');
           const prepared = await prepareSoftwareVersionCreate({
-            auth, catalogItem: item, requestedOrgId, payload: parsed.data, denyUnlessDevicesExecute: refuseScripts,
+            auth, catalogItem: item, requestedOrgId, payload: parsed.data, denyUnlessDevicesExecute: versionExecuteGate,
           });
           if (!prepared.ok) {
             if ('denied' in prepared) return prepared.denied;
@@ -379,12 +386,14 @@ export function registerSoftwareCatalogTools(aiTools: Map<string, AiTool>): void
           if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? 'Invalid update', 'VALIDATION_ERROR');
           if (Object.keys(parsed.data).length === 0) return jsonError('Nothing to update', 'VALIDATION_ERROR');
           const prepared = await prepareSoftwareVersionUpdate({
-            auth, catalogItem: item, requestedOrgId, versionId: existing.id, payload: parsed.data, denyUnlessDevicesExecute: refuseScripts,
+            auth, catalogItem: item, requestedOrgId, versionId: existing.id, payload: parsed.data, denyUnlessDevicesExecute: versionExecuteGate,
           });
           if (!prepared.ok) {
             if ('denied' in prepared) return prepared.denied;
             return jsonError(String((prepared.body as { error?: unknown }).error ?? 'Invalid update'), prepared.status === 404 ? 'NOT_FOUND' : 'VALIDATION_ERROR');
           }
+          // Every field sent already held its value: nothing written, no audit.
+          if (Object.keys(prepared.updates).length === 0) return json({ version: projectVersion(prepared.existingVersion) });
           const [updated] = await db.update(softwareVersions).set(prepared.updates).where(eq(softwareVersions.id, existing.id)).returning();
           if (!updated) return notFound('Version');
           auditToolWrite(auth, {

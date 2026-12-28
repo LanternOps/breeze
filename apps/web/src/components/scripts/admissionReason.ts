@@ -8,6 +8,8 @@ export const ADMISSION_REASON_CODES = [
   'os_incompatible',
   'device_decommissioned',
   'maintenance_suppressed',
+  // #13624: the requester holds no membership that lets it run scripts on this device.
+  'requester_no_authority',
 ] as const;
 
 /** Reason codes the dispatch step attaches to an `excluded` target (secret delivery, variable/parameter binding, agent capability). */
@@ -24,12 +26,15 @@ export const DISPATCH_REASON_CODES = [
   'maintenance_check_failed',
   'insert_failed',
   'delivery_cancelled_recorded',
+  // The device's organization or partner is not active; shown with the shared error text.
+  'tenant_inactive',
 ] as const;
 
 const KNOWN = new Set<string>([...ADMISSION_REASON_CODES, ...DISPATCH_REASON_CODES]);
 
 /** Operator-facing message for a reason code; an unknown code gets a generic sentence, never the raw token. */
 export function admissionReasonMessage(t: TFunction, code: string): string {
+  if (code === 'tenant_inactive') return t('errors:TENANT_INACTIVE');
   const key = KNOWN.has(code) ? code : 'unknown';
   return t(/* i18n-dynamic */ `scripts:scriptExecutionModal.admission.reasons.${key}`);
 }

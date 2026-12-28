@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
 const { holdingOrg } = vi.hoisted(() => ({ holdingOrg: { value: false } }));
-vi.mock('../../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => holdingOrg.value) }));
+vi.mock('../../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => (holdingOrg.value ? { error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const } : null)) }));
 import { Hono } from 'hono';
 import { c2cConfigsRoutes } from './configs';
 

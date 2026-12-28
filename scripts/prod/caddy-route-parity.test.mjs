@@ -139,3 +139,108 @@ test('smoke: an unreachable /billing baseline fails every page', () => {
   ]);
   assert.equal(results[0].ok, false);
 });
+
+const SSR_RELAY_STRIPS = [
+  'X-Breeze-Ssr-Peer',
+  'X-Breeze-Ssr-X-Forwarded-For',
+  'X-Breeze-Ssr-X-Real-Ip',
+  'X-Breeze-Ssr-Cf-Connecting-Ip',
+];
+
+/** Text of the top-level site block whose address line starts with `addressPrefix`. */
+function siteBlock(text, addressPrefix) {
+  const start = text.indexOf(`\n${addressPrefix}`);
+  assert.ok(start !== -1, `fixture precondition: site block ${addressPrefix} exists`);
+  const open = text.indexOf('{', text.indexOf('}', start + 1) + 1);
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}' && (depth -= 1) === 0) return text.slice(open, i + 1);
+  }
+  return text.slice(open);
+}
+
+test('the tunnel site block strips client-supplied portal relay headers too', () => {
+  const block = siteBlock(REPO_CADDYFILE, '{$TUNNEL_SITE_ADDRESS');
+  assert.match(block, /reverse_proxy api:3001/, 'fixture precondition: the tunnel site proxies to the API');
+  for (const name of SSR_RELAY_STRIPS) {
+    assert.match(block, new RegExp(`^\\s*request_header -${name}\\s*$`, 'm'), `tunnel site must strip ${name}`);
+  }
+});
+
+test('a running copy that no longer strips a portal relay header fails drift', () => {
+  const running = REPO_CADDYFILE.replace(/^[ \t]*request_header -X-Breeze-Ssr-Peer[ \t]*\n/gm, '');
+  assert.notEqual(running, REPO_CADDYFILE, 'fixture precondition: the repo file strips X-Breeze-Ssr-Peer');
+  const problems = checkDrift(REPO_CADDYFILE, running);
+  assert.ok(problems.some(p => p.includes('X-Breeze-Ssr-Peer')), problems.join('\n'));
+});
+
+
+test('a running copy whose tunnel site block alone stops stripping a portal relay header fails drift', () => {
+  const tunnel = siteBlock(REPO_CADDYFILE, '{$TUNNEL_SITE_ADDRESS');
+  const tunnelWithoutPeerStrip = tunnel.replace(/^[ \t]*request_header -X-Breeze-Ssr-Peer[ \t]*\n/m, '');
+  assert.notEqual(tunnelWithoutPeerStrip, tunnel, 'fixture precondition: the tunnel block strips X-Breeze-Ssr-Peer');
+  const running = REPO_CADDYFILE.replace(tunnel, tunnelWithoutPeerStrip);
+  const problems = checkDrift(REPO_CADDYFILE, running);
+  assert.ok(
+    problems.some(p => p.includes('X-Breeze-Ssr-Peer') && p.includes('{$TUNNEL_SITE_ADDRESS')),
+    problems.join('\n') || 'no drift reported',
+  );
+});
+
+test('per-site strip check: concrete site addresses and a redirect-only site in the running copy are fine', () => {
+  const running = REPO_CADDYFILE
+    .replace('{$CADDY_SITE_ADDRESS::80} {', 'app.example.test {')
+    .replace('{$TUNNEL_SITE_ADDRESS:http://tunnel-disabled.invalid} {', 'tunnel.example.test {')
+    + '\nwww.example.test {\n\tredir https://app.example.test{uri}\n}\n';
+  assert.deepEqual(checkDrift(REPO_CADDYFILE, running), []);
+});
+
+test('a running copy that moves a site-level header strip into one handler fails drift', () => {
+  const app = siteBlock(REPO_CADDYFILE, '{$CADDY_SITE_ADDRESS');
+  const withoutSiteStrip = app.replace(/^  request_header -X-Breeze-Ssr-Peer[ \t]*\n/m, '');
+  assert.notEqual(withoutSiteStrip, app, 'fixture precondition: the app block strips X-Breeze-Ssr-Peer at site level');
+  const movedIntoPortal = withoutSiteStrip.replace(/^  handle @portal \{\n/m, '$&    request_header -X-Breeze-Ssr-Peer\n');
+  assert.notEqual(movedIntoPortal, withoutSiteStrip, 'fixture precondition: the app block has a handle @portal');
+  const running = REPO_CADDYFILE.replace(app, movedIntoPortal);
+  const problems = checkDrift(REPO_CADDYFILE, running);
+  assert.ok(
+    problems.some(p => p.includes('X-Breeze-Ssr-Peer') && p.includes('{$CADDY_SITE_ADDRESS')),
+    problems.join('\n') || 'no drift reported',
+  );
+});
+
+test('a header strip nested in a handler does not count as a site-level strip in the repo file either', () => {
+  const site = (address) => `${address} {\n\trequest_header -X-Site-Wide\n\t@one path /one\n\thandle @one {\n\t\trequest_header -X-Only-One\n\t\treverse_proxy api:3001\n\t}\n\treverse_proxy web:4321\n}\n`;
+  const repo = site('a.example.test') + site('b.example.test');
+  const running = site('a.example.test') + site('b.example.test').replace('\trequest_header -X-Only-One\n', '');
+  // X-Only-One is stripped inside a handler only, so it is no site-wide strip to compare.
+  assert.deepEqual(checkDrift(repo, running), []);
+  const movedInto = site('a.example.test') + site('b.example.test')
+    .replace('\trequest_header -X-Site-Wide\n', '')
+    .replace('handle @one {\n', 'handle @one {\n\t\trequest_header -X-Site-Wide\n');
+  assert.deepEqual(checkDrift(repo, movedInto), [
+    'missing header strip X-Site-Wide in site b.example.test: every site block of the repo Caddyfile removes it, this one does not',
+  ]);
+});
+
+test('a site whose only forwarding path is one matcherless route that strips first is a site-level strip', () => {
+  const site = (address) => `${address} {\n\trequest_header -X-Site-Wide\n\treverse_proxy web:4321\n}\n`;
+  const repo = site('a.example.test') + site('b.example.test');
+  const wrapped = (address) => `${address} {\n\troute {\n\t\trequest_header -X-Site-Wide\n\t\treverse_proxy web:4321\n\t}\n}\n`;
+  assert.deepEqual(checkDrift(repo, site('a.example.test') + wrapped('b.example.test')), []);
+  // A route with a matcher, or one beside another forwarding handler, still covers only part of the site.
+  const matched = (address) => `${address} {\n\troute /x/* {\n\t\trequest_header -X-Site-Wide\n\t\treverse_proxy web:4321\n\t}\n}\n`;
+  assert.equal(checkDrift(repo, site('a.example.test') + matched('b.example.test')).length, 1);
+  const beside = (address) => `${address} {\n\t@api path /api/*\n\thandle @api {\n\t\treverse_proxy api:3001\n\t}\n\troute {\n\t\trequest_header -X-Site-Wide\n\t\treverse_proxy web:4321\n\t}\n}\n`;
+  assert.equal(checkDrift(repo, site('a.example.test') + beside('b.example.test')).length, 1);
+});
+
+test('a sole route whose forwarding also happens in a nested handler, or only there, is not a site-wide strip', () => {
+  const site = (address) => `${address} {\n\trequest_header -X-Site-Wide\n\treverse_proxy web:4321\n}\n`;
+  const repo = site('a.example.test') + site('b.example.test');
+  const nestedFirst = (address) => `${address} {\n\troute {\n\t\t@a path /a/*\n\t\thandle @a {\n\t\t\treverse_proxy api:3001\n\t\t}\n\t\trequest_header -X-Site-Wide\n\t\treverse_proxy web:4321\n\t}\n}\n`;
+  assert.equal(checkDrift(repo, site('a.example.test') + nestedFirst('b.example.test')).length, 1);
+  const nestedOnly = (address) => `${address} {\n\troute {\n\t\trequest_header -X-Site-Wide\n\t\thandle {\n\t\t\treverse_proxy web:4321\n\t\t}\n\t}\n}\n`;
+  assert.equal(checkDrift(repo, site('a.example.test') + nestedOnly('b.example.test')).length, 1);
+});

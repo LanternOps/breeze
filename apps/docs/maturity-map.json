@@ -56,8 +56,7 @@
     "org_service_principals": [{ "page": "reference/api-keys", "mode": "section" }],
     "ha_scale_out": [
       { "page": "deploy/worker-split", "mode": "section" },
-      { "page": "deploy/rollout-modes", "mode": "section" },
-      { "page": "deploy/tls", "mode": "section" }
+      { "page": "deploy/scaling", "mode": "section" }
     ],
     "extensions": [{ "page": "features/extensions", "mode": "sidebar" }]
   },
@@ -69,7 +68,6 @@
     "backup_client_encryption": [],
     "backup_vm_restore_new": [],
     "backup_instant_boot": [],
-    "hp_warranty_collection": [],
-    "remote_multi_monitor": []
+    "hp_warranty_collection": []
   }
 }

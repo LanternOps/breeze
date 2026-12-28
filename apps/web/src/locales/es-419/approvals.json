@@ -11,6 +11,22 @@
   "requestedBy": "Solicitado por {{client}}",
   "proposedByAgent": "Propuesto por {{agent}} (agente de IA)",
   "targetDevice": "Dispositivo de destino: {{hostname}}",
+  "removalDevices": {
+    "heading_one": "{{count}} dispositivo en {{org}}:",
+    "heading_other": "{{count}} dispositivos en {{org}}:",
+    "headingNoOrg_one": "{{count}} dispositivo:",
+    "headingNoOrg_other": "{{count}} dispositivos:",
+    "more_one": "y {{count}} más",
+    "more_other": "y {{count}} más",
+    "showAll": "Mostrar todos",
+    "showFewer": "Mostrar menos",
+    "notViewable_one": "y {{count}} dispositivo que no puede ver",
+    "notViewable_other": "y {{count}} dispositivos que no puede ver",
+    "notViewableNone_one": "{{count}} dispositivo que no puede ver",
+    "notViewableNone_other": "{{count}} dispositivos que no puede ver",
+    "notFound_one": "{{count}} dispositivo ya no está en esta organización",
+    "notFound_other": "{{count}} dispositivos ya no están en esta organización"
+  },
   "batch": {
     "approveAll": "Aprobar todo ({{count}})",
     "declineAll": "Denegar todo ({{count}})",
@@ -96,9 +112,10 @@
     "passwordThrottled": "Demasiados intentos de contraseña. Espera unos minutos e inténtalo de nuevo.",
     "passwordUnavailable": "Por ahora no se puede verificar tu contraseña. Inténtalo de nuevo en un momento.",
     "batchMfaRequired": "Para aprobar estas solicitudes en conjunto se necesita una sesión iniciada con autenticación multifactor. Aprueba cada solicitud por separado con un código de tu app de autenticación, o cierra sesión y vuelve a iniciarla con tu segundo factor.",
+    "partnerApproverRequired": "Esta acción es propia del partner, así que debe aprobarla alguien del partner, no la organización a la que se refiere.",
     "approverScopeRequired": "Esta aprobación afecta a todas las organizaciones del partner, así que requiere un aprobador a nivel de partner con acceso a todas las organizaciones.",
     "verificationFailed": "La verificación se canceló o falló. Inténtalo de nuevo.",
-    "alreadyDecided": "Esta solicitud ya fue decidida.",
+    "alreadyDecided": "Esta solicitud ya fue decidida o venció.",
     "expired": "Esta solicitud venció antes de que se pudiera decidir.",
     "targetRemoved": "Se eliminó el dispositivo, la sesión o la solicitud a la que correspondía esta aprobación.",
     "decisionFailed": "No se pudo enviar la decisión. Inténtalo de nuevo.",
@@ -106,7 +123,8 @@
     "batchNotHomogeneous": "Estas solicitudes ya no se pueden decidir en conjunto.",
     "batchTooLarge": "Este lote tiene demasiadas solicitudes para decidirlas juntas. Apruébalas en grupos más pequeños.",
     "batchScopeNotPermitted": "Solo un aprobador a nivel de partner puede decidir en conjunto solicitudes de varias organizaciones. Decide las solicitudes de cada organización por separado.",
-    "driftedFromBatch": "Esta solicitud cambió y debe decidirse de forma individual."
+    "driftedFromBatch": "Esta solicitud cambió y debe decidirse de forma individual.",
+    "notWaiting": "Esta solicitud ya no espera tu decisión."
   },
   "mfaCode": {
     "label": "Código de tu app de autenticación",
@@ -222,5 +240,6 @@
       "cancelled": "Cancelada"
     }
   },
-  "ticketLink": "Ticket n.º {{number}}"
+  "ticketLink": "Ticket n.º {{number}}",
+  "linkedLoadError": "No se pudo cargar la solicitud de este enlace"
 }

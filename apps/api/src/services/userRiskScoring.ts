@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   lte,
+  ne,
   or,
   sql,
   type SQL,
@@ -33,6 +34,7 @@ import {
   type UserRiskPolicyThresholds,
   type UserRiskPolicyWeights
 } from '../db/schema';
+import { AUDIT_CORRECTION_ACTION } from './auditCorrections';
 import { publishEvent } from './eventBus';
 import { emitSystemMlFeedbackEvent } from './mlFeedback';
 import { captureException } from './sentry';
@@ -681,7 +683,9 @@ async function computeOrgUserRiskRows(
           eq(auditLogs.orgId, orgId),
           inArray(auditLogs.actorId, userIds),
           gte(auditLogs.timestamp, since30d),
-          inArray(auditLogs.result, ['failure', 'denied'])
+          inArray(auditLogs.result, ['failure', 'denied']),
+          // A transaction that did not save its changes is not the person's failure (#14783).
+          ne(auditLogs.action, AUDIT_CORRECTION_ACTION)
         )
       ),
     db
@@ -1539,6 +1543,14 @@ async function recordTrainingAssignment(input: RecordTrainingInput): Promise<Rec
   };
 }
 
+/** The user is not an active member of the org, so no user-risk record may name them. */
+export class UserRiskSubjectNotMemberError extends Error {
+  constructor() {
+    super('User is not part of this organization');
+    this.name = 'UserRiskSubjectNotMemberError';
+  }
+}
+
 export async function assignSecurityTraining(input: {
   orgId: string;
   userId: string;
@@ -1546,19 +1558,11 @@ export async function assignSecurityTraining(input: {
   reason?: string;
   assignedBy: string;
 }): Promise<{ assignmentEventId: string; moduleId: string; deduplicated: boolean; eventPublished: boolean }> {
-  const [membership] = await db
-    .select({ userId: organizationUsers.userId })
-    .from(organizationUsers)
-    .where(
-      and(
-        eq(organizationUsers.orgId, input.orgId),
-        eq(organizationUsers.userId, input.userId)
-      )
-    )
-    .limit(1);
+  // The same membership rule as scoring: an active member of the org.
+  const [membership] = await fetchOrgUsers(input.orgId, [input.userId]);
 
   if (!membership) {
-    throw new Error('User is not part of this organization');
+    throw new UserRiskSubjectNotMemberError();
   }
 
   const moduleId = input.moduleId?.trim() || DEFAULT_USER_RISK_INTERVENTIONS.trainingModuleId || 'security-awareness-baseline';
@@ -1640,6 +1644,17 @@ export async function publishUserRiskScoreEvents(input: {
   };
 }
 
+/**
+ * Record one user-risk signal event, but only for a user the risk score is
+ * computed for: an active member of the event's org, read through
+ * `fetchOrgUsers`, the helper scoring uses, so the two cannot disagree. Any
+ * other user (partner staff who are not org members included: their events
+ * would be stored and never scored) is refused and nothing is written:
+ * returns null.
+ *
+ * The check and the insert are two statements. A membership removed between
+ * them records one event, which scoring then ignores for the same reason.
+ */
 export async function appendUserRiskSignalEvent(input: {
   orgId: string;
   userId: string;
@@ -1649,7 +1664,10 @@ export async function appendUserRiskSignalEvent(input: {
   description: string;
   details?: Record<string, unknown>;
   occurredAt?: Date;
-}): Promise<string> {
+}): Promise<string | null> {
+  const [member] = await fetchOrgUsers(input.orgId, [input.userId]);
+  if (!member) return null;
+
   const [row] = await db
     .insert(userRiskEvents)
     .values({
@@ -1664,7 +1682,7 @@ export async function appendUserRiskSignalEvent(input: {
     })
     .returning({ id: userRiskEvents.id });
 
-  return row?.id ?? '';
+  return row?.id ?? null;
 }
 
 export async function getUserRiskOrgMembership(userId: string, orgId: string, siteIds?: string[]): Promise<boolean> {

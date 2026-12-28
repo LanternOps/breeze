@@ -40,6 +40,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -84,7 +85,7 @@ const sample = (deviceId: string, text: string, over: Record<string, unknown> = 
 
 describe('metrics', () => {
   it('one keyset query: org, device set as one uuid[] param, device/timestamp ascending, limit pageSize+1', async () => {
-    const { sql, params } = await firstQuery(metricsAdapter, req({}, { pageSize: 100 }));
+    const { sql, params } = await firstQuery(metricsAdapter, req({}, { pageSize: 100, maxRows: 200_000 }));
     expect(sql).toContain('from "device_metrics"');
     expect(sql).toMatch(/"device_metrics"\."org_id" = \$\d+/);
     expect(params).toContain('org-1');
@@ -98,7 +99,7 @@ describe('metrics', () => {
   it('calls exportDeviceSet exactly once per pager, whatever the page count', async () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([sample(D1, '2026-11-13 10:00:00.1'), sample(D1, '2026-11-13 10:00:01.1')]).mockResolvedValueOnce([]);
-    const pager = await metricsAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await metricsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     await pager(first.nextCursor);
     expect(exportDeviceSet).toHaveBeenCalledTimes(1);
@@ -112,7 +113,7 @@ describe('metrics', () => {
         sample(D2, '2026-11-13 10:30:00.222222'),
       ])
       .mockResolvedValueOnce([]);
-    const pager = await metricsAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await metricsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.rows).toHaveLength(1);
     expect(first.nextCursor).not.toBeNull();
@@ -131,11 +132,11 @@ describe('metrics', () => {
   });
 
   it('a short page yields a null cursor, a full+1 page yields one encoding the last emitted row', async () => {
-    const [row] = await allRows(metricsAdapter, [sample(D1, 'x')], req({}, { pageSize: 5 }));
+    const [row] = await allRows(metricsAdapter, [sample(D1, 'x')], req({}, { pageSize: 5, maxRows: 200_000 }));
     expect(row).toBeDefined();
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValue([sample(D1, 'x')]);
-    const page = await (await metricsAdapter.createPager(req({}, { pageSize: 5 })))(null);
+    const page = await (await metricsAdapter.createPager(req({}, { pageSize: 5, maxRows: 200_000 })))(null);
     expect(page.nextCursor).toBeNull();
   });
 
@@ -150,6 +151,12 @@ describe('metrics', () => {
     const { params } = await firstQuery(metricsAdapter, req(filters));
     const expected = new Date(NOW.getTime() - hours * 3_600_000).toISOString();
     expect(params).toContain(expected);
+  });
+
+  it('binds an upper bound a day ahead, so samples stored while the export runs are included (#14216)', async () => {
+    const { sql, params } = await firstQuery(metricsAdapter, req());
+    const upper = /"device_metrics"\."timestamp" < \$(\d+)/.exec(sql);
+    expect(params[Number(upper![1]) - 1]).toBe(new Date(NOW.getTime() + 24 * 3_600_000).toISOString());
   });
 
   it('row shape: exact key order, ISO timestamp, hostname from the scope', async () => {

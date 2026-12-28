@@ -85,7 +85,20 @@ describe('filesystem_analysis result handler registration', () => {
       stdout: '{"path":"/"}',
     });
 
-    expect(handleFilesystemAnalysisCommandResult).toHaveBeenCalledWith(command, result, 'org-123');
+    expect(handleFilesystemAnalysisCommandResult).toHaveBeenCalledWith(command, result, 'org-123', 'agent-1');
+  });
+
+  it('returns the delivery the handler owes, so the WebSocket transport runs it after commit (#14401)', async () => {
+    const owed = { kind: 'afterCommit' as const, label: 'continuation', run: async () => {} };
+    vi.mocked(handleFilesystemAnalysisCommandResult).mockResolvedValueOnce(owed);
+    await expect(commandResultHandlers['filesystem_analysis']!({
+      agentId: 'agent-1',
+      command: { id: 'cmd-1', deviceId: 'dev-1', type: 'filesystem_analysis', payload: {} } as never,
+      commandId: 'cmd-1',
+      result: { status: 'completed', stdout: '{"path":"/"}' } as never,
+      resolvedDeviceId: 'dev-1',
+      stdout: '{"path":"/"}',
+    })).resolves.toBe(owed);
   });
 
   // An unknown device was warned about and silently dropped, with no Sentry
@@ -158,5 +171,22 @@ describe('file_delete cleanup result ingestion', () => {
       result: { status: 'completed' } as never,
     });
     expect(recordLateCleanupResult).not.toHaveBeenCalled();
+  });
+});
+
+// The websocket runs every handler of the registry. A type the HTTP route
+// neither lists nor handles inline has its result dropped there without a trace.
+describe('every registered result handler also runs over HTTP', () => {
+  /** Handled by a branch of their own in the route, so listing them too would run them twice. */
+  const INLINE = [
+    'backup_verify', 'backup_test_restore', 'backup_restore', 'bmr_recover', 'vm_restore_from_backup', 'vm_instant_boot', 'vault_sync',
+    'sensitive_data_scan', 'encrypt_file', 'secure_delete_file', 'quarantine_file', 'cis_benchmark', 'apply_cis_remediation',
+    'security_collect_status', 'security_scan', 'security_threat_quarantine', 'security_threat_remove', 'security_threat_restore',
+    'filesystem_analysis',
+  ];
+
+  it('through the route\'s list or a branch of its own, never both', () => {
+    const listed = setLiteralEntries(read('../routes/agents/commands.ts'), 'REGISTRY_DISPATCHED_COMMAND_TYPES');
+    expect([...listed, ...INLINE].sort()).toEqual(Object.keys(commandResultHandlers).sort());
   });
 });

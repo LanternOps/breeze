@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tokens, User } from './auth';
 import { applyResolvedLocalePreferences } from '@/lib/appearance';
+import { alertsListAddress, rememberAlertsList } from '../lib/alertsListAddress';
 import { entitlementsCache } from '../lib/entitlementsCache';
 import {
   apiAcceptInvite,
@@ -1181,7 +1182,7 @@ describe('auth store fetchWithAuth', () => {
     }
   });
 
-  // The detailed restore helper is what AuthOverlay / AuthGuard branch on, so
+  // The detailed restore helper is what AuthOverlay branches on, so
   // 'throttled' has to reach them distinctly from 'auth-failed' — collapsing
   // the two is what produced the bare, unexplained soft redirect to /login.
   it('surfaces a 429 as a distinct "throttled" outcome to restore callers', async () => {
@@ -1804,6 +1805,31 @@ describe('auth API helpers', () => {
 
     expect((fetchMock.mock.calls[0][1] as RequestInit).referrerPolicy).toBe('no-referrer');
     expect((fetchMock.mock.calls[1][1] as RequestInit).referrerPolicy).toBe('no-referrer');
+  });
+
+  it('marks a refused reset link by its response code so the page can offer a new one, and nothing else', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(makeResponse({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' }, false, 400))
+      // The code decides, not the wording: reworded copy still offers a new link…
+      .mockResolvedValueOnce(makeResponse({ error: 'This reset link no longer works', code: 'reset_link_invalid' }, false, 400))
+      // …and the old wording without the code does not.
+      .mockResolvedValueOnce(makeResponse({ error: 'Invalid or expired reset token' }, false, 400))
+      .mockResolvedValueOnce(makeResponse({ error: 'Password is too weak' }, false, 400));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await apiResetPassword('reset-token', 'strong-password')).toEqual({
+      success: false, error: 'Invalid or expired reset token', linkInvalid: true,
+    });
+    expect(await apiResetPassword('reset-token', 'strong-password')).toEqual({
+      success: false, error: 'This reset link no longer works', linkInvalid: true,
+    });
+    expect(await apiResetPassword('reset-token', 'strong-password')).toEqual({
+      success: false, error: 'Invalid or expired reset token', linkInvalid: false,
+    });
+    expect(await apiResetPassword('reset-token', 'strong-password')).toEqual({
+      success: false, error: 'Password is too weak', linkInvalid: false,
+    });
   });
 });
 
@@ -3037,6 +3063,34 @@ describe('logout() and the remembered enrollment credentials (#10923)', () => {
     rememberCliToken('user-1', 'site-1', token);
     expect(readRememberedEnrollmentArtifacts('user-1', 'site-1').cli?.enrollmentSecret).toBeUndefined();
     sessionStorage.clear();
+  });
+});
+
+describe('the remembered address of the alerts list belongs to one user', () => {
+  const signIn = (id: string) => useAuthStore.setState({ user: { id } as User, isAuthenticated: true });
+
+  it('is gone after logout()', () => {
+    signIn('user-a');
+    rememberAlertsList('org-1', '#q=server');
+    expect(alertsListAddress('org-1')).toBe('/alerts#q=server');
+    useAuthStore.getState().logout();
+    signIn('user-a');
+    expect(alertsListAddress('org-1')).toBe('/alerts');
+  });
+
+  it('is not offered to the next user, also when the tab changed hands without logout()', () => {
+    signIn('user-a');
+    rememberAlertsList('org-1', '#q=server');
+    signIn('user-b');
+    expect(alertsListAddress('org-1')).toBe('/alerts');
+  });
+
+  it('is not kept while nobody is signed in', () => {
+    useAuthStore.getState().logout();
+    rememberAlertsList('org-1', '#q=server');
+    signIn('user-b');
+    expect(alertsListAddress('org-1')).toBe('/alerts');
+    useAuthStore.getState().logout();
   });
 });
 

@@ -5,6 +5,7 @@ import { getInitialFilePath, type DeviceOs } from './filePathUtils';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
+import { RemoteDeviceLine } from './RemoteDeviceLine';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -16,6 +17,8 @@ type Device = {
   osVersion: string;
   status: string;
   displayName?: string;
+  orgId?: string | null;
+  orgName?: string | null;
 };
 
 type RemoteFilesPageProps = {
@@ -119,6 +122,13 @@ export default function RemoteFilesPage({ deviceId }: RemoteFilesPageProps) {
     );
   }
 
+  const deviceLine = {
+    displayName: device.displayName,
+    hostname: device.hostname,
+    orgId: device.orgId,
+    orgName: device.orgName,
+  };
+
   if (device.status !== 'online') {
     return (
       <div className="space-y-6">
@@ -132,7 +142,7 @@ export default function RemoteFilesPage({ deviceId }: RemoteFilesPageProps) {
           </button>
           <div>
             <h1 className="text-xl font-semibold tracking-tight">{t('remoteFilesPage.title')}</h1>
-            <p className="text-muted-foreground">{device.displayName || device.hostname}</p>
+            <RemoteDeviceLine deviceId={deviceId} {...deviceLine} />
           </div>
         </div>
 
@@ -171,9 +181,9 @@ export default function RemoteFilesPage({ deviceId }: RemoteFilesPageProps) {
         </button>
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{t('remoteFilesPage.title')}</h1>
-          <p className="text-muted-foreground">
-            {device.displayName || device.hostname} - {device.osType} {device.osVersion}
-          </p>
+          <RemoteDeviceLine deviceId={deviceId} {...deviceLine}>
+            <span>{device.osType} {device.osVersion}</span>
+          </RemoteDeviceLine>
         </div>
       </div>
 

@@ -8,11 +8,11 @@
 
 import type { MiddlewareHandler } from 'hono';
 import { createHash } from 'crypto';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { captureException } from '../services/sentry';
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
-import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { devices, organizations } from '../db/schema';
+import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import type { AuthContext } from './auth';
 import { matchAgentTokenHash } from './agentAuth';
 import { evaluateDeviceCredentialLifecycle } from './deviceCredentialLifecycle';
@@ -21,8 +21,12 @@ import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { buildHelperConfigUpdate, type HelperSettings } from '../services/helperSettings';
 import { isPrincipalToken, lookupLivePrincipalToken, type HelperPrincipalRow } from '../services/helperPrincipalTokens';
 import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
-import { assistRequestsAvailability } from '../services/assistRequests/availability';
+import { assistRequestsAvailability, deviceSignsInPerPerson } from '../services/assistRequests/availability';
+import { assistRequestsStage } from '../services/assistRollout';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
+import { helperBearerDeviceLookup, helperDeviceColumns } from '../services/deviceCredentialLookup';
+import { HELPER_SOURCE_LIMIT, enforceCredentialLookupSourceLimit } from '../services/credentialLookupSourceLimit';
+import type { PromptIdentitySupport } from '@breeze/shared/promptCatalog';
 
 export interface HelperDevice {
   id: string;
@@ -36,6 +40,7 @@ export interface HelperDevice {
   osVersion: string;
   agentVersion: string;
   assistIdentityEnforcedAt: Date | null;
+  assistPrincipalProtocolVersion: number;
 }
 
 declare module 'hono' {
@@ -48,6 +53,8 @@ declare module 'hono' {
     /** The device's effective Helper settings (#13240: the Assist fields for /helper/config). */
     helperSettings: HelperSettings;
     helperPromptPartnerName?: string;
+    /** The partner's support contact for the assistant prompt. `null`: none on file. Unset: the lookup failed. */
+    helperPromptSupport?: PromptIdentitySupport | null;
     /** Read-only recheck used by the personal chat tool at display time. */
     helperCanProposeRequest?: () => Promise<boolean>;
   }
@@ -81,6 +88,11 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     return c.json({ error: 'Invalid agent token format' }, 401);
   }
 
+  // `/api/v1/helper/` is outside the global per-IP limiter, so meter the
+  // source before the system-context lookup a presented token triggers.
+  const sourceRefusal = await enforceCredentialLookupSourceLimit(c, 'helper-auth', HELPER_SOURCE_LIMIT);
+  if (sourceRefusal) return sourceRefusal;
+
   const tokenHash = createHash('sha256').update(token).digest('hex');
 
   const personal = isPrincipalToken(token);
@@ -88,52 +100,38 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
 
   const isChatTurn = c.req.method === 'POST' && /\/helper\/chat\/sessions(?:\/[^/]+\/messages)?\/?$/.test(c.req.path);
   const needsRequestMode = isChatTurn || /\/helper\/(?:config\/?$|requests(?:\/|$))/.test(c.req.path);
+  // Core GET /helper/config (it opts into allowAssistPrincipal; extension
+  // routes never do). Assist sends the device credential there, and the route
+  // reports requests.state from the device's own per-person sign-in state.
+  const isCoreConfigRead = c.get('allowAssistPrincipal') === true
+    && c.req.method === 'GET' && /\/helper\/config\/?$/.test(c.req.path);
   const loadBinding = () => withSystemDbAccessContext(async () => {
     const principal = personal ? await lookupLivePrincipalToken(tokenHash) : null;
     if (personal && !principal) return null;
 
-    const [row] = await db
-      .select({
-        id: devices.id,
-        agentId: devices.agentId,
-        ownershipEpoch: devices.ownershipEpoch,
-        orgId: devices.orgId,
-        siteId: devices.siteId,
-        hostname: devices.hostname,
-        osType: devices.osType,
-        osVersion: devices.osVersion,
-        agentVersion: devices.agentVersion,
-        assistIdentityEnforcedAt: devices.assistIdentityEnforcedAt,
-        helperTokenHash: devices.helperTokenHash,
-        previousHelperTokenHash: devices.previousHelperTokenHash,
-        previousHelperTokenExpiresAt: devices.previousHelperTokenExpiresAt,
-        pendingHelperTokenHash: devices.pendingHelperTokenHash,
-        pendingTokenExpiresAt: devices.pendingTokenExpiresAt,
-        status: devices.status,
-        agentTokenSuspendedAt: devices.agentTokenSuspendedAt,
-        partnerId: organizations.partnerId,
-        // Pre-assignment: a device parked in a holding org is refused below.
-        organizationType: organizations.type,
-      })
-      .from(devices)
-      .innerJoin(organizations, eq(organizations.id, devices.orgId))
-      // Issue #2621 — the staged helper credential must be findable here too,
-      // otherwise a helper holding the persisted-but-unconfirmed token 401s.
-      .where(
-        principal ? and(
+    // A per-person Assist token names its device; a device helper token is
+    // found by its hash (each arm served by its own partial index).
+    const [row] = principal
+      ? await db
+        .select(helperDeviceColumns)
+        .from(devices)
+        .innerJoin(organizations, eq(organizations.id, devices.orgId))
+        .where(and(
           eq(devices.id, principal.deviceId),
           eq(devices.orgId, principal.orgId),
           eq(devices.agentId, principal.agentId),
           eq(devices.ownershipEpoch, principal.ownershipEpoch),
-        ) : or(
-          eq(devices.helperTokenHash, tokenHash),
-          eq(devices.previousHelperTokenHash, tokenHash),
-          eq(devices.pendingHelperTokenHash, tokenHash)
-        )
-      )
-      .limit(1);
+        ))
+        .limit(1)
+      : await helperBearerDeviceLookup(tokenHash);
     if (!row) return null;
-    const serviceManagementMode = principal && needsRequestMode ? await getServiceManagementMode(row.partnerId) : null;
+    // The mode is read only when an answer depends on it: a per-person call on
+    // a requests route, or the device credential on /config for a device that
+    // signs people in per person inside the requests rollout.
+    const needsMode = principal
+      ? needsRequestMode
+      : isCoreConfigRead && deviceSignsInPerPerson(row) && assistRequestsStage(row.partnerId ?? null);
+    const serviceManagementMode = needsMode ? await getServiceManagementMode(row.partnerId) : null;
     return { device: row, principal, serviceManagementMode };
   });
 
@@ -233,6 +231,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
     orgId: device.orgId,
     siteId: device.siteId,
     assistIdentityEnforcedAt: device.assistIdentityEnforcedAt,
+    assistPrincipalProtocolVersion: device.assistPrincipalProtocolVersion,
     hostname: device.hostname,
     osType: device.osType,
     osVersion: device.osVersion,
@@ -280,6 +279,7 @@ export const helperAuth: MiddlewareHandler = async (c, next) => {
       const { resolveDevicePromptIdentity } = await import('../services/promptIdentity');
       const identity = await resolveDevicePromptIdentity({ deviceId: device.id, orgId: device.orgId, partnerId: device.partnerId });
       if (identity.state === 'set' && identity.partnerName) c.set('helperPromptPartnerName', identity.partnerName);
+      c.set('helperPromptSupport', identity.state === 'set' ? identity.support ?? null : null);
     } catch (error) {
       captureException(error, c, { service: 'helperPromptIdentity', orgId: device.orgId });
     }

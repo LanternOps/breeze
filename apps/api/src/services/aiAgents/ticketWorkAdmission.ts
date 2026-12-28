@@ -9,7 +9,8 @@
 import { isTrustedDeviceLink, isVerifiedRequesterVerification, type AiAgentMode, type AiAgentTriggers } from '@breeze/shared';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { assetCheckouts, deviceGroupMemberships, devices, organizations, portalUsers, tickets, users } from '../../db/schema';
+import { assetCheckouts, devices, organizations, portalUsers, tickets, users } from '../../db/schema';
+import { executionGroupsAmong } from '../executionGroupMembers';
 import { TicketServiceError } from '../ticketService';
 import { resolveEffectiveAgentSystem } from './effectivePolicy';
 import { MAX_TICKET_WORK_RUNS_PER_TICKET, ticketWorkRunCountQuery } from './ticketWorkRunCounts';
@@ -67,6 +68,7 @@ export interface TicketWorkFacts {
     status: string;
     isEphemeral: boolean;
     tags: string[];
+    /** The agent scope's device groups the device executes in (none when the scope names no group). */
     groupIds: string[];
   } | null;
   /** attestedBy was given and is an active staff user of the ticket's partner. */
@@ -293,11 +295,10 @@ export async function resolveTicketWorkAdmission(input: {
         .where(and(eq(devices.id, candidate), eq(devices.orgId, orgId)))
         .limit(1);
       if (device) {
-        const groups = await db
-          .select({ groupId: deviceGroupMemberships.groupId })
-          .from(deviceGroupMemberships)
-          .where(and(eq(deviceGroupMemberships.deviceId, device.id), eq(deviceGroupMemberships.orgId, orgId)));
-        facts.device = { ...device, tags: device.tags ?? [], groupIds: groups.map((g) => g.groupId) };
+        // A work run acts on the device: only the scope's groups it executes in
+        // (stored member of an ordinary group, admitted to a reviewed one).
+        const groupIds = await executionGroupsAmong(device.id, agent?.scope.deviceGroupIds ?? []);
+        facts.device = { ...device, tags: device.tags ?? [], groupIds };
       }
     }
 

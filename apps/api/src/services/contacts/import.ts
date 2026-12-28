@@ -54,6 +54,7 @@ import { reachableContact } from '../callerVerification/access';
 import type { BindingRow, CallerVerificationActor } from '../callerVerification/types';
 import { contacts, contactExternalLinks } from '../../db/schema/contacts';
 import { organizations, sites } from '../../db/schema/orgs';
+import { notHiddenOrgType } from '../unassignedPool/visibility';
 import { isPgForeignKeyViolationCode, isPgUniqueViolation, pgErrorCode, pgErrorNode, retryOnTransientLockError } from '../../utils/pgErrors';
 import { recordDestinationChangeWithExecutor } from '../callerVerification/destinations';
 import { BILLING_ROLE, lockOrganizationForProjection, projectBillingContact } from './compat';
@@ -63,6 +64,12 @@ import {
   updateContact,
   type UpdateContactInput,
 } from './crud';
+import {
+  ContactReceivesScheduledReportsError,
+  ContactRecipientsChangedError,
+  guardContactSeriesRecipientGrowth,
+} from './reportRecipientAddress';
+import type { UserPermissions } from '../permissions';
 import { syncLegacyContactRoles } from './responsibilities';
 import {
   CONTACT_ROLES,
@@ -242,6 +249,9 @@ async function loadSnapshot(rows: ContactImportRow[], ctx: ContactImportContext)
       .where(and(
         eq(organizations.partnerId, ctx.partnerId),
         isNull(organizations.deletedAt),
+        // Breeze-managed orgs (the holding area, Quick Support) take no
+        // contacts: a row naming one resolves to org-not-found.
+        notHiddenOrgType(),
         ...(reach ? [inArray(organizations.id, reach)] : []),
       ))
   )) as SnapshotOrg[];
@@ -822,7 +832,16 @@ export async function commitContactImport(
       // It is app-authored copy with no query text or column values in it, so
       // unlike a driver message it is safe to hand back verbatim — and far more
       // actionable than "check the server log".
-      const validation = err instanceof ContactValidationError ? err : null;
+      // So are the scheduled-report recipient refusals: the importing user
+      // does not pass that rule, or the contact started receiving another
+      // report meanwhile, and the row says why it was left as it is.
+      const validation = err instanceof ContactValidationError
+        ? err
+        : err instanceof ContactReceivesScheduledReportsError
+          ? { code: 'contact-receives-scheduled-reports' as const, message: err.message }
+          : err instanceof ContactRecipientsChangedError
+            ? { code: 'contact-report-recipients-changed' as const, message: err.message }
+            : null;
       const node = pgErrorNode(err);
       const constraint = typeof node?.constraint_name === 'string' ? node.constraint_name
         : typeof node?.constraint === 'string' ? node.constraint : undefined;
@@ -871,7 +890,17 @@ async function createImportedContact(
   // Rows are always created non-primary, so nothing else here can move it.
   const feedsBillingProjection = siteId === null && (r.roles ?? []).includes(BILLING_ROLE);
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    // Organization first, then the report rows the recipient check locks: the
+    // order every billing writer takes (crud.createContact, the billing form).
     if (feedsBillingProjection) await lockOrganizationForProjection(db, orgId);
+    // An org-level row whose role a series report rule names is a new
+    // recipient of that report: the importing user must pass the recipient rule.
+    await guardContactSeriesRecipientGrowth(db, {
+      orgId,
+      contactId: null,
+      planned: { siteId, isPrimary: false, roles: r.roles ?? [], email: r.email },
+      authority: actor.reportRecipientAuthority,
+    });
     const [created] = await db.insert(contacts).values({
       orgId,
       siteId,
@@ -931,7 +960,11 @@ async function applyMatchedContact(
   // acknowledgement left to persist.
   const alreadyLinked = resolution.annotation === 'link-match';
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
-    const updated = await updateContact(db, matched.id, orgId, patch, { userId: actor.userId, destinationSource: 'import' });
+    const updated = await updateContact(db, matched.id, orgId, patch, {
+      userId: actor.userId,
+      destinationSource: 'import',
+      reportRecipientAuthority: actor.reportRecipientAuthority,
+    });
     // Only reachable if the contact was deleted between the snapshot and now.
     if (!updated) throw new Error('Matched contact no longer exists');
 
@@ -1017,6 +1050,8 @@ export async function importDirectoryContact(
   auth: AuthContext,
   input: { orgId: string; contactId: string; directoryObjectId: string; expectedTenantId: string },
   mode: 'directory_sync' | 'technician_attested' = 'directory_sync',
+  /** The caller's permission set, for the scheduled-report recipient rule on the address refresh. */
+  permissions?: UserPermissions,
 ): Promise<BindingRow> {
   const actor = callerVerificationActorFromAuth(auth);
   const connection = await withAuthDbAccessContext(auth, async () => {
@@ -1061,7 +1096,11 @@ export async function importDirectoryContact(
     await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`caller-identity:${input.orgId}`}))`);
     const directoryEmail = user.mail ?? user.userPrincipalName;
     if (directoryEmail) {
-      await updateContact(db, input.contactId, input.orgId, { email: directoryEmail }, { userId: auth.user.id, destinationSource: 'import' });
+      await updateContact(db, input.contactId, input.orgId, { email: directoryEmail }, {
+        userId: auth.user.id,
+        destinationSource: 'import',
+        reportRecipientAuthority: { auth, permissions },
+      });
     }
     await upsertDirectorySyncBinding(claim);
     const rows = await db.select().from(callerVerificationSubjectBindings)

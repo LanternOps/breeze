@@ -1835,6 +1835,58 @@ describe("agentVersions routes", () => {
       }
     });
 
+    // #13329: between a deploy and the promote, local mode stages 1.1.0 while
+    // agents are sent to 1.0.0. An unpinned URL served 1.1.0's bytes against
+    // 1.0.0's checksum; pinned, the route serves 1.0.0's kept copy (#12843).
+    it.each([
+      ["pins a release other than the staged build when object storage holds kept copies", "1.1.0", true, "?version=1.0.0"],
+      ["leaves the staged build's own URL unpinned", "1.0.0", true, ""],
+      ["leaves the staged build's own URL unpinned when the env spells it with a v", "v1.0.0", true, ""],
+      ["stays unpinned without object storage, where no kept copy can exist", "1.1.0", false, ""],
+    ])("local mode %s (#13329)", async (_label, stagedVersion, s3, expectedQuery) => {
+      const signed = makeSignedReleaseManifest();
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                version: "1.0.0",
+                platform: "linux",
+                architecture: "amd64",
+                component: "agent",
+                downloadUrl: "https://s3.example.com/agent-1.0.0",
+                checksum: "b".repeat(64),
+                fileSize: BigInt(45000000),
+                releaseManifest: signed.manifest,
+                manifestSignature: signed.signature,
+                signingKeyId: "test-key",
+                isLatest: true,
+              },
+            ]),
+          }),
+        }),
+      } as any);
+
+      const env = {
+        BINARY_SOURCE: "local",
+        PUBLIC_API_URL: "https://us.example.com",
+        BINARY_VERSION: stagedVersion,
+        ...(s3 ? { S3_BUCKET: "b", S3_ACCESS_KEY: "k", S3_SECRET_KEY: "s" } : {}),
+      };
+      Object.assign(process.env, env);
+      try {
+        const res = await app.request(
+          "/agent-versions/1.0.0/download?platform=linux&arch=amd64",
+        );
+        expect(res.status).toBe(200);
+        expect((await res.json()).url).toBe(
+          `https://us.example.com/api/v1/agents/download/linux/amd64${expectedQuery}`,
+        );
+      } finally {
+        for (const key of Object.keys(env)) delete process.env[key];
+      }
+    });
+
     // Public, unauthenticated route: a NUL byte in :version reached the
     // agent_versions query, which Postgres rejects, so a malformed request
     // became a database fault (500) instead of a refusal.

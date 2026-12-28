@@ -153,40 +153,93 @@ export async function processPartnerTrustJob(
   if (job.name !== IP_CLASSIFY_JOB) return undefined;
   if (partnerTrustMode() === 'off') return { skipped: true };
 
-  const target = job.data as IpClassifyTarget;
+  const target = parseIpClassifyTarget(job.data);
+  if (!target) return { skipped: true, reason: 'invalid_target' };
+  return classifyStoredIp(target);
+}
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseIpClassifyTarget(data: unknown): IpClassifyTarget | null {
+  if (!data || typeof data !== 'object') return null;
+  const value = data as Record<string, unknown>;
+  if (typeof value.ip !== 'string' || value.ip.length === 0 || value.ip.length > 45) return null;
+  if (value.kind === 'partner' && typeof value.partnerId === 'string' && UUID_RE.test(value.partnerId)) {
+    return { kind: 'partner', partnerId: value.partnerId, ip: value.ip };
+  }
+  if (value.kind === 'device' && typeof value.deviceId === 'string' && UUID_RE.test(value.deviceId)) {
+    return { kind: 'device', deviceId: value.deviceId, ip: value.ip };
+  }
+  return null;
+}
+
+/**
+ * The job names WHICH row to classify; the address classified is the one the
+ * server stored on it. A job whose IP is not that row's stored IP, or (for a
+ * partner) whose signup IP already has a class, changes nothing — the same
+ * guards the promote sweep's backfill applies. The write repeats both checks,
+ * and hard denies are re-evaluated only when this job's write landed.
+ */
+async function classifyStoredIp(target: IpClassifyTarget): Promise<unknown> {
+  const inSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
+
+  if (target.kind === 'partner') {
+    const [stored] = await inSystem(() => db
+      .select({ signupIp: partners.signupIp, signupIpClass: partners.signupIpClass })
+      .from(partners)
+      .where(eq(partners.id, target.partnerId))
+      .limit(1));
+    if (!stored || stored.signupIp !== target.ip || stored.signupIpClass !== 'unknown') {
+      return { skipped: true, reason: 'not_the_stored_unclassified_ip' };
+    }
+    const classification = await classifyIp(target.ip);
+    const updated = await inSystem(() => db.update(partners).set({
+      signupIpClass: classification.ipClass,
+      signupIpAsn: classification.asn,
+      signupIpClassifiedAt: new Date(),
+      signupIpClassSource: classification.provider,
+    }).where(and(
+      eq(partners.id, target.partnerId),
+      eq(partners.signupIp, target.ip),
+      eq(partners.signupIpClass, 'unknown'),
+    )).returning({ id: partners.id }));
+    if (updated.length > 0) await evaluateHardDenies(target.partnerId);
+    return classification;
+  }
+
+  const [stored] = await inSystem(() => db
+    .select({ enrollmentIp: devices.enrollmentIp })
+    .from(devices)
+    .where(eq(devices.id, target.deviceId))
+    .limit(1));
+  if (!stored || stored.enrollmentIp !== target.ip) {
+    return { skipped: true, reason: 'not_the_stored_ip' };
+  }
+  // A re-enrolment from a new address re-classifies the device, so the class
+  // is not required to be unknown here; the address must still be the stored one.
   const classification = await classifyIp(target.ip);
-  const classifiedAt = new Date();
-  await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
-    if (target.kind === 'partner') {
-      await db.update(partners).set({
-        signupIpClass: classification.ipClass,
-        signupIpAsn: classification.asn,
-        signupIpClassifiedAt: classifiedAt,
-        signupIpClassSource: classification.provider,
-      }).where(eq(partners.id, target.partnerId));
-      return;
-    }
-    await db.update(devices).set({
-      enrollmentIpClass: classification.ipClass,
-      enrollmentIpAsn: classification.asn,
-      enrollmentIpClassifiedAt: classifiedAt,
-    }).where(eq(devices.id, target.deviceId));
-  }));
-  const partnerId = target.kind === 'partner'
-    ? target.partnerId
-    : await partnerForDevice(target.deviceId);
-  if (partnerId) {
-    try {
-      await restrictOnHardDeny(partnerId);
-    } catch (error) {
-      // Same as runPartnerTrustPromote: a hard-deny evaluation failure must
-      // not fail the ip-classify job itself — the classification above is
-      // still valid and should be returned.
-      console.warn(`[partnerTrustJobs] hard-deny evaluation failed for partner ${partnerId}`, error);
-    }
+  const updated = await inSystem(() => db.update(devices).set({
+    enrollmentIpClass: classification.ipClass,
+    enrollmentIpAsn: classification.asn,
+    enrollmentIpClassifiedAt: new Date(),
+  }).where(and(eq(devices.id, target.deviceId), eq(devices.enrollmentIp, target.ip)))
+    .returning({ id: devices.id }));
+  if (updated.length > 0) {
+    const partnerId = await partnerForDevice(target.deviceId);
+    if (partnerId) await evaluateHardDenies(partnerId);
   }
   return classification;
+}
+
+async function evaluateHardDenies(partnerId: string): Promise<void> {
+  try {
+    await restrictOnHardDeny(partnerId);
+  } catch (error) {
+    // Same as runPartnerTrustPromote: a hard-deny evaluation failure must
+    // not fail the ip-classify job itself — the classification above is
+    // still valid and should be returned.
+    console.warn(`[partnerTrustJobs] hard-deny evaluation failed for partner ${partnerId}`, error);
+  }
 }
 
 export async function schedulePartnerTrustJobs(queue: Queue): Promise<void> {

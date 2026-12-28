@@ -74,6 +74,7 @@ alertsRoutes.get(
         triggeredAt: alerts.triggeredAt,
         acknowledgedAt: alerts.acknowledgedAt,
         resolvedAt: alerts.resolvedAt,
+        suppressedUntil: alerts.suppressedUntil,
         ruleName: alertRules.name,
         templateName: alertTemplates.name,
       })
@@ -99,6 +100,9 @@ alertsRoutes.get(
         timestamp: alert.triggeredAt?.toISOString(),
         acknowledgedAt: alert.acknowledgedAt?.toISOString(),
         resolvedAt: alert.resolvedAt?.toISOString(),
+        // As GET /alerts sends it: null on a suppressed alert means that the
+        // suppression has no end, so the field is never left out.
+        suppressedUntil: alert.suppressedUntil?.toISOString() ?? null,
         ruleName: alert.ruleName,
         templateName: alert.templateName,
       };

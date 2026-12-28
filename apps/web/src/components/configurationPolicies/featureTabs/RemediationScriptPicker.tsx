@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { X, Search, FileCode, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Dialog } from "@/components/shared/Dialog";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
@@ -57,6 +58,8 @@ export default function RemediationScriptPicker({
   const { markDirty } = useFeatureDirty();
   const [scripts, setScripts] = useState<ScriptRow[]>([]);
   const [loading, setLoading] = useState(true);
+  // How many were read, when there are more than the walk goes through.
+  const [readOnlyFirst, setReadOnlyFirst] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -73,7 +76,10 @@ export default function RemediationScriptPicker({
       setError(undefined);
       // #3301 — walk every page; a remediation script past the first 50 could
       // not be selected at all.
-      const { data: scriptList } = await fetchAllScripts();
+      setReadOnlyFirst(null);
+      const { data: scriptList } = await fetchAllScripts({
+        onTruncated: ({ actualCount }) => setReadOnlyFirst(actualCount),
+      });
       const transformedScripts: ScriptRow[] = scriptList.map(
         (s: Record<string, unknown>) => ({
           id: s.id as string,
@@ -130,17 +136,19 @@ export default function RemediationScriptPicker({
     });
     onClose();
   };
-  if (!isOpen) return null;
   return (
-    <div
-      data-feature-dirty-ignore
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8"
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      title={i18n.t("policies:configurationPolicies.featureTabs.remediationScriptPicker.selectRemediationScript")}
+      labelledBy="remediation-script-picker-title"
+      maxWidth="2xl"
+      className="flex max-h-[80vh] flex-col overflow-hidden"
     >
-      <div className="w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-lg border bg-card shadow-lg flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between border-b px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold">
+            <h2 id="remediation-script-picker-title" className="text-lg font-semibold">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.remediationScriptPicker.selectRemediationScript",
               )}
@@ -154,6 +162,7 @@ export default function RemediationScriptPicker({
           <button
             type="button"
             onClick={onClose}
+            aria-label={i18n.t("common:actions.close")}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
           >
             <X className="h-5 w-5" />
@@ -254,12 +263,24 @@ export default function RemediationScriptPicker({
           )}
         </div>
 
+        {readOnlyFirst !== null && (
+          <p
+            data-testid="remediation-script-picker-partial"
+            className="border-t px-6 py-2 text-xs text-muted-foreground"
+          >
+            {i18n.t(
+              "policies:configurationPolicies.featureTabs.remediationScriptPicker.partial",
+              { shown: readOnlyFirst },
+            )}
+          </p>
+        )}
+
         {/* Footer */}
         <div className="flex items-center justify-between border-t px-6 py-4">
           <p className="text-sm text-muted-foreground">
-            {filteredScripts.length}
             {i18n.t(
-              "policies:configurationPolicies.featureTabs.remediationScriptPicker.scriptSAvailable",
+              "policies:configurationPolicies.featureTabs.remediationScriptPicker.scriptsAvailable",
+              { count: filteredScripts.length },
             )}
           </p>
           <button
@@ -270,7 +291,6 @@ export default function RemediationScriptPicker({
             {i18n.t("common:actions.cancel")}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

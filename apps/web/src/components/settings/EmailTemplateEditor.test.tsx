@@ -198,6 +198,12 @@ describe('EmailTemplateEditor', () => {
     );
 
     fireEvent.click(screen.getByTestId('email-template-reset'));
+    expect(screen.getByTestId('email-template-reset-dialog')).toHaveTextContent('Your subject, heading, button label and text');
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('email-template-reset'));
+    fireEvent.click(screen.getByTestId('email-template-reset-confirm'));
 
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(
       '/orgs/partners/me',

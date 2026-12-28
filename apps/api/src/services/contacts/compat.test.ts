@@ -1,6 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
+const reportRecipientAddressMocks = vi.hoisted(() => ({
+  guardContactAddressChange: vi.fn(async () => undefined),
+  guardContactSeriesRecipientGrowth: vi.fn(async () => undefined),
+  ContactReceivesScheduledReportsError: class ContactReceivesScheduledReportsError extends Error {},
+}));
+vi.mock('./reportRecipientAddress', () => reportRecipientAddressMocks);
 vi.mock('../../db', () => ({ db: {} }));
 vi.mock('../callerVerification/destinations', () => ({ recordDestinationChangeWithExecutor: vi.fn().mockResolvedValue(undefined) }));
 const responsibilityMocks = vi.hoisted(() => ({
@@ -12,6 +18,7 @@ import {
   readContactBlob,
   mergeBillingContact,
   projectBillingContact,
+  refuseBillingContactAddressChange,
   replaceSiteContact,
   syncBillingContactRow,
   syncSiteContactRow,
@@ -193,6 +200,26 @@ describe('the billing path targets the billing-role contact, never the primary',
     expect(projectionOrder.params[0]).toBe(BILL);
   });
 
+  it('checks the billing contact\'s address change with no caller authority, before writing it', async () => {
+    const f = makeExec([LOCK, [BILL_ROW], [BILL_ROW]]);
+    reportRecipientAddressMocks.guardContactAddressChange.mockClear();
+    reportRecipientAddressMocks.guardContactAddressChange.mockImplementationOnce(async () => {
+      expect(f.contactUpdates()).toHaveLength(0);
+    });
+    await mergeBillingContact(f.exec, ORG, { email: 'AP@Acme.com' }, 'staff');
+
+    expect(reportRecipientAddressMocks.guardContactAddressChange).toHaveBeenCalledWith(f.exec, {
+      orgId: ORG, contactId: BILL, nextEmail: 'ap@acme.com',
+    });
+  });
+
+  it('a refused billing address change writes nothing', async () => {
+    const f = makeExec([LOCK, [BILL_ROW], [BILL_ROW]]);
+    reportRecipientAddressMocks.guardContactAddressChange.mockRejectedValueOnce(new Error('refused'));
+    await expect(mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' }, 'staff')).rejects.toThrow('refused');
+    expect(f.contactUpdates()).toHaveLength(0);
+  });
+
   it('creates a non-primary billing contact when nobody holds the role and a primary exists', async () => {
     // billing lookup: none; primary probe: Dana; projection read: the new row.
     const f = makeExec([LOCK, [], [{ id: DANA }], [{ name: null, email: 'ap@acme.com', phone: null }]]);
@@ -212,6 +239,52 @@ describe('the billing path targets the billing-role contact, never the primary',
     expect(f.contactInserts()[0]!.values).toMatchObject({ roles: ['billing'], isPrimary: true });
   });
 
+  it('a new billing contact is checked as a new series report recipient, with the caller authority, before the insert', async () => {
+    const authority = { auth: { user: { id: 'editor' } }, permissions: undefined } as never;
+    const f = makeExec([LOCK, [], [], [{ name: null, email: 'ap@acme.com', phone: null }]]);
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockImplementationOnce(async () => {
+      expect(f.contactInserts()).toHaveLength(0);
+    });
+    await mergeBillingContact(f.exec, ORG, { email: 'AP@acme.com' }, 'staff', 'u-1', authority);
+
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenCalledWith(f.exec, {
+      orgId: ORG,
+      contactId: null,
+      planned: { siteId: null, isPrimary: true, roles: ['billing'], email: 'ap@acme.com' },
+      authority,
+    });
+  });
+
+  it('a refused new billing contact inserts nothing', async () => {
+    const f = makeExec([LOCK, [], [{ id: DANA }]]);
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockRejectedValueOnce(new Error('refused'));
+    await expect(mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' }, 'staff')).rejects.toThrow('refused');
+    expect(f.contactInserts()).toHaveLength(0);
+  });
+
+  it('the org form preflight checks a billing contact it would create, before the form writes anything', async () => {
+    const authority = { auth: { user: { id: 'editor' } }, permissions: undefined } as never;
+    // billing lookup: none; organization lock; primary probe: Dana.
+    const f = makeExec([[], LOCK, [{ id: DANA }]]);
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockClear();
+    let logBeforeGuard: Statement[] = [];
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockImplementationOnce(async () => {
+      logBeforeGuard = [...f.log];
+    });
+    await refuseBillingContactAddressChange(f.exec, ORG, { name: 'AP', email: 'ap@acme.com' }, authority);
+
+    // Organization first, then the report rows the recipient check locks.
+    expect(logBeforeGuard.some((s) => s.table === organizations && s.lockMode === 'no key update')).toBe(true);
+
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenCalledWith(f.exec, {
+      orgId: ORG,
+      contactId: null,
+      planned: { siteId: null, isPrimary: false, roles: ['billing'], email: 'ap@acme.com' },
+      authority,
+    });
+    expect(f.log.filter((s) => s.verb !== 'select')).toEqual([]);
+  });
+
   it('a null email unassigns the billing role and changes nothing else — never a DELETE', async () => {
     const f = makeExec([LOCK, [BILL_ROW], []]);
     await mergeBillingContact(f.exec, ORG, { email: null, name: null }, 'staff');
@@ -226,6 +299,35 @@ describe('the billing path targets the billing-role contact, never the primary',
     expect(compile(write.where).params).toEqual([BILL, ORG]);
     // Nobody holds the role any more: no recipient, and no fallback to a primary.
     expect(f.blobWrites()).toEqual([null]);
+  });
+
+  it('unassigning billing keeps the contact\'s other assignments as they are, never re-adding a stale legacy role', async () => {
+    // The legacy role list still says `technical`, but the canonical
+    // assignments hold only `billing` (data from before the canonical model).
+    const f = makeExec([LOCK, [BILL_ROW], [{ role: 'billing' }], []]);
+    const update = f.exec.update.bind(f.exec);
+    (f.exec as unknown as { update: unknown }).update = (table: unknown) => {
+      const builder = update(table as never) as unknown as { set: (v: Record<string, unknown>) => { where: (c: unknown) => Promise<unknown[]> & { returning?: () => Promise<unknown[]> } } };
+      return {
+        set: (values: Record<string, unknown>) => {
+          const chain = builder.set(values);
+          return {
+            where: (condition: unknown) => {
+              const result = chain.where(condition);
+              result.returning = async () => [{ id: BILL, siteId: null, roles: ['technical'] }];
+              return result;
+            },
+          };
+        },
+      };
+    };
+    responsibilityMocks.syncLegacyContactRoles.mockClear();
+    await mergeBillingContact(f.exec, ORG, { email: null }, 'staff');
+
+    expect(responsibilityMocks.syncLegacyContactRoles).toHaveBeenCalledTimes(1);
+    expect(responsibilityMocks.syncLegacyContactRoles).toHaveBeenCalledWith(f.exec, expect.objectContaining({
+      contactId: BILL, orgId: ORG, roles: [],
+    }));
   });
 
   it('a null email with no billing contact writes no contact at all', async () => {
@@ -253,6 +355,16 @@ describe('the billing path targets the billing-role contact, never the primary',
 });
 
 describe('syncBillingContactRow (org create / PATCH whole-blob replace)', () => {
+  it('hands the caller authority to the check on a billing contact it creates', async () => {
+    const authority = { auth: { user: { id: 'editor' } }, permissions: undefined } as never;
+    const f = makeExec([[], [], [{ name: null, email: 'ap@acme.com', phone: null }]]);
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockClear();
+    await syncBillingContactRow(f.exec, ORG, { email: 'ap@acme.com' }, 'staff', 'u-1', authority);
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenCalledWith(f.exec, expect.objectContaining({
+      contactId: null, authority,
+    }));
+  });
+
   it('replaces the billing contact\'s fields, dropping those absent from the blob', async () => {
     const f = makeExec([[BILL_ROW], [{ name: 'Accounts', email: null, phone: null }]]);
     const projected = await syncBillingContactRow(f.exec, ORG, { name: 'Accounts' }, 'staff');
@@ -313,6 +425,25 @@ describe('site contacts', () => {
     expect(f.contactInserts()[0]!.values).toMatchObject({
       orgId: ORG, siteId: SITE, name: 'Front desk', phone: '555', roles: ['site'], isPrimary: true,
     });
+  });
+
+  it('bounds the site\'s primary-contact lookup to the given org, not only the site', async () => {
+    const f = makeExec([[{ id: DANA, name: 'Front desk', email: null, phone: null, mobile: null }]]);
+    await syncSiteContactRow(f.exec, ORG, SITE, { name: 'Reception' }, 'staff');
+    const lookup = compile(f.contactSelects()[0]!.where);
+    expect(lookup.sql).toContain('"site_id"');
+    expect(lookup.sql).toContain('"is_primary"');
+    expect(lookup.sql).toContain('"org_id"');
+    expect(lookup.params).toEqual(expect.arrayContaining([SITE, ORG]));
+  });
+
+  it('bounds the sites.contact write to the given org, not only the site id', async () => {
+    const f = makeExec();
+    await replaceSiteContact(f.exec, ORG, SITE, { name: 'Front desk' }, 'staff');
+    const siteWrite = f.log.find((s) => s.verb === 'update' && s.table !== contacts)!;
+    const where = compile(siteWrite.where);
+    expect(where.sql).toContain('"org_id"');
+    expect(where.params).toEqual(expect.arrayContaining([SITE, ORG]));
   });
 
   it('syncSiteContactRow does not touch the jsonb column', async () => {

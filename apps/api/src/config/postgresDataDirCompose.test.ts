@@ -206,8 +206,13 @@ describe('docker-compose.yml postgres empty-cluster guard', () => {
     };
   }
 
-  it('keeps the image default command, so an overlay command still reaches postgres', () => {
-    expect(svc.command).toEqual(['postgres']);
+  // #13656 W5p: the server command carries max_connections, 100 by default (the
+  // Postgres default the old bare ['postgres'] ran with). It still starts with
+  // the binary name, so the guard passes it and an overlay command replaces it.
+  const DEFAULT_COMMAND = ['postgres', '-c', 'max_connections=100'];
+
+  it('keeps a postgres server command, so an overlay command still reaches postgres', () => {
+    expect(svc.command).toEqual(DEFAULT_COMMAND);
     const worktree = renderPostgres(
       ['docker-compose.yml', 'docker-compose.override.yml.dev', 'docker-compose.override.yml.worktree'],
       { POSTGRES_IMAGE_REF: 'pgvector/pgvector:pg18' },
@@ -223,13 +228,13 @@ describe('docker-compose.yml postgres empty-cluster guard', () => {
     const r = runGuard();
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
-    expect(r.execArgs).toEqual(['postgres']);
+    expect(r.execArgs).toEqual(DEFAULT_COMMAND);
   });
 
   it('hands a PGDATA that does not exist yet to the image entrypoint', () => {
     const r = runGuard();
     expect(r.status).toBe(0);
-    expect(r.execArgs).toEqual(['postgres']);
+    expect(r.execArgs).toEqual(DEFAULT_COMMAND);
   });
 
   it('starts an existing cluster in PGDATA, passing the command through', () => {

@@ -37,6 +37,8 @@ function route(put: () => Response = () => json(200, { data: {} })) {
     return json(404, { error: 'unrouted' });
   });
 }
+/** Save waits for the ticket categories. */
+const saveReady = () => waitFor(() => expect(screen.getByTestId('ticket-import-mappings-save')).toBeEnabled());
 const putBody = () => {
   const call = fetchMock.mock.calls.find(([, init]) => (init as { method?: string })?.method === 'PUT');
   return call ? JSON.parse((call[1] as { body: string }).body) : null;
@@ -101,6 +103,7 @@ describe('MappingsStep (#8313 W6)', () => {
     render(<MappingsStep source={sourceDetail()} preflight={preflight()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
     fireEvent.click(screen.getByTestId('ticket-import-mappings-create-contacts'));
     fireEvent.change(screen.getByTestId('ticket-import-mappings-updated-since'), { target: { value: '2025-01-01' } });
+    await saveReady();
     fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
     await waitFor(() => expect(putBody()).not.toBeNull());
     expect(putBody().options).toMatchObject({ createRequesterContacts: true, createRequesterContactsUpdatedSince: '2025-01-01' });
@@ -154,6 +157,7 @@ describe('MappingsStep (#8313 W6)', () => {
     route(() => json(409, { error: 'locked', code: 'TICKET_IMPORT_MAPPING_LOCKED' }));
     const onSaved = vi.fn();
     render(<MappingsStep source={sourceDetail()} preflight={preflight()} onPreflight={vi.fn()} onSaved={onSaved} onContinue={vi.fn()} />);
+    await saveReady();
     fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error', message: 'The mappings are locked while a run is in progress.',
@@ -168,6 +172,7 @@ describe('MappingsStep (#8313 W6)', () => {
       preflight={preflight()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
     expect(screen.getByTestId('ticket-import-mappings-gone-orgs')).toHaveTextContent('Old Customer (no longer in the source)');
     expect(screen.getByTestId('ticket-import-mappings-org-99')).toHaveValue(ORG_A);
+    await saveReady();
     fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
     await waitFor(() => expect(putBody()).not.toBeNull());
     expect(putBody().orgs).toContainEqual(gone);
@@ -177,8 +182,55 @@ describe('MappingsStep (#8313 W6)', () => {
     render(<MappingsStep source={sourceDetail({ mappings: { orgs: [gone], categories: [] } })}
       preflight={preflight()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
     fireEvent.change(screen.getByTestId('ticket-import-mappings-org-99'), { target: { value: '' } });
+    await saveReady();
     fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
     await waitFor(() => expect(putBody()).not.toBeNull());
     expect(putBody().orgs.some((o: { sourceOrgKey: string | null }) => o.sourceOrgKey === '99')).toBe(false);
+  });
+
+  describe('when the ticket categories cannot be read', () => {
+    const saved = sourceDetail({ mappings: { orgs: [], categories: [{ sourceGroupKey: '10', sourceGroupName: 'Support', categoryId: CATEGORY }] } });
+    const failWith = (answer: () => Response | null) => {
+      route();
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+        if (url !== '/ticket-categories') return base(url, init);
+        return answer() ?? base(url, init);
+      });
+    };
+
+    it.each([
+      ['a 500', () => json(500, { error: 'boom' })],
+      ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+    ])('says so instead of offering only "No category", holds Save, and goes on after Retry (%s)', async (_name, fail) => {
+      let down = true;
+      failWith(() => (down ? fail() : null));
+      render(<MappingsStep source={saved} preflight={preflight()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
+      expect(await screen.findByText(/Could not load the ticket categories/)).toBeInTheDocument();
+      expect(screen.queryByText('No category')).toBeNull();
+      expect(screen.getByTestId('ticket-import-mappings-save')).toBeDisabled();
+      down = false;
+      fetchMock.mockClear();
+      const retry = screen.getByRole('button', { name: 'Retry' });
+      retry.focus();
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      await waitFor(() => expect(screen.getByTestId('ticket-import-mappings-group-10')).toHaveValue(CATEGORY));
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/ticket-categories']);
+      expect(screen.queryByText(/Could not load the ticket categories/)).toBeNull();
+      expect(document.body).not.toHaveFocus();
+      expect(screen.getByTestId('ticket-import-mappings-save')).toBeEnabled();
+    });
+
+    it('a refusal offers no Retry, says what is saved, and keeps the saved category', async () => {
+      failWith(() => json(403, { error: 'no' }));
+      render(<MappingsStep source={saved} preflight={preflight()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
+      expect(await screen.findByText(/other groups import their tickets without one/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(screen.queryByText('No category')).toBeNull();
+      fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
+      await waitFor(() => expect(putBody()).not.toBeNull());
+      expect(putBody().categories).toEqual([{ sourceGroupKey: '10', sourceGroupName: 'Support', categoryId: CATEGORY }]);
+    });
   });
 });

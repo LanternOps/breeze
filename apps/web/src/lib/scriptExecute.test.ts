@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActionError } from './runAction';
+import { UnknownOutcomeError } from './unknownOutcome';
 import { describeScriptExecuteError, postScriptExecute } from './scriptExecute';
 import { fetchWithAuth } from '../stores/auth';
 import { navigateTo } from '@/lib/navigation';
@@ -51,6 +52,45 @@ describe('postScriptExecute', () => {
   });
 });
 
+describe('postScriptExecute without an answer', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ['no answer', () => fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))],
+    ['the page of a gateway', () => fetchMock.mockResolvedValue(new Response('<html>', { status: 504 }))],
+    ['a success that cannot be read', () => fetchMock.mockResolvedValue(new Response('<html>', { status: 200 }))],
+    ['a success without targets', () => fetchMock.mockResolvedValue(json(201, {}))],
+  ])('says after %s that the outcome is not known, and shows no error', async (_what, serve) => {
+    serve();
+    const err = await postScriptExecute('s-1', ['d-1'], {}, 'system', 'fb').catch((e) => e);
+    expect(err).toBeInstanceOf(UnknownOutcomeError);
+    expect(err.message).toContain('it is not known whether the script was queued');
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('says for several devices of how many it is not known', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const err = await postScriptExecute('s-1', ['d-1', 'd-2', 'd-3'], {}, 'system', 'fb').catch((e) => e);
+    expect(err.message).toContain('it is not known on how many of the 3 devices the script was queued');
+  });
+
+  it('gives no number of devices for a run on groups', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const err = await postScriptExecute('s-1', { type: 'groups', groupIds: ['g-1', 'g-2'] }, {}, 'system', 'fb').catch((e) => e);
+    expect(err.message).toContain('it is not known whether the script was queued');
+  });
+
+  it.each([
+    ['a session that could not be renewed', () => fetchMock.mockRejectedValue(Object.assign(new Error('expired'), { name: 'AuthSessionExpiredError' }))],
+    ['a refusal', () => fetchMock.mockResolvedValue(json(400, { error: 'No' }))],
+    ['a refusal with status 200', () => fetchMock.mockResolvedValue(json(200, { success: false, error: 'No' }))],
+  ])('keeps %s an error: nothing was started', async (_what, serve) => {
+    serve();
+    const err = await postScriptExecute('s-1', ['d-1'], {}, 'system', 'fb').catch((e) => e);
+    expect(err).toBeInstanceOf(ActionError);
+  });
+});
+
 describe('postScriptExecute auth and trust handling', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -74,6 +114,20 @@ describe('postScriptExecute auth and trust handling', () => {
     const err = await postScriptExecute('s-1', { type: 'groups', groupIds: ['g-1'] }, {}, 'system', 'fb').catch((e) => e);
     expect(showToast).not.toHaveBeenCalled();
     expect(describeScriptExecuteError(err, t, new Map(), 'fb')).toBe('scripts:scriptExecutionModal.groups.errors.partnerGroupNeedsAllOrgs');
+  });
+});
+
+describe('postScriptExecute requester-authority refusal (#13624)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows the refusal inline in the user\'s language, not a toast and not "run cancelled"', async () => {
+    fetchMock.mockResolvedValue(json(403, { error: 'server text', code: 'REQUESTER_NO_SCRIPT_AUTHORITY' }));
+    const err = await postScriptExecute('s-1', ['d-1'], {}, 'system', 'fb').catch((e) => e);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(err).toBeInstanceOf(ActionError);
+    expect(describeScriptExecuteError(err, t, new Map(), 'fb')).toBe(
+      'Your account has no partner or organization membership that lets it run scripts on this device.',
+    );
   });
 });
 

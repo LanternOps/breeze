@@ -1,18 +1,18 @@
 # Breeze RMM - Optional Monitoring Stack
 # Usage: docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 #
-# Includes: Prometheus, Grafana, Alertmanager, Loki, Promtail, and DB exporters.
+# Includes: Prometheus, Grafana, Alertmanager, Loki, Alloy, and DB exporters.
 # Requires the base docker-compose.yml to be running.
 #
 # Every image is digest-pinned and overridable via <SERVICE>_IMAGE_REF
-# (PROMETHEUS_, GRAFANA_, ALERTMANAGER_, LOKI_, PROMTAIL_, REDIS_EXPORTER_,
+# (PROMETHEUS_, GRAFANA_, ALERTMANAGER_, LOKI_, ALLOY_, REDIS_EXPORTER_,
 # POSTGRES_EXPORTER_). Refresh pins deliberately: `docker buildx imagetools
 # inspect <image:tag>` for the digest, then rerun the promtool/amtool/Loki
 # config checks listed in the PR that introduced them (#7812).
 
 services:
   prometheus:
-    image: ${PROMETHEUS_IMAGE_REF:-prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06}
+    image: ${PROMETHEUS_IMAGE_REF:-prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c}
     container_name: breeze-prometheus
     restart: unless-stopped
     command:
@@ -41,7 +41,7 @@ services:
       - breeze
 
   grafana:
-    image: ${GRAFANA_IMAGE_REF:-grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101}
+    image: ${GRAFANA_IMAGE_REF:-grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2}
     container_name: breeze-grafana
     restart: unless-stopped
     environment:
@@ -100,41 +100,68 @@ services:
     volumes:
       - ./monitoring/loki-config.yml:/etc/loki/config.yml:ro
       - loki_data:/loki
-    healthcheck:
-      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://localhost:3100/ready']
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
+    # No healthcheck: the Loki image ships only the loki binary (no shell or
+    # HTTP client). scripts/ops/verify-monitoring.sh probes /ready from the host.
     networks:
       - breeze
 
-  promtail:
-    image: ${PROMTAIL_IMAGE_REF:-grafana/promtail:3.6.11@sha256:a761cb834cfaeee29745440d4884d6748f0a08d8f68928db1d707018c1dcfbe9}
-    container_name: breeze-promtail
+  alloy:
+    image: ${ALLOY_IMAGE_REF:-grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74}
+    container_name: breeze-alloy
     restart: unless-stopped
-    command: -config.file=/etc/promtail/config.yml
+    # uid 0 only to own the 0710 root:root Docker log directories; owner
+    # permission is enough, so every capability is dropped.
+    user: '0:0'
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy-data
+      - --disable-reporting
     volumes:
-      - ./monitoring/promtail.yml:/etc/promtail/config.yml:ro
+      - ./monitoring/alloy-config.alloy:/etc/alloy/config.alloy:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - promtail_positions:/var/lib/promtail
+      - alloy_data:/var/lib/alloy-data
+      # Read once to import Promtail's positions; drop in a later release.
+      - promtail_positions:/var/lib/promtail:ro
+    # service_started, not service_healthy: the Loki image has no wget, so its
+    # healthcheck never passes. Alloy retries pushes until Loki is ready.
     depends_on:
       loki:
-        condition: service_healthy
+        condition: service_started
     networks:
       - breeze
 
   redis-exporter:
-    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad}
+    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9}
     container_name: breeze-redis-exporter
     restart: unless-stopped
+    # Reads metrics only as the read-only `breeze-metrics` Redis user, whose
+    # password is REDIS_METRICS_PASSWORD (the base Compose file creates that
+    # user). CONFIG is not granted to it (CONFIG GET returns the main password),
+    # so the config scrape is off. The full Redis password is not mounted here.
+    # Without REDIS_METRICS_PASSWORD the exporter stops with a message; Redis and
+    # the rest of the stack are unaffected. To keep the old full-password
+    # fallback instead, add -f docker-compose.monitoring.legacy-redis.yml.
+    # Passed as an environment variable with an empty default, not a Compose
+    # secret, so an .env without it still starts (see the base redis service).
     command: >
-      sh -ec 'export REDIS_PASSWORD="$$(cat /run/secrets/redis_password)";
+      sh -ec 'metrics_password="$${REDIS_METRICS_PASSWORD:-}"; unset REDIS_METRICS_PASSWORD;
+      if [ -z "$$metrics_password" ]; then
+        echo "[redis-exporter] ERROR: REDIS_METRICS_PASSWORD is not set, so the exporter has no Redis user to read metrics with. Set REDIS_METRICS_PASSWORD (openssl rand -hex 32) and recreate redis and redis-exporter, or add -f docker-compose.monitoring.legacy-redis.yml to use the full Redis password." >&2;
+        exit 1;
+      fi;
+      export REDIS_USER=breeze-metrics;
+      export REDIS_PASSWORD="$$metrics_password";
+      export REDIS_EXPORTER_CONFIG_COMMAND=-;
       exec /redis_exporter'
     environment:
       REDIS_ADDR: redis://redis:6379
-    secrets:
-      - redis_password
+      REDIS_METRICS_PASSWORD: ${REDIS_METRICS_PASSWORD:-}
     depends_on:
       redis:
         condition: service_healthy
@@ -167,6 +194,7 @@ volumes:
   grafana_data:
   alertmanager_data:
   loki_data:
+  alloy_data:
   promtail_positions:
 
 secrets:

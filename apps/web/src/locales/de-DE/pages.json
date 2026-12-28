@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Kontolöschungsanfrage",
     "adminAccountDeletionRequests": "Kontolöschungsanfragen",
     "adminAiKillSwitch": "KI-Notausschalter",
+    "adminPreviewFeatures": "Vorschaufunktionen",
     "adminConnectedApps": "Verbundene Apps (Admin)",
     "adminLlmProviderCatalog": "LLM-Anbieterkatalog",
     "adminQuarantined": "Geräte in Quarantäne",
@@ -38,8 +39,8 @@
     "alerts": "Warnungen",
     "analytics": "Analysen",
     "approvals": "Aktionsfreigaben",
-    "auditBaselinesDetail": "Audit-Baseline",
-    "auditBaselines": "Audit-Baselines",
+    "auditBaselinesDetail": "Compliance-Baseline",
+    "auditBaselines": "Compliance-Baselines",
     "audit": "Audit-Protokoll",
     "auth": "Anmelden oder Konto erstellen",
     "authConnectSso": "Ihre Anmeldung verbinden",
@@ -48,7 +49,7 @@
     "jobsDetail": "Auftrag bearbeiten",
     "jobs": "Aufträge",
     "jobsNew": "Neuer Auftrag",
-    "backup": "Backup",
+    "backup": "Gerätesicherung",
     "billingInvoices": "Rechnungen",
     "billingInvoicesDetail": "Rechnung",
     "billingQuotes": "Angebote",
@@ -103,6 +104,7 @@
     "remoteProxyTunnel": "Netzwerk-Proxy",
     "remoteQuickSupport": "Schnellsupport",
     "remoteSessions": "Sitzungsverlauf",
+    "remoteDesktopDevice": "Remotedesktop",
     "remoteTerminalDevice": "Remote-Terminal",
     "remoteTerminal": "Terminalsitzung starten",
     "remoteTools": "Remote-Tools",
@@ -190,7 +192,8 @@
     "aiTask": "KI-Aufgabe",
     "settingsAi": "KI-Einstellungen",
     "settingsFlowLimits": "Ablauflimits",
-    "ticketsImport": "Tickets importieren"
+    "ticketsImport": "Tickets importieren",
+    "adminPatchAdvisories": "Patch-Hinweise"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Remote-Überwachung und -Verwaltung",
@@ -331,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Verbundene Apps",
-    "description": "KI-Clients, die über OAuth für den Zugriff auf Ihren Mandanten autorisiert wurden. Der Zugriff kann jederzeit widerrufen werden – das Token der App wird nach spätestens 10 Minuten abgelehnt."
+    "description": "KI-Clients, die über OAuth für den Zugriff auf die Daten Ihres Partners autorisiert wurden. Der Zugriff kann jederzeit widerrufen werden – das Token der App wird nach spätestens 10 Minuten abgelehnt."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Organisationseinstellungen",
@@ -339,7 +342,6 @@
     "description": "Steuerliche Identität und Rechnungsadresse für die Rechnungen dieser Organisation."
   },
   "alertsCorrelationsPage": {
-    "heading": "Warnmeldungskorrelationen",
     "description": "Prüfen Sie gruppierte Warnmeldungsvorfälle, gemeinsame Nachweise und RCA auf Abruf."
   },
   "reportsBuilderPage": {
@@ -361,6 +363,9 @@
   "remoteToolsPage": {
     "loading": "Remote-Tools werden geladen...",
     "loadingHint": "Wählen Sie ein Gerät aus, um auf Remote-Verwaltungstools zuzugreifen"
+  },
+  "remoteDesktopPage": {
+    "loading": "Remotedesktop wird geladen..."
   },
   "remoteTerminalPage": {
     "loading": "Remote-Terminal wird geladen...",

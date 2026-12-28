@@ -4,11 +4,13 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { useFeatureAvailable } from "@/lib/featureMaturity";
 import { i18n } from "@/lib/i18n";
+import { fetchWithAuth, useAuthStore } from "../../../stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import MaturityBadge from "../../shared/MaturityBadge";
 import {
@@ -69,6 +71,50 @@ function toInlineSettings(settings: WarrantySettings) {
   };
 }
 
+/**
+ * Display name for the user recorded as having accepted HP's licence. The
+ * consent only stores an id, and an id is never shown: the signed-in user is
+ * resolved locally, anyone else through the scoped `/users/:id` lookup (which
+ * answers 403/404 for a caller who may not see that user). Null while loading
+ * or when no name is available, and the caller then drops the name entirely.
+ * No lookup is made while the hidden HP collection feature is not available.
+ */
+function useAcceptorName(userId: string | undefined): string | null {
+  const me = useAuthStore((s) => s.user);
+  const [fetched, setFetched] = useState<{ id: string; name: string | null } | null>(null);
+  const isMe = !!userId && me?.id === userId;
+  // HP collection is a hidden feature: while it is not available here, no request is made on
+  // its behalf and the line falls back to the date-only wording.
+  const { available: hpCollectionAvailable } = useFeatureAvailable("hp_warranty_collection");
+
+  useEffect(() => {
+    if (!userId || isMe || !hpCollectionAvailable) return;
+    let cancelled = false;
+    (async () => {
+      let name: string | null = null;
+      if (!hpCollectionAvailable) return;
+      try {
+        const res = await fetchWithAuth(`/users/${encodeURIComponent(userId)}`);
+        if (res.ok) {
+          const body = (await res.json()) as { name?: unknown; email?: unknown };
+          const candidate = [body.name, body.email].find((v) => typeof v === "string" && v.trim() !== "");
+          name = typeof candidate === "string" ? candidate.trim() : null;
+        }
+      } catch {
+        name = null;
+      }
+      if (!cancelled) setFetched({ id: userId, name });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isMe, hpCollectionAvailable]);
+
+  if (!userId) return null;
+  if (isMe) return me?.name?.trim() || me?.email || null;
+  return fetched?.id === userId ? fetched.name : null;
+}
+
 export default function WarrantyTab({
   policyId,
   existingLink,
@@ -105,12 +151,12 @@ export default function WarrantyTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "warranty");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "warranty");
   };
 
@@ -118,6 +164,7 @@ export default function WarrantyTab({
   // tab is still showing inherited state, the parent's. Both are real answers
   // to "who accepted HP's licence for the policy in force here".
   const recordedConsent = readRecordedWarrantyHpCmslConsent(effectiveLink?.inlineSettings);
+  const acceptorName = useAcceptorName(recordedConsent?.acceptedByUserId);
   const consentSuperseded = !!recordedConsent && recordedConsent.eulaId !== HP_CMSL_EULA_ID;
 
   // Contract D5: resolution picks a WHOLE link, never a field-by-field merge.
@@ -193,14 +240,11 @@ export default function WarrantyTab({
                   "policies:configurationPolicies.featureTabs.warrantyTab.warningThresholdDays",
                 )}
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
-                max={365}
+                max={3650}
                 value={settings.warnDays}
-                onChange={(e) =>
-                  update("warnDays", Number(e.target.value) || 90)
-                }
+                onValueChange={(n) => update("warnDays", n)}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <p className="mt-1 text-xs text-muted-foreground">
@@ -216,14 +260,11 @@ export default function WarrantyTab({
                   "policies:configurationPolicies.featureTabs.warrantyTab.urgentThresholdDays",
                 )}
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
-                max={365}
+                max={3650}
                 value={settings.criticalDays}
-                onChange={(e) =>
-                  update("criticalDays", Number(e.target.value) || 30)
-                }
+                onValueChange={(n) => update("criticalDays", n)}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <p className="mt-1 text-xs text-muted-foreground">
@@ -273,13 +314,18 @@ export default function WarrantyTab({
               data-testid="warranty-tab-hp-cmsl-acceptance"
               className="text-xs text-muted-foreground"
             >
-              {i18n.t(
-                "policies:configurationPolicies.featureTabs.warrantyTab.hpCmslAcceptedByOn",
-                {
-                  user: recordedConsent.acceptedByUserId,
-                  date: formatDateTime(recordedConsent.acceptedAt),
-                },
-              )}
+              {acceptorName
+                ? i18n.t(
+                    "policies:configurationPolicies.featureTabs.warrantyTab.hpCmslAcceptedByOn",
+                    {
+                      user: acceptorName,
+                      date: formatDateTime(recordedConsent.acceptedAt),
+                    },
+                  )
+                : i18n.t(
+                    "policies:configurationPolicies.featureTabs.warrantyTab.hpCmslAcceptedOn",
+                    { date: formatDateTime(recordedConsent.acceptedAt) },
+                  )}
             </p>
           ) : (
             <p

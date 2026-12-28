@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../stores/auth';
+import { useIsOrganizationScope } from './partnerOnlyFeatures';
 import { formatMinutes } from './timeFormat';
 import { formatMoney } from '../components/billing/shared/format';
 import { broadcastBillingChanged, onBillingChanged, onTimerChanged } from './timerActions';
@@ -107,13 +108,17 @@ export function useTicketApprovalSummary(ticketId: string): {
   error: boolean;
   reload: () => Promise<void>;
 } {
+  // approval-summary is partner-only on the API; an organization-scope token
+  // resolves straight to "not applicable" without asking (#13578).
+  const orgScope = useIsOrganizationScope();
   const [summary, setSummary] = useState<ApprovalSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!orgScope);
   const [error, setError] = useState(false);
   const latest = useRef(ticketId);
   latest.current = ticketId;
 
   const reload = useCallback(async () => {
+    if (orgScope) return;
     const requested = ticketId;
     try {
       const res = await fetchWithAuth(`/tickets/${ticketId}/approval-summary`);
@@ -136,17 +141,18 @@ export function useTicketApprovalSummary(ticketId: string): {
     } finally {
       if (requested === latest.current) setLoading(false);
     }
-  }, [ticketId]);
+  }, [ticketId, orgScope]);
 
   useEffect(() => {
     setSummary(null);
     setError(false);
-    setLoading(true);
+    setLoading(!orgScope);
+    if (orgScope) return;
     void reload();
     const offBilling = onBillingChanged(() => void reload());
     const offTimer = onTimerChanged(() => void reload());
     return () => { offBilling(); offTimer(); };
-  }, [reload]);
+  }, [reload, orgScope]);
 
   return { summary, loading, error, reload };
 }

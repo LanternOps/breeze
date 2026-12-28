@@ -39,6 +39,7 @@ import { dispatchHook } from '../../services/partnerHooks';
 import { ANONYMOUS_ACTOR_ID, writeAuditEvent } from '../../services/auditEvents';
 import { createAuditLog } from '../../services/auditService';
 import { captureException } from '../../services/sentry';
+import { recordAuthRateLimited } from '../../services/anomalyMetrics';
 import { isHosted } from '../../config/env';
 import { ENABLE_REGISTRATION, ENABLE_2FA } from './schemas';
 import { authMiddleware } from '../../middleware/auth';
@@ -201,11 +202,9 @@ verifyEmailRoutes.post(
 
     const rateCheck = await rateLimiter(redis, `verify-email:${rateLimitClient}`, 10, 300);
     if (!rateCheck.allowed) {
-      writeAuthAudit(c, {
-        action: 'auth.email_verify_failed',
-        result: 'denied',
-        reason: 'rate_limited',
-      });
+      // Counted, not audited: one audit row per refused request would let a
+      // single client write rows at the limiter's own refusal rate.
+      recordAuthRateLimited('verify_email');
       return c.json({ error: 'Too many verification attempts. Try again later.' }, 429);
     }
 

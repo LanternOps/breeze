@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_KINDS, monitorKindSchema, monitorSeveritySchema, type MonitorKind } from '@breeze/shared';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import DeliveryPreview from './DeliveryPreview';
 const initial = 'preview/high/all/all';
 function parseHash(hash: string): string | undefined {
-  const [prefix, severity, kind, site, extra] = hash.split('/');
+  // The other parts of the page keep their own `&key=value` behind this choice.
+  const own = hash.split('&')[0] ?? '';
+  const [prefix, severity, kind, site, extra] = own.split('/');
   if (prefix !== 'preview' || extra || !monitorSeveritySchema.safeParse(severity).success) return undefined;
   if (kind !== 'all' && !monitorKindSchema.safeParse(kind).success) return undefined;
   if (site !== 'all' && !/^[0-9a-f-]{36}$/i.test(site ?? '')) return undefined;
-  return hash;
+  return own;
 }
-export default function DeliveryRuleSetPreview({ orgId, refreshToken }: { orgId: string | null; refreshToken?: number }) {
+export default function DeliveryRuleSetPreview({ orgId, refreshToken, channels }: {
+  orgId: string | null; refreshToken?: number; channels?: ReadonlyArray<{ id: string; name: string }>;
+}) {
   const { t } = useTranslation('monitoring');
   const [hash, setHash] = useHashState<string>(initial, parseHash);
   const [, severityValue, kindValue, siteValue] = hash.split('/');
@@ -31,7 +36,9 @@ export default function DeliveryRuleSetPreview({ orgId, refreshToken }: { orgId:
   const change = (severity: string, kind: string, site: string) => {
     const next = `preview/${severity}/${kind}/${site}`;
     setHash(next);
-    window.location.hash = next;
+    const others = window.location.hash.replace(/^#/, '').split('&').filter(part => part.includes('='));
+    // No step in the history: Back would move the address under a form that is opened later.
+    replaceUrl(`${window.location.pathname}${window.location.search}#${[next, ...others].join('&')}`);
   };
   return <section className="space-y-3" data-testid="delivery-rule-set-preview">
     <h2 className="text-lg font-semibold">{t('editor.deliveryPreview.testRules')}</h2>
@@ -52,6 +59,6 @@ export default function DeliveryRuleSetPreview({ orgId, refreshToken }: { orgId:
       </select></label>
     </div>
     {sitesError && <p role="alert">{t('editor.deliveryPreview.sitesFailed')}</p>}
-    <DeliveryPreview orgId={orgId} severity={severity} kind={kind} siteId={site} refreshToken={refreshToken} />
+    <DeliveryPreview orgId={orgId} severity={severity} kind={kind} siteId={site} refreshToken={refreshToken} channels={channels} />
   </section>;
 }

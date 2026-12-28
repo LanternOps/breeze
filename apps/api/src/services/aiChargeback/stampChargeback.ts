@@ -12,10 +12,11 @@
  * else this would need readWithPartnerAxisVisibility's escape (a second pooled
  * connection while the caller holds one — the 2026-09-22 wedge), so it refuses.
  */
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { AiCoverage } from '@breeze/shared';
 import { db, getCurrentDbAccessContext } from '../../db';
-import { organizations } from '../../db/schema';
+import { aiSessions, organizations } from '../../db/schema';
+import { FALLBACK_ORG_ANCHOR, SESSION_ORG_ANCHOR_KEY } from '../aiSessionOrgAnchor';
 import { loadCardHeadsForOrg } from '../billingProfileService';
 import { selectCard } from '../billingRuleResolver';
 import type { NewInvocation } from '../aiModels/invocationLedgerWrite';
@@ -85,6 +86,17 @@ export async function loadAiChargeCard(orgId: string): Promise<AiChargeCard | nu
   return null;
 }
 
+/** The sessions among these rows whose org nobody chose. */
+async function fallbackOrgSessions(rows: readonly NewInvocation[]): Promise<Set<string>> {
+  const ids = [...new Set(rows.map((r) => r.sessionId).filter((id): id is string => typeof id === 'string'))];
+  if (ids.length === 0) return new Set();
+  const found = await db.select({ id: aiSessions.id }).from(aiSessions).where(and(
+    inArray(aiSessions.id, ids),
+    sql`${aiSessions.contextSnapshot}->>${SESSION_ORG_ANCHOR_KEY}::text = ${FALLBACK_ORG_ANCHOR}`,
+  ));
+  return new Set(found.map((s) => s.id));
+}
+
 export async function stampChargeback(orgId: string, rows: readonly NewInvocation[]): Promise<NewInvocation[]> {
   if (!rows.some((r) => r.ledgerMode === 'authoritative')) return [...rows];
   assertSystemScope('stampChargeback');
@@ -92,10 +104,12 @@ export async function stampChargeback(orgId: string, rows: readonly NewInvocatio
     throw new Error('stampChargeback: every row must belong to the settling org');
   }
   const card = await loadAiChargeCard(orgId);
+  const unchosen = card ? await fallbackOrgSessions(rows) : new Set<string>();
   return rows.map((r) => r.ledgerMode !== 'authoritative' ? r : {
     ...r,
     charge: computeInvocationCharge({
       card, surface: r.surface, servedModel: r.servedModel, tokens: r.tokens, costCents: r.costCents,
+      orgIsFallback: r.sessionId ? unchosen.has(r.sessionId) : false,
     }),
   });
 }

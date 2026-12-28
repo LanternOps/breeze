@@ -12,7 +12,7 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: { getState: () => ({ tokens: null }) },
+  useAuthStore: Object.assign((selector: (s: unknown) => unknown) => selector({ tokens: null }), { getState: () => ({ tokens: null }) }),
 }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -43,7 +43,7 @@ describe('{{org.name}} help text spacing', () => {
   it('SoftwareVersionManager puts a space on both sides of the chip', async () => {
     render(<SoftwareVersionManager catalogId="cat-1" embedded />);
     await waitFor(() =>
-      expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole('button', { name: /add version/i }));
     expect(helpParagraph()).toMatch(/like \{\{org\.name\}\} resolve/);

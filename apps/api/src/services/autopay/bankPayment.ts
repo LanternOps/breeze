@@ -90,8 +90,14 @@ export async function getBankAutopayOffer(invoiceId:string,orgId:string):Promise
  * terms: the accepted principal and fee are re-checked at collection and the token
  * is consumed once. */
 export const BANK_PAYMENT_AUTHORITY_TTL_DAYS=14;
+/** `linkResetBaseline`: the invoice's `publicLinkResetAt` as read when the public link
+ * was checked; `linkTokenHashBaseline`: the `publicLinkTokenHash` that link matched.
+ * When either is given, the invoice row is locked first (the order a link reset
+ * takes) and setup is refused with INVOICE_LINK_RESET if the link was reset or
+ * replaced since (a re-minted expired or unreadable link changes the hash without a
+ * reset stamp), before an authority is minted. */
 export async function startInvoiceBankSetup(input:{invoiceId:string;orgId:string;terms:z.infer<typeof bankPaySchema>;
-  returnTo:'public'|'portal';ip:string|null;userAgent:string|null}){
+  returnTo:'public'|'portal';ip:string|null;userAgent:string|null;linkResetBaseline?:Date|null;linkTokenHashBaseline?:string|null}){
   assertNoHeldDbContextForStripe('startInvoiceBankSetup');
   const offer=await getBankAutopayOffer(input.invoiceId,input.orgId);
   if(!offer?.available||offer.principal!==input.terms.principal||offer.fee!==input.terms.fee
@@ -99,6 +105,15 @@ export async function startInvoiceBankSetup(input:{invoiceId:string;orgId:string
     throw new InvoiceServiceError('The terms changed. Review them and try again.',409,'INVALID_STATE',{reason:'terms_changed'});
   }
   const authority=await withSystemDbAccessContext(async()=>{
+    if(input.linkResetBaseline!==undefined||input.linkTokenHashBaseline!==undefined){
+      const [linked]=await db.select({publicLinkResetAt:invoices.publicLinkResetAt,publicLinkTokenHash:invoices.publicLinkTokenHash}).from(invoices)
+        .where(and(eq(invoices.id,input.invoiceId),eq(invoices.orgId,input.orgId))).limit(1).for('update');
+      if(!linked
+        ||(input.linkResetBaseline!==undefined&&(linked.publicLinkResetAt?.getTime()??null)!==(input.linkResetBaseline?.getTime()??null))
+        ||(input.linkTokenHashBaseline!==undefined&&(linked.publicLinkTokenHash??null)!==(input.linkTokenHashBaseline??null))){
+        throw new InvoiceServiceError('This link is invalid or has expired',409,'INVOICE_LINK_RESET');
+      }
+    }
     const [enrollment]=await db.select().from(orgAutopayEnrollments).where(eq(orgAutopayEnrollments.orgId,input.orgId)).limit(1).for('update');
     const [org]=await db.select().from(organizations).where(eq(organizations.id,input.orgId)).limit(1);
     if(!enrollment||!org)throw new InvoiceServiceError('Automatic payments unavailable',404,'INVALID_STATE');

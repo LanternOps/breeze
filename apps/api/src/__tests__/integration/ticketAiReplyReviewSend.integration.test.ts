@@ -615,11 +615,24 @@ describe('W07 reviewed AI replies: approval ceremony and the generic decide', ()
     expect(fanOut.some((r) => r.userId === client.env.user.id && r.status === 'approved')).toBe(true);
     expect((await intentRow(data.intentId)).status).toBe('approved');
 
+    // #13580: a reload before the release reads the card as approved and waiting
+    // to send, not as "you can't approve" (canSendAsAi is false either way).
+    const pendingList = await client.get(`/tickets/${w.ticket.id}/ai-drafts`);
+    expect(pendingList.status).toBe(200);
+    const pendingCard = ((await pendingList.json()) as { data: Array<{ id: string; replyState?: { approvalStatus: string | null; canSendAsAi: boolean } }> }).data
+      .find((d) => d.id === draft.id);
+    expect(pendingCard?.replyState).toMatchObject({ approvalStatus: 'approved_pending_send', canSendAsAi: false });
+
     expect(await releaseApproved(data.intentId)).toMatchObject({ sent: true });
     const replies = await aiReplyComments(w.ticket.id);
     expect(replies).toHaveLength(1);
     expect(replies[0]!.content.startsWith(edited)).toBe(true);
     expect(replies[0]!.aiNotePurpose).toBe('reply');
+
+    // Once published the draft is consumed, so a reload no longer lists the card.
+    const sentList = await client.get(`/tickets/${w.ticket.id}/ai-drafts`);
+    expect(sentList.status).toBe(200);
+    expect(((await sentList.json()) as { data: Array<{ id: string }> }).data.some((d) => d.id === draft.id)).toBe(false);
   });
 
   it('the generic decide of a ticket_ai_reply row keeps the Tier-3 ladder: POST /approvals/:id/approve with no proof is 403 step_up_required', async () => {

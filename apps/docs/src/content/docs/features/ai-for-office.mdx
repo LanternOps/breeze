@@ -29,12 +29,24 @@ Once your partner is entitled, you configure AI for Office per customer organiza
 | Enabled | Master on/off for this organization |
 | User access | Everyone in the customer's Microsoft tenant, or a selected list of users |
 | Write mode | Whether the assistant can edit documents (read/write) or only read and inspect (read-only) |
-| Write approval | Whether each edit must be approved by the user, or applies automatically |
+| Write approval | Whether each edit must be approved by the user, or the user may switch the pane to apply edits automatically. See [Write approval](#write-approval) for when a change takes effect and what it does and does not control |
 | Data-loss protection | Redaction rules that strip sensitive data (such as PII) before it leaves the document |
 | Budgets | Optional daily and monthly spend caps |
 | Rate limits | Per-user and per-organization message limits |
 | Retention | How long chat history is kept after a conversation's last activity. Blank keeps it. A nightly job removes the content of older conversations and keeps a stub (who, when, cost, and each tool call with its input and output replaced by a marker); flagged conversations are held. The job is report-only until `AI_TRANSCRIPT_RETENTION_ENFORCE=true`; see [AI conversation retention](/features/ai/#conversation-retention-preview) |
 | Branding | A display name and logo shown to end-users |
+
+### Write approval
+
+Write approval is a control in the add-in's task pane. Breeze stores the setting and tells the pane the current value when a conversation starts or resumes, when the pane reconnects, at the start of each message and with each edit the assistant proposes. When the pane sees that approval is now required, it switches automatic edits off at once, tells the user, and does not make an automatic edit it had accepted but not yet made; the assistant is told and can propose that edit again for approval. Breeze does not refuse an edit that the pane applies without an approval card: the edit is made in the user's own document by the add-in, under the user's own sign-in. Write mode (read-only) is enforced by Breeze itself.
+
+Each approval card names its target as it was when the edit was proposed (the worksheet and range, the slide, the selected shapes or text, or the open email), and the edit is made to exactly that target:
+
+- **Excel**: the edit goes to the worksheet the card names, even if the user switches sheets before applying it, and undoing a change restores that same worksheet. If the worksheet was deleted, renamed or moved to another tab position, the card is refused, and undoing a change to a worksheet that was deleted or renamed does nothing.
+- **PowerPoint**: a text box goes to the slide the card names, even if the selection moves or slides are added before it. A formatting change applies only if the same shapes are still selected. If the slide was deleted or the selection changed, the card is refused.
+- **Word** and **Outlook**: an edit to the selection or a reply to the open email is refused if the selection or the open email changed since the card appeared.
+
+When a card is refused, nothing is changed, the pane tells the user why, and the assistant proposes the edit again for the current target.
 
 ### Mapping the Customer's Microsoft Tenant
 

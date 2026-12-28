@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { users, userPasskeys } from '../db/schema';
 import type { Tx } from './authLifecycle';
+import { listAccountMemberships } from './membershipOutsideScope';
 import { invalidateMfaAssuranceAfterFactorChange, type FactorChangeResult } from './mfaAssurance';
 import { cancelPendingEmailChange } from './pendingEmailCancellation';
 import { getRedis } from './redis';
@@ -128,7 +129,26 @@ export async function resetAllFactors(tx: Tx, userId: string): Promise<MfaFactor
   };
 }
 
-class TombstoneAlreadyResurrected extends Error {}
+class NotATombstoneError extends Error {}
+
+/**
+ * Lock the account row and require a removed account: disabled, no password,
+ * no membership anywhere. The caller's preliminary read can be stale (an
+ * invite resurrected the account, or added a membership), so this runs before
+ * the reset writes anything. FOR UPDATE keeps a membership from being inserted
+ * until the reset commits.
+ */
+async function assertTombstone(tx: Tx, userId: string): Promise<void> {
+  const [user] = await tx
+    .select({ status: users.status, passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+    .for('update');
+  if (!user || user.status !== 'disabled' || user.passwordHash !== null) throw new NotATombstoneError();
+  const { orgIds, partnerIds } = await listAccountMemberships(tx, userId);
+  if (orgIds.length > 0 || partnerIds.length > 0) throw new NotATombstoneError();
+}
 
 /**
  * Admin-path composite (cross-user by definition, so the system-context
@@ -150,27 +170,23 @@ export function resetAllFactorsAndInvalidate(userId: string, reason: string, opt
 export async function resetAllFactorsAndInvalidate(userId: string, reason: string, options?: AdminFactorResetOptions & { onlyIfTombstone?: true }): Promise<AdminFactorResetResult | null> {
   let inventory: MfaFactorInventory | undefined;
   let result: FactorChangeResult;
+  const beforeEpoch = options?.onlyIfTombstone
+    ? async (tx: Tx) => {
+        await options.lockTarget?.(tx);
+        await assertTombstone(tx, userId);
+      }
+    : options?.lockTarget;
   try {
     result = await runOutsideDbContext(() =>
       withSystemDbAccessContext(() =>
         invalidateMfaAssuranceAfterFactorChange(userId, reason, async (tx) => {
-          // The epoch UPDATE already holds the user lock. An invite can have
-          // resurrected the account since the caller's preliminary read; abort
-          // this transaction (including epoch/family writes) in that case.
-          if (options?.onlyIfTombstone) {
-            const [user] = await tx.select({ status: users.status, passwordHash: users.passwordHash })
-              .from(users).where(eq(users.id, userId)).limit(1);
-            if (!user || user.status !== 'disabled' || user.passwordHash !== null) {
-              throw new TombstoneAlreadyResurrected();
-            }
-          }
           inventory = await resetAllFactors(tx, userId);
           await cancelPendingEmailChange(tx, userId);
-        }, undefined, options?.lockTarget),
+        }, undefined, beforeEpoch),
       ),
     );
   } catch (error) {
-    if (error instanceof TombstoneAlreadyResurrected) return null;
+    if (error instanceof NotATombstoneError) return null;
     throw error;
   }
   if (!inventory) {

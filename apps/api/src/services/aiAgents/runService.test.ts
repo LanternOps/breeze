@@ -212,6 +212,14 @@ vi.mock('./agentCircuit', () => ({
   isTerminalRunStatus: (status: string) => status !== 'queued' && status !== 'running',
 }));
 
+// Which groups a device executes in is the member reader's own judgement
+// (integration-covered). Here the device executes in exactly `executes`, so
+// these tests pin deviceMatchesAnyGroup's org pin and its reading of the answer.
+const executionGroups = vi.hoisted(() => ({ executes: [] as string[] }));
+const executionGroupsAmong = vi.hoisted(() => vi.fn(async (_deviceId: string, groupIds: readonly string[]) =>
+  groupIds.filter((id) => executionGroups.executes.includes(id))));
+vi.mock('../executionGroupMembers', () => ({ executionGroupsAmong }));
+
 import { makeResolvedModel } from '../aiModels/__fixtures__/resolvedModel';
 import {
   createAndEnqueueAgentRun,
@@ -351,6 +359,7 @@ let enqueueAgentRunJob: ReturnType<typeof vi.fn<AgentRunEnqueuer>>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  executionGroups.executes = [];
   vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
   dbMockState.rowQueues = {};
   dbMockState.selects = [];
@@ -488,18 +497,21 @@ describe('evaluateAgentTriggerFilters', () => {
   describe('deviceGroupIds', () => {
     it('absent deviceGroupIds = unrestricted (no membership query)', async () => {
       expect(await evaluateAgentTriggerFilters(triggers(), ctx, DEVICE_ID, ORG_ID)).toBe(true);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
 
     it('empty deviceGroupIds = denied (no membership query)', async () => {
       expect(
         await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(false);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
 
     it('device is a member of a listed group', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_A }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_A];
       expect(
         await evaluateAgentTriggerFilters(
           triggers({ deviceGroupIds: [GROUP_A, GROUP_B] }), ctx, DEVICE_ID, ORG_ID,
@@ -508,14 +520,15 @@ describe('evaluateAgentTriggerFilters', () => {
     });
 
     it('device is not a member of any listed group', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_B }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_B];
       expect(
         await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(false);
     });
 
-    it('device has no group memberships at all', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[]];
+    it('device executes in no group at all', async () => {
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
       expect(
         await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(false);
@@ -525,31 +538,39 @@ describe('evaluateAgentTriggerFilters', () => {
       expect(
         await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, null, ORG_ID),
       ).toBe(false);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
 
     // AI patch agent W04 (#5750): a reactive patch run is device-less with a
     // focus hint; the group filter judges the FOCUS device, not "no device".
     it('deviceId null with ctx.focusDeviceId checks the focus device', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_A }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_A];
       expect(
         await evaluateAgentTriggerFilters(
           triggers({ deviceGroupIds: [GROUP_A] }), { ...ctx, focusDeviceId: DEVICE_ID }, null, ORG_ID,
         ),
       ).toBe(true);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(true);
+      expect(executionGroupsAmong).toHaveBeenCalledWith(DEVICE_ID, [GROUP_A]);
     });
 
-    it('is org-pinned: the membership query filters by device_id AND org_id', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_A }]];
-      await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID);
+    it('is org-pinned: the device read filters by id AND org_id, and a device of another org matches no group', async () => {
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }], []];
+      executionGroups.executes = [GROUP_A];
+      expect(await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID)).toBe(true);
 
-      const call = dbMockState.selects.find((s) => s.table === 'device_group_memberships');
+      const call = dbMockState.selects.find((s) => s.table === 'devices');
       expect(call).toBeDefined();
       const sql = compiled(call?.where);
-      expect(sql).toContain('device_id');
+      expect(sql).toContain('"id"');
       expect(sql).toContain('org_id');
       expect(sql).toMatch(/\band\b/i);
+      expect(executionGroupsAmong).toHaveBeenCalledTimes(1);
+
+      // The org pin returned no row: the group is never judged for this device.
+      expect(await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID)).toBe(false);
+      expect(executionGroupsAmong).toHaveBeenCalledTimes(1);
     });
   });
 });
@@ -652,18 +673,21 @@ describe('evaluateAnomalyTriggerFilters', () => {
   describe('deviceGroupIds (reused from evaluateAgentTriggerFilters via deviceMatchesAnyGroup)', () => {
     it('absent deviceGroupIds = unrestricted (no membership query)', async () => {
       expect(await evaluateAnomalyTriggerFilters(triggers(), ctx, DEVICE_ID, ORG_ID)).toBe(true);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
 
     it('device is a member of a listed group', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_A }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_A];
       expect(
         await evaluateAnomalyTriggerFilters(triggers({ deviceGroupIds: [GROUP_A, GROUP_B] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(true);
     });
 
     it('device is not a member of any listed group', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_B }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_B];
       expect(
         await evaluateAnomalyTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(false);
@@ -673,7 +697,8 @@ describe('evaluateAnomalyTriggerFilters', () => {
       expect(
         await evaluateAnomalyTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, null, ORG_ID),
       ).toBe(false);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
   });
 });

@@ -325,7 +325,7 @@ export async function loadSwitchedConvertedAutomations(
       state: flowAutomationConversions.state,
       switchAt: flowAutomationConversions.switchAt,
       documentDigest: flowAutomationConversions.documentDigest,
-      flowTrigger: sql<unknown>`CASE WHEN ${flowAutomationConversions.state} = 'shadow' THEN ${flows.definition}->'trigger' END`,
+      flowTrigger: sql<unknown>`CASE WHEN ${flowAutomationConversions.state} = 'shadow' THEN COALESCE(${flows.definition}->'trigger', ${flows.definition}->'triggers') END`,
     })
     .from(automations)
     .innerJoin(flowAutomationConversions, and(

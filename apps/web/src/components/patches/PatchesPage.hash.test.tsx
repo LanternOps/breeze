@@ -11,7 +11,18 @@ vi.mock('../../lib/permissions', () => ({
   hasPermission: () => true,
 }));
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// PatchComplianceDeviceList.test.tsx covers what the list makes of a status link.
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => <div data-testid="compliance-tab" /> }));
+// The Vendor updates tab's shared list, as a stub: VendorUpdatesView.test.tsx covers it.
+// The list is a stub; its hash helpers are real (the Vendor updates tab reads the list's class from the hash).
+vi.mock('../devices/DevicesPage', () => ({
+  HostedDeviceList: (props: { list: { testId?: string } }) => <div data-testid={props.list.testId} />,
+}));
+vi.mock('../devices/list/DeviceListView', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../devices/list/DeviceListView')>()),
+  DeviceListView: (props: { testId?: string }) => <div data-testid={props.testId} />,
+}));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [{ id: 'org-1', name: 'Acme Corp' }] });
   return { useOrgStore: Object.assign(read, { getState: read }) };
@@ -21,19 +32,22 @@ vi.mock('../../lib/authScope', () => {
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved' as const, claims: claims() }) };
 });
 
+// Whether a released agent reports patch outcomes; the real value is still false.
+const outcomes = vi.hoisted(() => ({ released: false }));
+vi.mock('@breeze/shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@breeze/shared')>()),
+  patchOutcomesReleased: () => outcomes.released,
+}));
+
 import PatchesPage from './PatchesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 import { useFeaturesStore } from '../../stores/featuresStore';
+import { decodeListFilter } from '../shared/list/useListHashState';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500) =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
-
-const complianceCalls = () =>
-  fetchMock.mock.calls
-    .map((c) => String(c[0]))
-    .filter((u) => u.startsWith('/patches/compliance') && !u.startsWith('/patches/compliance/report'));
 
 const activeTabText = () =>
   screen.getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? '';
@@ -41,6 +55,7 @@ const activeTabText = () =>
 describe('PatchesPage hash grammar (#9791 C)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    outcomes.released = false;
     useFeaturesStore.setState({
       loaded: false,
       configOk: false,
@@ -60,37 +75,25 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
   });
 
   it.each([
-    ['#compliance&status=failed', 'failed'],
-    ['#status=failed', 'failed'],
-    ['#compliance&status=critical', 'critical'],
-    ['#compliance&status=compliant', 'compliant'],
-    ['#compliance&status=needs-patches', 'needs-patches'],
-  ])('%s opens the compliance tab with the %s filter and fetches it', async (hash, status) => {
+    ['#compliance&status=failed'],
+    ['#status=failed'],
+    ['#compliance&status=critical'],
+    ['#compliance&status=compliant'],
+    ['#compliance&status=needs-patches'],
+  ])('%s opens the compliance tab and stays in the address', async (hash) => {
     window.history.replaceState({}, '', `/patches${hash}`);
     render(<PatchesPage />);
-    const select = await screen.findByRole('combobox', { name: 'Compliance status filter' });
-    await waitFor(() => expect(select).toHaveValue(status));
+    expect(await screen.findByTestId('compliance-tab')).toBeInTheDocument();
     expect(activeTabText()).toMatch(/compliance/i);
-    await waitFor(() =>
-      expect(complianceCalls().some((u) => new URL(u, 'http://x').searchParams.get('status') === status)).toBe(true),
-    );
     // the page never rewrites a status deep link away
     expect(window.location.hash).toBe(hash);
   });
 
-  it('an empty hash is the compliance tab with no status filter', async () => {
+  it('an empty hash is the compliance tab', async () => {
     window.history.replaceState({}, '', '/patches');
     render(<PatchesPage />);
-    const select = await screen.findByRole('combobox', { name: 'Compliance status filter' });
-    expect(select).toHaveValue('all');
-    await waitFor(() => expect(complianceCalls().length).toBeGreaterThan(0));
-    expect(complianceCalls().every((u) => !u.includes('status='))).toBe(true);
-  });
-
-  it('an unknown status falls back to all', async () => {
-    window.history.replaceState({}, '', '/patches#compliance&status=bogus');
-    render(<PatchesPage />);
-    expect(await screen.findByRole('combobox', { name: 'Compliance status filter' })).toHaveValue('all');
+    expect(await screen.findByTestId('compliance-tab')).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
   });
 
   it.each([
@@ -101,7 +104,52 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     window.history.replaceState({}, '', `/patches${hash}`);
     render(<PatchesPage />);
     await waitFor(() => expect(activeTabText().trim()).toMatch(label));
-    expect(screen.queryByRole('combobox', { name: 'Compliance status filter' })).toBeNull();
+    expect(screen.queryByTestId('compliance-tab')).toBeNull();
+  });
+
+  it('#missing-apps selects the Missing apps tab and mounts its device list (#14132)', async () => {
+    window.history.replaceState({}, '', '/patches#missing-apps');
+    render(<PatchesPage />);
+    await waitFor(() => expect(activeTabText().trim()).toMatch(/missing apps/i));
+    await screen.findByTestId('missing-apps-list');
+    expect(window.location.hash).toBe('#missing-apps');
+  });
+
+  // No released agent reports an app that is missing after an update, so the list is always empty.
+  it('does not list Missing apps while no agent reports them', async () => {
+    window.history.replaceState({}, '', '/patches');
+    render(<PatchesPage />);
+    await screen.findByTestId('compliance-tab');
+    expect(screen.getByTestId('patch-tab-jobs')).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-tab-missing-apps')).toBeNull();
+  });
+
+  it('takes Missing apps out of the tabs again when its address is left', async () => {
+    window.history.replaceState({}, '', '/patches#missing-apps');
+    render(<PatchesPage />);
+    await screen.findByTestId('missing-apps-list');
+    fireEvent.click(screen.getByTestId('patch-tab-jobs'));
+    await waitFor(() => expect(screen.queryByTestId('patch-tab-missing-apps')).toBeNull());
+    expect(window.location.hash).toBe('#jobs');
+  });
+
+  it('lists Missing apps after Jobs once agents report them', async () => {
+    outcomes.released = true;
+    window.history.replaceState({}, '', '/patches');
+    render(<PatchesPage />);
+    await screen.findByTestId('compliance-tab');
+    const ids = screen.getAllByTestId(/^patch-tab-/).map((tab) => tab.dataset.testid);
+    expect(ids.indexOf('patch-tab-missing-apps')).toBe(ids.indexOf('patch-tab-jobs') + 1);
+  });
+
+  it('#held-versions selects the Held versions tab, after Patches (#14134)', async () => {
+    window.history.replaceState({}, '', '/patches#held-versions');
+    render(<PatchesPage />);
+    await waitFor(() => expect(activeTabText().trim()).toMatch(/held versions/i));
+    await screen.findByTestId('held-versions-tab');
+    expect(window.location.hash).toBe('#held-versions');
+    const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    expect(labels.indexOf('Held versions')).toBe(labels.indexOf('Patches') + 1);
   });
 
   // #10083: a header org switch re-renders the page in place. The page keeps
@@ -109,7 +157,7 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
   it('offers its tab and status filter to an org switch, and withdraws on unmount (#10083)', async () => {
     window.history.replaceState({}, '', '/patches#compliance&status=critical');
     const { unmount } = render(<PatchesPage />);
-    await screen.findByRole('combobox', { name: 'Compliance status filter' });
+    await screen.findByTestId('compliance-tab');
     expect(orgSwitchKeptHash()).toBe('compliance&status=critical');
 
     // Asked at switch time: follows the URL the user has moved to since mount.
@@ -129,6 +177,11 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
 
   describe('the Vendor updates tab (#11074)', () => {
     const fleetCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/oem-updates/fleet'));
+    const listFilter = () => {
+      const raw = new URLSearchParams(window.location.hash.slice(1)).get('vendor.filters');
+      return raw ? decodeListFilter(raw) : null;
+    };
+    const overdue = { operator: 'AND', conditions: [{ field: 'oemUpdate.state', operator: 'equals', value: 'overdue' }] };
 
     beforeEach(() => {
       const compliance = fetchMock.getMockImplementation();
@@ -148,22 +201,28 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
       render(<PatchesPage />);
       await waitFor(() => expect(activeTabText().trim()).toMatch(/vendor updates/i));
       await waitFor(() => expect(fleetCalls().length).toBeGreaterThan(0));
-      expect(screen.queryByRole('combobox', { name: 'Compliance status filter' })).toBeNull();
+      expect(screen.queryByTestId('compliance-tab')).toBeNull();
       expect(window.location.hash).toBe('#vendor-updates');
     });
 
-    it('a deep link keeps its filter, and the page does not rewrite it away', async () => {
+    it('a deep link keeps its filter, as the list’s own', async () => {
       window.history.replaceState({}, '', '/patches#vendor-updates&state=overdue');
       render(<PatchesPage />);
-      await waitFor(() => expect(fleetCalls().some((u) => u.includes('state=overdue'))).toBe(true));
-      expect(window.location.hash).toBe('#vendor-updates&state=overdue');
+      await screen.findByTestId('vendor-updates-list');
+      await waitFor(() => expect(fleetCalls().length).toBeGreaterThan(0));
+      expect(listFilter()).toEqual(overdue);
+      expect(window.location.hash).toMatch(/^#vendor-updates&vendor\.filters=/);
     });
 
     it('offers the tab and its filter to an org switch', async () => {
       window.history.replaceState({}, '', '/patches#vendor-updates&state=failing');
       render(<PatchesPage />);
-      await waitFor(() => expect(activeTabText().trim()).toMatch(/vendor updates/i));
-      expect(orgSwitchKeptHash()).toBe('vendor-updates&state=failing');
+      await screen.findByTestId('vendor-updates-list');
+      const kept = orgSwitchKeptHash();
+      expect(kept).toMatch(/^vendor-updates&vendor\.filters=/);
+      expect(decodeListFilter(new URLSearchParams(kept!.slice('vendor-updates&'.length)).get('vendor.filters')!)).toEqual({
+        operator: 'AND', conditions: [{ field: 'oemUpdate.state', operator: 'equals', value: 'failing' }],
+      });
     });
 
     it('a deep link survives /config still being in flight, then selects the tab (#11249)', async () => {
@@ -176,28 +235,28 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
       });
       window.history.replaceState({}, '', '/patches#vendor-updates&state=overdue');
       render(<PatchesPage />);
-      await screen.findByRole('combobox', { name: 'Compliance status filter' });
+      await screen.findByTestId('compliance-tab');
       expect(activeTabText()).toMatch(/compliance/i);
       expect(window.location.hash).toBe('#vendor-updates&state=overdue');
       expect(fleetCalls()).toEqual([]);
 
       release();
       await waitFor(() => expect(activeTabText().trim()).toMatch(/vendor updates/i));
-      await waitFor(() => expect(fleetCalls().some((u) => u.includes('state=overdue'))).toBe(true));
-      expect(window.location.hash).toBe('#vendor-updates&state=overdue');
+      await waitFor(() => expect(fleetCalls().length).toBeGreaterThan(0));
+      expect(listFilter()).toEqual(overdue);
     });
 
     it('does not load the fleet on the other tabs', async () => {
       window.history.replaceState({}, '', '/patches');
       render(<PatchesPage />);
-      await screen.findByRole('combobox', { name: 'Compliance status filter' });
+      await screen.findByTestId('compliance-tab');
       expect(fleetCalls()).toEqual([]);
     });
 
     it('clicking the tab writes the hash', async () => {
       window.history.replaceState({}, '', '/patches');
       render(<PatchesPage />);
-      await screen.findByRole('combobox', { name: 'Compliance status filter' });
+      await screen.findByTestId('compliance-tab');
       fireEvent.click(await screen.findByRole('button', { name: /vendor updates/i }));
       await waitFor(() => expect(window.location.hash).toBe('#vendor-updates'));
     });
@@ -210,7 +269,7 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     it('renders no Vendor updates tab', async () => {
       window.history.replaceState({}, '', '/patches');
       render(<PatchesPage />);
-      await screen.findByRole('combobox', { name: 'Compliance status filter' });
+      await screen.findByTestId('compliance-tab');
       await waitFor(() => expect(useFeaturesStore.getState().loaded).toBe(true));
       expect(tabLabels().some((l) => /vendor updates/i.test(l))).toBe(false);
       expect(tabLabels().some((l) => /jobs/i.test(l))).toBe(true);
@@ -219,7 +278,7 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     it('#vendor-updates falls back to the default tab, with no fleet query and no error', async () => {
       window.history.replaceState({}, '', '/patches#vendor-updates&state=overdue');
       render(<PatchesPage />);
-      await screen.findByRole('combobox', { name: 'Compliance status filter' });
+      await screen.findByTestId('compliance-tab');
       await waitFor(() => expect(useFeaturesStore.getState().loaded).toBe(true));
       expect(activeTabText()).toMatch(/compliance/i);
       expect(fleetCalls()).toEqual([]);
@@ -234,7 +293,7 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       window.history.replaceState({}, '', '/patches#vendor-updates');
       render(<PatchesPage />);
-      await screen.findByRole('combobox', { name: 'Compliance status filter' });
+      await screen.findByTestId('compliance-tab');
       await waitFor(() => expect(useFeaturesStore.getState().loaded).toBe(true));
       expect(tabLabels().some((l) => /vendor updates/i.test(l))).toBe(false);
       expect(fleetCalls()).toEqual([]);

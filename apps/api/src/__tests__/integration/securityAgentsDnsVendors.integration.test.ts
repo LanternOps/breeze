@@ -52,6 +52,17 @@ import {
 } from '../../services/securityAgents/managedPolicyGenerator';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 
+// Every producer (the slot sweep, scheduleSoftwareComplianceCheck) stamps the
+// policy's current approval generation on the job, and the check requires it.
+async function checkPolicyAtCurrentGeneration(policyId: string) {
+  const [row] = await db
+    .select({ approvalGeneration: softwarePolicies.approvalGeneration })
+    .from(softwarePolicies)
+    .where(eq(softwarePolicies.id, policyId))
+    .limit(1);
+  return processCheckPolicy({ type: 'check-policy', policyId, generation: row?.approvalGeneration });
+}
+
 vi.mock('../../services/securityAgents/securityAgentVendors', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/securityAgents/securityAgentVendors')>();
   const flip = <T extends { key: string; enableable: boolean }>(vendor: T): T =>
@@ -139,7 +150,7 @@ async function seed() {
 type Fixture = Awaited<ReturnType<typeof seed>>;
 
 const compliancePass = (f: Fixture) =>
-  withSystemDbAccessContext(() => processCheckPolicy({ type: 'check-policy', policyId: f.policy.id }));
+  withSystemDbAccessContext(() => checkPolicyAtCurrentGeneration(f.policy.id));
 
 async function observe(orgId: string, deviceId: string, status: 'running' | 'stopped' | 'not_found') {
   await withSystemDbAccessContext(() =>

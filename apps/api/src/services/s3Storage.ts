@@ -1,6 +1,6 @@
 import { tolerateUnparseableAbortDate } from './guardedS3Client';
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, DeleteObjectsCommand } from '@aws-sdk/client-s3';
-import type { Readable } from 'node:stream';
+import { PassThrough, type Readable } from 'node:stream';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { coerceS3EndpointUrl } from '@breeze/shared';
 import { createReadStream, statSync } from 'node:fs';
@@ -395,8 +395,24 @@ async function getRemoteObjectState(
 export async function uploadBinary(localPath: string, s3Key: string, checksum?: string): Promise<void> {
   const bucket = requireBucket();
   const client = getS3Client();
-  const body = createReadStream(localPath);
+  // Stat first: a missing file throws here, before any stream exists (#14327).
   const stat = statSync(localPath);
+  const source = createReadStream(localPath);
+  // The SDK checksums and frames the body from its own listeners on the stream
+  // it is given. When that stream errors part-way, the SDK's checksum promise
+  // rejects with nothing awaiting it, and the request waits forever on a body
+  // that never ends. So the SDK gets a relay that never errors, and a failed
+  // open or read aborts the request instead; the caller sees the read error.
+  // Ending the relay without an error releases anything still reading it.
+  const body = new PassThrough();
+  const abort = new AbortController();
+  let sourceError: unknown;
+  source.on('error', (err) => {
+    sourceError ??= err;
+    abort.abort(err);
+    body.destroy();
+  });
+  source.pipe(body);
 
   try {
     await client.send(
@@ -407,13 +423,17 @@ export async function uploadBinary(localPath: string, s3Key: string, checksum?: 
         ContentLength: stat.size,
         ContentType: 'application/octet-stream',
         Metadata: checksum ? { sha256: checksum } : undefined,
-      })
+      }),
+      { abortSignal: abort.signal }
     );
   } catch (err) {
     // Bare `client.send` used to let every storage fault reach the global error
     // handler as an opaque 500 (#2794). Classify + log here so both the API
     // caller and `docker logs breeze-api` get something actionable.
-    throw wrapS3Failure('uploadBinary', bucket, s3Key, err);
+    throw wrapS3Failure('uploadBinary', bucket, s3Key, sourceError ?? err);
+  } finally {
+    source.destroy();
+    body.destroy();
   }
 }
 
@@ -457,12 +477,18 @@ export async function putObjectBuffer(
  */
 export async function getObjectStream(
   key: string,
+  signal?: AbortSignal,
 ): Promise<{ body: Readable | null; contentLength: number | null }> {
   if (staleObjectKeys.has(key)) return { body: null, contentLength: null };
   const bucket = requireBucket();
   const client = getS3Client();
   try {
-    const resp = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    // `signal` also governs the body once it is streaming: aborting it later
+    // destroys the stream.
+    const resp = await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      signal ? { abortSignal: signal } : undefined,
+    );
     return {
       body: (resp.Body as unknown as Readable) ?? null,
       contentLength: typeof resp.ContentLength === 'number' ? resp.ContentLength : null,
@@ -537,7 +563,11 @@ export async function deleteBinary(s3Key: string): Promise<void> {
 
 let presignTtlWarned = false;
 
-export async function getPresignedUrl(s3Key: string, ttlSeconds?: number): Promise<string> {
+export async function getPresignedUrl(
+  s3Key: string,
+  ttlSeconds?: number,
+  signal?: AbortSignal,
+): Promise<string> {
   if (staleObjectKeys.has(s3Key)) throw staleObjectNotFound(s3Key);
   const bucket = requireBucket();
   const client = getS3Client();
@@ -549,7 +579,10 @@ export async function getPresignedUrl(s3Key: string, ttlSeconds?: number): Promi
   const ttl = ttlSeconds ?? (Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 900);
 
   // Presigned URLs are valid even for non-existent keys, so verify first
-  await client.send(new HeadObjectCommand({ Bucket: bucket, Key: s3Key }));
+  await client.send(
+    new HeadObjectCommand({ Bucket: bucket, Key: s3Key }),
+    signal ? { abortSignal: signal } : undefined,
+  );
 
   return (getSignedUrl as any)(client, new GetObjectCommand({ Bucket: bucket, Key: s3Key }), {
     expiresIn: ttl,

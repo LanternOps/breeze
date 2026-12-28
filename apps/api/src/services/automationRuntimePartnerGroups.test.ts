@@ -5,17 +5,20 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { selectMock, resolveMock, auditMock } = vi.hoisted(() => ({
+const { selectMock, readMembersMock, auditMock } = vi.hoisted(() => ({
   selectMock: vi.fn(),
-  resolveMock: vi.fn(),
+  readMembersMock: vi.fn(),
   auditMock: vi.fn(),
 }));
 
 vi.mock('../db', () => ({ db: { select: selectMock } }));
 vi.mock('./executionTargetGating', async (importOriginal) => ({
   ...await importOriginal<typeof import('./executionTargetGating')>(),
-  resolveExecutionSafeGroupIds: resolveMock,
   auditRefusedExecutionGroups: auditMock,
+}));
+vi.mock('./executionGroupMembers', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./executionGroupMembers')>(),
+  readExecutionGroupMembers: readMembersMock,
 }));
 
 import type { SQL } from 'drizzle-orm';
@@ -31,7 +34,7 @@ const dialect = new PgDialect();
 /** The SQL text and parameters of a captured `where` argument. */
 const rendered = (where: unknown) => dialect.sqlToQuery(where as SQL);
 
-/** Every membership read (`innerJoin` twice, then `where`), in call order. */
+/** Every read of the reader's devices in owner organizations (`innerJoin`, then `where`), in call order. */
 let memberWheres: unknown[] = [];
 
 function memberRead(members: unknown[]) {
@@ -39,8 +42,15 @@ function memberRead(members: unknown[]) {
     memberWheres.push(condition);
     return Promise.resolve(members);
   });
-  const first = { innerJoin: vi.fn().mockReturnValue({ where }) };
-  return { from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(first) }) };
+  return { from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where }) }) };
+}
+
+/** The shared member reader's answer: accepted groups with their stored members, then the refusals. */
+function readerReturns(groups: Record<string, string[]>, refusedGroups: unknown[] = []) {
+  readMembersMock.mockResolvedValueOnce({
+    groups: Object.entries(groups).map(([groupId, deviceIds]) => ({ groupId, source: 'members', deviceIds, notAdmitted: 0 })),
+    refusedGroups,
+  });
 }
 
 /** Every owner-check read's `where`, in call order. */
@@ -57,6 +67,9 @@ function queueReads(groups: unknown[], ...memberReads: unknown[][]) {
     return Promise.resolve(groups);
   });
   selectMock.mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where }) });
+  // The member read's own owner read of the accepted groups (`select().from().where()`), lowercase ids as the database returns them.
+  const own = vi.fn().mockResolvedValue((groups as { id: string }[]).map(({ id }) => ({ id })));
+  selectMock.mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: own }) });
   for (const members of memberReads) selectMock.mockReturnValueOnce(memberRead(members));
 }
 
@@ -65,27 +78,27 @@ beforeEach(() => {
   selectMock.mockImplementation(() => memberRead([]));
   memberWheres = [];
   ownerWheres = [];
-  resolveMock.mockReset();
+  readMembersMock.mockReset();
   auditMock.mockReset();
 });
 
 describe('resolvePartnerAutomationGroupTargets', () => {
-  it('judges every group once, with a new scan and no root organization, and audits once against no organization', async () => {
+  it('capability path (partner-wide automations): judges every group once through the shared execution member reader, with a new scan and no root organization, and audits once against no organization', async () => {
     const refused = { id: G2, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: G2 };
     queueReads(
       [{ id: G1, orgId: null, partnerId: P1 }, { id: G2, orgId: null, partnerId: P1 }],
-      [{ deviceId: 'a1' }, { deviceId: 'b1' }],
+      [{ deviceId: 'a1', orgId: 'org-a' }, { deviceId: 'b1', orgId: 'org-b' }],
     );
-    resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [refused] });
+    readerReturns({ [G1]: ['a1', 'b1'] }, [refused]);
 
     const r = await resolvePartnerAutomationGroupTargets({
       partnerId: P1, groupIds: [G1, G2, G1], loadOwnerOrgIds: async () => ['org-a', 'org-b'],
     });
 
-    expect(resolveMock).toHaveBeenCalledTimes(1);
-    const [ids, options] = resolveMock.mock.calls[0]!;
+    expect(readMembersMock).toHaveBeenCalledTimes(1);
+    const [ids, options] = readMembersMock.mock.calls[0]!;
     expect(ids).toEqual([G1, G2]);
-    expect(options).toEqual({ members: { scope: 'group', scan: createExecutionTargetScan() } });
+    expect(options).toEqual({ scan: createExecutionTargetScan() });
     expect(auditMock).toHaveBeenCalledTimes(1);
     expect(auditMock).toHaveBeenCalledWith(null, 'device_group.execution_target_refused_agent_reported_fields', [refused], { partnerId: P1 });
     expect(r.deviceIds.sort()).toEqual(['a1', 'b1']);
@@ -94,25 +107,25 @@ describe('resolvePartnerAutomationGroupTargets', () => {
   });
 
   it('reads the members of every owner organization in one query, restricted to those organizations', async () => {
-    queueReads([{ id: G1, orgId: null, partnerId: P1 }], [{ deviceId: 'a1' }, { deviceId: 'b1' }]);
-    resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [] });
+    queueReads([{ id: G1, orgId: null, partnerId: P1 }], [{ deviceId: 'a1', orgId: 'org-a' }, { deviceId: 'b1', orgId: 'org-b' }]);
+    readerReturns({ [G1]: ['a1', 'b1'] });
 
     const r = await resolvePartnerAutomationGroupTargets({
       partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => ['org-a', 'org-b'],
     });
 
-    expect(selectMock).toHaveBeenCalledTimes(2);
+    expect(selectMock).toHaveBeenCalledTimes(3);
     expect(memberWheres).toHaveLength(1);
     const query = rendered(memberWheres[0]);
-    expect(query.sql).toContain('"device_group_memberships"."org_id" in (');
+    expect(query.sql).toContain('"devices"."org_id" in (');
     expect(query.params).toEqual(expect.arrayContaining(['org-a', 'org-b']));
     expect(r.deviceIds.sort()).toEqual(['a1', 'b1']);
   });
 
   it('sends more than 1,000 owner organizations in chunks of 1,000', async () => {
     const orgIds = Array.from({ length: 1_001 }, (_, i) => `org-${i}`);
-    queueReads([{ id: G1, orgId: null, partnerId: P1 }], [{ deviceId: 'a1' }], [{ deviceId: 'a1' }, { deviceId: 'z1' }]);
-    resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [] });
+    queueReads([{ id: G1, orgId: null, partnerId: P1 }], [{ deviceId: 'a1', orgId: 'org-1' }], [{ deviceId: 'z1', orgId: 'org-1000' }]);
+    readerReturns({ [G1]: ['a1', 'z1'] });
 
     const r = await resolvePartnerAutomationGroupTargets({ partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => orgIds });
 
@@ -125,7 +138,7 @@ describe('resolvePartnerAutomationGroupTargets', () => {
 
   it('reads no members when the partner has no owner organization', async () => {
     queueReads([{ id: G1, orgId: null, partnerId: P1 }]);
-    resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [] });
+    readerReturns({ [G1]: ['a1'] });
 
     const r = await resolvePartnerAutomationGroupTargets({ partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => [] });
 
@@ -144,12 +157,12 @@ describe('resolvePartnerAutomationGroupTargets', () => {
     expect(r.problems[0]).not.toContain(G1);
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(loadOwnerOrgIds).not.toHaveBeenCalled();
-    expect(resolveMock).not.toHaveBeenCalled();
+    expect(readMembersMock).not.toHaveBeenCalled();
   });
 
   it('the owner check reads only groups with no organization of the automation\'s partner', async () => {
     queueReads([{ id: G1, orgId: null, partnerId: P1 }]);
-    resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [] });
+    readerReturns({ [G1]: [] });
 
     await resolvePartnerAutomationGroupTargets({ partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => [] });
 
@@ -163,15 +176,15 @@ describe('resolvePartnerAutomationGroupTargets', () => {
   it('compares ids case-insensitively: an owned id in uppercase hex is the partner\'s group', async () => {
     // The database returns ids in lowercase.
     const hex = 'abcdef12-3456-4789-8abc-def012345678';
-    queueReads([{ id: hex, orgId: null, partnerId: P1 }], [{ deviceId: 'a1' }]);
-    resolveMock.mockResolvedValueOnce({ allowedGroupIds: [hex], refusedGroups: [] });
+    queueReads([{ id: hex, orgId: null, partnerId: P1 }], [{ deviceId: 'a1', orgId: 'org-a' }]);
+    readerReturns({ [hex]: ['a1'] });
 
     const r = await resolvePartnerAutomationGroupTargets({
       partnerId: P1, groupIds: [hex.toUpperCase()], loadOwnerOrgIds: async () => ['org-a'],
     });
 
     expect(r).toEqual({ deviceIds: ['a1'], warnings: [], problems: [] });
-    expect(resolveMock.mock.calls[0]![0]).toEqual([hex]);
+    expect(readMembersMock.mock.calls[0]![0]).toEqual([hex]);
   });
 
   it('an id that is not a UUID reaches no query and is an owner problem', async () => {
@@ -181,7 +194,7 @@ describe('resolvePartnerAutomationGroupTargets', () => {
 
     expect(r).toEqual({ deviceIds: [], warnings: [], problems: [partnerWideGroupOwnerProblem(['not-a-uuid'])] });
     expect(selectMock).not.toHaveBeenCalled();
-    expect(resolveMock).not.toHaveBeenCalled();
+    expect(readMembersMock).not.toHaveBeenCalled();
     expect(loadOwnerOrgIds).not.toHaveBeenCalled();
   });
 
@@ -194,20 +207,43 @@ describe('resolvePartnerAutomationGroupTargets', () => {
 
     expect(r).toEqual({ deviceIds: [], warnings: [], problems: [partnerWideGroupOwnerProblem(['not-a-uuid', G2])] });
     expect(rendered(ownerWheres[0]).params).not.toContain('not-a-uuid');
-    expect(resolveMock).not.toHaveBeenCalled();
+    expect(readMembersMock).not.toHaveBeenCalled();
+  });
+
+  it('a one-device resolution asks the reader for that device only and keeps it in the owner-organization read', async () => {
+    queueReads([{ id: G1, orgId: null, partnerId: P1 }], [{ deviceId: 'a1', orgId: 'org-a' }]);
+    readerReturns({ [G1]: ['a1'] });
+
+    const r = await resolvePartnerAutomationGroupTargets({
+      partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => ['org-a'], onlyDeviceId: 'a1',
+    });
+
+    expect(readMembersMock).toHaveBeenCalledWith([G1], { scan: createExecutionTargetScan(), deviceIds: ['a1'] });
+    expect(rendered(memberWheres[0]).sql).toContain('"devices"."id" = $');
+    expect(r).toEqual({ deviceIds: ['a1'], warnings: [], problems: [] });
+  });
+
+  it('a device the owner-organization read does not return is not a target', async () => {
+    // The reader returns b1 as a stored member; it is not in an owner organization of the partner.
+    queueReads([{ id: G1, orgId: null, partnerId: P1 }], [{ deviceId: 'a1', orgId: 'org-a' }]);
+    readerReturns({ [G1]: ['a1', 'b1'] });
+
+    const r = await resolvePartnerAutomationGroupTargets({ partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => ['org-a'] });
+
+    expect(r.deviceIds).toEqual(['a1']);
   });
   it('creates one scan per resolution and takes none from the caller', async () => {
     const callerScan = createExecutionTargetScan();
     for (let i = 0; i < 2; i += 1) {
       queueReads([{ id: G1, orgId: null, partnerId: P1 }]);
-      resolveMock.mockResolvedValueOnce({ allowedGroupIds: [G1], refusedGroups: [] });
+      readerReturns({ [G1]: [] });
       await resolvePartnerAutomationGroupTargets({
         partnerId: P1, groupIds: [G1], loadOwnerOrgIds: async () => [],
         ...{ scan: callerScan },
       } as Parameters<typeof resolvePartnerAutomationGroupTargets>[0]);
     }
 
-    const scans = resolveMock.mock.calls.map((call) => call[1].members.scan);
+    const scans = readMembersMock.mock.calls.map((call) => call[1].scan);
     expect(scans).toHaveLength(2);
     expect(scans[0]).not.toBe(callerScan);
     expect(scans[1]).not.toBe(callerScan);

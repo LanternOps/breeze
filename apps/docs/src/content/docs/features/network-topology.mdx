@@ -27,7 +27,7 @@ The explorer never invents a connection. When Breeze cannot establish something,
 
 ### Turn the feature on
 
-Network Topology is off by default. A partner admin enables it for all of the partner's organizations from **Settings → Modules**:
+Network Topology is off by default. A partner admin enables it for all of the partner's organizations from **Settings → Partner → Modules**:
 
 | Toggle | What it unlocks in the explorer |
 |---|---|
@@ -192,7 +192,7 @@ The coverage line and its reasons tell you what Breeze could and couldn't see. A
 | No topology snapshot has been published yet. | The map is still being built. Wait a few minutes after enabling. |
 | Inventory and legacy data only; discovery coverage and health are not established. | Only older scan data is available. Enable SNMP on a discovery profile, or connect a UniFi controller. |
 | Some devices or connections are outside this view. | The view is bounded. Expand the frontier buttons, or search for a device. |
-| Physical topology is turned off for this organization. | Turn on **Physical topology** in **Settings → Modules**. |
+| Physical topology is turned off for this organization. | Turn on **Physical topology** in **Settings → Partner → Modules**. |
 | No collector reports physical connections for this site. | No SNMP discovery or mapped UniFi site covers this site. |
 | A physical collection is still running. | Wait for the scan to finish. |
 | An authorized collection did not report before its deadline. | The scanning agent went offline or the upload failed. Check the agent. |
@@ -278,6 +278,7 @@ An active measurement shows as **Measuring**. It changes to **Blocked**, with th
 
 - the measurement expires;
 - the collector moves or is removed;
+- the device's discovered address changes, or the device loses it;
 - the credentials or the polled port's identity change;
 - your permissions change;
 - **Interface health** is turned off.
@@ -353,6 +354,8 @@ Select a device or connection and click **Diagnose** to run a check from an agen
 | **Routed path trace** | An ICMP traceroute toward the observed gateway, or toward the configured target. |
 
 Every check except **Reported gateway** needs **Allow checks against explicitly configured outbound targets** to be on in the site's **Configuration** panel, with targets configured there. Choose an address family (IPv4, IPv6, or both, which runs two checks) and an eligible origin, then click **Run diagnostic**. Results stream back step by step, and you can **Stop** a run in progress.
+
+Every check runs on behalf of the person who started it. Before the command goes to the agent, and again before its result is published, Breeze checks that this person is still signed in with the same access. If they were signed out or lost a permission before the command was sent, the run is cancelled and nothing reaches the agent. If that happens after it was sent, the result is kept as history but not published.
 
 ### Traceroute limits
 

@@ -63,6 +63,8 @@ const S2 = 'site-forbidden';
 function automation(overrides: Record<string, unknown> = {}) {
   return {
     id: 'auto-1',
+    enabled: true,
+    retiredAt: null,
     orgId: O1,
     partnerId: null,
     name: 'Group automation',

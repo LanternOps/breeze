@@ -1,14 +1,19 @@
-import { i18n } from '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeployMonitorDialog from './DeployMonitorDialog';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// `canManagePartnerWide` as /users/me reports it (the server's canManagePartnerWidePolicies).
+const authState = vi.hoisted(() => ({ user: { canManagePartnerWide: true as boolean | undefined } }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: typeof authState) => unknown) => selector(authState),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-store-1' }),
+  useOrgStore: (selector: (s: Record<string, unknown>) => unknown) => selector({ currentOrgId: 'org-store-1', organizations: [{ id: 'org-a', name: 'Acme' }, { id: 'org-b', name: 'Globex' }] }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -18,6 +23,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
 describe('DeployMonitorDialog (#5289)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.user.canManagePartnerWide = true;
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp1', name: 'Site Policy' }] });
       if (input.startsWith('/orgs/sites')) return json({ data: [{ id: 'site-1', name: 'HQ' }] });
@@ -45,6 +51,34 @@ describe('DeployMonitorDialog (#5289)', () => {
     expect(body).toEqual({ configPolicyId: 'cp1' });
   });
 
+  it('names the owner of each policy, so that two with the same name can be told apart', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: input.startsWith('/configuration-policies') ? [
+      { id: 'cp1', name: 'Servers', orgId: 'org-a', partnerId: null },
+      { id: 'cp2', name: 'Servers', orgId: 'org-b', partnerId: null },
+      { id: 'cp3', name: 'Servers', orgId: null, partnerId: 'p-1' },
+      { id: 'cp4', name: 'Servers', orgId: 'org-x', partnerId: null },
+    ] : [] }));
+    render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    const select = await screen.findByTestId('deploy-monitor-existing-select');
+    await waitFor(() => expect([...select.querySelectorAll('option')].slice(1).map((option) => option.textContent)).toEqual([
+      'Servers (Acme)', 'Servers (Globex)', 'Servers (All organizations)', 'Servers (Unknown organization)',
+    ]));
+  });
+
+  it('says in words why a policy refuses the monitor', async () => {
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ error: 'MONITOR_NOT_ATTACHABLE' }, false, 400);
+      return json({ data: input.startsWith('/configuration-policies') ? [{ id: 'cp3', name: 'Servers', orgId: null, partnerId: 'p-1' }] : [] });
+    });
+    render(<DeployMonitorDialog monitorId="m1" orgId="org-a" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    await screen.findByRole('option', { name: /Servers/ });
+    fireEvent.change(screen.getByTestId('deploy-monitor-existing-select'), { target: { value: 'cp3' } });
+    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+    const dialog = screen.getByTestId('deploy-monitor-dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('This monitor cannot be attached to that configuration policy.'));
+    expect(dialog).not.toHaveTextContent('MONITOR_NOT_ATTACHABLE');
+  });
+
   it('posts { createPolicyFor } for the create-new-policy path', async () => {
     const onDeployed = vi.fn();
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
@@ -64,6 +98,50 @@ describe('DeployMonitorDialog (#5289)', () => {
     const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === 'POST');
     const body = JSON.parse((call![1] as RequestInit).body as string);
     expect(body.createPolicyFor).toEqual({ level: 'site', targetId: 'site-1', name: 'Monitors — HQ' });
+  });
+
+  it('lets the suggested name be cleared, and suggests again when it is opened again', async () => {
+    const dialog = (open: boolean) => <DeployMonitorDialog monitorId="m1" open={open} onClose={vi.fn()} onDeployed={vi.fn()} />;
+    const { rerender } = render(dialog(true));
+    fireEvent.click(await screen.findByTestId('deploy-monitor-mode-new'));
+    const chooseSite = async () => {
+      fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'site' } });
+      await screen.findByRole('option', { name: 'HQ' });
+      fireEvent.change(screen.getByTestId('deploy-monitor-target-select'), { target: { value: 'site-1' } });
+    };
+    await chooseSite();
+    const name = () => screen.getByTestId('deploy-monitor-policy-name');
+    expect(name()).toHaveValue('Monitors — HQ');
+    fireEvent.change(name(), { target: { value: 'M' } });
+    fireEvent.change(name(), { target: { value: '' } });
+    expect(name()).toHaveValue('');
+    fireEvent.change(name(), { target: { value: 'Berlin' } });
+    rerender(dialog(false));
+    rerender(dialog(true));
+    await screen.findByTestId('deploy-monitor-mode-new');
+    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
+    await chooseSite();
+    expect(name()).toHaveValue('Monitors — HQ');
+  });
+
+  it('keeps the name that was typed when another target is chosen, and suggests one in the language of the page', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+      fireEvent.click(await screen.findByTestId('deploy-monitor-mode-new'));
+      fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'site' } });
+      await screen.findByRole('option', { name: 'HQ' });
+      fireEvent.change(screen.getByTestId('deploy-monitor-target-select'), { target: { value: 'site-1' } });
+      expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('Monitore – HQ');
+      fireEvent.change(screen.getByTestId('deploy-monitor-policy-name'), { target: { value: 'Zentrale' } });
+      fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'device_group' } });
+      await screen.findByRole('option', { name: 'Workstations' });
+      fireEvent.change(screen.getByTestId('deploy-monitor-target-select'), { target: { value: 'group-1' } });
+      expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('Zentrale');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('sends the monitor org id as targetId at organization level for an org-owned monitor', async () => {
@@ -217,6 +295,25 @@ describe('DeployMonitorDialog (#5289)', () => {
         await waitFor(() => expect(optionValues(picker)).toEqual(['m-org1', 'm-partner']));
       });
 
+      it('leaves out partner-wide monitors, and says so, for a caller who may not deploy them (#13450)', async () => {
+        authState.user.canManagePartnerWide = false;
+        serveMonitors(owned);
+        render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'organization', orgId: 'org1' }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+        const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+        await waitFor(() => expect(optionValues(picker)).toEqual(['m-org1']));
+        expect(screen.getByTestId('deploy-monitor-partner-wide-hidden')).toHaveTextContent(
+          i18n.t('monitoring:deploy.partnerWideMonitorsHidden'),
+        );
+      });
+
+      it('says nothing about partner-wide monitors to a caller who may deploy them', async () => {
+        serveMonitors(owned);
+        render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'organization', orgId: 'org1' }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+        const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+        await waitFor(() => expect(optionValues(picker)).toEqual(['m-org1', 'm-partner']));
+        expect(screen.queryByTestId('deploy-monitor-partner-wide-hidden')).not.toBeInTheDocument();
+      });
+
       it('says why no monitor is offered for a partner-wide group', async () => {
         serveMonitors(owned.filter((monitor) => monitor.orgId !== null));
         render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'partner', orgId: null }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
@@ -240,5 +337,41 @@ describe('DeployMonitorDialog (#5289)', () => {
       expect(screen.queryByTestId('deploy-monitor-monitor-select')).not.toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalledWith('/monitor-definitions');
     });
+  });
+});
+
+describe('DeployMonitorDialog policy list (#14905)', () => {
+  const policies = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `cp${i + 1}`, name: `Policy ${i + 1}` }));
+  /** 25 per answer by default and at most 100, as the API pages policies. */
+  const pageOf = (url: string, count: number) => {
+    const query = new URL(url, 'http://x').searchParams;
+    const limit = Math.min(100, Number(query.get('limit') ?? 25));
+    const page = Number(query.get('page') ?? 1);
+    return json({ data: policies(count).slice((page - 1) * limit, page * limit), pagination: { page, limit, total: count } });
+  };
+  const open = () => render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('offers the policies of every page', async () => {
+    fetchMock.mockImplementation(async (input: string) =>
+      input.startsWith('/configuration-policies') ? pageOf(input, 130) : json({ data: [] }));
+    open();
+    await waitFor(() => expect(screen.getByTestId('deploy-monitor-existing-select')).toHaveTextContent('Policy 130'));
+    expect(screen.getByTestId('deploy-monitor-existing-select').querySelectorAll('option')).toHaveLength(131);
+  });
+
+  it('says that the policies could not be loaded, with Retry', async () => {
+    let failing = true;
+    fetchMock.mockImplementation(async (input: string) => {
+      if (!input.startsWith('/configuration-policies')) return json({ data: [] });
+      return failing ? json({}, false, 500) : pageOf(input, 1);
+    });
+    open();
+    expect(await screen.findByTestId('deploy-monitor-policies-failed')).toHaveAttribute('role', 'alert');
+    failing = false;
+    fireEvent.click(screen.getByTestId('deploy-monitor-policies-retry'));
+    await waitFor(() => expect(screen.getByTestId('deploy-monitor-existing-select')).toHaveTextContent('Policy 1'));
+    expect(screen.queryByTestId('deploy-monitor-policies-failed')).toBeNull();
   });
 });

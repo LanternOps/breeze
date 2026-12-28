@@ -118,7 +118,8 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { filesystemRoutes } from './filesystem';
 import { checkDeviceRemoteToolsPolicy } from '../../services/aiRemoteToolsPolicy';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
-import { executeCommand, executeCommandWithSystemPrecheck, queueCommandForExecution } from '../../services/commandQueue';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
+import { executeCommand,executeCommandWithSystemPrecheck, queueCommandForExecution } from '../../services/commandQueue';
 import {
   getLatestFilesystemSnapshot,
   getLatestFilesystemCleanupSnapshot,
@@ -717,10 +718,18 @@ describe('device filesystem routes', () => {
     vi.mocked(getLatestFilesystemSnapshot).mockResolvedValue(null as never);
 
     const missing = await app.request(`/devices/${deviceId}/filesystem`);
-    expect(missing.status).toBe(404);
+    expect(missing.status).toBe(200);
     const missingBody = await missing.json();
-    expect(missingBody.success).toBe(false);
-    expect(missingBody.error).toBe('No filesystem analysis available yet');
+    expect(missingBody.success).toBe(true);
+    expect(missingBody.data).toBeNull();
+    expect(missingBody.scanPath).toBe('/');
+
+    // A device that does not exist is still a 404, never an empty state.
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue(null as never);
+    const noDevice = await app.request(`/devices/${deviceId}/filesystem`);
+    expect(noDevice.status).toBe(404);
+    expect((await noDevice.json()).error).toBe('Device not found');
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: deviceId, orgId: 'org-123', hostname: 'host-1', osType: 'linux', agentVersion: '0.115.0' } as never);
 
     vi.mocked(getLatestFilesystemSnapshot).mockResolvedValue({
       id: 'snap-1', deviceId, capturedAt: new Date('2026-02-09T00:00:00Z'), trigger: 'on_demand',
@@ -894,6 +903,64 @@ describe('device filesystem routes', () => {
     );
   });
 
+  it("answers 409 TENANT_INACTIVE when every dispatch was refused because the device's organization or partner is not active, after recording the failed run and the audit", async () => {
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: deviceId, orgId: 'org-123', hostname: 'host-1', osType: 'linux', agentVersion: '0.115.0' } as never);
+    const set = mockClaim({ plan: { preview: { candidates: [] } } });
+    vi.mocked(readPlanPreviewCandidates).mockReturnValue([
+      { path: '/tmp/a.tmp', category: 'temp_files', sizeBytes: 4096, safe: true, modifiedAt: AGED },
+      { path: '/tmp/b.tmp', category: 'temp_files', sizeBytes: 2048, safe: true, modifiedAt: AGED },
+    ] as never);
+    vi.mocked(executeCommandWithSystemPrecheck).mockResolvedValue({
+      status: 'failed',
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+      provenance: 'no_row',
+    } as never);
+
+    const res = await app.request(`/devices/${deviceId}/filesystem/cleanup-execute`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: ['/tmp/a.tmp', '/tmp/b.tmp'], cleanupRunId: '22222222-2222-2222-2222-222222222222' }),
+    });
+
+    expect(executeCommandWithSystemPrecheck).toHaveBeenCalledTimes(2);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', error: 'all cleanup actions failed' }));
+    expect(writeRouteAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: 'device.filesystem.cleanup.execute', result: 'failure' }),
+    );
+  });
+
+  it('keeps answering 500 when only some failed dispatches were the inactive-tenant refusal', async () => {
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: deviceId, orgId: 'org-123', hostname: 'host-1', osType: 'linux', agentVersion: '0.115.0' } as never);
+    mockClaim({ plan: { preview: { candidates: [] } } });
+    vi.mocked(readPlanPreviewCandidates).mockReturnValue([
+      { path: '/tmp/a.tmp', category: 'temp_files', sizeBytes: 4096, safe: true, modifiedAt: AGED },
+      { path: '/tmp/b.tmp', category: 'temp_files', sizeBytes: 2048, safe: true, modifiedAt: AGED },
+    ] as never);
+    vi.mocked(executeCommandWithSystemPrecheck)
+      .mockResolvedValueOnce({
+        status: 'failed',
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+        provenance: 'no_row',
+      } as never)
+      .mockResolvedValueOnce({ status: 'failed', error: 'device offline' } as never);
+
+    const res = await app.request(`/devices/${deviceId}/filesystem/cleanup-execute`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: ['/tmp/a.tmp', '/tmp/b.tmp'], cleanupRunId: '22222222-2222-2222-2222-222222222222' }),
+    });
+
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error).toBe('all cleanup actions failed');
+    expect(body.data.counts.failed).toBe(2);
+  });
+
   it('still returns 400 without a run or an audit when nothing was ever dispatched', async () => {
     vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: deviceId, orgId: 'org-123', hostname: 'host-1', osType: 'linux', agentVersion: '0.115.0' } as never);
     mockClaim({ plan: { preview: { candidates: [] } } });
@@ -1035,7 +1102,7 @@ describe('device filesystem routes', () => {
         headers: { Authorization: 'Bearer token' },
       });
 
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(200);
       expect(getLatestFilesystemSnapshot).toHaveBeenCalledWith(deviceId, '/');
     });
   });
@@ -1239,6 +1306,27 @@ describe('device filesystem routes', () => {
       // A generation with no command behind it would make the NEXT real result
       // look superseded and be dropped.
       expect(setFilesystemScanGeneration).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+      vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue(windowsDevice as never);
+      vi.mocked(listFilesystemVolumes).mockResolvedValue(twoWindowsVolumes() as never);
+      vi.mocked(getFilesystemScanState).mockResolvedValue(null as never);
+      vi.mocked(queueCommandForExecution).mockResolvedValue({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      } as never);
+
+      const res = await app.request(`/devices/${deviceId}/filesystem/scan`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: 'D:\\' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(setFilesystemScanGeneration).not.toHaveBeenCalled();
+      expect(writeRouteAudit).not.toHaveBeenCalled();
     });
 
     it('falls back to a baseline when the scanned volume reports no disk row', async () => {

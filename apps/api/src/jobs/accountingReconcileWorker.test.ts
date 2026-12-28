@@ -174,9 +174,13 @@ vi.mock('../services/accounting/accountingPaymentPush', () => ({
   connectionOwesUnresolvedPaymentDelete: owesDeleteMock,
 }));
 
+const { sweepOwedInvoiceWorkMock } = vi.hoisted(() => ({
+  sweepOwedInvoiceWorkMock: vi.fn(async () => ({ enqueued: 0, failed: 0, gaveUp: 0 })),
+}));
 vi.mock('./accountingSyncWorker', () => ({
   enqueueAccountingPaymentPush: enqueuePaymentPushMock,
   enqueueAccountingPaymentDelete: enqueuePaymentDeleteMock,
+  sweepOwedInvoiceWork: sweepOwedInvoiceWorkMock,
 }));
 
 // Xero W02 Task 9: the sweep's pass 3 (pending_tenant reaper).
@@ -1496,4 +1500,28 @@ it('A3 advances after an imported overpayment but holds the cursor for a reserva
   applyMock.mockRejectedValueOnce(Object.assign(new Error('collection in progress'), { code: 'COLLECTION_IN_PROGRESS' }));
   await expect(processReconcileConnectionJob(JOB)).rejects.toThrow(/failed item/);
   expect(advanceReconcileCursorMock).not.toHaveBeenCalled();
+});
+
+describe('sweep pass 2b: invoice pushes and voids that are still owed (#15344)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listReconcilableConnectionsMock.mockResolvedValue([]);
+    listOwedPaymentMappingsMock.mockResolvedValue([]);
+    reapStalePendingTenantsMock.mockResolvedValue({ reaped: 0, kept: 0 });
+  });
+  it('runs with every sweep', async () => {
+    await processReconcileSweep();
+    expect(sweepOwedInvoiceWorkMock).toHaveBeenCalledOnce();
+  });
+  it('a failure does not stop the later passes, is reported, and makes BullMQ repeat the sweep', async () => {
+    sweepOwedInvoiceWorkMock.mockRejectedValueOnce(new Error('database down'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(processReconcileSweep()).rejects.toThrow('owedInvoicesFailed=true');
+      expect(reapStalePendingTenantsMock).toHaveBeenCalledOnce();
+      expect(captureExceptionMock).toHaveBeenCalledWith(expect.any(Error), undefined, expect.objectContaining({
+        accounting_reconcile_phase: 'sweep.owedInvoices',
+      }));
+    } finally { error.mockRestore(); }
+  });
 });

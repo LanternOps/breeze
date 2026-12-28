@@ -49,14 +49,14 @@ describe('web filter catalog mirrors the API built-in catalog', () => {
     expect(FILTER_FIELDS.find((f) => f.key === 'logShippingFailing')?.type).toBe('boolean');
   });
 
-  it('offers group exclusion operators on Device Group only (#9179)', () => {
+  it('offers exclusion operators on Device Group and Site, never Organization (#9179)', () => {
     const group = FILTER_FIELDS.find((f) => f.key === 'groupId')!;
     expect(group.operators).toEqual(expect.arrayContaining(['equals', 'notEquals', 'in', 'notIn']));
-    for (const key of ['orgId', 'siteId']) {
-      const ops = FILTER_FIELDS.find((f) => f.key === key)!.operators;
-      expect(ops).not.toContain('notEquals');
-      expect(ops).not.toContain('notIn');
-    }
+    // Site joined once the API accepted it (#14666).
+    expect(FILTER_FIELDS.find((f) => f.key === 'siteId')!.operators).toEqual(['equals', 'notEquals', 'in', 'notIn']);
+    const orgOps = FILTER_FIELDS.find((f) => f.key === 'orgId')!.operators;
+    expect(orgOps).not.toContain('notEquals');
+    expect(orgOps).not.toContain('notIn');
     const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterFieldCatalog.ts'), 'utf8');
     const apiLine = source.split('\n').find((l) => l.includes("key: 'groupId'"))!;
     expect(apiLine).toContain("'notEquals'");

@@ -50,6 +50,9 @@ interface InteractionDetails {
   resource: string | null;
   partners: PartnerOption[];
   mcp_tool_list_default?: McpToolListMode;
+  // True when this session cannot approve or deny without MFA. Optional for
+  // an older API, which then refuses on submit instead.
+  decision_requires_mfa?: boolean;
 }
 
 type ViewState =
@@ -115,6 +118,13 @@ export interface ConsentFormProps {
 
 export default function ConsentForm({ uid }: ConsentFormProps) {
   const { t } = useTranslation('common');
+  // A refusal the API marks with a code is shown in the user's language.
+  const refusalMessage = (body: { code?: unknown } | null | undefined): string | undefined =>
+    body?.code === 'interaction_not_in_this_browser'
+      ? t('longTail.oauth.ConsentForm.errors.notThisBrowser')
+      : body?.code === 'MFA_REQUIRED'
+        ? t('errors:MFA_REQUIRED')
+        : undefined;
   const [state, setState] = useState<ViewState>({ kind: 'loading' });
   const [partnerId, setPartnerId] = useState<string>('');
   // null = every tool; a restricted list is posted as `mcp_domains` (#6156).
@@ -157,7 +167,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
           if (cancelled) return;
           setState({
             kind: 'error',
-            message: body?.message ?? t('longTail.oauth.ConsentForm.errors.requestFailed', { status: res.status }),
+            message: refusalMessage(body) ?? body?.message ?? t('longTail.oauth.ConsentForm.errors.requestFailed', { status: res.status }),
           });
           return;
         }
@@ -194,7 +204,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
         const body = await res.json().catch(() => ({}));
         setState({
           kind: 'error',
-          message: body?.message ?? t('longTail.oauth.ConsentForm.errors.submissionFailed', { status: res.status }),
+          message: refusalMessage(body) ?? body?.message ?? t('longTail.oauth.ConsentForm.errors.submissionFailed', { status: res.status }),
         });
         return;
       }
@@ -359,6 +369,20 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
         />
       )}
 
+      {details.decision_requires_mfa ? (
+        <div
+          role="alert"
+          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300"
+        >
+          <p>{t('errors:MFA_REQUIRED')}</p>
+          <p className="mt-1">
+            {t('longTail.oauth.ConsentForm.mfaNextStep')}{' '}
+            <a href="/auth/mfa/setup" className="font-medium underline">
+              {t('longTail.oauth.ConsentForm.mfaSetupAction')}
+            </a>
+          </p>
+        </div>
+      ) : (
       <div className="flex gap-3 pt-2">
         <button
           type="button"
@@ -377,6 +401,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
           {t('longTail.oauth.ConsentForm.deny')}
         </button>
       </div>
+      )}
 
       <p className="pt-2 text-xs text-muted-foreground">
         {t('longTail.oauth.ConsentForm.revokeHint')}

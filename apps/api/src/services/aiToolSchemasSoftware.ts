@@ -5,11 +5,11 @@
  * `bootstrap_homebrew`, `manage_fleet_findings`, `manage_custom_fields`.
  *
  * Plain strict `z.object`s with an `action` enum where the tool multiplexes (no
- * top-level unions or refinements) so `toolActionEnum` can read
- * `.shape.action.options` and the chat SDK `tool()` declarations can take
- * `.shape` directly. Per-action required fields, and the route's own body
- * schemas, are applied in the handlers. No `z.undefined()` anywhere: it empties
- * the model's tool list.
+ * top-level unions) so `toolActionEnum` can read `.shape.action.options` and the
+ * chat SDK `tool()` declarations can take `.shape` directly; the one refinement,
+ * on `manage_software_deployments`, keeps `.shape`. Per-action required fields,
+ * and the route's own body schemas, are applied in the handlers. No
+ * `z.undefined()` anywhere: it empties the model's tool list.
  *
  * Deliberately ABSENT (W12 plan, "Not built"): a version `downloadUrl` reader
  * (presigned bearer URL), version upload, `preInstallScript` /
@@ -17,7 +17,8 @@
  * `all`, `filter`, `sites`), and the deprecated POST /deploy. aiToolSchemas.software.test.ts pins them.
  */
 import { z } from 'zod';
-import { SOFTWARE_FILE_TYPES } from '@breeze/shared';
+import { SOFTWARE_FILE_TYPES, SOFTWARE_REMOVAL_MAX_DEVICES } from '@breeze/shared';
+import { WINGET_PACKAGE_ID_RE } from './softwareInstallMethodSchemas';
 
 export const SOFTWARE_CATALOG_ACTIONS = [
   'list', 'get', 'create', 'update', 'archive',
@@ -26,7 +27,13 @@ export const SOFTWARE_CATALOG_ACTIONS = [
 ] as const;
 export const SOFTWARE_DEPLOYMENT_ACTIONS = ['list', 'get', 'summary', 'results', 'create', 'cancel', 'retry'] as const;
 export const DEVICE_SOFTWARE_ACTIONS = ['update', 'uninstall'] as const;
-export const SOFTWARE_INVENTORY_ACTIONS = ['list', 'names', 'devices', 'approve', 'deny', 'clear'] as const;
+export const SOFTWARE_INVENTORY_ACTIONS = [
+  'list', 'names', 'devices', 'approve', 'deny', 'clear',
+  // #8959 W7: remove one title from the devices a preview returned; stop that title's running removals.
+  'remove_preview', 'remove', 'stop_removal',
+  // #14640: turn keep removing off for one title; it stays on the Default Blocklist.
+  'keep_removing_off',
+] as const;
 export const FLEET_FINDING_ACTIONS = ['acknowledge', 'dismiss', 'reopen'] as const;
 export const CUSTOM_FIELD_ACTIONS = ['create_definition', 'update_definition', 'delete_definition', 'set_values'] as const;
 
@@ -35,6 +42,16 @@ export const CUSTOM_FIELD_ACTIONS = ['create_definition', 'update_definition', '
  * Groups (whose membership is resolved at release and can hold the whole org), `all` and `filter` are absent.
  */
 export const MAX_DEPLOYMENT_DEVICE_TARGETS = 100;
+
+/**
+ * `create` installs at once by default, so a call that names a time or a window
+ * has to say the schedule type itself. The message when it does not, else null.
+ */
+export function missingScheduleType(input: { scheduleType?: unknown; scheduledAt?: unknown; maintenanceWindowId?: unknown }): string | null {
+  if (input.scheduleType !== undefined) return null;
+  if (input.scheduledAt === undefined && input.maintenanceWindowId === undefined) return null;
+  return "scheduleType is required with scheduledAt ('scheduled') or maintenanceWindowId ('maintenance')";
+}
 
 const PLATFORMS = ['windows', 'macos', 'linux'] as const;
 const INSTALL_METHOD_PLATFORMS = ['windows', 'macos'] as const;
@@ -116,7 +133,12 @@ export const softwareToolSchemas = {
     reason: z.string().max(500).optional(),
     limit: limit.optional(),
     offset: offset.optional(),
-  }).strict(),
+  }).strict().superRefine((value, ctx) => {
+    // validateToolInput runs this before a call is put to a person for approval.
+    // The handler keeps its own check.
+    const message = value.action === 'create' ? missingScheduleType(value) : null;
+    if (message) ctx.addIssue({ code: 'custom', path: ['scheduleType'], message });
+  }),
 
   get_device_software: z.object({
     deviceId: uuid,
@@ -130,7 +152,7 @@ export const softwareToolSchemas = {
     deviceId: uuid,
     name: z.string().min(1).max(200),
     version: z.string().max(100).optional(),
-    packageId: z.string().max(256).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/).optional(),
+    packageId: z.string().max(256).regex(WINGET_PACKAGE_ID_RE).optional(),
   }).strict(),
 
   manage_software_inventory: z.object({
@@ -139,6 +161,9 @@ export const softwareToolSchemas = {
     search: z.string().max(200).optional(),
     vendor: z.string().max(200).optional(),
     softwareName: z.string().min(1).max(500).optional(),
+    // remove: the exact devices the person approves (from remove_preview), pinned in the approval.
+    deviceIds: z.array(uuid).min(1).max(SOFTWARE_REMOVAL_MAX_DEVICES).optional(),
+    keepRemoving: z.boolean().optional(),
     query: z.string().min(1).max(200).optional(),
     sortBy: z.enum(['name', 'vendor', 'deviceCount', 'lastSeen']).optional(),
     sortOrder: z.enum(['asc', 'desc']).optional(),

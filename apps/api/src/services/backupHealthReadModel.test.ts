@@ -70,6 +70,7 @@ vi.mock('../db', () => ({ db: { select: (...a: unknown[]) => selectMock(...(a as
 vi.mock('../db/schema', () => ({
   devices: { id: 'devices.id', orgId: 'devices.org_id', siteId: 'devices.site_id', hostname: 'devices.hostname', displayName: 'devices.display_name', deviceRole: 'devices.device_role', status: 'devices.status', isEphemeral: 'devices.is_ephemeral' },
   organizations: { id: 'organizations.id', name: 'organizations.name' },
+  STALE_BACKUP_REAP_MARKER: '[stale-backup-reaper]',
   backupJobs: { id: 'backup_jobs.id', orgId: 'backup_jobs.org_id', deviceId: 'backup_jobs.device_id', status: 'backup_jobs.status', startedAt: 'backup_jobs.started_at', createdAt: 'backup_jobs.created_at', completedAt: 'backup_jobs.completed_at', totalSize: 'backup_jobs.total_size', errorCount: 'backup_jobs.error_count' },
   RESTORABLE_BACKUP_JOB_STATUSES: ['completed', 'completed_with_errors', 'partial'],
   DEGRADED_BACKUP_JOB_STATUSES: ['completed_with_errors', 'partial'] as const,
@@ -94,7 +95,7 @@ vi.mock('drizzle-orm', () => ({
   ilike: (column: unknown, value: unknown) => ({ op: 'ilike', column, value }),
   sql: Object.assign(
     (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values, as: (alias: string) => ({ op: 'sql', strings, values, alias }) }),
-    { raw: (s: string) => ({ op: 'raw', s }) },
+    { identifier: (name: string) => name, raw: (s: string) => ({ op: 'raw', s }) },
   ),
 }));
 
@@ -182,6 +183,20 @@ beforeEach(() => {
   selectMock.mockReset();
   pendingData = [];
   selectMock.mockImplementation((columns?: Record<string, unknown>) => chainMock(columns));
+});
+
+it('checks the later owner before setting the in-parts flag and excludes waiting finals before ranking', async () => {
+  queue([breezeRow()], []);
+  await listBackupHealthRows({orgIds: [ORG_A]}, {page: {limit: 10}, now: NOW});
+  const columns = selectMock.mock.calls[mainCallIndex(0)]![0]!;
+  const flag = JSON.stringify(columns.largeBackups);
+  expect(flag).toContain('protectedSeriesId');
+  expect(flag).toContain('closed_at is null');
+  expect(flag).not.toContain('pin.device_id = backup_seed_series.device_id');
+  expect(JSON.stringify(columns.lastSuccessAt)).not.toContain('proof.status');
+  for (const result of selectMock.mock.results.filter((_, i) => isSubqueryCall(i))) {
+    expect(JSON.stringify(result.value.where.mock.calls[0][0])).toContain('seed_promoted_at is null');
+  }
 });
 
 describe('listBackupHealthRows — last test restore', () => {
@@ -682,6 +697,13 @@ describe('getProviderAttentionItems — finding every critical row', () => {
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
+});
+
+it('provides the portal a seeding flag and seed health without a successful job', async () => {
+  queue([{ deviceId: DEVICE_1, jobStatus: 'checkpointed', lastSuccessAt: null, errorsCount: 0,
+    seed: { phase: 'seeding', stalled: false, overdue: false } }]);
+  const map = await getFirstPartyCoverageForDevices(ORG_A, [DEVICE_1], { now: NOW });
+  expect(map.get(DEVICE_1)).toMatchObject({ seeding: true, health: 'warning', covered: false, lastSuccessAt: null });
 });
 
 describe('getFirstPartyCoverageForDevices', () => {

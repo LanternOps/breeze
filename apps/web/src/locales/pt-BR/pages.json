@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Solicitação de exclusão de conta",
     "adminAccountDeletionRequests": "Solicitações de exclusão de conta",
     "adminAiKillSwitch": "Interruptor de emergência de IA",
+    "adminPreviewFeatures": "Recursos em prévia",
     "adminConnectedApps": "Aplicativos conectados (admin)",
     "adminLlmProviderCatalog": "Catálogo de provedores de LLM",
     "adminQuarantined": "Dispositivos em quarentena",
@@ -38,8 +39,8 @@
     "alerts": "Alertas",
     "analytics": "Análises",
     "approvals": "Aprovações de ações",
-    "auditBaselinesDetail": "Linha de base de auditoria",
-    "auditBaselines": "Linhas de base de auditoria",
+    "auditBaselinesDetail": "Linha de Base de Conformidade",
+    "auditBaselines": "Linhas de Base de Conformidade",
     "audit": "Trilha de auditoria",
     "auth": "Entrar ou criar conta",
     "authConnectSso": "Conectar seu acesso",
@@ -48,7 +49,7 @@
     "jobsDetail": "Editar job",
     "jobs": "Jobs",
     "jobsNew": "Novo job",
-    "backup": "Backup",
+    "backup": "Backup de Dispositivos",
     "billingInvoices": "Faturas",
     "billingInvoicesDetail": "Fatura",
     "billingQuotes": "Orçamentos",
@@ -103,6 +104,7 @@
     "remoteProxyTunnel": "Proxy de rede",
     "remoteQuickSupport": "Suporte rápido",
     "remoteSessions": "Histórico de sessões",
+    "remoteDesktopDevice": "Área de trabalho remota",
     "remoteTerminalDevice": "Terminal remoto",
     "remoteTerminal": "Iniciar sessão de terminal",
     "remoteTools": "Ferramentas remotas",
@@ -190,7 +192,8 @@
     "aiTask": "Tarefa de IA",
     "settingsAi": "Configurações de IA",
     "settingsFlowLimits": "Limites de fluxos",
-    "ticketsImport": "Importar chamados"
+    "ticketsImport": "Importar chamados",
+    "adminPatchAdvisories": "Avisos de patches"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Monitoramento e Gerenciamento Remoto",
@@ -331,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Aplicativos conectados",
-    "description": "Clientes de IA que foram autorizados a acessar seu locatário via OAuth. Revogue o acesso a qualquer momento — o token do aplicativo será rejeitado em até 10 minutos."
+    "description": "Clientes de IA autorizados a acessar os dados do seu parceiro via OAuth. Revogue o acesso a qualquer momento — o token do aplicativo será rejeitado em até 10 minutos."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Configurações da organização",
@@ -339,7 +342,6 @@
     "description": "Identidade fiscal e endereço de cobrança usados nas faturas desta organização."
   },
   "alertsCorrelationsPage": {
-    "heading": "Correlações de alertas",
     "description": "Revise incidentes de alertas agrupados, evidências compartilhadas e RCA sob demanda."
   },
   "reportsBuilderPage": {
@@ -361,6 +363,9 @@
   "remoteToolsPage": {
     "loading": "Carregando ferramentas remotas...",
     "loadingHint": "Selecione um dispositivo para acessar as ferramentas de gerenciamento remoto"
+  },
+  "remoteDesktopPage": {
+    "loading": "Carregando a área de trabalho remota..."
   },
   "remoteTerminalPage": {
     "loading": "Carregando terminal remoto...",

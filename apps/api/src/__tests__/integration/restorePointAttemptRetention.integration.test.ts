@@ -20,7 +20,7 @@
 import { getTestDb } from './setup';
 
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { inArray, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceCommands } from '../../db/schema';
@@ -152,7 +152,17 @@ describe('restore-point attempt retention (real Postgres, breeze_app)', () => {
     const pastCeiling = await insertAttempt(t, { status: 'requested', ageMs: 10 * DAY_MS, deviceCommandId: null });
     const terminalPastWindow = await insertAttempt(t, { status: 'busy', ageMs: 3 * DAY_MS, deviceCommandId: doneCommand });
 
-    const result = await runRestorePointAttemptRetention({ retentionDays: 1 });
+    // The window is the server's (a job cannot shorten it): load the job with
+    // a 1-day window configured, as a deployment would set it.
+    vi.stubEnv('RESTORE_POINT_ATTEMPT_RETENTION_DAYS', '1');
+    vi.resetModules();
+    let result: Awaited<ReturnType<typeof runRestorePointAttemptRetention>>;
+    try {
+      const fresh = await import('../../jobs/restorePointAttemptRetention');
+      result = await fresh.runRestorePointAttemptRetention();
+    } finally {
+      vi.unstubAllEnvs();
+    }
 
     expect(result.orphansDeleted).toBe(1);
     expect(result.terminalDeleted).toBe(1);

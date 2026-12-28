@@ -18,13 +18,15 @@ import {
 } from '../../lib/api/ticketChecklistTemplates';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 
 type ModalMode = 'closed' | 'create' | 'edit' | 'delete';
 
 interface LoadFailure {
-  failed: true;
-  message: string;
+  failed: LoadError;
 }
 
 const inputClass =
@@ -41,7 +43,6 @@ const labelClass = 'block text-xs font-medium text-muted-foreground';
  */
 export default function TicketChecklistTemplatesPage() {
   const { t } = useTranslation('checklists');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const uid = useId();
 
   const [templates, setTemplates] = useState<ChecklistTemplate[] | LoadFailure | null>(null);
@@ -76,11 +77,15 @@ export default function TicketChecklistTemplatesPage() {
       setTemplates(await listChecklistTemplates(fetchWithAuth, { includeInactive: true }));
     } catch (err) {
       console.error('[TicketChecklistTemplatesPage] failed to load templates', err);
-      const message =
-        err instanceof ActionError && err.message ? err.message : stableT('templates.errors.loadFailed');
-      setTemplates({ failed: true, message });
+      const failed = loadErrorFromThrown(err);
+      if (failed) setTemplates({ failed });
     }
-  }, [stableT]);
+  }, []);
+
+  const retryLoad = () => {
+    setTemplates(null);
+    void load();
+  };
 
   useEffect(() => {
     void load();
@@ -268,14 +273,6 @@ export default function TicketChecklistTemplatesPage() {
     }
   };
 
-  if (templates === null) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6" data-testid="checklist-templates-page">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -283,24 +280,24 @@ export default function TicketChecklistTemplatesPage() {
           <h1 className="text-xl font-semibold tracking-tight">{t('templates.title')}</h1>
           <p className="text-muted-foreground">{t('templates.subtitle')}</p>
         </div>
-        <button
-          type="button"
-          data-testid="checklist-template-add"
-          onClick={openCreate}
-          className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('templates.create')}
-        </button>
+        {Array.isArray(templates) && (
+          <button
+            type="button"
+            data-testid="checklist-template-add"
+            onClick={openCreate}
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" />
+            {t('templates.create')}
+          </button>
+        )}
       </div>
 
-      {!Array.isArray(templates) ? (
-        <div
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          data-testid="checklist-templates-error"
-        >
-          {templates.message}
-        </div>
+      <StateRegion label={t('templates.title')}>
+      {templates === null ? (
+        <LoadingState layout="rows" testId="checklist-templates-loading" />
+      ) : !Array.isArray(templates) ? (
+        <LoadErrorState error={templates.failed} onRetry={retryLoad} title={t('templates.errors.loadFailed')} testId="checklist-templates-error" />
       ) : templates.length === 0 ? (
         <div className="rounded-lg border bg-card p-8 text-center">
           <ListChecks className="mx-auto h-12 w-12 text-muted-foreground" />
@@ -436,6 +433,7 @@ export default function TicketChecklistTemplatesPage() {
           ))}
         </div>
       )}
+      </StateRegion>
 
       {(modalMode === 'create' || modalMode === 'edit') && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4">

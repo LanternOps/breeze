@@ -209,6 +209,54 @@ describe('network_diagnostic delivery revalidation (#11358)', () => {
     });
   });
 
+  describe('a partner-level requester the claim context cannot read', () => {
+    const PARTNER = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const partnerAuthority = { ...requesterAuthority, orgId: null, partnerId: PARTNER };
+    /** An ordinary recipe (not a routed trace, not a policy occurrence) that froze its requester at acceptance. */
+    const ordinaryRun = { ...traceRun, recipeId: 'gateway_basic', requesterAuthority: partnerAuthority };
+    /** The reads of `intactTraceReads`, with no users row: the agent's org-scoped claim context sees none with org_id NULL. */
+    const readsWithNoUserRow = (run: unknown) => readerReturning([
+      [run],
+      [{ orgId: ORG, siteId: SITE, agentId: 'agent-1' }],
+      [{ id: BINDING }],
+      [{ producerEpoch: 'epoch-1', revokedAt: null, orgId: ORG, siteId: SITE }],
+      [{ effectiveSettings: {} }],
+      [], // the requester: not visible
+      [{ partnerId: 'partner-1', settings: { topologyFeatureFlags: { materialization: true, diagnostics: true } } }],
+      [],
+      [{ currentBaseline: { capabilities: [{ name: 'network_trace', version: 1, supported: true }] } }],
+    ]);
+
+    it('delivers an ordinary diagnostic whose requester row is not visible to the claim', async () => {
+      expect(await validate(readsWithNoUserRow(ordinaryRun), new Map([[USER, STAMPED]]))).toMatchObject({ allow: true });
+    });
+
+    it('still cancels it when the requester\'s permissions changed', async () => {
+      expect(await validate(readsWithNoUserRow(ordinaryRun), new Map([[USER, '["4","10"]']])))
+        .toEqual({ allow: false, reason: 'scope_changed' });
+    });
+
+    it('still cancels it when the requester row is visible and changed', async () => {
+      const reads = intactTraceReads({
+        run: ordinaryRun,
+        user: { id: USER, status: 'disabled', authEpoch: 3, mfaEpoch: 1, orgId: null, partnerId: PARTNER },
+      });
+      expect(await validate(reads, new Map([[USER, STAMPED]]))).toEqual({ allow: false, reason: 'scope_changed' });
+    });
+
+    it('still cancels an ordinary diagnostic of an organization-level requester whose row is not found', async () => {
+      const orgRun = { ...ordinaryRun, requesterAuthority };
+      expect(await validate(readsWithNoUserRow(orgRun), new Map([[USER, STAMPED]]))).toEqual({ allow: false, reason: 'scope_changed' });
+    });
+
+    it('still cancels a routed trace or a policy occurrence whose requester row is not found', async () => {
+      const trace = { ...traceRun, requesterAuthority: partnerAuthority };
+      expect(await validate(readsWithNoUserRow(trace), new Map([[USER, STAMPED]]))).toEqual({ allow: false, reason: 'scope_changed' });
+      const occurrence = { ...ordinaryRun, policyId: 'policy-1', policyRevision: 1n };
+      expect(await validate(readsWithNoUserRow(occurrence), new Map([[USER, STAMPED]]))).toEqual({ allow: false, reason: 'scope_changed' });
+    });
+  });
+
   describe('registration', () => {
     const registration = () => {
       const found = registrations.find((r) => r.type === 'network_diagnostic');

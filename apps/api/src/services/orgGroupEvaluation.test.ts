@@ -49,9 +49,29 @@ describe('evaluateOrgGroupUnderRowLock', () => {
   it('locks the group row first, then evaluates, in one fresh system transaction', async () => {
     groupRow({ id: GROUP, orgId: ORG, type: 'dynamic', filterConditions: RULE });
     const result = await evaluateOrgGroupUnderRowLock(GROUP);
-    expect(result).toEqual({ status: 'evaluated', orgId: ORG, added: 2, removed: 1 });
+    expect(result).toEqual({ status: 'evaluated', orgId: ORG, added: 2, removed: 1, fanOutOwedAt: expect.any(Date) });
     expect(mocks.lock).toHaveBeenCalledWith([GROUP]);
-    expect(calls).toEqual(['outside', 'system:begin', 'lock', 'evaluate', 'system:end']);
+    // The changed members and the fan-out mark commit together (#13430).
+    expect(calls).toEqual(['outside', 'system:begin', 'lock', 'evaluate', 'stamp', 'system:end']);
+    expect(mocks.updateSet).toHaveBeenCalledWith({ fanOutOwedAt: result.fanOutOwedAt });
+  });
+
+  it('an evaluation that changes nothing writes no mark and returns the mark an earlier one left', async () => {
+    const earlier = new Date('2026-12-06T10:00:00.000Z');
+    mocks.evaluate.mockResolvedValueOnce({ evaluatedGroups: 1, added: 0, removed: 0 });
+    groupRow({ id: GROUP, orgId: ORG, type: 'dynamic', filterConditions: RULE, fanOutOwedAt: earlier });
+    expect(await evaluateOrgGroupUnderRowLock(GROUP)).toEqual({ status: 'evaluated', orgId: ORG, added: 0, removed: 0, fanOutOwedAt: earlier });
+    expect(mocks.update).not.toHaveBeenCalled();
+    groupRow({ id: GROUP, orgId: ORG, type: 'dynamic', filterConditions: RULE, fanOutOwedAt: null });
+    mocks.evaluate.mockResolvedValueOnce({ evaluatedGroups: 1, added: 0, removed: 0 });
+    expect((await evaluateOrgGroupUnderRowLock(GROUP)).fanOutOwedAt).toBeNull();
+  });
+
+  it('a new mark is always later than the mark it replaces, so a clear for the older one cannot erase it', async () => {
+    const ahead = new Date(Date.now() + 60_000);
+    groupRow({ id: GROUP, orgId: ORG, type: 'dynamic', filterConditions: RULE, fanOutOwedAt: ahead });
+    const result = await evaluateOrgGroupUnderRowLock(GROUP);
+    expect(result.fanOutOwedAt!.getTime()).toBe(ahead.getTime() + 1);
   });
 
   it('refuses to run inside a held DB context', async () => {
@@ -62,7 +82,7 @@ describe('evaluateOrgGroupUnderRowLock', () => {
 
   it('a deleted group is gone, and nothing is evaluated', async () => {
     mocks.lock.mockResolvedValueOnce([]);
-    expect(await evaluateOrgGroupUnderRowLock(GROUP)).toEqual({ status: 'gone', orgId: null, added: 0, removed: 0 });
+    expect(await evaluateOrgGroupUnderRowLock(GROUP)).toEqual({ status: 'gone', orgId: null, added: 0, removed: 0, fanOutOwedAt: null });
     expect(mocks.evaluate).not.toHaveBeenCalled();
   });
 
@@ -89,7 +109,7 @@ describe('evaluateOrgGroupUnderRowLock', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     groupRow({ id: GROUP, orgId: ORG, type: 'dynamic', filterConditions: stored });
     const result = await evaluateOrgGroupUnderRowLock(GROUP);
-    expect(result).toEqual({ status: 'unreadable_rule', orgId: ORG, added: 0, removed: 0 });
+    expect(result).toEqual({ status: 'unreadable_rule', orgId: ORG, added: 0, removed: 0, fanOutOwedAt: null });
     expect(mocks.evaluate).not.toHaveBeenCalled();
     expect(calls).toEqual(['outside', 'system:begin', 'lock', 'stamp', 'system:end']);
     const set = mocks.updateSet.mock.calls[0]![0] as Record<string, unknown>;

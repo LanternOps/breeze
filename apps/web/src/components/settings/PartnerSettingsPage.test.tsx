@@ -24,8 +24,10 @@ vi.mock('../shared/Toast', () => ({
   showToast: vi.fn(),
 }));
 
+const jwtKnown = vi.hoisted(() => ({ value: true }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: vi.fn(() => ({ scope: null, orgId: null, partnerId: null })),
+  useJwtClaims: () => (jwtKnown.value ? { status: 'resolved', claims: getJwtClaims() } : { status: 'unresolved' }),
 }));
 
 vi.mock('../auth/MfaPolicyOffBanner', () => ({ PARTNER_SETTINGS_SAVED_EVENT: 'breeze:partner-settings-saved', default: () => null }));
@@ -187,13 +189,13 @@ describe('PartnerSettingsPage language control', () => {
     expect(root.className).not.toMatch(/\bmx-auto\b/);
   });
 
-  it('renders an active selector with exactly the supported locales', async () => {
+  it('renders an active selector with "not set" and exactly the supported locales', async () => {
     await renderPartner();
 
     const languageSelect = screen.getByLabelText('Language') as HTMLSelectElement;
     expect(languageSelect.value).toBe('en');
     expect(Array.from(languageSelect.options).map(option => option.value)).toEqual([
-      'en', 'pt-BR', 'es-419', 'fr-FR', 'fr-CA', 'de-DE', 'it-IT', 'tr-TR',
+      '', 'en', 'pt-BR', 'es-419', 'fr-FR', 'fr-CA', 'de-DE', 'it-IT', 'tr-TR',
     ]);
     expect(screen.getByText('Default language for partner settings.')).not.toBeNull();
   });
@@ -236,7 +238,7 @@ describe('PartnerSettingsPage language control', () => {
   });
 
   it.each(['es-419', 'fr-FR', 'fr-CA', 'de-DE', 'it-IT', 'tr-TR'] as const)(
-    'hydrates %s and preserves it when an unrelated partner setting is saved',
+    'hydrates %s and leaves it out when an unrelated partner setting is saved',
     async (persistedLocale) => {
       const user = await renderPartner(persistedLocale);
       const languageSelect = screen.getByLabelText('Language') as HTMLSelectElement;
@@ -253,17 +255,25 @@ describe('PartnerSettingsPage language control', () => {
       );
       expect(patchCall).toBeDefined();
       const body = JSON.parse((patchCall![1] as RequestInit).body as string);
-      expect(body.settings.language).toBe(persistedLocale);
+      expect(body.settings).not.toHaveProperty('language');
       // The zone the user picked must reach the PATCH, not just mark the form
       // dirty — a picker that silently drops the selection is issue #2856.
       expect(body.settings.timezone).toBe('Europe/London');
     }
   );
 
-  it('falls back to English when the persisted locale is unsupported', async () => {
+  it('removes the stored language with null when it is put back to "not set"', async () => {
+    const user = await renderPartner('de-DE');
+    await user.selectOptions(screen.getByLabelText('Language'), '');
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+    const patchCall = fetchWithAuthMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH');
+    expect(JSON.parse((patchCall![1] as RequestInit).body as string)).toEqual({ settings: { language: null } });
+  });
+
+  it('shows "not set" when the persisted locale is unsupported', async () => {
     await renderPartner('unsupported-locale');
 
-    expect((screen.getByLabelText('Language') as HTMLSelectElement).value).toBe('en');
+    expect((screen.getByLabelText('Language') as HTMLSelectElement).value).toBe('');
   });
 
   it('renders the Regional Settings surface in pt-BR', async () => {
@@ -316,8 +326,32 @@ describe('PartnerSettingsPage security clear (#8976)', () => {
     expect(patchCall).toBeDefined();
     const body = JSON.parse((patchCall![1] as RequestInit).body as string);
     expect(body.settings.security.sessionTimeout).toBeNull();
-    // Untouched fields keep their value.
-    expect(body.settings.security.maxSessions).toBe(3);
+    // Untouched fields are not sent.
+    expect(body.settings).toEqual({ security: { sessionTimeout: null } });
+  });
+
+  it('offers "not set" for a stored MFA requirement and removes it with null', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        id: 'partner-1', name: 'Acme MSP', slug: 'acme', type: 'partner', plan: 'pro',
+        createdAt: '2026-02-09T00:00:00.000Z',
+        settings: { contact: {}, security: { requireMfa: false } },
+      })
+    );
+    render(<PartnerSettingsPage />);
+    await screen.findByRole('heading', { name: /Partner Settings/i });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: /^security$/i }));
+    const select = screen.getByLabelText('Require MFA for all users') as HTMLSelectElement;
+    expect(select.value).toBe('no');
+    await user.selectOptions(select, 'Not set, each organization decides');
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+
+    const patchCall = fetchWithAuthMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'PATCH'
+    );
+    expect(JSON.parse((patchCall![1] as RequestInit).body as string)).toEqual({ settings: { security: { requireMfa: null } } });
   });
 });
 
@@ -786,7 +820,7 @@ describe('PartnerSettingsPage Remote Access — dedicated tunnel origin', () => 
     await user.type(await screen.findByLabelText(/company name/i), ' Inc.');
     await user.click(screen.getByRole('button', { name: /save settings/i }));
 
-    expect(patchedSettings()).not.toHaveProperty('networkProxy');
+    expect(patchedSettings()).toBeUndefined();
   });
 });
 
@@ -919,6 +953,30 @@ describe('PartnerSettingsPage access gate (no flash-of-access-denied)', () => {
     ).toBeNull();
     // ...it shows the loading affordance instead.
     expect(screen.getByText('Loading partner settings...')).not.toBeNull();
+  });
+
+  it('waits for the access token before it denies access, and then adopts the partner', async () => {
+    const adoptPartnerId = vi.fn();
+    useOrgStoreMock.mockReturnValue({
+      currentPartnerId: null,
+      isLoading: false,
+      setPartner: vi.fn(),
+      adoptPartnerId,
+    } as never);
+    getJwtClaimsMock.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'partner-1' });
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
+    jwtKnown.value = false;
+    try {
+      const { rerender } = render(<PartnerSettingsPage />);
+      expect(screen.getByText('Loading partner settings...')).not.toBeNull();
+      expect(adoptPartnerId).not.toHaveBeenCalled();
+
+      jwtKnown.value = true;
+      rerender(<PartnerSettingsPage />);
+      await waitFor(() => expect(adoptPartnerId).toHaveBeenCalledWith('partner-1'));
+    } finally {
+      jwtKnown.value = true;
+    }
   });
 
   it('renders the settings once a partner user resolves', async () => {

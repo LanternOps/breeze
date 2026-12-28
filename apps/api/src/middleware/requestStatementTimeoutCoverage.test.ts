@@ -241,6 +241,9 @@ const DETACHED: Readonly<Record<string, string>> = {
   'services/wisp/turnEnd.ts': 'post-turn work after the turn has ended',
   'routes/officeAddin/tickets.ts': 'late settlement of a draft the response already gave up on',
   'routes/portal/agreements.ts': 'post-commit notification and signed-copy delivery',
+  // Not awaited so a slow mail provider cannot lengthen the forgot-password
+  // answer for the addresses that get a mail; the send opens its own access.
+  'routes/portal/auth.ts': 'password-reset mail send that may outlive the answer',
   'services/trustPage/servingSet.ts': 'serving-set self-heal rebuild',
 };
 
@@ -368,18 +371,20 @@ describe('request statement limit coverage', () => {
      * the request-long wrap (a self-managed route, an MCP self-managed tool
      * call) is made inside the budget too, so that continuation carries it.
      */
+    // #8840: each exported middleware is a one-line pool-lane wrapper; its body
+    // (and so every decision) lives in `<name>OnPoolLane`.
     const SKIP_BRANCH: ReadonlyArray<readonly [string, (source: ts.SourceFile) => ts.Node[]]> = [
       ['middleware/auth.ts', (s) => callsNamed(s, 'isSelfManagedDbContextRoute')],
-      ['middleware/clientAiAuth.ts', (s) => callsNamed(functionNamed(s, 'clientAiAuthMiddleware'), 'isSelfManagedDbContextRoute')],
+      ['middleware/clientAiAuth.ts', (s) => callsNamed(functionNamed(s, 'clientAiAuthMiddlewareOnPoolLane'), 'isSelfManagedDbContextRoute')],
       // Every authenticated continuation, the inactive-account sign-out included.
       ['routes/portal/auth.ts', (s) => [
         ...callsNamed(s, 'isSelfManagedDbContextRoute'),
-        ...callsNamed(functionNamed(s, 'portalAuthMiddleware'), 'next'),
+        ...callsNamed(functionNamed(s, 'portalAuthMiddlewareOnPoolLane'), 'next'),
       ]],
       ...(['middleware/apiKeyAuth.ts', 'middleware/bearerTokenAuth.ts', 'middleware/partnerServicePrincipalMcpAuth.ts'] as const)
         .map((file) => [file, (s: ts.SourceFile) => mcpSkipChecks(s)] as const),
       // Reads and writes: every continuation of the partner API middleware.
-      ['middleware/partnerApiAuth.ts', (s) => callsNamed(functionNamed(s, 'partnerApiAuthMiddleware'), 'next')],
+      ['middleware/partnerApiAuth.ts', (s) => callsNamed(functionNamed(s, 'partnerApiAuthMiddlewareOnPoolLane'), 'next')],
     ];
 
     it.each(SKIP_BRANCH)('%s makes its skip-the-wrap decision (or continuation) inside it', (file, find) => {
@@ -420,6 +425,7 @@ describe('request statement limit coverage', () => {
       ['services/wisp/turnEnd.ts', 'scheduleWispTurnEndAfterDone', 'scheduleDetached', 'post-turn work'],
       ['routes/officeAddin/tickets.ts', null, 'draftPromise.then', 'late draft settlement'],
       ['routes/portal/agreements.ts', 'fireAndForget', 'work', 'agreement notification and signed-copy delivery'],
+      ['routes/portal/auth.ts', null, 'emailService.sendPasswordReset', 'the password-reset mail send'],
       ['services/trustPage/servingSet.ts', 'scheduleServingSetRebuild', 'rebuildServingSetFromDb', 'the serving-set self-heal rebuild'],
     ];
 

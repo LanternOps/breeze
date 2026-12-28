@@ -65,9 +65,9 @@ function allowsUnauthenticatedRedis(env: EnvSnapshot): boolean {
 }
 
 function isHostedSaas(env: EnvSnapshot): boolean {
-  // services/redis.ts isHostedSaas — hosted is always fail-closed, the
-  // BREEZE_ALLOW_UNAUTH_REDIS opt-out does not apply.
-  return (env.IS_HOSTED ?? '').toLowerCase() === 'true';
+  // services/redis.ts isHostedSaas — hosted is always fail-closed, whatever
+  // NODE_ENV says, and the BREEZE_ALLOW_UNAUTH_REDIS opt-out does not apply.
+  return ['1', 'true', 'yes', 'on'].includes((env.IS_HOSTED ?? '').trim().toLowerCase());
 }
 
 function redisUrlHasPassword(url: string): boolean {
@@ -79,7 +79,7 @@ function redisUrlHasPassword(url: string): boolean {
 }
 
 export function redisStatus(env: EnvSnapshot): StatusResult {
-  const strict = isProductionLike(env) && (isHostedSaas(env) || !allowsUnauthenticatedRedis(env));
+  const strict = isHostedSaas(env) || (isProductionLike(env) && !allowsUnauthenticatedRedis(env));
 
   const url = env.REDIS_URL?.trim();
   if (url) {
@@ -163,6 +163,13 @@ function smtpSecureInvalid(env: EnvSnapshot): boolean {
   return !['true', '1', 'yes', 'on', 'false', '0', 'no', 'off'].includes(raw.toLowerCase());
 }
 
+/** services/email.ts parseSmtpRequireTls: one of true/1/yes/on/false/0/no/off. */
+function smtpRequireTlsInvalid(env: EnvSnapshot): boolean {
+  const raw = trimmedValue(env, 'SMTP_REQUIRE_TLS');
+  if (!raw) return false;
+  return !['true', '1', 'yes', 'on', 'false', '0', 'no', 'off'].includes(raw.toLowerCase());
+}
+
 /** services/email.ts parseTransportTimeoutMs: canonical integer 1000-600000. */
 function transportTimeoutInvalid(env: EnvSnapshot, name: string): boolean {
   const raw = trimmedValue(env, name);
@@ -185,6 +192,9 @@ function transportValueProblem(provider: EmailProvider, env: EnvSnapshot): Statu
     }
     if (smtpSecureInvalid(env)) {
       return { status: 'misconfigured', reason: 'SMTP_SECURE must be a boolean (true/false, 1/0, yes/no, on/off)' };
+    }
+    if (smtpRequireTlsInvalid(env)) {
+      return { status: 'misconfigured', reason: 'SMTP_REQUIRE_TLS must be a boolean (true/false, 1/0, yes/no, on/off)' };
     }
     if (transportTimeoutInvalid(env, 'SMTP_TIMEOUT_MS')) {
       return { status: 'misconfigured', reason: 'SMTP_TIMEOUT_MS must be an integer between 1000 and 600000 milliseconds' };

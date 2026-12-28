@@ -161,6 +161,8 @@ async function createOrgAxisProvider(orgId: string) {
       jwksUrl: `${ISSUER}/jwks`,
       enforceSSO: false,
       autoProvision: false,
+      // As the create route records it; the column default stays 'shared'.
+      redirectUriMode: 'per_provider',
     })
     .returning();
   if (!row) throw new Error('failed to create org-axis provider fixture');
@@ -204,7 +206,7 @@ function refreshCookiesFrom(res: Response): RefreshCookies {
   };
 }
 
-/** Drive GET /sso/login/:orgId → GET /sso/callback with a stubbed IdP. */
+/** Drive GET /sso/login/:orgId → GET /sso/callback/:providerId with a stubbed IdP. */
 async function ssoCallback(app: Hono, orgId: string, binding: string, sub: string, email: string) {
   const loginRes = await app.request(`/sso/login/${orgId}`, { headers: { cookie: binding } });
   expect(loginRes.status).toBe(302);
@@ -216,7 +218,11 @@ async function ssoCallback(app: Hono, orgId: string, binding: string, sub: strin
   vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor(sub, email, session.nonce));
   vi.mocked(getUserInfo).mockResolvedValue({ sub, email, name: 'Org User' });
 
-  return app.request(`/sso/callback?code=idp-auth-code&state=${state}`, {
+  // A provider created now uses its own callback address, and the sign-in
+  // asks the IdP to return there.
+  const redirectUri = new URL(loginRes.headers.get('location')!).searchParams.get('redirect_uri');
+  expect(redirectUri).toMatch(new RegExp(`/api/v1/sso/callback/${session.providerId}$`));
+  return app.request(`/sso/callback/${session.providerId}?code=idp-auth-code&state=${state}`, {
     headers: { cookie: `${stateCookie}; ${binding}` },
   });
 }

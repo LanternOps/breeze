@@ -13,7 +13,7 @@
 
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
-import { discoveredAssets } from '../db/schema';
+import { discoveredAssets, sites } from '../db/schema';
 import { canAccessSite, type UserPermissions } from './permissions';
 
 export type AssetAuthContext = {
@@ -21,6 +21,7 @@ export type AssetAuthContext = {
   orgId: string | null;
   accessibleOrgIds: string[] | null;
   canAccessOrg: (orgId: string) => boolean;
+  canAccessSite?: (siteId: string | null | undefined) => boolean;
   user?: { id: string } | null;
 };
 
@@ -51,6 +52,48 @@ export function resolveOrgIdForAuth(
   const resolvedOrgId = requestedOrgId ?? auth.orgId;
   if (!resolvedOrgId) return { error: 'Could not determine organization context', status: 400 } as const;
   return { orgId: resolvedOrgId } as const;
+}
+
+/**
+ * Resolve the optional `siteId` filter of `GET /monitoring/assets` and
+ * `GET /monitors` (#14512), with the refusals of `resolveTicketSiteFilter`
+ * (routes/tickets/siteScope.ts).
+ *
+ * The site axis is app-layer (RLS does not enforce it), so a caller whose site
+ * allowlist lacks the site, an empty list included, is refused before anything
+ * is read. The site is then read on the request's DB access context: one that
+ * does not exist for the caller, is in an organization the caller cannot
+ * access, or is not in the organization the request names, answers 404.
+ *
+ * The result carries the site's own organization, so a request without an
+ * `orgId` reads under it.
+ */
+export async function resolveSiteListFilter(
+  auth: AssetAuthContext,
+  perms: Pick<UserPermissions, 'allowedSiteIds'> | undefined,
+  siteId: string,
+  requestedOrgId?: string,
+) {
+  if ((perms && !canAccessSite(perms, siteId)) || (auth.canAccessSite && !auth.canAccessSite(siteId))) {
+    return { error: 'Access to this site denied', status: 403 } as const;
+  }
+  if (requestedOrgId) {
+    const orgResult = resolveOrgIdForAuth(auth, requestedOrgId);
+    if ('error' in orgResult) return { error: orgResult.error, status: orgResult.status } as const;
+  }
+  const [site] = await db
+    .select({ id: sites.id, orgId: sites.orgId })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .limit(1);
+  if (
+    !site
+    || (auth.scope !== 'system' && !auth.canAccessOrg(site.orgId))
+    || (requestedOrgId && site.orgId !== requestedOrgId)
+  ) {
+    return { error: 'Site not found', status: 404 } as const;
+  }
+  return { siteId: site.id, orgId: site.orgId } as const;
 }
 
 export async function resolveOrgIdForAsset(auth: AssetAuthContext, assetId: string, requestedOrgId?: string) {

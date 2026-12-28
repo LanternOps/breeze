@@ -26,36 +26,10 @@ import { isFlowToolName } from '../flows/toolNames';
 import { isToolMaturityHidden, toolMaturityGateKey } from '../aiToolEnvGates';
 import { isPolicyDecidableKey } from '../actionIntents/policyDecidable';
 import { ACT_MANIFEST, SCRIPT_GATED_ACT_TOOLS } from './actManifest';
+import { AGENT_CAPABILITIES, type AgentCapabilityId } from './agentCapabilities';
 
-export type AgentCapabilityId =
-  | 'alerts_monitoring' | 'services_startup' | 'files_disk' | 'scripts_commands' | 'tickets'
-  | 'patching_software' | 'security_response' | 'backup_recovery' | 'config_policies' | 'network'
-  | 'remote_access' | 'endpoint_agent' | 'automations_reports' | 'business' | 'tenancy'
-  | 'author_scripts' | 'workspace';
-
-export const AGENT_CAPABILITIES: readonly { id: AgentCapabilityId; tone: 'standard' | 'high' }[] = [
-  { id: 'alerts_monitoring', tone: 'standard' },
-  { id: 'services_startup', tone: 'standard' },
-  { id: 'files_disk', tone: 'standard' },
-  { id: 'scripts_commands', tone: 'standard' },
-  // 'high' tone: authoring novel code is a qualitatively different grant from
-  // running a reviewed library script, and the picker must say so.
-  { id: 'author_scripts', tone: 'high' },
-  { id: 'tickets', tone: 'standard' },
-  { id: 'patching_software', tone: 'standard' },
-  { id: 'security_response', tone: 'high' },
-  { id: 'backup_recovery', tone: 'high' },
-  { id: 'config_policies', tone: 'standard' },
-  { id: 'network', tone: 'standard' },
-  { id: 'remote_access', tone: 'standard' },
-  { id: 'endpoint_agent', tone: 'standard' },
-  { id: 'automations_reports', tone: 'standard' },
-  { id: 'business', tone: 'standard' },
-  { id: 'tenancy', tone: 'high' },
-  // W04 adds the `workspace_*` tools under this same capability — whichever
-  // wave lands first adds it, the second finds it already present.
-  { id: 'workspace', tone: 'standard' },
-];
+// Moved to a leaf module (agent tool grants W2, #13236); re-exported unchanged.
+export { AGENT_CAPABILITIES, type AgentCapabilityId };
 
 /**
  * Which tool domains (spec 2026-09-17, `AI_TOOL_DOMAINS`) a capability may
@@ -116,7 +90,7 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   manage_monitor_definitions: 'alerts_monitoring',
   manage_service_monitors: 'alerts_monitoring',
   manage_notification_channels: 'alerts_monitoring',
-  manage_maintenance_windows: 'alerts_monitoring', // scheduled alert suppression, not a config policy
+  manage_maintenance_windows: 'alerts_monitoring', // policy windows suppress alerts; read-only here
   query_monitors: 'alerts_monitoring',
   get_service_monitoring_status: 'alerts_monitoring',
   get_fleet_findings: 'alerts_monitoring',

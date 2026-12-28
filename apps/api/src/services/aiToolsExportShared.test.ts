@@ -212,6 +212,7 @@ function req(over: Partial<DatasetRequest> = {}): DatasetRequest {
     runTargets: ['d1', 'd2'],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     exportGrants: { datasets: [], sensitiveGates: [] },
     notes: [],
     ...over,
@@ -323,7 +324,7 @@ describe('exportKey', () => {
 describe('holdsSensitiveGate', () => {
   const baseReq = {
     auth: { orgId: 'org-1' } as unknown as AuthContext,
-    orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, notes: [],
+    orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, notes: [],
   };
   it.each([
     [{ datasets: ['event_logs', 'agent_logs', 'device_inventory', 'software_inventory', 'metrics', 'vulnerabilities', 'custom_fields'], sensitiveGates: [] }, false],
@@ -338,7 +339,7 @@ describe('holdsSensitiveGate', () => {
 describe('W05 review: filter keys, default window, empty frame, bare tokens', () => {
   const baseReq = (filters: Record<string, unknown> = {}) => ({
     auth: { orgId: 'org-1' } as unknown as AuthContext,
-    orgId: 'org-1', filters, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, notes: [] as string[],
+    orgId: 'org-1', filters, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, notes: [] as string[],
     exportGrants: { datasets: [], sensitiveGates: [] },
   }) as DatasetRequest;
 

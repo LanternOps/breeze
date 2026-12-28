@@ -64,7 +64,8 @@
       "syncNow": "Şimdi eşitle",
       "syncFailed": "Kiracı eşitlemesi istenemedi.",
       "syncSucceeded": "Kiracı eşitlemesi istendi.",
-      "connectTenant": "Kiracıyı bağla"
+      "connectTenant": "Kiracıyı bağla",
+      "retestNeedsAttention": "Yeniden test tamamlandı, ancak bağlantı hâlâ dikkat gerektiriyor."
     },
     "sync": {
       "lastSynced": "Son eşitleme {{relative}}",
@@ -90,7 +91,7 @@
     },
     "errors": {
       "consent_expired": "İzin oturumunun süresi doldu. Onaylamayı yeniden başlatın.",
-      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Onaylamayı yeniden başlatın.",
+      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Bu bağlantı için Microsoft oturum açma işlemi başka bir sekmede hâlâ açıksa orada tamamlayın; aksi halde onaylamayı yeniden başlatın.",
       "consent_cancelled": "Microsoft onayı iptal edildi.",
       "conditional_access_blocked": "Microsoft bu oturum açmayı engelledi: kiracının Koşullu Erişim ilkesi işlemi kesti (örneğin bir cihaz denetimi). Kiracının güvendiği bir tarayıcıdan yeniden deneyin veya kiracı yöneticisine başvurun.",
       "consent_provider_error": "Microsoft oturum açma sırasında bir hata döndürdü. Yeniden deneyin; tekrarlanırsa kiracının oturum açma günlüklerini kontrol edin.",
@@ -179,7 +180,7 @@
     },
     "errors": {
       "consent_expired": "İzin oturumunun süresi doldu. Onaylamayı yeniden başlatın.",
-      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Onaylamayı yeniden başlatın.",
+      "consent_state_mismatch": "İzin oturumu doğrulanamadı. Bu bağlantı için Microsoft oturum açma işlemi başka bir sekmede hâlâ açıksa orada tamamlayın; aksi halde onaylamayı yeniden başlatın.",
       "consent_cancelled": "Microsoft onayı iptal edildi.",
       "conditional_access_blocked": "Microsoft bu oturum açmayı engelledi: kiracının Koşullu Erişim ilkesi işlemi kesti (örneğin bir cihaz denetimi). Kiracının güvendiği bir tarayıcıdan yeniden deneyin veya kiracı yöneticisine başvurun.",
       "consent_provider_error": "Microsoft oturum açma sırasında bir hata döndürdü. Yeniden deneyin; tekrarlanırsa kiracının oturum açma günlüklerini kontrol edin.",
@@ -284,8 +285,8 @@
   },
   "connectionHealthPanel": {
     "title": "Bağlantı durumu",
-    "allHealthy": "Tüm bağlantılar sağlıklı",
-    "allHealthyDetail": "Bağlı entegrasyonlar otomatik olarak denetlenir. Sorunlar burada ve listede entegrasyonun yanında görünür.",
+    "allHealthy": "Görebildiğiniz bağlantılarda sorun yok",
+    "allHealthyDetail": "Bu, Breeze'in otomatik denetlediği ve erişiminiz olan bağlı entegrasyonları kapsar. Sorunlar burada ve listede entegrasyonun yanında gösterilir.",
     "loadError": "Bağlantı durumu yüklenemedi.",
     "retry": "Yeniden dene",
     "since": "{{time}} beri",
@@ -394,7 +395,17 @@
     "hideKey": "Anahtarı gizle",
     "showKey": "Tuşu göster",
     "updateConnection": "Bağlantıyı güncelle",
-    "saveAndVerify": "Kaydet ve doğrula"
+    "saveAndVerify": "Kaydet ve doğrula",
+    "chooseOrganization": "Bir Google Workspace tek bir kuruluşa aittir. Workspace'ini görmek veya bağlamak için kuruluşu seçin.",
+    "needsAttention": "İlgilenilmesi gerekiyor",
+    "checkFailedAt": "Bu bağlantının son denetimi başarısız oldu ({{time}}). Bu düzeltilene kadar Breeze Workspace'i kullanamaz.",
+    "checkFailed": "Bu bağlantının son denetimi başarısız oldu. Bu düzeltilene kadar Breeze Workspace'i kullanamaz.",
+    "loadFailed": "Google Workspace bağlantısı yüklenemedi",
+    "disconnectConfirm": {
+      "title": "Google Workspace bağlantısı kesilsin mi?",
+      "message": "Breeze, {{domain}} için saklanan hizmet hesabı anahtarını siler ve Google Workspace araçları bu kuruluş için çalışmaz. Yeniden bağlanmak için anahtar dosyası gerekir. Google tarafında hiçbir şey değişmez."
+    },
+    "pasteTheKeyAgain": "(yeniden yapıştırın: saklanan anahtar önceki etki alanına veya yöneticiye ait)"
   },
   "huntressIntegration": {
     "disconnect": "Bağlantıyı kes",
@@ -621,7 +632,14 @@
     "unmappedWorkloads": "Eşlenmemiş iş yükleri",
     "unmappedWorkloadsSummary": "{{customers}} eşlenmemiş müşteri, {{devices}} iş yükü",
     "workloadMappingHelp": "Her sağlayıcı müşterisini bir Breeze kuruluşuyla eşleyin. Eşlenmemiş müşterilerin iş yükleri sayılır ancak saklanmaz.",
-    "deleteWorkloadsConfirm": "\"{{name}}\" silinsin mi? Eşitlenen iş yükleri ve geçmişi Breeze’den kaldırılır. Yedekleme ürününde değişiklik yapılmaz."
+    "deleteWorkloadsConfirm": "\"{{name}}\" silinsin mi? Eşitlenen iş yükleri ve geçmişi Breeze’den kaldırılır. Yedekleme ürününde değişiklik yapılmaz.",
+    "errorLoadCustomers": "Bu bağlantının müşterileri yüklenemedi",
+    "remapConfirm": {
+      "title": "{{customer}} için kuruluş değiştirilsin mi?",
+      "message": "{{customer}}, {{from}} kuruluşundan {{to}} hedefine geçer. Breeze saklanan cihazlarını ({{devices}}) ve yedekleme geçmişlerini şimdi siler. Sonraki eşitleme cihazları yeni kuruluş altında geri getirir, önceki geçmişi getirmez. Sağlayıcıdaki yedeklere dokunulmaz.",
+      "confirm": "Değiştir ve sil",
+      "unmapMessage": "{{customer}} artık {{from}} kuruluşuna ait olmaz. Breeze saklanan cihazlarını ({{devices}}) ve yedekleme geçmişlerini şimdi siler. {{customer}} için yeniden bir kuruluş seçene kadar cihazlar geri gelmez; önceki geçmiş geri getirilmez. Sağlayıcıdaki yedeklere dokunulmaz."
+    }
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Bu kuruluş için sözleşmeler yüklenemedi. Kapatıp yeniden deneyin.",
@@ -642,7 +660,8 @@
     "billingQuantityRequired": "Breeze fatura miktarını girin.",
     "billingQuantityInvalid": "Sıfır veya iki ondalık basamağa kadar pozitif bir sayı girin.",
     "trackQuantityForDrift": "Drift için Pax8 tarafından bildirilen miktarı takip edin (asla Breeze faturalandırmasının üzerine yazmayın)",
-    "linkSubscription": "Bağlantı aboneliği"
+    "linkSubscription": "Bağlantı aboneliği",
+    "lineCreatedNotLinked": "Sözleşme satırı oluşturuldu, ancak abonelik henüz bağlanmadı. Yeniden deneme yalnızca bağlamayı yineler, ikinci bir satır eklemez."
   },
   "m365Integration": {
     "connectionVerifiedAndSaved": "Bağlantı doğrulandı ve kaydedildi.",
@@ -719,7 +738,9 @@
     "tenantIdGuidHint": "contoso.onmicrosoft.com alan adını değil, Entra uygulama kaydının Genel Bakış sayfasındaki Dizin (tenant) Kimliğini (bir GUID) kullanın.",
     "savingRequiresMfa": " Kaydetmek için MFA doğrulaması gerekir.",
     "clientSecretPlaceholder": "uygulama istemci sırrı",
-    "clientSecretStoredPlaceholder": "•••••••••• (saklandı, şifrelendi)"
+    "clientSecretStoredPlaceholder": "•••••••••• (saklandı, şifrelendi)",
+    "loadFailed": "Microsoft 365 bağlantısı yüklenemedi",
+    "enterTheSecretAgain": "(yeniden girin: saklanan sır önceki kiracıya veya uygulamaya ait)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Biletler, şirketler ve yapılandırmalar",
@@ -865,10 +886,18 @@
     "connectPax8": "Pax8'i bağlayın",
     "never": "Hiçbir zaman",
     "notYetRun": "Henüz çalıştırılmadı",
+    "lastSyncFailed": "Son eşitleme başarısız oldu",
+    "syncStates": {
+      "success": "Başarılı",
+      "failed": "Başarısız",
+      "running": "Çalışıyor"
+    },
     "observingQuantity": "miktarı gözlemleyerek",
     "observationPaused": "gözlem duraklatıldı",
     "pauseObservations": "Gözlemleri duraklat",
-    "resumeObservations": "Gözlemlere devam edin"
+    "resumeObservations": "Gözlemlere devam edin",
+    "searchSubscriptions": "Ürün, satıcı veya şirkete göre ara",
+    "subscriptionsLoadFailed": "Abonelikler yüklenemedi"
   },
   "accountingProviders": {
     "connected": "Bağlı",
@@ -968,7 +997,11 @@
     "reconciliationError": "Ödeme ters ibraz mutabakatı çalışmıyor: {{reason}} Stripe anahtarını Olayları okuyabilen bir anahtarla değiştirin.",
     "revocationCredentialUnavailable": "{{count}} çevrimiçi ödeme bağlantısı iptal edilemedi çünkü bunları oluşturan Stripe anahtarı artık kullanılamıyor. Bu bağlantılar Stripe üzerinde hâlâ ödenebilir olabilir — Stripe panonuzdan iptal edin ve faturaları yeniden düzenleyin.",
     "revocationChargedRepair": "{{count}} çevrimiçi ödeme bağlantısı, Breeze Stripe'tan iptal etmesini istedikten sonra ödendi. Para gerçek — bu ödemeleri mutabık kılın (ve fatura başka bir yolla zaten kapatıldıysa iade edin).",
-    "revocationBlocked": "{{count}} çevrimiçi ödeme bağlantısı iptal edilemedi — Stripe, kayıtlı anahtarla yapılan isteği reddetti. Yeniden denemek için çalışan bir Stripe anahtarı kaydedin veya bağlantıları Stripe panonuzdan iptal edin."
+    "revocationBlocked": "{{count}} çevrimiçi ödeme bağlantısı iptal edilemedi — Stripe, kayıtlı anahtarla yapılan isteği reddetti. Yeniden denemek için çalışan bir Stripe anahtarı kaydedin veya bağlantıları Stripe panonuzdan iptal edin.",
+    "disconnectConfirm": {
+      "title": "Stripe bağlantısı kesilsin mi?",
+      "message": "Müşteriler artık faturaları çevrimiçi ödeyemez, açık ödeme bağlantıları iptal edilir ve saklanan anahtar kaldırılır. Alınmış ödemeler kalır. Yeniden bağlanmak için Stripe’tan bir anahtar girersiniz."
+    }
   },
   "unifiIntegration": {
     "failedToSaveSiteMappings": "Site eşlemeleri kaydedilemedi.",
@@ -1031,6 +1064,9 @@
     "notMapped": "— Eşlenmemiş —",
     "saveMappings": "Eşlemeleri kaydet",
     "mapEachDiscoveredUniFiSiteToABreeze": "Keşfedilen her UniFi sitesini bir Breeze sitesiyle eşleştirin. Buradan senkronize edilen cihazlar, seçilen sitenin Keşfedilen Varlıklar'da görünür.",
+    "restrictedKeyNoticeTitle": "Tüm siteleri görebilen bir anahtar kullanın",
+    "restrictedKeyNoticeBody": "Bir Site Manager API anahtarını, çok siteli bir konsolun yalnızca bazı siteleriyle sınırlamayın. Eşleştirdiğiniz her konsolun tüm sitelerini görebilen bir anahtar kullanın. Anahtarın göremediği sitelerdeki cihazlar, eşlenen sitenin kuruluşuna atfedilebilir.",
+    "restrictedKeyNoticeLink": "Daha fazla bilgi",
     "loadingUniFiSites": "UniFi site yükleniyor…",
     "noUniFiHostsOrSitesWereDiscoveredFor": "Bu hesap için henüz UniFi ana bilgisayar veya site bulunamadı.",
     "unifiHost": "UniFi ana bilgisayar",
@@ -1097,7 +1133,67 @@
     "channel": "Kanal",
     "width": "Genişlik",
     "wlanStandard": "WLAN standardı",
-    "txRetries": "TX yeniden denemeleri"
+    "txRetries": "TX yeniden denemeleri",
+    "failedToAddKey": "API anahtarı eklenemedi.",
+    "failedToRemoveKey": "API anahtarı kaldırılamadı.",
+    "failedToTestKey": "API anahtarı test edilemedi.",
+    "failedToUpdateKey": "API anahtarı güncellenemedi.",
+    "hostsIncompleteBanner": "En az bir API anahtarı okunamadı; bu nedenle bu listede siteler eksik olabilir. Kaydetme, gösterilmeyen bir sitenin eşlemesini asla kaldırmaz.",
+    "hostsKeysRejected": "UniFi şu API anahtarlarını reddetti: {{keys}}. Bu sayfadaki API anahtarları kartında anahtarı değiştirin, ardından yenileyin.",
+    "hostsKeysRejectedAction": "API anahtarlarına git",
+    "hostsLoadFailed": "UniFi ana bilgisayarları yüklenemedi. Yenile ile tekrar deneyin.",
+    "keyAdd": "Anahtar ekle",
+    "keyAdded": "API anahtarı eklendi",
+    "keyApiKeyPlaceholder": "UniFi Site Manager API anahtarı",
+    "keyConfirmAffected": "Bu eşlenmiş siteler yalnızca bu anahtarla görünür ve eşitlenmeyi durduracak:",
+    "keyConfirmDisableTitle": "\"{{label}}\" anahtarı devre dışı bırakılsın mı?",
+    "keyConfirmIncomplete": "Site listesi eksik olduğundan, diğer eşlenmiş siteler de yalnızca bu anahtara bağlı olabilir.",
+    "keyConfirmNoneAffected": "Hiçbir eşlenmiş site yalnızca bu anahtara bağlı değil.",
+    "keyConfirmRemoveTitle": "\"{{label}}\" anahtarı kaldırılsın mı?",
+    "keyDisable": "Devre dışı bırak",
+    "keyDisabled": "API anahtarı devre dışı bırakıldı",
+    "keyEnable": "Etkinleştir",
+    "keyEnabled": "API anahtarı etkinleştirildi",
+    "keyHostsSeen": "Görülen ana makineler",
+    "keyLabelField": "Anahtar etiketi",
+    "keyLabelPlaceholder": "Etiket, örneğin Ana hesap",
+    "keyLabelTaken": "Başka bir anahtar bu etiketi zaten kullanıyor.",
+    "keyLastEnabled": "En az bir anahtar etkin kalmalıdır. Önce başka bir anahtar ekleyin.",
+    "keyLastOk": "Son başarılı eşitleme",
+    "keyLimitReached": "Bu bağlantı zaten izin verilen en fazla API anahtarına sahip.",
+    "keyNotFound": "Bu API anahtarı artık yok. Sayfayı yenileyin.",
+    "keyRemove": "Kaldır",
+    "keyRemoved": "API anahtarı kaldırıldı",
+    "keyRename": "Yeniden adlandır",
+    "keyRenamed": "API anahtarı yeniden adlandırıldı",
+    "keyReplace": "Anahtarı değiştir",
+    "keyReplaced": "API anahtarı değiştirildi",
+    "keySave": "Kaydet",
+    "keysDescription": "Her anahtar, UniFi hesabının görebildiği konsolları okur. Birden fazla anahtarla görünen bir site yalnızca bir kez eşitlenir.",
+    "keysEmpty": "Henüz API anahtarı yok.",
+    "keySitesSeen": "Görülen siteler",
+    "keyStatusConnected": "Bağlı",
+    "keyStatusDisabled": "Devre dışı",
+    "keyStatusError": "Hata",
+    "keyStatusPending": "Beklemede",
+    "keyStatusReauth": "Anahtar reddedildi",
+    "keysTitle": "Site Manager API anahtarları",
+    "keyTest": "Test et",
+    "keyTestOk": "Anahtar çalışıyor. Bulunan ana makine: {{hosts}}, bulunan site: {{sites}}.",
+    "keyUniqueIncomplete": "(eksik: bir anahtar okunamadı)",
+    "keyUniqueSites": "Yalnızca bu anahtarla görünen siteler",
+    "reauthKeysBanner": "UniFi bu bağlantıdaki etkin API anahtarlarının tümünü reddetti, bu yüzden hiçbir şey eşitlenmiyor. Reddedilen anahtarları aşağıdaki API anahtarları kartında değiştirin veya kaldırın.",
+    "reviewApiKeys": "API anahtarlarını incele",
+    "runKeyRejected": "Anahtar reddedildi",
+    "runKeyResults": "Anahtar bazında sonuçları göster",
+    "runKeySeen": "Ana makine {{hosts}}, site {{sites}}",
+    "saveNeedsReload": "Bu eşlemeler başka bir sekmede veya oturumda değişti. Sayfayı yeniden yükleyin, ardından tekrar kaydedin.",
+    "viaKey": "{{label}} üzerinden",
+    "mappingsLoadFailed": "Kayıtlı site eşlemeleri yüklenemedi",
+    "disconnectConfirm": {
+      "title": "UniFi bağlantısı kesilsin mi?",
+      "message": "Eşitleme durur ve tüm kuruluşlar için şunlar silinir: saklanan API anahtarları, tüm site eşlemeleri, denetleyici anahtarlarıyla birlikte toplayıcılar, telemetrileriyle birlikte eşitlenen UniFi cihazları ve eşitleme geçmişi. Bu işlem geri alınamaz."
+    }
   },
   "webhookEditor": {
     "failedToSaveWebhook": "Webhook kaydedilemedi",
@@ -1245,7 +1341,9 @@
     "disconnectConfirm": {
       "title": "{{provider}} bağlantısı kesilsin mi?",
       "message": "Breeze, {{provider}} ile senkronizasyonu durduracak ve {{provider}} tarafındaki bağlantıyı kaldıracak. İstediğiniz zaman tekrar bağlanabilirsiniz.",
-      "confirm": "Bağlantıyı kes"
+      "confirm": "Bağlantıyı kes",
+      "messageLocal": "Breeze, {{provider}} ile eşitlemeyi durdurur. İstediğiniz zaman yeniden bağlanabilirsiniz.",
+      "deletes": "Breeze içinde silinenler: saklanan oturum, eşitleme ayarları ve müşteri, ürün, fatura ve ödemelerin tüm eşlemeleri. {{provider}} içindeki kayıtlar kalır."
     },
     "reconnectKeepsOrganisation": "Yeniden bağlanmak mevcut {{provider}} kuruluşunuzu korur. {{provider}} ekranında işaretlediğiniz başka bir kuruluş serbest bırakılır.",
     "pendingTenant": "Bir kuruluş seçin",
@@ -1362,12 +1460,11 @@
     "errorSync": "Eşitleme kuyruğa alınamadı.",
     "errorDelete": "Bağlantı silinemedi.",
     "errorMap": "Kiracı eşlemesi güncellenemedi.",
+    "errorMappedElsewhere": "Bu kiracı zaten \"{{connection}}\" bağlantısı üzerinden eşlenmiş. Önce oradaki eşlemeyi kaldırın.",
     "errorLink": "Uç nokta bağlanamadı.",
     "errorLoadTenants": "Sağlayıcı kiracıları yüklenemedi. Tekrar deneyin.",
     "errorLoadEndpoints": "Uç noktalar yüklenemedi. Tekrar deneyin.",
-    "errorLoadDevices": "Cihazlar yüklenemedi",
     "tenantRemapConfirm": "{{tenant}} eşlemesini {{from}} kurumundan {{to}} olarak değiştirmek, bu kiracının eşitlenmiş uç noktalarını {{from}} kurumundan kaldırır ve algılamalarının bağlantısını keser. Yeni eşlemeyle yeniden eşitlenirler. Devam edilsin mi?",
-    "devicesTruncated": "İlk 200 cihaz gösteriliyor.",
     "createdToast": "Bağlantı eklendi",
     "savedToast": "Bağlantı kaydedildi",
     "deletedToast": "Bağlantı silindi",
@@ -1452,7 +1549,6 @@
     "stateAsOf": "okunma: {{time}}",
     "health": "Sağlık",
     "device": "Cihaz",
-    "selectDevice": "Cihaz seçin",
     "link": "Bağla",
     "healthValue": {
       "healthy": "Sağlıklı",
@@ -1487,7 +1583,9 @@
     "pushTestError": "Test olayı gönderilemedi.",
     "pushTestNote": "Test olayının ulaşması birkaç dakika sürebilir.",
     "pushLast": "Son push olayı: {{relative}}",
-    "pushNone": "Henüz push olayı alınmadı"
+    "pushNone": "Henüz push olayı alınmadı",
+    "linkDevice": "Bir cihaza bağla",
+    "linkEndpointTitle": "{{name}} uç noktasını bir cihaza bağla"
   },
   "externalMatch": {
     "suggested": "Önerilen: {{target}}",

@@ -12,6 +12,7 @@ import {
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { ReportType } from './ReportsList';
+import { formatReportCell, formatReportColumnHeader } from './reportCellFormat';
 import { TicketSlaPerformancePreview } from './TicketSlaPerformancePreview';
 import HardwareLifecycleStoragePreview from './HardwareLifecycleStoragePreview';
 import { useTranslation } from 'react-i18next';
@@ -49,7 +50,17 @@ type ReportData = {
     topCpu?: { deviceId: string; hostname: string; value: number }[];
     topRam?: { deviceId: string; hostname: string; value: number }[];
     topDisk?: { deviceId: string; hostname: string; value: number }[];
+    // Device groups the report was scoped to (#13138), as checked at generation
+    deviceGroups?: ReportDeviceGroupLine[];
   };
+};
+
+type ReportDeviceGroupLine = {
+  id: string;
+  name: string;
+  evaluationState: 'pending' | 'partial' | 'current';
+  evaluatedAt: string | null;
+  static: boolean;
 };
 
 type ReportPreviewProps = {
@@ -103,27 +114,13 @@ export default function ReportPreview({
 
   const totalPages = Math.ceil(rows.length / pageSize);
 
-  // Format cell value for display
-  const formatCellValue = (value: unknown): string => {
-    if (value === null || value === undefined) return '-';
-    if (typeof value === 'boolean') return value ? t('reports.reportPreview.values.yes') : t('reports.reportPreview.values.no');
-    if (value instanceof Date) return formatDateTime(value, { timeZone: effectiveTimezone });
-    if (typeof value === 'string' && value.match(/^\d{4}-\d{2}-\d{2}/)) {
-      return formatDateTime(value, { timeZone: effectiveTimezone });
-    }
-    if (Array.isArray(value)) return value.join(', ');
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
-  };
-
-  // Format column header
-  const formatColumnHeader = (column: string): string => {
-    return column
-      .replace(/([A-Z])/g, ' $1')
-      .replace(/_/g, ' ')
-      .replace(/^./, str => str.toUpperCase())
-      .trim();
-  };
+  const formatCellValue = (value: unknown): string =>
+    formatReportCell(value, {
+      yes: t('reports.reportPreview.values.yes'),
+      no: t('reports.reportPreview.values.no'),
+      timeZone: effectiveTimezone
+    });
+  const formatColumnHeader = formatReportColumnHeader;
 
   if (loading) {
     return (
@@ -166,6 +163,10 @@ export default function ReportPreview({
     );
   }
 
+  // The first rows of a longer report (`previewRows`): say so. `onExport` saves
+  // the whole report.
+  const isPartial = data.data.rowCount !== undefined && rows.length > 0 && rows.length < data.data.rowCount;
+
   const hasChartData =
     data.type === 'alert_summary' ||
     data.type === 'compliance' ||
@@ -175,7 +176,7 @@ export default function ReportPreview({
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold">{t(/* i18n-dynamic */ `reports.reportPreview.reportTypes.${data.type}`)/* i18n-dynamic */}</h3>
           <p className="text-sm text-muted-foreground">
@@ -188,6 +189,30 @@ export default function ReportPreview({
                 date: formatDateTime(data.generatedAt, { timeZone: effectiveTimezone })
               })}
           </p>
+          {isPartial && (
+            <p className="text-sm text-muted-foreground" data-testid="report-preview-partial">
+              {t('reports.reportBuilder.livePreview.firstRows', { shown: rows.length, total: data.data.rowCount })}
+            </p>
+          )}
+          {data.data.deviceGroups && data.data.deviceGroups.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-sm text-muted-foreground" data-testid="report-preview-device-groups">
+              {data.data.deviceGroups.map((group) => (
+                <li key={group.id} data-testid={`report-preview-device-group-${group.id}`}>
+                  {t('reports.reportPreview.deviceGroup', { name: group.name })}
+                  {'. '}
+                  {group.static
+                    ? t('reports.reportPreview.deviceGroupStatic')
+                    : group.evaluationState === 'pending'
+                      ? t('reports.reportPreview.deviceGroupPending')
+                      : group.evaluatedAt
+                        ? t('reports.reportPreview.deviceGroupEvaluated', {
+                          date: formatDateTime(group.evaluatedAt, { timeZone: effectiveTimezone })
+                        })
+                        : null}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="flex items-center gap-2">

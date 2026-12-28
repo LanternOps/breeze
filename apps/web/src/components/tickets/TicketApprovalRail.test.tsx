@@ -5,7 +5,15 @@ vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ can: () => true }),
 }));
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TicketApprovalRail from './TicketApprovalRail';
@@ -78,5 +86,26 @@ describe('TicketApprovalRail load states', () => {
     expect(screen.getByTestId('ticket-budget-amount')).toHaveAttribute('readonly');
     expect(screen.queryByTestId('ticket-budget-save')).toBeNull();
     expect(screen.queryByTestId('ticket-budget-request-toggle')).toBeNull();
+  });
+});
+
+describe('TicketApprovalRail scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: no summary request, renders nothing, reports unavailable', async () => {
+    authToken.value = tokenFor('organization');
+    const onAvailabilityChange = vi.fn();
+    const { container } = render(<TicketApprovalRail ticketId="tk-1" onAvailabilityChange={onAvailabilityChange} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
+    expect(onAvailabilityChange).toHaveBeenLastCalledWith({ available: false, pending: 0 });
+  });
+
+  it('partner scope: still requests the approval summary', async () => {
+    authToken.value = tokenFor('partner');
+    fetchWithAuth.mockResolvedValue(okRes());
+    render(<TicketApprovalRail ticketId="tk-1" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/tk-1/approval-summary'));
   });
 });

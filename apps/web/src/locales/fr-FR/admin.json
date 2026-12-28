@@ -113,7 +113,7 @@
       "noReasonGiven": "Aucune raison donnée",
       "review": "Critique",
       "pagination": {
-        "showing": "Affichage de {{from}} à {{to}}",
+        "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
         "previous": "Précédent",
         "next": "Suivant"
       }
@@ -198,6 +198,12 @@
       "loading": "Chargement des dispositifs en quarantaine...",
       "refresh": "Actualiser",
       "retry": "Réessayer",
+      "success": {
+        "approve": "{{hostname}} approuvé.",
+        "approveNoName": "Appareil approuvé.",
+        "deny": "{{hostname}} refusé.",
+        "denyNoName": "Appareil refusé."
+      },
       "errors": {
         "fetch": "Impossible de récupérer les appareils en quarantaine",
         "generic": "Une erreur s’est produite",
@@ -210,6 +216,7 @@
       },
       "table": {
         "hostname": "Nom d’hôte",
+        "agentId": "ID de l'agent",
         "os": "OS",
         "quarantinedAt": "Mise en quarantaine à",
         "reason": "Raison",
@@ -227,7 +234,6 @@
         "descriptionPrefix": "Êtes-vous sûr de vouloir refuser",
         "descriptionSuffix": "Cela mettra définitivement l’appareil hors service et révoquera son certificat. L’agent cessera de transmettre ses données et l’appareil ne sera plus géré.",
         "cancel": "Annuler",
-        "denying": "Nier...",
         "confirm": "Refuser et mettre hors service"
       }
     },
@@ -247,7 +253,6 @@
       "confirmDelete": "Supprimer « {{name}} » du catalogue ?",
       "errors": {
         "load": "Impossible de charger le catalogue",
-        "generic": "Une erreur s’est produite",
         "queueTestStatus": "Impossible de tester la file d’attente ({{status}})",
         "queueTest": "Impossible de faire le test en file d’attente",
         "deleteEntry": "Impossible de supprimer l’entrée",
@@ -411,12 +416,12 @@
       },
       "errors": {
         "load": "Échec du chargement du catalogue",
-        "generic": "Une erreur s'est produite",
         "createEntry": "Échec de la création du fournisseur",
         "createRevision": "Échec de la création de la révision",
         "activate": "Échec de l'activation de la révision",
         "setStatus": "Échec de la mise à jour du statut",
-        "verify": "La demande de vérification a échoué"
+        "verify": "La demande de vérification a échoué",
+        "loadModels": "Impossible de charger les modèles pouvant être associés"
       },
       "notice": {
         "entryCreated": "Fournisseur « {{name}} » créé.",
@@ -500,7 +505,8 @@
         "submit": "Créer la révision",
         "cancel": "Annuler",
         "errors": {
-          "noModelsMapped": "Mappez au moins un modèle avant de créer une révision."
+          "noModelsMapped": "Mappez au moins un modèle avant de créer une révision.",
+          "priceMissing": "Saisissez chaque prix en nombre entier de cents. Tapez 0 uniquement si le modèle ne coûte rien."
         }
       },
       "verifyForm": {
@@ -888,10 +894,111 @@
         "empty": "Aucune variante de prompt n'est enregistrée.",
         "error": "Impossible de charger le rapport des variantes de prompt."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Impossible de charger plus de partenaires"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} a été suspendu",
+      "unsuspended": "La suspension de {{domain}} a été levée",
+      "forceReleased": "{{domain}} a été libéré de force",
+      "suspendConfirm": {
+        "title": "Suspendre {{domain}} ?",
+        "message": "Les e-mails que {{partner}} envoie depuis {{domain}} sont retenus dès maintenant et ne partent pas. Ils pourront repartir une fois la suspension du domaine levée.",
+        "confirm": "Suspendre"
+      },
+      "releaseConfirm": {
+        "title": "Forcer la libération de {{domain}} ?",
+        "message": "Breeze renonce à {{domain}} et la ligne de {{partner}} est supprimée. Cette action est irréversible.",
+        "confirm": "Forcer la libération"
+      }
     }
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correction d’une entrée antérieure",
+      "script.execute_group_target": "Exécution de script sur des groupes d’appareils demandée",
+      "automation.run.cancel": "Exécution d’automatisation annulée",
+      "alert.suppress": "Alerte masquée",
+      "deployment.create": "Déploiement créé",
+      "deployment.start": "Déploiement lancé",
+      "deployment.cancel": "Déploiement annulé",
+      "software.deployment.create": "Déploiement de logiciel créé",
+      "software.deployment.cancel": "Déploiement de logiciel annulé",
+      "software.uninstall.queue": "Désinstallation de logiciel mise en file d’attente",
+      "patch.approve": "Correctif approuvé",
+      "patch.decline": "Correctif refusé",
+      "patch.defer": "Correctif reporté",
+      "patch.bulk_approve": "Plusieurs correctifs approuvés",
+      "discovery.scan.queue": "Analyse de découverte mise en file d’attente",
+      "admin.device.approve": "Appareil approuvé",
+      "admin.device.deny": "Appareil refusé",
+      "monitor.check.queue": "Vérification de surveillance mise en file d’attente",
+      "agent.heartbeat.state_change": "État de l’appareil modifié",
+      "agent.mtls.renewed": "Certificat de l’agent renouvelé",
+      "agent.mtls.quarantined": "Appareil mis en quarantaine : certificat",
+      "agent.recovery_keys.submit": "Clés de récupération déposées",
+      "agent.command.install_patches": "Commande mise en file : Installer les correctifs",
+      "agent.command.rollback_patches": "Commande mise en file : Annuler les correctifs",
+      "agent.command.script": "Commande mise en file : Exécuter un script",
+      "agent.command.script_cancel": "Commande mise en file : Annuler un script",
+      "agent.command.software_uninstall": "Commande mise en file : Désinstaller un logiciel",
+      "agent.command.software_update": "Commande mise en file : Mettre à jour un logiciel",
+      "device.command.queue": "Commande mise en file d’attente",
+      "device.command.cancel": "Commande annulée",
+      "device.agent_recovery.request": "Redémarrage de l’agent demandé par le watchdog",
+      "device.agent_token.rotate": "Jeton de l’agent renouvelé",
+      "device.move_org.source": "Appareil déplacé vers une autre organisation",
+      "device.move_org.target": "Appareil reçu d’une autre organisation",
+      "device.move_org.failed": "Échec du déplacement vers une autre organisation",
+      "device.site_move": "Appareil déplacé vers un autre site",
+      "device.site_assignment_confirmed": "Affectation au site confirmée",
+      "device.site_assignment_unconfirmed": "Confirmation de l’affectation au site retirée",
+      "device.decommission": "Appareil retiré",
+      "device.permanent_delete": "Appareil supprimé définitivement",
+      "device.restore": "Appareil restauré",
+      "device.reinstall_suspected": "Réinstallation possible détectée",
+      "device.reinstall.requested": "Rattachement d’un poste réinstallé demandé",
+      "device.reinstall.staged": "Rattachement préparé par la nouvelle installation",
+      "device.reinstall.cancelled": "Rattachement annulé",
+      "device.reinstall.expired": "Demande de rattachement expirée",
+      "device.reinstall.reattached": "Poste réinstallé rattaché",
+      "device.tpm_baseline.mismatch_accepted": "Nouvelle clé TPM acceptée comme référence",
+      "device.tpm_baseline.mismatch_dismissed": "Changement de clé TPM retenu ignoré",
+      "device.patch.install.queue": "Installation de correctifs mise en file d’attente",
+      "device.patch.rollback.queue": "Annulation de correctifs mise en file d’attente",
+      "device.software.uninstall.queue": "Désinstallation de logiciel mise en file d’attente",
+      "device.software.update.queue": "Mise à jour de logiciel mise en file d’attente",
+      "device.filesystem.scan": "Analyse du système de fichiers lancée",
+      "device.filesystem.cleanup.preview": "Aperçu du nettoyage de disque",
+      "device.filesystem.cleanup.execute": "Nettoyage de disque exécuté",
+      "device.maintenance.enable": "Mode maintenance activé",
+      "device.maintenance.extend": "Mode maintenance prolongé",
+      "device.maintenance.disable": "Mode maintenance désactivé",
+      "device.reliability.baseline_set": "Référence de fiabilité définie",
+      "device.reliability.baseline_cleared": "Référence de fiabilité effacée",
+      "device.reboot.user_postponed": "Redémarrage reporté sur l’appareil",
+      "device.reboot.user_restart_now": "Redémarrage immédiat choisi sur l’appareil",
+      "device.reboot.expired": "Redémarrage planifié expiré, non effectué",
+      "device.reboot.expired_audit_log_disabled": "Redémarrage planifié expiré, non effectué : journal d’audit désactivé",
+      "device.reboot.bitlocker_suspended": "BitLocker suspendu pour un redémarrage",
+      "device.reboot.bitlocker_not_needed": "Suspension de BitLocker inutile pour un redémarrage",
+      "device.reboot.bitlocker_suspend_failed": "Redémarrage arrêté : impossible de suspendre BitLocker",
+      "device.reboot.bitlocker_resumed": "Protection BitLocker rétablie",
+      "device.reboot.bitlocker_released": "BitLocker laissé en l’état",
+      "device.reboot.bitlocker_resume_failed": "Impossible de réactiver BitLocker",
+      "device.reboot.bitlocker_other": "Rapport BitLocker de redémarrage",
+      "device.reboot.bitlocker_agent_too_old": "Redémarrage non envoyé : l’agent est trop ancien pour suspendre BitLocker",
+      "device.reboot.bitlocker_policy_unavailable": "Impossible de lire la stratégie BitLocker ; redémarrage habituel",
+      "script.execution.cancel": "Exécution de script annulée",
+      "script.execution.cancel.unconfirmed": "Arrêt du script non confirmé",
+      "config_policy.assign": "Stratégie de configuration affectée",
+      "config_policy.unassign": "Affectation de la stratégie de configuration retirée",
+      "config_policy.assignment_update": "Affectation de la stratégie de configuration modifiée",
+      "backup.job.run": "Sauvegarde lancée",
+      "backup.job.cancel": "Sauvegarde annulée",
+      "maintenance_occurrence.start": "Fenêtre de maintenance commencée",
+      "maintenance_occurrence.end": "Fenêtre de maintenance terminée",
       "agent.sessions.submit": "Sessions signalées",
       "agent.security_status.submit": "État de sécurité signalé",
       "agent.management_posture.submit": "Posture de gestion signalée",
@@ -973,7 +1080,10 @@
       "unifi.controller.register": "Contrôleur UniFi enregistré",
       "unifi.controller.remove": "Contrôleur UniFi supprimé",
       "unifi.site.map": "Site UniFi associé",
-      "unifi.site.unmap": "Association du site UniFi retirée"
+      "unifi.site.unmap": "Association du site UniFi retirée",
+      "unifi.key.add": "Clé API UniFi ajoutée",
+      "unifi.key.update": "Clé API UniFi mise à jour",
+      "unifi.key.remove": "Clé API UniFi supprimée"
     },
     "resourceTypes": {
       "abuse_signal": "Signal d'abus",
@@ -1013,6 +1123,7 @@
       "analytics_query": "Requête analytique",
       "analytics_widget": "Widget analytique",
       "api_key": "Clé API",
+      "api_process": "Processus de l’API",
       "approval_request": "Demande d'approbation",
       "asset_checkout": "Sortie d'actif",
       "audit_baseline": "Référentiel d'audit",
@@ -1028,6 +1139,7 @@
       "backup_provider_connection": "Connexion du fournisseur de sauvegarde",
       "backup_provider_customer": "Client du fournisseur de sauvegarde",
       "backup_provider_device": "Appareil du fournisseur de sauvegarde",
+      "backup_seed_series": "Série de sauvegarde initiale",
       "backup_sla_config": "SLA de sauvegarde",
       "backup_snapshot": "Instantané de sauvegarde",
       "backup_storage_credential": "Identifiants de stockage de sauvegarde",
@@ -1143,13 +1255,17 @@
       "partner_deploy_key": "Clé de déploiement du partenaire",
       "partner_entitlement": "Droit du partenaire",
       "partner_export": "Export du partenaire",
+      "partner_feature_preview": "Fonctionnalité en aperçu du partenaire",
       "partner_login_branding": "Image de marque de connexion du partenaire",
       "partner_sender_identity": "Identité d'expéditeur du partenaire",
       "partner_sending_domain": "Domaine d'envoi du partenaire",
       "partner_service_principal": "Principal de service du partenaire",
       "partner_service_principal_key": "Secret du principal de service du partenaire",
       "patch": "Correctif",
+      "patch_job": "Tâche de correctifs",
       "patch_compliance_report": "Rapport de conformité des correctifs",
+      "patch_version_hold": "Version de correctif retenue",
+      "patch_advisory": "Avis de correctif",
       "pax8_company_mapping": "Correspondance d'entreprise Pax8",
       "pax8_integration": "Intégration Pax8",
       "pax8_order": "Commande Pax8",
@@ -1203,12 +1319,15 @@
       "software_catalog": "Catalogue de logiciels",
       "software_catalog_item": "Élément du catalogue de logiciels",
       "software_deployment": "Déploiement de logiciel",
+      "software_deployment_request": "Demande de déploiement de logiciel",
       "software_install_method": "Méthode d'installation de logiciel",
       "software_policy": "Politique logicielle",
+      "software_removal_run": "Suppression de logiciel",
       "software_version": "Version de logiciel",
       "sso_provider": "Fournisseur SSO",
       "sso_verified_domain": "Domaine vérifié SSO",
       "system": "Système",
+      "td_synnex_sftp_integration": "Intégration SFTP TD SYNNEX",
       "tenant_variable": "Variable de tenant",
       "ticket": "Ticket",
       "ticket_approval_request": "Demande d'approbation de ticket",
@@ -1247,6 +1366,7 @@
       "tunnel_allowlist": "Liste autorisée du tunnel",
       "tunnel_session": "Session de tunnel",
       "unifi_collector": "Contrôleur UniFi",
+      "unifi_integration_key": "Clé API UniFi",
       "unifi_site_mapping": "Correspondance de site UniFi",
       "update_ring": "Anneau de mise à jour",
       "user": "Utilisateur",
@@ -1316,7 +1436,8 @@
         "today": "Aujourd’hui",
         "last7Days": "Les 7 derniers jours",
         "last30Days": "30 derniers jours",
-        "custom": "Personnalisé"
+        "custom": "Personnalisé",
+        "any": "Toutes les dates"
       },
       "actions": {
         "login": "Connexion",
@@ -1333,7 +1454,9 @@
         "identity": "Identité",
         "automation": "Automatisation",
         "asset": "Actif"
-      }
+      },
+      "userNotPicked": "Choisissez l’utilisateur dans la liste. Le filtre n’est pas appliqué.",
+      "result": "Résultat"
     },
     "auditLogDetail": {
       "title": "Détails du journal d’audit",
@@ -1353,13 +1476,24 @@
         "details": "Détails :",
         "ip": "IP :",
         "userAgent": "Agent utilisateur :",
-        "session": "Session :"
+        "session": "Session :",
+        "result": "Résultat :"
       }
+    },
+    "correction": {
+      "notSaved": "Requête non sauvegardée",
+      "unknown": "Issue de la requête inconnue",
+      "notSavedSentence": "La requête à l’origine de cette entrée n’a pas enregistré ses modifications dans la base de données.",
+      "partNotSavedSentence": "La partie de la requête à l’origine de cette entrée n’a pas enregistré ses modifications dans la base de données.",
+      "unknownSentence": "On ignore si la requête à l’origine de cette entrée a enregistré ses modifications dans la base de données.",
+      "correctsAction": "Corrige l’entrée : {{action}}",
+      "showCorrecting": "Afficher l’entrée de correction",
+      "showCorrected": "Afficher l’entrée corrigée",
+      "loadFailed": "Impossible de charger l’autre entrée."
     },
     "auditLogViewer": {
       "title": "Trace d’audit",
       "description": "Suivez les actions des utilisateurs, les opérations sensibles et les changements de système.",
-      "retry": "Réessayer",
       "filters": "Filtres",
       "clear": "Effacer",
       "exportLogs": "Journaux d’exportation",
@@ -1367,8 +1501,7 @@
       "viewDetails": "Voir les détails",
       "errors": {
         "export": "Impossible d’exporter les journaux d’audit",
-        "fetch": "Impossible de récupérer les journaux d’audit",
-        "load": "Impossible de charger les journaux d’audit"
+        "fetch": "Impossible de récupérer les journaux d’audit"
       },
       "columns": {
         "timestamp": "Horodatage",
@@ -1376,7 +1509,8 @@
         "action": "Action",
         "resource": "Ressource",
         "details": "Détails",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Résultat"
       },
       "expanded": {
         "fullDetails": "Détails complets",
@@ -1393,6 +1527,20 @@
         "previous": "Précédent",
         "page": "Page {{page}}",
         "next": "Suivant"
+      },
+      "results": {
+        "success": "Réussie",
+        "failure": "Échouée",
+        "denied": "Refusée",
+        "dispatched": "Envoyée"
+      },
+      "object": "journaux d’audit",
+      "exportCut": "{{total}} lignes correspondent. L’exportation n’écrit que les {{limit}} plus récentes et l’indique dans le fichier. Filtrez sur une période plus courte pour obtenir le reste.",
+      "exportLimit": "Une exportation écrit au plus les {{limit}} lignes les plus récentes. S’il y en a davantage, le fichier l’indique.",
+      "timeout": {
+        "addDates": "La recherche est plus rapide avec une plage de dates.",
+        "lastSevenDays": "Afficher les 7 derniers jours",
+        "shortenDates": "Choisissez une plage de dates plus courte pour accélérer la recherche."
       }
     },
     "userActivityReport": {
@@ -1427,6 +1575,172 @@
         "resource": "Ressource",
         "ip": "IP"
       }
+    }
+  },
+  "previewFeatures": {
+    "title": "Fonctionnalités en aperçu",
+    "description": "Activez une fonctionnalité inachevée pour un partenaire. Les aperçus ne sont pas pris en charge.",
+    "serverCount_one": "Serveur : {{count}} aperçu activé pour tous",
+    "serverCount_other": "Serveur : {{count}} aperçus activés pour tous",
+    "partnerLabel": "Partenaire",
+    "searchPartners": "Rechercher des partenaires…",
+    "noPartner": {
+      "title": "Aucun partenaire sélectionné",
+      "description": "Choisissez un partenaire pour voir ses aperçus et les activer ou les désactiver."
+    },
+    "columns": {
+      "feature": "Fonctionnalité",
+      "everyone": "Tous",
+      "thisPartner": "Ce partenaire",
+      "switchedOn": "Activé"
+    },
+    "everyone": {
+      "on": "Activé (serveur)",
+      "off": "Désactivé"
+    },
+    "thisPartner": {
+      "onForAll": "Activé pour tous",
+      "notYet": "Pas encore",
+      "switchLabel": "{{feature}} pour ce partenaire"
+    },
+    "switchedOn": {
+      "line": "{{who}} · {{date}} · « {{reason}} »",
+      "none": "—",
+      "unknownUser": "Utilisateur inconnu"
+    },
+    "where": {
+      "title": "Où les aperçus sont activés",
+      "partnerCount_one": "{{count}} partenaire",
+      "partnerCount_other": "{{count}} partenaires",
+      "serverWide": "Activé pour tous (serveur)",
+      "serverOnly": "Pour l’instant, à l’échelle du serveur uniquement"
+    },
+    "dialog": {
+      "onTitle": "Activer {{feature}} pour {{partner}} ?",
+      "onConfirm": "Activer",
+      "unsupported": "Aperçu non pris en charge : il peut ne pas fonctionner et peut changer",
+      "offTitle": "Désactiver {{feature}} pour {{partner}} ?",
+      "offConfirm": "Désactiver",
+      "offMessage": "La fonctionnalité disparaît pour ce partenaire. Ses données sont conservées et les tâches déjà en cours se terminent.",
+      "reasonLabel": "Motif",
+      "reasonHint": "Au moins {{min}} caractères. Le motif est conservé dans le journal d’audit."
+    },
+    "notice": {
+      "on": "{{feature}} est activé pour {{partner}}",
+      "off": "{{feature}} est désactivé pour {{partner}}"
+    },
+    "errors": {
+      "load": "Impossible de charger les fonctionnalités en aperçu.",
+      "loadPartner": "Impossible de charger les aperçus de ce partenaire.",
+      "search": "Impossible de rechercher les partenaires.",
+      "partnerNotFound": "Ce partenaire est introuvable. Il a peut-être été supprimé.",
+      "save": "Impossible de modifier l’aperçu.",
+      "mfaRequired": "L’activation ou la désactivation d’une fonctionnalité en aperçu nécessite l’authentification multifacteur. Activez l’AMF dans les paramètres de sécurité de votre profil, puis réessayez.",
+      "notPreviewable": "Cette fonctionnalité ne peut pas encore être activée pour un seul partenaire.",
+      "unknownFeature": "Ce serveur ne connaît pas cette fonctionnalité."
+    },
+    "accessDenied": "Seuls les administrateurs de la plateforme peuvent activer ou désactiver les fonctionnalités en aperçu.",
+    "features": {
+      "c2c_backup": {
+        "name": "Sauvegarde cloud",
+        "description": "Sauvegarde de cloud à cloud des données Microsoft 365."
+      },
+      "device_compare": {
+        "name": "Comparaison d’appareils",
+        "description": "Comparez côte à côte le matériel et les logiciels des appareils sélectionnés."
+      },
+      "session_recording": {
+        "name": "Lien vers l’enregistrement de session",
+        "description": "Un lien vers l’enregistrement d’une session à distance dans l’historique des sessions."
+      },
+      "asset_circuits": {
+        "name": "Circuits des actifs",
+        "description": "Circuits WAN sur les appareils et les actifs réseau, avec fournisseur et sites desservis."
+      },
+      "backup_client_encryption": {
+        "name": "Chiffrement des sauvegardes",
+        "description": "L’onglet Chiffrement de la page des sauvegardes."
+      },
+      "backup_vm_restore_new": {
+        "name": "Restauration de VM",
+        "description": "Restaurer une sauvegarde sous forme de nouvelle machine virtuelle Hyper-V."
+      },
+      "backup_instant_boot": {
+        "name": "Démarrage instantané",
+        "description": "Démarrer une machine virtuelle directement à partir d’une sauvegarde."
+      },
+      "hp_warranty_collection": {
+        "name": "Collecte de la garantie HP",
+        "description": "Collecter les détails de garantie HP depuis l’appareil."
+      }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Avis de correctifs",
+    "description": "Versions qui échouent sur les appareils de plusieurs partenaires. Les candidats apparaissent ici pour examen.",
+    "note": "Les candidats sont calculés pour examen et ne sont pas appliqués tant qu'ils ne sont pas activés. Un avis actif s'affiche chez tout partenaire ayant ce paquet dans son parc, jusqu'à son expiration ou son retrait.",
+    "loading": "Chargement des avis de correctifs",
+    "loadFailed": "Impossible de charger les avis de correctifs.",
+    "refreshFailed": "La liste n'a pas pu être actualisée. Dernier résultat affiché.",
+    "unauthorized": "Les avis de correctifs sont réservés aux administrateurs de la plateforme.",
+    "empty": "Aucun avis pour le moment.",
+    "columns": {
+      "package": "Paquet",
+      "version": "Version",
+      "severity": "Gravité",
+      "state": "État",
+      "partners": "Partenaires",
+      "devices": "Appareils",
+      "expires": "Expire",
+      "actions": "Actions"
+    },
+    "severity": {
+      "removes_app": "Supprime l'application",
+      "fails_to_install": "Échec de l'installation"
+    },
+    "state": {
+      "candidate": "Candidat",
+      "active": "Actif",
+      "withdrawn": "Retiré",
+      "expired": "Expiré"
+    },
+    "activate": "Activer",
+    "withdraw": "Retirer",
+    "activateRow": "Activer {{packageId}} {{version}}",
+    "withdrawRow": "Retirer {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Activer cet avis ?",
+      "message": "{{packageId}} {{version}} s'affichera comme avis Breeze chez tout partenaire ayant ce paquet dans son parc."
+    },
+    "withdrawDialog": {
+      "title": "Retirer cet avis",
+      "explain": "{{packageId}} {{version}} cesse de s'afficher chez les partenaires. Indiquez la raison pour le journal d'audit.",
+      "reasonLabel": "Raison",
+      "reasonPlaceholder": "Pourquoi cet avis est retiré",
+      "reasonHint": "Au moins {{min}} caractères.",
+      "submit": "Retirer l'avis"
+    },
+    "toasts": {
+      "activated": "Avis activé pour {{packageId}} {{version}}",
+      "withdrawn": "Avis retiré pour {{packageId}} {{version}}",
+      "published": "Avis approuvé pour publication : {{packageId}} {{version}}",
+      "unpublished": "Approbation de publication révoquée pour {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Activer ou retirer un avis exige une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+      "activateFailed": "Impossible d'activer l'avis",
+      "withdrawFailed": "Impossible de retirer l'avis",
+      "publishFailed": "Impossible d'approuver l'avis pour publication",
+      "unpublishFailed": "Impossible de révoquer l'approbation de publication"
+    },
+    "publish": "Approuver pour publication",
+    "unpublish": "Révoquer l'approbation",
+    "publishRow": "Approuver {{packageId}} {{version}} pour publication",
+    "unpublishRow": "Révoquer l'approbation de publication de {{packageId}} {{version}}",
+    "publishedLabel": "Approuvé pour publication",
+    "publishConfirm": {
+      "title": "Approuver cet avis pour publication ?",
+      "message": "{{packageId}} {{version}} sera inclus lors de la prochaine publication du flux d'avis signé. Toute installation Breeze qui récupère le flux mettra alors cette version en attente. La publication nécessite toujours l'exécution du workflow du flux."
     }
   }
 }

@@ -18,6 +18,12 @@ vi.mock('./complianceAlertReconcileTrigger', () => ({
   scheduleComplianceAlertReconcile: scheduleMock,
 }));
 
+// This suite pins the reconciles; the PAM in-effect check is pinned in
+// configurationPolicy.pamInEffect.test.ts.
+vi.mock('./configPolicyPamLink', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
+  assertPamInEffectChangeAuthorized: vi.fn(async () => undefined),
+}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -55,7 +61,8 @@ const DISTINCT = { items: [item('Baseline'), item('Other')] };
 function chain(rows: unknown[]) {
   const c: any = {};
   for (const m of ['from', 'where', 'set', 'values', 'onConflictDoNothing', 'innerJoin']) c[m] = vi.fn(() => c);
-  c.limit = vi.fn(() => Promise.resolve(rows));
+  // updateFeatureLink reads its link with .limit(1).for('update').
+  c.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
   c.returning = vi.fn(() => Promise.resolve(rows));
   c.for = vi.fn(() => Promise.resolve(rows));
   c.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
@@ -171,7 +178,7 @@ describe('config writes that can make a compliance rule stop applying schedule a
 
   it('but not saving an unrelated feature', async () => {
     mockTx({ ...COMPLIANCE_LINK, featureType: 'pam', inlineSettings: {} });
-    await updateFeatureLink(LINK_ID, { inlineSettings: { uacInterceptionEnabled: false } }, POLICY_ID);
+    await updateFeatureLink(LINK_ID, { inlineSettings: { uacInterceptionEnabled: false } }, POLICY_ID, undefined, undefined, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
     expect(scheduleMock).not.toHaveBeenCalled();
   });
 

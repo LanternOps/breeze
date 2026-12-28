@@ -101,13 +101,13 @@ describe('user risk retention worker', () => {
     createUserRiskRetentionWorker();
 
     const result = await capturedWorkerProcessor.current!({
-      data: { retentionDays: 30, batchSize: 5, maxBatches: 3 },
+      data: { retentionDays: 400, batchSize: 5, maxBatches: 3 },
     });
 
     expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(1);
     expect(dbExecuteMock).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({
-      retentionDays: 30,
+      retentionDays: 400,
       deleted: 7,
       batches: 2,
       batchSize: 5,
@@ -123,7 +123,7 @@ describe('user risk retention worker', () => {
     createUserRiskRetentionWorker();
 
     const result = await capturedWorkerProcessor.current!({
-      data: { retentionDays: 30, batchSize: 5, maxBatches: 2 },
+      data: { retentionDays: 400, batchSize: 5, maxBatches: 2 },
     });
 
     expect(dbExecuteMock).toHaveBeenCalledTimes(2);
@@ -145,7 +145,7 @@ describe('user risk retention worker', () => {
     createUserRiskRetentionWorker();
 
     await capturedWorkerProcessor.current!({
-      data: { retentionDays: 30, batchSize: 5, maxBatches: 2 },
+      data: { retentionDays: 400, batchSize: 5, maxBatches: 2 },
     });
 
     expect(warn).toHaveBeenCalledTimes(1);
@@ -160,10 +160,23 @@ describe('user risk retention worker', () => {
     createUserRiskRetentionWorker();
 
     await capturedWorkerProcessor.current!({
-      data: { retentionDays: 30, batchSize: 5, maxBatches: 2 },
+      data: { retentionDays: 400, batchSize: 5, maxBatches: 2 },
     });
 
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+  // A longer window is always kept as asked: no cap shortens it. Only a value
+  // past any date a row could carry is held at the representable bound, which
+  // deletes exactly the same rows (none older than that bound exist).
+  it('keeps a job\'s window above ten years as asked, and a window past any real date without failing', async () => {
+    dbExecuteMock.mockResolvedValue({ rowCount: 0 });
+    createUserRiskRetentionWorker();
+
+    const long = await capturedWorkerProcessor.current!({ data: { retentionDays: 5000, batchSize: 4, maxBatches: 1 } });
+    expect(long).toMatchObject({ retentionDays: 5000 });
+
+    const huge = await capturedWorkerProcessor.current!({ data: { retentionDays: 1e12, batchSize: 4, maxBatches: 1 } });
+    expect((huge as { retentionDays: number }).retentionDays).toBeGreaterThanOrEqual(365_000);
   });
 });

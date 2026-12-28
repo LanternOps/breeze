@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { useTranslation } from "react-i18next";
 import MaturityBadge from '../shared/MaturityBadge';
 import "@/lib/i18n";
@@ -27,6 +28,7 @@ const LEGACY_TABS: {
   },
 ];
 export default function EdrPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [hashTab, setActiveTab] = useHashState<EdrTab>("sentinelone", (h) =>
@@ -139,14 +141,14 @@ export default function EdrPage() {
         <div
           data-testid="edr-other-status-error"
           role="alert"
-          className="flex items-center gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+          className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/15 px-3 py-2 text-sm text-warning-ink"
         >
           <span>{t("securityOtherEdr.statusError")}</span>
           <button
             type="button"
             data-testid="edr-other-status-retry"
             onClick={() => setStatusAttempt((n) => n + 1)}
-            className="rounded-md border border-amber-400 bg-white px-2 py-1 text-xs font-medium text-amber-900"
+            className="rounded-md border border-warning/40 bg-background px-2 py-1 text-xs font-medium text-warning-ink"
           >
             {t("common:actions.retry")}
           </button>

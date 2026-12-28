@@ -39,6 +39,7 @@ vi.mock('../db/schema', () => ({
   devices: {
     id: 'id',
     hostname: 'hostname',
+    displayName: 'displayName',
     orgId: 'orgId',
     siteId: 'siteId',
   },
@@ -1072,6 +1073,109 @@ describe('huntress routes', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ accepted: true, integrationId: WEBHOOK_INTEGRATION_ID });
       expect(ingestHuntressWebhookPayload).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('GET /incidents device link', () => {
+    // A stored device link is shown only while that device is in the incident's own organization: the device
+    // is joined on both its id and the incident's org, and the id returned is the joined device's, not the
+    // stored column. (This file's schema mock names columns by bare strings, so the compiled join carries
+    // them as parameters.)
+    it('joins the device on the incident org and returns the joined device id', async () => {
+      const captured: { projection?: Record<string, unknown>; join?: unknown } = {};
+      vi.mocked(db.select).mockImplementationOnce(((projection: Record<string, unknown>) => {
+        captured.projection = projection;
+        return {
+          from: vi.fn(() => ({
+            leftJoin: vi.fn((_table: unknown, on: unknown) => {
+              captured.join = on;
+              return {
+                where: vi.fn(() => ({
+                  orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(async () => []) })) })),
+                })),
+              };
+            }),
+          })),
+        };
+      }) as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({ where: vi.fn(async () => [{ count: 0 }]) })),
+      } as any);
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set());
+
+      const res = await app.request('/huntress/incidents');
+
+      expect(res.status).toBe(200);
+      const { PgDialect } = await import('drizzle-orm/pg-core');
+      const join = new PgDialect().sqlToQuery(captured.join as never);
+      // devices.id = incident.deviceId AND devices.orgId = incident.orgId
+      expect(join.params).toEqual(['deviceId', 'id', 'orgId', 'orgId']);
+      expect(captured.projection?.deviceId).toBe('id');
+    });
+    it('returns the device display name beside the hostname; an incident with no readable device keeps both null', async () => {
+      const captured: { projection?: Record<string, unknown> } = {};
+      vi.mocked(db.select).mockImplementationOnce(((projection: Record<string, unknown>) => {
+        captured.projection = projection;
+        return {
+          from: vi.fn(() => ({
+            leftJoin: vi.fn(() => ({
+              where: vi.fn(() => ({
+                orderBy: vi.fn(() => ({
+                  limit: vi.fn(() => ({
+                    offset: vi.fn(async () => [
+                      { id: 'i1', integrationId: 'int-1', deviceId: 'd1', deviceHostname: 'pc-01', deviceDisplayName: 'Front desk' },
+                      { id: 'i2', integrationId: 'int-1', deviceId: null, deviceHostname: null, deviceDisplayName: null },
+                    ]),
+                  })),
+                })),
+              })),
+            })),
+          })),
+        };
+      }) as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({ where: vi.fn(async () => [{ count: 2 }]) })),
+      } as any);
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set(['int-1']));
+
+      const res = await app.request('/huntress/incidents');
+
+      expect(res.status).toBe(200);
+      expect(captured.projection?.deviceHostname).toBe('hostname');
+      expect(captured.projection?.deviceDisplayName).toBe('displayName');
+      const body = await res.json();
+      expect(body.data[0]).toMatchObject({ deviceHostname: 'pc-01', deviceDisplayName: 'Front desk' });
+      expect(body.data[1]).toMatchObject({ deviceId: null, deviceHostname: null, deviceDisplayName: null });
+    });
+    // The count query does not join devices, so the deviceId filter itself must require the device to be in
+    // the incident's org: a stored link to a device that has since moved to another org must not match.
+    it('matches the deviceId filter only against a device in the incident org', async () => {
+      const captured: { where?: unknown; countWhere?: unknown } = {};
+      vi.mocked(db.select).mockImplementationOnce((() => ({
+        from: vi.fn(() => ({
+          leftJoin: vi.fn(() => ({
+            where: vi.fn((w: unknown) => {
+              captured.where = w;
+              return { orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(async () => []) })) })) };
+            }),
+          })),
+        })),
+      })) as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({ where: vi.fn(async (w: unknown) => { captured.countWhere = w; return [{ count: 0 }]; }) })),
+      } as any);
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set());
+
+      const res = await app.request('/huntress/incidents?deviceId=22222222-2222-2222-2222-222222222222');
+
+      expect(res.status).toBe(200);
+      const { PgDialect } = await import('drizzle-orm/pg-core');
+      const where = new PgDialect().sqlToQuery(captured.countWhere as never);
+      expect(where.sql).toMatch(/exists \(select 1 from \$\d+ where \$\d+ = \$\d+ and \$\d+ = \$\d+\)/);
+      // devices.id = incident.deviceId AND devices.orgId = incident.orgId
+      const at = where.params.indexOf('22222222-2222-2222-2222-222222222222');
+      expect(where.params.slice(at + 2, at + 6)).toEqual(['id', 'deviceId', 'orgId', 'orgId']);
+      expect(captured.where).toBe(captured.countWhere);
     });
   });
 

@@ -9,7 +9,7 @@ const RELEASED_CONTEXT = { releaseDecision: RELEASED_INTENT_DECISION };
 import { createSessionPostToolUse, createSessionPreToolUse, intentCreationRefusal, runPreFlightChecks, safeParseJson, settleApprovalWaits } from './aiAgentSdk';
 import { flushDeferredToolFailureFlags } from './aiSessionAutoFlag';
 import { classifyChatReadOnlyDeviceEventLogRead, classifyChatReadOnlyEventLogsQuery } from './aiChatEventLogsReadOnly';
-import { db } from '../db';
+import { db, withDbAccessContext } from '../db';
 import { aiToolExecutions } from '../db/schema';
 import { checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirements } from './aiGuardrails';
 import { checkTenantToolRateLimit } from './toolSources/guardrails';
@@ -31,6 +31,15 @@ const mockResolveLiveSessionToolAuthority = vi.fn(async (session: any): Promise<
   auth: session.auth,
   toolAuth: session.toolAuth ?? session.auth,
 }));
+const mockResolveDeviceTarget = vi.hoisted(() => vi.fn());
+const mockResolveApprovalOrgName = vi.hoisted(() => vi.fn());
+// Only what needs the tool registry is stubbed; the rules on top of it are real.
+vi.mock('./actionIntents/intentDeviceTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actionIntents/intentDeviceTarget')>()),
+  resolveIntentDeviceTarget: (...args: unknown[]) => mockResolveDeviceTarget(...args),
+  deviceArgsFor: async () => [],
+}));
+
 vi.mock('./aiSessionLiveAuthority', () => ({
   resolveLiveSessionToolAuthority: (...args: unknown[]) => (mockResolveLiveSessionToolAuthority as any)(...args),
 }));
@@ -47,7 +56,10 @@ vi.mock('./actionIntents/aiDesignIntentTarget', () => ({
   resolveAiDesignIntentTarget: mockResolveDesignTarget,
 }));
 const mockResolveRowTarget = vi.hoisted(() => vi.fn());
-vi.mock('./actionIntents/intentRowTarget', () => ({ resolveIntentRowTarget: mockResolveRowTarget }));
+vi.mock('./actionIntents/intentRowTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actionIntents/intentRowTarget')>()),
+  resolveIntentRowTarget: mockResolveRowTarget,
+}));
 
 vi.mock('../db', () => ({
   runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
@@ -163,6 +175,8 @@ vi.mock('./aiAgentSdkTools', () => ({
     browse_device_event_log: 1,
     // #4883: the handler behind script builder's `execute_script_on_device`.
     run_script: 3,
+    // #14795: `remove` reaches Tier 3 via its action (stubbed through checkGuardrails); the card lists its devices.
+    manage_software_inventory: 1,
     // Network-isolation W13 (#10101): four-eyes release.
     release_containment: 3,
     // W16 PR A (#6786): the launch tools, and a control that also names an org.
@@ -179,6 +193,12 @@ vi.mock('./aiAgentSdkTools', () => ({
     s1_threat_action: 3,
     // #11674: a public ticket reply's approval card names the ticket.
     manage_tickets: 2,
+    // Tools that name their target as a device, and a chat-only tool that names its org.
+    edr_endpoint_action: 3,
+    manage_patches: 1,
+    manage_services: 1,
+    s1_isolate_device: 3,
+    m365_revoke_sessions: 3,
     // #12149: the topology investigation's inline tier-3 diagnostic.
     diagnose_connectivity: 3,
   },
@@ -340,8 +360,22 @@ vi.mock('./actionIntents/approvalCardContext', async (importOriginal) => {
   return {
     ...actual,
     resolveApprovalTicketContext: async (...args: unknown[]) => (await mockResolveApprovalTicketContext(...args)) ?? null,
+    resolveApprovalOrgName: async (...args: unknown[]) => (await mockResolveApprovalOrgName(...args)) ?? null,
   };
 });
+
+// #14795: the chat card's removal device list (resolved under the caller's reach; real-Postgres proof in
+// softwareRemovalApprovalDevices.integration.test.ts).
+const mockResolveCallerRemovalDeviceList = vi.fn();
+vi.mock('./approvals/removalDeviceList', () => ({
+  resolveCallerRemovalDeviceList: async (...args: unknown[]) => (await mockResolveCallerRemovalDeviceList(...args)) ?? null,
+}));
+
+// #14640: the organization's name on a stop_removal / keep_removing_off card (read under the caller's reach).
+const mockResolveInventoryActionOrgName = vi.fn();
+vi.mock('./actionIntents/approvalOrgName', () => ({
+  resolveInventoryActionOrgName: async (...args: unknown[]) => (await mockResolveInventoryActionOrgName(...args)) ?? null,
+}));
 
 vi.mock('./sentry', () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
@@ -2261,6 +2295,70 @@ describe('createSessionPreToolUse', () => {
       expect(intentArgs.reason).toBe('Post PUBLIC comment on ticket #2aad0601... (customer-visible; emails the requester)');
     });
 
+    it('sends the removal device list, read under the call\'s own reach, on the approval card (#14795)', async () => {
+      vi.mocked(checkGuardrails).mockReturnValue({
+        allowed: true,
+        tier: 3,
+        requiresApproval: true,
+        description: 'Manage software inventory: remove',
+      } as any);
+      const deviceList = {
+        orgName: 'Acme Dental', total: 2, notViewable: 1, notFound: 0,
+        devices: [{ id: '8f14580d-1111-4222-8333-444455556666', displayName: 'Front desk', hostname: 'fd-01' }],
+      };
+      mockResolveCallerRemovalDeviceList.mockResolvedValue(deviceList);
+      mockInsertReturning({ id: 'exec-r' });
+      mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-r', approvalRequestIds: ['appr-r'] }));
+      mockWaitForIntentDecision.mockResolvedValue('rejected');
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+      } as any);
+      const session = makeActiveSession({ approvalMode: 'auto_approve' });
+      const input = {
+        action: 'remove', orgId: session.orgId, softwareName: 'Zoom',
+        deviceIds: ['8f14580d-1111-4222-8333-444455556666', '9a14580d-1111-4222-8333-444455556666'],
+      };
+
+      await createSessionPreToolUse(session)('manage_software_inventory', input);
+
+      expect(mockResolveCallerRemovalDeviceList).toHaveBeenCalledWith(
+        'manage_software_inventory', input, session.orgId, session.toolAuth ?? session.auth,
+      );
+      expect(publishedApprovalRequired(session).deviceList).toEqual(deviceList);
+      // The impact line rides on the card too, so the count survives a list that could not be loaded.
+      // As its own sentence after the headline (the headline has no closing punctuation).
+      expect(publishedApprovalRequired(session).description)
+        .toBe('Manage software inventory: remove. Uninstalls "Zoom" from the 2 listed devices, and from no other device. An uninstall cannot be undone.');
+    });
+
+    it.each([
+      ['keep_removing_off', 'keep removing off', 'Turns keep removing off for "Zoom" in "Acme Dental" and cancels its queued automatic uninstalls.'
+        + ' The application is not taken off the Default Blocklist. Removals a person started are not stopped.'],
+      ['stop_removal', 'stop removal', 'Stops the running removals of "Zoom" in "Acme Dental": uninstalls no device has started are cancelled.'
+        + ' Nothing is reinstalled, and keep removing stays as it is.'],
+    ])('says on the %s approval card which application, in which organization, and what happens (#14640)', async (action, words, detail) => {
+      vi.mocked(checkGuardrails).mockReturnValue({
+        allowed: true, tier: 3, requiresApproval: true, description: `Manage software inventory: ${words}`,
+      } as any);
+      mockResolveInventoryActionOrgName.mockResolvedValue('Acme Dental');
+      mockInsertReturning({ id: 'exec-k' });
+      mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-k', approvalRequestIds: ['appr-k'] }));
+      mockWaitForIntentDecision.mockResolvedValue('rejected');
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+      } as any);
+      const session = makeActiveSession({ approvalMode: 'auto_approve' });
+      const input = { action, orgId: session.orgId, softwareName: 'Zoom' };
+
+      await createSessionPreToolUse(session)('manage_software_inventory', input);
+
+      expect(mockResolveInventoryActionOrgName).toHaveBeenCalledWith(
+        'manage_software_inventory', input, session.orgId, session.toolAuth ?? session.auth,
+      );
+      expect(publishedApprovalRequired(session).description).toBe(`Manage software inventory: ${words}. ${detail}`);
+      mockResolveInventoryActionOrgName.mockReset();
+    });
+
     it('names the device by its display name on the approval card', async () => {
       const deviceId = '8f14580d-1111-4222-8333-444455556666';
       vi.mocked(checkGuardrails).mockReturnValue({
@@ -3116,6 +3214,99 @@ describe('createSessionPreToolUse', () => {
           const result = await createSessionPreToolUse(session)('manage_invoices', { action: 'void', invoiceId: DEVICE });
           expect(result).toMatchObject({ allowed: true });
         });
+      });
+
+      describe('a call that names its target as a device', () => {
+        const guard = (overrides: Record<string, unknown> = {}) => vi.mocked(checkGuardrails).mockReturnValue({
+          allowed: true, tier: 3, requiresApproval: true, approvalScope: 'four_eyes', description: 'Isolate a device', ...overrides,
+        } as any);
+        const call = async (toolName: string, input: Record<string, unknown>, ...orgIds: string[]) => {
+          const auth = reachOf(...orgIds);
+          const session = makeActiveSession({ auth, toolAuth: auth });
+          return { session, result: await createSessionPreToolUse(session)(toolName, input) };
+        };
+
+        beforeEach(() => { guard(); });
+        afterEach(() => {
+          mockResolveDeviceTarget.mockReset();
+          mockResolveApprovalOrgName.mockReset();
+          mockResolveRowTarget.mockReset();
+        });
+
+        it('files the intent in the device\'s org and names that org on the card', async () => {
+          mockResolveDeviceTarget.mockResolvedValue({ kind: 'one', orgId: ORG_2 });
+          mockResolveApprovalOrgName.mockResolvedValue('Acme Dental');
+          const { session } = await call('edr_endpoint_action', { action: 'isolate', deviceId: DEVICE }, 'org-1', ORG_2);
+          expect(mockCreateActionIntent.mock.calls[0]![1]).toMatchObject({ orgId: ORG_2 });
+          expect(publishedApprovalRequired(session).description).toBe('Isolate a device. Organization: Acme Dental.');
+        });
+
+        it('a device of the session org stays there, and the card says nothing extra', async () => {
+          mockResolveDeviceTarget.mockResolvedValue({ kind: 'one', orgId: 'org-1' });
+          const { session } = await call('edr_endpoint_action', { action: 'isolate', deviceId: DEVICE }, 'org-1', ORG_2);
+          expect(mockCreateActionIntent.mock.calls[0]![1]).toMatchObject({ orgId: 'org-1' });
+          expect(mockResolveApprovalOrgName).not.toHaveBeenCalled();
+          expect(publishedApprovalRequired(session).description).toBe('Isolate a device');
+        });
+
+        it.each([
+          ['out of reach', { kind: 'one', orgId: ORG_9 }, 'Access denied to this organization'],
+          ['unknown', { kind: 'unknown', orgIds: [] }, 'Access denied to this organization'],
+          ['unreadable', { kind: 'unreadable' }, 'The target of this action could not be read, so it was not filed.'],
+          ['of several orgs', { kind: 'many', orgIds: ['org-1', ORG_2] }, 'The devices belong to more than one organization, and an approval covers one. Call the tool once per organization.'],
+        ])('refuses devices %s before any approval card', async (_name, target, error) => {
+          mockResolveDeviceTarget.mockResolvedValue(target);
+          const { result } = await call('manage_patches', { action: 'rollback', deviceIds: [DEVICE] }, 'org-1', ORG_2);
+          expect(result).toEqual({ allowed: false, error });
+          expect(mockCreateActionIntent).not.toHaveBeenCalled();
+        });
+
+        it('a supervised call over several orgs, all in reach, stays in the session org', async () => {
+          guard({ approvalScope: 'supervised' });
+          mockResolveDeviceTarget.mockResolvedValue({ kind: 'many', orgIds: ['org-1', ORG_2] });
+          await call('run_script', { scriptId: DEVICE, deviceIds: [DEVICE] }, 'org-1', ORG_2);
+          expect(mockCreateActionIntent.mock.calls[0]![1]).toMatchObject({ orgId: 'org-1' });
+        });
+
+        it('devices outside the org the call names refuse', async () => {
+          mockResolveDeviceTarget.mockResolvedValue({ kind: 'one', orgId: 'org-1' });
+          const { result } = await call('s1_isolate_device', { orgId: ORG_2, deviceIds: [DEVICE] }, 'org-1', ORG_2);
+          expect(result).toEqual({ allowed: false, error: 'The devices do not belong to the organization this call names. Use the organization of the devices.' });
+          expect(mockCreateActionIntent).not.toHaveBeenCalled();
+        });
+
+        it('a Helper session, whose call is forced onto its own device, is not judged by the id it wrote', async () => {
+          mockResolveDeviceTarget.mockResolvedValue({ kind: 'unknown', orgIds: [] });
+          const auth = { ...reachOf('org-1'), helperDeviceId: DEVICE } as any;
+          const result = await createSessionPreToolUse(makeActiveSession({ auth, toolAuth: auth }))('execute_command', { deviceId: ORG_9, commandType: 'list_processes' });
+          expect(mockResolveDeviceTarget).not.toHaveBeenCalled();
+          expect(result).not.toMatchObject({ error: 'Access denied to this organization' });
+        });
+
+        it('reads the card\'s device under the call\'s own reach, not the session org', async () => {
+          mockResolveDeviceTarget.mockResolvedValue({ kind: 'one', orgId: ORG_2 });
+          vi.mocked(withDbAccessContext).mockClear();
+          await call('edr_endpoint_action', { action: 'isolate', deviceId: DEVICE }, 'org-1', ORG_2);
+          expect(vi.mocked(withDbAccessContext).mock.calls.map(([context]) => context))
+            .toContainEqual(expect.objectContaining({ scope: 'partner', accessibleOrgIds: ['org-1', ORG_2] }));
+        });
+
+        it('a call that files no intent reads no device here', async () => {
+          guard({ tier: 1, requiresApproval: false, readOnly: true });
+          await call('manage_services', { action: 'list', deviceId: DEVICE }, 'org-1');
+          expect(mockResolveDeviceTarget).not.toHaveBeenCalled();
+        });
+      });
+
+      it('a chat-only tool that names its org files its intent there and names that org on the card', async () => {
+        mockResolveApprovalOrgName.mockResolvedValue('Acme Dental');
+        const auth = reachOf('org-1', ORG_2);
+        const session = makeActiveSession({ auth, toolAuth: auth });
+        await createSessionPreToolUse(session)('m365_revoke_sessions', { orgId: ORG_2, userIdentifier: 'a@b.test' });
+        const filed = mockCreateActionIntent.mock.calls[0]![1] as { orgId: string; reason: string };
+        expect(filed.orgId).toBe(ORG_2);
+        expect(filed.reason).toBe('Revoke all M365 sessions for a@b.test on Acme Dental.');
+        mockResolveApprovalOrgName.mockReset();
       });
 
       it('set_sensitive_access naming an org out of reach refuses before any approval card (#11181)', async () => {
@@ -4654,10 +4845,25 @@ describe('createSessionPostToolUse', () => {
     expect((setCall![0] as any).delegantToolCallId).toBe('tc-456');
   });
 
-  it('attributes the tool-use audit event to the session org, not the (possibly null) login auth.orgId — #3087 regression guard', async () => {
-    // Partner-scope logins carry auth.orgId === null. Before #3087 the audit
-    // write used auth.orgId directly, which left device-bound tool executions
-    // by partner techs with no org attribution on the audit trail.
+  it('records a device-bound session\'s call in its org, though the login has none (#3087)', async () => {
+    const session = makeActiveSession({
+      orgId: 'session-org',
+      auth: makeAuth({ orgId: null, scope: 'partner' }),
+      toolAuth: makeAuth({ orgId: 'session-org', scope: 'partner', accessibleOrgIds: ['session-org'] }),
+      auditSnapshot: { requestId: 'req-1' } as any,
+    });
+    await createSessionPostToolUse(session)('query_devices', { marker: 'x' }, JSON.stringify({ status: 'completed' }), false, 5);
+    expect(mockWriteAuditEvent).toHaveBeenCalledWith(undefined, expect.objectContaining({ orgId: 'session-org', action: 'ai.tool.query_devices' }));
+  });
+
+  it('records a call of a chat that reaches several orgs in the org it named, never in the session org by default', async () => {
+    const auth = makeAuth({ orgId: null, scope: 'partner', accessibleOrgIds: ['session-org', 'org-named'] });
+    const session = makeActiveSession({ orgId: 'session-org', auth, toolAuth: auth, auditSnapshot: { requestId: 'req-1' } as any });
+    await createSessionPostToolUse(session)('query_devices', { orgId: 'org-named' }, JSON.stringify({ status: 'completed' }), false, 5);
+    expect(mockWriteAuditEvent).toHaveBeenCalledWith(undefined, expect.objectContaining({ orgId: 'org-named', action: 'ai.tool.query_devices' }));
+  });
+
+  it('records a call that names no org with the partner, never without an owner', async () => {
     const session = makeActiveSession({
       orgId: 'session-org',
       auth: makeAuth({ orgId: null, scope: 'partner' }),
@@ -4673,7 +4879,8 @@ describe('createSessionPostToolUse', () => {
     expect(mockWriteAuditEvent).toHaveBeenCalledWith(
       undefined,
       expect.objectContaining({
-        orgId: 'session-org',
+        orgId: null,
+        partnerId: 'partner-1',
         action: 'ai.tool.query_devices',
       }),
     );

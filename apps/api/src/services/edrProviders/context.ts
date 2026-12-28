@@ -8,7 +8,8 @@ import type { EdrAdapterContext, EdrProviderAdapter } from './types';
 /**
  * Build the per-run adapter context: host-allowlisted fetch, a Redis budget
  * keyed by the credential fingerprint (so two connections holding one key share
- * a budget) and a FRESH runCache. A sync run builds ONE context and reuses it
+ * a budget; an adapter's `providerBudget` adds windows shared by the whole
+ * provider) and a FRESH runCache. A sync run builds ONE context and reuses it
  * for every tenant so connection-wide memoized calls are made once per run.
  * Redis unavailable -> the limiter fails closed.
  */
@@ -41,6 +42,9 @@ export function buildEdrAdapterContext(
       fingerprint: credentialFingerprint(adapter.key, null, o.creds),
       budget: adapter.capabilities.requestBudget,
       operationBudgets: adapter.capabilities.operationBudgets,
+      ...(adapter.capabilities.providerBudget
+        ? { providerKey: adapter.key, providerBudget: adapter.capabilities.providerBudget }
+        : {}),
       ...(o.maxWaitMs !== undefined ? { maxWaitMs: o.maxWaitMs } : {}),
     }),
     runCache: new Map(),

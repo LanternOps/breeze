@@ -33,6 +33,8 @@ Related skills, not repeated here: `feature-pipeline` (intake and gates),
 2. `claude agents` and `claude-dispatch ls` — other orchestrators' sessions count
    against the host. Cap **~8 heavy fixers** machine-wide (13 sonnet fixers → load 66;
    36 parallel tsc → load 48 + 6 GB swap). Load 2.5 with 3 live sessions = room for 5.
+   Run heavy commands through
+   `scripts/dev/heavy -- <command>` across worktrees. Exit 75 means retry later.
 3. `claude-dispatch usage` — pick the account yourself and always pass
    `--account <letter>`: b, c or d (separate Max subscriptions;
    burn the soonest-reset first, skip ≥80% 5h). **Never a** (breezermm — retired
@@ -51,9 +53,11 @@ Related skills, not repeated here: `feature-pipeline` (intake and gates),
 ## Dispatch
 
 ```bash
-claude-dispatch run --slug wave-<sub#> --prompt-file <brief.md> --agent issue-fixer --model <tier> --account auto
+claude-dispatch run --slug wave-<sub#> --prompt-file <brief.md> --agent issue-fixer --model <tier> --account <letter> --mcp none
 # issue: same, slug fix-<issue#>
 ```
+
+Use `--mcp none` for workers without browser tasks and `--mcp all` for browser workers.
 
 Default mode is `claude --bg -w <slug>`: the worktree is claude-managed and
 `--branch` is ignored there, so the brief must name the branch the fixer creates —
@@ -100,7 +104,8 @@ ownership (parallel waves must be file-disjoint), the PARALLEL GROUPS and Sonnet
 list from the plan, the migration slot, the exact test commands, `Closes #<sub-issue>`
 in the PR body, and these three lines verbatim:
 
-- "Open the PR, run `/pr-review-toolkit:review-pr`, post the review summary, STOP.
+- "Implement, get `pnpm pre-pr` green, run `/pr-review-toolkit:review-pr` on the local
+  branch diff, fix findings, push, open the PR with its final title and body, post the review summary, STOP.
   Do not merge, do not close the issue."
 - "If the premise does not hold, ABORT and report — do not improvise."
 - "Do not start background CI pollers and never `pkill -f`; watching CI is the
@@ -113,10 +118,10 @@ in the PR body, and these three lines verbatim:
 
 | Event | Action |
 |---|---|
-| Fixer died on `session limit` 429 | Its branch and transcript persist. Resume: `claude-dispatch run --resume <sid> …` or `SendMessage` to the same agent with "resume where you stopped + remaining steps". Re-dispatch fresh only if the transcript is gone. If only the review step is missing and the code is pushed, run `/pr-review-toolkit:review-pr` on the PR yourself and post the summary. |
+| Fixer died on `session limit` 429 | Its branch and transcript persist. Resume: `claude-dispatch run --resume <sid> …` or `SendMessage` to the same agent with "resume where you stopped + remaining steps". Re-dispatch fresh only if the transcript is gone. Resume at the first unfinished step in the brief. If only the review step is missing and the code is pushed, run `/pr-review-toolkit:review-pr` on the PR yourself and post the summary. |
 | Fixer idle with nothing committed | It backgrounded codex or a poller and "waited". Resume with "run it in the foreground". |
 | PR `CONFLICTING` with a huge conflict count | Stacked on a squash-merged parent. `git rebase --onto origin/main <last-parent-commit>`, never hand-resolve. |
-| Fixer reports "done" | Verify: branch pushed, PR exists, commits on the right branch, review comment posted, CI actually ran. A PR based on a sibling branch gets NO CI (`ci.yml` triggers on `main` only); dispatch it: `gh workflow run CI --ref <branch>`. |
+| Fixer reports "done" | Verify: branch pushed, PR exists, commits on the right branch, review comment posted, CI actually ran. A plain sibling-based PR outside a native stack gets NO CI (`ci.yml` triggers on `main` only); dispatch it: `gh workflow run CI --ref <branch>`. |
 
 ## Land — the merge gate
 
@@ -133,8 +138,7 @@ Merge yourself when **all** of these hold. No board ask, no second review round.
    Cancelled ≠ green. `gh pr checks` and `mergeStateStatus` are not the signal
    (admin bypass makes them meaningless). Trivy exemptions apply to Security Scanning
    only, never to CI.
-3. Base is `main` (stacked PR → retarget or merge the parent first; its green was
-   never CI).
+3. Base is `main`, or the PR is a layer of a native stack (`docs/agents/stacked-prs.md`). A plain sibling-based PR → retarget or merge the parent first; its green was never CI. Wave PRs stay based on `main` until a code stack has been through the queue.
 4. Not on the hold list.
 
 **Hold and put on the board instead when:** an unresolved review finding touches
@@ -142,7 +146,8 @@ tenancy/RLS, auth, billing, migrations, or agent-shipped code; the wave is marke
 Todd gate in the plan; the PR belongs to another session; or the change needs a prod
 preflight before it is safe on main.
 
-Then, in order:
+For a native stack, merge with `gh stack merge <top-pr> --yes` (see `docs/agents/stacked-prs.md`).
+For a standalone PR:
 
 ```bash
 gh pr merge <N> --repo LanternOps/breeze        # enqueues; NEVER --admin, no strategy flag
@@ -216,7 +221,7 @@ sessions (account health, a new trap), never the procedure.
 | "Tenancy PR, I'll add one more review to be safe" | One review round per change. review-pr ran and CI is green → merge. Hold only on an unresolved finding. |
 | "I'll ask Todd whether to merge" | Todd delegated the merge. Asking costs six hours. Merge or hold per the gate. |
 | "`gh pr checks` is all green" | Per-job colour merged two red PRs on 08-28. Use the head-SHA `CI` workflow conclusion. |
-| "Two at a time to be careful" | Host cap is ~8 heavy fixers; under-dispatching wastes the day. Read the load. |
+| "Two at a time to be careful" | Host cap is ~8 heavy fixers; under-dispatching wastes the day. Read the load; heavy commands queue on the shared slots. |
 | "I'll use in-session Agent for the waves" | Waves run as `claude-dispatch --bg` issue-fixers in their own worktrees and account profiles; Agent inherits one account and one context. |
 | "The fixer died, dispatch a fresh one" | Its branch and transcript persist. Resume first. |
 | "I'll tag `p` in a batch later" | Batch passes miss shipped items (7 closed features were unlabelled on 09-05 and never appeared in Shipped). Tag at register, move at promote. |

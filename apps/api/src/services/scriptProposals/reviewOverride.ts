@@ -14,6 +14,7 @@ import { stepUpRequiredBody } from '../stepUpRequiredBody';
 import { deliverDeferredDispatch } from '../scriptDeferredDelivery';
 import { dispatchScriptToDevice } from '../scriptDispatch';
 import { captureException } from '../sentry';
+import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../tenantWorkEligibility';
 import { proposalDispatchSnapshot } from './dispatchSnapshot';
 import { transitionProposal } from './proposals';
 import { loadProposalRequesterUserId, loadProposalRow } from './queries';
@@ -108,7 +109,8 @@ export type ReviewOverrideRefusal = {
 
 export type ReviewOverrideDeviceResult =
   | { deviceId: string; ok: true; executionId: string | null | undefined; commandId: string | null | undefined }
-  | { deviceId: string; ok: false; error: string };
+  // `code` is set when the device's organization or partner is not active.
+  | { deviceId: string; ok: false; error: string; code?: typeof TENANT_INACTIVE_COMMAND_REFUSAL_CODE };
 
 export type ReviewOverrideRunResult =
   | { ok: true; status: 'executed'; results: ReviewOverrideDeviceResult[] }
@@ -351,7 +353,12 @@ async function dispatchToTargets(
         })));
       const dispatch = await deliverDeferredDispatch(created, { deviceId, tool: 'script_proposal_review_override' });
       if (!dispatch.ok) {
-        results.push({ deviceId, ok: false, error: dispatch.error });
+        results.push({
+          deviceId,
+          ok: false,
+          error: dispatch.error,
+          ...(isTenantInactiveRefusal(dispatch) ? { code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE } : {}),
+        });
         continue;
       }
       results.push({ deviceId, ok: true, executionId: dispatch.executionId, commandId: dispatch.commandId });

@@ -46,7 +46,8 @@ const cooldownLogInterval = 2 * time.Minute
 // desktopHelperReconnectPolicy tunes the reconnect loop for macOS.
 //
 // This is deliberately far more eager than the Windows/Linux user-helper's
-// 30s floor (internal/userhelper.defaultMinBackoff). The failure this helper
+// 30s floor (internal/userhelper.UserHelperReconnectPolicy), which gets only
+// one fast reconnect after a healthy connection drops (#12792). The failure this helper
 // actually sees in the field is a transient IPC gap — the agent restarting
 // and recreating the socket, or a sleep/wake ordering hiccup — which clears
 // in seconds. Every second spent disconnected is a second the device reports

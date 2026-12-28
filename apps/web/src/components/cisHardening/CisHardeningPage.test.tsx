@@ -1,9 +1,10 @@
 import '@/lib/i18n';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CisHardeningPage from './CisHardeningPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -149,5 +150,103 @@ describe('CisHardeningPage naming and test ids (#9606)', () => {
     expect(screen.getByTestId('cis-summary-failing-devices')).toHaveTextContent('2');
     expect(screen.getByTestId('cis-summary-active-baselines')).toHaveTextContent('4');
     expect(screen.getByTestId('cis-summary-pending-remediations')).toHaveTextContent('4');
+  });
+});
+
+describe('CisHardeningPage shows only a score that was measured', () => {
+  const answer = (summary: unknown, ok = true, status = 200) =>
+    ({
+      ok,
+      status,
+      statusText: ok ? 'OK' : 'ERROR',
+      json: async () => ({ summary, pagination: { total: 0 } })
+    }) as unknown as Response;
+  const scanned = { devicesAudited: 2, averageScore: 0, failingDevices: 2, compliantDevices: 0 };
+
+  beforeEach(() => {
+    orgStoreState.currentOrgId = 'org-1';
+    fetchWithAuthMock.mockReset();
+  });
+
+  it('says that nothing was scanned yet when there is no score', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      answer({ devicesAudited: 0, averageScore: null, failingDevices: 0, compliantDevices: 0 })
+    );
+    render(<CisHardeningPage />);
+
+    const score = await screen.findByTestId('cis-summary-average-score');
+    expect(score).toHaveTextContent('Nothing scanned yet');
+    expect(score).not.toHaveTextContent('%');
+    expect(screen.queryByTestId('cis-summary-score-bar')).toBeNull();
+  });
+
+  it('still shows a measured score of 0%', async () => {
+    fetchWithAuthMock.mockResolvedValue(answer(scanned));
+    render(<CisHardeningPage />);
+
+    expect(await screen.findByTestId('cis-summary-average-score')).toHaveTextContent('0%');
+    expect(screen.getByTestId('cis-summary-score-bar')).toBeInTheDocument();
+  });
+
+  it('shows an error with Retry in place of the cards when the summary cannot be read', async () => {
+    fetchWithAuthMock.mockResolvedValue(answer(null, false, 500));
+    render(<CisHardeningPage />);
+
+    expect(await screen.findByTestId('cis-summary-error')).toHaveTextContent('Failed to load CIS data');
+    expect(screen.queryByTestId('cis-summary-average-score')).toBeNull();
+    expect(screen.queryByTestId('cis-summary-failing-devices')).toBeNull();
+    // The tabs read their own data and stay reachable.
+    expect(screen.getByTestId('cis-tab-baselines')).toBeInTheDocument();
+
+    fetchWithAuthMock.mockResolvedValue(answer(scanned));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByTestId('cis-summary-average-score')).toHaveTextContent('0%');
+    expect(screen.queryByTestId('cis-summary-error')).toBeNull();
+  });
+
+  it('replaces numbers read before with the error when a refresh fails', async () => {
+    fetchWithAuthMock.mockResolvedValue(answer(scanned));
+    render(<CisHardeningPage />);
+    await screen.findByTestId('cis-summary-average-score');
+
+    fetchWithAuthMock.mockResolvedValue(answer(null, false, 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(await screen.findByTestId('cis-summary-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('cis-summary-average-score')).toBeNull();
+  });
+});
+
+describe('CisHardeningPage tabs in the link', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/cis-hardening');
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        summary: { devicesAudited: 3, averageScore: 79, failingDevices: 2, compliantDevices: 1 },
+        pagination: { total: 4 }
+      })
+    } as unknown as Response);
+  });
+
+  it('opens the tab that the link names, and starts another tab without its search', async () => {
+    window.history.replaceState(null, '', '#baselines&q=l1&page=2');
+    render(<CisHardeningPage />);
+    const baselines = await screen.findByTestId('cis-tab-baselines');
+    expect(baselines).toHaveAttribute('aria-current', 'page');
+    // The open tab keeps its search.
+    fireEvent.click(baselines);
+    expect(window.location.hash).toBe('#baselines&q=l1&page=2');
+    // The header's organization switch keeps the place, but not the page of the list.
+    expect(orgSwitchKeptHash()).toBe('baselines&q=l1');
+    window.history.replaceState(null, '', '#remediations&status=failed&size=25&page=3&other=1');
+    expect(orgSwitchKeptHash()).toBe('remediations&size=25&status=failed');
+    window.history.replaceState(null, '', '#baselines&q=l1&page=2');
+    fireEvent.click(screen.getByTestId('cis-tab-remediations'));
+    expect(screen.getByTestId('cis-tab-remediations')).toHaveAttribute('aria-current', 'page');
+    expect(window.location.hash).toBe('#remediations');
   });
 });

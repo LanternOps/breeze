@@ -21,6 +21,7 @@ const getJwtClaims = vi.fn(
 );
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => getJwtClaims(),
+  useJwtClaims: () => ({ status: "resolved", claims: getJwtClaims() }),
   loginPathWithNext: () => "/login",
 }));
 vi.mock("../shared/Toast", () => ({

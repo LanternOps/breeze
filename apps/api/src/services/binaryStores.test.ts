@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolve } from 'node:path';
-import { binaryS3Key, binaryStoreDir, binaryVersionedS3Key, isRetainableReleaseVersion, s3SyncTargets } from './binaryStores';
+import { binaryS3Key, binaryStoreDir, binaryVersionedS3Key, isRetainableReleaseVersion, isSameRelease, s3SyncTargets } from './binaryStores';
 
 const KEYS = ['AGENT_BINARY_DIR', 'VIEWER_BINARY_DIR', 'HELPER_BINARY_DIR'] as const;
 
@@ -77,4 +77,9 @@ describe('binaryStores', () => {
       expect(() => binaryVersionedS3Key('agent', version, 'f')).toThrow();
     },
   );
+
+  it('treats a leading v as the same release', () => {
+    expect(isSameRelease('v0.129.0', '0.129.0')).toBe(true);
+    expect(isSameRelease('0.129.0', '0.130.0')).toBe(false);
+  });
 });

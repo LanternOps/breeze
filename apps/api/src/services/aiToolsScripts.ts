@@ -18,6 +18,7 @@
  * - registry_operations (Tier 1): Read or modify Windows registry keys/values
  */
 
+import { LIST_SERVICES_COMMAND, serviceListForAi } from './aiServiceList';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
@@ -44,6 +45,7 @@ import { deliverDeferredDispatch } from './scriptDeferredDelivery';
 import { approvalMethodForRelease, assertProposalRunnable, consumeProposalForUnattendedMcpRun, lockMcpUnattendedLane, lockMcpUnattendedProposalCeiling, mcpUnattendedProposalRefusal, type McpUnattendedRefusal, proposalDispatchSnapshot, transitionProposal } from './scriptProposals';
 import { aiScriptAuthoringEnabled } from '../config/env';
 import { executeScriptSchema, AI_RUN_CONTEXT_JSON_SCHEMA_PROPERTIES } from './scriptRunRequest';
+import { callerMayChooseRunAs, choosesAnotherRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from './scriptRunAsAuthority';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import { captureException } from './sentry';
 import { scriptNeedsVariableScope } from './sourcedParameters';
@@ -624,6 +626,14 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
     return JSON.stringify({ error: 'Script not found or has no content' });
   }
 
+  // Asked again on the row that runs: `checkToolPermission` read it earlier,
+  // and does not judge sessions that carry no role of their own.
+  if (!isUnattendedAgentDispatch
+    && choosesAnotherRunAs(runContext.data.runAs, script.runAs)
+    && !(await callerMayChooseRunAs(auth))) {
+    return JSON.stringify({ error: RUN_AS_CHOICE_MESSAGE, code: RUN_AS_CHOICE_CODE });
+  }
+
   // Optional content pin. Hashed from THIS row, the one whose content is
   // dispatched below, so a library edit between the caller's
   // get_script_details and this call can never run unverified code.
@@ -869,7 +879,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'execute_command',
-      description: "Run a system command on a device. list_processes/file_list/event_logs_list, and in chat event_logs_query on System/Setup without query, run without approval (audited). Others, incl. file_read, need approval. list_processes cpuPercent is per-core (100%=1 core).",
+      description: "Run a system command on a device. list_processes/list_services/file_list/event_logs_list, and in chat event_logs_query on System/Setup without query, run without approval (audited). Others, incl. file_read, need approval. list_processes cpuPercent is per-core (100%=1 core).",
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -962,7 +972,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         timeoutMs: 30000
       });
 
-      return JSON.stringify(result);
+      return JSON.stringify(commandType === LIST_SERVICES_COMMAND ? serviceListForAi(result) : result);
     }
   });
 
@@ -1171,7 +1181,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         status: result.agentStatus ?? result.status,
         ...(result.commandId ? { commandId: result.commandId } : {}),
       });
-      return JSON.stringify(result);
+      return JSON.stringify(commandType === LIST_SERVICES_COMMAND ? serviceListForAi(result) : result);
     }
   });
 

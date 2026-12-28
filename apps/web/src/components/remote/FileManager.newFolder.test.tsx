@@ -321,25 +321,29 @@ describe('FileManager new folder', () => {
       fireEvent.click(screen.getByTestId('new-folder-submit'));
 
       await waitFor(() => expect(errorToasts()).toHaveLength(1));
-      expect(errorToasts()[0].message).toBe(unverified);
+      expect(errorToasts()[0].message).toMatch(/not known.*may still.*Check the folder/);
       await waitFor(() => expect(screen.queryByTestId('new-folder-name')).not.toBeInTheDocument());
       await waitFor(() => expect(listingCalls().length).toBe(listingsBefore + 1));
 
       fireEvent.click(screen.getByText(/^Activity/));
       expect(await screen.findByText('/data/new')).toBeInTheDocument();
-      expect(screen.getByText(unverified)).toBeInTheDocument();
+      expect(screen.getByText(/not known.*may still/)).toBeInTheDocument();
     });
 
-    it('toasts the fallback when the request never reaches the API', async () => {
-      setup({ mkdir: () => Promise.reject(new TypeError('network down')) });
+    it.each([
+      ['no answer', () => Promise.reject(new TypeError('network down'))],
+      ['a server error without a code of ours', () => Promise.resolve(mkdirResponse(500, { error: 'Internal Server Error' }))],
+    ])('says that nobody knows after %s, and reads the folder again', async (_label, mkdir) => {
+      setup({ mkdir });
       await openDialog();
 
       typeName('new');
       fireEvent.click(screen.getByTestId('new-folder-submit'));
 
       await waitFor(() => expect(errorToasts()).toHaveLength(1));
-      expect(errorToasts()[0].message).toBe('Failed to create folder');
-      expect(screen.getByTestId('new-folder-name')).toBeInTheDocument();
+      expect(errorToasts()[0].message).toMatch(/not known whether 1 of 1/);
+      await waitFor(() => expect(screen.queryByTestId('new-folder-name')).not.toBeInTheDocument());
+      expect(listingCalls().length).toBeGreaterThanOrEqual(2);
     });
 
     it('stays silent on a 401, which the auth redirect handles', async () => {

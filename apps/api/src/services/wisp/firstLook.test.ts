@@ -5,12 +5,14 @@
  * __tests__/integration/wispFirstLook.integration.test.ts.
  */
 import { describe, expect, it } from 'vitest';
+import { CONCERN_ROLLUP_KIND, type Concern } from '@breeze/shared';
 import {
   couldntLookDedupeKey,
   FIRST_LOOK_GRACE_MS,
   firstLookBatchDone,
   firstLookDedupeKey,
   firstLookFailureCategory,
+  firstLookFindings,
   firstLookRetry,
   renderCouldntLookPost,
   renderFirstLookPost,
@@ -62,7 +64,7 @@ describe('summarizeWatchGaps', () => {
 describe('renderFirstLookPost', () => {
   const base = {
     totalOrgs: 23, lookedAtOrgs: 10, unfinishedOrgs: 0, stillQueuedOrgs: 13, restrictedOrgs: 0,
-    concerns: { high: 1, medium: 3, low: 8, info: 0 }, watchGaps: [{ label: 'backups', orgCount: 4 }, { label: 'patch compliance', orgCount: 1 }],
+    concerns: { high: 1, medium: 3, low: 8, info: 0 }, found: [] as string[], watchGaps: [{ label: 'backups', orgCount: 4 }, { label: 'patch compliance', orgCount: 1 }],
   };
 
   it('says orgs looked at, still queued, concerns by severity and what cannot be watched', () => {
@@ -72,6 +74,24 @@ describe('renderFirstLookPost', () => {
     expect(body).toContain('13 more are still queued for my regular checks.');
     expect(body).toContain('Open concerns: 1 high, 3 medium, 8 low.');
     expect(body).toContain("What I can't watch yet: backups in 4 organizations; patch compliance in 1 organization.");
+  });
+
+  it('leads with what it found, not with how many', () => {
+    const { title, body } = renderFirstLookPost({
+      ...base, found: ['NW-FS-01: Disk is 94% full', 'HL-DC-01: Nightly backup failed'],
+    });
+    expect(title).toBe('First look: 2 things stood out');
+    const [first, second, third] = body.split('\n\n');
+    expect(first).toBe('What stood out:\n• NW-FS-01: Disk is 94% full\n• HL-DC-01: Nightly backup failed');
+    expect(second).toContain('I looked at 10 of your 23 organizations.');
+    expect(third).toBe('Open concerns: 1 high, 3 medium, 8 low.');
+  });
+
+  it('one thing reads as one, and a long list is cut to three, the count included', () => {
+    expect(renderFirstLookPost({ ...base, found: ['a'] }).title).toBe('First look: 1 thing stood out');
+    const { title, body } = renderFirstLookPost({ ...base, found: ['a', 'b', 'c', 'd'] });
+    expect(title).toBe('First look: 3 things stood out');
+    expect(body.split('\n\n')[0]).toBe('What stood out:\n• a\n• b\n• c');
   });
 
   it('one org, nothing queued, nothing open, no gaps', () => {
@@ -102,6 +122,42 @@ describe('renderFirstLookPost', () => {
 
   it('a singular queued org reads as one', () => {
     expect(renderFirstLookPost({ ...base, totalOrgs: 11, stillQueuedOrgs: 1 }).body).toContain('1 more is still queued');
+  });
+});
+
+describe('firstLookFindings', () => {
+  const concern = (id: string, over: Partial<Concern> = {}): Concern => ({
+    id, orgId: 'org-1', subject: { kind: 'device', id: `device-${id}` }, summary: id, severity: 'high', status: 'open',
+    evidence: {}, childConcernIds: [], updatedAt: '2026-12-21T08:00:00.000Z', ...over,
+  } as Concern);
+  const ids = (live: Concern[]) => firstLookFindings(live).map((c) => c.id);
+
+  it('worst first, then newest, at most three', () => {
+    expect(ids([
+      concern('medium', { severity: 'medium', updatedAt: '2026-12-21T09:00:00.000Z' }),
+      concern('old'),
+      concern('new', { updatedAt: '2026-12-21T09:00:00.000Z' }),
+      concern('left out', { severity: 'medium' }),
+    ])).toEqual(['new', 'old', 'medium']);
+  });
+
+  it("leaves out low, info and snoozed concerns and Wisp's own readiness notes", () => {
+    expect(ids([
+      concern('low', { severity: 'low' }),
+      concern('info', { severity: 'info' }),
+      concern('snoozed', { status: 'snoozed' }),
+      concern('readiness', { subject: { kind: 'readiness', id: 'org-1' } }),
+    ])).toEqual([]);
+  });
+
+  it('a problem on several devices is one finding: the parent, not its children', () => {
+    expect(ids([
+      concern('child-1'),
+      concern('child-2'),
+      concern('parent', {
+        subject: { kind: 'incident', id: 'i-1' }, evidence: { rollup: CONCERN_ROLLUP_KIND }, childConcernIds: ['child-1', 'child-2'],
+      }),
+    ])).toEqual(['parent']);
   });
 });
 

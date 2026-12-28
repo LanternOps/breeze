@@ -199,15 +199,8 @@ func brokeredManager(p providers.BackupProvider, src, staging, jobID string) *Ba
 
 // seedBrokeredJournal writes a current-format journal naming snapshotID,
 // bound to job and base, holding entries.
-func seedBrokeredJournal(t *testing.T, staging, identity, snapshotID, job, base string, entries ...SnapshotFile) {
+func seedBrokeredJournal(t *testing.T, journalDir, identity, snapshotID, job, base string, entries ...SnapshotFile) {
 	t.Helper()
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
-	if err := os.MkdirAll(journalDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	header := journalHeader{SnapshotID: snapshotID, CreatedAt: time.Now().UTC(), Identity: identity,
 		FormatVersion: journalFormatVersion, JobID: job, DispatchedBaseSnapshotID: base}
 	line, _ := json.Marshal(header)
@@ -268,7 +261,7 @@ func TestBrokeredRun_ResumesBeforeCheckingForAPublishedManifest(t *testing.T) {
 	staging := t.TempDir()
 	p := newFakeIssuer(brokeredIssuedID)
 	p.resume = func(string) (providers.ResumeMode, error) { return providers.ResumeWrite, nil }
-	seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), brokeredJournalID, testJobID, "")
+	seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), brokeredJournalID, testJobID, "")
 
 	job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(context.Background(), nil)
 	if err != nil {
@@ -290,7 +283,7 @@ func TestBrokeredRun_ReadOnlyCompletionOnlyReportsThePublishedManifest(t *testin
 		staging := t.TempDir()
 		p := newFakeIssuer(brokeredIssuedID)
 		p.resume = func(string) (providers.ResumeMode, error) { return providers.ResumeReadOnlyCompletion, nil }
-		seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), brokeredJournalID, brokeredOtherJob, "")
+		seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), brokeredJournalID, brokeredOtherJob, "")
 		if withManifest {
 			m := Snapshot{ID: brokeredJournalID, Timestamp: time.Now().UTC(), Files: []SnapshotFile{}}
 			data, _ := json.Marshal(&m)
@@ -302,14 +295,8 @@ func TestBrokeredRun_ReadOnlyCompletionOnlyReportsThePublishedManifest(t *testin
 	t.Run("manifest present", func(t *testing.T) {
 		p, mgr := setup(t, true)
 		job, err := mgr.RunBackupContext(context.Background(), nil)
-		if err != nil {
-			t.Fatalf("RunBackupContext: %v", err)
-		}
-		if job.Snapshot == nil || job.Snapshot.ID != brokeredJournalID {
-			t.Fatalf("did not report the published snapshot: %+v", job.Snapshot)
-		}
-		if job.Attestation != nil {
-			t.Fatal("attested a manifest another job published")
+		if err == nil || job.Status != jobStatusFailed || job.Snapshot != nil || job.Attestation != nil {
+			t.Fatalf("reported another job's read-only snapshot: %+v, %v", job, err)
 		}
 		for _, e := range p.eventList() {
 			if strings.HasPrefix(e, "upload:") || strings.HasPrefix(e, "delete:") {
@@ -339,7 +326,7 @@ func TestBrokeredRun_RefusedResumeStartsFreshUnderTheIssuedID(t *testing.T) {
 			staging := t.TempDir()
 			p := newFakeIssuer(brokeredIssuedID)
 			p.resume = func(string) (providers.ResumeMode, error) { return 0, refusal }
-			seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), brokeredJournalID, brokeredOtherJob, "")
+			seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), brokeredJournalID, brokeredOtherJob, "")
 
 			job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(context.Background(), nil)
 			if err != nil {
@@ -361,7 +348,7 @@ func TestBrokeredRun_JournalForAnotherBaseNeverAsksToResume(t *testing.T) {
 	staging := t.TempDir()
 	p := newFakeIssuer(brokeredIssuedID)
 	p.resume = func(string) (providers.ResumeMode, error) { return providers.ResumeWrite, nil }
-	seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), brokeredJournalID, brokeredOtherJob,
+	seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), brokeredJournalID, brokeredOtherJob,
 		"snapshot-20260101T000000Z-aaaaaaaaaaaaaaaaaaaaaaaa")
 
 	job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(context.Background(), nil)
@@ -402,7 +389,7 @@ func TestBrokeredRun_ContinuationFromAnotherJobReusesOnlyVerifiedEntries(t *test
 	staleData, _ := json.Marshal(&stale)
 	manifestKey := path.Join(snapshotRootDir, brokeredJournalID, snapshotManifestKey)
 	p.backing.files[manifestKey] = staleData
-	seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), brokeredJournalID, brokeredOtherJob, "", ea, eb, ec, ed)
+	seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), brokeredJournalID, brokeredOtherJob, "", ea, eb, ec, ed)
 
 	job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(context.Background(), nil)
 	if err != nil {
@@ -447,7 +434,7 @@ func TestBrokeredRun_SameJobResumeKeepsTheSourceCheckOnly(t *testing.T) {
 	p := newFakeIssuer(brokeredJournalID)
 	ea := journaledEntry(t, a, brokeredJournalID, "alpha")
 	p.backing.files[ea.BackupPath] = []byte("alpha")
-	seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), brokeredJournalID, testJobID, "", ea)
+	seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), brokeredJournalID, testJobID, "", ea)
 
 	job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(context.Background(), nil)
 	if err != nil {
@@ -532,7 +519,7 @@ func TestBrokeredRun_TakeoverAlwaysChecksStoredObjects(t *testing.T) {
 	manifestKey := path.Join(snapshotRootDir, brokeredJournalID, snapshotManifestKey)
 	stale, _ := json.Marshal(&Snapshot{ID: brokeredJournalID, Timestamp: time.Now().UTC(), Files: []SnapshotFile{ea}})
 	p.backing.files[manifestKey] = stale
-	seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), brokeredJournalID, testJobID, "", ea)
+	seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), brokeredJournalID, testJobID, "", ea)
 
 	job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(context.Background(), nil)
 	if err != nil {

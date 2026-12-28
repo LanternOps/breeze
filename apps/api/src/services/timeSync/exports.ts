@@ -6,7 +6,7 @@ import type { AuthContext } from '../../middleware/auth';
 import { csvRow } from '../spreadsheetExport';
 import { deviceScopeCondition, siteScopeCondition } from '../aiToolsSiteScope';
 import {
-  fleetTimeFiltersSchema,
+  fleetReportFiltersSchema,
   iterateFleetTimeRows,
   type FleetTimeFilters,
   type FleetTimeRow,
@@ -41,7 +41,7 @@ const daySchema = z
       date.toISOString().slice(0, 10) === value
     );
   }, 'Invalid UTC date');
-export const historyTimeQuerySchema = fleetTimeFiltersSchema
+export const historyTimeQuerySchema = fleetReportFiltersSchema
   .extend({ from: daySchema, to: daySchema })
   .superRefine((q, ctx) => {
     const from = Date.parse(`${q.from}T00:00:00Z`),

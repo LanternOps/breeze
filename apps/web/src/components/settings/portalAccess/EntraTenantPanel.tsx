@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -261,7 +262,10 @@ export function EntraTenantPanel({ orgId, onChanged }: EntraTenantPanelProps) {
           notice={passwordFallback}
           testIdPrefix={ID}
           // The proof controls are right below: bring the tenant field into view rather than navigate.
-          rerun={{ onClick: () => { hintRef.current?.focus(); hintRef.current?.scrollIntoView?.({ block: 'center' }); } }}
+          rerun={{ onClick: () => {
+            hintRef.current?.focus();
+            if (hintRef.current) scrollWithinNearest(hintRef.current, { block: 'center' });
+          } }}
           onDismissed={() => setState({ status: 'ready', tenant: { ...tenant, passwordFallback: null } })}
         />
       )}

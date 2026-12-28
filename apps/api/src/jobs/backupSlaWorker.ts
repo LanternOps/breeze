@@ -1,3 +1,4 @@
+import { unpromotedPartSql } from '../services/backupSeedProtection';
 /**
  * Backup SLA Worker
  *
@@ -18,17 +19,21 @@ import {
   devices,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../db/schema';
-import { eq, and, sql, isNull, desc, inArray } from 'drizzle-orm';
+import { eq, and, sql, isNull, inArray, type Column } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
+import { captureException } from '../services/sentry';
 import { getEventBus } from '../services/eventBus';
 import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
+import type { BackupHealthRow } from '@breeze/shared';
+import { openSeedSql } from '../services/backupHealthReadModel';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
   return typeof withSystem === 'function' ? withSystem(fn) : fn();
 };
+const inSavepoint = <T>(fn: () => Promise<T>): Promise<T> => dbModule.withDbTransactionIfHeld(fn);
 
 const SLA_QUEUE = 'backup-sla';
 
@@ -146,6 +151,65 @@ async function loadScheduledBackupCoverageByOrg(orgId: string): Promise<Set<stri
   );
 }
 
+/**
+ * `column` still holds `value`. jsonb equality; a null read back stands for
+ * either a SQL NULL or a JSON `null`, so it matches both.
+ */
+function sameJsonb(column: Column, value: unknown) {
+  return value == null
+    ? sql`(${column} IS NULL OR ${column} = 'null'::jsonb)`
+    : sql`${column} = ${JSON.stringify(value)}::jsonb`;
+}
+
+/**
+ * Mark configs evaluated so the dashboard can tell "checked, no breach" from
+ * "never checked" (#13573). One UPDATE per config, after all checks, so the row
+ * locks are held only until the pass commits, not for the whole pass.
+ *
+ * Each UPDATE matches only while the targets are still the ones the pass read:
+ * a PATCH that changed them mid-pass cleared the stamp, and the new scope has
+ * not been checked. The pass runs in one transaction, so each UPDATE runs in a
+ * savepoint: a failed stamp is logged and skipped instead of aborting the
+ * transaction and losing the breach events already written.
+ */
+async function stampEvaluated(configs: Array<typeof backupSlaConfigs.$inferSelect>): Promise<void> {
+  const now = new Date();
+  for (const config of configs) {
+    try {
+      await inSavepoint(() =>
+        db
+          .update(backupSlaConfigs)
+          .set({ lastEvaluatedAt: now })
+          .where(
+            and(
+              eq(backupSlaConfigs.id, config.id),
+              sameJsonb(backupSlaConfigs.targetDevices, config.targetDevices),
+              sameJsonb(backupSlaConfigs.targetGroups, config.targetGroups),
+            ),
+          ),
+      );
+    } catch (err) {
+      console.error(
+        `[SlaWorker] Failed to stamp last_evaluated_at for SLA ${config.id}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+}
+
+// Both checks in a compliance pass must use the same completion, even if a backup finishes mid-pass.
+export async function latestSuccess(orgId: string, deviceId: string) {
+  const [row] = await db
+    .select({completedAt: backupJobs.completedAt})
+    .from(backupJobs)
+    .where(and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId),
+      sql`not ${unpromotedPartSql()}`,
+      inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES)))
+    .orderBy(sql`${backupJobs.completedAt} desc nulls last`)
+    .limit(1);
+  return row;
+}
+
 export async function checkCompliance(): Promise<{ checked: number; breaches: number }> {
   const configs = await db
     .select()
@@ -155,6 +219,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
   let checked = 0;
   let breaches = 0;
   const scheduledCoverageByOrg = new Map<string, Set<string>>();
+  const evaluatedConfigs: Array<typeof backupSlaConfigs.$inferSelect> = [];
 
   for (const config of configs) {
     const targetDeviceIds = await resolveTargetDeviceIds(config);
@@ -174,23 +239,13 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
       scheduledCoverageByOrg.set(config.orgId, scheduledCoverage);
     }
 
+    let evaluatedDevices = 0;
     for (const deviceId of targetDeviceIds) {
       checked++;
 
       try {
         // RPO check: time since last successful backup
-        const [lastSuccess] = await db
-          .select({ completedAt: backupJobs.completedAt })
-          .from(backupJobs)
-          .where(
-            and(
-              eq(backupJobs.orgId, config.orgId),
-              eq(backupJobs.deviceId, deviceId),
-              inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES)
-            )
-          )
-          .orderBy(desc(backupJobs.completedAt))
-          .limit(1);
+        const lastSuccess = await latestSuccess(config.orgId, deviceId);
 
         if (lastSuccess?.completedAt) {
           const minutesSinceBackup = (Date.now() - lastSuccess.completedAt.getTime()) / 60_000;
@@ -208,7 +263,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
             rpoTargetMinutes: config.rpoTargetMinutes,
             actualMinutes: null,
             lastBackupAt: null,
-          });
+          }, !lastSuccess);
           breaches++;
         }
 
@@ -237,20 +292,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
         if (scheduledCoverage.has(deviceId)) {
           // Missed backup check: no successful scheduled backup completed in the last RPO window
           const windowStart = new Date(Date.now() - config.rpoTargetMinutes * 60_000);
-          const [recentJob] = await db
-            .select({ id: backupJobs.id })
-            .from(backupJobs)
-            .where(
-              and(
-                eq(backupJobs.orgId, config.orgId),
-                eq(backupJobs.deviceId, deviceId),
-                inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
-                sql`${backupJobs.completedAt} >= ${windowStart.toISOString()}::timestamptz`
-              )
-            )
-            .limit(1);
-
-          if (!recentJob) {
+          if (!lastSuccess?.completedAt || lastSuccess.completedAt < windowStart) {
             await createBreachEvent(config, deviceId, 'missed_backup', {
               rpoTargetMinutes: config.rpoTargetMinutes,
               windowStart: windowStart.toISOString(),
@@ -258,6 +300,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
             breaches++;
           }
         }
+        evaluatedDevices++;
       } catch (err) {
         console.error(
           `[SlaWorker] Error checking device ${deviceId} for SLA ${config.id}:`,
@@ -265,7 +308,11 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
         );
       }
     }
+
+    if (evaluatedDevices > 0) evaluatedConfigs.push(config);
   }
+
+  await stampEvaluated(evaluatedConfigs);
 
   if (breaches > 0) {
     console.log(`[SlaWorker] Compliance check: ${checked} devices, ${breaches} breaches`);
@@ -280,7 +327,8 @@ async function createBreachEvent(
   config: typeof backupSlaConfigs.$inferSelect,
   deviceId: string,
   eventType: string,
-  details: Record<string, unknown>
+  details: Record<string, unknown>,
+  neverRestorable = false,
 ): Promise<void> {
   // Check for existing unresolved event of same type
   const [existing] = await db
@@ -298,17 +346,32 @@ async function createBreachEvent(
 
   if (existing) return; // Already open
 
+  // Only an RPO breach before the first restore point can wait. A restorable row with a
+  // missing completedAt is still prior protection. Never defer RTO or missed jobs.
+  let notificationHeld = false;
+  if (neverRestorable && eventType === 'rpo_breach') {
+    try {
+      const seed = openSeedSql(sql`${config.orgId}::uuid`, sql`${deviceId}::uuid`, new Date());
+      const [row] = await inSavepoint(() => db.execute<{ seed: BackupHealthRow['seed'] }>(sql`select ${seed} as seed`));
+      notificationHeld = row?.seed?.stalled === false && row.seed.overdue === false;
+    } catch (err) {
+      // Without evidence for a hold, keep the normal breach and notification.
+      console.error('[SlaWorker] Seed lookup failed for device', deviceId, err);
+    }
+  }
+
   await db.insert(backupSlaEvents).values({
     orgId: config.orgId,
     slaConfigId: config.id,
     deviceId,
     eventType,
     details,
+    notificationHeld,
     detectedAt: new Date(),
   });
 
   // Publish event if alerting is enabled
-  if (config.alertOnBreach) {
+  if (config.alertOnBreach && !notificationHeld) {
     try {
       const eventBus = getEventBus();
       await eventBus.publish(
@@ -333,9 +396,101 @@ async function createBreachEvent(
   }
 }
 
+// Same targeting as openSeedSql, evaluated for the monitor's particular
+// series. Device-wide health may instead have picked an older or stalled one.
+export async function seedGraceDays(orgId: string, deviceId: string): Promise<number> {
+  const [row] = await db.execute<{ days: number | null }>(sql`
+    select min(c.seed_overdue_grace_days) as days
+    from backup_sla_configs c
+    where c.org_id = ${orgId}::uuid and c.is_active and (
+      c.target_devices @> jsonb_build_array(${deviceId}::uuid) or exists (
+        select 1 from device_group_memberships m
+        join device_groups g on g.id = m.group_id and g.org_id = c.org_id
+        where m.org_id = c.org_id and m.device_id = ${deviceId}::uuid
+          and c.target_groups @> jsonb_build_array(g.id)
+      )
+    )
+  `);
+  return row?.days ?? 30;
+}
+
+// A concurrent compliance pass can still see the open series after the close
+// swept held events. Reconcile that unmarked insert on the next monitor pass.
+// Holds are device-wide. Leave restarts to the successor and successful backups
+// to resolveEvents. Recheck in UPDATE RETURNING so only one retry can claim it.
+// Only the event is locked, never a selection, snapshot or series.
+function pendingClosedSeedRelease() {
+  return sql`(e.details @> '{"seedReleasePending":true}'::jsonb or (
+    e.notification_held
+    and exists (
+      select 1 from backup_seed_series s
+      where s.org_id = e.org_id and s.device_id = e.device_id
+        and s.closed_at is not null and s.close_reason in ('base_lost', 'layout_changed', 'policy_changed')
+    )
+    and not exists (
+      select 1 from backup_seed_series s
+      where s.org_id = e.org_id and s.device_id = e.device_id and s.closed_at is null
+    )
+    and not exists (
+      select 1 from backup_jobs j
+      where j.org_id = e.org_id and j.device_id = e.device_id and j.status in ${RESTORABLE_BACKUP_JOB_STATUSES}
+    )
+  ))`;
+}
+
+export async function deliverClosedSeedBreaches() {
+  const pending = await runWithSystemDbAccess(async () => {
+    // Probe in primary-key order even after rollout is disabled.
+    const [closed] = await db.execute(sql`
+      select id from backup_seed_series where closed_at is not null order by id limit 1
+    `);
+    if (!closed) return [];
+    return db.execute<{id: string; orgId: string; deviceId: string}>(sql`
+      select id, org_id as "orgId", device_id as "deviceId" from backup_sla_events e
+      where resolved_at is null and device_id is not null and event_type = 'rpo_breach'
+        and ${pendingClosedSeedRelease()}
+    `);
+  });
+  for (const row of pending) {
+    try {
+      await runWithSystemDbAccess(() => dbModule.withDbTransaction(() =>
+        releaseHeldSeedBreaches(row.orgId, row.deviceId, row.id)));
+    } catch (error) {
+      captureException(error, undefined, {eventId: row.id});
+    }
+  }
+}
+
+// The first stalled or overdue selection releases the device's held RPO
+// events. UPDATE RETURNING serializes concurrent selections. Let a failed
+// publish abort the monitor transaction so the next pass can retry by id.
+export async function releaseHeldSeedBreaches(orgId: string, deviceId: string, closedEventId?: string): Promise<void> {
+  const claimed = await db.execute<{
+    id: string; slaConfigId: string; slaConfigName: string; eventType: string;
+    details: unknown; alertOnBreach: boolean;
+  }>(sql`
+    update backup_sla_events e set notification_held = false,
+      details = ${closedEventId ? sql`e.details - 'seedReleasePending'` : sql`e.details`}
+    from backup_sla_configs c
+    where c.id = e.sla_config_id and c.org_id = e.org_id
+      and e.org_id = ${orgId}::uuid and e.device_id = ${deviceId}::uuid
+      and ${closedEventId ? sql`e.id = ${closedEventId}::uuid and ${pendingClosedSeedRelease()}` : sql`e.notification_held`}
+      and e.resolved_at is null and e.event_type = 'rpo_breach'
+    returning e.id, e.sla_config_id as "slaConfigId", c.name as "slaConfigName",
+      e.event_type as "eventType", e.details, c.alert_on_breach as "alertOnBreach"
+  `);
+  for (const row of claimed) {
+    if (!row.alertOnBreach) continue;
+    await getEventBus().publish('backup.sla_breach', orgId, {
+      slaConfigId: row.slaConfigId, slaConfigName: row.slaConfigName, deviceId,
+      eventType: row.eventType, details: row.details,
+    }, 'backup-sla-worker', { priority: 'high', eventId: row.id });
+  }
+}
+
 // ── resolve-events ───────────────────────────────────────────────────────────
 
-async function resolveEvents(): Promise<{ resolved: number }> {
+export async function resolveEvents(): Promise<{ resolved: number }> {
   const openEvents = await db
     .select()
     .from(backupSlaEvents)
@@ -360,20 +515,8 @@ async function resolveEvents(): Promise<{ resolved: number }> {
 
         if (config) {
           const windowStart = new Date(Date.now() - config.rpoTargetMinutes * 60_000);
-          const [recentSuccess] = await db
-            .select({ id: backupJobs.id })
-            .from(backupJobs)
-            .where(
-              and(
-                eq(backupJobs.orgId, event.orgId),
-                eq(backupJobs.deviceId, event.deviceId),
-                inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
-                sql`${backupJobs.completedAt} >= ${windowStart.toISOString()}::timestamptz`
-              )
-            )
-            .limit(1);
-
-          shouldResolve = !!recentSuccess;
+          const success = await latestSuccess(event.orgId, event.deviceId);
+          shouldResolve = !!success?.completedAt && success.completedAt >= windowStart;
         }
       } else if (event.eventType === 'rto_breach') {
         // Resolve if estimated RTO is now within target

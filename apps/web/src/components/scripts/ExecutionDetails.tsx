@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import type { ScriptExecution, ScriptCustomFieldWriteResult } from './ExecutionHistory';
 import { computeDurationSeconds, formatDuration } from './ExecutionHistory';
-import { executionDetailStatusConfig as statusConfig, resolveExecutionStatusDescription, resolveExecutionStatusLabel } from './executionStatus';
+import { executionDetailStatusConfig as statusConfig, resolveExecutionStatusDescription, resolveExecutionStatusLabel, isExecutionFinished } from './executionStatus';
 import { RunContextChip } from '@/components/common/RunContext';
 import RestorePointInline from '../restorePoints/RestorePointInline';
 import { hasPermission } from '@/lib/permissions';
@@ -33,7 +33,15 @@ type ExecutionDetailsProps = {
   // permission-gated (hidden, not disabled) client-side as UX only.
   onCancel?: (execution: ScriptExecution, graceSeconds: number) => Promise<void> | void;
   permissions?: Permission[];
+  /**
+   * How far the read of the output is, where the host page reads it after
+   * opening the window. Omitted when `execution` already holds the output.
+   */
+  outputState?: ExecutionOutputState;
+  onRetryOutput?: () => void;
 };
+
+export type ExecutionOutputState = 'loading' | 'error' | 'ready';
 
 function formatDateTime(dateString: string, timezone?: string): string {
   const date = new Date(dateString);
@@ -259,7 +267,9 @@ export default function ExecutionDetails({
   timezone,
   onRunAgain,
   onCancel,
-  permissions
+  permissions,
+  outputState = 'ready',
+  onRetryOutput
 }: ExecutionDetailsProps) {
   const { t } = useTranslation('scripts');
   const [confirming, setConfirming] = useState(false);
@@ -275,6 +285,12 @@ export default function ExecutionDetails({
   const purgedNote = execution.outputPurgedAt
     ? t('executionDetails.output.purged', { date: formatDateTime(execution.outputPurgedAt, timezone) })
     : undefined;
+
+  // "No output" is a claim about the run: only a finished run whose record was
+  // read can make it. Output that is already there is shown beside the notice.
+  const outputNotice = outputState !== 'ready'
+    ? outputState
+    : isExecutionFinished(execution.status) ? null : 'waiting';
 
   const handleConfirmCancel = async (graceSeconds: number) => {
     if (!onCancel) return;
@@ -416,22 +432,46 @@ export default function ExecutionDetails({
           <div className="space-y-4">
             <h3 className="text-sm font-semibold">{t('executionDetails.output.title')}</h3>
 
-            <OutputSection
-              title={t('executionDetails.output.stdout')}
-              content={execution.stdout}
-              icon={Terminal}
-              defaultOpen={true}
-              purgedNote={purgedNote}
-            />
-
-            <OutputSection
-              title={t('executionDetails.output.stderr')}
-              content={execution.stderr}
-              icon={AlertOctagon}
-              defaultOpen={!!execution.stderr}
-              variant="error"
-              purgedNote={purgedNote}
-            />
+            {outputNotice === 'loading' && (
+              <p role="status" className="flex items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-loading">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                {t('executionDetails.output.loading')}
+              </p>
+            )}
+            {outputNotice === 'waiting' && (
+              <p className="rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-waiting">
+                {t('executionDetails.output.waiting')}
+              </p>
+            )}
+            {outputNotice === 'error' && (
+              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive" data-testid="execution-output-error">
+                <span>{t('executionDetails.output.loadFailed')}</span>
+                {onRetryOutput && (
+                  <button type="button" onClick={onRetryOutput} className="rounded-md border border-current px-3 py-1 font-medium hover:bg-destructive/10">
+                    {t('common:actions.retry')}
+                  </button>
+                )}
+              </div>
+            )}
+            {(outputNotice === null || execution.stdout) && (
+              <OutputSection
+                title={t('executionDetails.output.stdout')}
+                content={execution.stdout}
+                icon={Terminal}
+                defaultOpen={true}
+                purgedNote={purgedNote}
+              />
+            )}
+            {(outputNotice === null || execution.stderr) && (
+              <OutputSection
+                title={t('executionDetails.output.stderr')}
+                content={execution.stderr}
+                icon={AlertOctagon}
+                defaultOpen={!!execution.stderr}
+                variant="error"
+                purgedNote={purgedNote}
+              />
+            )}
           </div>
 
           <CustomFieldWriteSummarySection result={execution.customFieldResult} />

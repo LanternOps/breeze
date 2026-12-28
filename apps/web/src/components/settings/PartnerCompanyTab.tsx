@@ -49,6 +49,8 @@ export default function PartnerCompanyTab({
   const websiteValue = (contact.website || '').trim();
   const websiteInvalid = websiteValue !== '' && !isHttpUrl(websiteValue);
 
+  const nameMissing = name.trim() === '';
+
   return (
     <div className="space-y-6">
       {/* Company */}
@@ -67,8 +69,16 @@ export default function PartnerCompanyTab({
             value={name}
             onChange={(e) => onNameChange(e.target.value)}
             placeholder={t('partnerCompany.placeholders.company')}
-            className={inputClass}
+            required
+            aria-invalid={nameMissing || undefined}
+            aria-describedby={nameMissing ? 'company-name-error' : undefined}
+            className={`${inputClass} ${nameMissing ? 'border-destructive' : ''}`}
           />
+          {nameMissing && (
+            <p id="company-name-error" role="alert" className="text-xs text-destructive" data-testid="partner-company-name-error">
+              {t('partnerCompany.nameRequired')}
+            </p>
+          )}
         </div>
       </section>
 

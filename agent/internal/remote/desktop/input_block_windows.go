@@ -3,72 +3,93 @@
 package desktop
 
 import (
-	"fmt"
+	"strings"
+	"time"
 )
 
-// procBlockInput is the Win32 user32!BlockInput. user32 itself is the LazyDLL
-// already declared in input_windows.go (same package), so we only add the proc.
 var procBlockInput = user32.NewProc("BlockInput")
 
-// windowsInputBlockBackend blocks local physical input via the Win32 BlockInput
-// API.
+// mainThreadID is the process's main thread: Go runs init functions on it.
+var mainThreadID = inputThreadID()
+
+func inputThreadID() uint32 {
+	id, _, _ := procGetCurrentThreadId.Call()
+	return uint32(id)
+}
+
+// windowsInputThread injects the input of every session of this process and
+// holds the local-input block (see input_thread_block.go).
 //
-// BlockInput(TRUE) blocks all physical keyboard and mouse input. Two properties
-// make it the right v1 primitive for issue #966:
-//
-//   - Injected input is NOT blocked. SendInput from the thread that called
-//     BlockInput continues to work, so the remote operator's mouse/keyboard
-//     (which the agent injects through WindowsInputHandler.HandleEvent) keeps
-//     flowing while the on-site user's physical input is swallowed. That is
-//     exactly the "stop fighting for control" behaviour the issue asks for.
-//   - Ctrl+Alt+Del (the Secure Attention Sequence) is intentionally NOT blocked
-//     by BlockInput, so the local user can always escape to the secure desktop.
-//     This is a deliberate Windows safety guarantee, not a gap.
-//
-// Requirements / caveats:
-//   - Requires the calling process to be running with the same or higher
-//     integrity/privileges as the foreground thread; the agent runs as the
-//     LocalSystem service, which satisfies this.
-//   - If the calling THREAD exits, Windows automatically releases the block.
-//     Combined with process-death release, this is our primary crash-safety
-//     guarantee — a dead agent can never leave the keyboard wedged.
-//   - BlockInput is also released automatically when the system switches to the
-//     secure desktop (e.g. the user hits Ctrl+Alt+Del), and Windows re-enables
-//     it on return. No action needed from us.
-//
-// FUTURE (not in this slice): for finer control — e.g. allowing specific local
-// keys, or surviving secure-desktop transitions differently — switch to
-// low-level hooks (SetWindowsHookEx WH_KEYBOARD_LL / WH_MOUSE_LL) which give
-// per-event veto power. Hooks need a message pump on the hooking thread and
-// careful teardown on every exit path, so they are deferred until the simpler
-// BlockInput approach is proven on real targets.
-type windowsInputBlockBackend struct{}
+// BlockInput needs the same or a higher integrity level than the foreground
+// thread; the agent and its helper run as LocalSystem.
+var windowsInputThread = newInputThread(func() inputThreadOS { return &windowsInputThreadOS{} })
 
 func newInputBlockBackend() inputBlockBackend {
-	return &windowsInputBlockBackend{}
+	return inputThreadBlockBackend{windowsInputThread}
 }
 
-func (b *windowsInputBlockBackend) Supported() bool { return true }
-
-func (b *windowsInputBlockBackend) Block() error {
-	// BlockInput(TRUE)
-	ret, _, err := procBlockInput.Call(1)
-	if ret == 0 {
-		// A zero return means input is already blocked by ANOTHER thread, or the
-		// caller lacks the required privilege. Surface it so Engage() can roll
-		// back the refcount and the viewer learns the block did not take.
-		return fmt.Errorf("BlockInput(TRUE): %w", err)
-	}
-	return nil
+// windowsInputThreadOS is the state and the system calls of one input thread.
+type windowsInputThreadOS struct {
+	lastDesktopSync time.Time
+	currentDesktop  uintptr // opened by SyncDesktop, 0 until the first switch
+	firstDesktop    uintptr // the thread's desktop before that; not ours to close
 }
 
-func (b *windowsInputBlockBackend) Unblock() error {
-	// BlockInput(FALSE). Best-effort: a zero return here typically means input
-	// was already unblocked (e.g. Windows released it on a secure-desktop
-	// switch), which is a benign no-op for our purposes.
-	ret, _, err := procBlockInput.Call(0)
-	if ret == 0 {
-		return fmt.Errorf("BlockInput(FALSE): %w", err)
+func (o *windowsInputThreadOS) OnMainThread() bool { return inputThreadID() == mainThreadID }
+
+func (o *windowsInputThreadOS) NormalDesktop() (normal, known bool) {
+	name := getCurrentInputDesktopName()
+	return strings.EqualFold(name, "Default"), name != ""
+}
+
+func (o *windowsInputThreadOS) BlockInput(on bool) bool {
+	var arg uintptr
+	if on {
+		arg = 1
 	}
-	return nil
+	ret, _, _ := procBlockInput.Call(arg)
+	return ret != 0
+}
+
+// SyncDesktop switches the thread to the active input desktop so that
+// SendInput works on the Winlogon/UAC secure desktop. Without force it
+// re-checks only every 500ms, to avoid overhead on every input event.
+func (o *windowsInputThreadOS) SyncDesktop(force bool) {
+	now := time.Now()
+	if !force && now.Sub(o.lastDesktopSync) < 500*time.Millisecond {
+		return
+	}
+	o.lastDesktopSync = now
+
+	hDesk, _, _ := procOpenInputDesktop.Call(0, 0, uintptr(desktopGenericAll))
+	if hDesk == 0 {
+		return
+	}
+	before, _, _ := procGetThreadDesktop.Call(uintptr(inputThreadID()))
+	ret, _, _ := procSetThreadDesktop.Call(hDesk)
+	if ret == 0 {
+		// Already on this desktop, or can't switch: close the handle.
+		procCloseDesktop.Call(hDesk)
+		return
+	}
+	old := o.currentDesktop
+	o.currentDesktop = hDesk
+	if old != 0 {
+		procCloseDesktop.Call(old)
+	} else {
+		o.firstDesktop = before
+	}
+}
+
+// Close puts the thread back on its first desktop and closes the handle of the
+// current one. When the thread cannot go back, the handle is in use and stays.
+func (o *windowsInputThreadOS) Close() {
+	if o.currentDesktop == 0 || o.firstDesktop == 0 {
+		return
+	}
+	if ret, _, _ := procSetThreadDesktop.Call(o.firstDesktop); ret == 0 {
+		return
+	}
+	procCloseDesktop.Call(o.currentDesktop)
+	o.currentDesktop = 0
 }

@@ -6,6 +6,8 @@ const { insertMock, updateMock, selectMock } = vi.hoisted(() => ({
   selectMock: vi.fn(),
 }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../db', () => ({
   hasDbAccessContext: () => false,
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
@@ -142,5 +144,46 @@ describe('manage_update_rings partner-wide capability gate', () => {
 
     expect(JSON.parse(output).success).toBe(true);
     expect(updateMock).toHaveBeenCalledOnce();
+  });
+});
+
+// #14133: the ring's outcome switches are optional on create and update.
+describe('manage_update_rings outcome switches (#14133)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function mockInsert() {
+    const values = vi.fn((_row: Record<string, unknown>) => ({ returning: vi.fn(async () => [{ id: RING_ID, name: 'Pilot' }]) }));
+    insertMock.mockReturnValue({ values });
+    return values;
+  }
+
+  it('create defaults both switches to true and persists explicit false', async () => {
+    let values = mockInsert();
+    await getUpdateRingsTool().handler({ action: 'create', name: 'Pilot' }, makeAuth('all'));
+    expect(values.mock.calls[0]![0]).toMatchObject({ holdFailingVersions: true, restorePreviousOnMissing: true });
+
+    values = mockInsert();
+    await getUpdateRingsTool().handler(
+      { action: 'create', name: 'Pilot', holdFailingVersions: false, restorePreviousOnMissing: false },
+      makeAuth('all'),
+    );
+    expect(values.mock.calls[0]![0]).toMatchObject({ holdFailingVersions: false, restorePreviousOnMissing: false });
+  });
+
+  it('update writes only the switches it was given', async () => {
+    mockExistingRing();
+    const set = vi.fn((_updates: Record<string, unknown>) => ({ where: vi.fn().mockResolvedValue(undefined) }));
+    updateMock.mockReturnValue({ set });
+
+    await getUpdateRingsTool().handler(
+      { action: 'update', ringId: RING_ID, holdFailingVersions: false },
+      makeAuth('all'),
+    );
+
+    const updates = set.mock.calls[0]![0];
+    expect(updates.holdFailingVersions).toBe(false);
+    expect(updates).not.toHaveProperty('restorePreviousOnMissing');
   });
 });

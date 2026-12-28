@@ -30,6 +30,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 
 const hooks = vi.hoisted(() => ({
   /** Runs when the route hands the resolved ids to admission. */
@@ -240,6 +241,11 @@ async function auditRows(action: string, resourceId: string, count: number): Pro
 const byOrg = (rows: AuditRow[]) => Object.fromEntries(rows.map((row) => [row.orgId, row]));
 
 describe('script runs on partner groups (#13193)', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it("runs a partner group's stored members in each organization, one batch and one audit pair per organization", async () => {
     const res = await execute(target(f.gAccepted));
 
@@ -515,8 +521,9 @@ describe('script runs on partner groups (#13193)', () => {
       const res = await execute(target(f.gAccepted));
 
       // The gate's denial aborts the run inside the dispatch transaction, as it
-      // does for a deviceIds run: the request fails and nothing is written.
-      expect(res.ok).toBe(false);
+      // does for a deviceIds run: the request is refused and nothing is written.
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'TRUST_RESTRICTED' });
       expect(await executedDeviceIds()).toEqual([]);
       const commands = await getTestDb().execute<{ id: string }>(sql`
         SELECT id FROM device_commands WHERE device_id IN (${f.a1}, ${f.b1})

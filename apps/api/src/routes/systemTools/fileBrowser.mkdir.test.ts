@@ -69,7 +69,12 @@ vi.mock('../../services/remoteAccessPolicy', () => ({
 // The real CommandTypes stay, so a test can pin the literal wire name.
 vi.mock('../../services/commandQueue', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/commandQueue')>();
-  return { ...actual, executeCommand: executeCommandMock };
+  return {
+    ...actual,
+    executeCommand: executeCommandMock,
+    executeCommandWithCallerPrecheck: (deviceId: unknown, type: unknown, payload: unknown, _context: unknown, options: unknown) =>
+      executeCommandMock(deviceId, type, payload, options),
+  };
 });
 
 vi.mock('../../services/auditService', () => ({
@@ -369,5 +374,33 @@ describe('POST /files/mkdir agent failures', () => {
       const res = await post({ path: '/tmp/reports' });
       expect([502, 504]).not.toContain(res.status);
     }
+  });
+});
+
+describe('POST /files/mkdir for a device whose organization or partner is not active', () => {
+  const refusal = {
+    status: 'failed',
+    error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+    refusal: 'tenant_inactive',
+    provenance: 'no_row',
+  };
+
+  it('answers 409 TENANT_INACTIVE', async () => {
+    executeCommandMock.mockResolvedValue(refusal);
+
+    const res = await post({ path: '/tmp/reports' });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE', error: refusal.error });
+  });
+
+  it('still answers not-found, not 409, for a device the caller cannot see', async () => {
+    executeCommandMock.mockResolvedValue(refusal);
+    mockDeviceRows([deviceRow({ orgId: OTHER_ORG_ID })]);
+
+    const res = await post({ path: '/tmp/reports' });
+
+    expect(res.status).toBe(404);
+    expect(executeCommandMock).not.toHaveBeenCalled();
   });
 });

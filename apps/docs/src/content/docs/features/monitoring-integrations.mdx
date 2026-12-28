@@ -32,7 +32,7 @@ The web app no longer has a Monitoring tab on the Integrations page. These setti
 </Aside>
 
 <Aside type="note">
-  The test endpoint makes a live check against the provider: Prometheus and webhook endpoints are contacted for reachability, Grafana and Opsgenie are asked to validate the API key, and a PagerDuty integration key is format-checked only (the Events API has no dry-run, so a live call would page someone). A credential sent in the request's `config` is tested as sent; a masked value stands for the credential already saved. A failed test names the provider's HTTP status or the connection error, never the credential.
+  The test endpoint makes a live check against the provider: Prometheus and webhook endpoints are contacted for reachability, Grafana and Opsgenie are asked to validate the API key, and a PagerDuty integration key is format-checked only (the Events API has no dry-run, so a live call would page someone). A credential sent in the request's `config` is tested as sent; a masked value stands for the credential already saved. A saved credential stays with the URL it was saved for: a save or test that moves the provider's URL to another origin (scheme, host or port), or adds or removes it, while sending a masked credential is refused with `400`, and the credential has to be entered again. A failed test names the provider's HTTP status or the connection error, never the credential.
 </Aside>
 
 ---

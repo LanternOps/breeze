@@ -595,6 +595,7 @@ describe('AiAgentForm — partner ceiling hint', () => {
     allOrgs: ownerScope === 'partner',
     supportedModes: ['off', 'shadow', 'act'],
     toolAllowlist: [],
+    toolCapabilitiesChosen: [],
     protectedResources: {},
     limits: {},
     triggers: {},

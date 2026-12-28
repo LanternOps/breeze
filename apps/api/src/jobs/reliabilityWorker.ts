@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import * as dbModule from '../db';
 import { devices } from '../db/schema';
@@ -11,6 +11,7 @@ import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
 
 const { db } = dbModule;
 // #1105 (duration variant): withSystemDbAccessContext holds a DB transaction
@@ -83,7 +84,10 @@ async function processScanOrgs(data: ScanOrgsJobData): Promise<{ queued: number 
     db
       .select({ orgId: devices.orgId })
       .from(devices)
-      .where(sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`)
+      .where(and(
+      sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`,
+      orgIsLiveTenant(devices.orgId),
+    ))
       .groupBy(devices.orgId)
   );
 
@@ -116,11 +120,24 @@ async function processScanOrgs(data: ScanOrgsJobData): Promise<{ queued: number 
 
 async function processComputeOrg(
   data: ComputeOrgJobData
-): Promise<{ orgId: string; devicesComputed: number; devicesFailed: number }> {
+): Promise<{ orgId: string; devicesComputed: number; devicesFailed: number; skipped?: 'tenant_inactive' }> {
+  // The sweep queued this org while it was live; it may not be any more.
+  if (!(await isLiveTenantOrg(db, data.orgId))) {
+    return { orgId: data.orgId, devicesComputed: 0, devicesFailed: 0, skipped: 'tenant_inactive' };
+  }
   return computeAndPersistOrgReliability(data.orgId);
 }
 
-async function processComputeDevice(data: ComputeDeviceJobData): Promise<{ deviceId: string; computed: boolean }> {
+async function processComputeDevice(
+  data: ComputeDeviceJobData,
+): Promise<{ deviceId: string; computed: boolean; skipped?: 'tenant_inactive' }> {
+  // Queued while the device's tenant was live; it may not be any more.
+  const [device] = await db.select({ orgId: devices.orgId }).from(devices)
+    .where(eq(devices.id, data.deviceId)).limit(1);
+  if (!device) return { deviceId: data.deviceId, computed: false };
+  if (!(await isLiveTenantOrg(db, device.orgId))) {
+    return { deviceId: data.deviceId, computed: false, skipped: 'tenant_inactive' };
+  }
   const computed = await computeAndPersistDeviceReliability(data.deviceId);
   return { deviceId: data.deviceId, computed };
 }

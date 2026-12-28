@@ -41,8 +41,14 @@ export default function ResetPasswordPage() {
     const result = await apiResetPassword(tokenState.token, values.password);
 
     if (!result.success) {
-      setError(result.error);
       setLoading(false);
+      if (result.linkInvalid) {
+        // The link is dead (expired, used, superseded or not honoured):
+        // show the same panel as a missing token, with "Request a new link".
+        setTokenState({ phase: 'absent' });
+        return;
+      }
+      setError(result.error);
       return;
     }
 

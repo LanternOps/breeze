@@ -177,7 +177,7 @@ async function seedGroup(orgId: string, filterFieldsUsed: string[], members: str
   return withDbAccessContext(SYSTEM_CTX, async () => {
     const [group] = await db
       .insert(deviceGroups)
-      .values({ orgId, partnerId: null, name: `group ${randomUUID().slice(0, 8)}`, filterFieldsUsed })
+      .values({ orgId, partnerId: null, name: `group ${randomUUID().slice(0, 8)}`, type: filterFieldsUsed.length > 0 ? 'dynamic' : 'static', filterFieldsUsed })
       .returning();
     createdGroups.push(group!.id);
     await db.insert(deviceGroupMemberships).values(members.map((deviceId) => ({ groupId: group!.id, orgId, deviceId })));

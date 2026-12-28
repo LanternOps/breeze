@@ -155,7 +155,7 @@ func desktopSessionEnv(uid string) ([]string, error) {
 			return s.CommandEnv(), nil
 		}
 	}
-	return nil, fmt.Errorf("no desktop session for uid %s", uid)
+	return nil, fmt.Errorf("%w for uid %s", errNoDesktopSession, uid)
 }
 
 func isHelperRunning() bool {

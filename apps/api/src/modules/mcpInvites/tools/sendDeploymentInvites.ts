@@ -8,6 +8,7 @@ import { getRedis } from '../../../services/redis';
 import { buildDeploymentInviteEmail } from '../../../services/deploymentInviteEmail';
 import { getEmailService } from '../../../services/email';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../../../services/auditEvents';
+import { evaluateCapability } from '../../../services/partnerTrust';
 import type { BootstrapTool, BootstrapContext } from '../types';
 import { BootstrapError } from '../types';
 
@@ -45,7 +46,7 @@ async function sendDeploymentInvitesHandler(
   if (!ctx.apiKey) {
     throw new Error('send_deployment_invites: ctx.apiKey missing — tool must run behind auth');
   }
-  const { partnerId, id: apiKeyId, partnerAdminEmail } = ctx.apiKey;
+  const { partnerId, id: apiKeyId, partnerAdminEmail, defaultOrgId, userId } = ctx.apiKey;
 
   // Rate limit FIRST, before any DB writes. Per-tenant (partner) limiter.
   const rl = await rateLimiter(
@@ -58,6 +59,21 @@ async function sendDeploymentInvitesHandler(
     throw new BootstrapError(
       'RATE_LIMITED',
       `Invite rate limit exceeded for this tenant (${INVITE_RATE_LIMIT} per hour). Try again after ${rl.resetAt.toISOString()}.`,
+    );
+  }
+
+  // Installer distribution trust check, the same one the REST installer
+  // routes apply, before any key is minted or any mail is sent.
+  const trust = await evaluateCapability('installer_distribute', {
+    partnerId,
+    orgId: defaultOrgId,
+    userId,
+    detail: { route: 'mcp.send_deployment_invites' },
+  });
+  if (!trust.allow) {
+    throw new BootstrapError(
+      trust.code,
+      'Installer distribution is not available for this account yet.',
     );
   }
 
@@ -127,8 +143,10 @@ async function sendDeploymentInvitesHandler(
   // simple and auditable.
   for (const email of toSendRaw) {
     try {
+      // The organization the dispatcher chose from the caller's own list.
       const child = await mintChildEnrollmentKey({
         partnerId,
+        orgId: defaultOrgId,
         expiresInSeconds: CHILD_KEY_TTL_SECONDS,
         maxUsage: 1,
         nameSuffix: email.toLowerCase(),

@@ -5,6 +5,7 @@ export type {
   WorkbookContextKind,
   CellValue,
   WritePreview,
+  TargetCheck,
   ToolExecutor,
   ClientAiStreamEvent,
   ToolResultBody,

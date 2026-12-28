@@ -167,6 +167,51 @@ describe('runOemUpdatesTick: scheduled dispatch', () => {
     log.mockRestore();
   });
 
+  // #14713: the second decision, on the link read again just before the send, has the
+  // Dell cut-off as well, and the run carries it to the agent.
+  describe('a Dell run and its cut-off', () => {
+    const dellLink = (windowHours = 4) => {
+      const resolved = link({ schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours } });
+      resolved.settings.vendors = { dell: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] } };
+      return resolved;
+    };
+    const tickAt = async (now: Date, resolved = dellLink()) => {
+      vi.setSystemTime(now);
+      vi.mocked(selectDueDevices).mockResolvedValue([due({ lane: 'dell', blockedUpdateIds: [] })]);
+      vi.mocked(resolveOemUpdatesLinkForDevice).mockResolvedValue(resolved);
+      await runOemUpdatesTick(now);
+    };
+
+    it('goes out before it, with the cut-off as notAfter', async () => {
+      await tickAt(new Date('2027-01-20T02:59:00.000Z'));
+      expect(vi.mocked(dispatchOemUpdateRun).mock.calls[0]![0].notAfter).toEqual(new Date('2027-01-20T03:00:00.000Z'));
+    });
+
+    it('is not sent once it has passed, on the anchor night or a catch-up night', async () => {
+      await tickAt(new Date('2027-01-20T03:00:00.000Z'));
+      await tickAt(new Date('2027-01-22T03:00:00.000Z'));
+      expect(dispatchOemUpdateRun).not.toHaveBeenCalled();
+    });
+
+    it('is not sent when a long tick outlasts it', async () => {
+      vi.mocked(selectDueDevices).mockResolvedValue([due({ lane: 'dell', blockedUpdateIds: [] })]);
+      vi.mocked(resolveOemUpdatesLinkForDevice).mockResolvedValue(dellLink());
+      vi.setSystemTime(new Date('2027-01-20T03:00:00.000Z'));
+      await runOemUpdatesTick(new Date('2027-01-20T02:50:00.000Z'));
+      expect(dispatchOemUpdateRun).not.toHaveBeenCalled();
+    });
+
+    it('is not sent when the policy window was cut to 2 hours between select and send', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      await tickAt(new Date('2027-01-20T01:59:00.000Z'), dellLink(2));
+      expect(dispatchOemUpdateRun).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith('[OemUpdates] scheduled dispatch', expect.objectContaining({
+        notSent: { 'decision:window_too_short': 1 },
+      }));
+      log.mockRestore();
+    });
+  });
+
   it('a stale selection sends what the fresh link says, not what it said', async () => {
     vi.mocked(selectDueDevices).mockResolvedValue([due()]);
     vi.mocked(resolveOemUpdatesLinkForDevice).mockResolvedValue(link({}, { categories: { driver: true }, blockedUpdateIds: ['B-1', 'B-2'] }));

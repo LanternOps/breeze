@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('../../services/contractListQuery', () => ({ countContracts: vi.fn(), getContractTotals: vi.fn() }));
 // Mock the service layer — routes are thin; we assert wiring, validation, error mapping.
 vi.mock('../../services/contractService', () => ({
   createContract: vi.fn(),
@@ -27,6 +28,12 @@ vi.mock('../../services/contractService', () => ({
   changeContractCurrency: vi.fn()
 }));
 
+// Names of the records an answer points at: tested in contractRecordNames.test.ts.
+vi.mock('../../services/contractRecordNames', () => ({
+  withContractRecordNames: vi.fn(async (data: any) => ({ ...data, organization: { id: 'o1', name: 'Acme' } })),
+  describeCurrencyBlockers: vi.fn(async () => []),
+}));
+
 // #3205 W03: the three line routes now audit. Stub the durable audit chain so
 // route tests assert the CALL, not the persistence path.
 vi.mock('../../services/auditEvents', () => ({
@@ -36,7 +43,8 @@ vi.mock('../../services/auditEvents', () => ({
 // Mock db context helpers used by /generate route.
 vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
-  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn())
+  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+  withDbTransaction: vi.fn((fn: () => unknown) => fn()),
 }));
 
 // ContractServiceError lives in contractTypes; routes import the class from there.
@@ -70,11 +78,13 @@ vi.mock('../../middleware/auth', () => ({
     await next();
   },
   requireScope: () => async (_c: any, next: any) => next(),
-  requirePermission: () => async (_c: any, next: any) => next()
+  requirePermission: () => async (_c: any, next: any) => next(),
+  withAuthDbAccessContext: (_auth: any, fn: any) => fn(),
 }));
 
 import { contractRoutes } from './index';
 import * as svc from '../../services/contractService';
+import { describeCurrencyBlockers, withContractRecordNames } from '../../services/contractRecordNames';
 import { ContractServiceError } from '../../services/contractTypes';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { contractLineRoutes } from './lines';
@@ -144,6 +154,19 @@ describe('contract crud routes', () => {
     expect(svc.getContract).toHaveBeenCalledWith(CONTRACT_ID, expect.anything(), { includeRelated: true });
   });
 
+  it('GET /:id names its records for what the reader may open, by the permissions of the request', async () => {
+    (svc.getContract as any).mockResolvedValue({ id: CONTRACT_ID, status: 'draft' });
+    const without = await (await app().request(`/${CONTRACT_ID}`)).json();
+    expect(without.data.organization).toEqual({ id: 'o1', name: 'Acme' });
+    expect(vi.mocked(withContractRecordNames).mock.calls[0]![1]).toMatchObject({ canReadInvoices: false, canReadOrganizations: false });
+
+    grantedPermissions.push({ resource: 'invoices', action: 'read' }, { resource: 'organizations', action: 'read' });
+    try {
+      await app().request(`/${CONTRACT_ID}`);
+      expect(vi.mocked(withContractRecordNames).mock.calls[1]![1]).toMatchObject({ canReadInvoices: true, canReadOrganizations: true });
+    } finally { grantedPermissions.splice(-2); }
+  });
+
   it('PATCH /:id updates a contract', async () => {
     (svc.updateContract as any).mockResolvedValue({ id: CONTRACT_ID, name: 'Updated Name', status: 'draft' });
     const res = await app().request(`/${CONTRACT_ID}`, {
@@ -155,6 +178,29 @@ describe('contract crud routes', () => {
     const body = await res.json();
     expect(body.data.name).toBe('Updated Name');
     expect(svc.updateContract).toHaveBeenCalledWith(CONTRACT_ID, { name: 'Updated Name' }, expect.anything());
+  });
+
+  it('PATCH /:id writes a contract.update audit row naming the changed fields', async () => {
+    (svc.updateContract as any).mockResolvedValue({ id: CONTRACT_ID, orgId: ORG_ID, name: 'Updated Name', status: 'draft' });
+    const res = await app().request(`/${CONTRACT_ID}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Updated Name', intervalMonths: 3 }),
+    });
+    expect(res.status).toBe(200);
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: ORG_ID, action: 'contract.update', resourceType: 'contract', resourceId: CONTRACT_ID,
+      resourceName: 'Updated Name', details: { changedFields: ['intervalMonths', 'name'] },
+    }));
+  });
+
+  it('PATCH /:id writes no update audit when the service refuses', async () => {
+    const { ContractServiceError } = await import('../../services/contractTypes');
+    (svc.updateContract as any).mockRejectedValue(new ContractServiceError('Denied', 403, 'ORG_DENIED'));
+    const res = await app().request(`/${CONTRACT_ID}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'x' }),
+    });
+    expect(res.status).toBe(403);
+    expect(writeRouteAudit).not.toHaveBeenCalled();
   });
 
   it('PATCH /:id rejects an invalid body (bad intervalMonths → 400, no service call)', async () => {
@@ -679,6 +725,30 @@ describe('POST /:id/currency — permission evidence + error details (#3778)', (
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
   }
+
+  it('describes the rows that block the change beside their ids', async () => {
+    const details = { draftInvoiceIds: ['inv-1'] };
+    (svc.changeContractCurrency as any).mockRejectedValue(new ContractServiceError('blocked', 409, 'UNBILLED_MONETARY_ROWS', details));
+    vi.mocked(describeCurrencyBlockers).mockResolvedValueOnce([{ id: 'inv-1', invoiceStatus: 'draft' } as any]);
+    const res = await post({ currencyCode: 'EUR', confirmActiveChange: true });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: 'UNBILLED_MONETARY_ROWS', details: { draftInvoiceIds: ['inv-1'], rows: [{ id: 'inv-1', invoiceStatus: 'draft' }] },
+    });
+    expect(describeCurrencyBlockers).toHaveBeenCalledWith(CONTRACT_ID, details, expect.objectContaining({ canReadInvoices: false }));
+  });
+
+  it('still answers the 409 with the ids when the rows cannot be described', async () => {
+    (svc.changeContractCurrency as any).mockRejectedValue(
+      new ContractServiceError('blocked', 409, 'UNBILLED_MONETARY_ROWS', { draftInvoiceIds: ['inv-1'] }));
+    vi.mocked(describeCurrencyBlockers).mockRejectedValueOnce(new Error('db'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await post({ currencyCode: 'EUR', confirmActiveChange: true });
+    expect(res.status).toBe(409);
+    expect((await res.json()).details).toEqual({ draftInvoiceIds: ['inv-1'] });
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
 
   it('forwards confirmActiveChange and an actor carrying contracts:manage', async () => {
     (svc.changeContractCurrency as any).mockResolvedValue({ id: CONTRACT_ID, currencyCode: 'EUR' });

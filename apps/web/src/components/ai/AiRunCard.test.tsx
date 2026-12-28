@@ -114,7 +114,7 @@ describe('AiRunCard (spec §5.5)', () => {
       .toBe(`/ai-agents/runs/${RUN}`);
   });
 
-  it('polls pollPath when given, and hides the full-run link', async () => {
+  it('polls pollPath when given, and hides the full-run link and its notice (#13384)', async () => {
     const { findByTestId, queryByTestId } = render(
       <AiRunCard runId={RUN} initialStatus="queued" run={undefined} pollPath="/tickets/T/ai-work/runs/R1" />,
     );
@@ -122,6 +122,7 @@ describe('AiRunCard (spec §5.5)', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/T/ai-work/runs/R1');
     expect(fetchWithAuth).not.toHaveBeenCalledWith(`/ai/agents/runs/${RUN}`);
     expect(queryByTestId('ai-run-card-open')).toBeNull();
+    expect(queryByTestId('ai-run-card-offline-notice')).toBeNull();
   });
 
   it('omits that notice when the result was delivered live into this conversation', async () => {
@@ -735,6 +736,24 @@ describe('AiRunCard (spec §5.5)', () => {
       await waitFor(() => expect(decideIntentApproval).toHaveBeenCalled());
       await act(async () => { await Promise.resolve(); });
       expect(showToast).not.toHaveBeenCalled();
+    });
+
+    // #13572: a request whose target was removed is refused with a 410 (or
+    // the 409 once the reaper closed it) naming target_removed — from the
+    // decide, or from the approve's challenge before the ceremony starts. The step
+    // says the target was removed, not that the request expired.
+    it.each([
+      [410, 'Expired'],
+      [409, 'Already expired'],
+    ] as const)('says the target was removed for a %i naming target_removed', async (status, error) => {
+      decideIntentApproval.mockRejectedValue(
+        new ActionError(error, status, undefined, { error, finalStatus: 'expired', reason: 'target_removed' }),
+      );
+      fetchWithAuth.mockResolvedValue(awaiting([intent('a')]));
+      const { findByTestId } = render(<AiRunCard runId={RUN} initialStatus="running" run={undefined} />);
+      fireEvent.click(await findByTestId('ai-run-card-step-approve-a'));
+      const stepError = await findByTestId('ai-run-card-step-error-a');
+      expect(stepError.textContent).toBe('approvals:errors.targetRemoved');
     });
 
     it('toasts an error for a non-ActionError failure', async () => {

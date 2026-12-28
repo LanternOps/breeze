@@ -41,6 +41,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
+import { useWispServerState } from '@/lib/wispVisibility';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatRelativeTime } from '@/lib/utils';
@@ -134,6 +135,8 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
   const shownOrgId = useRef(orgId);
   shownOrgId.current = orgId;
   const jwt = useJwtClaims();
+  // Where the server has Wisp off, /wisp/grants only answers 404: skip it (the report reads fine without a grant).
+  const wispState = useWispServerState();
   const { permissions, can } = usePermissions();
   /** Why this viewer is offered no acknowledge control; null when they are. Unknown yet: no control, no sentence. */
   const ackUnavailable: 'systemScope' | 'noWrite' | 'unknown' | null =
@@ -161,13 +164,13 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
   }, [orgId, windowDays]);
 
   useEffect(() => {
-    if (!orgId) return;
+    if (!orgId || wispState === 'loading') return;
     const seq = ++loadSeq.current;
     const current = () => seq === loadSeq.current;
     setReport({ status: 'loading' });
     setPaused({ status: 'loading' });
     setSelected(new Set());
-    resolveGrantId(orgId)
+    (wispState === 'off' ? Promise.resolve(null) : resolveGrantId(orgId))
       .then((grantId) => {
         if (!current()) return undefined;
         const grantQuery = grantId ? `&grantId=${encodeURIComponent(grantId)}` : '';
@@ -202,7 +205,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
         console.error('[wisp-trust] paused fixes load failed', err);
         setPaused({ status: 'error' });
       });
-  }, [orgId, windowDays, reloadToken]);
+  }, [orgId, windowDays, reloadToken, wispState]);
 
   const reload = useCallback(() => setReloadToken((n) => n + 1), []);
 

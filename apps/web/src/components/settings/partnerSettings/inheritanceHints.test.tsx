@@ -68,7 +68,9 @@ describe('badges sit on the classified fields of each tab', () => {
       'defaults.defaultEnrollmentDeviceCount', 'defaults.defaultEnrollmentTtlMinutes', 'defaults.maintenanceWindow',
       'defaults.maxEnrollmentLinkTtlMinutes',
     ]],
-    ['Security', <PartnerSecurityTab data={{}} onChange={vi.fn()} status={null} />, ['security.requireMfa', 'security.sessionTimeout']],
+    ['Security', <PartnerSecurityTab data={{}} onChange={vi.fn()} status={null} />, [
+      'security.requireMfa', 'security.allowIdpStepUp', 'security.sessionTimeout',
+    ]],
     ['Event logs', <PartnerEventLogsTab data={{ enabled: true }} onChange={vi.fn()} />, ['eventLogs']],
     ['Notifications', <PartnerNotificationsTab data={{}} onChange={vi.fn()} />, [
       'notifications.pushoverAppToken', 'notifications.pushoverDefaultPriority',

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteSession } from './SessionHistory';
 
 const sessionState = vi.hoisted(() => ({
@@ -20,7 +20,8 @@ const sessionState = vi.hoisted(() => ({
   } as RemoteSession,
 }));
 
-vi.mock('./SessionHistory', () => ({
+vi.mock('./SessionHistory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./SessionHistory')>()),
   // Stub the child so tests can drive the page's own callbacks directly: an
   // "Open details" button (recording-URL safe-href tests) and an "Export"
   // button that fires the page's real handleExport (CSV export test).
@@ -29,7 +30,7 @@ vi.mock('./SessionHistory', () => ({
     onExport,
   }: {
     onViewDetails?: (session: RemoteSession) => void;
-    onExport?: () => void;
+    onExport?: (query: URLSearchParams) => void;
   }) => (
     <div>
       <button
@@ -38,7 +39,7 @@ vi.mock('./SessionHistory', () => ({
       >
         Open details
       </button>
-      <button type="button" onClick={() => onExport?.()}>
+      <button type="button" onClick={() => onExport?.(new URLSearchParams({ type: 'terminal', search: 'desk' }))}>
         Export
       </button>
     </div>
@@ -48,17 +49,34 @@ vi.mock('./SessionHistory', () => ({
   normalizeRemoteSession: vi.fn((value: RemoteSession) => value),
 }));
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
+}));
+
+vi.mock('../shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/Toast')>()),
+  showToast: vi.fn(),
 }));
 
 vi.mock('@/lib/navigation', () => ({
   navigateTo: vi.fn(),
 }));
 
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['session_recording'] as const),
+  };
+});
+
+import { showToast } from '../shared/Toast';
 import SessionHistoryPage from './SessionHistoryPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { useFeaturesStore } from '@/stores/featuresStore';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '@/lib/partnerPreviewsCache';
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -69,6 +87,14 @@ function makeJsonResponse(payload: unknown, ok = true): Response {
     json: vi.fn().mockResolvedValue(payload),
   } as unknown as Response;
 }
+
+it('shows the details in a dialog that Escape closes', async () => {
+  render(<SessionHistoryPage />);
+  fireEvent.click(screen.getByText('Open details'));
+  const dialog = await screen.findByRole('dialog', { name: 'Session details' });
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
 
 describe('SessionHistoryPage', () => {
   beforeEach(() => {
@@ -227,5 +253,142 @@ describe('SessionHistoryPage CSV export', () => {
     expect(csv).toContain('"evil ""quote"""');
     // Header row still present.
     expect(csv.split('\n')[0]).toContain('Device');
+  });
+});
+
+describe('SessionHistoryPage export says what it did', () => {
+  const row = (id: string) => ({ ...sessionState.session, id });
+  const page = (rows: unknown[], total: number) => makeJsonResponse({ data: rows, pagination: { total } });
+  let blobs: Blob[];
+
+  beforeEach(() => {
+    blobs = [];
+    fetchWithAuthMock.mockReset();
+    vi.mocked(showToast).mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: (b: Blob) => { blobs.push(b); return 'blob:x'; } });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const run = () => {
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Export'));
+  };
+
+  it('asks for the sessions the screen shows', async () => {
+    fetchWithAuthMock.mockResolvedValue(page([row('a')], 1));
+    run();
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    const url = new URL(String(fetchWithAuthMock.mock.calls[0][0]), 'http://x');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ type: 'terminal', search: 'desk', limit: '100', page: '1' });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('adds the display name as a column of its own and leaves the others as they were', async () => {
+    fetchWithAuthMock.mockResolvedValue(page([
+      { ...row('a'), deviceHostname: 'host-1', deviceDisplayName: '=Front desk' },
+      { ...row('b'), deviceHostname: 'host-2', deviceDisplayName: null },
+    ], 2));
+    run();
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    const [head, first, second] = (await blobs[0].text()).trim().split(/\r?\n/).map((line) => line.split(','));
+    expect(head!.map((cell) => cell.replaceAll('"', ''))).toEqual([
+      'ID', 'Device', 'User', 'Type', 'Status', 'End Reason', 'Started', 'Ended', 'Duration (s)', 'Bytes Transferred', 'Device Display Name',
+    ]);
+    expect(first![1]).toContain('host-1');
+    expect(first!.at(-1)).toBe('"\'=Front desk"');
+    expect(second!.at(-1)!.replaceAll('"', '')).toBe('');
+  });
+
+  it('says that the export failed, and writes no file', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ error: 'Busy' }, false));
+    run();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(blobs).toHaveLength(0);
+  });
+
+  it('says how much the file holds when a later page fails', async () => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(page([row('a'), row('b')], 5))
+      .mockRejectedValueOnce(new Error('network'));
+    run();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/2.*5/) }));
+    expect(blobs).toHaveLength(1);
+  });
+
+  it('says how much the file holds when the server stops early', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(page([row('a')], 3)).mockResolvedValueOnce(page([], 3));
+    run();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/1.*3/) }));
+  });
+
+  it('writes a session once that moved to the next page meanwhile', async () => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(page([row('a'), row('b')], 3))
+      .mockResolvedValueOnce(page([row('b'), row('c')], 3));
+    run();
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    expect((await blobs[0].text()).trim().split('\n')).toHaveLength(4);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionHistoryPage details', () => {
+  it('links the device', () => {
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(screen.getByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/device-1');
+  });
+});
+
+describe('SessionHistoryPage preview features per partner', () => {
+  // Answers /config with an empty server list and /config/preview-features with the partner's grants.
+  function answerAs(partnerPreviews: Array<{ key: string; enabledAt: string }>) {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === '/config') return makeJsonResponse({ previewFeatures: [] });
+      if (url === '/config/preview-features') return makeJsonResponse({ partnerPreviews });
+      throw new Error(`unexpected request ${url}`);
+    });
+  }
+
+  function signInAsNewPartner() {
+    setPartnerPreviewsSignedIn(true);
+    resetPartnerPreviewsCache();
+    useFeaturesStore.setState({
+      loaded: false,
+      configOk: false,
+      serverPreviewFeatures: [],
+      partnerPreviews: [],
+      partnerPreviewsSettled: false,
+      previewFeatures: [],
+    });
+  }
+
+  afterEach(() => {
+    fetchWithAuthMock.mockReset();
+    setPartnerPreviewsSignedIn(false);
+  });
+
+  it('the recording link shows for a partner granted session_recording and not for another partner', async () => {
+    sessionState.recordingUrl = '/recording.mp4';
+
+    // Partner A holds the grant.
+    answerAs([{ key: 'session_recording', enabledAt: '2026-12-01T10:00:00.000Z' }]);
+    signInAsNewPartner();
+    const first = render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(await screen.findByRole('link', { name: 'View Recording' })).toBeInTheDocument();
+    first.unmount();
+
+    // Partner B signs in on the same document with no grant and no server-wide preview.
+    answerAs([]);
+    signInAsNewPartner();
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    await waitFor(() => {
+      expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(true);
+    });
+    expect(screen.queryByRole('link', { name: 'View Recording' })).toBeNull();
   });
 });

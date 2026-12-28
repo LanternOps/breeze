@@ -9,7 +9,7 @@
     "currentSource": "Origen: {{label}}",
     "sourceMissing": "Este origen ya no existe. Es posible que se haya eliminado.",
     "sourceLoadFailed": "No se pudo cargar este origen.",
-    "retry": "Reintentar"
+    "orgsLoadFailed": "No se pudieron cargar las organizaciones. Faltan sus nombres y las opciones de las asignaciones."
   },
   "common": {
     "continue": "Continuar",
@@ -40,6 +40,7 @@
     "newTitle": "Conectar un origen",
     "intro": "Ingrese la dirección de la mesa de ayuda y un token de API de un usuario dedicado de solo lectura. El token se guarda cifrado y no se vuelve a mostrar.",
     "module": "Mesa de ayuda",
+    "modulesFailed": "No se pudieron cargar las mesas de ayuda compatibles.",
     "label": "Nombre",
     "labelPlaceholder": "p. ej., Zammad",
     "baseUrl": "URL base",
@@ -158,6 +159,9 @@
     "groupsTitle": "Grupos a categorías",
     "groupsHelp": "Los tickets de un grupo sin categoría se importan sin ella.",
     "noCategory": "Sin categoría",
+    "categoriesFailed": "No se pudieron cargar las categorías de tickets. Las asignaciones se podrán guardar cuando se hayan cargado.",
+    "categoriesDenied": "Aquí no se pueden asignar los grupos a categorías. Al guardar se conservan las categorías ya asignadas; los demás grupos importan sus tickets sin categoría.",
+    "saveNeedsCategories": "Primero deben cargarse las categorías de tickets.",
     "prioritiesTitle": "Prioridades",
     "priority": {
       "low": "Baja",
@@ -234,6 +238,7 @@
     "frozen": "La mesa de ayuda está congelada: sus canales de correo están detenidos y los agentes ya no trabajan en ella. Su API sigue accesible para la importación.",
     "missing": "Esta ejecución ya no existe.",
     "readFailed": "No se pudo actualizar la ejecución; reintentando.",
+    "listFailed": "No se pudieron cargar las ejecuciones de este origen. Es posible que aquí falte una ejecución anterior.",
     "progress": "{{seen}} tickets leídos · {{phase}}",
     "state": {
       "queued": "En cola",

@@ -33,7 +33,8 @@
  * The ordered checks below mirror the task-3 brief exactly.
  */
 import { Hono, type Context } from 'hono';
-import { readFile, realpath as fsRealpath } from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
+import { open as fsOpen, realpath as fsRealpath, type FileHandle } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 import { authMiddleware } from '../middleware/auth';
 import {
@@ -101,6 +102,28 @@ const CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
   ['.webp', 'image/webp'],
   ['.woff2', 'font/woff2'],
 ]);
+
+/**
+ * Largest single web asset this route will read into memory. Extension web
+ * bundles are browser modules, styles, fonts and images; one file past this
+ * size is refused rather than buffered.
+ */
+export const MAX_EXTENSION_WEB_ASSET_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Read exactly `size` bytes from the start of `handle`. Throws when the file
+ * ends first (it shrank after it was measured).
+ */
+async function readExactly(handle: FileHandle, size: number): Promise<Buffer> {
+  const bytes = Buffer.alloc(size);
+  let offset = 0;
+  while (offset < size) {
+    const { bytesRead } = await handle.read(bytes, offset, size - offset, offset);
+    if (bytesRead === 0) throw new Error('file ended before its measured size');
+    offset += bytesRead;
+  }
+  return bytes;
+}
 
 function notFound(c: Context): Response {
   return c.json({ error: 'not found' }, 404);
@@ -289,11 +312,37 @@ export function createExtensionsWebRoutes(deps: ExtensionsWebDeps): Hono {
     const contentType = CONTENT_TYPES.get(ext);
     if (!contentType) return notFound(c);
 
-    // 8. TOCTOU: re-hash the bytes actually read, against the verified
-    //    inventory hash, before responding with them.
+    // 8. Size, before any byte is read, measured on the open handle the bytes
+    //    are then read from: the file must still be the size the verified
+    //    inventory recorded, and within the serving limit. Exactly that many
+    //    bytes are read, so a file that grows after the measurement is never
+    //    read past it. Non-blocking open, so a special file at the path (a
+    //    FIFO) cannot hold the request before the regular-file check refuses
+    //    it; it has no effect on a regular file.
     let bytes: Buffer;
+    let handle: FileHandle | undefined;
     try {
-      bytes = await readFile(realMemberPath);
+      handle = await fsOpen(realMemberPath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
+      const info = await handle.stat();
+      if (
+        !info.isFile()
+        || info.size !== inventoryEntry.uncompressedSize
+        || info.size > MAX_EXTENSION_WEB_ASSET_BYTES
+      ) {
+        reportVerifiedServeFailure(name, member, 'read');
+        return notFound(c);
+      }
+      bytes = await readExactly(handle, info.size);
+    } catch {
+      reportVerifiedServeFailure(name, member, 'read');
+      return notFound(c);
+    } finally {
+      await handle?.close().catch(() => undefined);
+    }
+
+    // 9. TOCTOU: re-hash the bytes actually read, against the verified
+    //    inventory hash, before responding with them.
+    try {
       assertVerifiedMemberBytes(member, bytes, inventoryEntry.sha256);
     } catch {
       // Same reasoning as the realpath catch above — and a hash mismatch here
@@ -303,7 +352,7 @@ export function createExtensionsWebRoutes(deps: ExtensionsWebDeps): Hono {
       return notFound(c);
     }
 
-    // 9. Response headers. The freshness lifetime is capped at the presented
+    // 10. Response headers. The freshness lifetime is capped at the presented
     //    token's REMAINING life, not the year an immutable digest-addressed URL
     //    would otherwise earn: a private cache that outlived the token would go
     //    on serving these bytes without ever re-reaching the enabled re-check

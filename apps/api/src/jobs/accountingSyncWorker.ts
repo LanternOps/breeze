@@ -66,6 +66,7 @@
  * terminal sets.
  */
 
+import { createHash } from 'node:crypto';
 import { Queue, Worker, Job } from 'bullmq';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { accountingConnections, accountingEntityMappings } from '../db/schema/accounting';
@@ -90,6 +91,12 @@ import {
   type AccountingInvoicePushErrorCode,
 } from '../services/accounting/accountingInvoicePush';
 import {
+  automaticPushStillOwed, closeInvoiceWork, dropAutomaticPush, failInvoiceWork, giveUpOldInvoiceWork, listOwedInvoiceWork, oweInvoiceVoid, postponeInvoiceWork,
+  voidStillOwed,
+  type InvoiceWorkRef, type OwedInvoiceWork,
+} from '../services/accounting/accountingInvoiceOutbox';
+import { enqueueOrReplaceStale } from '../services/bullmqUtils';
+import {
   pushPaymentToAccounting,
   deletePaymentInAccounting,
   notePaymentJobSkipped,
@@ -99,6 +106,12 @@ import {
   type PaymentPushOutcome,
   type PaymentDeleteOutcome,
 } from '../services/accounting/accountingPaymentPush';
+
+import {
+  checkOperatorPushRequest,
+  sealOperatorPushRequest,
+  type OperatorPushDestination,
+} from '../services/accounting/accountingOperatorPushRequest';
 
 export const ACCOUNTING_SYNC_QUEUE = 'accounting-sync';
 
@@ -110,6 +123,13 @@ export const ACCOUNTING_SYNC_QUEUE = 'accounting-sync';
 // push route). The worker's `pushMode` gate applies only to AUTOMATIC pushes
 // (the invoice-issue and quote-accept hooks), which carry no marker. Absent
 // means automatic, so a job enqueued before #7251 keeps the old behaviour.
+// The marker alone does not open manual mode: the route also records who asked
+// (`requestedByUserId`) and a server-keyed digest over the invoice, partner,
+// connection, the company the connection pointed at (provider, environment,
+// realm fingerprint) and that user (`operatorRequestSeal`). The company itself
+// is not in the job: in manual mode the worker re-computes it from the live
+// connection row and pushes only when the digest verifies
+// (accountingOperatorPushRequest.ts).
 export type InvoicePushRequestedBy = 'operator';
 interface PushInvoiceJobData {
   type: 'push-invoice';
@@ -117,12 +137,17 @@ interface PushInvoiceJobData {
   partnerId: string;
   connectionId?: string;
   requestedBy?: InvoicePushRequestedBy;
+  requestedByUserId?: string;
+  operatorRequestSeal?: string;
 }
 interface VoidInvoiceJobData {
   type: 'void-invoice';
   invoiceId: string;
   partnerId: string;
   connectionId?: string;
+  /** The void is owed on the mapping row (#15344), so the row decides whether it
+   *  still has to run. Absent on a job from an API version without the outbox. */
+  owed?: true;
 }
 interface PushPaymentJobData {
   type: 'push-payment';
@@ -171,7 +196,12 @@ const TERMINAL_CODES: ReadonlySet<AccountingInvoicePushErrorCode> = new Set([
   'remote_ambiguous',
   'remote_locked',
   'provider_permission',
+  'number_in_use',
+  'outcome_unknown',
 ]);
+
+/** Terminal for the job, not for the debt: the invoice stays owed and the sweep waits for the new sign-in (#15344). */
+const WAITS_FOR_CONNECTION_CODES: ReadonlySet<AccountingInvoicePushErrorCode> = new Set(['not_connected', 'reauth_required']);
 
 /**
  * Terminal invoice codes an operator resolves in Xero or in Breeze's settings
@@ -186,6 +216,8 @@ const INVOICE_USER_RESOLVABLE_CODES: ReadonlySet<AccountingInvoicePushErrorCode>
   'remote_missing',
   'remote_locked',
   'provider_permission',
+  'number_in_use',
+  'outcome_unknown',
 ]);
 
 /**
@@ -369,6 +401,12 @@ export async function processAccountingSyncJob(data: AccountingSyncJobData, ctx?
           (conn?.provider ?? LEGACY_UNTARGETED_JOB_PROVIDER) as AccountingProviderId,
         );
         await notePaymentJobSkipped(data.mappingId, data.partnerId, paymentNotConnectedMessage(label));
+      } else if (conn && !(data.type === 'push-invoice' && data.requestedBy === 'operator')) {
+        // Still owed (#15344): say why on the invoice page. The sweep takes the
+        // row up again when the connection is back.
+        const ref: InvoiceWorkRef = { invoiceId: data.invoiceId, partnerId: data.partnerId, connectionId: conn.id };
+        await runInDbContext(() => postponeInvoiceWork(ref, data.type === 'push-invoice' ? 'push' : 'void',
+          paymentNotConnectedMessage(accountingProviderDisplayName(conn.provider as AccountingProviderId))));
       }
       return;
     }
@@ -378,24 +416,94 @@ export async function processAccountingSyncJob(data: AccountingSyncJobData, ctx?
     // the invoice push's own fan-out and must run. Deletes run in every mode:
     // once Breeze created a Payment in QuickBooks it owns its removal.
     // An OPERATOR push (bulk push, #7251) runs in every mode too: `manual`
-    // means "don't push on issue", not "don't push when I ask". Only unmarked
-    // (automatic) jobs are gated.
-    if (data.type === 'push-invoice' && data.requestedBy !== 'operator' && resolution.conn.pushMode !== 'auto') return;
+    // means "don't push on issue", not "don't push when I ask". In manual mode
+    // it runs only when the request the operator route recorded verifies for
+    // this invoice, partner, connection and the company the live connection
+    // row points at now (a reconnect in place to another company keeps the
+    // row id); anything else is dropped, like an automatic job, and not retried.
+    // In auto mode an operator job that carries a current-format request is
+    // held to the same company check, so a request made for one company is not
+    // pushed to another after a reconnect in place. A job with no request or
+    // one in the earlier format (queued by a previous image) runs as before.
+    if (data.type === 'push-invoice' && resolution.conn.pushMode === 'auto' && data.requestedBy === 'operator'
+      && typeof data.operatorRequestSeal === 'string') {
+      const recorded = checkOperatorPushRequest({
+        invoiceId: data.invoiceId, partnerId: data.partnerId,
+        connectionId: data.connectionId, requestedByUserId: data.requestedByUserId,
+      }, resolution.conn, data.operatorRequestSeal);
+      if (recorded === 'not_verified') {
+        console.warn(
+          '[AccountingSyncWorker] operator push dropped, its recorded request does not verify for this invoice, connection and company; push the invoice again',
+          `invoiceId=${data.invoiceId}`,
+        );
+        return;
+      }
+    }
+    if (data.type === 'push-invoice' && resolution.conn.pushMode !== 'auto') {
+      if (data.requestedBy !== 'operator') {
+        const ref: InvoiceWorkRef = { invoiceId: data.invoiceId, partnerId: data.partnerId, connectionId: resolution.conn.id };
+        await runInDbContext(() => dropAutomaticPush(ref));
+        return;
+      }
+      const recorded = checkOperatorPushRequest({
+        invoiceId: data.invoiceId, partnerId: data.partnerId,
+        connectionId: data.connectionId, requestedByUserId: data.requestedByUserId,
+      }, resolution.conn, data.operatorRequestSeal);
+      if (recorded !== 'verified') {
+        console.warn(
+          recorded === 'earlier_format'
+            ? '[AccountingSyncWorker] manual push mode: operator push dropped, its request was recorded in an earlier format that does not name the company; push the invoice again'
+            : '[AccountingSyncWorker] manual push mode: operator push dropped, no verified operator request recorded for this invoice, connection and company',
+          `invoiceId=${data.invoiceId}`,
+        );
+        return;
+      }
+    }
 
     if (data.type === 'push-payment' || data.type === 'delete-payment') {
       await processPaymentJob(data, runInDbContext, target, ctx);
       return;
     }
 
+    // What this job may settle on the mapping row (accountingInvoiceOutbox.ts).
+    // An operator push owes nothing: if it fails, the person sees that.
+    const op = data.type === 'push-invoice' ? 'push' as const : 'void' as const;
+    const ref: InvoiceWorkRef = { invoiceId: data.invoiceId, partnerId: data.partnerId, connectionId: resolution.conn.id };
+    const automatic = !(data.type === 'push-invoice' && data.requestedBy === 'operator');
+    if (automatic && op === 'push' && !await runInDbContext(() => automaticPushStillOwed(ref))) return;
+    if (data.type === 'void-invoice' && data.owed && !await runInDbContext(() => voidStillOwed(ref))) return;
+
     try {
       if (data.type === 'push-invoice') {
-        await pushInvoiceToAccounting(data.invoiceId, data.partnerId, runInDbContext, target);
+        // The company this gate admitted the push for (and, in manual mode,
+        // verified the operator's request against) travels with the target: the
+        // coordinator re-reads the row in its own transaction, and a reconnect in
+        // place between the two reads keeps the id while changing the company.
+        const pinnedTarget: ConnectionTarget = {
+          connectionId: resolution.conn.id,
+          destination: {
+            provider: resolution.conn.provider,
+            environment: resolution.conn.environment,
+            realmId: resolution.conn.realmId,
+          },
+        };
+        await pushInvoiceToAccounting(data.invoiceId, data.partnerId, runInDbContext, pinnedTarget, { automatic });
       } else {
         await voidInvoiceInAccounting(data.invoiceId, data.partnerId, runInDbContext, target);
+        await runInDbContext(() => closeInvoiceWork(ref, 'void'));
       }
     } catch (err) {
       const throttleMs = rateLimitRetryAfterMs(err);
       if (throttleMs !== null) return delayJobForRateLimit(ctx, err, throttleMs);
+      if (err instanceof AccountingInvoicePushError && err.code === 'create_unconfirmed') {
+        // Not a failure: the sweep looks again until the answer is certain. A void
+        // job from an API version without the outbox has not written the debt yet.
+        await runInDbContext(async () => {
+          if (op === 'void' && !await voidStillOwed(ref)) await oweInvoiceVoid(db, data.invoiceId, data.partnerId);
+          await postponeInvoiceWork(ref, op);
+        });
+        return;
+      }
       if (err instanceof AccountingInvoicePushError && TERMINAL_CODES.has(err.code)) {
         console.error(
           '[AccountingSyncWorker] terminal failure, not retrying',
@@ -409,12 +517,25 @@ export async function processAccountingSyncJob(data: AccountingSyncJobData, ctx?
             accounting_error_code: err.code,
           });
         }
+        if (automatic) {
+          await runInDbContext(() => (WAITS_FOR_CONNECTION_CODES.has(err.code)
+            ? postponeInvoiceWork(ref, op, err.message)
+            : failInvoiceWork(ref, op, err.message)));
+        }
         return;
       }
       // provider_error or its legacy alias quickbooks_error (502),
       // sync_in_progress (409 — a push is mid-flight, retry once it lands)
       // or an unexpected/non-typed error: rethrow so
-      // BullMQ's attempts/backoff (set at enqueue time) retries it.
+      // BullMQ's attempts/backoff (set at enqueue time) retries it. The row stays
+      // owed, so the sweep goes on after the last of those attempts. A push that
+      // is still on the wire keeps its claim.
+      if (automatic && !(err instanceof AccountingInvoicePushError && err.code === 'sync_in_progress')) {
+        await runInDbContext(() => postponeInvoiceWork(ref, op)).catch((postponeError: unknown) => {
+          console.error('[AccountingSyncWorker] owed invoice work not postponed; its claim ends by itself',
+            `invoiceId=${data.invoiceId}`, postponeError instanceof Error ? postponeError.message : postponeError);
+        });
+      }
       throw err;
     }
   });
@@ -542,7 +663,9 @@ export async function enqueueAccountingInvoicePush(
   invoiceId: string,
   partnerId: string,
   connectionId: string,
-  opts: { requestedBy?: InvoicePushRequestedBy } = {},
+  opts:
+    | { requestedBy?: undefined }
+    | { requestedBy: InvoicePushRequestedBy; requestedByUserId: string; destination: OperatorPushDestination } = {},
 ): Promise<boolean> {
   // Operator pushes get their OWN jobId (#7251). BullMQ silently drops an add()
   // whose jobId is already waiting/delayed/active, so sharing
@@ -552,11 +675,26 @@ export async function enqueueAccountingInvoicePush(
   // id, so their dedup is unchanged. In auto mode an automatic and an operator
   // job for the same invoice can both be queued: the same overlap the
   // synchronous single-invoice push route already has with a queued job.
-  const job: PushInvoiceJobData = opts.requestedBy
-    ? { type: 'push-invoice', invoiceId, partnerId, connectionId, requestedBy: opts.requestedBy }
-    : { type: 'push-invoice', invoiceId, partnerId, connectionId };
-  const jobId = opts.requestedBy ? `accounting-push-${opts.requestedBy}-${invoiceId}` : `accounting-push-${invoiceId}`;
+  //
+  // The operator jobId also carries a digest of the destination (provider,
+  // environment, company). A same-provider reconnect to another company keeps
+  // the connection id, and a request queued for the earlier company no longer
+  // verifies in manual mode; without the digest, that stale job would absorb a
+  // new request for the current company and both would be dropped. Only a
+  // truncated SHA-256 is written to the queue, never the company value.
   try {
+    const job: PushInvoiceJobData = opts.requestedBy
+      ? {
+        type: 'push-invoice', invoiceId, partnerId, connectionId, requestedBy: opts.requestedBy,
+        requestedByUserId: opts.requestedByUserId,
+        operatorRequestSeal: sealOperatorPushRequest(
+          { invoiceId, partnerId, connectionId, requestedByUserId: opts.requestedByUserId }, opts.destination,
+        ),
+      }
+      : { type: 'push-invoice', invoiceId, partnerId, connectionId };
+    const jobId = opts.requestedBy
+      ? `accounting-push-${opts.requestedBy}-${invoiceId}-${operatorDestinationDigest(opts.destination)}`
+      : `accounting-push-${invoiceId}`;
     await getAccountingSyncQueue().add('push-invoice', job, { jobId, ...ENQUEUE_OPTS });
     return true;
   } catch (err) {
@@ -564,6 +702,14 @@ export async function enqueueAccountingInvoicePush(
     captureException(err instanceof Error ? err : new Error(String(err)));
     return false;
   }
+}
+
+/** A short, one-way digest of an operator push destination, for the jobId. */
+function operatorDestinationDigest(d: OperatorPushDestination): string {
+  return createHash('sha256')
+    .update(['accounting-operator-push-destination', d.provider, d.environment, d.company].join('\0'))
+    .digest('hex')
+    .slice(0, 16);
 }
 
 /**
@@ -574,7 +720,7 @@ export async function enqueueAccountingInvoiceVoid(invoiceId: string, partnerId:
   try {
     await getAccountingSyncQueue().add(
       'void-invoice',
-      { type: 'void-invoice', invoiceId, partnerId, connectionId },
+      { type: 'void-invoice', invoiceId, partnerId, connectionId, owed: true },
       { jobId: `accounting-void-${invoiceId}`, ...ENQUEUE_OPTS }
     );
     return true;
@@ -636,6 +782,48 @@ export async function enqueueAccountingMappingSync(
     captureException(err instanceof Error ? err : new Error(String(err)));
     return false;
   }
+}
+
+/**
+ * Queue one owed push or void again, under the id of its first job. A job that
+ * is still waiting, delayed by a rate limit or running is left alone. One try
+ * per pass: the wait between passes is the backoff.
+ */
+async function enqueueOwedInvoiceWork(row: OwedInvoiceWork): Promise<boolean> {
+  const ref = { invoiceId: row.invoiceId, partnerId: row.partnerId, connectionId: row.connectionId };
+  const job: PushInvoiceJobData | VoidInvoiceJobData = row.op === 'push'
+    ? { type: 'push-invoice', ...ref } : { type: 'void-invoice', ...ref, owed: true };
+  try {
+    await enqueueOrReplaceStale(
+      getAccountingSyncQueue(), job.type, `accounting-${row.op}-${row.invoiceId}`, job, { ...ENQUEUE_OPTS, attempts: 1 }, '[AccountingSyncWorker]',
+    );
+    return true;
+  } catch (err) {
+    console.error(`[AccountingSyncWorker] failed to enqueue owed ${job.type}`, `invoiceId=${row.invoiceId}`, err instanceof Error ? err.message : err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    return false;
+  }
+}
+
+/**
+ * Invoice pushes and voids that are still owed (#15344). Part of the 15-minute
+ * reconcile sweep (jobs/accountingReconcileWorker.ts). The rows are read in a
+ * short system context that is closed before the queue is touched.
+ */
+export async function sweepOwedInvoiceWork(now = new Date()): Promise<{ enqueued: number; failed: number; gaveUp: number }> {
+  return runOutsideDbContext(async () => {
+    const { gaveUp, owed } = await withSystemDbAccessContext(async () => ({
+      gaveUp: await giveUpOldInvoiceWork(now), owed: await listOwedInvoiceWork(now),
+    }), 'accountingSync.owed-invoice-sweep');
+    if (gaveUp.length > 0) {
+      captureException(new Error(`accounting invoice work given up after its maximum age: ${gaveUp.length}`), undefined, {
+        service: 'accountingSyncWorker', accounting_mapping_id: gaveUp[0]!.mappingId,
+      });
+    }
+    let enqueued = 0;
+    for (const row of owed) if (await enqueueOwedInvoiceWork(row)) enqueued++;
+    return { enqueued, failed: owed.length - enqueued, gaveUp: gaveUp.length };
+  });
 }
 
 function mappingJobId(entityType: MappingEntityType, entityId: string, partnerId: string): string {

@@ -50,6 +50,9 @@ const EXECUTE_REQUIRED_CODES: ReadonlySet<string> = new Set([
 export function copyRefusalMessage(code: string | undefined): string | undefined {
   if (!code) return undefined;
   if (EXECUTE_REQUIRED_CODES.has(code)) return i18n.t('policies:configurationPolicies.copyPolicy.executeRequired');
+  // A carried automation, or the chosen parent's, that runs scripts or commands
+  // or deploys software (automationExecuteGate.ts, #13622).
+  if (code === 'AUTOMATION_EXECUTE_REQUIRED') return i18n.t('policies:configurationPolicies.copyPolicy.automationExecuteRequired');
   if (code === 'INVALID_PARENT_POLICY') return i18n.t('policies:configurationPolicies.copyPolicy.invalidParent');
   if (code === 'MFA_REQUIRED') return i18n.t('policies:configurationPolicies.copyPolicy.mfaRequired');
   return undefined;

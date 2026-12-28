@@ -2,10 +2,13 @@ import { Building2, Monitor, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useOrgStore } from "@/stores/orgStore";
 import { useAiStore } from "@/stores/aiStore";
+import { EntityLink } from "../shared/EntityLink";
 
 interface WorkspaceSessionChipsProps {
   orgId: string | null;
   deviceLabel: string | null;
+  /** Makes the device chip a link. Leave it out inside a button. */
+  deviceId?: string | null;
   m365ConnectionId: string | null;
 }
 
@@ -19,7 +22,7 @@ const chipClass =
  * (Advisor finding 10); "Another organization" until the name is known. The
  * customer chip shows only once the connection's name is loaded.
  */
-export default function WorkspaceSessionChips({ orgId, deviceLabel, m365ConnectionId }: WorkspaceSessionChipsProps) {
+export default function WorkspaceSessionChips({ orgId, deviceLabel, deviceId, m365ConnectionId }: WorkspaceSessionChipsProps) {
   const { t } = useTranslation("ai");
   const organizations = useOrgStore((s) => s.organizations);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
@@ -46,7 +49,9 @@ export default function WorkspaceSessionChips({ orgId, deviceLabel, m365Connecti
       {deviceLabel && (
         <span className={chipClass} data-testid="workspace-chip-device" title={t("aiConversationMove.device")}>
           <Monitor className="h-3 w-3 shrink-0" aria-hidden />
-          <span className="truncate">{deviceLabel}</span>
+          {deviceId
+            ? <EntityLink kind="device" id={deviceId} name={deviceLabel} tone="muted" className="truncate" />
+            : <span className="truncate">{deviceLabel}</span>}
         </span>
       )}
       {customerName && (

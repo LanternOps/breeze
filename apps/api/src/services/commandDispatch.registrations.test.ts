@@ -27,4 +27,15 @@ describe('commandDispatch registers its delivery revalidations', () => {
     const { revalidateInstallPatchesForDelivery } = await import('./installPatchesRevalidation');
     expect(commandRevalidations.install_patches).toBe(revalidateInstallPatchesForDelivery);
   });
+
+  it('reboot and the other device actions have their requester check after importing only commandDispatch', { timeout: 120_000 }, async () => {
+    await import('./commandDispatch');
+    const { commandRevalidations } = await import('./commandClaimEligibility');
+    const { revalidateCisRemediation, revalidateDeviceActionAuthority, revalidateSoftwareUninstall, DEVICE_ACTION_REVALIDATED_TYPES } = await import('./deviceActionCommandRevalidation');
+    expect(DEVICE_ACTION_REVALIDATED_TYPES).toContain('reboot');
+    const own: Record<string, unknown> = { software_uninstall: revalidateSoftwareUninstall, apply_cis_remediation: revalidateCisRemediation };
+    for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
+      expect(commandRevalidations[type]).toBe(own[type] ?? revalidateDeviceActionAuthority);
+    }
+  });
 });

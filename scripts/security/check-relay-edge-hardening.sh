@@ -146,7 +146,7 @@ if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; 
     echo '    environment: TURN_SECRET'
   } > "$probe/docker-compose.yml"
 
-  if ! (cd "$probe" && env -u TURN_SECRET COTURN_IMAGE_REF=coturn/coturn:latest \
+  if ! (cd "$probe" && env -u TURN_SECRET COTURN_IMAGE_REF=coturn/coturn:4-alpine \
         docker compose config >/dev/null 2>"$probe/err"); then
     echo "relay-edge-hardening: coturn config failed to resolve with TURN_SECRET unset:" >&2
     cat "$probe/err" >&2

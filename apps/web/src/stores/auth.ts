@@ -10,16 +10,19 @@ import {
   type RegistrationResponseJSON
 } from '@simplewebauthn/browser';
 import { extractApiError } from '@/lib/apiError';
-import { runLogoutHooks } from './logoutHooks';
+import { runLogoutHooks, runSignOutPressedHooks } from './logoutHooks';
 // #9427 W3: stores register through ./logoutHooks directly (see that module).
 export { registerLogoutHook } from './logoutHooks';
 import { resetPartnerCurrencyCache } from '@/lib/partnerCurrencyCache';
 import { resetEntitlementsCache } from '@/lib/entitlementsCache';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '@/lib/partnerPreviewsCache';
 import { AUTH_BINDING_BOOTSTRAP_PATH, ensureBrowserAuthBinding, resetBrowserAuthBindingBootstrap } from '@/lib/authBinding';
 import { resetApproximateTotalCache } from '@/lib/approximateTotalCache';
 import { clearSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { clearRememberedEnrollmentArtifacts } from '@/lib/rememberedEnrollmentArtifacts';
+import { claimUnansweredActions, clearUnansweredActions } from '@/lib/unansweredActions';
 import { clearTicketComposerDrafts } from '@/lib/ticketComposerDrafts';
+import { clearAlertsList, setAlertsListOwner } from '@/lib/alertsListAddress';
 import { totpEnrolledAfterPrimaryChange } from '@/lib/mfaFactorState';
 import { getSafeNext, loginPathWithNext } from '@/lib/authNext';
 import { isGlobalScopeRoute } from '@/lib/routeScope';
@@ -191,7 +194,7 @@ let sessionExpiryInFlight = false;
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       user: null,
       tokens: null,
       isAuthenticated: false,
@@ -203,13 +206,19 @@ export const useAuthStore = create<AuthState>()(
       authReconnectAt: null,
       sessionGeneration: 0,
 
-      setUser: (user) => set((state) => ({
-        user,
-        isAuthenticated: !!user,
-        sessionGeneration: state.user?.id === user?.id
-          ? state.sessionGeneration
-          : state.sessionGeneration + 1,
-      })),
+      setUser: (user) => {
+        // Another user on this document: the previous partner's previews go now.
+        if (get().user?.id !== user?.id) resetPartnerPreviewsCache();
+        // Also when the page opens: another tab may have changed the user.
+        if (user) claimUnansweredActions(user.id);
+        set((state) => ({
+          user,
+          isAuthenticated: !!user,
+          sessionGeneration: state.user?.id === user?.id
+            ? state.sessionGeneration
+            : state.sessionGeneration + 1,
+        }));
+      },
 
       setAuthThrottledUntil: (until) => set({ authThrottledUntil: until }),
 
@@ -233,6 +242,11 @@ export const useAuthStore = create<AuthState>()(
         // the session is already restored, don't reload out from under it.
         cancelThrottleReload();
         stopSessionReconnect();
+        // Preview features switched on for the previous partner never carry
+        // into this session, even before its own read answers.
+        resetPartnerPreviewsCache();
+        // A tab can reach the sign-in page without logout().
+        claimUnansweredActions(user.id);
         set((state) => ({
           user,
           tokens,
@@ -257,6 +271,8 @@ export const useAuthStore = create<AuthState>()(
         resetPartnerCurrencyCache();
         // Same for the partner's plan entitlements (hooks/useEntitlement).
         resetEntitlementsCache();
+        // And the preview features switched on for this partner (#13604).
+        resetPartnerPreviewsCache();
         // #13084: sign-out does not reload the page; the next sign-in on this
         // document sets up a binding again instead of trusting the old one.
         resetBrowserAuthBindingBootstrap();
@@ -273,6 +289,10 @@ export const useAuthStore = create<AuthState>()(
         // Unsent ticket replies and internal notes belong to this user; the
         // next sign-in on this tab must not find them in the composer.
         clearTicketComposerDrafts();
+        // The address of the alerts list, with this user's search and filter.
+        clearAlertsList();
+        // Virtual machine actions and restores that had no answer yet.
+        clearUnansweredActions();
         // An evicted session must never come back via a stray throttle-recovery
         // reload — the redirect to /login owns navigation from here.
         cancelThrottleReload();
@@ -415,6 +435,16 @@ export const useAuthStore = create<AuthState>()(
   )
 );
 
+// The features store reads the signed-in state from lib/partnerPreviewsCache
+// (#13604), so it never requests GET /config/preview-features while signed out
+// and never imports this store. Covers rehydration, login, logout and setUser.
+setPartnerPreviewsSignedIn(useAuthStore.getState().isAuthenticated);
+useAuthStore.subscribe((state) => setPartnerPreviewsSignedIn(state.isAuthenticated));
+
+// The remembered address of the alerts list belongs to the signed-in user.
+setAlertsListOwner(useAuthStore.getState().user?.id ?? null);
+useAuthStore.subscribe((state) => setAlertsListOwner(state.user?.id ?? null));
+
 // Org-context injection — orgStore registers a provider to avoid circular imports
 let _getOrgId: (() => string | null) | null = null;
 export function registerOrgIdProvider(fn: () => string | null) {
@@ -520,6 +550,11 @@ function buildApiUrl(path: string): string {
 
   // Ensure path starts with /
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+
+  // A path already under an API slot prefix (/i/<slot>/api/v1/...) is complete.
+  if (/^\/i\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\/api\/v1\//.test(normalizedPath)) {
+    return `${resolveApiHost()}${normalizedPath}`;
+  }
 
   // Remove only the exact "/api" or "/api/v1" prefix boundary to avoid
   // both "/api/v1/api/..." and "/api/v1/v1/..." while preserving legitimate
@@ -895,7 +930,7 @@ let tokenRefreshInFlight: Promise<RefreshOutcome> | null = null;
 //
 // When the page loads with `#ssoCode=` in the fragment, an SSO token exchange
 // is about to run — but it only starts once AuthOverlay mounts and its 50ms
-// rehydrate timer fires. Sibling islands (Header, AuthGuard, DashboardWrapper)
+// rehydrate timer fires. Sibling islands (such as Header)
 // race ahead of that: with a stale persisted `isAuthenticated: true` and a
 // DEAD refresh cookie (exactly the state an enforce-SSO-locked-out user is
 // in), their first fetchWithAuth/restore call fails the cookie refresh and
@@ -1336,6 +1371,7 @@ export function stopSessionReconnect(): void {
  * which evict locally either way. Not stored: the session is ending.
  */
 export async function mintBearerForSignOut(): Promise<string | undefined> {
+  runSignOutPressedHooks();
   stopSessionReconnect();
   cancelThrottleReload();
   const held = useAuthStore.getState().tokens?.accessToken;
@@ -1611,10 +1647,11 @@ export interface FetchWithAuthOptions extends RequestInit {
   skipUnauthorizedRetry?: boolean;
   /**
    * Skip the automatic `?orgId=` injection below. Opt-in, for the rare
-   * partner-scope read that is deliberately CROSS-ORG: the API treats an absent
-   * orgId as "all accessible orgs" (e.g. `/fleet/findings`), so injecting the
-   * switcher's active org silently narrows an "All organizations" query to one
-   * org. Callers that set this own their org scoping entirely.
+   * partner-scope read that is deliberately CROSS-ORG whatever the switcher
+   * says: the API treats an absent orgId as "all accessible orgs", so injecting
+   * the switcher's active org would narrow it to one org. Callers that set this
+   * own their org scoping entirely. A list that should follow the switcher
+   * needs no option: the ambient org is already null on "All organizations".
    */
   skipOrgIdInjection?: boolean;
   /**
@@ -1630,6 +1667,14 @@ export interface FetchWithAuthOptions extends RequestInit {
    * deliberately cross-org reads).
    */
   orgIdOverride?: string | null;
+  /**
+   * Called directly before each request leaves: after the wait for a token, and
+   * again before a replay. What it throws is thrown to the caller, and nothing
+   * is sent. For work that can be stopped while it waits.
+   */
+  beforeSend?: () => void;
+  /** The status of each answer, also of one that is replayed and that the caller never sees. */
+  onAnswer?: (status: number) => void;
 }
 
 /**
@@ -1688,7 +1733,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   // real RequestInit and is what every `fetch` below spreads. An unknown key in
   // a RequestInit is silently ignored by the platform, so leaking these would
   // fail invisibly rather than loudly.
-  const { skipOrgIdInjection, skipUnauthorizedRetry, orgIdOverride, ...init } = options;
+  const { skipOrgIdInjection, skipUnauthorizedRetry, orgIdOverride, beforeSend, onAnswer, ...init } = options;
 
   // Auto-inject orgId from the org store so partner/system users always scope API calls.
   // Astro islands hydrate independently: a page island can reach this before the
@@ -1707,7 +1752,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   //
   // This is the ONLY token-recovery point for pages rendered outside the
   // dashboard shell — most importantly the forced-MFA enrollment page
-  // (`/auth/mfa/setup`, AuthLayout), which has no AuthGuard/DashboardWrapper to
+  // (`/auth/mfa/setup`, AuthLayout), which has no dashboard shell to
   // proactively call restoreAccessTokenFromCookie() on mount. That page is
   // always reached via a full-page navigation (`window.location.href`), so the
   // in-memory access token is always gone and enrollment depends entirely on
@@ -1797,9 +1842,15 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
     : null;
   const signal = externalSignal ?? controller!.signal;
 
+  const send = async (request: RequestInit): Promise<Response> => {
+    beforeSend?.();
+    const answer = await fetch(buildApiUrl(url), request);
+    onAnswer?.(answer.status);
+    return answer;
+  };
   let response: Response;
   try {
-    response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
+    response = await send({ ...init, headers, credentials: 'include', signal });
   } catch (err) {
     if (timeout) clearTimeout(timeout);
     throw err;
@@ -1817,13 +1868,13 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
 
       // Retry original request with new token
       headers.set('Authorization', `Bearer ${outcome.tokens.accessToken}`);
-      response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
+      response = await send({ ...init, headers, credentials: 'include', signal });
     } else {
       // If another in-flight request already refreshed state, retry once with latest token.
       const latestToken = useAuthStore.getState().tokens?.accessToken;
       if (latestToken && latestToken !== previousAccessToken) {
         headers.set('Authorization', `Bearer ${latestToken}`);
-        response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
+        response = await send({ ...init, headers, credentials: 'include', signal });
       } else {
         // Refresh failed and no newer token exists.
         //
@@ -1894,7 +1945,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         // via `credentials: 'include'`. So the fix is a bare replay of the
         // exact same request, once. If the replay 428s again, fall through
         // and hand it back to the caller exactly like any other error.
-        response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
+        response = await send({ ...init, headers, credentials: 'include', signal });
       }
     } catch {
       // Not JSON or parse failed — surface as a normal 428 to caller
@@ -1939,7 +1990,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         if (freshToken) headers.set('Authorization', `Bearer ${freshToken}`);
         void response.body?.cancel().catch(() => {});
         try {
-          response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal: retrySignal });
+          response = await send({ ...init, headers, credentials: 'include', signal: retrySignal });
         } finally {
           clearTimeout(retryTimer);
         }
@@ -2316,6 +2367,7 @@ export function validateCfTerminalNavigationUrl(raw: unknown): string | null {
 }
 
 export async function apiLogout(retainedAccessToken?: string): Promise<LogoutOutcome> {
+  runSignOutPressedHooks();
   const { tokens } = useAuthStore.getState();
   const accessToken = retainedAccessToken ?? tokens?.accessToken;
   let outcome: LogoutOutcome = {
@@ -2362,6 +2414,7 @@ export async function apiLogout(retainedAccessToken?: string): Promise<LogoutOut
 export async function apiPrepareCfTerminalLogout(
   retainedAccessToken?: string,
 ): Promise<CfTerminalLogoutPreparationOutcome> {
+  runSignOutPressedHooks();
   const { tokens } = useAuthStore.getState();
   const accessToken = retainedAccessToken ?? tokens?.accessToken;
   let outcome: CfTerminalLogoutPreparationOutcome = {
@@ -2519,9 +2572,17 @@ export async function apiForgotPassword(email: string): Promise<{
   }
 }
 
+// The code the API puts on its one body for a reset link it will not honour
+// (unknown, used, expired, superseded or not issued by it). The body is kept
+// identical across those cases on purpose, so the page can only learn "this
+// link is dead". Keyed on the code, not the English wording.
+const RESET_LINK_INVALID_CODE = 'reset_link_invalid';
+
 export async function apiResetPassword(token: string, password: string): Promise<{
   success: boolean;
   error?: string;
+  /** The link itself was refused: the user needs a new one, not a new password. */
+  linkInvalid?: boolean;
 }> {
   try {
     const response = await fetch(buildApiUrl('/auth/reset-password'), {
@@ -2535,7 +2596,14 @@ export async function apiResetPassword(token: string, password: string): Promise
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      return { success: false, error: extractApiError(data, 'Failed to reset password') };
+      const error = extractApiError(data, 'Failed to reset password');
+      return {
+        success: false,
+        error,
+        linkInvalid: response.status === 400
+          && typeof data === 'object' && data !== null
+          && (data as { code?: unknown }).code === RESET_LINK_INVALID_CODE,
+      };
     }
 
     return { success: true };

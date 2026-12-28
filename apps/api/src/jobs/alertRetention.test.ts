@@ -135,12 +135,20 @@ describe('alerts-family retention (#4342 W3)', () => {
       expect(opts).toMatchObject({ enforceVar: 'ALERT_RETENTION_ENFORCE' });
     });
 
-    it('clamps a payload window to the max, and payload batch knobs to >= 1', async () => {
+    it('clamps a payload window to the max, and keeps the server batch knobs for unusable payload values', async () => {
       await runAlertRetention({ retentionDays: 5000, batchSize: 0, maxBatches: -3 });
       for (const { knobs } of calls()) {
         expect(knobs.retentionDays).toBe(1095);
-        expect(knobs.batchSize).toBe(1);
-        expect(knobs.maxBatches).toBe(1);
+        expect(knobs.batchSize).toBe(__testOnly.BATCH_SIZE);
+        expect(knobs.maxBatches).toBe(__testOnly.MAX_BATCHES);
+      }
+    });
+
+    it('keeps the server window when a payload asks for a shorter one', async () => {
+      await runAlertRetention({ retentionDays: 1, batchSize: __testOnly.BATCH_SIZE * 10 });
+      for (const { knobs } of calls()) {
+        expect(knobs.retentionDays).toBe(365);
+        expect(knobs.batchSize).toBe(__testOnly.BATCH_SIZE);
       }
     });
 

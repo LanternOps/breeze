@@ -296,9 +296,10 @@ describe('automation action results', () => {
     });
     await moveStarted;
     const seed = seedAutomationActionResults({ runId: f.run.id, device: f.deviceA, actions: f.actions });
+    // Postgres can unblock the seed before the move's commit promise resolves.
+    const rejectedSeed = expect(seed).rejects.toThrow(/organization mismatch/i);
     release();
-    await move;
-    await expect(seed).rejects.toThrow(/organization mismatch/i);
+    await Promise.all([move, rejectedSeed]);
     const rows = await getTestDb().execute(sql`
       SELECT id FROM automation_action_results WHERE device_id = ${f.deviceA.id}::uuid
     `);

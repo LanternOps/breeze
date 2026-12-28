@@ -40,7 +40,8 @@ import {
 import { resolveAnalysisFrame } from './analysisFrame';
 import { ANALYSIS_SETTLED_STATUSES, chainCommittedCents, chainRootOf } from './analysisContinuation';
 import { aiBudgets } from '../../db/schema/ai';
-import { deviceGroupMemberships, devices } from '../../db/schema/devices';
+import { devices } from '../../db/schema/devices';
+import { executionGroupsAmong } from '../executionGroupMembers';
 import { organizations } from '../../db/schema/orgs';
 import { tickets } from '../../db/schema/portal';
 import {
@@ -689,13 +690,13 @@ function inSystemDbContext<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Org-pinned device-group membership lookup shared by every trigger-filter
- * evaluator below (`evaluateAgentTriggerFilters` today; the anomaly path,
- * Task 3, reuses it too). Mirrors `alertService.ts`'s
- * `getApplicableRules` group-membership query, with an explicit `org_id`
- * pin added: this runs inside a SYSTEM db context (see call sites), which
- * bypasses RLS, so the org scoping that RLS would otherwise provide has to
- * be asserted in the WHERE clause itself rather than assumed from context.
+ * Org-pinned device-group lookup shared by every trigger-filter evaluator
+ * below (`evaluateAgentTriggerFilters` today; the anomaly path, Task 3, reuses
+ * it too): whether the device, in `orgId`, executes in one of `groupIds`
+ * (`executionGroupsAmong`, the shared member reader). The org pin is explicit:
+ * this runs inside a SYSTEM db context (see call sites), which bypasses RLS,
+ * so the org scoping that RLS would otherwise provide has to be asserted in
+ * the WHERE clause itself rather than assumed from context.
  *
  * Skipped entirely (no query) when `groupIds` is empty — the common case,
  * and consistent with every other narrowing filter's
@@ -707,14 +708,17 @@ async function deviceMatchesAnyGroup(
   groupIds: readonly string[],
 ): Promise<boolean> {
   if (groupIds.length === 0) return true;
-  const memberships = await inSystemDbContext(() => db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(and(
-      eq(deviceGroupMemberships.deviceId, deviceId),
-      eq(deviceGroupMemberships.orgId, orgId),
-    )));
-  return memberships.some((m) => groupIds.includes(m.groupId));
+  return inSystemDbContext(async () => {
+    // The org pin: a partner-wide group can hold devices of every organization
+    // of its partner, so the device must be in this org.
+    const [device] = await db.select({ id: devices.id }).from(devices)
+      .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId))).limit(1);
+    if (!device) return false;
+    // A run acts on the device: a group matches only where the device executes
+    // in it (stored member of an ordinary group, admitted to a reviewed one),
+    // never through a refused group.
+    return (await executionGroupsAmong(deviceId, groupIds)).length > 0;
+  });
 }
 
 /**

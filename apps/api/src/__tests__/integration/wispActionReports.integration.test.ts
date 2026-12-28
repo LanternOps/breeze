@@ -516,7 +516,7 @@ async function agentResult(w: World, commandId: string, body: Record<string, unk
   const [row] = await q<{ agent_id: string }>(sql`SELECT agent_id FROM devices WHERE id = ${w.deviceId}`);
   const agentWsId = row!.agent_id;
   const { createAgentWsHandlers } = await import('../../routes/agentWs');
-  const fakeWs = { send: () => {} } as unknown as Parameters<ReturnType<typeof createAgentWsHandlers>['onMessage']>[1];
+  const fakeWs = { readyState: 1, send: () => {} } as unknown as Parameters<ReturnType<typeof createAgentWsHandlers>['onMessage']>[1];
   const handlers = createAgentWsHandlers(agentWsId, {
     agentId: agentWsId, siteId: w.siteId, installIncarnation: 1, deviceId: w.deviceId, orgId: w.orgId, partnerId: w.partnerId,
   });

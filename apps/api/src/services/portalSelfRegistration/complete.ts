@@ -25,6 +25,7 @@ import { db, withSystemDbAccessContext } from '../../db';
 import { portalUsers } from '../../db/schema';
 import { issuePortalCapabilityToken, type PortalSelfRegistrationPayload } from '../../routes/portal/capabilityTokens';
 import { linkLoginToContact } from '../contacts/loginLink';
+import { LOGIN_SELF_PROVISIONED_ADDRESS } from '../contacts/types';
 import { lockPortalInviteAddresses, portalLoginEmailEquals } from '../contacts/portalInvite';
 import { initialPortalAccountState } from '../portalAccountState';
 import { PortalAccessPolicyOrgNotFoundError, resolvePortalAccessPolicy } from '../portalAccessPolicy';
@@ -93,8 +94,11 @@ async function createSelfRegisteredAccount(
       orgId: payload.orgId,
       email: payload.email,
       name: payload.name,
-      // No staff user acts: the requester proved the mailbox (as W4 instant mode).
-      actor: { userId: null },
+      // No staff user acts: the requester proved the mailbox (as W4 instant
+      // mode) and is enrolling that address themselves, so the portal role
+      // this link adds is not held to the scheduled-report recipient rule;
+      // nothing else is exempt (see guardContactSeriesRecipientGrowth).
+      actor: { userId: null, seriesRecipientGrowth: LOGIN_SELF_PROVISIONED_ADDRESS },
       createdVia: 'portal',
       roles: ['portal'],
       unionRoles: ['portal'],

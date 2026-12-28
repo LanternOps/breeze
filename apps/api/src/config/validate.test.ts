@@ -83,6 +83,17 @@ describe('validateConfig', () => {
       warnSpy.mockRestore();
     });
 
+    it('still boots when the list names a feature that became generally available (remote_multi_monitor, #15033)', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'remote_multi_monitor,asset_circuits' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy);
+        expect(w).toContainEqual(expect.stringContaining('ignored unknown or non-hidden keys: remote_multi_monitor'));
+        expect(w).toContainEqual(expect.stringContaining('Unsupported preview features enabled: asset_circuits;'));
+      });
+      warnSpy.mockRestore();
+    });
+
     it('warns about unknown and non-hidden tokens without refusing boot', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'nope,dr_plans' }, () => {
@@ -170,6 +181,28 @@ describe('validateConfig', () => {
     });
   });
 
+  describe('SSO_SHARED_CALLBACK_CUTOFF', () => {
+    it('accepts an unset value, an ISO date, and an ISO date-time with a time zone', () => {
+      withEnv(validEnv, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+      withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: '2030-02-01' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+      withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: '2030-02-01T00:00:00Z' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+
+    it('refuses to start with a value that is not an unambiguous date', () => {
+      for (const value of ['soon', '2030-02-01T00:00:00', '02/01/2030']) {
+        withEnv({ ...validEnv, SSO_SHARED_CALLBACK_CUTOFF: value }, () => {
+          expect(() => validateConfig()).toThrow(/SSO_SHARED_CALLBACK_CUTOFF/);
+        });
+      }
+    });
+  });
+
   describe('BACKUP_LOCAL_ROOT', () => {
     it('refuses to start a hosted deployment with API-side local backup storage configured', () => {
       withEnv({ ...validEnv, IS_HOSTED: 'true', BACKUP_LOCAL_ROOT: '/srv/breeze-local' }, () => {
@@ -212,6 +245,33 @@ describe('validateConfig', () => {
     it.each(['ASSIST_IDENTITY_PARTNER_IDS', 'ASSIST_REQUESTS_PARTNER_IDS'])('rejects a non-UUID entry in %s', (key) => {
       withEnv({ ...validEnv, [key]: 'not-a-uuid' }, () => {
         expect(() => validateConfig()).toThrow(new RegExp(key));
+      });
+    });
+  });
+
+  describe('command reconcile rollout (#14621)', () => {
+    it('boots with COMMAND_RECONCILE unset or blank', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE: '', COMMAND_RECONCILE_ORG_IDS: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('accepts canary with an organization list', () => {
+      withEnv({
+        ...validEnv,
+        COMMAND_RECONCILE: 'canary',
+        COMMAND_RECONCILE_ORG_IDS: '11111111-1111-4111-8111-111111111111',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('a COMMAND_RECONCILE typo refuses the boot', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE: 'maybe' }, () => {
+        expect(() => validateConfig()).toThrow(/COMMAND_RECONCILE/);
+      });
+    });
+    it('rejects a non-UUID entry in COMMAND_RECONCILE_ORG_IDS', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE_ORG_IDS: 'not-a-uuid' }, () => {
+        expect(() => validateConfig()).toThrow(/COMMAND_RECONCILE_ORG_IDS/);
       });
     });
   });
@@ -1562,13 +1622,14 @@ describe('validateConfig', () => {
     warnSpy.mockRestore();
   });
 
-  // Retention enforce-by-default (the four operational-telemetry jobs): the boot
+  // Retention enforce-by-default (the operational-telemetry jobs): the boot
   // log must say what the unset default now does, and how to opt out.
   const ENFORCE_BY_DEFAULT_RETENTION = [
     'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
     'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
     'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
     'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+    'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
   ];
   const retentionLines = (warnSpy: { mock: { calls: unknown[][] } }) =>
     warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('RETENTION_ENFORCE'));
@@ -1609,7 +1670,7 @@ describe('validateConfig', () => {
     warnSpy.mockRestore();
   });
 
-  it('names the same four flags the code enforces by default', () => {
+  it('names the same flags the code enforces by default', () => {
     expect([...RETENTION_ENFORCE_BY_DEFAULT_FLAGS]).toEqual(ENFORCE_BY_DEFAULT_RETENTION);
   });
 
@@ -1635,6 +1696,43 @@ describe('validateConfig', () => {
       expect(warnSpy.mock.calls.some((args) => String(args[0]).includes('TICKET_IMPORT_MAX_BYTES_PER_HOUR'))).toBe(false);
     });
     warnSpy.mockRestore();
+  });
+
+  // Network Proxy rewrite size bound (routes/tunnelHttpRewriteBody.ts).
+  it.each([
+    ['TUNNEL_REWRITE_MAX_BYTES', '2MiB', /not a plain positive integer/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '0', /not a plain positive integer/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '1024', /below the minimum of 65536/],
+    ['TUNNEL_REWRITE_MAX_BYTES', '67108864', /above the maximum of 33554432/],
+    ['TUNNEL_REWRITE_OVERSIZE', 'block', /not passthrough or refuse/],
+  ])('warns at boot when %s=%j', (key, value, message) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, [key]: value }, () => {
+      validateConfig();
+      const lines = warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes(key));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(message);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it.each([
+    ['TUNNEL_REWRITE_MAX_BYTES', '2097152'],
+    ['TUNNEL_REWRITE_MAX_BYTES', ''],
+    ['TUNNEL_REWRITE_OVERSIZE', 'passthrough'],
+    ['TUNNEL_REWRITE_OVERSIZE', 'Refuse'],
+    ['TUNNEL_REWRITE_OVERSIZE', ''],
+  ])('does not warn about %s=%j', (key, value) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, [key]: value }, () => {
+      validateConfig();
+      expect(warnSpy.mock.calls.some((args) => String(args[0]).includes(key))).toBe(false);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('declares the rewrite size bound settings in the schema', () => {
+    expect(ENV_SCHEMA_KEYS).toEqual(expect.arrayContaining(['TUNNEL_REWRITE_MAX_BYTES', 'TUNNEL_REWRITE_OVERSIZE']));
   });
 
   // #8313 W4: the ticket import worker's knobs.
@@ -3511,6 +3609,16 @@ describe('validateConfig', () => {
   });
 
   // Vendor canary (#11065 observe-first): who may run best-guess vendor code.
+  describe('BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (#11990)', () => {
+    const key = 'BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS';
+    it.each(['', '11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222'])('accepts %s', (value) => {
+      withEnv({ ...validEnv, [key]: value }, () => { expect(() => validateConfig()).not.toThrow(); });
+    });
+    it('rejects a non-UUID entry', () => {
+      withEnv({ ...validEnv, [key]: 'all' }, () => { expect(() => validateConfig()).toThrow(new RegExp(key)); });
+    });
+  });
+
   describe('BREEZE_VENDOR_CANARY_PARTNER_IDS', () => {
     const a = 'aaaaaaaa-0000-4000-8000-000000000001';
     const b = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -3934,6 +4042,158 @@ describe('BREEZE_ROLE ↔ APP_ENCRYPTION_KEY_ID pairing (wave 3.5b, #4084)', () 
       withoutEnv(['APP_ENCRYPTION_KEY_ID'], () => {
         expect(() => validateConfig()).not.toThrow();
       });
+    });
+  });
+});
+
+describe('BREEZE_INSTANCE_SLOT and BREEZE_REMOTE_TICKET_V3 (#13656 W3a1)', () => {
+  it.each(['API-1', 'api/1', 'api_1', '-api', 'a'.repeat(33)])('refuses boot with BREEZE_INSTANCE_SLOT=%j', (slot) => {
+    withEnv({ ...validEnv, BREEZE_INSTANCE_SLOT: slot }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_INSTANCE_SLOT/);
+    });
+  });
+
+  it('refuses boot with a BREEZE_REMOTE_TICKET_V3 that is not a boolean', () => {
+    withEnv({ ...validEnv, BREEZE_REMOTE_TICKET_V3: 'ture' }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_REMOTE_TICKET_V3/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    {}, { BREEZE_INSTANCE_SLOT: '', BREEZE_REMOTE_TICKET_V3: '' }, { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
+  // #13656 W5b: an API process with slots also needs a proxy list (a loopback one passes whatever the host's networks are).
+  const slot1 = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', TRUSTED_PROXY_CIDRS: '127.0.0.1/32' };
+
+  it.each<[string, Record<string, string>, RegExp]>([
+    ['an invalid name', { ...slot1, BREEZE_API_SLOTS: 'api-1,API-2' }, /must list different slot names/],
+    ['a name too long for a tunnel host', { ...slot1, BREEZE_API_SLOTS: `api-1,${'a'.repeat(26)}` }, /must list different slot names/],
+    ['a name twice', { ...slot1, BREEZE_API_SLOTS: 'api-1,api-1' }, /must list different slot names/],
+    ['a list without this process', { ...slot1, BREEZE_API_SLOTS: 'api-2,api-3' }, /own BREEZE_INSTANCE_SLOT/],
+    ['no slot of its own', { BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1' }, /own BREEZE_INSTANCE_SLOT/],
+    ['V3 tickets off', { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_API_SLOTS: 'api-1,api-2' }, /needs BREEZE_REMOTE_TICKET_V3=true/],
+    // #14260: separators the proxy renderer does not split on (it refuses these lists).
+    ['a vertical tab between names', { ...slot1, BREEZE_API_SLOTS: 'api-1\u000bapi-2' }, /must list different slot names/],
+    ['a no-break space between names', { ...slot1, BREEZE_API_SLOTS: 'api-1\u00a0api-2' }, /must list different slot names/],
+    ['only a no-break space', { ...slot1, BREEZE_API_SLOTS: '\u00a0' }, /must list different slot names/],
+  ])('refuses boot with %s', (_name, env, message) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).toThrow(message);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { BREEZE_API_SLOTS: '' }, { ...slot1, BREEZE_API_SLOTS: 'api-1, api-2' },
+    // The worker holds no agent socket, so it needs neither a slot nor tickets.
+    { BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_API_DRAIN_TOKEN (#14262)', () => {
+  // Proxy headers off: the trusted-proxy list rule for slots is tested on its own below.
+  const slots = {
+    BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2',
+    TRUST_PROXY_HEADERS: 'false',
+  };
+
+  it.each<[string, string]>([
+    ['too short to be a secret', 'short-drain-token'],
+    ['31 characters', 'a'.repeat(31)],
+    ['whitespace inside', `${'a'.repeat(20)} ${'b'.repeat(20)}`],
+  ])('refuses boot with a token %s', (_name, token) => {
+    withEnv({ ...validEnv, ...slots, BREEZE_API_DRAIN_TOKEN: token }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_API_DRAIN_TOKEN must be at least 32 characters/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { ...slots }, { ...slots, BREEZE_API_DRAIN_TOKEN: '' }, { ...slots, BREEZE_API_DRAIN_TOKEN: 'x'.repeat(32) },
+    // One process: the token is never read, and a set one changes nothing (main).
+    { BREEZE_API_DRAIN_TOKEN: 'x'.repeat(48) }, { BREEZE_API_DRAIN_TOKEN: 'short' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('trusted-proxy list with BREEZE_API_SLOTS (#13656 W5b)', () => {
+  const slots = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2' };
+
+  it('refuses boot for an API process with slots and no proxy list', () => {
+    withEnv({ ...validEnv, ...slots, TRUSTED_PROXY_CIDRS: '' }, () => {
+      expect(() => validateConfig()).toThrow(/\[proxy-trust\] TRUSTED_PROXY_CIDRS is missing/);
+    });
+  });
+
+  it('accepts it with a list, or with proxy headers off', () => {
+    withEnv({ ...validEnv, ...slots, TRUSTED_PROXY_CIDRS: '127.0.0.1/32' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+    withEnv({ ...validEnv, ...slots, TRUST_PROXY_HEADERS: 'false' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  it('a worker with slots, and a process without them, are not refused for a missing list', () => {
+    withEnv({ ...validEnv, BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2', APP_ENCRYPTION_KEY_ID: 'k1' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+    withEnv({ ...validEnv }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_AI_SLOT (#13656 W4d)', () => {
+  const slots = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2', TRUSTED_PROXY_CIDRS: '127.0.0.1/32' };
+
+  it.each<[string, Record<string, string>]>([
+    ['a slot that is not listed', { ...slots, BREEZE_AI_SLOT: 'api-3' }],
+    ['an invalid name', { ...slots, BREEZE_AI_SLOT: 'API-2' }],
+    ['two names', { ...slots, BREEZE_AI_SLOT: 'api-1,api-2' }],
+    ['a worker with a slot that is not listed', { BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2', BREEZE_AI_SLOT: 'api-3' }],
+    // #14260: padding the proxy renderer does not trim (it refuses these values).
+    ['a slot padded by a no-break space', { ...slots, BREEZE_AI_SLOT: '\u00a0api-2' }],
+    ['a slot padded by a vertical tab', { ...slots, BREEZE_AI_SLOT: 'api-2\u000b' }],
+  ])('refuses boot with %s', (_name, env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_AI_SLOT must be one of the slots in BREEZE_API_SLOTS/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { ...slots }, { ...slots, BREEZE_AI_SLOT: '' }, { ...slots, BREEZE_AI_SLOT: 'api-2' }, { ...slots, BREEZE_AI_SLOT: ' api-1 ' },
+    // With no slots it names nothing and is not read, as on main.
+    { BREEZE_AI_SLOT: 'api-3' }, { BREEZE_AI_SLOT: 'NOT A SLOT' }, { BREEZE_API_SLOTS: ' ', BREEZE_AI_SLOT: 'x,y' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_ROLE must be a known role', () => {
+  it.each(['foo', 'workers', 'api,worker', 'both'])('refuses boot with BREEZE_ROLE=%j', (role) => {
+    withEnv({ ...validEnv, BREEZE_ROLE: role }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_ROLE must be one of all, api or worker/);
+    });
+  });
+
+  it.each(['', 'all', 'api', 'worker', 'API', ' Worker '])('accepts BREEZE_ROLE=%j', (role) => {
+    withEnv({ ...validEnv, BREEZE_ROLE: role }, () => {
+      expect(() => validateConfig()).not.toThrow();
     });
   });
 });

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { writeDescriptor, readDescriptor, readRecordedProject, removeDescriptor, type StackDescriptor } from './descriptor';
 import { descriptorPath } from './project';
+import { ORG_USERS } from './orgUsers';
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), 'wt-')); });
@@ -19,6 +20,7 @@ const sample: StackDescriptor = {
   pgContainer: 'breeze-wt-feat-x-postgres-1',
   redisContainer: 'breeze-wt-feat-x-redis-1',
   admin: { email: 'admin@breeze.local', password: 'BreezeAdmin123!' },
+  orgUsers: ORG_USERS,
 };
 
 describe('descriptor round-trip', () => {

@@ -177,12 +177,12 @@ describe('AI artifact site access (live DB)', () => {
     ids = await seed();
   });
 
-  runDb('an unrestricted user sees every artifact in the organization', async () => {
+  runDb('an unrestricted user sees every run artifact in the organization, and their own chats\' captures', async () => {
     expect(await visibleNames(ids, authFor(ids, {}))).toEqual([
-      'neither', 'run-analysis-a', 'run-analysis-a-device-b', 'run-analysis-a-malformed-inputs', 'run-analysis-a-no-device-key', 'run-analysis-a-no-devices',
+      'run-analysis-a', 'run-analysis-a-device-b', 'run-analysis-a-malformed-inputs', 'run-analysis-a-no-device-key', 'run-analysis-a-no-devices',
       'run-analysis-a-staged-handle', 'run-analysis-a-unknown-inputs', 'run-analysis-b', 'run-analysis-b-device-a',
       'run-analysis-b-no-devices', 'run-analysis-no-site', 'run-design-a',
-      'run-device-a', 'run-device-b', 'session-other-device-a', 'session-own',
+      'run-device-a', 'run-device-b', 'session-own',
       'session-own-device-a', 'session-own-device-b',
     ]);
   });

@@ -3,10 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
 import { fetchWithAuth } from '../../stores/auth';
+import type { FilterConditionGroup } from '@breeze/shared';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) => select({ user: { canManagePartnerWide: true } }),
 }));
 
 const showToast = vi.fn();
@@ -15,12 +18,10 @@ vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 
-// The device filter bar issues its own fetches; stub it out so the page's
-// alert/device fetches are the only traffic under test.
-vi.mock('../filters/DeviceFilterBar', () => ({
-  DeviceFilterBar: ({ onChange }: { onChange: (filter: unknown) => void }) => <button data-testid="apply-device-filter"
-    onClick={() => onChange({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] })}>Apply</button>
-}));
+// A device filter, as a link or the filter bar sets it.
+const DEVICE_ONLINE = { operator: 'AND', conditions: [{ field: 'device.status', operator: 'equals', value: 'online' }] } as FilterConditionGroup;
+const openHash = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+const applyDeviceFilter = () => openHash(`filters=${encodeListFilter(DEVICE_ONLINE)}`);
 
 // Pin the org-scope selectors so the page doesn't try to read a real store.
 // `mockCurrentOrgId` is mutable so a test can simulate an org switch (a rerender
@@ -54,11 +55,18 @@ vi.mock('../../stores/orgStore', () => ({
 beforeEach(() => {
   mockCurrentOrgId = 'org-1';
   mockOrganizationsLoaded = true;
+  window.location.hash = '';
 });
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const ALERT_ID = '5d4c3b2a-1111-4222-8333-444455556666';
+/** An entry of the row's menu, which it opens. */
+const menuEntry = async (name: string) => {
+  const trigger = await screen.findByTestId(`alert-menu-${ALERT_ID}`);
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger);
+  return screen.findByRole('menuitem', { name });
+};
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -187,9 +195,9 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     render(<AlertsPage />);
 
-    // Open the slide-over by clicking the row (the title cell).
-    const titleCell = await screen.findByText('High CPU on SRV-01');
-    fireEvent.click(titleCell);
+    // Open the slide-over by clicking the row.
+    const row = (await screen.findByText('High CPU on SRV-01')).closest('tr')!;
+    fireEvent.click(row);
 
     // The detail panel's Acknowledge button (full word, distinct from the row "Ack").
     const dialog = await screen.findByRole('dialog');
@@ -235,7 +243,7 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     render(<AlertsPage />);
 
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
 
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText('Suggested Fixes');
@@ -280,7 +288,7 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
-  it('shows grouped incident count and noise reduction in the alert list', async () => {
+  it('shows grouped alert count and noise reduction in the alert list', async () => {
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
@@ -307,11 +315,13 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     render(<AlertsPage />);
 
-    expect(await screen.findByText('Grouped incident: 3 related · 75% noise cut')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /SRV-01/i })).toHaveAttribute('href', '/devices/device-1');
+    // The link opens that group, not only the page.
+    expect((await screen.findByText('Alert group: 3 related · 75% noise cut')).closest('a'))
+      .toHaveAttribute('href', expect.stringMatching(/^\/alerts\/correlations#group=.+/));
+    expect(screen.getByRole('link', { name: 'SRV-01' })).toHaveAttribute('href', '/devices/device-1');
   });
 
-  it('labels grouped incidents without linking when alert correlation is disabled', async () => {
+  it('labels alert groups without linking when alert correlation is disabled', async () => {
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
@@ -339,9 +349,9 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     render(<AlertsPage />);
 
-    const disabledBadge = (await screen.findByText('Grouped incident unavailable: alert correlation disabled')).closest('[aria-disabled]');
+    const disabledBadge = (await screen.findByText('Alert group unavailable: alert correlation disabled')).closest('[aria-disabled]');
     expect(disabledBadge).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('link', { name: /Grouped incident/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Alert group/i })).toBeNull();
   });
 
   it('renders promoted metric anomaly context in the alert list and details panel', async () => {
@@ -386,7 +396,7 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     expect(await screen.findByText('ML anomaly: cpu.usage · spike · 92%')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('High CPU on SRV-01'));
+    fireEvent.click(screen.getByText('High CPU on SRV-01').closest('tr')!);
     const dialog = await screen.findByRole('dialog');
 
     expect(within(dialog).getByText('ML Anomaly Evidence')).toBeInTheDocument();
@@ -564,7 +574,7 @@ describe('AlertsPage — suppress duration picker', () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ id: ALERT_ID, status: 'suppressed' })));
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
 
     // The dialog is shown and NO suppress request has been sent yet.
     expect(await screen.findByTestId('suppress-confirm')).toBeInTheDocument();
@@ -578,7 +588,7 @@ describe('AlertsPage — suppress duration picker', () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ id: ALERT_ID, status: 'suppressed' })));
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     const before = Date.now();
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
 
@@ -603,7 +613,7 @@ describe('AlertsPage — suppress duration picker', () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ id: ALERT_ID, status: 'suppressed' })));
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     fireEvent.click(await screen.findByTestId('suppress-duration-forever'));
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
 
@@ -620,11 +630,11 @@ describe('AlertsPage — suppress duration picker', () => {
     expect(body).not.toHaveProperty('until');
   });
 
-  it('reverts the optimistic update and surfaces the server error when suppression fails', async () => {
+  it('leaves the row as it was and surfaces the server error when suppression fails', async () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ error: 'Cannot suppress a resolved alert' }, false, 400)));
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
 
     // The server's specific reason is shown, not a generic message.
@@ -633,8 +643,8 @@ describe('AlertsPage — suppress duration picker', () => {
         expect.objectContaining({ type: 'error', message: 'Cannot suppress a resolved alert' }),
       );
     });
-    // Optimistic suppression is rolled back: the row's Suppress button returns.
-    expect(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i })).toBeInTheDocument();
+    // The new status was never shown: the row still offers Suppress.
+    expect(await menuEntry('Suppress')).toBeInTheDocument();
   });
 
   it('Undo on the suppress toast lifts the mute server-side (#8966)', async () => {
@@ -648,7 +658,7 @@ describe('AlertsPage — suppress duration picker', () => {
     });
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'undo' })));
 
@@ -662,7 +672,7 @@ describe('AlertsPage — suppress duration picker', () => {
       );
     });
     // The row is restored locally too.
-    expect(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i })).toBeInTheDocument();
+    expect(await menuEntry('Suppress')).toBeInTheDocument();
   });
 
   it('surfaces the server error when the Undo is rejected', async () => {
@@ -676,7 +686,7 @@ describe('AlertsPage — suppress duration picker', () => {
     });
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'undo' })));
 
@@ -687,7 +697,7 @@ describe('AlertsPage — suppress duration picker', () => {
     });
   });
 
-  it('hides the Mute button on resolved alerts (the suppress endpoint rejects them)', async () => {
+  it('hides the Suppress button on resolved alerts (the suppress endpoint rejects them)', async () => {
     const resolvedAlert = { ...activeAlert, status: 'resolved' };
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
@@ -704,9 +714,10 @@ describe('AlertsPage — suppress duration picker', () => {
     render(<AlertsPage />);
     // The row renders...
     expect(await screen.findByText('High CPU on SRV-01')).toBeInTheDocument();
-    // ...but with no Mute/Suppress action, since the backend returns
+    // ...but with no Suppress action, since the backend returns
     // "Cannot suppress a resolved alert" for resolved alerts.
-    expect(screen.queryByRole('button', { name: /Suppress: High CPU on SRV-01/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`alert-menu-${ALERT_ID}`));
+    expect(screen.queryByRole('menuitem', { name: 'Suppress' })).toBeNull();
   });
 });
 
@@ -856,7 +867,7 @@ describe('AlertsPage — dismiss', () => {
       if (url.startsWith('/devices/options?') && method === 'GET') {
         return Promise.resolve(makeJsonResponse({ data: [] }));
       }
-      if (url === '/alerts/bulk' && method === 'POST') {
+      if (url === `/alerts/${ALERT_ID}/dismiss` && method === 'POST') {
         return Promise.resolve(makeJsonResponse({ updated: 1, skipped: 0, failed: 0 }));
       }
       return Promise.resolve(makeJsonResponse({ error: `unexpected ${method} ${url}` }, false, 404));
@@ -866,39 +877,32 @@ describe('AlertsPage — dismiss', () => {
     dismissMock([resolvedAlert]);
     render(<AlertsPage />);
 
-    // Resolved alerts have no Ack/Resolve/Mute, but Dismiss must still be there —
+    // Resolved alerts have no Ack/Resolve/Suppress, but Dismiss must still be there —
     // this is the exact dead-end the feature exists to fix.
-    expect(await screen.findByRole('button', { name: /Dismiss: High CPU on SRV-01/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Suppress: High CPU on SRV-01/i })).not.toBeInTheDocument();
+    expect(await menuEntry('Dismiss')).toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Resolve: High CPU on SRV-01/i })).not.toBeInTheDocument();
   });
 
-  it('shows the confirm bar for a SINGLE dismiss (unlike ack/resolve) and POSTs action:dismiss', async () => {
+  it('asks before a SINGLE dismiss (unlike ack/resolve) and POSTs to the single dismiss route', async () => {
     dismissMock([resolvedAlert]);
     render(<AlertsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Dismiss: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Dismiss'));
 
     // A single dismiss must still confirm (permanent, no un-dismiss) — the
-    // "Permanently dismiss" confirm bar appears and no POST has fired yet.
-    expect(await screen.findByText(/Permanently dismiss 1 alert\?/i)).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalledWith('/alerts/bulk', expect.anything());
+    // question names the alert and no POST has fired yet.
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('High CPU on SRV-01');
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Confirm$/i }));
+    fireEvent.click(screen.getByTestId('alert-dismiss-confirm'));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/alerts/bulk',
-        expect.objectContaining({ method: 'POST', body: expect.any(String) }),
-      );
+      expect(fetchMock).toHaveBeenCalledWith(`/alerts/${ALERT_ID}/dismiss`, expect.objectContaining({ method: 'POST' }));
     });
-    const call = fetchMock.mock.calls.find(([url]) => url === '/alerts/bulk')!;
-    const body = JSON.parse((call[1] as RequestInit).body as string);
-    expect(body.action).toBe('dismiss');
-    expect(body.alertIds).toEqual([ALERT_ID]);
-
     await waitFor(() => {
-      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '1 alert dismissed' }));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '“High CPU on SRV-01” dismissed' }));
     });
   });
 
@@ -914,12 +918,10 @@ describe('AlertsPage — dismiss', () => {
 
     // Select the Dismissed filter: the row now shows, but with no Dismiss action
     // (it's already dismissed — terminal).
-    fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
-    // The status filter is the first <select> in the filter panel.
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'dismissed' } });
+    openHash('status=dismissed');
 
     expect(await screen.findByText('High CPU on SRV-01')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Dismiss: High CPU on SRV-01/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId(`alert-menu-${ALERT_ID}`)).toBeNull();
   });
 });
 
@@ -927,7 +929,7 @@ describe('AlertsPage — dismiss', () => {
 // #12324: the device filter is applied by GET /alerts (`deviceFilter`), not by
 // resolving ids through /filters/preview and filtering the loaded page.
 describe('AlertsPage complete device filter scope (RMM-QA-153)', () => {
-  it.each([403, 422, 503])('blocks captured bulk dismiss on %s, hides the previous rows and retries the filtered list', async status => {
+  it.each([403, 422, 503])('blocks captured bulk dismiss on %s, hides the previous rows and offers Retry only where it can help', async status => {
     vi.clearAllMocks();
     let filtered = 0;
     fetchMock.mockImplementation(async (input, init) => {
@@ -949,14 +951,21 @@ describe('AlertsPage complete device filter scope (RMM-QA-153)', () => {
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
     fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /dismiss/i }));
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('apply-device-filter'));
-    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('bulk-confirm')).toBeInTheDocument();
+    applyDeviceFilter();
+    expect(screen.queryByTestId('bulk-confirm')).not.toBeInTheDocument();
     await screen.findByTestId('alert-device-filter-error');
     expect(screen.queryByText(activeAlert.title)).not.toBeInTheDocument();
     expect(screen.queryByText('Organization alert')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('checkbox').every(input => (input as HTMLInputElement).disabled)).toBe(true);
+    // No list, so nothing to select or act on.
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    expect(screen.queryByRole('button', { name: /bulk actions/i })).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/alerts/bulk'))).toBe(false);
+    if (status !== 503) {
+      // A refusal, and a filter the server cannot take, would answer the same again.
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      return;
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText(activeAlert.title);
     expect(screen.queryByText('Organization alert')).not.toBeInTheDocument();
@@ -976,7 +985,7 @@ describe('AlertsPage complete device filter scope (RMM-QA-153)', () => {
     });
     render(<AlertsPage />);
     await screen.findByText(activeAlert.title);
-    fireEvent.click(screen.getByTestId('apply-device-filter'));
+    applyDeviceFilter();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }));
   });
 });

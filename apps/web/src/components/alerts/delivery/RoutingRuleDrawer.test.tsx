@@ -2,7 +2,7 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
 import RoutingRuleDrawer from './RoutingRuleDrawer';
 
@@ -14,7 +14,7 @@ function renderDrawer() {
   const onSave = vi.fn();
   render(<RoutingRuleDrawer open mode="rule" rule={null} ownerScope="organization" showOwnerScope={false}
     orgId="org-1" channels={[{ id: 'ch-1', name: 'NOC', type: 'email', enabled: true }]} policies={[]} saving={false}
-    onSave={onSave} onCancel={() => {}} />);
+    onSave={onSave} onCancel={() => {}} onDirtyChange={() => {}} />);
   return { onSave };
 }
 
@@ -35,6 +35,13 @@ describe('routing sites loading', () => {
     fireEvent.click(screen.getByTestId('routing-sites-retry'));
     expect(await screen.findByTestId('routing-rule-site-site-1')).toHaveTextContent('HQ');
     expect(screen.queryByTestId('routing-sites-error')).toBeNull();
+  });
+
+  it('a refusal says that access is missing and offers no Retry', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Forbidden' }) } as Response);
+    renderDrawer();
+    expect(await screen.findByText("You don't have permission to view this.")).toBeInTheDocument();
+    expect(screen.queryByTestId('routing-sites-retry')).toBeNull();
   });
 
   it('does not show an error or Retry for an organization with no sites', async () => {
@@ -61,4 +68,17 @@ describe('routing drawer layout', () => {
     expect(body).not.toContainElement(footer);
     expect(body.parentElement).toBe(footer.parentElement);
   });
+});
+
+it('says beside Save what the rule still needs', async () => {
+  renderDrawer();
+  const save = screen.getByTestId('routing-rule-drawer-save');
+  expect(save).toBeDisabled();
+  expect(save).toHaveAccessibleDescription('Enter a name. Choose at least one channel.');
+  fireEvent.change(screen.getByTestId('routing-rule-name'), { target: { value: 'NOC alerts' } });
+  expect(save).toHaveAccessibleDescription('Choose at least one channel.');
+  fireEvent.click(screen.getByTestId('routing-rule-channel-ch-1'));
+  expect(save).toBeEnabled();
+  expect(screen.queryByTestId('routing-rule-missing')).toBeNull();
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 });

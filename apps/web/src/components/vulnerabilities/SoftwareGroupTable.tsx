@@ -15,16 +15,16 @@ import {
   type SoftwareGroup,
   type VulnFleetFilters,
 } from '../../lib/api/vulnerabilities';
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { useVulnList } from './useVulnList';
 
 // Keyboard path into the drawer: the whole row stays mouse-clickable, but the
 // primary cell carries a real <button> so keyboard/screen-reader users can
 // reach and activate every row.
 const ROW_BUTTON =
   'block w-full rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary';
-
-const RETRY_BTN =
-  'mt-2 inline-flex items-center rounded-md border border-red-300 px-3 py-1 text-sm font-medium transition hover:bg-red-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary dark:border-red-800 dark:hover:bg-red-900/40';
 
 const SKELETON_BAR = 'h-4 rounded bg-muted motion-safe:animate-pulse';
 
@@ -37,6 +37,8 @@ function versionRange(versions: string[]): string {
   if (versions.length === 1) return versions[0]!;
   return `${versions[0]} – ${versions[versions.length - 1]}`;
 }
+
+const readPage = (filters: VulnFleetFilters) => fetchSoftwareGroups(filters);
 
 export function SoftwareGroupTable({
   filters,
@@ -55,37 +57,11 @@ export function SoftwareGroupTable({
   onClearFilters: () => void;
 }) {
   const { t } = useTranslation('vulnerabilities');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [items, setItems] = useState<SoftwareGroup[]>([]);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [retryKey, setRetryKey] = useState(0);
+  const { items, hasMore, loading, failure, retry } = useVulnList(filters, refreshKey, readPage);
   // Table density reflects the account-wide preference (breeze.density) set in
   // the top-bar theme/display menu — same mechanism as DeviceList.
   const [density, setDensity] = useState<Density>(() => readDensity());
   useEffect(() => subscribeDensity(setDensity), []);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    fetchSoftwareGroups(filters)
-      .then((res) => {
-        if (cancelled) return;
-        setItems(res.items);
-        setHasMore(res.hasMore);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : stableT('softwareGroupTable.errors.load'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [filters, refreshKey, retryKey, stableT]);
 
   // Skeleton only on empty loads (first paint / after an error retry). A
   // filter-change refetch keeps the previous rows on screen instead of flashing.
@@ -250,46 +226,39 @@ export function SoftwareGroupTable({
     [items, onSelectGroup, showSkeleton, t],
   );
 
-  if (error) {
-    return (
-      <div
-        data-testid="software-group-table-error"
-        className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-      >
-        <p>{error}</p>
-        <button
-          type="button"
-          data-testid="software-group-table-retry"
-          className={RETRY_BTN}
-          onClick={() => setRetryKey((k) => k + 1)}
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
-    );
-  }
-
-  if (!loading && items.length === 0) {
-    return (
-      <VulnEmptyState
-        variant={emptyVariant}
-        lastDetectedAt={lastDetectedAt}
-        onClearFilters={onClearFilters}
-        containerTestId="software-group-table-empty"
-        clearFiltersTestId="software-group-clear-filters"
-      />
-    );
-  }
-
   return (
-    <div className="space-y-2">
-      <ResponsiveTable table={table} cards={cards} />
-      {hasMore && (
-        <p data-testid="software-group-has-more" className="text-xs text-muted-foreground">
-          {t('softwareGroupTable.hasMore')}
-        </p>
+    <StateRegion label={t('vulnerabilityFleetPage.tabs.software')} className="space-y-4">
+      {failure && items.length === 0 ? (
+        <LoadErrorState error={failure} onRetry={retry} title={t('softwareGroupTable.errors.load')} testId="software-group-table-error" />
+      ) : !loading && !failure && items.length === 0 ? (
+        <VulnEmptyState
+          variant={emptyVariant}
+          lastDetectedAt={lastDetectedAt}
+          onClearFilters={onClearFilters}
+          containerTestId="software-group-table-empty"
+          clearFiltersTestId="software-group-clear-filters"
+        />
+      ) : (
+        <div className="space-y-2">
+          {failure && (
+            <ReadFailed
+              variant="warning"
+              message={t('common:stateParts.error.refreshFailed')}
+              onRetry={retry}
+              retrying={loading}
+              testId="software-group-table-stale"
+              retryTestId="software-group-table-stale-retry"
+            />
+          )}
+          <ResponsiveTable table={table} cards={cards} />
+          {hasMore && (
+            <p data-testid="software-group-has-more" className="text-xs text-muted-foreground">
+              {t('softwareGroupTable.hasMore')}
+            </p>
+          )}
+        </div>
       )}
-    </div>
+    </StateRegion>
   );
 }
 

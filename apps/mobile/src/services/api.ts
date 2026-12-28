@@ -181,12 +181,15 @@ export type LoginResult =
 export class ApiError extends Error {
   code?: string;
   statusCode?: number;
+  body?: Record<string, unknown>;
 
-  constructor(params: { message: string; code?: string; statusCode?: number }) {
+  constructor(params: { message: string; code?: string; statusCode?: number; body?: Record<string, unknown> }) {
     super(params.message);
     this.name = 'ApiError';
     this.code = params.code;
     this.statusCode = params.statusCode;
+    // Keep response details out of serialized errors and log metadata.
+    if (params.body) Object.defineProperty(this, 'body', { value: params.body, enumerable: false });
   }
 }
 
@@ -508,8 +511,8 @@ async function requestWithPrefix<T>(
     );
     // Anchor the server clock from every response, INCLUDING failures: a phone
     // whose clock runs fast has its offline time entries rejected as too far in
-    // the future (createTimeEntrySchema refines startedAt with notFarFuture),
-    // and that 400 is permanent. Synchronous, never throws.
+    // the future (TIME_ENTRY_START_IN_FUTURE), and that 400 is permanent.
+    // Synchronous, never throws.
     noteServerDate(response.headers.get('date'));
     assertCurrentSession(capturedGeneration);
 
@@ -568,6 +571,7 @@ async function requestWithPrefix<T>(
             message: REFRESH_UNAVAILABLE_MESSAGE,
             code: REFRESH_UNAVAILABLE_CODE,
             statusCode: 503,
+            body,
           });
         }
       }
@@ -592,7 +596,7 @@ async function requestWithPrefix<T>(
         assertCurrentSession(capturedGeneration);
       }
 
-      throw new ApiError({ message, code, statusCode: response.status });
+      throw new ApiError({ message, code, statusCode: response.status, body });
     }
 
     const text = await response.text();
@@ -1323,10 +1327,14 @@ export async function sendWakeAction(deviceId: string): Promise<WakeMobileRespon
 }
 
 // Push notification registration
-export async function registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void> {
+export async function registerPushToken(
+  token: string,
+  platform: 'ios' | 'android',
+  appVersion?: string
+): Promise<void> {
   await request('/notifications/register', {
     method: 'POST',
-    body: JSON.stringify({ token, platform }),
+    body: JSON.stringify(appVersion ? { token, platform, appVersion } : { token, platform }),
   });
 }
 

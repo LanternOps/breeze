@@ -144,7 +144,13 @@ export function RequestThread({ id }: { id: string }) {
         {opening && (
           <>
             <p className="ws-request-sys">
-              {t('requests.thread.sent', { time: formatWhen(opening.createdAt, locale), number: request.number })}
+              {request.startedBy
+                ? t('requests.thread.startedBy', {
+                    name: request.startedBy.name.trim() || t('requests.thread.staffUnnamed'),
+                    time: formatWhen(opening.createdAt, locale),
+                    number: request.number,
+                  })
+                : t('requests.thread.sent', { time: formatWhen(opening.createdAt, locale), number: request.number })}
             </p>
             <Message message={opening} partner={partner} locale={locale} requestId={request.id} />
           </>

@@ -18,7 +18,8 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 
 const { queueAdds } = vi.hoisted(() => ({
   queueAdds: [] as Array<{ name: string; data: Record<string, unknown> }>,
@@ -411,6 +412,11 @@ describe('event-triggered automation — the event device must be in the target'
 });
 
 describe('event-triggered automation — a target that cannot be resolved runs nothing', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('a refused group target creates no run', async () => {
     const automation = await insertAutomation({ orgId: f.orgA, conditions: { type: 'groups', groupIds: [f.gRefused] } });
 
@@ -459,7 +465,7 @@ describe('event-triggered automation — a target that cannot be resolved runs n
     expect(await admit(triggerJob(automation.id, f.a2))).toEqual({ skipped: OUTSIDE });
   });
 
-  it('a filter that references a refused group leaves the device outside the target', async () => {
+  it('a filter that references a refused group cannot be resolved: no run, and the log line names the group', async () => {
     const automation = await insertAutomation({
       orgId: f.orgA,
       conditions: {
@@ -468,13 +474,13 @@ describe('event-triggered automation — a target that cannot be resolved runs n
       },
     });
 
-    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: OUTSIDE });
+    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
     expect(await runsOf(automation.id)).toHaveLength(0);
     // The log line says why, so this reads differently from an ordinary non-match.
-    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${OUTSIDE}.*refused.*${f.gRefused}`)));
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${UNRESOLVABLE}.*refused.*${f.gRefused}`)));
   });
 
-  it('an inline filter on a field the device reports about itself leaves the device outside, and the log line names the field', async () => {
+  it('an inline filter on a field the device reports about itself cannot be resolved: no run, and the log line names the field', async () => {
     const automation = await insertAutomation({
       orgId: f.orgA,
       conditions: {
@@ -483,8 +489,9 @@ describe('event-triggered automation — a target that cannot be resolved runs n
       },
     });
 
-    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: OUTSIDE });
-    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${OUTSIDE}.*refused.*\\(hostname\\)`)));
+    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
+    expect(await runsOf(automation.id)).toHaveLength(0);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${UNRESOLVABLE}.*refused.*\\(hostname\\)`)));
     expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining("'host'"));
   });
 });
@@ -518,6 +525,11 @@ describe('event-triggered automation — partner-wide owner', () => {
 });
 
 describe('event-triggered automation — partner-wide owner on a partner group', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   const partnerGroupAutomation = (groupId: string) =>
     insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'groups', groupIds: [groupId] } });
 
@@ -660,6 +672,11 @@ describe('event-triggered automation — retries and occurrence claims', () => {
 });
 
 describe('event-triggered automation — a refusal is recorded once per group, cause and action in the window', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('many events against a refused group write one audit row; a scheduled or manual resolution inside the window writes no further row', async () => {
     const automation = await insertAutomation({ orgId: f.orgA, conditions: { type: 'groups', groupIds: [f.gRefused] } });
 
@@ -766,7 +783,7 @@ describe('event-triggered automation — refused inline filters and other caller
     });
 
     for (const deviceId of [f.a1, f.a2, f.b1, f.a3]) {
-      expect(await admit(triggerJob(automation.id, deviceId))).toEqual({ skipped: OUTSIDE });
+      expect(await admit(triggerJob(automation.id, deviceId))).toEqual({ skipped: UNRESOLVABLE });
     }
 
     await vi.waitFor(async () => {
@@ -803,7 +820,7 @@ describe('event-triggered automation — refused inline filters and other caller
       conditions: { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'host' }] } },
     });
 
-    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: OUTSIDE });
+    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
     await system(() => runtime.resolveAutomationTargetDeviceIds(automation));
     await system(() => runtime.resolveAutomationTargetDeviceIds(automation));
 

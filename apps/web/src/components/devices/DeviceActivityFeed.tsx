@@ -22,7 +22,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/dateTimeFormat";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
+import { formatTimeAgo } from "@/lib/formatTime";
+import { useActivityTitle } from "./activityTitle";
 import HashLink from "../shared/HashLink";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
@@ -123,27 +125,7 @@ const PAGE_SIZE = 10;
 
 // initiatedBy values worth surfacing — a person doing something is implicit via
 // the actor name, but "this happened automatically" is the interesting signal.
-const INITIATOR_LABELS: Record<string, string> = {
-  ai: "AI",
-  automation: "Automation",
-  policy: "Policy",
-  schedule: "Schedule",
-  integration: "Integration",
-};
-
-function timeAgo(value?: string): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  const mins = Math.floor((Date.now() - d.getTime()) / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return d.toLocaleDateString();
-}
+const SHOWN_INITIATORS = new Set(["ai", "automation", "policy", "schedule", "integration"]);
 
 function absoluteTime(value?: string, timezone?: string): string | undefined {
   if (!value) return undefined;
@@ -159,7 +141,9 @@ export default function DeviceActivityFeed({
   onToggleCollapse,
   onHasContentChange,
 }: DeviceActivityFeedProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
+  const activityTitle = useActivityTitle();
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [activeAlerts, setActiveAlerts] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -439,8 +423,8 @@ export default function DeviceActivityFeed({
           <ul className="space-y-3">
             {visible.map((e) => {
               const Icon = ruleFor(e.action)?.icon ?? Activity;
-              const initiator = e.initiatedBy
-                ? INITIATOR_LABELS[e.initiatedBy]
+              const initiator = e.initiatedBy && SHOWN_INITIATORS.has(e.initiatedBy)
+                ? t(/* i18n-dynamic */ `recordWords.source.${e.initiatedBy}`)
                 : undefined;
               const failed = e.result === "failure" || e.result === "denied";
               // Tag the automated-dispatch rows (the agent.command.* family the
@@ -473,9 +457,9 @@ export default function DeviceActivityFeed({
                   <div className="min-w-0 flex-1">
                     <p
                       className="truncate text-sm font-medium"
-                      title={e.message || e.action}
+                      title={activityTitle(e)}
                     >
-                      {e.message || e.action}
+                      {activityTitle(e)}
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                       {who && <span className="truncate">{who}</span>}
@@ -500,7 +484,7 @@ export default function DeviceActivityFeed({
                       )}
                       {who && <span aria-hidden="true">·</span>}
                       <span title={absoluteTime(e.timestamp, timezone)}>
-                        {timeAgo(e.timestamp)}
+                        {e.timestamp ? formatTimeAgo(e.timestamp) : ""}
                       </span>
                       {failed && (
                         <span className="font-medium text-destructive">

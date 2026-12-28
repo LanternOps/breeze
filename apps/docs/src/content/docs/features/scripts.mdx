@@ -17,11 +17,11 @@ The Breeze agent writes the script to a temporary file on the target device, run
 
 ## Script Library
 
-The **Scripts** page in the sidebar opens the Script Library, where you manage all your organization's scripts and import shared system scripts.
+The **Fleet → Scripts** page opens the Script Library, where you manage all your organization's scripts and import shared system scripts.
 
 ### Browsing and searching
 
-The Script Library displays your scripts in a searchable list with columns for name, language, category, target OS, and last run time. Use the search bar and filters to find scripts by name, language, category, or OS type.
+The Script Library displays your scripts in a searchable list with columns for name, language, category, target OS, and last run time. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort.
 
 ### Partner-wide vs. organization scripts
 
@@ -35,7 +35,7 @@ Breeze provides a shared system library of pre-built scripts available to all or
 
 <Steps>
 
-1. **Open the library.** On the Scripts page, click **Import from Library** in the top-right corner.
+1. **Open the library.** On the Scripts page, click **Import from Library** in the top-right corner, or **Built-in scripts** beside the filters.
 
 2. **Browse and search.** The System Script Library modal shows all available scripts with their name, description, language, category, and compatible OS types. Use the search bar and category filter to find what you need.
 
@@ -145,9 +145,9 @@ Each script's detail page also shows a **Provenance panel**: whether it was writ
 
 3. **Choose the run-as context.** Under **Run as**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session). It starts at the context the script was saved with; a script saved as **Elevated**, or with no context, starts at **System**.
 
-   The **Run Script** picker on a device page and on the Devices list (row menu and bulk bar) follows the same rule. Its **Run as** starts at **Script default**, which runs each script in its saved context, and rows for scripts saved as **Logged-in user** are marked. Choose **System** or **Logged-in user** there to override the context for the script you pick, or change it on the parameter step. A script saved as **Logged-in user** fails on a device with no signed-in user session; it is not run as System instead.
+   The **Run Script** picker on a device page and on the Devices list (row menu and bulk bar) follows the same rule. Its **Run as** starts at **Script default**, which runs each script in its saved context, and rows for scripts saved as **Logged-in user** are marked. Choose **System** or **Logged-in user** there to override the context for the script you pick, or change it on the parameter step. Both need the permission to edit scripts: see [who can choose the run-as context](#who-can-choose-the-run-as-context). A script saved as **Logged-in user** fails on a device with no signed-in user session; it is not run as System instead.
 
-   When you run a script from a single device — its **Scripts** tab, or the **Test Run** panel in the script editor — choosing **Logged-in user** on a device whose helper starts on demand also offers a **Target session** list: **Any active session**, or a specific signed-in user by name. Pick a session when a machine has more than one person signed in and it matters which desktop the script touches. Devices with an always-on helper own a single session, so there is nothing to choose and the list does not appear. Automation actions have a **Run as** setting but no session target — an automation fans out across a fleet, where a specific session has no meaning.
+   When you run a script from a single device — its **Scripts** tab, or the **Test Run** panel in the script editor — choosing **Logged-in user** on a device whose helper starts on demand also offers a **Target session** list: **Any active session**, or a specific signed-in user by name. Pick a session when a machine has more than one person signed in and it matters which desktop the script touches. With **Script default** the same list appears for scripts saved to run as the logged-in user; in the script picker it applies to those scripts only, and scripts saved to run as System start without a session. Choosing a session keeps the saved context, so it does not need `scripts:write`. Devices with an always-on helper own a single session, so there is nothing to choose and the list does not appear. Automation actions have a **Run as** setting but no session target — an automation fans out across a fleet, where a specific session has no meaning.
 
 4. **Fill in parameters.** If the script defines parameters, fill in the values. Required parameters are marked with an asterisk. Boolean parameters show as checkboxes; select parameters show as dropdowns.
 
@@ -169,7 +169,7 @@ Scripts can be set up to request a Windows System Restore checkpoint before they
 
 ## Viewing Execution History
 
-Navigate to **Scripts** and click a script name to open the editor, then click **Execution History** in the top-right corner. The Execution History page shows all past runs for the script.
+Navigate to **Fleet → Scripts** and click a script name to open the editor, then click **Execution History** in the top-right corner. The Execution History page shows all past runs for the script.
 
 - **Search and filter.** Filter by status (Pending, Running, Completed, Failed, Timeout), time range (Last Hour, Last 24 Hours, Last 7 Days, Last 30 Days), or search by script name or device hostname.
 - **Sort columns.** Click column headers (Script, Device, Status, Started, Duration, Exit Code) to sort ascending or descending.
@@ -178,10 +178,11 @@ Navigate to **Scripts** and click a script name to open the editor, then click *
 
 ### Script Execution History on a device
 
-Each device also has its own history. Open a device from **Devices** and select the **Scripts** tab, titled **Script Execution History**. It lists every script run reported for that device, regardless of who started it.
+Each device also has its own history. Open a device from **Devices & Assets** and select the **Scripts** tab, titled **Script Execution History**. It lists every script run reported for that device, regardless of who started it.
 
 - **Scripts view.** A toggle switches between **Latest per script** (one row per script, showing its most recent run and a run count) and **All runs** (every execution, newest first).
 - **Columns.** Script, Status, Started, Completed and Duration; the latest-per-script view also shows Last run and Last output.
+- **Queued runs show when they expire (v0.133.0).** A run still waiting to reach its device (for example, an offline device) shows **Expires** and a relative time under its status, in both views; hover it for the exact time. A run whose delivery deadline has passed reads **Expired**. The line goes away once the command reaches the device. See [Troubleshooting](#troubleshooting) for the 7-day delivery deadline.
 - **Execution Details.** Click a row to see the run context, start and completion times, duration, exit code, and the full standard output and standard error, each with a copy-to-clipboard button. A run with no output shows **No output**.
 - **Run again.** Open an execution and click **Run again** to rerun that script on this device (see below). After a single-device run, Breeze brings you back to this tab with the new execution highlighted.
 
@@ -215,6 +216,16 @@ After the run is dispatched, a single-device re-run takes you to that device's *
 | `system` | Runs as the agent service account (default). No special configuration required. |
 | `user` | Runs in the context of a connected user session. Requires an active user helper session on the device. |
 | `elevated` | Runs with root/administrator privileges. On Unix, the agent uses `sudo -n`. On Windows, the agent service must already be running as administrator. |
+
+### Who can choose the run-as context
+
+The run-as context is part of the script. Whoever holds `scripts:execute` runs a script in the context it was saved with. Choosing one needs `scripts:write`, the permission to edit scripts. The built-in technician roles do not have it.
+
+- **A run that starts now:** the run dialogs and the API, the AI assistant and MCP `run_script`, and fixes on [Fleet Hygiene](/features/fleet-hygiene/). Without the permission the other contexts cannot be selected. A request that names another context than the saved one is refused; naming the saved one changes nothing. `system` for a script saved as `elevated` is not refused either: it never has more rights than `elevated`.
+- **A run that is set up for later:** the responses of a monitor, Jobs, automations in a configuration policy, and enabling a flow. Without the permission leave **Run as** at **Script default**. Even the saved context cannot be named there, because the author may change the script later. A context that is already stored in a monitor, a Job or a policy stays when somebody without the permission saves it, as long as the script, the context and the parameters of that action stay the same.
+- The API answers `403` with code `RUN_AS_REQUIRES_SCRIPTS_WRITE`. Enabling a flow answers `422` with `permission_missing` and names `scripts.write`. Leave `runAs` out to run the script as saved.
+
+If technicians need a script in both contexts, save it twice.
 
 ### Execution Status
 
@@ -329,6 +340,10 @@ Authorization: Bearer <token>
 
 The API validates that the device is online, not decommissioned, matches one of the script's `osTypes`, and is not suppressed by an active maintenance window. If the device's agent is connected via WebSocket, the command is pushed immediately and the execution status transitions to `running`.
 
+### When the server does not answer
+
+If no answer comes back after you start a script from the script library, a script's list of runs, the script editor, the Devices page or a device's page, Breeze says that it is **not known** whether the script was queued, and links to the script's list of runs. Look there before you start it again. For a run on several devices the message names their number; how many of them started is only in the list of runs. A run on device groups says the same, without the number. The Run dialog closes, and in the script editor's **Test Run** panel the Run button stays inactive until you choose another device or run context, or edit the script.
+
 ### Batch execution
 
 Pass multiple device UUIDs to execute across several devices at once:
@@ -385,7 +400,9 @@ Devices that fail any check are silently excluded. If no devices remain after fi
 
 Instead of picking devices one by one, you can run a script on saved [device groups](/features/device-groups/). In the Run Script modal, set **Run on** to **Device groups**, then select up to 100 groups. The picker shows each group's device count, marks dynamic groups, and summarizes the unique devices across your selection, how many have a matching operating system, and how many are offline (offline devices run the script when they come online).
 
-Through the API, send `target` instead of `deviceIds`:
+You can also start from the **Device Groups** page; see [Running a script on groups](/features/device-groups/#running-a-script-on-groups).
+
+Through the API, send `target` with 1 to 500 groups instead of `deviceIds`:
 
 ```bash
 POST /scripts/:scriptId/execute
@@ -401,22 +418,51 @@ Authorization: Bearer <token>
 
 Provide exactly one of `deviceIds` or `target`. `targetSessionId` cannot be combined with `target`. The server resolves the groups to devices before dispatch, then applies the same per-device checks as any other run (see [Pre-execution checks](#pre-execution-checks)).
 
+### Confirming the number of devices
+
+`POST /scripts/group-target/preview` with the same `target` answers what a run takes at that moment, without running anything. It needs the same permission and MFA as the run and refuses the same groups with the same codes.
+
+```json
+{
+  "data": {
+    "count": 41,
+    "previewDigest": "9f2c...",
+    "maxTargets": 500,
+    "groups": [
+      {
+        "groupId": "group-uuid-1",
+        "count": 41,
+        "refused": false,
+        "execution": { "source": "admissions", "memberCount": 44, "admitted": 41, "proposed": 3, "removalProposed": 0 }
+      }
+    ],
+    "organizations": [{ "orgId": "org-uuid-1", "count": 41 }],
+    "osTypes": ["windows"],
+    "outsideSites": 0
+  }
+}
+```
+
+`execution` is the group's [execution summary](/features/device-groups/#execution-summary): what it runs on, or why it runs on nothing. `outsideSites` counts the devices left out because they are at sites you cannot access. When nothing can run (`count` is 0 or above `maxTargets`), `previewDigest` is `null`. `count` covers the devices of the groups, whatever the script. The [pre-execution checks](#pre-execution-checks) follow per device when the script runs, so a decommissioned member of a static group, or a device whose operating system the script does not support, is in `count` and comes back in the run's `targets` as `excluded` with a `reasonCode`.
+
+Send the numbers back with the run as `confirmedCount` (the `count`) and `previewDigest`. Both are optional and only allowed with `target`. When the groups stand for other devices by then, the run is refused with `409` `GROUP_TARGET_CHANGED`, nothing is queued, and the body carries the present `count` and `preview`. `previewDigest` also notices a device that took the place of another while the number stayed the same. A run without either field takes whatever the groups resolve to.
+
 ### How groups are resolved
 
-- Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. Unreleased: a partner user with access to all organizations may also name their own partner's [partner-wide groups](/features/device-groups/#partner-wide-groups), alone or mixed with organization groups, in one run (see [Partner-wide groups](#partner-wide-groups-in-a-script-run)). If any group fails these checks, nothing runs and the request names the groups in a `groupIds` array:
+- Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. From v0.132.0, a partner user with access to all organizations may also name their own partner's [partner-wide groups](/features/device-groups/#partner-wide-groups), alone or mixed with organization groups, in one run (see [Partner-wide groups](#partner-wide-groups-in-a-script-run)). If any group fails these checks, nothing runs and the request names the groups in a `groupIds` array:
   - `404` `GROUP_NOT_FOUND`: a group does not exist or is not accessible to you, including another partner's group. The message is the same in every case.
-  - `403` `PARTNER_GROUP_TARGET_UNSUPPORTED` (unreleased): a partner user without access to all organizations named their own partner's partner-wide group.
+  - `403` `PARTNER_GROUP_TARGET_UNSUPPORTED` (v0.132.0+): a partner user without access to all organizations named their own partner's partner-wide group.
   - `400` `PARTNER_GROUP_TARGET_UNSUPPORTED`: an organization user, or system scope, named a partner-wide group.
 
   The run is never silently reduced to the groups that did resolve.
 - A device that belongs to several of the groups runs the script once.
 - If you are restricted to specific sites, devices outside your allowlist are excluded and a warning says so.
 - Static groups use their current members. Dynamic groups use the stored membership from the group's last evaluation. Breeze does not re-evaluate the filter when you run the script. Re-evaluation normally follows a device change within about 5 seconds, but that is not guaranteed: evaluation jobs can retry or back up. A device that just started matching a dynamic group may not be in the run yet.
-- A dynamic group whose rules match on fields a device reports about itself is refused as an execution target and skipped, with a warning. These groups are marked unavailable in the picker.
+- A [reviewed group](/features/device-groups/#reviewed-groups) runs on the devices a person admitted. A group that is [skipped as an execution target](/features/device-groups/#dynamic-groups-as-execution-targets) adds no device, with a warning.
 
 ### Partner-wide groups in a script run
 
-Unreleased. A partner-wide group has no owning organization. Only a partner user with access to **all** organizations of the partner can target one, and only their own partner's groups.
+From v0.132.0. A partner-wide group has no owning organization. Only a partner user with access to **all** organizations of the partner can target one, and only their own partner's groups.
 
 - The run uses each partner group's **stored** members (the result of its last evaluation; rules are not re-evaluated), limited to the partner's organizations you can access. Quick Support organizations are excluded. A device in several groups runs once.
 - The 500-device cap applies across all organizations together; a larger run is refused with `TOO_MANY_TARGETS` and never truncated.
@@ -436,6 +482,7 @@ In the Run Script dialog, the device-group picker offers the partner's groups, m
 | `404` | `GROUP_NOT_FOUND` | One or more groups do not exist or are not accessible. Another partner's group gets the same answer as an unknown id. `groupIds` lists them. |
 | `400` | `NO_TARGETS` | Every requested group was refused, or the groups have no members. Nothing was run. |
 | `400` | `TOO_MANY_TARGETS` | The groups resolve to more than 500 unique devices. The response includes `count` and `perGroupCounts`. Nothing is dispatched and the list is not truncated; split the run across smaller groups. |
+| `409` | `GROUP_TARGET_CHANGED` | The groups stand for other devices than the ones confirmed with `confirmedCount` or `previewDigest`. Nothing was run. The response includes the present `count` and `preview`. |
 
 A successful group run returns `201` with the usual response plus a `warnings` array (refused groups, devices excluded by your site allowlist).
 
@@ -447,7 +494,7 @@ A separate `script.execute_group_target` entry is written for every group-target
 
 #### Runs across organizations
 
-Unreleased. A run whose devices or groups sit in more than one organization (a partner or system user can start one with `deviceIds` or with groups) is recorded once per organization. A run that names a partner-wide group is always recorded this way. All entries of a run share the request's `requestId`, and an organization's entry names only that organization's devices, groups and per-device results. A run on one organization writes its entries as before.
+From v0.132.0. A run whose devices or groups sit in more than one organization (a partner or system user can start one with `deviceIds` or with groups) is recorded once per organization. A run that names a partner-wide group is always recorded this way. All entries of a run share the request's `requestId`, and an organization's entry names only that organization's devices, groups and per-device results. A run on one organization writes its entries as before.
 
 - A device is recorded under the organization it was admitted in. In a group run, a device that admission did not find (for example, deleted or moved out of your reach after the groups were resolved) stays under the organization it was resolved in.
 - Each organization's group entries name only its own groups and the partner's groups, with member counts among that organization's devices.
@@ -806,7 +853,7 @@ When the Breeze AI assistant needs to run a script on a device, it goes through 
 
 1. **AI proposes a script action.** During an AI chat session, the assistant may determine that running a script is necessary (for example, executing a disk cleanup or restarting a service). Rather than running it immediately, the action is flagged for approval.
 
-2. **Approval request appears.** A pending approval notification appears on the AI governance page under the **Tier 3 Approval History** feed. The request shows the tool name, a description of the action, the target device, and the input parameters.
+2. **Approval request appears.** A pending approval notification appears on the AI governance page under the **Actions that need approval** feed. The entry shows the tool name, its status, and the input parameters.
 
 3. **Review and decide.** An administrator reviews the proposed action and either:
    - **Approves** -- the AI proceeds with execution. The action is logged to the audit trail.
@@ -833,7 +880,7 @@ All script write and execute operations require an MFA-assured session, whether 
 
 ### Viewing approval history
 
-Open **AI → AI governance** to see the full approval history. The **Tier 3 Approval History** feed shows all pending, approved, and rejected actions with timestamps, tool names, and who initiated the request. Use the status filter buttons (All, Pending, Approved, Rejected) to narrow the view.
+Open **AI → AI governance** and choose one organization. The **Actions that need approval** feed shows the tool calls made in AI sessions that need approval, and the action requests of AI agents, flows, and MCP clients that the **Action approvals** page shows you. Requests that only other people can see are not in the feed. Each entry has its status, its tool name, and its time; a request also links to **Action approvals**. Use the status filter buttons (All, Pending, Approved, Denied) to narrow the view. The page says so when the feed holds only the newest entries.
 
 ---
 
@@ -850,7 +897,8 @@ All script endpoints require authentication and the appropriate permission scope
 | POST | `/scripts` | `scripts:write` | Create a new script |
 | PUT | `/scripts/:id` | `scripts:write` | Update a script (increments version on content change) |
 | DELETE | `/scripts/:id` | `scripts:delete` | Delete a script (blocked if active executions exist) |
-| POST | `/scripts/:id/execute` | `scripts:execute` | Execute a script on one or more devices |
+| POST | `/scripts/:id/execute` | `scripts:execute` | Execute a script on one or more devices. A `runAs` other than the saved one also needs `scripts:write` |
+| POST | `/scripts/group-target/preview` | `scripts:execute` | Count what a run on device groups takes, without running it |
 | GET | `/scripts/:id/executions` | `scripts:read` | List executions for a script (`?status=&deviceId=&page=&limit=`) |
 | GET | `/scripts/executions/:id` | `scripts:read` | Get execution detail with stdout/stderr |
 | POST | `/scripts/executions/:id/cancel` | `scripts:execute` | Cancel a pending, queued, or running execution |
@@ -870,7 +918,10 @@ The agent only supports `powershell`, `bash`, `python`, and `cmd`. Verify the `l
 The default timeout is 300 seconds (5 minutes). The maximum allowed timeout is 3,600 seconds (1 hour) — the API rejects anything higher, matching the agent's own execution cap. Set `timeoutSeconds` when creating the script or override `runAs` at execution time. On timeout, the agent kills the entire process group to prevent orphaned children.
 
 **Execution stuck in `pending` status.**
-If the device is offline, this is expected: the command is queued and delivered automatically on the device's next successful heartbeat, up to a **7-day** delivery deadline, and it's visible and cancellable from the device's **Queued actions** list in the meantime. If the device is online but the execution is still `pending` after a few minutes, check the device's connection status and ensure the agent is running — the command is persisted in the `deviceCommands` table and transitions to `sent` only when the API successfully pushes it over the WebSocket.
+If the device is offline, this is expected (as long as its organisation and partner are active): the command is queued and delivered automatically on the device's next successful heartbeat, up to a **7-day** delivery deadline, and it's visible and cancellable from the device's **Queued actions** list in the meantime. If the device is online but the execution is still `pending` after a few minutes, check the device's connection status and ensure the agent is running — the command is persisted in the `deviceCommands` table and transitions to `sent` only when the API successfully pushes it over the WebSocket.
+
+**Script run fails with `tenant_inactive`.**
+The device belongs to an organisation or partner that is not active (for example `suspended` or `offboarding`). The device is listed as not run with the reason `tenant_inactive`, its execution is recorded as failed with that message, and no command is created. The run dialog shows that the device's organisation or partner is not active. A script run answers this way rather than with the `409` `TENANT_INACTIVE` of other device actions: the run request itself succeeds and lists the device as not run, and the mobile app's run-script action answers `422` with `reasonCode: "tenant_inactive"`. Automation runs record the same failure for the device. Reactivate the organisation or partner, then run the script again; it is not run automatically on reactivation. See [Commands for devices that are not active](/reference/organizations-and-sites/#commands-for-devices-that-are-not-active).
 
 **Script rejected by security validation.**
 The agent's strict security validator blocks patterns that match known destructive or suspicious operations. Review the `errorMessage` field in the execution detail for the specific pattern that was detected. If the script is legitimate, consider restructuring the command to avoid matching the blocked pattern. Security validation runs after parameter substitution, so a parameter value could trigger a block.

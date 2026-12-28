@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { groupRoutes } from './groups';
 
@@ -13,6 +13,10 @@ const SITE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const SITE_ID_2 = '12121212-1212-4121-8121-121212121212';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 const { keepReadableMock } = vi.hoisted(() => ({ keepReadableMock: vi.fn() }));
 // Pass-through unless a case narrows it (the read rule itself is proven on
@@ -40,6 +44,10 @@ vi.mock('../jobs/peripheralJobs', () => ({
 }));
 
 vi.mock('../services/filterEngine', () => ({
+  // Read by the request-rule check (requestRule.ts): no column kind here, so
+  // every value is kept as sent.
+  columnValueKind: vi.fn(() => null),
+  COLUMN_VALUE_PATTERNS: {},
   evaluateFilterWithPreview: vi.fn().mockResolvedValue({
     totalCount: 1,
     devices: [{
@@ -149,6 +157,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -265,6 +275,35 @@ describe('groups routes', () => {
       expect(body.data.id).toBe(GROUP_ID);
       expect(body.data.name).toBe('Test Group');
       expect(body.data.policy).toBeUndefined();
+    });
+
+    it.each([
+      ['static', []],
+      ['dynamic', ['hostname']],
+    ])('a %s group returns field list %j: a static group\'s leftover list is not reported (#13373)', async (type, expected) => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ type, filterFieldsUsed: ['hostname'] })]) })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+              })
+            })
+          })
+        } as any);
+
+      const res = await app.request(`/groups/${GROUP_ID}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.filterFieldsUsed).toEqual(expected);
     });
 
     it.each([
@@ -489,6 +528,33 @@ describe('groups routes', () => {
       });
 
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 and inserts nothing when the name is only spaces', async () => {
+      const res = await app.request('/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: '   ' })
+      });
+
+      expect(res.status).toBe(400);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('stores the trimmed name on create', async () => {
+      const values = vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([makeGroup({ name: 'Name' })])
+      });
+      vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+      const res = await app.request('/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: '  Name  ' })
+      });
+
+      expect(res.status).toBe(201);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ name: 'Name' }));
     });
 
     it('should reject when org user has no orgId', async () => {
@@ -793,6 +859,71 @@ describe('groups routes', () => {
 
       expect(res.status).toBe(500);
       expect(evaluateGroupMembership).toHaveBeenCalledWith(GROUP_ID);
+    });
+
+    // #8957: site exclusion, checked by the real validateFilter (the module
+    // is mocked above for the other cases).
+    describe('site exclusion rules', () => {
+      const SITE_A = '55555555-5555-4555-8555-555555555555';
+
+      beforeEach(async () => {
+        const actual = await vi.importActual<typeof import('../services/filterEngine')>('../services/filterEngine');
+        vi.mocked(validateFilter).mockImplementation(actual.validateFilter);
+      });
+
+      afterEach(() => {
+        vi.mocked(validateFilter).mockReturnValue({ valid: true, errors: [] });
+        // A failed case here must not leave queued reads for the cases after it.
+        vi.mocked(db.select).mockReset();
+        vi.mocked(db.insert).mockReset();
+      });
+
+      it('creates a dynamic group whose rule is siteId notIn [A]', async () => {
+        const filterConditions = {
+          operator: 'AND' as const,
+          conditions: [{ field: 'siteId', operator: 'notIn', value: [SITE_A] }]
+        };
+        vi.mocked(db.select).mockReset();
+        // getDeviceCountForGroup, read after the (mocked) evaluateGroupMembership.
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 4 }]) })
+        } as any);
+        // readSavedGroup: the row as the evaluation stamped it.
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ type: 'dynamic', filterConditions })]) }) })
+        } as any);
+        const values = vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([makeGroup({ type: 'dynamic', filterConditions })])
+        });
+        vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+        const res = await app.request('/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({ name: 'Not at site A', type: 'dynamic', filterConditions })
+        });
+
+        expect(res.status).toBe(201);
+        expect(values).toHaveBeenCalledWith(expect.objectContaining({ filterConditions }));
+      });
+
+      it('answers 400 naming the empty site exclusion and inserts nothing', async () => {
+        const res = await app.request('/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({
+            name: 'Every device',
+            type: 'dynamic',
+            filterConditions: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'notIn', value: [] }] }
+          })
+        });
+
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.details).toContain('Choose at least one site to exclude');
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(evaluateGroupMembership).not.toHaveBeenCalled();
+      });
     });
 
     it('should validate parent group exists and belongs to same org', async () => {

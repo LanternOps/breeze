@@ -38,11 +38,14 @@ vi.mock('../services/patchEligibility', async (importOriginal) => {
       captured.approvedIds = (await actual.resolveApprovedPatchesForDevice(...args)).map((p) => p.patchId);
       return [];
     }),
-    areAllPendingPatchesManagedByVendorLane: vi.fn(async () => false),
+    whyNoPendingPatchInstalls: vi.fn(async () => null),
   };
 });
 
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
+vi.mock('../services/patchInstallRedelivery', () => ({
+  findEarlierPatchInstall: vi.fn(async () => ({ kind: 'none' })),
+}));
 vi.mock('../services/dispatchDeviceCommand', () => ({ dispatchDeviceCommand: vi.fn() }));
 
 import type { z } from 'zod';
@@ -84,6 +87,7 @@ async function runJob(rule: Record<string, unknown>): Promise<string[] | null> {
         deferralDays: 0, thirdPartyApps: false, autoApproveUnrated: true,
       },
       appRules: [], featureUpdates: { mode: 'block' },
+      holdFailingVersions: true, restorePreviousOnMissing: true,
     },
   });
   const results = [

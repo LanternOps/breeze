@@ -27,6 +27,14 @@ vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 const { emitMock } = vi.hoisted(() => ({ emitMock: vi.fn() }));
 vi.mock('./agreementEvents', () => ({ emitAgreementEvent: emitMock }));
 
+// The creator's access is resolved by the shared permission resolver; the
+// org/site/permission predicates stay real.
+const { getUserPermissionsMock } = vi.hoisted(() => ({ getUserPermissionsMock: vi.fn() }));
+vi.mock('./permissions', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./permissions')>(),
+  getUserPermissions: getUserPermissionsMock,
+}));
+
 import { notifyAgreementOutcome, buildAgreementOutcomeTemplate } from './agreementOutcomeNotify';
 import { MAIL_PURPOSES } from './emailDomains/mailPurposes';
 import { captureException } from './sentry';
@@ -38,6 +46,12 @@ const requestRow = (over: Record<string, unknown> = {}) => ({
   templateName: 'Business Associate Agreement', orgName: 'Example Clinic', partnerId: 'p1',
   ...over,
 });
+const creator = (over: Record<string, unknown> = {}) => ({ email: 'tech@example.com', status: 'active', ...over });
+const staff = (over: Record<string, unknown> = {}) => ({
+  permissions: [{ resource: 'agreements', action: 'read' }],
+  partnerId: 'p1', orgId: null, roleId: 'role-1', scope: 'partner', orgAccess: 'all',
+  ...over,
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -45,12 +59,57 @@ beforeEach(() => {
   contexts.open = 0;
   getEmailServiceMock.mockReturnValue({ sendEmail: sendEmailMock });
   sendEmailMock.mockImplementation(async () => { expect(contexts.open).toBe(0); });
+  getUserPermissionsMock.mockResolvedValue(staff());
+});
+
+describe('notifyAgreementOutcome recipient access', () => {
+  const run = async (creatorRow: Record<string, unknown>) => {
+    dbResults.push([requestRow()]);
+    dbResults.push([creatorRow]);
+    dbResults.push([{ billingEmail: 'billing@example.com' }]);
+    await notifyAgreementOutcome({ requestId: REQUEST_ID, outcome: 'declined', source: 'customer' });
+    return sendEmailMock.mock.calls[0]?.[0]?.to;
+  };
+
+  it('mails a creator who is active and can still see the agreement', async () => {
+    expect(await run(creator())).toBe('tech@example.com');
+    expect(getUserPermissionsMock).toHaveBeenCalledWith('u1', { partnerId: 'p1', orgId: 'org-1' }, { bypassCache: true });
+  });
+
+  it('mails the partner billing inbox instead of a disabled creator', async () => {
+    expect(await run(creator({ status: 'disabled' }))).toBe('billing@example.com');
+  });
+
+  it('mails the partner billing inbox when the creator no longer belongs to the partner or organization', async () => {
+    getUserPermissionsMock.mockResolvedValue(null);
+    expect(await run(creator())).toBe('billing@example.com');
+  });
+
+  it('mails the partner billing inbox when the creator lost access to the agreement organization', async () => {
+    getUserPermissionsMock.mockResolvedValue(staff({ orgAccess: 'selected', allowedOrgIds: ['org-2'] }));
+    expect(await run(creator())).toBe('billing@example.com');
+  });
+
+  it('mails the partner billing inbox when the creator can no longer read agreements', async () => {
+    getUserPermissionsMock.mockResolvedValue(staff({ permissions: [{ resource: 'quotes', action: 'read' }] }));
+    expect(await run(creator())).toBe('billing@example.com');
+  });
+
+  it('mails an organization user of that organization who can read agreements', async () => {
+    getUserPermissionsMock.mockResolvedValue(staff({ scope: 'organization', orgId: 'org-1', partnerId: null, orgAccess: undefined }));
+    expect(await run(creator())).toBe('tech@example.com');
+  });
+
+  it('mails the partner billing inbox for an organization user of another organization', async () => {
+    getUserPermissionsMock.mockResolvedValue(staff({ scope: 'organization', orgId: 'org-9', partnerId: null, orgAccess: undefined }));
+    expect(await run(creator())).toBe('billing@example.com');
+  });
 });
 
 describe('notifyAgreementOutcome', () => {
   it('emails the creator on a customer signature, on the platform staff purpose, with no DB context held across SMTP', async () => {
     dbResults.push([requestRow()]);
-    dbResults.push([{ email: 'tech@example.com' }]);
+    dbResults.push([creator()]);
     await notifyAgreementOutcome({ requestId: REQUEST_ID, outcome: 'signed', source: 'customer', signerName: 'Dana Buyer' });
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const envelope = sendEmailMock.mock.calls[0]![0];
@@ -95,13 +154,13 @@ describe('notifyAgreementOutcome', () => {
 
   it('emits agreement.signed / agreement.declined on the events bus for a customer outcome', async () => {
     dbResults.push([requestRow()]);
-    dbResults.push([{ email: 'tech@example.com' }]);
+    dbResults.push([creator()]);
     await notifyAgreementOutcome({ requestId: REQUEST_ID, outcome: 'signed', source: 'customer' });
     expect(emitMock).toHaveBeenCalledWith({ type: 'agreement.signed', requestId: REQUEST_ID, orgId: 'org-1', partnerId: 'p1', origin: 'customer' });
 
     emitMock.mockClear();
     dbResults.push([requestRow()]);
-    dbResults.push([{ email: 'tech@example.com' }]);
+    dbResults.push([creator()]);
     await notifyAgreementOutcome({ requestId: REQUEST_ID, outcome: 'declined', source: 'customer' });
     expect(emitMock).toHaveBeenCalledWith({ type: 'agreement.declined', requestId: REQUEST_ID, orgId: 'org-1', partnerId: 'p1', origin: 'customer' });
   });
@@ -132,7 +191,7 @@ describe('notifyAgreementOutcome', () => {
   it('never throws: a transport failure is logged + captured', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     dbResults.push([requestRow()]);
-    dbResults.push([{ email: 'tech@example.com' }]);
+    dbResults.push([creator()]);
     sendEmailMock.mockRejectedValue(new Error('smtp down'));
     await expect(notifyAgreementOutcome({ requestId: REQUEST_ID, outcome: 'signed', source: 'customer' })).resolves.toBeUndefined();
     expect(captureException).toHaveBeenCalled();
@@ -142,7 +201,7 @@ describe('notifyAgreementOutcome', () => {
   it('no email service configured → no send, no throw', async () => {
     getEmailServiceMock.mockReturnValue(null);
     dbResults.push([requestRow()]);
-    dbResults.push([{ email: 'tech@example.com' }]);
+    dbResults.push([creator()]);
     await expect(notifyAgreementOutcome({ requestId: REQUEST_ID, outcome: 'signed', source: 'customer' })).resolves.toBeUndefined();
   });
 });

@@ -132,3 +132,31 @@ describe('approverBannerCopy — unattested (registered but not L4-trusted)', ()
     expect(detail).toMatch(/update/i);
   });
 });
+
+describe('ownership_unavailable', () => {
+  it('says the existing registration could not be checked, not a raw code', () => {
+    const text = describeApproverReason('ownership_unavailable');
+    expect(text).not.toBe('ownership_unavailable');
+    expect(text).toMatch(/could not be checked/i);
+  });
+});
+
+describe('reasons for a phone still on its unattested key', () => {
+  it.each(['reattest_needs_sign_in', 'reattest_failed', 'reattest_probe_failed'])(
+    'tells the user that signing in again is the next step for %s',
+    (reason) => {
+      const detail = describeApproverReason(reason);
+      expect(detail).not.toBe(reason);
+      expect(detail).toMatch(/sign out and back in/i);
+      expect(detail).not.toMatch(/not registered/i);
+    },
+  );
+
+  it.each(['attestation_unavailable', 'attestation_protocol_absent'])('decodes %s', (reason) => {
+    expect(describeApproverReason(reason)).not.toBe(reason);
+  });
+
+  it('offers a plain sign-in when that is all that is left to do', () => {
+    expect(approverBannerCopy('unattested', 'reattest_needs_sign_in').actionLabel).toBe('Sign out and back in');
+  });
+});

@@ -128,8 +128,8 @@ describe('get_sla_compliance_report — site narrowing', () => {
       }
       if (cols && typeof cols === 'object' && 'targetDevices' in (cols as object)) {
         return chain([
-          { id: 'c1', targetDevices: ['d1'], targetGroups: [] },
-          { id: 'c2', targetDevices: ['d2'], targetGroups: [] },
+          { id: 'c1', targetDevices: ['d1'], targetGroups: [], lastEvaluatedAt: new Date('2026-12-08T00:00:00Z') },
+          { id: 'c2', targetDevices: ['d2'], targetGroups: [], lastEvaluatedAt: new Date('2026-12-08T00:00:00Z') },
         ]);
       }
       return chain([{ count: 2 }]);

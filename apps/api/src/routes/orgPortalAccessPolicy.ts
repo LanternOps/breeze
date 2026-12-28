@@ -26,7 +26,7 @@ import {
 } from '../services/portalAccessPolicyWrites';
 import { computeSsoOnlyFlips, listSsoOnlyStranded, ssoOnlyImpactDigest } from '../services/portalSsoOnly';
 import { getRedis } from '../services/redis';
-import { resolveAccessibleOrg } from './orgPortalSettings';
+import { resolveAccessibleOrg, resolveWritableOrg } from './orgPortalSettings';
 import { purgePortalSessionsForUsers } from './portal/helpers';
 
 /**
@@ -125,7 +125,7 @@ export function registerPortalAccessPolicyRoutes(orgRoutes: Hono): void {
     async (c) => {
       const patch = c.req.valid('json');
       if (Object.keys(patch).length === 0) return c.json(NO_UPDATES, 400);
-      const org = await resolveAccessibleOrg(c);
+      const org = await resolveWritableOrg(c);
       if (org instanceof Response) return org;
 
       // The previous values, for the audit's `before` (the service returns only the result).

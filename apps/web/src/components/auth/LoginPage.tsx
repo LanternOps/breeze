@@ -13,6 +13,7 @@ import {
   fetchAndApplyPreferences
 } from '../../stores/auth';
 import type { MfaChallenge, MfaMethod, Tokens, User } from '../../stores/auth';
+import { waitForPartnerPreviews } from '../../stores/featuresStore';
 import { useAvatarBlobUrl } from '../../lib/avatarBlobCache';
 import { navigateTo } from '../../lib/navigation';
 import { postLoginDestination } from '../../lib/purchaseHandoff';
@@ -213,8 +214,13 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     setWelcomeUser(user);
     login(user, tokens);
     fetchAndApplyPreferences();
+    const destination = postLoginDestination(requiresSetup, safeNext);
     try {
-      await navigateTo(postLoginDestination(requiresSetup, safeNext));
+      // #13604: the web server serves a partner's preview page only when the preview hint cookie
+      // lists it, and that cookie is written by the partner previews read. Going to the requested
+      // page, give the read a moment (bounded, never rejects) so the page does not answer 404 once.
+      if (safeNext !== '/' && destination === safeNext) await waitForPartnerPreviews();
+      await navigateTo(destination);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t('login.completeSignInFailed', { defaultValue: 'Unable to complete sign in' }));
       setWelcomeUser(null);

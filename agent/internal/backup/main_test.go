@@ -38,15 +38,21 @@ import (
 // "not collected" warning instead of a poisoned merge queue.
 func TestMain(m *testing.M) {
 	tmp, err := os.MkdirTemp("", "backup-test-journal-*")
-	if err == nil {
-		journalHomeDirFn = func() (string, error) { return tmp, nil }
-		journalDataDirFn = func() string { return "" }
+	if err != nil {
+		panic(err)
 	}
+	journalHomeDirFn = func() (string, error) { return tmp, nil }
+	journalDataDirFn = func() string { return "" }
 	collectLayout = func(context.Context) (*layout.Manifest, error) {
 		return nil, layout.ErrUnsupportedPlatform
 	}
 	collectSystemState = func(context.Context, systemstate.CollectOptions) (*systemstate.SystemStateManifest, string, error) {
 		return nil, "", errors.New("the real system-state collector is off in tests: use stubCollectSystemState")
+	}
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, tmp); err != nil {
+			panic(err)
+		}
 	}
 	code := m.Run()
 	if tmp != "" {

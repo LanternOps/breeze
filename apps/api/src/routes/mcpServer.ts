@@ -49,6 +49,7 @@ import { resolveServerUrl } from '../services/recoveryBootstrap';
 import { resolveSiteAllowedDeviceIds, deviceSiteDenied } from '../services/aiToolsSiteScope';
 import { alertSiteScopeByDeviceIds } from './alerts/helpers';
 import { writeAuditEvent } from '../services/auditEvents';
+import { aiSessionRecordOwner } from '../services/aiRecordOwner';
 import { compactToolResultForChat, redactAiToolOutputText } from '../services/aiToolOutput';
 import { redactToolOutputFields } from '../services/logRedaction';
 import { sanitizeThrownToolError } from '../services/aiToolErrors';
@@ -92,6 +93,7 @@ import {
   partnerScopeGateRefusesTool,
   partnerWideGateRefusesCall,
   partnerWideGateRefusesTool,
+  partnerWideOverMcpRefusalMessage,
   PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE,
 } from '../services/partnerWideAccess';
 import { mcpAppBaseUrl, mcpApprovalWaitMs, mcpApprovalWaitsPerPrincipal, mcpMessageRateLimitPerMinute, mcpTaskPendingPollIntervalMs, mcpTaskPollIntervalMs, mcpTaskTtlGraceMs, mcpTasksEffective, mcpTier3IntentsEnabled } from '../services/mcpIntentConfig';
@@ -133,11 +135,14 @@ import { computeToolsListCatalogFingerprint, decodeToolsListCursor, encodeToolsL
 import { MCP_CAPABILITY_REQUIRED, classifyMcpRequest, validateJsonRpcEnvelope, type McpRejection, type ModernRequestMeta } from '../services/mcpModernEnvelope';
 import { buildDiscoverResult, decorateModernResult, recordMcpEraRejection, resolveMcpHttpStatus } from '../services/mcpModernResult';
 import { buildMcpRequestCorrelation, correlationAuditDetails, type McpRequestCorrelation } from '../services/mcpRequestCorrelation';
-import { requestAuditSink, runMcpTier3Lifecycle, writeMcpToolAuditEvent, type McpTier3ExecutionOutcome } from '../services/mcpTier3Lifecycle';
+import { mcpToolRecordOwner, requestAuditSink, runMcpTier3Lifecycle, writeMcpToolAuditEvent, type McpTier3ExecutionOutcome } from '../services/mcpTier3Lifecycle';
 import { checkMcpOrigin } from '../services/corsPolicy';
 import { type McpToolExecutionLedgerHandle } from '../services/mcpToolExecutionLedger';
 import { McpExecutionOrgError, mcpExecutionOrgRpcError, resolveMcpExecutionContext, resolveMcpExecutionOrgId } from './mcpExecutionOrg';
 import { getRedis } from '../services/redis';
+import {
+  forgetSseSessionOwner, recordSseSessionOwner, findSseSessionHeldElsewhere, SSE_KEEPALIVE_INTERVAL_MS,
+} from '../services/mcpSseSessionOwner';
 import { rateLimiter } from '../services/rate-limit';
 import { getTrustedClientIp } from '../services/clientIp';
 import { enforceIpAllowlist, IP_NOT_ALLOWED_BODY, isBlocked } from '../services/ipAllowlist';
@@ -394,6 +399,20 @@ async function mcpAuthMiddleware(c: Context, next: Next) {
   );
 }
 
+/** Context key: the principal whose HTTP+SSE stream a live other process holds for this session id, or null. */
+const SSE_OWNER_ELSEWHERE_KEY = 'mcpSseOwnerElsewhere';
+
+// Ahead of authentication, which opens the request's database transaction: no
+// transaction waits for Redis. The answer is used only after authentication,
+// and only when it names the authenticated principal.
+mcpServerRoutes.use('/message', async (c: Context, next: Next) => {
+  const sessionId = c.req.query('sessionId');
+  if (sessionId && !sseSessionQueues.has(sessionId)) {
+    c.set(SSE_OWNER_ELSEWHERE_KEY, await findSseSessionHeldElsewhere(sessionId));
+  }
+  await next();
+});
+
 // All MCP routes require authentication.
 mcpServerRoutes.use('*', mcpAuthMiddleware);
 
@@ -489,7 +508,7 @@ mcpServerRoutes.get(
   async (c) => {
     setHttpSseDeprecationHeaders(c);
     checkMcpOrigin(c, 'legacy');
-    const apiKey = c.get('apiKey');
+    const apiKey = c.get('apiKey') as McpApiKeyWithAuthFields;
     const principalKey = mcpPrincipalKey(apiKey);
 
     // Rate limit SSE connections in production
@@ -534,13 +553,11 @@ mcpServerRoutes.get(
     // D-B22: count usage at stream establishment — an idle legacy client
     // never reaches dispatch, so per-request rows alone would miss it. The
     // removal gate is 30 consecutive days of zero of these rows.
-    const openAuditOrgId =
-      apiKey.orgId ?? (apiKey.partnerId ? await resolveDefaultOrgId(apiKey.partnerId) : null);
     writeAuditEvent(c, {
-      orgId: openAuditOrgId,
+      // A partner-wide connection belongs to the partner, not to one of its organizations.
+      orgId: apiKey.orgId ?? null,
       // Explicit: this route runs no auth-context middleware, so the audit
-      // writer could not derive the partner, and a partner-scoped key whose
-      // default org fails to resolve would otherwise write an unattributed row.
+      // writer could not derive the partner.
       partnerId: apiKey.partnerId ?? null,
       actorType: 'api_key',
       actorId: apiKey.id,
@@ -557,12 +574,17 @@ mcpServerRoutes.get(
       const cleanup = () => {
         alive = false;
         sseSessionQueues.delete(sessionId);
+        forgetSseSessionOwner(sessionId);
         if (keepalive) {
           clearInterval(keepalive);
           keepalive = undefined;
         }
       };
       stream.onAbort(cleanup);
+
+      // Before the endpoint event, so a POST cannot arrive ahead of the record,
+      // and in the stream callback, so no request transaction waits for Redis.
+      await recordSseSessionOwner(sessionId, principalKey);
 
       // Send endpoint event so client knows where to POST messages.
       //
@@ -583,15 +605,21 @@ mcpServerRoutes.get(
         data: messageUrl
       });
 
-      // Send keepalive pings
+      // Send keepalive pings. Each one that reaches the stream also renews the
+      // owner record (#14376); a renewal that lands after the stream closed is
+      // deleted again, so it cannot outlive the stream.
       keepalive = setInterval(async () => {
         try {
           await stream.writeSSE({ event: 'ping', data: '' });
         } catch (err) {
           console.warn('[MCP] SSE keepalive failed, closing session:', sessionId, err);
           cleanup();
+          return;
         }
-      }, 30_000);
+        if (!alive) return;
+        await recordSseSessionOwner(sessionId, principalKey);
+        if (!alive) forgetSseSessionOwner(sessionId);
+      }, SSE_KEEPALIVE_INTERVAL_MS);
 
       try {
         while (alive) {
@@ -704,6 +732,7 @@ async function buildCheckedAuthFromApiKey(
     principalType: apiKey.principalType,
     principalId: apiKey.principalId ?? null,
     oauthGrantId: apiKey.oauthGrantId ?? null,
+    oauthClientId: apiKey.oauthClientId ?? null,
     partnerServicePrincipalId: apiKey.partnerServicePrincipalId ?? null,
   });
 
@@ -841,14 +870,10 @@ async function dispatchAndAudit(
   // B-W05 (#6159, D-B44): memoised, so a handler's read is reused here.
   const clientExtensions = await ctx.resolveClientExtensions();
 
-  // OAuth-bearer callers carry partner-scope tokens with apiKey.orgId=null
-  // by design (partner admins span every org). Without the fallback, every
-  // authed MCP audit event would lose org attribution.
-  const auditOrgId =
-    apiKey.orgId ??
-    (auth.partnerId ? await resolveDefaultOrgId(auth.partnerId) : null);
+  // A partner-scope caller has no org of its own (apiKey.orgId is null by design), so the
+  // request row stays with the partner. Which org a tool call was about is on the tool's own row.
   writeAuditEvent(c, {
-    orgId: auditOrgId,
+    ...(apiKey.orgId ? { orgId: apiKey.orgId } : aiSessionRecordOwner(auth)),
     actorType: 'api_key',
     actorId: apiKey.id,
     action: buildMcpAuditAction(body.method),
@@ -971,6 +996,16 @@ mcpServerRoutes.post(
         const session = sseSessionQueues.get(pre.sessionId);
         if (session && session.principalKey === principalKey) {
           trustedSessionId = pre.sessionId;
+        } else if (!session && (c as Context).get(SSE_OWNER_ELSEWHERE_KEY) === principalKey) {
+          // The stream is held by another API process; nothing is dispatched.
+          return c.json({
+            jsonrpc: '2.0',
+            id: pre.body.id ?? null,
+            error: {
+              code: -32000,
+              message: 'This MCP session is connected to another API process. The deprecated HTTP+SSE transport needs the process that holds the stream. Use Streamable HTTP (POST /sse).',
+            },
+          }, 409);
         }
       }
     }
@@ -2557,8 +2592,9 @@ async function handleToolsCall(
   // - #11287: a listed mixed tool's call whose partner-wide target is in its
   //   input (a partner baseline create).
   if (partnerWideGateRefusesTool(toolName, auth) || partnerWideGateRefusesCall(toolName, toolInput, auth)) {
+    const refusal = { ...MCP_PARTNER_WIDE_UNAVAILABLE_ERROR, error: partnerWideOverMcpRefusalMessage(toolName) };
     return jsonRpcResult(id, {
-      content: [{ type: 'text', text: JSON.stringify(MCP_PARTNER_WIDE_UNAVAILABLE_ERROR) }],
+      content: [{ type: 'text', text: JSON.stringify(refusal) }],
       isError: true,
     });
   }
@@ -2782,8 +2818,9 @@ async function handleToolsCall(
   // devices / org-pinned callers reaching outside their org are rejected here,
   // BEFORE any ledger or audit mutation. Non-device tools keep prior behavior.
   let executionOrgId: string | null;
+  let deviceOrgId: string | undefined;
   try {
-    ({ orgId: executionOrgId } = await resolveMcpExecutionContext({
+    ({ orgId: executionOrgId, deviceOrgId } = await resolveMcpExecutionContext({
       auth, apiKey: apiKey ?? null, toolName, toolInput, proposalOrgId: proposalLookup?.proposalOrgId ?? null,
     }));
   } catch (err) {
@@ -2934,6 +2971,7 @@ async function handleToolsCall(
       principal: apiKey,
       correlation,
       orgId: executionOrgId,
+      deviceOrgId,
       toolName,
       requestedToolName,
       tier,
@@ -3507,6 +3545,12 @@ async function handleTenantToolCall(
     return jsonRpcError(id, -32000, 'Unable to verify rate limits');
   }
 
+  // The org the call runs in, not one read from the arguments: those are the vendor's own. It is no
+  // proof when it is only the caller's first one, for a partner's tool without an accepted orgId.
+  const isChosen = toolInput.orgId === executionOrgId || d.ownerRef.orgId === executionOrgId;
+  const owner = await mcpToolRecordOwner({
+    principal: apiKey, auth, toolName, toolInput, ...(isChosen ? { provenOrgId: executionOrgId } : {}),
+  });
   const startTime = Date.now();
   const { isError, text: resultText } = await liveExecuteTenantToolDetailed(d, toolInput, auth, {
     surface: 'mcp',
@@ -3518,7 +3562,7 @@ async function handleTenantToolCall(
     principal: apiKey,
     auth,
     correlation,
-    orgId: executionOrgId,
+    owner,
     toolName,
     tier,
     toolInput,
@@ -3613,7 +3657,7 @@ async function handleFlowToolCall(
         principal: apiKey,
         auth,
         correlation,
-        orgId: executionOrgId,
+        owner: await mcpToolRecordOwner({ principal: apiKey, auth, toolName, toolInput }),
         toolName,
         tier: outcome.tier,
         toolInput,
@@ -3788,9 +3832,18 @@ async function dispatchBootstrapAuthTool(
   // Fall back to the partner's first-created org — same convention used by
   // configure_defaults / send_deployment_invites elsewhere. X-API-Key callers
   // already have apiKey.orgId set; this block only fires for OAuth bearers.
+  // The default comes from the caller's own organization list, so an
+  // organization outside it (including one that blocks the caller's OAuth
+  // client) is never written into.
   let resolvedOrgId = apiKey.orgId;
+  if (resolvedOrgId && !auth.canAccessOrg(resolvedOrgId)) {
+    return jsonRpcError(id, -32603, 'No organization is available to this connection for bootstrap authTools.');
+  }
   if (!resolvedOrgId) {
-    resolvedOrgId = await resolveDefaultOrgId(auth.partnerId);
+    if (auth.accessibleOrgIds && auth.accessibleOrgIds.length === 0) {
+      return jsonRpcError(id, -32603, 'No organization is available to this connection for bootstrap authTools.');
+    }
+    resolvedOrgId = await resolveDefaultOrgId(auth.partnerId, auth.accessibleOrgIds);
     if (!resolvedOrgId) {
       return jsonRpcError(
         id,
@@ -3841,6 +3894,7 @@ async function dispatchBootstrapAuthTool(
       partnerId: auth.partnerId,
       defaultOrgId: resolvedOrgId,
       partnerAdminEmail,
+      userId: auth.user.id,
     },
   };
 
@@ -4335,10 +4389,20 @@ function jsonRpcError(id: string | number | null, code: number, message: string,
  * orgId for partner-scoped OAuth tokens (which intentionally have org_id=null
  * since partner-admins span all orgs).
  *
+ * `allowedOrgIds` is the caller's own organization list (the AuthContext's
+ * `accessibleOrgIds`, which leaves out every organization that blocks the
+ * caller's OAuth client). When given, the default is the oldest organization
+ * in that list, and an empty list resolves to null without a read. Omit it
+ * only where no caller context exists.
+ *
  * Inlined here after activationRoutes.ts was deleted in Phase 4 — the only
  * remaining caller is this file.
  */
-export async function resolveDefaultOrgId(partnerId: string): Promise<string | null> {
+export async function resolveDefaultOrgId(
+  partnerId: string,
+  allowedOrgIds?: readonly string[] | null,
+): Promise<string | null> {
+  if (allowedOrgIds && allowedOrgIds.length === 0) return null;
   try {
     const [row] = await db
       .select({ id: organizations.id })
@@ -4346,7 +4410,11 @@ export async function resolveDefaultOrgId(partnerId: string): Promise<string | n
       // The hidden Quick Support and holding orgs can be the partner's oldest
       // org — neither may become the default org for audit scoping or authTool
       // dispatch.
-      .where(and(eq(organizations.partnerId, partnerId), notHiddenOrgType()))
+      .where(and(
+        eq(organizations.partnerId, partnerId),
+        notHiddenOrgType(),
+        ...(allowedOrgIds ? [inArray(organizations.id, [...allowedOrgIds])] : []),
+      ))
       .orderBy(asc(organizations.createdAt))
       .limit(1);
     return row?.id ?? null;

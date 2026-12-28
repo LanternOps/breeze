@@ -254,12 +254,17 @@ The API will now generate TURN credentials pointing to your external TURN server
 
 ## Using the Bundled TURN Server
 
-If your Breeze server has a public IP (not behind a tunnel), the bundled coturn container works out of the box. Set these in `.env`:
+If your Breeze server has a public IP (not behind a tunnel), the bundled coturn container works out of the box. Run these commands in a shell. They write both values into `.env`:
 
 ```bash
-TURN_HOST=YOUR_SERVER_PUBLIC_IP
-TURN_SECRET=$(openssl rand -hex 32)
+sed -i "s|^TURN_HOST=.*|TURN_HOST=YOUR_SERVER_PUBLIC_IP|" .env
+sed -i "s|^TURN_SECRET=.*|TURN_SECRET=$(openssl rand -hex 32)|" .env
+
+# Must print both lines. If one is missing, add TURN_HOST= or TURN_SECRET= to .env and repeat.
+grep -E '^TURN_(HOST|SECRET)=' .env
 ```
+
+Do not paste a `$(…)` command into `.env`: Docker Compose does not run commands there, so the text itself becomes the secret.
 
 Then start Breeze with the `turn` profile enabled:
 

@@ -28,6 +28,7 @@ vi.mock('../components/shared/Toast', () => ({
 import {
   __resetStepUpGrantCacheForTests,
   CeremonyError,
+  closedRequestKind,
   decideIntentApproval,
   decideIntentApprovalBatch,
   decisionCodeErrorKind,
@@ -383,6 +384,12 @@ describe('decideIntentApproval server rejections', () => {
     expect(toasted.message).toMatch(/partner-level approver/i);
   });
 
+  it('maps a 403 partner_approver_required to translated copy', async () => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'partner_approver_required' }), { status: 403 }));
+    await decideIntentApproval('ap-1', 'approve').catch(() => undefined);
+    expect((showToast.mock.calls[0][0] as { message: string }).message).toMatch(/someone at the partner needs to approve it/i);
+  });
+
   // #12894: after the expiry reaper closes the row the same decide answers
   // 409 Already expired, still naming the reason.
   it.each([
@@ -401,6 +408,65 @@ describe('decideIntentApproval server rejections', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     const toasted = showToast.mock.calls[0][0] as { message: string };
     expect(toasted.message).toBe('The device, session or request this approval was for has been removed.');
+  });
+
+  // #13572: approve runs the verification ceremony first, and the challenge
+  // for a request whose target was removed answers the decide route's 410.
+  // That is the removed-target answer, not a failed verification.
+  it('approve: a challenge refused with target_removed toasts the removed-target sentence once and throws the decide ActionError, never a CeremonyError', async () => {
+    const refusal = { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' };
+    getApprovalAssertion.mockRejectedValue(new AssertionChallengeError('Expired', 410, 'Expired', undefined, undefined, refusal));
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).not.toBeInstanceOf(CeremonyError);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect((rejection as ActionError).status).toBe(410);
+    expect((rejection as ActionError).body).toEqual(refusal);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toasted = showToast.mock.calls[0][0] as { message: string; type: string };
+    expect(toasted.type).toBe('error');
+    expect(toasted.message).toBe('The device, session or request this approval was for has been removed.');
+    // Nothing was POSTed: the approve cannot succeed.
+    expect(runAction).not.toHaveBeenCalled();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, { error: 'Already expired', finalStatus: 'expired' }, 'This request was already decided, or it has expired.'],
+    [404, { error: 'Not found' }, 'This request is no longer waiting for your decision.'],
+  ])('approve: a challenge answered %i for a closed request says so and never reports a failed verification', async (status, refusal, message) => {
+    getApprovalAssertion.mockRejectedValue(
+      new AssertionChallengeError(refusal.error, status, refusal.error, undefined, undefined, refusal),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect((rejection as ActionError).status).toBe(status);
+    expect((rejection as ActionError).body).toEqual(refusal);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0][0]).toEqual({ type: 'error', message });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('a decision answered 409 for a request someone else decided is toasted as already decided, not as the raw token', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Already expired', finalStatus: 'expired' }), { status: 409 }),
+    );
+    await decideIntentApproval('ap-1', 'deny').catch(() => undefined);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0][0]).toMatchObject({ message: 'This request was already decided, or it has expired.' });
+  });
+
+  it('a digest_mismatch 409 is not reported as already decided', () => {
+    expect(closedRequestKind({ error: 'digest_mismatch' })).toBeNull();
+    expect(closedRequestKind({ error: 'diagnostic_access_device_moved', finalStatus: 'expired' })).toBeNull();
+  });
+
+  it('approve: any other refused challenge is still a CeremonyError', async () => {
+    getApprovalAssertion.mockRejectedValue(
+      new AssertionChallengeError('boom', 500, 'boom', undefined, undefined, { error: 'boom' }),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(CeremonyError);
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('does not show the removed-target sentence for an ordinary 410 expiry', async () => {

@@ -18,11 +18,13 @@ import { seedRouterHistoryState } from "./replaceUrl";
  * any href that changes the path or query — that is a real page navigation and
  * stays the router's job.
  *
+ * `href` defaults to the anchor's own.
+ *
  * @returns whether the click was claimed.
  */
 export function claimSamePageHashClick(
   event: MouseEvent<HTMLAnchorElement>,
-  href: string,
+  href: string = event.currentTarget.getAttribute("href") ?? "",
 ): boolean {
   if (event.defaultPrevented) return false;
   if (

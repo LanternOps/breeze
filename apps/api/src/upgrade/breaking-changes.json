@@ -243,7 +243,7 @@
       "replacement": "Configure the identity provider as an OIDC provider (type \"oidc\").",
       "deprecatedIn": "0.132.0",
       "deprecationBehaviour": "No notice period: this applies from the version that announces it.",
-      "earliestRemovalDate": "2026-12-05",
+      "earliestRemovalDate": "2026-12-10",
       "removedIn": "0.132.0",
       "removalBehaviour": "Creating a provider with type \"saml\" is rejected with HTTP 400, and an update cannot change a provider's type. Stored SAML providers stay readable and deletable.",
       "references": ["#13312", "#13306", "#13318"]

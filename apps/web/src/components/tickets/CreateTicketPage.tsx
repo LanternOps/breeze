@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -11,15 +11,30 @@ import { buildResponseValidator, coerceFormResponses, type TicketFormField } fro
 import { useHashState } from '@/lib/useHashState';
 import TicketFormFields from './TicketFormFields';
 import type { TicketPriority } from './ticketConfig';
+import { isUuid } from './ticketsPageHash';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { useTicketRequesters } from '../../lib/ticketRequesters';
+import TicketRequesterOptions, { TicketRequesterFailures } from './TicketRequesterOptions';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { readBody } from '../shared/states/useRead';
+import { showToast } from '../shared/Toast';
 
 interface Option { id: string; name: string }
 interface CategoryOption { id: string; name: string; parentId: string | null }
-interface RequesterOption { id: string; name: string | null; email: string }
 interface AvailableTicketForm {
   id: string; name: string; description: string | null; categoryId: string | null;
   fields: TicketFormField[]; defaultPriority: TicketPriority | null; titleTemplate: string | null;
+}
+
+/** Under an optional field whose choices could not be read. A refusal has no Retry. */
+function FieldReadFailed({ error, message, onRetry, testId }: { error: LoadError; message: string; onRetry: () => unknown; testId: string }) {
+  const { t } = useTranslation('common');
+  if (error.kind !== 'forbidden') return <ReadFailed message={message} onRetry={onRetry} testId={testId} retryTestId={`${testId}-retry`} />;
+  return <p role="alert" className="text-xs text-muted-foreground" data-testid={testId}>{message} {t('shared.accessDenied.message')}</p>;
 }
 
 // Sentinel for the "type a requester manually" choice in the select.
@@ -37,15 +52,32 @@ function parseOrgIdHash(hash: string): string | undefined {
   return new URLSearchParams(hash).get('orgId') || undefined;
 }
 
+/** `#deviceId=<id>` beside the organization (Start chat links here with both).
+ *  A malformed id is dropped here: the options route answers 400 to one, which
+ *  would leave the form unable to submit. */
+function parseDeviceIdHash(hash: string): string | undefined {
+  const id = new URLSearchParams(hash).get('deviceId')?.toLowerCase();
+  return id && isUuid(id) ? id : undefined;
+}
+
 export default function CreateTicketPage() {
   const { t } = useTranslation('tickets');
+  const orgScope = useOrgScope();
+  const orgDefaultApplied = useRef(false);
   const [orgs, setOrgs] = useState<Option[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  // The category of the picked form, while no categories are there to adopt it from.
+  const awaitedFormCategory = useRef<string | null>(null);
+  const [categoriesError, setCategoriesError] = useState<LoadError | null>(null);
+  const categoriesSeq = useRef(0);
   const [orgId, setOrgId] = useHashState('', parseOrgIdHash);
   const [orgLocked, setOrgLocked] = useState(false);
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [deviceId, setDeviceId] = useState('');
+  // The device a link asked for, until the selected organization's options say
+  // whether it belongs there. It is never submitted from here.
+  const [linkedDeviceId, setLinkedDeviceId] = useHashState('', parseDeviceIdHash);
   const [categoryId, setCategoryId] = useState('');
   const [priority, setPriority] = useState<TicketPriority>('normal');
   // Routing rules fill fields the caller did not choose, so priority is only
@@ -53,11 +85,15 @@ export default function CreateTicketPage() {
   const [priorityTouched, setPriorityTouched] = useState(false);
   // #7900: staff pick the type at creation; Incident is the default.
   const [ticketType, setTicketType] = useState<TicketType>('incident');
-  const [requesters, setRequesters] = useState<RequesterOption[]>([]);
+  const requesterRead = useTicketRequesters(orgId || null);
+  const requesters = requesterRead.options;
   const [requesterId, setRequesterId] = useState('');
   const [requesterName, setRequesterName] = useState('');
   const [requesterEmail, setRequesterEmail] = useState('');
+  const [saveRequesterContact, setSaveRequesterContact] = useState(false);
   const [forms, setForms] = useState<AvailableTicketForm[]>([]);
+  const [formsError, setFormsError] = useState<LoadError | null>(null);
+  const formsSeq = useRef(0);
   const [formId, setFormId] = useState('');
   const [formValues, setFormValues] = useState<Record<string, unknown>>({});
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -68,9 +104,26 @@ export default function CreateTicketPage() {
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
     orgId: orgId || undefined,
-    includeIds: deviceId ? [deviceId] : [],
+    includeIds: [deviceId, linkedDeviceId].filter(Boolean),
     enabled: !!orgId,
   });
+
+  // Category is an optional field: a failure is said there and never blocks the form.
+  const loadCategories = useCallback(async () => {
+    const seq = ++categoriesSeq.current;
+    try {
+      const body = await readBody<{ data?: Array<CategoryOption & { isActive: boolean }> }>(await fetchWithAuth('/ticket-categories'));
+      if (seq !== categoriesSeq.current) return;
+      setCategories(
+        (body.data ?? [])
+          .filter((c) => c.isActive)
+          .map((c) => ({ id: c.id, name: c.name, parentId: c.parentId ?? null }))
+      );
+      setCategoriesError(null);
+    } catch (err) {
+      if (seq === categoriesSeq.current) setCategoriesError(loadErrorFromThrown(err));
+    }
+  }, []);
 
   const loadOptions = useCallback(async () => {
     setLoadError(false);
@@ -85,7 +138,7 @@ export default function CreateTicketPage() {
             if (err instanceof ListFetchError) return err;
             throw err;
           });
-      const [orgResult, catRes] = await Promise.all([orgsPromise, fetchWithAuth('/ticket-categories')]);
+      const orgResult = await orgsPromise;
       if (isOrgScoped) {
         setOrgId(claims.orgId as string);
         setOrgLocked(true);
@@ -100,28 +153,29 @@ export default function CreateTicketPage() {
           setOrgLocked(true);
         } else {
           setLoadError(true);
-          return;
         }
       }
-      if (catRes.ok) {
-        const cb = await catRes.json();
-        setCategories(
-          (cb.data ?? [])
-            .filter((c: { isActive: boolean }) => c.isActive)
-            .map((c: { id: string; name: string; parentId?: string | null }) => ({
-              id: c.id,
-              name: c.name,
-              parentId: c.parentId ?? null
-            }))
-        );
-      }
-      // else: category is an optional field — degrade to "None" rather than blocking the form.
     } catch {
       setLoadError(true);
     }
   }, []);
 
-  useEffect(() => { void loadOptions(); }, [loadOptions]);
+  useEffect(() => { void loadOptions(); void loadCategories(); }, [loadOptions, loadCategories]);
+
+  // Resolve the header default once after hydration; explicit links and edits win.
+  useEffect(() => {
+    if (orgDefaultApplied.current || !orgScope.ready) return;
+    orgDefaultApplied.current = true;
+    if (orgScope.scope === 'org') setOrgId((current) => current || orgScope.orgId);
+  }, [orgScope.ready, orgScope.scope, orgScope.orgId, setOrgId]);
+
+  // A form picked before the categories arrived (after a Retry) still brings its own.
+  useEffect(() => {
+    const awaited = awaitedFormCategory.current;
+    if (!awaited || categories.length === 0) return;
+    awaitedFormCategory.current = null;
+    if (categories.some((c) => c.id === awaited)) setCategoryId((current) => current || awaited);
+  }, [categories]);
 
   // Build "Parent / Child" labels for category options; plain name when no parent.
   const categoryLabel = useMemo(() => {
@@ -139,55 +193,60 @@ export default function CreateTicketPage() {
     setDeviceId('');
   }, [orgId]);
 
-  // Requester options follow the org (a portal user is scoped to one org). Reset
+  // Resolve the linked device against the current organization's options:
+  // - 'ready' or 'truncated' with the id present selects it;
+  // - 'truncated' without it means the device is not in this organization (the
+  //   hook's state for an id it could not find, which also keeps submit
+  //   blocked until now), so the field is cleared rather than left on an
+  //   earlier choice;
+  // - 'error' gives the link up, so the field does not stay locked.
+  // 'loading' and 'stale' still show the previous query's options and decide
+  // nothing. In the pass where the organization changes, even the state is
+  // the previous organization's, so that pass is skipped.
+  const linkedDeviceOrg = useRef(orgId);
+  useEffect(() => {
+    if (linkedDeviceOrg.current !== orgId) {
+      linkedDeviceOrg.current = orgId;
+      return;
+    }
+    if (!orgId || !linkedDeviceId) return;
+    const state = deviceOptions.state;
+    const found = (state === 'ready' || state === 'truncated') && deviceOptions.options.some((d) => d.id === linkedDeviceId);
+    if (!found && state !== 'truncated' && state !== 'error') return;
+    setDeviceId(found ? linkedDeviceId : '');
+    setLinkedDeviceId('');
+  }, [orgId, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
+
+  // Contacts and portal users follow the organization. Reset
   // the selection on org change so a stale requester from the previous org can't
   // be submitted — the API rejects a cross-org requester, but clear it up front.
   useEffect(() => {
     setRequesterId(''); setRequesterName(''); setRequesterEmail('');
-    if (!orgId) { setRequesters([]); return; }
-    // `cancelled` guards against a late response from a previous org clobbering
-    // the current list (mirrors the device effect's reset intent).
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetchWithAuth(`/tickets/requesters?orgId=${orgId}`);
-        const b = res.ok ? await res.json() : null;
-        if (cancelled) return;
-        // Requester is optional — degrade to free-text entry rather than blocking.
-        setRequesters((b?.data ?? []) as RequesterOption[]);
-      } catch {
-        if (!cancelled) setRequesters([]);
-      }
-    })();
-    return () => { cancelled = true; };
+    setSaveRequesterContact(false);
   }, [orgId]);
 
-  // Intake forms follow the org. They're purely additive — a fetch failure must
-  // silently degrade to the blank-ticket path (no picker, no toast). Reset the
-  // selection + entered values on every org change so nothing leaks across orgs.
-  useEffect(() => {
-    setForms([]); setFormId(''); setFormValues({}); setFormErrors({});
+  // Intake forms follow the org. They're purely additive: a failed read is said
+  // where the picker would be, and a blank ticket can still be created. The
+  // number drops the answer for an organization that is no longer chosen.
+  const loadForms = useCallback(async () => {
+    const seq = ++formsSeq.current;
     if (!orgId) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetchWithAuth(`/ticket-forms/available?orgId=${encodeURIComponent(orgId)}`);
-        if (cancelled) return;
-        if (res.ok) {
-          const body = await res.json();
-          setForms((body.data ?? []) as AvailableTicketForm[]);
-        } else {
-          // Forms are additive — degrade to a blank ticket (no toast), but leave
-          // a breadcrumb so a broken picker isn't invisible in the console.
-          console.warn('[create-ticket] forms fetch failed', res.status);
-        }
-      } catch (err) {
-        if (!cancelled) console.warn('[create-ticket] forms fetch failed', err);
-        /* forms are additive — degrade to a blank ticket */
-      }
-    })();
-    return () => { cancelled = true; };
+    try {
+      const body = await readBody<{ data?: AvailableTicketForm[] }>(await fetchWithAuth(`/ticket-forms/available?orgId=${encodeURIComponent(orgId)}`));
+      if (seq !== formsSeq.current) return;
+      setForms(body.data ?? []);
+      setFormsError(null);
+    } catch (err) {
+      if (seq === formsSeq.current) setFormsError(loadErrorFromThrown(err));
+    }
   }, [orgId]);
+
+  // Reset the selection + entered values on every org change so nothing leaks across orgs.
+  useEffect(() => {
+    awaitedFormCategory.current = null;
+    setForms([]); setFormsError(null); setFormId(''); setFormValues({}); setFormErrors({});
+    void loadForms();
+  }, [loadForms]);
 
   const submit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -222,7 +281,8 @@ export default function CreateTicketPage() {
 
     setSaving(true);
     try {
-      const created = await runAction<{ data: { id: string; internalNumber: string | null } }>({
+      const pickedRequester = requesters.find((option) => option.id === requesterId);
+      const created = await runAction<{ data: { id: string; internalNumber: string | null }; requesterContactLinked?: boolean }>({
         request: () => fetchWithAuth('/tickets', {
           method: 'POST',
           body: JSON.stringify({
@@ -233,12 +293,16 @@ export default function CreateTicketPage() {
             categoryId: categoryId || undefined,
             ...(priorityTouched ? { priority } : {}),
             ticketType,
-            // Requester: a picked portal user, or a free-text name/email. Omit
+            // Requester: a selected contact/login or a free-text name/email. Omit
             // everything when left blank — the API then defaults the requester to
             // the creating staff member (legacy behaviour).
-            ...(requesterId && requesterId !== MANUAL_REQUESTER ? { submittedBy: requesterId } : {}),
+            ...(pickedRequester?.contactId ? { requesterContactId: pickedRequester.contactId }
+              : requesterId && requesterId !== MANUAL_REQUESTER ? { submittedBy: requesterId } : {}),
             ...(requesterId === MANUAL_REQUESTER && requesterName.trim() ? { submitterName: requesterName.trim() } : {}),
-            ...(requesterId === MANUAL_REQUESTER && requesterEmail.trim() ? { submitterEmail: requesterEmail.trim() } : {}),
+            ...(requesterId === MANUAL_REQUESTER && requesterEmail.trim() ? {
+              submitterEmail: requesterEmail.trim(),
+              ...(saveRequesterContact ? { saveRequesterContact: true } : {}),
+            } : {}),
             ...(selectedForm ? { formId: selectedForm.id, formResponses: responses } : {})
           })
         }),
@@ -246,13 +310,16 @@ export default function CreateTicketPage() {
         successMessage: (r) => t('createTicketPage.createdToast', { number: r.data.internalNumber ?? '' }),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
+      if (created.requesterContactLinked === false) {
+        showToast({ type: 'warning', message: t('requesterPicker.notLinked') });
+      }
       void navigateTo(`/tickets#${created.data.internalNumber ?? created.data.id}`);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       setSaving(false);
     }
-  }, [orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, selectedForm, formValues, t, deviceOptions.canSubmit]);
+  }, [orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, t, deviceOptions.canSubmit]);
 
   const selectCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
 
@@ -270,11 +337,12 @@ export default function CreateTicketPage() {
 
   return (
     <form onSubmit={submit} className="mx-auto max-w-2xl space-y-4" data-testid="create-ticket-form">
+      <StateRegion label={t('createTicketPage.title')} className="space-y-4">
       <h1 className="text-xl font-semibold" data-testid="create-ticket-heading">{t('createTicketPage.title')}</h1>
       {!orgLocked && (
         <div>
           <label className="text-sm font-medium" htmlFor="ct-org">{t('common:labels.organization')}</label>
-          <select id="ct-org" value={orgId} onChange={(e) => setOrgId(e.target.value)} required className={selectCls} data-testid="create-ticket-org-input">
+          <select id="ct-org" value={orgId} onChange={(e) => { orgDefaultApplied.current = true; setOrgId(e.target.value); }} required className={selectCls} data-testid="create-ticket-org-input">
             <option value="">{t('createTicketPage.selectOrganization')}</option>
             {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
@@ -292,6 +360,7 @@ export default function CreateTicketPage() {
               const next = forms.find((f) => f.id === e.target.value) ?? null;
               setFormId(e.target.value);
               setFormErrors({});
+              awaitedFormCategory.current = categories.length === 0 ? next?.categoryId ?? null : null;
               if (next) {
                 const defaults: Record<string, unknown> = {};
                 for (const f of next.fields) if (f.defaultValue !== undefined) defaults[f.key] = f.defaultValue;
@@ -312,6 +381,13 @@ export default function CreateTicketPage() {
           {selectedForm?.description && <p className="mt-1 text-xs text-muted-foreground">{selectedForm.description}</p>}
         </div>
       )}
+      {formsError && (
+        <div>
+          <p className="mb-1 text-sm font-medium">{t('createTicketPage.startFromForm')}</p>
+          <FieldReadFailed error={formsError} message={t('createTicketPage.formsFailed')} onRetry={loadForms} testId="create-ticket-forms-failed" />
+        </div>
+      )}
+      </StateRegion>
       {selectedForm && (
         <>
           {formErrors.__form && (
@@ -333,22 +409,22 @@ export default function CreateTicketPage() {
         <label className="text-sm font-medium" htmlFor="ct-desc">{t('common:labels.description')}</label>
         <textarea id="ct-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={5} className={selectCls} data-testid="create-ticket-description-input" />
       </div>
-      <div>
+      <StateRegion label={t('createTicketPage.requesterOptional')}>
         <label className="text-sm font-medium" htmlFor="ct-requester">{t('createTicketPage.requesterOptional')}</label>
         <select
           id="ct-requester"
           value={requesterId}
-          onChange={(e) => setRequesterId(e.target.value)}
+          onChange={(e) => { setRequesterId(e.target.value); setSaveRequesterContact(false); }}
           disabled={!orgId}
           className={selectCls}
           data-testid="create-ticket-requester-input"
         >
           <option value="">{t('createTicketPage.defaultYou')}</option>
-          {requesters.map((r) => (
-            <option key={r.id} value={r.id}>{r.name ? `${r.name} (${r.email})` : r.email}</option>
-          ))}
+          <TicketRequesterOptions options={requesters} />
           <option value={MANUAL_REQUESTER}>{t('createTicketPage.someoneElse')}</option>
         </select>
+        <TicketRequesterFailures requesters={requesterRead} testId="create-ticket-requester" />
+        <p className="mt-1 text-xs text-muted-foreground">{t('requesterPicker.limitHint')}</p>
         {requesterId === MANUAL_REQUESTER && (
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
@@ -363,16 +439,30 @@ export default function CreateTicketPage() {
             <input
               type="email"
               value={requesterEmail}
-              onChange={(e) => setRequesterEmail(e.target.value)}
+              onChange={(e) => { setRequesterEmail(e.target.value); setSaveRequesterContact(false); }}
               maxLength={255}
               placeholder={t('createTicketPage.emailOptional')}
               aria-label={t('createTicketPage.requesterEmail')}
               className={selectCls}
               data-testid="create-ticket-requester-email-input"
             />
+            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={saveRequesterContact}
+                onChange={(e) => setSaveRequesterContact(e.target.checked)}
+                disabled={!requesterEmail.trim()}
+                data-testid="create-ticket-save-requester-contact"
+                className="mt-1"
+              />
+              <span>
+                {t('requesterPicker.saveContact')}
+                <span className="block text-xs text-muted-foreground">{t('requesterPicker.saveContactHint')}</span>
+              </span>
+            </label>
           </div>
         )}
-      </div>
+      </StateRegion>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div>
           <label className="text-sm font-medium" htmlFor="ct-device">{t('createTicketPage.deviceOptional')}</label>
@@ -385,20 +475,21 @@ export default function CreateTicketPage() {
             placeholder="Search devices"
             className={`${selectCls} mb-1`}
           />
-          <select id="ct-device" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={!orgId} className={selectCls} data-testid="create-ticket-device-input">
+          <select id="ct-device" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={!orgId || !!linkedDeviceId} className={selectCls} data-testid="create-ticket-device-input">
             <option value="">{t('common:labels.none')}</option>
             {deviceOptions.options.map((d) => <option key={d.id} value={d.id}>{d.displayName ?? d.hostname}</option>)}
           </select>
           {deviceOptions.state === 'error' && <p role="alert" className="mt-1 text-xs text-destructive">{deviceOptions.error?.message}</p>}
           {deviceOptions.page?.hasMore && <button type="button" onClick={() => void deviceOptions.loadMore()} className="mt-1 text-xs text-primary">Load more</button>}
         </div>
-        <div>
+        <StateRegion label={t('createTicketPage.category')}>
           <label className="text-sm font-medium" htmlFor="ct-cat">{t('createTicketPage.category')}</label>
           <select id="ct-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={selectCls} data-testid="create-ticket-category-input">
             <option value="">{t('common:labels.none')}</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
           </select>
-        </div>
+          {categoriesError && <FieldReadFailed error={categoriesError} message={t('createTicketPage.categoriesFailed')} onRetry={loadCategories} testId="create-ticket-categories-failed" />}
+        </StateRegion>
         <div>
           <label className="text-sm font-medium" htmlFor="ct-pri">{t('createTicketPage.priority')}</label>
           <select id="ct-pri" value={priority} onChange={(e) => { setPriority(e.target.value as TicketPriority); setPriorityTouched(true); }} className={selectCls} data-testid="create-ticket-priority-input">

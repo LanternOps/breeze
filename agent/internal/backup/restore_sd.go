@@ -45,9 +45,11 @@ var restoreSDPlatform = sdPlatform{
 // sdPlan is what the restore does with one entry's captured descriptor: the
 // applier to hand securefs, and the verdict that chose it.
 type sdPlan struct {
-	applier *securefs.SecurityApplier
-	verdict sdVerdict
-	reason  string
+	overflow    bool
+	missingFile bool
+	applier     *securefs.SecurityApplier
+	verdict     sdVerdict
+	reason      string
 }
 
 // decodeSecurityDescriptors turns Snapshot.SecurityDescriptors (base64,
@@ -90,9 +92,12 @@ func sdBytesAt(table [][]byte, index int) []byte {
 // descriptor table: which descriptor each restored entry takes, and the
 // aggregate count of entries restored without one.
 type restoreSecurity struct {
-	table    [][]byte
-	hasTable bool
-	missing  int
+	samplePaths bool
+	table       [][]byte
+	hasTable    bool
+	missing     int
+	failed      permissionFailures
+	overflow    int
 
 	// asCaptured skips the principal check (RestoreConfig.
 	// SecurityDescriptorsAsCaptured).
@@ -107,58 +112,19 @@ type restoreSecurity struct {
 	firstQuarantined, firstSACLDrop string
 }
 
-// newRestoreSecurity decodes the table when enabled (Windows) and checks its
-// integrity against the entries about to be restored: any SDIndex past the
-// table's end raises ONE truncation warning, and those entries are then
-// restored without a descriptor (counted only there, never in finish's
-// aggregate). Disabled, it returns an inert value and no warnings.
-func newRestoreSecurity(encoded []string, entries []SnapshotFile, enabled bool) (*restoreSecurity, []string) {
+// newRestoreSecurity decodes the table when enabled (Windows). Disabled,
+// it returns an inert value and no warnings.
+func newRestoreSecurity(encoded []string, enabled bool) (*restoreSecurity, []string) {
 	if !enabled {
 		return &restoreSecurity{}, nil
 	}
 	table, warnings := decodeSecurityDescriptors(encoded)
-	rs := &restoreSecurity{table: table, hasTable: len(encoded) > 0}
-	truncated, maxIndex := 0, 0
-	for _, e := range entries {
-		if e.Kind == KindSymlink || e.SDIndex <= len(table) {
-			continue
-		}
-		truncated++
-		if e.SDIndex > maxIndex {
-			maxIndex = e.SDIndex
-		}
-	}
-	if truncated > 0 {
-		warnings = append(warnings, fmt.Sprintf(
-			"security descriptor table is truncated: %d entries reference slots up to %d but the table has %d; they were restored with a restrictive access list",
-			truncated, maxIndex, len(table)))
-	}
-	return rs, warnings
+	return &restoreSecurity{table: table, hasTable: len(encoded) > 0}, warnings
 }
 
 // active reports whether this restore applies descriptors at all (and so
 // needs the restore privilege scope).
 func (rs *restoreSecurity) active() bool { return rs.hasTable }
-
-// forEntry returns the descriptor to apply to a just-restored entry, or nil.
-// Symlinks/junctions never take one (applying a DACL through the link
-// would land on its target). A file or directory with SDIndex 0 in a
-// manifest that HAS a table is counted for finish's aggregate warning. An
-// out-of-range index (already reported as truncation) and a corrupt slot
-// (decodeSecurityDescriptors already warned) return nil without counting, so
-// no entry is reported twice.
-func (rs *restoreSecurity) forEntry(e SnapshotFile) []byte {
-	if !rs.hasTable || e.Kind == KindSymlink {
-		return nil
-	}
-	if e.SDIndex <= 0 {
-		rs.missing++
-		return nil
-	}
-	// Past the table's end: already counted once, in newRestoreSecurity's
-	// truncation warning — not counted again here. sdBytesAt returns nil.
-	return sdBytesAt(rs.table, e.SDIndex)
-}
 
 // entryPlan is how an entry's recorded descriptor is applied. Symlinks and
 // entries without a recorded descriptor get none (the latter counted for
@@ -172,7 +138,15 @@ func (rs *restoreSecurity) entryPlan(e SnapshotFile) sdPlan {
 	if !rs.hasTable || e.Kind == KindSymlink {
 		return sdPlan{}
 	}
+	if e.SDIndex == sdOverflow {
+		return sdPlan{applier: quarantineRequired(), verdict: sdQuarantine, overflow: true}
+	}
 	if e.SDIndex <= 0 {
+		// Files report success through record. The directory pass only
+		// calls record for plans with an applier.
+		if e.HasContent() {
+			return sdPlan{missingFile: true}
+		}
 		rs.missing++
 		return sdPlan{}
 	}
@@ -183,6 +157,13 @@ func (rs *restoreSecurity) entryPlan(e SnapshotFile) sdPlan {
 	p, err := rs.plan(sd)
 	if err != nil {
 		return sdPlan{applier: quarantineRequired(), verdict: sdQuarantine, reason: fmt.Sprintf("its recorded security descriptor is not valid (%v)", err)}
+	}
+	// Count only after the data was installed. Required quarantine plans
+	// retain their normal failure behavior.
+	if p.applier != nil && !p.applier.Required {
+		a := *p.applier
+		a.Failure = new(error)
+		p.applier = &a
 	}
 	return p
 }
@@ -252,10 +233,26 @@ func (rs *restoreSecurity) knownDomains() knownDomains {
 // entry is counted and listed in the result, a dropped SACL is counted for
 // the run's aggregate warning.
 func (rs *restoreSecurity) record(result *RestoreResult, display string, p sdPlan) {
+	if p.missingFile {
+		rs.missing++
+		return
+	}
+	if p.applier != nil && p.applier.Failure != nil && *p.applier.Failure != nil {
+		rs.failed.record("Windows could not apply permissions to this item. Review access before sharing.", display, *p.applier.Failure)
+		return
+	}
 	switch p.verdict {
 	case sdQuarantine:
 		result.SecurityDescriptorQuarantined++
-		result.SecurityDescriptorQuarantinedPaths = append(result.SecurityDescriptorQuarantinedPaths, display)
+		if !rs.samplePaths || len(result.SecurityDescriptorQuarantinedPaths) < maxRestoreDetails {
+			result.SecurityDescriptorQuarantinedPaths = append(result.SecurityDescriptorQuarantinedPaths, display)
+		} else {
+			result.SecurityDescriptorQuarantinedPathsOmitted++
+		}
+		if p.overflow {
+			rs.overflow++
+			return
+		}
 		rs.quarantined++
 		if rs.firstQuarantined == "" {
 			rs.firstQuarantined = display + ": " + p.reason
@@ -274,8 +271,21 @@ func (rs *restoreSecurity) record(result *RestoreResult, display string, p sdPla
 // from resolving the machine's domains.
 func (rs *restoreSecurity) finish() []string {
 	var out []string
-	if rs.missing > 0 {
-		out = append(out, fmt.Sprintf("%d entries had no security descriptor recorded; they were restored with ACLs inherited from the restore target", rs.missing))
+	rs.failed.summarize("apply")
+	if n := rs.missing + rs.failed.count; n > 0 {
+		reason := "because the backup did not contain permission details"
+		if rs.missing == 0 {
+			reason = "because Windows could not set the saved owner or permissions"
+		} else if rs.failed.count > 0 {
+			reason = fmt.Sprintf("(%d missing permission records, %d could not be applied)", rs.missing, rs.failed.count)
+		}
+		if rs.failed.count > 0 {
+			reason += " (first: " + rs.failed.first + ")"
+		}
+		out = append(out, fmt.Sprintf("%s inherited permissions from the restore folder %s. Review owners and permissions before sharing the restored data.", itemCount(n), reason))
+	}
+	if rs.overflow > 0 {
+		out = append(out, fmt.Sprintf("Breeze restricted access to SYSTEM and Administrators for %s because the backup reached its permission table limit. Review access before sharing.", itemCount(rs.overflow)))
 	}
 	if rs.quarantined > 0 {
 		out = append(out, fmt.Sprintf("%d entries were restored with a restrictive access list (owner Administrators; SYSTEM and Administrators only) instead of their recorded security descriptor, which names principals this machine does not recognise or cannot be read (first: %s)", rs.quarantined, rs.firstQuarantined))

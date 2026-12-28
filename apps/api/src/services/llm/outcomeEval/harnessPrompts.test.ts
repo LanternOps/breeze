@@ -7,8 +7,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type * as ActionReviewPrompt from '../../aiActionReview/prompt';
 import type * as RunnerPrompt from '../../aiAgents/runnerPrompt';
 import type * as Reviewer from '../../scriptProposals/reviewer';
+import { buildActionReviewCasePrompt } from './actionReviewer';
+import { ACTION_REVIEW_CASES } from './actionReviewerCases';
 import { ALERT_VERDICT_CASES } from './alertVerdictCases';
 import { buildVerdictCasePrompts, verdictPromptContext } from './alertVerdict';
 import { SCRIPT_REVIEWER_CASES } from './scriptReviewerCases';
@@ -36,6 +39,17 @@ vi.mock('../../scriptProposals/reviewer', async (importOriginal) => {
     buildReviewerPrompt: (args: Parameters<typeof Reviewer.buildReviewerPrompt>[0]) => {
       const built = real.buildReviewerPrompt(args);
       return marker.on ? { system: `${built.system}\nREVIEWER-BUILDER-CHANGED`, user: `${built.user}\nREVIEWER-BUILDER-CHANGED` } : built;
+    },
+  };
+});
+
+vi.mock('../../aiActionReview/prompt', async (importOriginal) => {
+  const real = await importOriginal<typeof ActionReviewPrompt>();
+  return {
+    ...real,
+    buildActionReviewPrompt: (input: Parameters<typeof ActionReviewPrompt.buildActionReviewPrompt>[0]) => {
+      const built = real.buildActionReviewPrompt(input);
+      return marker.on ? { system: `${built.system}\nACTION-BUILDER-CHANGED`, user: `${built.user}\nACTION-BUILDER-CHANGED` } : built;
     },
   };
 });
@@ -72,6 +86,14 @@ describe('the harness builds prompts with the production builders', () => {
     marker.on = true;
     expect(buildReviewerCasePrompt(c).system).toContain('REVIEWER-BUILDER-CHANGED');
     expect(buildReviewerCasePrompt(c).user).toContain('REVIEWER-BUILDER-CHANGED');
+  });
+
+  it('action reviewer: the prompt follows the production builder', () => {
+    const c = ACTION_REVIEW_CASES[0]!;
+    expect(buildActionReviewCasePrompt(c).user).not.toContain('ACTION-BUILDER-CHANGED');
+    marker.on = true;
+    expect(buildActionReviewCasePrompt(c).system).toContain('ACTION-BUILDER-CHANGED');
+    expect(buildActionReviewCasePrompt(c).user).toContain('ACTION-BUILDER-CHANGED');
   });
 
   it('Wisp: the thread-seed label is the one production renders', () => {

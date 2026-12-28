@@ -59,6 +59,15 @@ export type PumpDispatchJob = SweepDispatchJob | ManualDispatchJob;
 /** At most this many waiting Scan now rows re-admitted per tick. */
 const MANUAL_READMIT_BATCH = 200;
 
+/**
+ * Where the next tick's waiting-row page starts: after the last row of the
+ * previous full page, or at the start (null). Kept per process; a restart
+ * starts over, which only repeats rows whose re-admit is idempotent.
+ */
+let manualReadmitCursor: { expiresKey: string; id: string } | null = null;
+/** Whether this tick's page is one the previous tick read and is reading again (failed enqueue). */
+let manualReadmitRewound = false;
+
 export interface PumpResult {
   skipped: boolean;
   expired: number;
@@ -73,10 +82,13 @@ export interface PumpResult {
 
 const orgCap = () => parsePositiveIntEnv('SECURITY_SCAN_ORG_CONCURRENCY_CAP', 40);
 
-async function defaultEnqueue(jobs: PumpDispatchJob[]): Promise<void> {
+/** What an enqueue reports: the jobs it could not add (absent = all added). */
+type PumpEnqueueOutcome = void | { failed?: readonly PumpDispatchJob[] };
+
+async function defaultEnqueue(jobs: PumpDispatchJob[]): Promise<PumpEnqueueOutcome> {
   // Dynamic: securityScanJobs imports this module for its worker.
   const { enqueueSweepDispatches } = await import('./securityScanJobs');
-  await enqueueSweepDispatches(jobs);
+  return enqueueSweepDispatches(jobs);
 }
 
 function systemAudit(
@@ -99,11 +111,13 @@ function systemAudit(
 
 export async function pumpSweeps(
   now: Date = new Date(),
-  deps: { enqueue?: (jobs: PumpDispatchJob[]) => Promise<void> } = {},
+  deps: { enqueue?: (jobs: PumpDispatchJob[]) => Promise<PumpEnqueueOutcome> } = {},
 ): Promise<PumpResult> {
   const audits: CreateAuditLogParams[] = [];
   const jobs: SweepDispatchJob[] = [];
   const manualJobs: ManualDispatchJob[] = [];
+  const startManualReadmitCursor: typeof manualReadmitCursor = manualReadmitCursor;
+  let nextManualReadmitCursor: typeof manualReadmitCursor = manualReadmitCursor;
 
   const result = await dbModule.withSystemDbAccessContext(async (): Promise<PumpResult> => {
     const [lock] = (await db.execute(
@@ -204,21 +218,32 @@ export async function pumpSweeps(
     // #10057: the same backstop for scans outside any sweep.
     const orphans = await finalizeOrphanedDeviceScans(now);
 
-    // #10057 gap 2: hand every Scan now still waiting for a slot back to the
+    // #10057 gap 2: hand every Scan now (and every scheduled scan, which
+    // also carries a queue expiry) still waiting for a slot back to the
     // claim. The dispatch job id is stable per scan, so a job that is already
     // waiting or delayed (a throttle retry) is left alone; this only matters
-    // when the request-time enqueue failed or its job ran before the row
-    // committed and found nothing to claim.
+    // when the post-commit enqueue failed or the job was lost. A scheduled
+    // occurrence can leave thousands waiting, so each tick reads the page
+    // after the last one and starts over after a short page: every waiting
+    // row is reached within a few ticks, not only the first page.
+    const after = manualReadmitCursor
+      ? sql`AND (queue_expires_at, id) > (${manualReadmitCursor.expiresKey}::timestamp, ${manualReadmitCursor.id}::uuid)`
+      : sql``;
     const waitingManual = (await db.execute(sql`
-      SELECT id FROM security_scans
+      SELECT id, queue_expires_at::text AS expires_key FROM security_scans
        WHERE sweep_id IS NULL
          AND status = 'queued'
          AND command_id IS NULL
          AND queue_expires_at > ${now.toISOString()}
-       ORDER BY queue_expires_at
+         ${after}
+       ORDER BY queue_expires_at, id
        LIMIT ${MANUAL_READMIT_BATCH}
-    `)) as unknown as Array<{ id: string }>;
+    `)) as unknown as Array<{ id: string; expires_key: string }>;
     for (const row of waitingManual) manualJobs.push({ type: 'dispatch-scan', scanId: row.id, origin: 'manual' });
+    const lastWaiting = waitingManual[waitingManual.length - 1];
+    nextManualReadmitCursor = waitingManual.length >= MANUAL_READMIT_BATCH && lastWaiting
+      ? { expiresKey: lastWaiting.expires_key, id: lastWaiting.id }
+      : null;
 
     // 3. Complete.
     const completed = await db
@@ -330,12 +355,28 @@ export async function pumpSweeps(
       manualReadmitted: manualJobs.length,
     };
   }, 'securityScanSweepPump');
+  // Moved only once the tick's transaction has committed.
+  manualReadmitCursor = nextManualReadmitCursor;
 
   for (const audit of audits) void createAuditLogAsync(audit);
   if (result.finalized > 0) {
     console.warn(`[securityScanSweepPump] finalized ${result.finalized} sweep scan(s) the agent will not answer (undelivered, answered without a recorded result, or past the scan ceiling)`);
   }
   const allJobs: PumpDispatchJob[] = [...jobs, ...manualJobs];
-  if (allJobs.length > 0) await (deps.enqueue ?? defaultEnqueue)(allJobs);
+  if (allJobs.length > 0) {
+    const outcome = await (deps.enqueue ?? defaultEnqueue)(allJobs);
+    // A waiting row whose re-admission could not be enqueued is read again on
+    // the next tick: the cursor goes back to where this tick's page started
+    // (re-adding the rest of the page is a no-op on their stable job ids).
+    // Once per page: a page read again whose re-admission fails again moves
+    // on, so one job that keeps failing does not hold the pump on its page.
+    const manualFailed = outcome?.failed?.some((job) => job.origin === 'manual') ?? false;
+    if (manualFailed && !manualReadmitRewound) {
+      manualReadmitCursor = startManualReadmitCursor;
+      manualReadmitRewound = true;
+      return result;
+    }
+  }
+  manualReadmitRewound = false;
   return result;
 }

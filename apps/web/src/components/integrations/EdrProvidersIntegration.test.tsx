@@ -5,6 +5,7 @@ let scope: "system" | "partner" | "organization" = "partner";
 let canManagePartnerWide: boolean | undefined = true;
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope, orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: null, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
 vi.mock("../../stores/auth", () => ({

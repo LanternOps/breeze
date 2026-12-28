@@ -39,6 +39,11 @@ const BINDING_CORPUS: Row[] = [
   ['failed', `${REAPER} Backup command timed out: Server-side timeout: no response from agent after 60 minutes`, 'timeout'],
   ['failed', 'publish_lease_expired: late result rejected — the publish lease expired before this result arrived', 'timeout'],
   ['failed', 'could not ask to continue interrupted snapshot snapshot-1: storage session: session is no longer usable: renew rejected with status 410', 'storage'],
+  ['failed', 'disk_full: /work needs 4096 bytes, 0 free (no space left on device). Nothing published. The next run resumes.', 'device_disk_low'],
+  ['failed', 'manifest_over_server_cap: update the Breeze server', 'configuration'],
+  ['failed', 'publish failed: manifest_over_server_cap', 'configuration'],
+  ['failed', 'storage session: manifest_over_server_cap: update the Breeze server', 'configuration'],
+  ['failed', 'backup helper exited: manifest_over_server_cap', 'configuration'],
   ['failed', 'failed to upload file to s3 with multipart upload: AccessDenied: Access Denied', 'storage'],
   ['failed', 'base_retired: late result rejected — the base snapshot was retired before this result arrived', 'storage'],
   ['failed', 'backup helper exited unexpectedly', 'agent'],
@@ -86,6 +91,8 @@ const WRITER_CORPUS: Row[] = [
   ['failed', 'Update the Breeze agent on this device, then try again. Backups now require secure storage access, and the backup component on this device has not reported support for it.', 'agent'],
   ['failed', 'The backup was not started: it could not be queued again while waiting for the device to report its backup features. Run the backup again.', 'agent'],
   ['failed', 'Malformed backup result payload: status: Invalid input', 'agent'],
+  ['failed', 'The device reported success but sent no backup details, so there is no restore point', 'agent'],
+  ['failed', 'The device reported success but sent no backup details, so there is no restore point; VSS shadow copy could not be created', 'agent'],
 
   // Worker: configuration and scope.
   ['failed', 'Backup config not found', 'configuration'],
@@ -141,6 +148,9 @@ const WRITER_CORPUS: Row[] = [
 
   ['failed', 'backup stopped', 'cancelled'],
   ['failed', `backup stopped; ${REPARSE_FRAGMENT}`, 'cancelled'],
+  // #13804: a run the agent's own stop ended (update, service stop, shutdown)
+  // (agent/internal/sessionbroker/backup.go backupStoppedByAgentError).
+  ['failed', 'backup stopped because the agent was updated or restarted; the next run continues from where this one stopped', 'cancelled'],
   // Hyper-V stops (agent/cmd/breeze-backup/exec_hyperv.go): a user stop is cancelled.
   ['failed', 'backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled; the partial export was removed', 'cancelled'],
   ['failed', 'backup stopped: the Hyper-V restore of snapshot "hyperv-accounting-20261203" was cancelled; the partial download was removed', 'cancelled'],
@@ -193,6 +203,12 @@ const WRITER_CORPUS: Row[] = [
   ['failed', `hyperv_checkpoint_unsupported: this backup was dispatched without a job id, so its snapshot could not be attested. Update the Breeze server, then try again.`, 'configuration'],
   ['failed', `hyperv_checkpoint_consistency: Hyper-V could not take an application-consistent (production) checkpoint of VM "APP01": The VM does not support production checkpoints. Check that the Hyper-V Volume Shadow Copy Requestor integration service is enabled for the VM and running in the guest. Or back it up with the export method.`, 'configuration'],
   ['failed', `hyperv_checkpoint_consistency: Hyper-V did not confirm that the checkpoint of VM "APP01" holds no saved memory, so it is not treated as a production checkpoint; it was deleted and nothing was uploaded.`, 'configuration'],
+  // #13218: the export method's application-consistent refusals.
+  ['failed', `hyperv: export operation failed: hyperv_export_consistency: Hyper-V could not take an application-consistent export of VM "APP01" because the guest could not be quiesced for a production checkpoint; no backup was taken. Check that the Hyper-V Volume Shadow Copy Requestor integration service (Backup) is enabled for the VM and running in the guest; in a Linux guest, install and start hv_vss_daemon (on Ubuntu, the linux-cloud-tools package for the running kernel). Or choose crash-consistent for this VM's backups. (hyperv: data-consistent export refused: Export-VM : Production checkpoints cannot be created for 'APP01'. Access is denied.)`, 'configuration'],
+  // Hyper-V's refusal text as a Windows Server 2022 host reported it (PR #13533 lab check), wrapped.
+  ['failed', `hyperv: export operation failed: hyperv_export_consistency: Hyper-V could not take an application-consistent export of VM "APP01" because it could not create an application-consistent checkpoint: the guest could not be quiesced; no backup was taken. Check that the Hyper-V Volume Shadow Copy Requestor integration service (Backup) is enabled for the VM and running in the guest; in a Linux guest, install and start hv_vss_daemon (on Ubuntu, the linux-cloud-tools package for the running kernel). Or choose crash-consistent for this VM's backups. (hyperv: data-consistent export refused: powershell.exe failed: exit status 1: Export-VM : 'APP01' failed to export. Failed to export virtual machine. Can not create an application consistent checkpoint. + CategoryInfo : NotSupported: (:) [Export-VM], VirtualizationException + FullyQualifiedErrorId : NotSupported,Microsoft.HyperV.PowerShell.Commands.ExportVM)`, 'configuration'],
+  ['failed', `hyperv: export operation failed: hyperv_export_consistency: VM "APP01" is Saved: its guest is not running, so it cannot be quiesced, and its export would carry its saved state rather than a guest-quiesced disk image. An application-consistent backup needs the VM Running or Off. Start or shut down the VM, then retry. Or choose crash-consistent for this VM's backups.`, 'configuration'],
+  ['failed', String.raw`hyperv: export operation failed: hyperv_export_consistency: the export of VM "APP01" holds the VM's saved memory (Virtual Machines\0A1B.VMRS (646197248 bytes)): Hyper-V captured its state instead of a guest-quiesced image, so it is not kept as an application-consistent backup.`, 'configuration'],
   ['failed', String.raw`staging_volume_low: not enough free space for the checkpoint backup of VM "APP01": D:\ (the volume holding its virtual disks) needs about 60.0 GiB (an estimated 25.0 GiB of changes while it uploads, plus 35.0 GiB headroom) but has only 20.0 GiB free. Free up space on D:\, or back this VM up with the export method.`, 'staging_volume_low'],
   ['failed', String.raw`staging_volume_low: refusing the checkpoint backup of VM "APP01": the write rate of its disks cannot be read and they are on the system volume C:\. Back this VM up with the export method.`, 'staging_volume_low'],
   ['failed', String.raw`staging_volume_low: not enough free space on D:\ to save the memory of VM "APP01" for a crash-consistent checkpoint (needs about 8.0 GiB). Free up space there, or back this VM up with the export method.`, 'staging_volume_low'],
@@ -237,9 +253,9 @@ const WRITER_CORPUS: Row[] = [
 ];
 
 describe('classifyBackupFailure (#11027)', () => {
-  it('declares the nine categories the UI has copy for', () => {
+  it('declares the ten categories the UI has copy for', () => {
     expect([...BACKUP_FAILURE_CATEGORIES]).toEqual([
-      'device_offline', 'timeout', 'storage', 'staging_volume_low', 'agent', 'configuration', 'source_access', 'cancelled', 'unknown',
+      'device_offline', 'timeout', 'storage', 'staging_volume_low', 'device_disk_low', 'agent', 'configuration', 'source_access', 'cancelled', 'unknown',
     ]);
   });
 
@@ -361,6 +377,12 @@ const CAUSE_CORPUS: CauseRow[] = [
   ['file upload failed: storage session: session is no longer usable: the control plane kept rate limiting this session: 15m0s spent waiting with no call admitted (limit 15m0s)', 'storage', 'storage_session_expired'],
   ['backup helper exited unexpectedly', 'agent', 'helper_stopped'],
   ['agent closed the backup helper session (keepalive timeout: no reply from the helper for 1m0s)', 'agent', 'helper_stopped'],
+  // #13804: the agent stopped the helper itself; not an agent problem. The
+  // crash text above keeps helper_stopped, so older agents classify as before.
+  ['backup stopped because the agent was updated or restarted; the next run continues from where this one stopped', 'cancelled', 'agent_restarted'],
+  [`backup stopped because the agent was updated or restarted; the next run continues from where this one stopped; ${REPARSE_NOTE}`, 'cancelled', 'agent_restarted'],
+  // A plain user stop stays a cancel with no cause.
+  ['backup stopped', 'cancelled', null],
   ['backup run never started: the backup helper session ended while the run was queued (keepalive timeout: no reply from the helper for 1m0s); it had already been re-sent to a new helper 2 times', 'agent', 'never_started'],
   ['backup run never started: the agent stopped the backup helper while the run was queued', 'agent', 'never_started'],
   // The re-send's own failure can quote the helper-stopped text; the run still never started.

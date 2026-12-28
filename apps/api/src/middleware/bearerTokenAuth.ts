@@ -24,6 +24,7 @@ import { isGrantRevoked, isJtiRevoked } from '../oauth/revocationCache';
 import { activeGrantCondition } from '../oauth/grantStatus';
 import { assertActiveTenantContext, TenantInactiveError } from '../services/tenantStatus';
 import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from './mcpTenantToolSelfManagedContext';
+import { withPoolLane } from './poolLane';
 
 interface OAuthApiKeyContext {
   id: string;
@@ -234,10 +235,16 @@ export function _resetJwksCacheForTests() {
  * who's still on a pre-split token.
  */
 const LEGACY_MCP_WRITE_WARNED_CLIENT_IDS = new Set<string>();
+// Registered clients are unbounded in number, so the set is too: once it
+// holds this many ids it starts over, and a client may warn once more.
+const LEGACY_MCP_WRITE_WARNED_CLIENT_CAP = 1_000;
 
 function warnLegacyMcpWriteSeen(clientId: string | undefined): void {
   const key = clientId ?? '<no-client-id>';
   if (LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.has(key)) return;
+  if (LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.size >= LEGACY_MCP_WRITE_WARNED_CLIENT_CAP) {
+    LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.clear();
+  }
   LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.add(key);
   // eslint-disable-next-line no-console
   console.warn(
@@ -269,6 +276,10 @@ export function expandOAuthScopes(oauthScopes: string[], clientId?: string): str
 
 export function _resetLegacyMcpWriteWarningsForTests() {
   LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.clear();
+}
+
+export function _legacyMcpWriteWarnedClientCountForTests(): number {
+  return LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.size;
 }
 
 /**
@@ -425,6 +436,10 @@ const JWKS_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
 ]);
 
 export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => bearerTokenAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function bearerTokenAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   if (!OAUTH_ISSUER || !OAUTH_RESOURCE_URL) {
     throw new HTTPException(500, { message: 'OAuth not configured: OAUTH_ISSUER and OAUTH_RESOURCE_URL must be set' });
   }

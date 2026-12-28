@@ -39,7 +39,9 @@ export const MFA_GATED_TOOL_ACTIONS: Readonly<Record<string, '*' | readonly stri
   manage_software_deployments: Object.freeze(['create', 'cancel', 'retry']),
   manage_device_software: '*',
   bootstrap_homebrew: '*',
-  manage_software_inventory: Object.freeze(['approve', 'deny', 'clear']),
+  // #8959 W7, #14640: POST /software-inventory/remove, /removals/stop and /stop-removing carry requireMfa(); the
+  // preview does not.
+  manage_software_inventory: Object.freeze(['approve', 'deny', 'clear', 'keep_removing_off', 'remove', 'stop_removal']),
   manage_fleet_findings: '*',
   manage_custom_fields: '*',
   // Full-control W13 (#6783, W13-D6): every PR A write's REST twin carries requireMfa().

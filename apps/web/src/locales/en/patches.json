@@ -1,6 +1,8 @@
 {
   "patchApprovalModal": {
     "title": "Review Patch",
+    "unapproveTitle": "Unapprove patch",
+    "unapproveSummary": "This removes the approval for this patch. It will no longer be deployed until it is approved again.",
     "close": "Close",
     "cancel": "Cancel",
     "deferUntil": "Defer Until",
@@ -15,7 +17,7 @@
       },
       "defer": {
         "label": "Defer",
-        "description": "Postpone the decision and revisit later."
+        "description": "Postpone the decision. The patch is not installed by a ring before the date; after it, the ring's own rules count again."
       }
     },
     "notes": {
@@ -25,13 +27,17 @@
     "errors": {
       "partnerLevel": "Patch approvals are managed at the partner level",
       "chooseDeferUntil": "Choose when the patch should be deferred until",
-      "updateFailed": "Failed to update patch approval"
+      "updateFailed": "Failed to update patch approval",
+      "updateFailedFor": "The approval of “{{patch}}” could not be updated.",
+      "deferUntilPast": "Choose a time in the future. Until then the patch is not installed."
     },
     "toast": {
       "approved": "Patch approved",
       "declined": "Patch declined",
       "declinedAllRings": "Patch declined for all update rings",
-      "deferred": "Patch deferred"
+      "deferred": "Patch deferred",
+      "unapproved": "Approval removed. The patch is not installed until it is approved again.",
+      "unapprovedAllRings": "Approval removed in all update rings. The patch is not installed until it is approved again."
     },
     "allRings": {
       "label": "Clear all ring approvals",
@@ -40,31 +46,21 @@
     "confirm": {
       "title": "Confirm patch approval",
       "selectedRing": "(unnamed)",
-      "messageRingOne": "Approve patch on {{count}} device across all organizations in ring {{ring}}?",
-      "messageRingMany": "Approve patch on {{count}} devices across all organizations in ring {{ring}}?",
-      "messagePartnerWide": "Approve patch for all organizations under your partner?"
+      "messageRingOne": "Approve “{{patch}}” on {{count}} device across all organizations in ring {{ring}}?",
+      "messageRingMany": "Approve “{{patch}}” on {{count}} devices across all organizations in ring {{ring}}?",
+      "messagePartnerWide": "Approve “{{patch}}” for all organizations under your partner?"
     },
     "checkingAccess": "Checking your access..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Unknown",
     "emptyValue": "—",
-    "searchPlaceholder": "Search devices...",
-    "showing": "Showing {{shown}} of {{total}}",
     "empty": "No devices found.",
-    "emptyFiltered": "No devices match your filters.",
     "errors": {
-      "fetchData": "Failed to fetch patch data",
-      "loadPendingPatches": "Failed to load pending patches for device {{deviceId}}"
+      "summary": "The totals of all devices could not be loaded."
     },
     "actions": {
-      "tryAgain": "Try again",
       "export": "Export",
       "refreshCompliance": "Refresh compliance data",
-      "clear": "Clear",
-      "scan": "Scan",
-      "install": "Install",
-      "installCount": "Install ({{count}})",
       "view": "View"
     },
     "export": {
@@ -80,7 +76,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% compliant",
-      "devices": "{{compliant}} of {{total}} devices",
+      "devices": "{{compliant}} of {{total}} scanned devices",
       "pendingDevices": "{{count}} have pending patches",
       "approved": "{{count}} approved",
       "pendingApproval": "{{count}} pending approval",
@@ -89,49 +85,29 @@
       "critical": "{{count}} critical",
       "reboot": "{{count}} reboot",
       "imagesNotChecked_one": "{{count}} container image not checked",
-      "imagesNotChecked_other": "{{count}} container images not checked"
-    },
-    "filters": {
-      "allDevices": "All Devices ({{count}})",
-      "statusFilterLabel": "Compliance status filter",
-      "pendingPatches": "Pending Patches ({{count}})",
-      "critical": "Critical ({{count}})",
-      "failed": "Failed Installs ({{count}})",
-      "pendingReboot": "Pending Reboot ({{count}})",
-      "thirdPartyPending": "3rd-Party Pending ({{count}})",
-      "compliant": "Compliant ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} selected",
-      "selectAll": "Select all",
-      "deselectAll": "Deselect all",
-      "selectDevice": "Select {{name}}",
-      "deselectDevice": "Deselect {{name}}"
+      "imagesNotChecked_other": "{{count}} container images not checked",
+      "noneScanned": "No device was scanned for patches yet",
+      "notScanned_one": "{{count}} device not scanned",
+      "notScanned_other": "{{count}} devices not scanned"
     },
     "table": {
-      "device": "Device",
       "status": "Status",
       "approved": "Approved",
-      "approvedTitle": "Outstanding patches approved for installation",
       "pendingApproval": "Pending Approval",
-      "pendingApprovalTitle": "Outstanding patches still awaiting approval",
       "failed": "Failed",
-      "failedTitle": "Outstanding patches whose last install attempt failed",
       "osPatches": "OS Patches",
-      "osPatchesTitle": "Outstanding updates from Windows Update, Apple, or Linux package managers",
       "thirdParty": "3rd-Party",
-      "thirdPartyTitle": "Outstanding updates from third-party or custom sources",
       "critical": "Critical",
-      "criticalTitle": "Outstanding patches rated critical severity",
       "lastActivity": "Last Activity",
-      "lastActivityTitle": "Most recent patch install or scan activity",
-      "reboot": "Reboot",
-      "rebootTitle": "OS reports a pending reboot — any cause (Windows updates, CBS, pending file renames); reported by the agent. For offline devices this reflects the state at their last check-in.",
-      "actions": "Actions"
+      "lastInstalled": "Last patch installed",
+      "reboot": "Reboot"
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} outstanding"
+      "outstanding": "{{count}} outstanding",
+      "imagesBehind_one": "{{count}} image behind",
+      "imagesBehind_other": "{{count}} images behind",
+      "notScanned": "Not scanned"
     },
     "reboot": {
       "offlineTitle": "Device is offline — this reflects the OS state at its last check-in and may be stale.",
@@ -145,6 +121,8 @@
       "daysAgo": "{{count}}d ago"
     },
     "activity": {
+      "never": "Never",
+      "neverHint": "No patch installation with a date on record",
       "noActivity": "No activity recorded",
       "installed": "Installed {{time}}",
       "scanned": "Scanned {{time}}",
@@ -155,22 +133,69 @@
     },
     "confirm": {
       "title": "Confirm fleet action",
-      "selectedOrganization": "the selected organization",
       "scanAction": "Scan for patches",
       "installAction": "Install patches",
       "messageOne": "{{action}} on {{count}} device in {{org}}?",
       "messageMany": "{{action}} on {{count}} devices in {{org}}?",
-      "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?"
+      "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?",
+      "chosen": "Chosen on the Patches tab: {{patches}}",
+      "leftOut_one": "{{count}} of the {{ticked}} ticked devices is left out: {{reason}}.",
+      "leftOut_other": "{{count}} of the {{ticked}} ticked devices are left out: {{reason}}."
     },
-    "pager": {
-      "range": "{{from}}–{{to}} of {{total}}",
-      "previous": "Previous page",
-      "next": "Next page"
+    "quickFilters": {
+      "needsPatches": "Pending Patches",
+      "critical": "Critical",
+      "failed": "Failed Installs",
+      "reboot": "Pending Reboot",
+      "thirdParty": "3rd-Party Pending",
+      "compliant": "Compliant",
+      "notScanned": "Not scanned"
+    },
+    "fields": {
+      "compliant": "Patch compliant",
+      "pending": "Outstanding patches",
+      "approved": "Approved patches",
+      "awaitingApproval": "Patches pending approval",
+      "failed": "Failed patch installs",
+      "os": "OS patches",
+      "thirdParty": "3rd-party patches",
+      "critical": "Critical patches",
+      "important": "Important patches",
+      "staleImages": "Container images behind",
+      "lastActivity": "Last patch activity",
+      "lastInstalledAt": "Last patch install",
+      "lastScannedAt": "Last patch scan"
+    },
+    "install": {
+      "queued_one": "Patch install queued on {{count}} device.",
+      "queued_other": "Patch install queued on {{count}} devices.",
+      "skippedNoApproved": "{{count}} skipped: no approved patches to install",
+      "skippedUnavailable": "{{count}} skipped: not found or no access",
+      "skippedRemoved": "{{count}} skipped: removed from Breeze",
+      "ringNote": "Each device installs what its update ring allows, so the job can still skip some. Open the results to see each device.",
+      "viewResults": "View results",
+      "viewResultsFor": "View results for {{org}}",
+      "dismiss": "Dismiss",
+      "failed": "Failed to queue the patch install",
+      "noneQueued": "Nothing was queued: no approved patches to install on the selected devices",
+      "notStarted": "{{count}} of {{total}} patch jobs were created but not started yet. Breeze retries them automatically.",
+      "nothingApproved": "No approved patches to install",
+      "busy": "A patch scan or install is still being sent. Wait for it to finish."
+    },
+    "held": {
+      "heading": "Held versions are not installed:",
+      "deferredHeading": "Deferred patches are not installed:",
+      "item_one": "{{title}} (on {{count}} device)",
+      "item_other": "{{title}} (on {{count}} devices)",
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "checking": "Checking for held versions and deferred patches...",
+      "failed": "Held versions and deferred patches could not be checked. The job leaves them out and says which.",
+      "matching": "Held versions and deferred patches are not installed. The job names each one it leaves out."
     }
   },
   "patchInstallHistory": {
     "title": "Patch Operation History",
-    "loading": "Loading patch history...",
     "empty": "No patch operations found.",
     "emptyValue": "--",
     "unknownPatch": "Unknown patch",
@@ -180,10 +205,8 @@
       "fetchHistory": "Failed to fetch patch history"
     },
     "actions": {
-      "retry": "Retry",
       "refresh": "Refresh",
-      "refreshing": "Refreshing...",
-      "clearFilters": "Clear filters"
+      "refreshing": "Refreshing..."
     },
     "filters": {
       "allTypes": "All Types",
@@ -201,6 +224,7 @@
       "pending": "Pending",
       "running": "Running",
       "timeout": "Timeout",
+      "cancelled": "Cancelled",
       "unknown": "Unknown"
     },
     "table": {
@@ -249,15 +273,19 @@
   "patchList": {
     "title": "Patches",
     "summary": "{{shown}} of {{total}} patches",
-    "searchPlaceholder": "Search patches...",
     "loading": "Loading patches...",
-    "empty": "No patches found. Try adjusting your search or filters.",
+    "emptyTitle": "No patches yet",
+    "emptyDescription": "Patches appear here once a device has been scanned for updates.",
+    "object": "patches",
     "vendorBy": "by {{vendor}}",
     "moreCves": "+{{count}} more",
     "sortBy": "Sort by {{label}}",
     "errors": {
       "approvePatches": "Failed to approve patches",
       "declinePatches": "Failed to decline patches",
+      "bulkInRing": "In ring {{ring}}: {{message}}",
+      "bulkInAllRings": "For all rings: {{message}}",
+      "loadFailed": "The patches could not be loaded.",
       "staleList": "{{message}} Showing the previously loaded list, which may be out of date."
     },
     "severity": {
@@ -274,19 +302,11 @@
       "pending": "Pending",
       "approved": "Approved",
       "declined": "Declined",
-      "deferred": "Deferred"
-    },
-    "filters": {
-      "allSeverities": "All Severities",
-      "allStatus": "All Status",
-      "moreFilters": "More filters",
-      "lessFilters": "Less filters",
-      "allSources": "All Sources",
-      "allOs": "All OS",
-      "severityLabel": "Severity",
-      "statusLabel": "Approval status",
-      "sourceLabel": "Source",
-      "osLabel": "Operating system"
+      "deferred": "Deferred",
+      "approvedByRing": "Approved by the ring",
+      "approvedByRingHint": "The ring's own rules approve this patch, and the next scheduled run installs it. Nobody has to decide.",
+      "deferredUntil": "Deferred until {{date}}",
+      "deferredUndated": "Deferred until somebody decides"
     },
     "actions": {
       "deploy": "Deploy",
@@ -297,7 +317,8 @@
       "declineCount": "Decline {{count}}",
       "deployCount": "Deploy {{count}}",
       "clearSelection": "Clear selection",
-      "tryAgain": "Try again"
+      "tryAgain": "Try again",
+      "change": "Change"
     },
     "selection": {
       "selected": "{{count}} selected",
@@ -340,31 +361,84 @@
       "error": "Couldn't load the device list.",
       "showing": "Showing {{shown}} of {{total}}",
       "loadMore": "Load more",
-      "lastChecked": "Last checked: {{when}}"
+      "lastChecked": "Last checked: {{when}}",
+      "openAsList": "Open as a list"
     },
     "disambiguator": {
       "version": "Package version {{version}}",
       "id": "Catalog ID {{id}}",
       "title": "Another catalog entry has the same title. Each is approved separately."
+    },
+    "bulkDecline": {
+      "titleOne": "Decline {{count}} patch?",
+      "titleMany": "Decline {{count}} patches?",
+      "allRingsMessage": "Their approvals for the whole partner and in every update ring are cleared. They are not installed until they are approved again.",
+      "ringMessage": "Declined in the ring {{ring}}. Approvals in other rings are not cleared, but installing by hand is blocked in every ring until the patch is approved again.",
+      "partnerMessage": "Declined for the partner as a whole. Earlier approvals in single rings are not cleared, but this newer decision overrides them until a ring approves again."
+    },
+    "bulkApprove": {
+      "title_one": "Approve {{count}} patch?",
+      "title_other": "Approve {{count}} patches?",
+      "ringMessage": "The approval counts for the devices in the ring {{ring}}, across all organizations. It also allows installing by hand on every device under your partner, even where another ring declined the patch.",
+      "partnerMessage": "The approval counts for all organizations under your partner. It also replaces an earlier decline in a single ring.",
+      "deferredUntil_one": "{{count}} of these patches is deferred, until {{date}} at the latest. Approving it ends the deferral.",
+      "deferredUntil_other": "{{count}} of these patches are deferred, until {{date}} at the latest. Approving them ends the deferral.",
+      "deferredUndated_one": "{{count}} of these patches is deferred with no end date. Approving it ends the deferral.",
+      "deferredUndated_other": "{{count}} of these patches are deferred, at least one of them with no end date. Approving them ends the deferral."
+    }
+  },
+  "patchFilters": {
+    "category": "Patch",
+    "search": "Search by name, package ID, KB or CVE",
+    "fields": {
+      "severity": "Severity",
+      "status": "Approval status",
+      "os": "Operating system",
+      "source": "Source"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Unknown"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "Third-party",
+      "custom": "Custom"
+    },
+    "held": "Held indefinitely",
+    "refused": {
+      "field": "The patches list has no such filter",
+      "operator": "This comparison is not available for this filter",
+      "value": "This filter does not know this value"
     }
   },
   "patchesPage": {
     "title": "Patch Management",
     "description": "Manage update rings, approvals, compliance, and patch deployments.",
     "ringScopeHint": "Update rings are managed at the partner level",
+    "approvalsPermissionRequired": "Approving, declining or deferring patches requires the devices:execute permission.",
+    "partnerWideAccess": {
+      "approvals": "Approving, declining or deferring patches requires access to all organizations.",
+      "rings": "Creating, editing or deleting update rings requires access to all organizations."
+    },
     "loadingRings": "Loading update rings...",
     "tabs": {
       "compliance": "Compliance",
       "patches": "Patches",
       "vendorUpdates": "Vendor updates",
       "jobs": "Jobs",
-      "updateRings": "Update Rings"
+      "updateRings": "Update Rings",
+      "missingApps": "Missing apps",
+      "heldVersions": "Held versions"
     },
     "actions": {
       "runScan": "Run Scan",
       "scanning": "Scanning...",
       "newRing": "New Ring",
-      "tryAgain": "Try again",
       "scan": "Scan",
       "close": "Close",
       "saving": "Saving...",
@@ -373,14 +447,12 @@
       "createRing": "Create Ring"
     },
     "errors": {
-      "fetchRings": "Failed to fetch update rings",
-      "fetchPatches": "Failed to fetch patches",
+      "fetchRingsSentence": "The update rings could not be loaded.",
       "fetchJobs": "Failed to fetch patch jobs",
       "partnerLevel": "Patch approvals are managed at the partner level",
       "approvePatches": "Failed to approve patches",
       "approveCountOne": "Failed to approve {{count}} patch",
       "approveCountMany": "Failed to approve {{count}} patches",
-      "declineCount": "Failed to decline {{count}} patches",
       "loadDevicesForScan": "Failed to load devices for scan",
       "noDevicesForScan": "No devices available for scanning",
       "updateRing": "Failed to update ring",
@@ -388,13 +460,20 @@
       "deleteRing": "Failed to delete ring",
       "approveUnknown": "Approval status unknown — the server response could not be read. Refresh to confirm which patches were approved.",
       "approveAbortedWithFailures": "{{message}} ({{count}} patches were also rejected by the server before this.)",
-      "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted"
+      "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted",
+      "declineResult": "Declined: {{declined}}. Failed: {{failed}}.",
+      "declineStopped": "Not sent: {{notSent}}. Stopped because the server did not answer several times in a row.",
+      "declineNotKnown": "No answer, so not known: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Update ring saved",
       "ringCreated": "Update ring created",
       "ringDeleted": "Update ring deleted",
-      "chooseDevicesForInstall": "Choose the devices to install this patch on from the Compliance tab."
+      "chooseDevicesForInstall": "Choose the devices for this installation.",
+      "bulkApproved_one": "{{count}} patch approved",
+      "bulkApproved_other": "{{count}} patches approved",
+      "bulkDeclined_one": "{{count}} patch declined",
+      "bulkDeclined_other": "{{count}} patches declined"
     },
     "scan": {
       "confirmTitle": "Confirm patch scan",
@@ -426,11 +505,22 @@
       "messageOne": "1 policy will stop scheduled patching until you pick another ring.",
       "messageMany": "{{count}} policies will stop scheduled patching until you pick another ring.",
       "confirm": "Delete ring"
+    },
+    "installChoice": {
+      "headingOne": "Install {{patch}} on…",
+      "headingMany": "Install {{count}} patches on…",
+      "neededBy": "Still needed by",
+      "howTo": "Select the devices in the list below, then choose “{{action}}”.",
+      "installsAllApproved": "Each device gets all the approved patches it is due, not only this choice.",
+      "listShowsAll": "The list below shows all devices. To see only the devices that need a patch, open its number of devices and choose “{{action}}”.",
+      "dismiss": "Forget the chosen patches"
+    },
+    "heldNotice": {
+      "message": "Showing only the pending patches this ring holds indefinitely: they have no release date, so its deferral window never ends. Approve them manually to release them."
     }
   },
   "patchJobsList": {
     "empty": "No patch jobs yet. Jobs created by policies, update rings, or Breeze AI will appear here.",
-    "loading": "Loading patch jobs...",
     "columns": {
       "name": "Job",
       "status": "Status",
@@ -452,14 +542,10 @@
     "createdBySystem": "System",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Try again",
       "previousPage": "Previous",
       "nextPage": "Next"
     },
-    "pagination": "Page {{page}} of {{totalPages}}",
-    "filters": {
-      "allStatuses": "All statuses"
-    }
+    "pagination": "Page {{page}} of {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Patch job",
@@ -494,25 +580,30 @@
       "all_managed_by_vendor_updates": "Skipped: every pending update on this device is managed by Vendor updates, so no approval is needed.",
       "requested_patches_not_eligible": "Skipped: none of the updates selected for this job can be installed on this device under its current update policy.",
       "invalid_patch_ids": "Skipped: the list of updates selected for this job was not valid, so nothing was installed.",
-      "requested_patches_no_longer_eligible": "Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are."
+      "requested_patches_no_longer_eligible": "Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are.",
+      "held_version": "Skipped: the version offered to this device is held, so it was not installed.",
+      "agent_too_old_for_held_package": "Skipped: this package has a held version and the device's agent is too old to check which version it would install. Update the agent to install it.",
+      "all_patches_held": "Skipped: every update approved for this device is held, or needs a newer agent to check held versions.",
+      "held_versions_changed": "Cancelled before delivery: a version of a package in this install was held after it was queued. Run the install again to send the current held versions.",
+      "deferred_by_decision": "Skipped: somebody deferred this patch, so it waits until its date or a new decision.",
+      "declined": "Skipped: somebody declined this patch.",
+      "all_patches_left_out_by_decision": "Skipped: every update for this device was declined or deferred by somebody, so nothing was installed."
+    },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.",
+      "bitlocker_suspend_failed": "Restart held: BitLocker could not be suspended, so the device was not restarted.",
+      "unknown": "Restart held."
     },
     "errors": {
       "load": "Failed to load patch job"
-    }
+    },
+    "object": "patch job"
   },
   "ringSelector": {
     "label": "Update Ring:",
     "allRings": "All Rings",
-    "ringOption": "{{name}} (Order {{order}}, +{{days}}d)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "All",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Third-party"
-    }
+    "ringOption": "{{name}} (Order {{order}}, +{{days}}d)",
+    "unknownRing": "Selected ring (name not loaded)"
   },
   "updateRingForm": {
     "discardChanges": {
@@ -612,6 +703,21 @@
       "cancel": "Cancel",
       "saving": "Saving...",
       "saveRing": "Save Ring"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Hold versions that are failing",
+        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it for that organization, and for all organizations once a second one reports it."
+      },
+      "restorePrevious": {
+        "label": "Put the previous version back when an update removes the app",
+        "description": "If an update leaves the app missing, the agent reinstalls the version the device had before."
+      }
+    },
+    "heldIndefinitely": {
+      "count": "Pending patches with no release date: {{patches}} (devices waiting: {{devices}})",
+      "explanation": "The hold counts from the release date, so with these settings it never ends for them. They stay held until you approve them manually.",
+      "previewFailed": "The number of patches this ring holds with no end date could not be loaded."
     }
   },
   "updateRingList": {
@@ -634,7 +740,8 @@
       "compliance": "Compliance",
       "updated": "Updated",
       "actions": "Actions",
-      "autoApprove": "Auto-approve"
+      "autoApprove": "Auto-approve",
+      "heldIndefinitely": "Held indefinitely"
     },
     "badges": {
       "manual": "Manual",
@@ -644,7 +751,10 @@
       "appRules_other": "{{count}} app rules",
       "featureUpdatesNewest": "Feature updates: newest",
       "featureUpdatesPinned": "Feature updates: {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} held indefinitely in {{ring}} (devices waiting: {{devices}}). Show these patches.",
+    "heldIndefinitelyHint": "Pending patches with no release date. The ring’s deferral window never ends for them, so they wait for manual approval.",
+    "heldIndefinitelyFailed": "The numbers of patches held indefinitely could not be loaded."
   },
   "ringAppRules": {
     "applicationRules": "Application Rules",
@@ -669,6 +779,9 @@
   },
   "patchDetails": {
     "unknown": "Unknown",
+    "heading": "Patch details",
+    "object": "patch",
+    "loadFailed": "The patch could not be loaded.",
     "source": "Source",
     "packageId": "KB / package ID",
     "severity": "Severity",
@@ -688,13 +801,8 @@
   },
   "vendorUpdates": {
     "description": "Each maker's own update tool, kept running on a schedule by a configuration policy. Devices no such policy reaches show as Not managed.",
-    "loadError": "Could not load vendor updates.",
     "retry": "Try again",
-    "pickOrganization": "Select an organization to see its vendor updates.",
-    "loading": "Loading vendor updates",
     "empty": "No devices match this filter.",
-    "vendorFilter": "Vendor",
-    "allVendors": "All vendors",
     "state": {
       "upToDate": "Up to date",
       "overdue": "Overdue",
@@ -702,12 +810,10 @@
       "notSupported": "Not supported",
       "notManaged": "Not managed",
       "waitingForReboot": "Waiting for restart",
-      "rebootOverdue": "Restart overdue"
+      "rebootOverdue": "Restart overdue",
+      "pendingRefresh": "Being evaluated"
     },
     "columns": {
-      "device": "Device",
-      "organization": "Organization",
-      "site": "Site",
       "vendor": "Vendor",
       "state": "State",
       "lastRun": "Last run",
@@ -715,8 +821,172 @@
     },
     "never": "Never",
     "scheduleNotHandedBack": "Breeze could not hand the vendor tool's schedule back",
-    "range": "{{from}}–{{to}} of {{total}}",
-    "previous": "Previous",
-    "next": "Next"
+    "pendingRefreshHint": "Breeze has not worked out this device's vendor update policy yet. It shows its state once the refresh finishes.",
+    "pendingNotice_one": "{{count}} device is still being evaluated and shows as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
+    "pendingNotice_other": "{{count}} devices are still being evaluated and show as Being evaluated until that finishes. Press Refresh to see the rest once it has.",
+    "refresh": "Refresh",
+    "actions": {
+      "view": "View vendor updates"
+    },
+    "pickOrganizationToRefresh": "Select an organization to work out the vendor update policy of devices shown as Being evaluated.",
+    "refreshError": "Could not refresh vendor update states. The counts are unavailable."
+  },
+  "missingApps": {
+    "presetLabel": "App missing after update",
+    "empty": "No devices have an app missing after an update.",
+    "columns": {
+      "missingApp": "Missing app"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} app",
+    "appCount_other": "{{count}} apps",
+    "actions": {
+      "reinstall": "Reinstall"
+    },
+    "confirm": {
+      "reinstall_one": "Reinstall {{apps}} on {{count}} device?",
+      "reinstall_other": "Reinstall {{apps}} on {{count}} devices?",
+      "recheck_one": "Re-check {{apps}} on {{count}} device?",
+      "recheck_other": "Re-check {{apps}} on {{count}} devices?",
+      "dismiss_one": "Dismiss the alert about {{apps}} on {{count}} device?",
+      "dismiss_other": "Dismiss the alerts about {{apps}} on {{count}} devices?",
+      "reinstallNote": "Each device gets back the version it had before the update. The app is installed in the background, on an offline device as soon as it is back online.",
+      "choose": "A selected device is missing more than one app. Choose the apps:",
+      "chooseFirst": "Choose at least one app.",
+      "reading": "Reading which apps are missing…",
+      "nothing": "There is nothing to do on the selected devices."
+    },
+    "leftOut": {
+      "unread_one": "{{count}} device could not be read and is left out: {{names}}.",
+      "unread_other": "{{count}} devices could not be read and are left out: {{names}}.",
+      "closed_one": "{{count}} device is no longer missing an app.",
+      "closed_other": "{{count}} devices are no longer missing an app.",
+      "noPrevious": "Left out because the version before the update is not known: {{names}}. Open the device to install the latest version.",
+      "sent": "Left out because it was already sent from this page: {{names}}. The device will report the result. To send it again, reload this page."
+    },
+    "result": {
+      "reinstall_one": "Reinstall queued on {{count}} device. The device will report the result.",
+      "reinstall_other": "Reinstall queued on {{count}} devices. The devices will report the results.",
+      "recheck_one": "Re-check queued on {{count}} device. The device will report the result.",
+      "recheck_other": "Re-check queued on {{count}} devices. The devices will report the results.",
+      "dismiss_one": "Dismissed on {{count}} device.",
+      "dismiss_other": "Dismissed on {{count}} devices.",
+      "failed": "Not done on: {{names}}",
+      "unknown": "No answer came back for these. They may have been done already, so nothing was sent again. Check the devices first:",
+      "busy": "The last action is still being sent. Wait until it is finished.",
+      "left_one": "{{count}} action on missing apps failed or got no answer. Open {{tab}} to see which apps are still missing.",
+      "left_other": "{{count}} actions on missing apps failed or got no answer. Open {{tab}} to see which apps are still missing."
+    }
+  },
+  "brokenInstall": {
+    "title": "{{name}} is missing after an update to {{failedVersion}} (was {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} is missing after an update to {{failedVersion}}.",
+    "restoreFailed": "Breeze tried to put {{fromVersion}} back and could not.",
+    "loadFailed": "Could not check this device for missing apps.",
+    "actions": {
+      "reinstall": "Reinstall {{fromVersion}}",
+      "latest": "Install latest",
+      "recheck": "Re-check",
+      "dismiss": "Dismiss"
+    },
+    "dismissConfirm": {
+      "title": "Dismiss this alert?",
+      "message": "The app was meant to be removed."
+    },
+    "toasts": {
+      "repairQueued": "Reinstall queued. The device will report the result.",
+      "latestQueued": "Latest version queued. The device will report the result.",
+      "recheckQueued": "Re-check queued. The device will report the result.",
+      "dismissed": "Dismissed."
+    },
+    "errors": {
+      "agentTooOld": "Update the Breeze agent on this device to repair from here.",
+      "mfaRequired": "Reinstalling or re-checking needs a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "notOpen": "This alert is already closed.",
+      "previousVersionUnknown": "The version this device had before the update is not known. Install the latest version instead.",
+      "failed": "The action failed. Try again.",
+      "unknown": "No answer came back, so this may have been done already. Check the device before you try again.",
+      "alreadyQueued": "An earlier reinstall or re-check of this app has not finished on the device yet. Wait for its result.",
+      "notSent": "Not sent, because your session could not be renewed just now. You are still signed in: try again in a moment."
+    },
+    "refreshFailed": "Could not refresh this list. What is shown may be out of date."
+  },
+  "heldVersions": {
+    "loading": "Loading held versions",
+    "loadFailed": "Held versions could not be loaded.",
+    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "description": "Versions Breeze will not install. A version applies to every device under your partner account, unless it says it is held for one organization only.",
+    "onlyFor": "Only for {{organization}}. Held for all if a second organization reports it.",
+    "oneOrganization": "one organization",
+    "holdForAll": "Hold for all",
+    "holdForAllRow": "Hold {{packageId}} {{version}} for all organizations",
+    "holdButton": "Hold a version",
+    "empty": "No versions are held.",
+    "release": "Release",
+    "untilReleased": "Until released",
+    "fixesCves": "Fixes {{cves}}",
+    "columns": {
+      "package": "Package",
+      "version": "Version",
+      "why": "Why",
+      "until": "Until",
+      "actions": "Actions"
+    },
+    "why": {
+      "removesApp_one": "Removed the app on {{count}} of your devices",
+      "removesApp_other": "Removed the app on {{count}} of your devices",
+      "failsToInstall_one": "Failed to install on {{count}} of your devices",
+      "failsToInstall_other": "Failed to install on {{count}} of your devices",
+      "removesAppNoCount": "Removed the app after an update",
+      "failsToInstallNoCount": "Failed to install",
+      "heldBy": "Held by {{name}}",
+      "heldManually": "Held manually",
+      "advisoryRemovesApp": "Breeze advisory: removes the app",
+      "advisoryFailsToInstall": "Breeze advisory: fails to install"
+    },
+    "releaseConfirm": {
+      "title": "Release this version?",
+      "message": "{{packageId}} {{version}} can be installed again on every device under your partner account."
+    },
+    "toasts": {
+      "heldForAll": "{{packageId}} {{version}} is now held for all organizations until you release it.",
+      "released": "Released {{packageId}} {{version}}",
+      "held": "Holding {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Holding or releasing a version requires a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "releaseFailed": "Could not release the version",
+      "holdFailed": "Could not hold the version"
+    },
+    "dialog": {
+      "title": "Hold a version",
+      "explain": "This hold applies to every organization under your partner account. Breeze will not install the version until you release it.",
+      "packageLabel": "Package ID",
+      "packagePlaceholder": "e.g. Zoom.Zoom",
+      "packageInvalid": "Enter a winget package ID such as Zoom.Zoom.",
+      "versionLabel": "Version",
+      "versionPlaceholder": "e.g. 6.4.1.1234",
+      "versionInvalid": "Enter one version, with no spaces.",
+      "noteLabel": "Note (optional)",
+      "notePlaceholder": "Why this version is held",
+      "submit": "Hold version"
+    },
+    "releaseRow": "Release {{packageId}} {{version}}"
+  },
+  "missingPatch": {
+    "heading": "Devices missing {{patch}}",
+    "headingUnnamed": "Devices missing one patch",
+    "chip": "Missing: {{patch}}",
+    "chipUnnamed": "Missing one patch",
+    "scopeAll": "Only the devices missing this patch are listed, from all organizations.",
+    "scopeOrg": "Only devices of {{org}} are listed. To see others, change the organization in the header.",
+    "installNote": "“{{action}}” installs all approved patches a device is due, not only this one. This patch is installed only if it is approved.",
+    "showAll": "Show all devices",
+    "empty": "No device is missing this patch any more.",
+    "emptyOrg": "No device of {{org}} is missing this patch.",
+    "notFound": "This patch no longer exists, or none of your devices has reported it.",
+    "unreadable": "The link does not name a patch, so no devices are listed.",
+    "nameFailed": "The patch's name could not be loaded. The list still shows only the devices missing it."
   }
 }

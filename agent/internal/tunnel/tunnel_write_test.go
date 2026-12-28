@@ -89,7 +89,7 @@ func TestSessionWriteTimesOutOnStalledTarget(t *testing.T) {
 	}
 
 	// The recorded close reason must carry the write-timeout cause so
-	// readLoop's onClose reports it (not the read-side symptom).
+	// sendLoop's onClose reports it (not the read-side symptom).
 	reason, ok := s.closeReason.Load().(error)
 	if !ok || !strings.Contains(reason.Error(), "timed out") {
 		t.Fatalf("expected closeReason to record the write timeout, got %v", reason)

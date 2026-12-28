@@ -103,6 +103,13 @@ export type GrantCeiling = {
    */
   unattendedReads?: boolean;
   /**
+   * The second consent on that switch: the named event logs
+   * (`UNATTENDED_EVENT_LOGS`). True only with `unattendedReads`, so the one live
+   * switch turns both off, and only while the grant's current revision pins it
+   * as well as this one. Set and read under the same rules.
+   */
+  unattendedEventLogs?: boolean;
+  /**
    * #12956: the two grant terms of assessment autonomy, unmet. `pinned` is this
    * revision's `ceiling_snapshot.assessmentAutonomy` (null = absent = 'ask');
    * `live` is `wisp_grants.assessment_autonomy`. `resolveAssessmentAutonomy`
@@ -389,6 +396,7 @@ export function ceilingSnapshotHash(snapshot: WispCeilingSnapshot): string {
     partnerWide: snapshot.partnerWide === true,
     // Only when on, so every unflagged ceiling keeps the hash it already had.
     ...(snapshot.unattendedReads === true ? { unattendedReads: true } : {}),
+    ...(snapshot.unattendedEventLogs === true ? { unattendedEventLogs: true } : {}),
     // #12956: absent and 'ask' fold nothing, so every existing revision keeps its hash.
     ...(snapshot.assessmentAutonomy && snapshot.assessmentAutonomy !== 'ask'
       ? { assessmentAutonomy: snapshot.assessmentAutonomy }
@@ -684,6 +692,7 @@ export const wispCeilingSnapshotSchema = z.object({
   deniedTools: z.array(z.string()),
   partnerWide: z.boolean().optional(),
   unattendedReads: z.boolean().optional(),
+  unattendedEventLogs: z.boolean().optional(),
   assessmentAutonomy: z.enum(ASSESSMENT_AUTONOMY_LEVELS).optional(),
 });
 
@@ -731,6 +740,9 @@ export async function resolveGrantCeiling(
           expiresAt: wispGrants.expiresAt,
           unexpiredByDatabase: sql<boolean>`(${wispGrants.expiresAt} > clock_timestamp())`,
           unattendedReads: wispGrants.unattendedReads,
+          // Raw jsonb text of the CURRENT revision's pin; outer columns spelled
+          // with their table, as in loadGrantWithPin (grants.ts).
+          currentUnattendedEventLogs: sql<string | null>`(SELECT r.ceiling_snapshot->>'unattendedEventLogs' FROM wisp_grant_revisions r WHERE r.id = wisp_grants.current_revision_id AND r.grant_id = wisp_grants.id)`,
           assessmentAutonomy: wispGrants.assessmentAutonomy,
         })
         .from(wispGrants)
@@ -789,6 +801,11 @@ export async function resolveGrantCeiling(
     // 'paused' only for an allowPaused read; assertWithinCeiling refuses it.
     status: readablePause ? 'paused' : 'active',
     unattendedReads: grant.unattendedReads === true && snapshot.unattendedReads === true,
+    // The current revision too: this consent has no live column of its own, so a
+    // switch turned off and back on without it would otherwise come back in a
+    // conversation still pinned to the older, confirmed revision.
+    unattendedEventLogs: grant.unattendedReads === true && snapshot.unattendedReads === true && snapshot.unattendedEventLogs === true
+      && grant.currentUnattendedEventLogs === 'true',
     // The CHECK constraint names the four levels; anything else reads as the
     // lowest, never higher (wave map C2: an unreadable level fails closed to 'record_only').
     assessmentAutonomy: {

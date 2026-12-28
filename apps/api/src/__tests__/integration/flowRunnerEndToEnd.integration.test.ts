@@ -35,7 +35,14 @@ vi.mock('../../jobs/flowRunQueue', async (importOriginal) => {
 });
 vi.mock('../../routes/agentWs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../routes/agentWs')>();
-  return { ...actual, isAgentConnected: vi.fn(() => true), sendCommandToAgent: h.sendCommandToAgent };
+  return {
+    ...actual,
+    isAgentConnected: vi.fn(() => true),
+    sendCommandToAgent: h.sendCommandToAgent,
+    // The relay facade's local write (#13656 W2b), answered by the same mock.
+    writeCommandToLocalSocket: (...args: Parameters<typeof actual.sendCommandToAgent>) =>
+      ((h.sendCommandToAgent as (...a: typeof args) => boolean)(...args) ? 'written' : 'not_connected'),
+  };
 });
 vi.mock('../../services/commandQueue', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/commandQueue')>();

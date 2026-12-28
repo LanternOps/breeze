@@ -7,7 +7,7 @@ import { siteAccessCheck, type AuthContext } from '../../middleware/auth';
 import { canReadPartnerWideRows } from '../partnerWideAccess';
 import { escalationStepsSchema, type EscalationStep } from './escalationSteps';
 import { validateEscalationUsers } from './escalationExecution';
-import type { RoutingOwner } from './routingRuleWrites';
+import { assertChannelsWritable, storedStepChannelIds, type RoutingOwner } from './routingRuleWrites';
 
 // Evaluated keys only (spec §Data model "Routing"): `conditionTypes` and
 // `deviceTags` were accepted for two years and never read by the dispatcher;
@@ -220,4 +220,9 @@ export async function validatePolicyUsers(
     ? steps.map(step => ({ ...step, userIds: step.userIds.filter(id => !storedUserIds.has(id)) }))
     : steps;
   await validateEscalationUsers(stepsToValidate, owner, db, { includePartnerUsers: auth.scope !== 'organization' });
+  // Step channels: the same rule as a routing rule's, and a channel the policy
+  // already holds stays valid on an edit.
+  await assertChannelsWritable(steps.flatMap(step => step.channelIds), owner, auth, {
+    keep: storedStepChannelIds(storedSteps),
+  });
 }

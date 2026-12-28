@@ -420,6 +420,9 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   // Learned networks W01a (#12370, 2027-01-29-100000): returns at once while the source org is 'merging'; only a
   // plain device org move deletes the device's learned_network_devices rows and clears NEW's attachment columns.
   'devices.breeze_helper_principal_tokens_device_moved': 'deletes credentials on a device move and leaves them for the registry to repoint during a merge; returns NEW with its org_id intact',
+  // Third-party patch outcomes (#14129, 2027-02-22-100300): returns at once while the source org is 'merging';
+  // only a plain device org move deletes the device's device_broken_installs rows.
+  'devices.breeze_patch_broken_installs_device_moved': 'no-op while OLD.org_id is merging (the merge repoints broken-install records and outcomes together); outside a merge deletes the device\'s device_broken_installs rows; writes nothing on devices, never RAISEs or reverts org_id',
   'devices.breeze_learned_networks_device_moved': 'no-op while OLD.org_id is merging (the merge folds learned_network_devices with its fingerprints); outside a merge deletes the device\'s learned_network_devices rows and nulls the network_attachment_* columns; never RAISEs or reverts org_id',
   // Topology site location W3 (#7887, 2026-12-26-190000): clears NEW.site_assignment_confirmed_at on a site/org
   // change; touches no other column, never RAISEs.

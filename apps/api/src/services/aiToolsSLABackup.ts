@@ -27,11 +27,12 @@ import {
 } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { mfaGatedToolError } from './aiToolMfaGate';
-import { hasSlaTarget, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from './backupSlaSummary';
+import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from './backupSlaSummary';
 import type { AiTool } from './aiTools';
 import { resolveSiteAllowedDeviceIds, runFrozenDeviceIds, SITE_SCOPE_EMPTY_NOTE } from './aiToolsSiteScope';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 
 type SlaHandler = (input: Record<string, unknown>, auth: AuthContext) => Promise<string>;
 
@@ -349,6 +350,7 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
             id: backupSlaConfigs.id,
             targetDevices: backupSlaConfigs.targetDevices,
             targetGroups: backupSlaConfigs.targetGroups,
+            lastEvaluatedAt: backupSlaConfigs.lastEvaluatedAt,
           })
           .from(backupSlaConfigs)
           .where(and(...configConditions)),
@@ -387,6 +389,7 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         activeConfigs: summary.activeConfigs,
         measuredConfigs: summary.measuredConfigs,
         unscopedConfigs: summary.unscopedConfigs,
+        unevaluatedConfigs: summary.unevaluatedConfigs,
         compliantConfigs: summary.compliantConfigs,
         activeBreaches,
         configsWithBreaches: breachedConfigRows.length,
@@ -467,6 +470,9 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         const resolvedSlaOrg = resolveWritableToolOrgId(auth, typeof input.orgId === 'string' && input.orgId ? input.orgId : undefined);
         if (!resolvedSlaOrg.orgId) return JSON.stringify({ error: resolvedSlaOrg.error ?? 'Organization context required' });
         const orgId = resolvedSlaOrg.orgId;
+        // Neither Breeze-managed org (holding, Quick Support) takes configuration.
+        const managedOrg = await managedOrgRefusal(orgId);
+        if (managedOrg) return JSON.stringify({ error: managedOrg.error, code: managedOrg.code });
         if (typeof input.name !== 'string' || input.name.trim().length === 0) {
           return JSON.stringify({ error: 'name is required for create' });
         }
@@ -506,12 +512,21 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         const cc = orgWhere(auth, backupSlaConfigs.orgId);
         if (cc) configConditions.push(cc);
         const [existing] = await db
-          .select({ id: backupSlaConfigs.id, targetDevices: backupSlaConfigs.targetDevices, targetGroups: backupSlaConfigs.targetGroups })
+          .select({
+            id: backupSlaConfigs.id,
+            orgId: backupSlaConfigs.orgId,
+            targetDevices: backupSlaConfigs.targetDevices,
+            targetGroups: backupSlaConfigs.targetGroups,
+          })
           .from(backupSlaConfigs)
           .where(and(...configConditions))
           .limit(1);
 
         if (!existing) return JSON.stringify({ error: 'SLA config not found or access denied' });
+        // Neither Breeze-managed org takes configuration, on update as on
+        // create (same refusal as the HTTP route).
+        const managedOrg = await managedOrgRefusal(existing.orgId);
+        if (managedOrg) return JSON.stringify({ error: managedOrg.error, code: managedOrg.code });
 
         // Judge the scope the row would end up with; legacy empty-scope rows stay
         // editable as long as the update does not touch targets.
@@ -527,6 +542,12 @@ export function registerSLABackupTools(aiTools: Map<string, AiTool>): void {
         if (input.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = Number(input.rtoTargetMinutes);
         if (Array.isArray(input.targetDevices)) updateData.targetDevices = input.targetDevices;
         if (Array.isArray(input.targetGroups)) updateData.targetGroups = input.targetGroups;
+        // A changed scope has not been evaluated yet: not measured until the worker re-checks it.
+        if (slaScopeChanged(
+          existing,
+          Array.isArray(input.targetDevices) ? input.targetDevices : existing.targetDevices,
+          Array.isArray(input.targetGroups) ? input.targetGroups : existing.targetGroups,
+        )) updateData.lastEvaluatedAt = null;
         if (typeof input.alertOnBreach === 'boolean') updateData.alertOnBreach = input.alertOnBreach;
         if (typeof input.isActive === 'boolean') updateData.isActive = input.isActive;
 

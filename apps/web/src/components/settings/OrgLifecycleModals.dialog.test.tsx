@@ -7,6 +7,7 @@ import type { Organization } from './organizationTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));

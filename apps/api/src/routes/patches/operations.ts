@@ -317,6 +317,9 @@ operationsRoutes.get(
         errorMessage: patchJobResults.errorMessage,
         rebootRequired: patchJobResults.rebootRequired,
         rebootedAt: patchJobResults.rebootedAt,
+        // #13202: why the job's restart of the device was held (BitLocker), on
+        // the device's summary row (patchId null); null otherwise.
+        restartHoldReason: patchJobResults.restartHoldReason,
         createdAt: patchJobResults.createdAt
       })
       .from(patchJobResults)

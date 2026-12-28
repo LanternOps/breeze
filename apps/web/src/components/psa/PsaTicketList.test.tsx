@@ -77,13 +77,27 @@ describe('PsaTicketList with the ledger shape GET /psa/tickets returns', () => {
     expect(screen.getByRole('link', { name: '8841' })).toBeInTheDocument();
   });
 
-  it('shows only the title for a row with no external ticket yet', () => {
+  it.each([
+    ['failed', 'Not created'],
+    ['rejected', 'Not created'],
+    ['skipped_no_company', 'Not created'],
+    ['skipped_ambiguous_company', 'Not created'],
+    ['skipped_resolved_before_create', 'Not created'],
+    ['never_attempted', 'Not created yet'],
+    // The request may have reached the PSA already.
+    ['create_in_flight', 'No ticket number'],
+    ['create_outcome_unknown', 'No ticket number'],
+    ['needs_attention', 'No ticket number'],
+    ['handled', 'No ticket number'],
+    ['some_future_state', 'No ticket number'],
+  ])('says what is known for %s without an external ticket, never a number of its own', (createState, label) => {
     render(
       <PsaTicketList
         tickets={[
           row({
             title: 'Ticket 6f1c2b1a',
-            createState: 'failed',
+            createState,
+            lastError: 'psa_rejected',
             externalTicketNumber: null,
             externalTicketUrl: null,
             raw: { externalTicketId: null, externalTicketUrl: null, alertId: 'alert-1', deviceId: null },
@@ -91,8 +105,17 @@ describe('PsaTicketList with the ledger shape GET /psa/tickets returns', () => {
         ]}
       />
     );
-    const tableRow = screen.getByText('Ticket 6f1c2b1a').closest('tr') as HTMLElement;
-    expect(within(tableRow).getByText('Failed')).toBeInTheDocument();
+    const tableRow = screen.getByText(label).closest('tr') as HTMLElement;
+    expect(tableRow).toBeInTheDocument();
+    // A code of the worker, not words for a reader.
+    expect(screen.queryByText(/psa_rejected/)).toBeNull();
+    expect(screen.queryByText(/6f1c2b1a/)).toBeNull();
+  });
+
+  it.each(['never_attempted', 'failed', 'rejected'])('does not claim "not created" for %s once a person chose to create it anyway', (createState) => {
+    render(<PsaTicketList tickets={[row({ externalTicketNumber: null, externalTicketUrl: null, raw: null, createState, createAnywayUsed: true })]} />);
+    expect(screen.getByText('No ticket number')).toBeInTheDocument();
+    expect(screen.queryByText(/^Not created/)).toBeNull();
   });
 
   it('links to the alert when alertId is set and says unlinked when it is not', () => {
@@ -131,7 +154,7 @@ describe('PsaTicketList with the ledger shape GET /psa/tickets returns', () => {
       <PsaTicketList
         tickets={[
           row({ id: 'a', externalTicketNumber: 'CW-1', title: 'Ticket 1' }),
-          row({ id: 'b', externalTicketNumber: null, title: 'Ticket 2', connectionId: null, raw: null }),
+          row({ id: 'b', externalTicketNumber: null, title: 'Ticket 2', connectionId: null, raw: null, createState: 'failed' }),
         ]}
         connections={connections}
       />
@@ -140,15 +163,15 @@ describe('PsaTicketList with the ledger shape GET /psa/tickets returns', () => {
 
     fireEvent.change(search, { target: { value: 'cw-1' } });
     expect(screen.getByRole('link', { name: 'CW-1' })).toBeInTheDocument();
-    expect(screen.queryByText('Ticket 2')).toBeNull();
+    expect(screen.queryByText('Not created')).toBeNull();
 
-    fireEvent.change(search, { target: { value: 'ticket 2' } });
-    expect(screen.getByText('Ticket 2')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'not created' } });
+    expect(screen.getByText('Not created')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'CW-1' })).toBeNull();
 
     fireEvent.change(search, { target: { value: 'connectwise' } });
     expect(screen.getByRole('link', { name: 'CW-1' })).toBeInTheDocument();
-    expect(screen.queryByText('Ticket 2')).toBeNull();
+    expect(screen.queryByText('Not created')).toBeNull();
   });
 
   it('filters on create state', () => {

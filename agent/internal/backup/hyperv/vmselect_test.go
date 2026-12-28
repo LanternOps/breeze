@@ -80,10 +80,11 @@ func TestExportVMWith_BindsEveryStepToResolvedID(t *testing.T) {
 		{
 			name:        "application",
 			consistency: "application",
-			outputs:     []string{testVMID, ""},
+			outputs:     []string{testVMID, "Running", ""},
 			wantScripts: []string{
 				"",
-				"Get-VM -Id '" + testVMID + "' | Export-VM -Path 'D:\\Exp\\it''s'",
+				"(Get-VM -Id '" + testVMID + "').State.ToString()",
+				"Get-VM -Id '" + testVMID + "' | Export-VM -Path 'D:\\Exp\\it''s' -CaptureLiveState CaptureDataConsistentState",
 			},
 		},
 		{
@@ -339,9 +340,9 @@ func TestExportVMWith_CancelledApplicationExportStopsJobWithoutStart(t *testing.
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ps := &fakePS{outputs: []string{testVMID, "", "stopped:1"}}
+	ps := &fakePS{outputs: []string{testVMID, "Running", "", "stopped:1"}}
 	ps.onRun = func(i int, _ context.Context) (string, error) {
-		if i == 1 { // Export-VM
+		if i == 2 { // Export-VM
 			cancel()
 			return "", context.Canceled
 		}
@@ -351,7 +352,7 @@ func TestExportVMWith_CancelledApplicationExportStopsJobWithoutStart(t *testing.
 	if _, _, err := exportVMWith(ctx, ps.runCtx, "web", `D:\Exp`, "application"); err == nil {
 		t.Fatal("expected the cancellation to fail the export")
 	}
-	want := []string{"", sel + " | Export-VM -Path 'D:\\Exp'", stop}
+	want := []string{"", "(" + sel + ").State.ToString()", sel + " | Export-VM -Path 'D:\\Exp' -CaptureLiveState CaptureDataConsistentState", stop}
 	if len(ps.scripts) != len(want) {
 		t.Fatalf("ran %d scripts, want %d: %q", len(ps.scripts), len(want), ps.scripts)
 	}
@@ -360,8 +361,8 @@ func TestExportVMWith_CancelledApplicationExportStopsJobWithoutStart(t *testing.
 			t.Errorf("script %d = %q, want %q", i, ps.scripts[i], want[i])
 		}
 	}
-	if ps.ctxErrs[2] != nil {
-		t.Fatalf("job stop ran on a dead context: %v", ps.ctxErrs[2])
+	if ps.ctxErrs[3] != nil {
+		t.Fatalf("job stop ran on a dead context: %v", ps.ctxErrs[3])
 	}
 }
 
@@ -369,9 +370,9 @@ func TestExportVMWith_CancelledApplicationExportStopsJobWithoutStart(t *testing.
 func TestExportVMWith_ErrorCarriesTheCancelCause(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
-	ps := &fakePS{outputs: []string{testVMID}}
+	ps := &fakePS{outputs: []string{testVMID, "Running"}}
 	ps.onRun = func(i int, _ context.Context) (string, error) {
-		if i == 1 { // Export-VM
+		if i == 2 { // Export-VM
 			cancel(errSentinel)
 			return "", context.Canceled
 		}
@@ -710,13 +711,13 @@ func cancelledAppExport(t *testing.T, stopOut string, stopErr error) error {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ps := &fakePS{outputs: []string{testVMID}}
+	ps := &fakePS{outputs: []string{testVMID, "Running"}}
 	ps.onRun = func(i int, _ context.Context) (string, error) {
 		switch i {
-		case 1: // Export-VM
+		case 2: // Export-VM
 			cancel()
 			return "", context.Canceled
-		case 2: // job stop
+		case 3: // job stop
 			return stopOut, stopErr
 		}
 		return ps.canned(i)

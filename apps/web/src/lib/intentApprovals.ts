@@ -112,6 +112,34 @@ export function isTargetRemovedRefusal(body: unknown): boolean {
   return (body as { reason?: unknown } | null | undefined)?.reason === APPROVAL_TARGET_REMOVED_REASON;
 }
 
+/** Why a request can no longer be decided by this viewer. */
+export type ClosedRequestKind = 'targetRemoved' | 'alreadyDecided' | 'expired' | 'notWaiting';
+
+/**
+ * Reads the refusal body the decide and the assertion-challenge routes give for
+ * a request that is closed: `Expired`, `Already <status>` with a `finalStatus`,
+ * or `Not found` once the request is no longer this viewer's to decide. Null
+ * for any other refusal, such as a `digest_mismatch` or a device that moved.
+ */
+export function closedRequestKind(body: unknown): ClosedRequestKind | null {
+  if (isTargetRemovedRefusal(body)) return 'targetRemoved';
+  const refusal = body as { error?: unknown; finalStatus?: unknown } | null | undefined;
+  if (refusal?.error === 'Expired') return 'expired';
+  if (refusal?.error === 'Not found') return 'notWaiting';
+  if (refusal?.error === 'diagnostic_access_device_moved') return null;
+  return typeof refusal?.finalStatus === 'string' ? 'alreadyDecided' : null;
+}
+
+function closedRequestCopy(body: unknown): string | undefined {
+  switch (closedRequestKind(body)) {
+    case 'targetRemoved': return i18n.t('approvals:errors.targetRemoved');
+    case 'alreadyDecided': return i18n.t('approvals:errors.alreadyDecided');
+    case 'expired': return i18n.t('approvals:errors.expired');
+    case 'notWaiting': return i18n.t('approvals:errors.notWaiting');
+    default: return undefined;
+  }
+}
+
 /** The server's L3 self-approve rejection (approvals.ts, 403). Same remedy as
  *  a missing authenticator: register a device — so it drives the same CTA. */
 export function isStepUpRequired(err: unknown): boolean {
@@ -238,6 +266,11 @@ export function isApproverScopeRequired(err: unknown): boolean {
   return errorToken(err) === 'approver_scope_required';
 }
 
+/** A 403 answered when an organization's own approver decides an action that is the partner's (its invoice, its contract). */
+export function isPartnerApproverRequired(err: unknown): boolean {
+  return errorToken(err) === 'partner_approver_required';
+}
+
 /** Bare machine tokens the decide route emits in `error` (no `code`), mapped to
  *  translated copy. Without this the user is shown the literal token. Keys are
  *  spelled out as literals so the i18n key-usage scanner can see them. */
@@ -246,6 +279,7 @@ export function decideErrorCopy(token: string): string | undefined {
   if (token === 'not_sole_approver') return i18n.t('ai:aiApprovalDialog.notSoleApprover');
   if (token === 'site_ceiling') return i18n.t('ai:aiApprovalDialog.siteCeiling');
   if (token === 'approver_scope_required') return i18n.t('ai:aiApprovalDialog.approverScopeRequired');
+  if (token === 'partner_approver_required') return i18n.t('ai:aiApprovalDialog.partnerApproverRequired');
   // runAction hands `friendly` the body `code` when present, so the MFA
   // refusal (prose `error`, machine `code`) arrives as its code.
   if (token === 'MFA_REQUIRED') return i18n.t('ai:aiApprovalDialog.mfaRequired');
@@ -530,6 +564,17 @@ export async function decideIntentApproval(
       // POSTing. Unlike PamRespondModal, we do NOT submit without a proof:
       // the four_eyes self-approve gate requires L3.
       if (isNoApproverDeviceError(err)) return 'needs_device';
+      // The challenge route answers a closed request (#13572: its target was
+      // removed; or a colleague decided it) with the decide route's own
+      // refusal. That is not a failed verification: report it exactly as the
+      // decide refusal is reported (the toast runAction would show, then the
+      // same ActionError), so every caller's handling of it applies. Nothing
+      // was POSTed.
+      const message = err instanceof AssertionChallengeError ? closedRequestCopy(err.body) : undefined;
+      if (err instanceof AssertionChallengeError && message) {
+        showToast({ type: 'error', message });
+        throw new ActionError(message, err.status, undefined, err.body);
+      }
       throw new CeremonyError(err);
     }
   };
@@ -644,7 +689,8 @@ export async function decideIntentApproval(
       treatUnauthorizedAsError: true,
       // A fresh-factor refusal is a retryable scan, not "register a device".
       friendly: (token: string, _message: string, body?: unknown) => {
-        if (isTargetRemovedRefusal(body)) return i18n.t('approvals:errors.targetRemoved');
+        const closed = closedRequestCopy(body);
+        if (closed) return closed;
         if (token === 'MFA_REQUIRED' && opts?.mfaRequiredMessage) return opts.mfaRequiredMessage;
         if (token === 'reauth_required' && opts?.reauthRequiredMessage) return opts.reauthRequiredMessage;
         // A refused password shares the code's `invalid_credentials` token, but

@@ -9,7 +9,9 @@ import {
   type DbAccessContext,
 } from '../../db';
 import { m365Connections, m365ConsentSessions } from '../../db/schema';
-import { createOrganization, createPartner, createUser } from './db-utils';
+import {
+  assignUserToOrganization, createOrganization, createPartner, createRole, createUser, grantRolePermissions,
+} from './db-utils';
 import { beginConsentFinalization } from '../../services/m365ControlPlane/connectionService';
 import { hashTenantHint } from '../../services/m365ControlPlane/consentSessionService';
 
@@ -34,6 +36,10 @@ async function seedFixture() {
       orgId: org.id,
       email: `m365-consent-rls-${Date.now()}@example.com`,
     });
+    // Finalization re-checks that the session user may still finish consent.
+    const role = await createRole({ scope: 'organization', orgId: org.id, partnerId: partner.id });
+    await grantRolePermissions(role.id, [{ resource: 'organizations', action: 'write' }]);
+    await assignUserToOrganization(user.id, org.id, role.id);
     const [connection] = await db.insert(m365Connections).values({
       orgId: org.id,
       userId: null,

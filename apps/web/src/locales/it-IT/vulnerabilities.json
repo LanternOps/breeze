@@ -51,9 +51,9 @@
       "devices_other": "Dispositivi ({{count}} rilevamenti)"
     },
     "selection": {
-      "selectAll": "Seleziona tutto",
-      "selectAllAria": "Seleziona tutti i rilevamenti",
-      "deselectAllAria": "Deseleziona tutti i rilevamenti",
+      "selectAll": "Seleziona tutti quelli aperti",
+      "selectAllAria": "Seleziona tutti i rilevamenti aperti",
+      "deselectAllAria": "Deseleziona tutti i rilevamenti aperti",
       "selectFindingAria": "Seleziona il rilevamento su {{deviceName}}",
       "selected": "{{count}} selezionati",
       "selected_one": "{{count}} selezionato",
@@ -84,6 +84,43 @@
       "accepted": "accettato",
       "mitigated": "mitigato",
       "patched": "patch applicata"
+    }
+  },
+  "outcome": {
+    "nothingScheduled": "Nessuna installazione pianificata",
+    "scheduled_one": "{{count}} installazione pianificata per {{findings}}",
+    "scheduled_other": "{{count}} installazioni pianificate per {{findings}}",
+    "findings_one": "{{count}} rilevamento",
+    "findings_other": "{{count}} rilevamenti",
+    "withQueued": "{{text}} ({{count}} già in coda)",
+    "withSkipped": "{{text}}; {{count}} ignorati: {{reasons}}",
+    "installsWait": "Ogni installazione attende nella scheda Patch del suo dispositivo.",
+    "openInstalls": "Apri le installazioni di questo dispositivo",
+    "partialRemediate": "Interrotto dopo {{done}} rilevamenti su {{total}}. Almeno {{scheduled}} sono stati pianificati, forse anche alcuni del gruppo non riuscito. Riprovando non viene messa in coda una seconda installazione se una è già in coda.",
+    "partialAccepted": "Interrotto dopo {{done}} rilevamenti su {{total}}. Almeno {{succeeded}} accettati; gli altri non sono stati elaborati. Ricarica la pagina prima di riprovare.",
+    "partialMitigated": "Interrotto dopo {{done}} rilevamenti su {{total}}. Almeno {{succeeded}} mitigati; gli altri non sono stati elaborati. Ricarica la pagina prima di riprovare.",
+    "accepted": "{{count}} accettati",
+    "mitigated": "{{count}} mitigati",
+    "riskAccepted": "Rischio accettato",
+    "markedMitigated": "Contrassegnato come mitigato",
+    "reopened": "Rilevamento riaperto",
+    "tooManyForTicket": "Seleziona al massimo {{limit}} rilevamenti per ticket ({{count}} selezionati). Viene creato un ticket per organizzazione: dividere la richiesta creerebbe duplicati.",
+    "ticketsCreated_one": "Ticket creato",
+    "ticketsCreated_other": "{{count}} ticket creati (uno per organizzazione)",
+    "skipReasons": {
+      "not_found": "rilevamento non trovato",
+      "device_not_found": "dispositivo non trovato",
+      "site_access_denied": "accesso al sito negato",
+      "org_access_denied": "accesso all’organizzazione negato",
+      "not_open": "vulnerabilità non aperta",
+      "no_available_patch": "nessuna patch disponibile",
+      "patch_not_approved": "patch non approvata",
+      "queue_failed": "impossibile mettere in coda l’installazione",
+      "tenant_inactive": "organizzazione o partner non attivo",
+      "restore_point_policy_failed": "impossibile determinare il criterio dei punti di ripristino del sistema",
+      "held_version": "versione trattenuta",
+      "ticket_create_failed": "impossibile creare il ticket",
+      "unknown": "sconosciuto"
     }
   },
   "kevBadge": {
@@ -306,6 +343,8 @@
         "detail_one": "{{count}} rilevamento aperto con gravità critica",
         "detail_other": "{{count}} rilevamenti aperti con gravità critica"
       },
+      "label": "Totali delle vulnerabilità",
+      "loadFailed": "Impossibile caricare i totali delle vulnerabilità.",
       "kev": {
         "label": "Esposizione KEV",
         "detail": "{{count}} CVE con sfruttamento noto · {{deviceText}}",

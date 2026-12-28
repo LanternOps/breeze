@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { isS3Configured, getPresignedUrl, isS3NotFound } from '../../services/s3Storage';
 import { binaryS3Key, binaryStoreDir } from '../../services/binaryStores';
 import { getBinarySource, getGithubViewerUrl, VIEWER_FILENAMES } from '../../services/binarySource';
+import { nodeReadableStream, publicDownloadResponse } from '../../services/publicDownloadResponses';
 
 export const viewerDownloadRoutes = new Hono();
 
@@ -52,10 +53,8 @@ viewerDownloadRoutes.get('/download/:platform', async (c) => {
   const filePath = join(viewerDir, filename);
 
   let fileStat: ReturnType<typeof statSync>;
-  let stream: ReturnType<typeof createReadStream>;
   try {
     fileStat = statSync(filePath);
-    stream = createReadStream(filePath);
   } catch (err) {
     const isNotFound = err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT';
     if (!isNotFound) {
@@ -72,32 +71,27 @@ viewerDownloadRoutes.get('/download/:platform', async (c) => {
     );
   }
 
-  const webStream = new ReadableStream({
-    start(controller) {
-      stream.on('data', (chunk: string | Buffer) => {
-        const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-        controller.enqueue(new Uint8Array(bytes));
-      });
-      stream.on('end', () => {
-        controller.close();
-      });
-      stream.on('error', (err) => {
+  // Back-pressured bridge, counted against the process-wide cap on public
+  // download responses in flight.
+  return publicDownloadResponse(
+    c,
+    () => {
+      const stream = createReadStream(filePath);
+      stream.once('error', (err) => {
+        // A client that hangs up cancels the body, which destroys the file
+        // stream with an AbortError: not a read fault.
+        if (err?.name === 'AbortError') return;
         console.error(`[viewer-download] Stream error while serving ${filename}:`, err);
-        controller.error(err);
       });
+      return nodeReadableStream(stream);
     },
-    cancel() {
-      stream.destroy();
+    {
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Length': String(fileStat.size),
+        'Cache-Control': 'no-cache',
+      },
     },
-  });
-
-  return new Response(webStream, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      'Content-Disposition': `attachment; filename="${filename}"`,
-      'Content-Length': String(fileStat.size),
-      'Cache-Control': 'no-cache',
-    },
-  });
+  );
 });

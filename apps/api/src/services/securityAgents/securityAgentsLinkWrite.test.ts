@@ -141,7 +141,7 @@ describe('service backstop: addFeatureLink / updateFeatureLink (#6960)', () => {
   it('updateFeatureLink applies the same backstop inside its transaction', async () => {
     const existing = { id: 'link-1', configPolicyId: POLICY_ID, featureType: 'security_agents', featurePolicyId: null, inlineSettings: DISABLED };
     const tx = {
-      select: () => ({ from: () => ({ where: () => ({ limit: async () => [existing] }) }) }),
+      select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async () => [existing] }) }) }) }),
       update: vi.fn(() => { throw new Error('must not write'); }),
     };
     const executor = { transaction: async (fn: (t: unknown) => unknown) => fn(tx) } as any;

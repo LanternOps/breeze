@@ -120,6 +120,19 @@ With `auto`, the API decides in this order:
 
 Scan state is keyed by **(device, scan path)**. Scanning `D:\` no longer resets the `C:\` baseline, pollutes its hot-directory list, or becomes the snapshot a `C:\` preview would delete from.
 
+### Automatic scans
+
+When a device reports a disk usage of 85% or more, the API queues a full `baseline` scan of the system volume by itself, with the trigger `threshold`. It does so at most once a day: a device that has had a scan of any kind in the last 24 hours gets no automatic one. A person can start a scan at any time.
+
+Self-hosted servers can change both values on the API:
+
+| Variable | Default | Range | Description |
+|----------|---------|-------|-------------|
+| `FILESYSTEM_ANALYSIS_DISK_THRESHOLD` | `85` | 50–100 | Disk usage in percent from which automatic scans start. |
+| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` | 5–1440 | Minutes without any scan before an automatic one starts. |
+
+A value outside its range is ignored and the default applies.
+
 ### Resumable state
 
 Long baseline scans checkpoint into `device_filesystem_scan_state`: which directories are done and which are pending. If the scan is interrupted (agent restart, network drop, timeout), the next `auto` or `baseline` scan of the **same volume** resumes from the checkpoint rather than starting over.
@@ -566,9 +579,9 @@ Audit actions: `device.filesystem.cleanup.preview`, `device.filesystem.cleanup.e
 
 ## Troubleshooting
 
-### "No filesystem analysis available yet" (404)
+### `GET /devices/:id/filesystem` returns `data: null`
 
-No snapshot exists for **this volume**. Run `POST /devices/:id/filesystem/scan` with the volume's `path` and wait for it to complete. Scanning another volume does not help -- snapshots are per scan path.
+No snapshot exists for **this volume**. The route answers `200` with `{ "success": true, "data": null, "scanPath": "..." }`. Earlier versions answered `404` with "No filesystem analysis available yet"; `404` now means only that the device was not found. Run `POST /devices/:id/filesystem/scan` with the volume's `path` and wait for it to complete. Scanning another volume does not help -- snapshots are per scan path.
 
 ### "No filesystem snapshot available. Run a scan first." (404 on cleanup-preview)
 

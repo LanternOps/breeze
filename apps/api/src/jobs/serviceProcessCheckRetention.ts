@@ -17,24 +17,17 @@
 import { Job, Queue, Worker } from 'bullmq';
 import { sql } from 'drizzle-orm';
 
-import * as dbModule from '../db';
-import { extractRowCount } from '../db/rowCount';
 import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
-
-const { db } = dbModule;
-const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
-  if (typeof dbModule.withSystemDbAccessContext !== 'function') {
-    throw new Error('[ServiceProcessCheckRetention] withSystemDbAccessContext is not available — DB module may not have loaded correctly');
-  }
-  return dbModule.withSystemDbAccessContext(fn);
-};
+import { jobRetentionDays, pruneInCtidBatches, warnOnRetentionBacklog } from './retentionBatch';
 
 const QUEUE_NAME = 'service-process-check-retention';
 const BATCH_SIZE = 10000;
+/** Batches per run (10,000,000 rows); a larger backlog drains over later runs. */
+const MAX_BATCHES = 1000;
 const MAX_RETENTION_DAYS = 365;
 
 export function clampRetentionDays(value: number): number {
@@ -82,32 +75,28 @@ export function createServiceProcessCheckRetentionWorker(): Worker<RetentionJobD
   return new Worker<RetentionJobData>(
     QUEUE_NAME,
     async (job: Job<RetentionJobData>) => {
-      return runWithSystemDbAccess(async () => {
-        const retentionDays = clampRetentionDays(job.data.retentionDays ?? DEFAULT_RETENTION_DAYS);
-        // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
-        const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
-        const startedAt = Date.now();
+      // No context wrapper: pruneInCtidBatches commits each batch in its own
+      // short system transaction (see retentionBatch.ts), and a run stops
+      // after MAX_BATCHES, leaving the rest for the next run.
+      const retentionDays = jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
+      // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
+      const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+      const startedAt = Date.now();
 
-        let deleted = 0;
-        for (;;) {
-          const result = await db.execute(sql`
-            DELETE FROM service_process_check_results
-            WHERE ctid IN (
-              SELECT ctid FROM service_process_check_results
-              WHERE "timestamp" < ${cutoff}
-              LIMIT ${BATCH_SIZE}
-            )
-          `);
-          const n = extractRowCount(result);
-          deleted += n;
-          if (n < BATCH_SIZE) break;
-        }
-
-        const durationMs = Date.now() - startedAt;
-        console.log(`[ServiceProcessCheckRetention] Pruned ${deleted} check results older than ${retentionDays} days in ${durationMs}ms`);
-        recordRetentionRun('service_process_check_retention', { rowsDeleted: deleted });
-        return { retentionDays, deleted, durationMs };
+      const result = await pruneInCtidBatches({
+        table: 'service_process_check_results',
+        where: sql`"timestamp" < ${cutoff}`,
+        batchSize: BATCH_SIZE,
+        maxBatches: MAX_BATCHES,
+        label: 'serviceProcessCheckRetention.prune',
       });
+      const deleted = result.deleted;
+
+      const durationMs = Date.now() - startedAt;
+      console.log(`[ServiceProcessCheckRetention] Pruned ${deleted} check results older than ${retentionDays} days in ${durationMs}ms`);
+      warnOnRetentionBacklog('[ServiceProcessCheckRetention]', 'service_process_check_results', result);
+      recordRetentionRun('service_process_check_retention', { rowsDeleted: deleted, incomplete: result.hasMore });
+      return { retentionDays, deleted, durationMs, batches: result.batches, hasMore: result.hasMore };
     },
     { connection: getBullMQConnection(), concurrency: 1 }
   );

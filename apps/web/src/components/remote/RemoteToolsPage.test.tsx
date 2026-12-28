@@ -7,7 +7,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 
 vi.mock('@/stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));
 
@@ -69,6 +69,16 @@ afterEach(() => {
 
 const renderPage = () =>
   render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="windows" />);
+
+describe('RemoteToolsPage on a narrow screen', () => {
+  it('wraps the header and scrolls the tabs in their own strip, so the page is not wider than the window', async () => {
+    renderPage();
+    const tab = await screen.findByRole('button', { name: 'Terminal' });
+    expect(tab.parentElement).toHaveClass('overflow-x-auto');
+    expect(tab).toHaveClass('shrink-0');
+    expect(screen.getByTestId('remote-tools-header')).toHaveClass('flex-wrap');
+  });
+});
 
 describe('RemoteToolsPage tab hash persistence (#4512)', () => {
   it('activates the Terminal tab on mount when the URL hash is #terminal', async () => {
@@ -553,14 +563,14 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     ).length;
   const taskListFetches = () =>
     fetchMock.mock.calls.filter(
-      ([url, init]) => String(url).endsWith('/tasks') && !(init as RequestInit | undefined)?.method,
+      ([url, init]) => String(url).includes('/tasks?') && !(init as RequestInit | undefined)?.method,
     ).length;
 
   function route(mutationSuffix: string, mutation: Response) {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST' && url.endsWith(mutationSuffix)) return mutation;
       if (url.includes('/processes?')) return statusResponse({ data: [PROCESS] }, 200);
-      if (url.endsWith('/tasks')) return statusResponse({ data: [TASK] }, 200);
+      if (url.includes('/tasks?')) return statusResponse({ data: [TASK] }, 200);
       return makeResponse();
     });
   }
@@ -576,7 +586,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
   }
 
   it('kill failure toasts the server reason, keeps the confirm dialog open, and does not refetch', async () => {
-    route('/processes/4242/kill', statusResponse({ error: 'Access is denied' }, 500));
+    route('/processes/4242/kill', statusResponse({ error: 'Access is denied', code: 'agent_said_no' }, 500));
     await confirmKill();
 
     await waitFor(() =>

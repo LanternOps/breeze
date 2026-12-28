@@ -12,7 +12,7 @@ PSA (Professional Services Automation) integrations connect Breeze to the ticket
   Built-in alert tickets support **ConnectWise Manage only** and are **off per connection**. They require the partner's bound connection in external ticketing mode. General bidirectional ticket sync is not available. Other PSAs can use [webhooks and the Partner API](#other-psas-and-middleware).
 </Aside>
 
-You manage PSA connections from **Integrations → PSA**. The tab is deep-linkable at `/integrations#psa`.
+You manage PSA connections from **Settings → Integrations → PSA**. The tab is deep-linkable at `/integrations#psa`.
 
 <Aside>
   PSA connections are backed by a dedicated database table with encrypted credential storage. Credentials are encrypted at rest using AES-256-GCM before they are written to the database, and they are never returned in API responses — only a `hasCredentials` indicator is exposed.
@@ -46,7 +46,7 @@ A partner-wide connection is visible to any partner-scope user — but the ticke
 ## Connecting a PSA Platform
 
 <Steps>
-1. Open **Integrations → PSA** (or go straight to `/integrations#psa`) and click **Add connection**.
+1. Open **Settings → Integrations → PSA** (or go straight to `/integrations#psa`) and click **Add connection**.
 
 2. Give the connection a **name** (for example, "ConnectWise — Contoso") and choose the **provider** from the dropdown. A short hint under the provider field describes the credentials that provider expects.
 
@@ -103,7 +103,7 @@ The PSA tab lists every connection with its provider, name, and status. You can 
 | Action | What it does |
 |--------|--------------|
 | **Edit** | Open the connection to change its name or credentials, or to test it |
-| **Pause / Resume** | Toggle the connection between `active` and `paused` |
+| **Pause / Resume** | Stop or restart new alert tickets. While a connection is paused, tickets that already exist are still updated and closed, and the connection test and company import still work. After **Resume**, alerts from the pause get their tickets if they are still open and inside the look-back window (24 hours by default). A ticket that was already waiting when you paused gets a new 24-hour window for its retries |
 | **Delete** | Remove the connection permanently |
 
 Connection status is one of:
@@ -111,8 +111,7 @@ Connection status is one of:
 | Status | Meaning |
 |--------|---------|
 | **Active** | The connection is enabled |
-| **Paused** | The connection and its credentials are retained but marked inactive |
-| **Error** | The most recent test failed |
+| **Paused** | No new alert tickets are created. The connection and its credentials are retained |
 
 <Aside type="caution">
   Deleting a connection cannot be undone. If the connection is currently active, Breeze warns you before deleting.
@@ -156,7 +155,7 @@ General bidirectional ticket sync and manual full-sync runs are not available. L
 
 <BetaNote feature="psa_alert_tickets" />
 
-The **Alert tickets** card lives at **Integrations → PSA**, on the bound ConnectWise Manage connection. Settings are **partner-wide; there is no per-organization override**. Managing them requires full-partner access, organization write permission, and MFA.
+The **Alert tickets** card lives at **Settings → Integrations → PSA**, on the bound ConnectWise Manage connection. Settings are **partner-wide; there is no per-organization override**. Managing them requires full-partner access, organization write permission, and MFA.
 
 ### Activate alert tickets
 

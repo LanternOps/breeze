@@ -13,6 +13,7 @@ import {
 } from '../../middleware/auth';
 import { sendCommandToAgentAwaitResult } from '../../services/agentCommandAwait';
 import { hasPermission, PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { agentOnAnotherProcess } from '../../middleware/apiSlotRouting';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 
 export const sessionsRoutes = new Hono();
@@ -174,6 +175,12 @@ sessionsRoutes.get(
       return c.json({ error: 'Device not found' }, 404);
     }
     if (!device.agentId) return c.json({ error: 'Device has no enrolled agent' }, 409);
+
+    // The answer comes back on the agent's socket, so the request runs on the
+    // process that holds it (#13656 W3a2).
+    if (agentOnAnotherProcess(c, device.agentId)) {
+      return c.json({ error: 'agent offline' }, 502);
+    }
 
     const awaitResult = await sendCommandToAgentAwaitResult(
       device.agentId,

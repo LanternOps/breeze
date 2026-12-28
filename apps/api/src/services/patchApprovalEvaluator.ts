@@ -22,6 +22,8 @@
  */
 
 import type { PatchIneligibleReason } from '@breeze/shared';
+import { heldForDevice, type HeldVersion, type HeldVersionIndex } from './patchHolds/match';
+import { patchProviderKey } from './patchOutcomes/providerKey';
 import { canonicalAppRuleKey, isNonWindowsFeatureUpdate, policyAppRuleSchema, type RingFeatureUpdates } from '@breeze/shared/validators';
 import { captureException } from './sentry';
 
@@ -105,6 +107,18 @@ export interface ApprovalEvaluationConfig {
    * 'ring_reference_invalid', manual approvals included.
    */
   ringReferenceInvalid?: boolean;
+  /**
+   * The ring's "hold a failing version" switch (`patch_policies.hold_failing_versions`,
+   * #14133). True when there is no ring, and for a job snapshot or ring read
+   * that predates the column (the column defaults to on).
+   */
+  holdFailingVersions: boolean;
+  /**
+   * The ring's "restore the previous version when an update removes the app"
+   * switch (`patch_policies.restore_previous_on_missing`, #14133). Same
+   * defaulting as `holdFailingVersions`.
+   */
+  restorePreviousOnMissing: boolean;
 }
 
 /** @deprecated Use ApprovalEvaluationConfig — kept for existing importers. */
@@ -175,11 +189,15 @@ function normalizeCategorySet(list: string[] | undefined): Set<string> {
  * Categories are canonicalized on both sides so 'definition'/'definitions'
  * reconcile, consistent with categoryRule matching. Semantics:
  *  - excludeCategories: a patch whose category is in it is dropped. A
- *    null-category patch cannot be in the set, so it is never excluded.
+ *    null-category patch (its device has not reported a category) may be in
+ *    an excluded category, so an active exclude list drops it too until its
+ *    device reports one.
  *  - categories (allowlist): when non-empty, only patches whose category is in
  *    it survive. A null-category patch matches no allowlist entry, so an active
  *    allowlist drops it — the same fail-closed narrowing posture as the other
  *    gates (a patch that can't prove it belongs is not auto-installed).
+ *  Both override a manual approval, so an unknown category never carries a
+ *  patch past either list.
  *  - both empty/absent: no filtering (legacy jobs).
  * Exclude wins over include if a category is (mis)configured in both.
  */
@@ -194,8 +212,10 @@ export function isCategoryAllowed(
 
   const canon = category ? canonicalizePatchCategory(category) : null;
 
-  if (canon !== null && exclude.has(canon)) return false;
-  if (include.size > 0) return canon !== null && include.has(canon);
+  // An active list and no category: the patch cannot show it is allowed.
+  if (canon === null) return false;
+  if (exclude.has(canon)) return false;
+  if (include.size > 0) return include.has(canon);
   return true;
 }
 
@@ -423,6 +443,24 @@ export function evaluateAppRule(
 const APP_RULE_VERDICT_RANK: Record<AppRuleVerdict, number> = { allowed: 0, held: 1, blocked: 2 };
 
 /**
+ * Whether a candidate is offered at a version held for the partner (#14133,
+ * spec §8.4). Pure: `held` is the index `loadHeldVersions` loaded for the org.
+ * `version` must be THIS device's own offered version
+ * (`device_patches.available_version`), never the shared row's; an unknown one
+ * is held when the package has any held version. A patch that is not a winget
+ * package is never held here.
+ */
+export function heldVersionVerdict(
+  patch: { source: string; externalId: string | null; version: string | null },
+  held: HeldVersionIndex,
+): { verdict: AppRuleVerdict; hold: HeldVersion | null } {
+  const key = patchProviderKey({ source: patch.source, externalId: patch.externalId });
+  if (!key) return { verdict: 'allowed', hold: null };
+  const hold = heldForDevice(held, key, patch.version);
+  return hold ? { verdict: 'held', hold } : { verdict: 'allowed', hold: null };
+}
+
+/**
  * Worst verdict across several rule sets (`blocked` > `held` > `allowed`).
  * Used while app rules are read from both the Update Ring and the policy link
  * (#8184): a candidate is denied if either set denies it.
@@ -520,7 +558,9 @@ export type PatchApprovalDecision =
    * is held until it can.
    */
   | { denied: 'held_by_deferral'; holdUntil: Date | null }
-  | { denied: Exclude<PatchIneligibleReason, 'not_outstanding' | 'superseded' | 'blocked_by_source' | 'blocked_by_category' | 'blocked_by_app_rule' | 'blocked_by_feature_update_policy' | 'device_not_in_org' | 'held_by_deferral' | 'ring_reference_invalid' | 'unsupported_user_scope'> };
+  /** Somebody deferred the patch; null = without an end date. */
+  | { denied: 'deferred_by_decision'; holdUntil: Date | null }
+  | { denied: Exclude<PatchIneligibleReason, 'not_outstanding' | 'superseded' | 'blocked_by_source' | 'blocked_by_category' | 'blocked_by_app_rule' | 'held_version' | 'blocked_by_feature_update_policy' | 'device_not_in_org' | 'held_by_deferral' | 'deferred_by_decision' | 'ring_reference_invalid' | 'unsupported_user_scope'> };
 
 export function evaluatePatchApproval(
   patch: PatchCandidate,
@@ -541,7 +581,9 @@ export function decidePatchApproval(
   categoryRuleMap: Map<string, CategoryRule>,
   ringAutoApprove: RingAutoApproveConfig,
   now: Date,
-  declinedSet: Set<string> = new Set()
+  declinedSet: Set<string> = new Set(),
+  /** Fleet-wide read-only counts pass `quiet`: no log line per held patch. Never changes the decision. */
+  opts: { quiet?: boolean; deferred?: ReadonlyMap<string, Date | null> } = {}
 ): PatchApprovalDecision {
   const MANUAL: PatchApprovalDecision = { denied: 'awaiting_manual_approval' };
 
@@ -550,6 +592,14 @@ export function decidePatchApproval(
   // later re-approval into the two sets, so a patch is in at most one.
   if (declinedSet.has(patch.patchId)) {
     return { denied: 'explicitly_declined' };
+  }
+
+  // Priority 0b: a person deferred it, and the date has not come. Like the
+  // decline it beats every rule of the ring; a newer approval has already
+  // taken it out of this map (patchManualDecisions.ts).
+  const deferredUntil = opts.deferred?.get(patch.patchId);
+  if (deferredUntil !== undefined) {
+    return { denied: 'deferred_by_decision', holdUntil: deferredUntil };
   }
 
   // Priority 1: Manual approval
@@ -570,6 +620,23 @@ export function decidePatchApproval(
   // Priority 1 (an explicit manual approval) installs it.
   if (isNonWindowsFeatureUpdate(patch)) {
     return MANUAL;
+  }
+
+  // An update with no category at all: its device has not reported one and
+  // no curated catalog entry gives one. `patch.category` is the effective
+  // category (patchSeverityOverlay.ts): a curated third-party entry's, else
+  // this device's own; shared values older reports left on Windows Update,
+  // Apple, Linux, custom and uncurated third-party rows are not read. Every
+  // agent sends a category with each report of every source, so this is a
+  // row its device has not reported since devices kept their own category.
+  // Without a category, a category rule that holds it for manual approval
+  // cannot match and the ring's severity or third-party setting would
+  // approve it, so none of them applies until the device reports again. A
+  // manual approval (above) still approves it here and a decline still wins;
+  // the ring's category lists and feature-update policy, applied before this
+  // (patchEligibility.ts), still hold a row with no category.
+  if (!patch.category) {
+    return { denied: 'awaiting_device_report' };
   }
 
   // Priority 2: Category rule. The virtual 'third_party_app' category was
@@ -615,7 +682,7 @@ export function decidePatchApproval(
       }
     }
     const deferralDays = rule.deferralDaysOverride ?? ringConfig.deferralDays;
-    const hold = deferralHold(patch, deferralDays, now, 'category');
+    const hold = deferralHold(patch, deferralDays, now, 'category', opts);
     if (hold.held) {
       return { denied: 'held_by_deferral', holdUntil: hold.until };
     }
@@ -645,7 +712,7 @@ export function decidePatchApproval(
       if (!ringAutoApprove.thirdPartyApps) {
         return MANUAL;
       }
-      const tpHold = deferralHold(patch, ringAutoApprove.thirdPartyDeferralDays ?? ringAutoApprove.deferralDays, now, 'ring');
+      const tpHold = deferralHold(patch, ringAutoApprove.thirdPartyDeferralDays ?? ringAutoApprove.deferralDays, now, 'ring', opts);
       if (tpHold.held) {
         return { denied: 'held_by_deferral', holdUntil: tpHold.until };
       }
@@ -665,7 +732,7 @@ export function decidePatchApproval(
     } else if (!ringAutoApprove.severities.includes(patch.severity as string)) {
       return MANUAL;
     }
-    const osHold = deferralHold(patch, ringAutoApprove.deferralDays, now, 'ring');
+    const osHold = deferralHold(patch, ringAutoApprove.deferralDays, now, 'ring', opts);
     if (osHold.held) {
       return { denied: 'held_by_deferral', holdUntil: osHold.until };
     }
@@ -715,7 +782,8 @@ export function deferralHold(
   patch: PatchCandidate,
   deferralDays: number,
   now: Date,
-  source: 'policy' | 'category' | 'ring'
+  source: 'policy' | 'category' | 'ring',
+  opts: { quiet?: boolean } = {}
 ): { held: false } | { held: true; until: Date | null } {
   if (deferralDays <= 0) return { held: false };
 
@@ -747,14 +815,16 @@ export function deferralHold(
     // broken first-seen fallback (e.g. the column dropped from the select, a
     // malformed timestamp) is distinguishable in logs from the routine
     // "this source has no releaseDate at all" case.
-    const reason = ageAnchor
-      ? `its ${anchorLabel} value is unparseable`
-      : firstSeenFallback
-        ? 'it has no releaseDate and no first-seen fallback timestamp'
-        : 'it has no releaseDate';
-    console.warn(
-      `[PatchApproval] patch ${patch.patchId} held: ${source} deferral of ${deferralDays} day(s) configured but ${reason}, so it cannot prove its age`
-    );
+    if (!opts.quiet) {
+      const reason = ageAnchor
+        ? `its ${anchorLabel} value is unparseable`
+        : firstSeenFallback
+          ? 'it has no releaseDate and no first-seen fallback timestamp'
+          : 'it has no releaseDate';
+      console.warn(
+        `[PatchApproval] patch ${patch.patchId} held: ${source} deferral of ${deferralDays} day(s) configured but ${reason}, so it cannot prove its age`
+      );
+    }
     return { held: true, until: null };
   }
 

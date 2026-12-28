@@ -17,7 +17,7 @@ import { readFile } from 'node:fs/promises';
 import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { db, withSystemDbAccessContext } from '../../db';
 import {
   alertRules,
   alertTemplates,
@@ -508,10 +508,6 @@ describe('reinstall candidates — clears and the CHECK', () => {
 
 // ─── Wiring: enrollment and the hardware report ────────────────────────────
 
-function agentRequestContext(orgId: string): DbAccessContext {
-  return { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], currentPartnerId: null };
-}
-
 async function makeEnrollmentKey(place: Place, rawKey: string) {
   await withSystemDbAccessContext(async () => {
     await db.insert(enrollmentKeys).values({
@@ -586,14 +582,13 @@ describe('reinstall candidates — wiring', () => {
 
     const app = new Hono();
     app.use('*', async (c, next) => {
-      c.set('agent', { deviceId: source.id, agentId: source.agentId, orgId: tenant.orgB.orgId, siteId: tenant.orgB.siteId, role: 'agent' } as never);
+      c.set('agent', { deviceId: source.id, agentId: source.agentId, orgId: tenant.orgB.orgId, siteId: tenant.orgB.siteId, partnerId: null, role: 'agent' } as never);
       await next();
     });
     app.route('/agents', inventoryRoutes);
-    const put = (body: unknown) => withDbAccessContext(agentRequestContext(tenant.orgB.orgId), async () =>
-      app.request(`/agents/${source.agentId}/hardware`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      }));
+    const put = async (body: unknown) => app.request(`/agents/${source.agentId}/hardware`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
 
     expect((await put({ cpuModel: 'x', systemUuid: `{${UUID_SWAPPED.toUpperCase()}}` })).status).toBe(200);
     const flag = await waitFor(() => flagOf(source.id), (f) => f.target !== null);
@@ -869,14 +864,13 @@ describe('reinstall candidates — no retroactive fleet sweep (finding 3)', () =
        WHERE id = ${established.id}::uuid`);
     const app = new Hono();
     app.use('*', async (c, next) => {
-      c.set('agent', { deviceId: established.id, agentId: established.agentId, orgId: tenant.orgB.orgId, siteId: tenant.orgB.siteId, role: 'agent' } as never);
+      c.set('agent', { deviceId: established.id, agentId: established.agentId, orgId: tenant.orgB.orgId, siteId: tenant.orgB.siteId, partnerId: null, role: 'agent' } as never);
       await next();
     });
     app.route('/agents', inventoryRoutes);
-    const res = await withDbAccessContext(agentRequestContext(tenant.orgB.orgId), async () =>
-      app.request(`/agents/${established.agentId}/hardware`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cpuModel: 'x', systemUuid: UUID }),
-      }));
+    const res = await app.request(`/agents/${established.agentId}/hardware`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cpuModel: 'x', systemUuid: UUID }),
+    });
     expect(res.status).toBe(200);
     await sleep(500);
     expect((await flagOf(established.id)).target).toBeNull();

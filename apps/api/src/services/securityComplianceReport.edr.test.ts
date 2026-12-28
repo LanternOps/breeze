@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // #12726: every integration behind these fixtures' agent rows is connected.
 // The disconnected case runs on real Postgres in
 // edrCoverageDisconnectedIntegration.integration.test.ts.
+vi.mock('./uacInterceptionCount', () => ({ countUacInterception: vi.fn(async () => ({ windowsDevices: 0, enabledDevices: 0 })) }));
 vi.mock('./securityIntegrationDisconnect', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./securityIntegrationDisconnect')>()),
   activeIntegrationIds: vi.fn(async (_vendor: string, ids: readonly string[]) => new Set(ids)),

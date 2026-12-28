@@ -186,13 +186,24 @@ describe('AgentCreateFlow — header, footer and cancel', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-cancel'));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  it('Cancel asks before it discards what was entered', async () => {
+    mockEndpoints();
+    const { onCancel } = renderFlow();
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Night watch' } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-cancel'));
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('agent-create-flow-discard-confirm'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('AgentCreateFlow — flows as agent tools (#5220)', () => {
-  it('agent picker lists a manual flow and not a schedule flow', async () => {
+  it('agent picker lists a Tier-1 manual flow, and not a schedule flow or a flow an agent cannot start (#13208)', async () => {
     flowsFixture = [
-      { id: 'f1', slug: 'restart-spooler', name: 'Restart spooler', status: 'enabled', effectiveTier: 3, triggerType: 'manual' },
-      { id: 'f2', slug: 'nightly', name: 'Nightly', status: 'enabled', effectiveTier: 3, triggerType: 'schedule' },
+      { id: 'f1', slug: 'restart-spooler', name: 'Restart spooler', status: 'enabled', effectiveTier: 1, triggerType: 'manual' },
+      { id: 'f2', slug: 'nightly', name: 'Nightly', status: 'enabled', effectiveTier: 1, triggerType: 'schedule' },
+      { id: 'f3', slug: 'wipe', name: 'Wipe', status: 'enabled', effectiveTier: 3, triggerType: 'manual' },
     ];
     mockEndpoints();
     renderFlow();
@@ -202,6 +213,7 @@ describe('AgentCreateFlow — flows as agent tools (#5220)', () => {
     fireEvent.click(await screen.findByTestId('capability-toggle-automations_reports'));
     expect(await screen.findByTestId('operation-row-flow__restart-spooler')).toBeInTheDocument();
     expect(screen.queryByTestId('operation-row-flow__nightly')).toBeNull();
+    expect(screen.queryByTestId('operation-row-flow__wipe')).toBeNull();
   });
 });
 
@@ -656,7 +668,10 @@ describe('AgentCreateFlow — Create posts the same body buildAgentSaveBody woul
       expect(fetchMock.mock.calls.some(([url, init]) => url === '/ai/agents' && (init as RequestInit | undefined)?.method === 'POST')).toBe(true),
     );
     const draft = { ...draftFrom(null, { ownerScope: 'partner', kind: 'triage' }), name: 'Parity bot' };
-    const expected = buildAgentSaveBody(draft, { isCreate: true, orgId: null });
+    // #13236 W2: catalog loaded and a partner draft (no ceiling question), so
+    // the flow sends the live chosen set: nothing ticked, [].
+    const expected = buildAgentSaveBody(draft, { isCreate: true, orgId: null, toolCapabilitiesChosen: draft.toolCapabilitiesChosen });
+    expect(expected.toolCapabilitiesChosen).toEqual([]);
     expect(postBody()).toEqual(expected);
   });
 });
@@ -791,5 +806,41 @@ describe('AgentCreateFlow — tool permission cap (#13113)', () => {
     );
     expect((postBody().toolAllowlist as string[]).length).toBe(MAX + 1);
     expect(screen.queryByText(/Too big/)).toBeNull();
+  });
+});
+
+// #13236 W2 (T2.12) — a header ticked to "all" in the guided flow is recorded
+// as chosen in full, and the create body carries it.
+describe('AgentCreateFlow — toolCapabilitiesChosen (#13236 W2)', () => {
+  async function tickHeaderAndCreate(): Promise<void> {
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Triage bot' } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    fireEvent.click(await screen.findByTestId('capability-checkbox-services_startup'));
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    await screen.findByTestId('ai-agent-limit-runs');
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url, init]) => url === '/ai/agents' && (init as RequestInit | undefined)?.method === 'POST')).toBe(true),
+    );
+  }
+
+  it('the create body carries the capability id after a header tick', async () => {
+    mockEndpoints();
+    renderFlow();
+    await tickHeaderAndCreate();
+    const body = postBody();
+    expect(body.toolAllowlist).toEqual(['manage_services:restart', 'manage_services:stop']);
+    expect(body.toolCapabilitiesChosen).toEqual(['services_startup']);
+  });
+
+  it('an organization draft whose ceiling failed to load sends no toolCapabilitiesChosen key', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
+    mockEndpoints({ ceilingStatus: 500 });
+    renderFlow({ defaultOwnerScope: 'organization', partnerBaselineKinds: new Set(['triage']) });
+    await tickHeaderAndCreate();
+    const body = postBody();
+    expect(body.ownerScope).toBe('organization');
+    expect(body).not.toHaveProperty('toolCapabilitiesChosen');
   });
 });

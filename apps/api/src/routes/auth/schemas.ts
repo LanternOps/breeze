@@ -180,6 +180,7 @@ const STEP_UP_OPERATIONS = [
   'parked_device_assign',
   'parked_device_assign_bulk',
   'pre_assignment_enable',
+  'holding_area_technician_access_enable',
   'deploy_key_mint',
   'deploy_key_rotate',
   'ai_script_lane_grant',
@@ -197,6 +198,9 @@ const STEP_UP_OPERATIONS = [
   'device_reattach',
   'device_tpm_baseline_accept',
   'wisp_acknowledge_failures',
+  'recovery_key_reveal',
+  'recovery_credential_mint',
+  'user_move_org',
 ] as const satisfies readonly Exclude<
   StepUpOperation,
   'enroll_first_factor' | 'sso_reauth_manage_factor' | 'approval_decide'
@@ -274,6 +278,12 @@ export const preAssignmentEnableStepUpResource = z.object({
   partnerId: z.string().uuid(),
   enabled: z.literal(true),
 });
+// Turning ON holding-area triage by technicians (#8318 §9, wave H): bound to
+// the partner, and only ever to enabled=true (turning it off needs no step-up).
+export const holdingAreaTechnicianAccessEnableStepUpResource = z.object({
+  partnerId: z.string().uuid(),
+  enabled: z.literal(true),
+});
 // Minting a holding-area deploy key (#8318 wave D-1): bound to the partner,
 // the image label and the key's limits (lifetime, uses, parked cap, source
 // networks), under the same rules the route applies. Rotating one: bound to
@@ -306,6 +316,15 @@ const scriptLaneWideningResource = z.object({
   unattendedAllowedClasses: z.array(z.string()),
   maxUnattendedPerHour: z.number().int().min(0).max(100),
   protectedResourcesEmptied: z.boolean(),
+  // The protected resources the save leaves in force, bounded like the policy
+  // routes' own protectedResources input. Required: a resource without it
+  // cannot name what the grant approves.
+  protectedResources: z.object({
+    services: z.array(z.string().trim().max(200)).max(200),
+    paths: z.array(z.string().trim().max(500)).max(200),
+    registryKeys: z.array(z.string().trim().max(500)).max(200),
+    deviceTags: z.array(z.string().trim().max(100)).max(200),
+  }),
   // reviewerModel retired (W08, #7606). Non-strict object: a cached client that
   // still sends it has the key stripped, and the digest is computed server-side
   // from explicitly picked fields on both the mint and the redeem side.
@@ -421,7 +440,28 @@ export const wispAcknowledgeFailuresStepUpResource = z.object({
     ),
   reason: z.string().trim().min(1).max(500),
 }).strict();
-const stepUpResource = z.union([wispAcknowledgeFailuresStepUpResource, deployKeyMintStepUpResource, deployKeyRotateStepUpResource, deviceTpmBaselineAcceptStepUpResource, deviceReattachStepUpResource, wispGrantStepUpResource, callerVerificationAdministrativeStepUpResource, rollbackStepUpResource, maintenanceStepUpResource, moveOrgStepUpResource, parkedAssignStepUpResource, parkedBulkAssignStepUpResource, scriptLaneStepUpResource, partnerScriptCeilingStepUpResource, partnerMcpProposalCeilingStepUpResource, topologyArmStepUpResource, preAssignmentEnableStepUpResource, unattestedRestoreStepUpResource, autopayChargeNowStepUpResource, partnerPaymentSettingsStepUpResource, autopayRequestRecipientStepUpResource, orgPaymentSettingsStepUpResource, forceRebootStepUpResource]);
+// Recovery secrets (middleware/provenSecondFactor.ts). Strict and first in the
+// union below, so no looser member swallows or trims them.
+export const recoveryKeyRevealStepUpResource = z.object({
+  deviceId: z.string().uuid(),
+  keyId: z.string().uuid(),
+}).strict();
+export const recoveryCredentialMintStepUpResource = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('bmr_token'), snapshotId: z.string().uuid() }).strict(),
+  z.object({ kind: z.literal('bmr_recovery'), snapshotId: z.string().uuid() }).strict(),
+  z.object({ kind: z.literal('bmr_recovery_code'), recoveryId: z.string().uuid() }).strict(),
+]);
+// #12683 member move into an organization (spec D2). `.strict()` and FIRST in
+// `stepUpResource`, like the Wisp resources: a looser member must not match
+// first and strip `roleId` or `siteIds` before the digest. Mirrors the move
+// route's body: `siteIds` omitted or null is every site, `[]` is refused.
+export const userMoveOrgStepUpResource = z.object({
+  userId: z.string().uuid(),
+  orgId: z.string().uuid(),
+  roleId: z.string().uuid(),
+  siteIds: z.array(z.string().uuid()).min(1).nullable().optional(),
+}).strict();
+const stepUpResource = z.union([userMoveOrgStepUpResource, recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource, wispAcknowledgeFailuresStepUpResource, deployKeyMintStepUpResource, deployKeyRotateStepUpResource, deviceTpmBaselineAcceptStepUpResource, deviceReattachStepUpResource, wispGrantStepUpResource, callerVerificationAdministrativeStepUpResource, rollbackStepUpResource, maintenanceStepUpResource, moveOrgStepUpResource, parkedAssignStepUpResource, parkedBulkAssignStepUpResource, scriptLaneStepUpResource, partnerScriptCeilingStepUpResource, partnerMcpProposalCeilingStepUpResource, topologyArmStepUpResource, preAssignmentEnableStepUpResource, holdingAreaTechnicianAccessEnableStepUpResource, unattestedRestoreStepUpResource, autopayChargeNowStepUpResource, partnerPaymentSettingsStepUpResource, autopayRequestRecipientStepUpResource, orgPaymentSettingsStepUpResource, forceRebootStepUpResource]);
 export const mfaStepUpSchema = z.discriminatedUnion('method', [
   z.object({
     method: z.literal('totp'),
@@ -490,7 +530,7 @@ export const TERMS_VERSION = 'v1';
 export const REFRESH_COOKIE_NAME = 'breeze_refresh_token';
 export const REFRESH_COOKIE_PATH = '/api/v1/auth';
 export const REFRESH_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
-export const INVITE_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+export const INVITE_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days; the stored invite's lifetime is STAFF_INVITE_GRANT_TTL_SECONDS (services/staffInviteGrant.ts)
 export const CSRF_HEADER_NAME = 'x-breeze-csrf';
 export const CSRF_COOKIE_NAME = 'breeze_csrf_token';
 export const CSRF_COOKIE_PATH = '/';

@@ -15,10 +15,11 @@ import {
 import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import {
   fleetScope,
-  fleetTimeFiltersSchema,
+  fleetReportFiltersSchema,
   listFleetTimeStatus,
   FleetTimeForbidden,
 } from '../services/timeSync/fleet';
+import { listFleetTimeDomains } from '../services/timeSync/fleetDomains';
 import {
   exportCurrentTimeCsv,
   exportHistoryTimeCsv,
@@ -129,13 +130,21 @@ async function csvResponse(
 }
 timeStatusRoutes.get(
   '/',
-  zValidator('query', fleetTimeFiltersSchema),
+  zValidator('query', fleetReportFiltersSchema),
   async (c) =>
     c.json(await listFleetTimeStatus(c.req.valid('query'), c.get('auth'))),
 );
+// The domains of the same devices, with their numbers. `page` and `limit` count
+// domains here; the other filters are those of the list.
+timeStatusRoutes.get(
+  '/domains',
+  zValidator('query', fleetReportFiltersSchema),
+  async (c) =>
+    c.json(await listFleetTimeDomains(c.req.valid('query'), c.get('auth'))),
+);
 timeStatusRoutes.get(
   '/export',
-  zValidator('query', fleetTimeFiltersSchema),
+  zValidator('query', fleetReportFiltersSchema),
   async (c) => {
     const q = c.req.valid('query'),
       auth = c.get('auth');

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { DispatchOutcome } from '../services/agentCommandRelay';
+import { BACKUP_APP_CACHE_EXCLUSIONS } from '@breeze/shared';
 
 // Mock db module — backupWorker uses `import * as dbModule from '../db'`
 // then destructures: `const { db } = dbModule;`
@@ -18,10 +19,28 @@ const mockDb = {
 };
 
 vi.mock('../db', () => ({
+  withDbTransactionIfHeld: async (fn: () => Promise<unknown>) => fn(),
   db: mockDb,
   withSystemDbAccessContext: undefined,
   runOutsideDbContext: <T>(fn: () => T): T => fn(),
   SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, partnerId: null },
+}));
+
+const seedDispatch = vi.hoisted(() => ({
+  prepareSeedDispatch: vi.fn(),
+  stampSeedDispatch: vi.fn(),
+  checkSeedDelivery: vi.fn(),
+}));
+vi.mock('../services/backupSeedBlock', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/backupSeedBlock')>()), ...seedDispatch,
+}));
+const seedCatchUpDue = vi.hoisted(() => vi.fn());
+vi.mock('../services/backupJobCreation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/backupJobCreation')>()), seedCatchUpDue,
+}));
+vi.mock('../services/backupProgressiveSeedingFlag', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/backupProgressiveSeedingFlag')>()),
+  checkSeedDelivery: seedDispatch.checkSeedDelivery,
 }));
 
 const cleanupExpiredSnapshotsMock = vi.fn();
@@ -139,10 +158,11 @@ describe('resolveBackupTargets', () => {
 
   it('returns file targets unchanged, omitting excludes when not configured', async () => {
     // No excludes key at all — the agent treats a missing field as "fall back
-    // to locally-configured excludes", so the worker must not invent one.
+    // to locally-configured excludes", so the worker must not invent one
+    // (with application caches skipped, the built-in list is the one it sends).
     const result = await resolveBackupTargets(
       'file',
-      { paths: ['/data', '/etc'] },
+      { paths: ['/data', '/etc'], skipAppCaches: false },
       'device-id'
     );
     expect(result).toEqual([
@@ -158,7 +178,7 @@ describe('resolveBackupTargets', () => {
     // Explicit [] means "no exclusions for this run" on the agent side.
     const result = await resolveBackupTargets(
       'file',
-      { paths: ['/data'], excludes: [] },
+      { paths: ['/data'], excludes: [], skipAppCaches: false },
       'device-id'
     );
     expect(result).toEqual([
@@ -172,6 +192,7 @@ describe('resolveBackupTargets', () => {
       {
         paths: ['C:\\Users'],
         excludes: ['*.tmp', 'node_modules/**', '**/AppData/Local/Temp/**'],
+        skipAppCaches: false,
       },
       'device-id'
     );
@@ -184,6 +205,74 @@ describe('resolveBackupTargets', () => {
         },
       },
     ]);
+  });
+
+  describe('application caches (#14580)', () => {
+    it('appends the built-in cache patterns when the setting is absent (a policy saved before #14580)', async () => {
+      const result = await resolveBackupTargets(
+        'file',
+        { paths: ['C:\\Users'], excludes: ['*.log'] },
+        'device-id'
+      );
+      expect(result).toEqual([
+        {
+          commandType: 'backup_run',
+          payload: { paths: ['C:\\Users'], excludes: ['*.log', ...BACKUP_APP_CACHE_EXCLUSIONS] },
+        },
+      ]);
+    });
+
+    it('appends them when the setting is on', async () => {
+      const result = await resolveBackupTargets(
+        'file',
+        { paths: ['C:\\Users'], excludes: ['*.log'], skipAppCaches: true },
+        'device-id'
+      );
+      expect(result[0]!.payload.excludes).toEqual(['*.log', ...BACKUP_APP_CACHE_EXCLUSIONS]);
+    });
+
+    it('sends the built-in list alone when the policy has no exclusions of its own', async () => {
+      const omitted = await resolveBackupTargets('file', { paths: ['/home'] }, 'device-id');
+      expect(omitted[0]!.payload.excludes).toEqual([...BACKUP_APP_CACHE_EXCLUSIONS]);
+      const empty = await resolveBackupTargets('file', { paths: ['/home'], excludes: [] }, 'device-id');
+      expect(empty[0]!.payload.excludes).toEqual([...BACKUP_APP_CACHE_EXCLUSIONS]);
+    });
+
+    it('does not repeat a built-in pattern the policy already lists', async () => {
+      const result = await resolveBackupTargets(
+        'file',
+        { paths: ['C:\\Users'], excludes: ['**/AppData/Local/Temp/**', 'AppData/Local/Microsoft/Olk/EBWebView/**'] },
+        'device-id'
+      );
+      const excludes = result[0]!.payload.excludes as string[];
+      expect(excludes.slice(0, 2)).toEqual(['**/AppData/Local/Temp/**', 'AppData/Local/Microsoft/Olk/EBWebView/**']);
+      expect(excludes.filter((p) => p === '**/AppData/Local/Temp/**')).toHaveLength(1);
+      expect(excludes).not.toContain('**/AppData/Local/Microsoft/Olk/EBWebView/**');
+      expect(excludes).toHaveLength(2 + BACKUP_APP_CACHE_EXCLUSIONS.length - 2);
+    });
+
+    it("sends only the policy's own patterns when the setting is off", async () => {
+      const result = await resolveBackupTargets(
+        'file',
+        { paths: ['C:\\Users'], excludes: ['*.log'], skipAppCaches: false },
+        'device-id'
+      );
+      expect(result[0]!.payload).toEqual({ paths: ['C:\\Users'], excludes: ['*.log'] });
+    });
+
+    it('never adds them to a whole-machine system image backup', async () => {
+      mockDb.select.mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ osType: 'windows' }]),
+        }),
+      });
+      const result = await resolveBackupTargets(
+        'system_image',
+        { includeSystemState: true, wholeMachine: true, excludes: ['/pagefile.sys'] },
+        'device-id'
+      );
+      expect(result[0]!.payload.excludes).toEqual(['/pagefile.sys']);
+    });
   });
 
   it('returns system_image target', async () => {
@@ -637,7 +726,7 @@ describe('resolveBackupTargets', () => {
     try {
       const result = await resolveBackupTargets(
         'file',
-        { paths: ['C:\\Users', '', null as unknown as string, '   '] },
+        { paths: ['C:\\Users', '', null as unknown as string, '   '], skipAppCaches: false },
         'device-id'
       );
       expect(result[0]!.payload).toEqual({ paths: ['C:\\Users'] });
@@ -660,7 +749,7 @@ describe('resolveBackupTargets', () => {
   });
 
   it('trims surrounding whitespace off dispatched paths', async () => {
-    const result = await resolveBackupTargets('file', { paths: ['  C:\\Users  '] }, 'device-id');
+    const result = await resolveBackupTargets('file', { paths: ['  C:\\Users  '], skipAppCaches: false }, 'device-id');
     expect(result).toEqual([
       { commandType: 'backup_run', payload: { paths: ['C:\\Users'] } },
     ]);
@@ -688,7 +777,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 5, skippedIdentities: 2, blockedIdentities: 1,
-      retiredSwept: 1, orphansSwept: 2, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 1, orphansSwept: 2, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     const result = await processCleanupExpiredSnapshots();
@@ -709,6 +798,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
       gcBlockedIdentities: 1,
       gcRetiredSwept: 1,
       gcOrphansSwept: 2,
+      gcUnrecordedKept: 0,
       gcDeferredIdentities: 0,
       gcUnreachableIdentities: 0,
     });
@@ -749,7 +839,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     const result = await processCleanupExpiredSnapshots();
@@ -766,6 +856,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
       gcBlockedIdentities: 0,
       gcRetiredSwept: 0,
       gcOrphansSwept: 0,
+      gcUnrecordedKept: 0,
       gcDeferredIdentities: 0,
       gcUnreachableIdentities: 0,
     });
@@ -792,7 +883,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 5, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     await expect(processCleanupExpiredSnapshots()).rejects.toThrow(/1 snapshot row delete\(s\) failed/);
@@ -810,7 +901,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     };
     const okSweep = {
       deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     };
 
     it('walks orgs in id order starting at the retention cursor, wrapping around to the ones before it', async () => {
@@ -1029,11 +1120,23 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     encryption: false,
   };
   let configRow: Record<string, unknown> = CONFIG_ROW;
-  const updateLog: Array<{ table: unknown; payload: Record<string, unknown> }> = [];
+  let manifestVersion: number | null = null;
+  let seedVersion: number | null = null;
+  let seedSeriesRows: unknown[] = [];
+  let stampedOrdinal: number | null = null;
+  let boundSeries: string | null = null;
+  let attestedRows: unknown[] = [];
+  let ordinaryRows: {id: string; snapshotId: string; manifestSha256: string; manifestKey: string; manifestSize: number}[] = [];
+  const updateLog: Array<{ table: unknown; payload: Record<string, unknown>; where?: unknown }> = [];
   let helperProtocols: { backupWriteProtocolVersion: number | null; backupIntegrityProtocolVersion: number | null } = REPORTED_OLD_HELPER;
   let jobStatusRows: Array<{ status: string }> = [];
   let catchUpJobRows: Array<Record<string, unknown>> = [];
   let catchUpClaimRows: Array<{ id: string }> = [{ id: 'job-1' }];
+  // The suites below pin exact payload bytes, so the default job runs with
+  // application caches NOT skipped (#14580); the #14580 case overrides it.
+  const DEFAULT_MODE_TARGETS = { paths: ['/data'], skipAppCaches: false };
+  let jobModeTargets: Record<string, unknown> = DEFAULT_MODE_TARGETS;
+  const selectWhereLog: Array<{ keys: string[]; where: unknown }> = [];
 
   // Route every db.select() call by the shape of its column-selector argument
   // (all these queries hit different tables/columns, real schema refs — not
@@ -1054,26 +1157,39 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         rows = catchUpJobRows; // #11013: the row a catch-up dispatch re-validates
       } else if (keys.includes('featureLinkId')) {
         // job mode lookup
-        rows = jobRowVisible ? [{ featureLinkId: null, backupMode: 'file', modeTargets: { paths: ['/data'] } }] : [];
+        rows = jobRowVisible ? [{ featureLinkId: null, backupMode: 'file', modeTargets: jobModeTargets,
+          ...(keys.includes('seedOrdinal') ? {seedOrdinal: stampedOrdinal} : {}) }] : [];
       } else if (keys.length === 2 && keys.includes('id') && keys.includes('snapshotId')) {
         rows = []; // D18 W01: stampDispatchPinAndIdentity's base-candidate lookup — no eligible base by default
       } else if (keys.includes('retirementId')) {
         // #6351: stampDispatchPinAndIdentity's fallback-reason probe — runs
         // only when no base was selected, and only feeds the log line.
         rows = [];
-      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
-        rows = []; // helper-capability read: an older helper (legacy base selection)
+      } else if (keys[0] === 'seedSeriesId' && (keys.length === 1 || (keys.length === 2 && keys[1] === 'seedOrdinal'))) {
+        rows = [{ seedSeriesId: boundSeries, ...(keys.includes('seedOrdinal') ? {seedOrdinal: stampedOrdinal} : {}) }];
+      } else if (keys.includes('integrityVersion') && keys.includes('incarnationStartedAt')) {
+        rows = seedVersion === null ? [] : [{ manifestVersion, seedVersion, integrityVersion: 1, incarnationStartedAt: null }];
+      } else if (keys.includes('manifestSha256')) {
+        rows = updateLog.some(u => u.payload.closeReason === 'base_lost') ? ordinaryRows : attestedRows;
+      } else if (keys.includes('ordinal') && keys.includes('base')) {
+        rows = seedSeriesRows;
+      } else if (keys.length === 1 && keys[0] === 'id' && seedVersion === 2) {
+        rows = []; // no retirement
+      } else if (keys.length === 1 && keys[0] === 'id' && updateLog.some(u => u.payload.closeReason === 'base_lost')) {
+        // The following run sees the ordinary full backup from the preceding dispatch.
+        rows = ordinaryRows.length ? [] : [{id: 'prior-complete'}];
       } else {
         throw new Error(`unexpected select shape: ${JSON.stringify(keys)}`);
       }
       return {
         from: vi.fn().mockReturnValue({
           innerJoin: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnThis(),
+            where: vi.fn().mockReturnValue({limit: vi.fn().mockResolvedValue(rows)}),
             leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockResolvedValue(rows),
-                }),
+              where: vi.fn((where: unknown) => {
+                selectWhereLog.push({ keys, where });
+                return { orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) };
               }),
             }),
           }),
@@ -1082,9 +1198,12 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
               limit: vi.fn().mockResolvedValue(rows),
             }),
           }),
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue(rows),
-            for: vi.fn().mockResolvedValue(rows),
+          where: vi.fn((where: unknown) => {
+            selectWhereLog.push({ keys, where });
+            return {
+              limit: vi.fn().mockResolvedValue(rows),
+              for: vi.fn().mockResolvedValue(keys[0] === 'id' && ordinaryRows.length ? ordinaryRows : rows),
+            };
           }),
         }),
       };
@@ -1094,8 +1213,8 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
   function wireUpdates() {
     mockDb.update.mockImplementation(((table: unknown) => ({
       set: (payload: Record<string, unknown>) => ({
-        where: () => {
-          updateLog.push({ table, payload });
+        where: (where?: unknown) => {
+          updateLog.push({ table, payload, where });
           // Awaitable as-is, and `.returning()`-able for the conditional writes.
           const settled = Promise.resolve([]) as Promise<unknown[]> & { returning?: () => Promise<unknown[]> };
           settled.returning = async () => catchUpClaimRows;
@@ -1108,16 +1227,98 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
   beforeEach(() => {
     vi.clearAllMocks();
     updateLog.length = 0;
+    selectWhereLog.length = 0;
     helperProtocols = REPORTED_OLD_HELPER;
     configRow = CONFIG_ROW;
+    manifestVersion = null;
+    seedVersion = null;
+    seedSeriesRows = [];
+    stampedOrdinal = null;
+    boundSeries = null;
+    attestedRows = [];
+    ordinaryRows = [];
     jobStatusRows = [];
     catchUpJobRows = [];
     catchUpClaimRows = [{ id: 'job-1' }];
+    jobModeTargets = DEFAULT_MODE_TARGETS;
     wireSelects();
     wireUpdates();
     agentRelayMock.isAgentConnectedAnywhere.mockReset();
     agentRelayMock.isAgentConnectedAnywhere.mockResolvedValue(true);
     agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+  });
+
+  it('a dispatched file backup carries the built-in cache exclusions when its job does not turn them off (#14580)', async () => {
+    jobModeTargets = { paths: ['/data'], excludes: ['*.log'] };
+    expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+    const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0] as unknown as [string, { type: string; payload: Record<string, unknown> }];
+    expect(command.type).toBe('backup_run');
+    expect(command.payload.excludes).toEqual(['*.log', ...BACKUP_APP_CACHE_EXCLUSIONS]);
+  });
+
+  it("a dispatched file backup carries only the policy's own exclusions when they are turned off (#14580)", async () => {
+    jobModeTargets = { paths: ['/data'], excludes: ['*.log'], skipAppCaches: false };
+    expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+    const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0] as unknown as [string, { payload: Record<string, unknown> }];
+    expect(command.payload.excludes).toEqual(['*.log']);
+  });
+
+  describe('writes address the job row the payload describes, not the id alone', () => {
+    // Every string reachable from a drizzle condition (column names, bound values).
+    function conditionStrings(node: unknown, seen = new Set<unknown>(), acc: string[] = []): string[] {
+      if (typeof node === 'string') { acc.push(node); return acc; }
+      if (node === null || typeof node !== 'object' || seen.has(node)) return acc;
+      seen.add(node);
+      for (const value of Array.isArray(node) ? node : Object.values(node as Record<string, unknown>)) {
+        conditionStrings(value, seen, acc);
+      }
+      return acc;
+    }
+
+    it.each([null, 0, 1, 2])('filters v4 bases before sorting for manifest protocol %s', async (version) => {
+      seedVersion = 0;
+      manifestVersion = version;
+      await __testOnly.processDispatchBackup(DATA as never);
+      const query = selectWhereLog.find(entry => entry.keys.includes('manifestSha256'));
+      expect(query).toBeDefined();
+      expect(conditionStrings(query!.where).some(value => value.includes('manifestFormatVersion'))).toBe(version !== 1);
+    });
+
+    it('fails a job for a missing config only where the row has the queued org, device and configuration', async () => {
+      configRow = undefined as unknown as Record<string, unknown>;
+
+      await __testOnly.processDispatchBackup(DATA as any);
+
+      const failed = updateLog.find((entry) => entry.payload.status === 'failed');
+      expect(failed).toBeDefined();
+      const strings = conditionStrings(failed!.where);
+      expect(strings).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+    });
+
+    it('fails a job whose command reached no agent only where the row has the queued org, device and configuration', async () => {
+      agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'offline' });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await __testOnly.processDispatchBackup(DATA as any);
+
+      const failed = updateLog.filter((entry) => entry.payload.status === 'failed');
+      expect(failed.length).toBeGreaterThan(0);
+      for (const entry of failed) {
+        expect(conditionStrings(entry.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+      }
+      warn.mockRestore();
+    });
+
+    it('fails a job that could not be queued again while waiting only where the row has the queued org, device and configuration', async () => {
+      helperProtocols = UNREPORTED_HELPER;
+      enqueueCapabilityWaitMock.mockRejectedValueOnce(new Error('queue unavailable'));
+
+      await expect(__testOnly.processDispatchBackup(DATA as any)).rejects.toThrow('queue unavailable');
+
+      const failed = updateLog.filter((entry) => entry.payload.status === 'failed');
+      expect(failed).toHaveLength(1);
+      expect(conditionStrings(failed[0]!.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+    });
   });
 
   describe('missed-schedule catch-up (#11013)', () => {
@@ -1201,6 +1402,20 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         expect(updateLog.some((u) => 'catchUpUntil' in u.payload)).toBe(false);
       });
 
+      it('checks a seed hold even on an immediate reconnect before claiming the job', async () => {
+        vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+        try {
+          agentRelayMock.isAgentConnectedAnywhere.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+          seedCatchUpDue.mockResolvedValueOnce(false);
+          const result = await __testOnly.processDispatchBackup({...DATA, catchUpUntil: hoursFromNow(20)} as never);
+          expect(result).toEqual({dispatched: false});
+          expect(seedCatchUpDue).toHaveBeenCalledWith(expect.objectContaining({catchUpDispatch: true}));
+          expect(updateLog.some(u => u.payload.catchUpUntil === null)).toBe(false);
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+
       it('dispatches at once when the agent connected while the row was being stamped', async () => {
         // A connect whose sweep ran before the stamp committed saw nothing to run.
         agentRelayMock.isAgentConnectedAnywhere
@@ -1218,6 +1433,20 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
 
     describe('a catch-up dispatch queued by the reconnect sweep', () => {
       const CATCH_UP = { ...DATA, catchUpDispatch: true as const, catchUpUntil: hoursFromNow(3) };
+
+      it('leaves the catch-up pending if the locked series check refuses it', async () => {
+        vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+        try {
+          catchUpJobRows = [pendingCatchUpRow()];
+          seedCatchUpDue.mockResolvedValueOnce(false);
+          expect(await __testOnly.processDispatchBackup(CATCH_UP as never)).toEqual({dispatched: false});
+          expect(seedCatchUpDue).toHaveBeenCalledWith(CATCH_UP);
+          expect(updateLog.some(u => u.payload.catchUpUntil === null)).toBe(false);
+          expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
 
       it('claims the row and sends the backup once the agent is connected', async () => {
         catchUpJobRows = [pendingCatchUpRow()];
@@ -1294,6 +1523,51 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
         expect(updateLog.some((u) => u.payload.status === 'failed'
           && String(u.payload.errorLog).startsWith('Catch-up cancelled:'))).toBe(true);
+      });
+
+      // Every string reachable from a drizzle condition (column names, bound values).
+      function whereStrings(node: unknown, seen = new Set<unknown>(), acc: string[] = []): string[] {
+        if (typeof node === 'string') { acc.push(node); return acc; }
+        if (node === null || typeof node !== 'object' || seen.has(node)) return acc;
+        seen.add(node);
+        for (const value of Array.isArray(node) ? node : Object.values(node as Record<string, unknown>)) {
+          whereStrings(value, seen, acc);
+        }
+        return acc;
+      }
+
+      it('reads the row it re-checks by the queued org, device and configuration, not the id alone', async () => {
+        catchUpJobRows = [pendingCatchUpRow()];
+
+        await __testOnly.processDispatchBackup(CATCH_UP as any);
+
+        const read = selectWhereLog.find((entry) => entry.keys.includes('catchUpUntil'));
+        expect(read).toBeDefined();
+        expect(whereStrings(read!.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+      });
+
+      it('cancels a job whose policy no longer applies only where the row has the queued org, device and configuration', async () => {
+        catchUpJobRows = [pendingCatchUpRow()];
+        resolveBackupConfigForDeviceMock.mockResolvedValue(null);
+
+        await __testOnly.processDispatchBackup(CATCH_UP as any);
+
+        const failed = updateLog.filter((u) => u.payload.status === 'failed');
+        expect(failed).toHaveLength(1);
+        expect(whereStrings(failed[0]!.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
+      });
+
+      it('cancels a job whose catch-up was switched off only where the row has the queued org, device and configuration', async () => {
+        catchUpJobRows = [pendingCatchUpRow()];
+        resolveBackupConfigForDeviceMock.mockResolvedValue(currentPolicy({
+          settings: { schedule: { frequency: 'daily', time: '05:00', runMissedBackupsOnConnect: false } },
+        }));
+
+        await __testOnly.processDispatchBackup(CATCH_UP as any);
+
+        const failed = updateLog.filter((u) => u.payload.status === 'failed');
+        expect(failed).toHaveLength(1);
+        expect(whereStrings(failed[0]!.where)).toEqual(expect.arrayContaining(['job-1', 'org-1', 'device-1', 'config-1']));
       });
 
       it('waits for the next sweep, not a second queue, while the helper has not reported', async () => {
@@ -1452,6 +1726,225 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
 
       expect(enqueueCapabilityWaitMock).toHaveBeenCalledTimes(1);
       expect(updateLog.some((u) => u.payload.errorLog === UPDATE_REQUIRED)).toBe(false);
+    });
+
+    it('keeps a stamped file job waiting across another unknown report', async () => {
+      const {CommandDeliveryDeferredError} = await import('../services/commandDeliveryRefusal');
+      configRow = S3_CONFIG_ROW;
+      helperProtocols = CAPABLE_HELPER;
+      stampedOrdinal = 1;
+      jobStatusRows = [{status: 'pending'}];
+      seedDispatch.checkSeedDelivery.mockRejectedValueOnce(new CommandDeliveryDeferredError('waiting'));
+      try {
+        expect(await __testOnly.processDispatchBackup({...DATA, capabilityWaitAttempt: 1} as never))
+          .toEqual({dispatched: false});
+        expect(seedDispatch.checkSeedDelivery).toHaveBeenCalledWith(DATA.jobId, DATA.deviceId);
+        expect(enqueueCapabilityWaitMock).toHaveBeenCalledOnce();
+        expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+      } finally {
+        seedDispatch.checkSeedDelivery.mockReset();
+      }
+    });
+
+    it('waits for a fresh helper report if seed capability becomes unknown before relay', async () => {
+      const {CommandDeliveryDeferredError} = await import('../services/commandDeliveryRefusal');
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        seedVersion = 1;
+        seedDispatch.prepareSeedDispatch.mockResolvedValueOnce({seriesId: null, featureLinkId: null, backupMode: 'file'});
+        seedDispatch.stampSeedDispatch.mockResolvedValueOnce({protocolVersion: 1, seriesId: 'series', ordinal: 1});
+        seedDispatch.checkSeedDelivery.mockRejectedValueOnce(new CommandDeliveryDeferredError('waiting'));
+        writeDeliveryMock.broker.mockImplementationOnce((async ({payload}: {payload: Record<string, unknown>}) =>
+          ({mode: 'brokered', reason: 'ok', payload})) as never);
+        expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({dispatched: false});
+        expect(enqueueCapabilityWaitMock).toHaveBeenCalledOnce();
+        expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+        expect(updateLog.some(u => ['cancelled', 'failed'].includes(String(u.payload.status)))).toBe(false);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.each([null, 'helper_downgraded'])('rechecks seed delivery before relay (refusal %s)', async (refusal) => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        seedVersion = 1;
+        const plan = { seriesId: null, featureLinkId: null, backupMode: 'file' };
+        const block = { protocolVersion: 1, seriesId: 'series', ordinal: 1 };
+        seedDispatch.prepareSeedDispatch.mockResolvedValueOnce(plan);
+        seedDispatch.stampSeedDispatch.mockResolvedValueOnce(block);
+        seedDispatch.checkSeedDelivery.mockResolvedValueOnce(refusal);
+        writeDeliveryMock.broker.mockImplementationOnce((async ({ payload }: { payload: Record<string, unknown> }) => ({
+          mode: 'brokered', reason: 'ok', payload: { ...payload, storageSession: { version: 1 } },
+        })) as never);
+
+        const result = await __testOnly.processDispatchBackup(DATA as never);
+        expect(seedDispatch.prepareSeedDispatch).toHaveBeenCalledWith(mockDb, expect.objectContaining({
+          jobId: DATA.jobId, deviceId: DATA.deviceId, configId: DATA.configId, orgId: DATA.orgId,
+          payload: { paths: ['/data'] },
+        }));
+        expect(seedDispatch.stampSeedDispatch).toHaveBeenCalledWith(mockDb, plan, null);
+        expect(seedDispatch.checkSeedDelivery).toHaveBeenCalledWith(DATA.jobId, DATA.deviceId);
+        expect(result).toEqual({ dispatched: !refusal });
+        if (refusal) expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+        else expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledWith('agent-1', expect.objectContaining({
+          payload: expect.objectContaining({ seed: block }),
+        }));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('accepts capability two but keeps new trials off until retention is ready and handles an in-flight downgrade', async () => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        seedVersion = 2;
+        ordinaryRows = [{id: 'base', snapshotId: 'prior', manifestSha256: 'a'.repeat(64), manifestKey: 'key', manifestSize: 1}];
+        attestedRows = ordinaryRows;
+        seedDispatch.prepareSeedDispatch.mockResolvedValueOnce({seriesId: null, featureLinkId: null, backupMode: 'file'});
+        seedDispatch.stampSeedDispatch.mockResolvedValueOnce({autoSlice: true, seriesId: null, ordinal: 1});
+        seedDispatch.checkSeedDelivery.mockResolvedValueOnce('ordinary');
+        writeDeliveryMock.broker.mockImplementationOnce((async ({payload}: {payload: Record<string, unknown>}) => ({
+          mode: 'brokered', reason: 'ok', payload: {...payload, storageSession: {version: 1}},
+        })) as never);
+        expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({dispatched: true});
+        expect(seedDispatch.prepareSeedDispatch).toHaveBeenCalledWith(mockDb, expect.objectContaining({autoSlice: false}));
+        const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls.at(-1) as unknown as [string, {payload: unknown}];
+        expect(command.payload).toMatchObject({baseSnapshotId: 'prior'});
+        expect(command.payload).not.toHaveProperty('seed');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.each([
+      {name: 'capability zero', capability: 0, base: null, ordinal: 1},
+      {name: 'expired epoch-zero base', capability: 1, base: 'ordinary', ordinal: 1},
+      {name: 'deleted promoted checkpoint', capability: 1, base: null, ordinal: 2},
+      {name: 'different candidate', capability: 1, base: 'checkpoint', ordinal: 2},
+    ])('dispatches ordinary bytes for $name', async ({capability, base, ordinal}) => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      vi.stubEnv('BACKUP_BASE_LEASE_MS', '604800000');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-14T12:00:00Z'));
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        seedVersion = capability;
+        seedSeriesRows = [{base, ordinal}];
+        if (base === 'checkpoint') attestedRows = [{id: 'other', snapshotId: 'other', manifestSha256: 'a'.repeat(64)}];
+        const plan = {seriesId: 'series', ordinal, baseEpoch: ordinal - 1,
+          priorCompleteBase: ordinal === 1 ? base : null, featureLinkId: null, backupMode: 'file'};
+        const real = await vi.importActual<typeof import('../services/backupSeedBlock')>('../services/backupSeedBlock');
+        seedDispatch.prepareSeedDispatch.mockImplementation(() => {
+          if (!capability) throw new Error('seed planning bypassed the capability gate');
+          return updateLog.some(u => u.payload.closeReason === 'base_lost') ? {...plan, seriesId: null,
+            ordinal: 1, baseEpoch: 0, priorCompleteBase: null} : plan;
+        });
+        seedDispatch.stampSeedDispatch.mockImplementation(real.stampSeedDispatch);
+        for (const jobId of capability ? ['job-1', 'job-2'] : ['job-1']) {
+          writeDeliveryMock.broker.mockImplementationOnce((async (input: { payload: Record<string, unknown> }) => {
+            const { providerConfig: _omit, ...rest } = input.payload;
+            return { mode: 'brokered', reason: 'ok', payload: { ...rest, storageSession: { version: 1, scope: 'snapshot_write' } } };
+          }) as never);
+          expect(await __testOnly.processDispatchBackup({...DATA, jobId} as never)).toEqual({dispatched: true});
+          const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls.at(-1) as unknown as [string, {payload: unknown}];
+          expect(JSON.stringify(command.payload)).toBe(
+            '{"jobId":"job-1","configId":"config-1","provider":"s3","storageEncryption":{"required":false,"mode":"disabled"},"paths":["/data"],"baseSnapshotId":"","publishLeaseExpiresAt":"2026-12-21T12:00:00.000Z","storageSession":{"version":1,"scope":"snapshot_write"}}'.replace('job-1', jobId),
+          );
+          expect(updateLog.some(u => 'seedOrdinal' in u.payload || u.payload.status === 'failed')).toBe(false);
+          expect(updateLog.some(u => u.payload.baseSnapshotId != null)).toBe(false);
+          expect(updateLog.filter(u => u.payload.closeReason === 'base_lost')).toEqual(capability
+            ? [expect.objectContaining({payload: expect.objectContaining({closedAt: expect.any(Date), phase: 'superseded'})})]
+            : []);
+          attestedRows = [];
+        }
+        expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledTimes(capability ? 2 : 1);
+        if (capability) {
+          expect(updateLog.filter(u => u.payload.notificationHeld === false)).toHaveLength(1);
+        }
+        if (capability) expect(seedDispatch.prepareSeedDispatch).toHaveBeenCalledTimes(2);
+        else expect(seedDispatch.prepareSeedDispatch).not.toHaveBeenCalled();
+      } finally {
+        seedDispatch.prepareSeedDispatch.mockReset();
+        seedDispatch.stampSeedDispatch.mockReset();
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.each([
+      ['on', 'helper_downgraded', 'helper_downgraded'],
+      ['off', 'seeding_disabled', 'paused'],
+    ])('cancels a joined job on a gate change before its dispatch stamp (%s)', async (flag, reason, hold) => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        boundSeries = 'series';
+        seedVersion = 0;
+        expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({dispatched: false});
+        expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+        expect(updateLog.map(u => u.payload)).toContainEqual(expect.objectContaining({status: 'cancelled', errorLog: reason}));
+        expect(updateLog.map(u => u.payload)).toContainEqual(expect.objectContaining({hold, holdReason: reason}));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('reselects a verified ordinary base and clears even a series-less ordinal after base loss', async () => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        seedVersion = 1;
+        stampedOrdinal = 1;
+        seedSeriesRows = [{base: null, ordinal: 2}];
+        const digest = 'a'.repeat(64);
+        ordinaryRows = [{id: 'prior', snapshotId: 'ordinary', manifestSha256: digest, manifestKey: 'key', manifestSize: 1}];
+        seedDispatch.prepareSeedDispatch.mockResolvedValueOnce({seriesId: 'series', ordinal: 2});
+        const pin = await __testOnly.stampDispatchPinAndIdentity({
+          ...DATA, mode: 'file', provider: 's3', providerConfig: S3_CONFIG_ROW.providerConfig,
+          dispatch: {orgId: DATA.orgId, payload: {paths: ['/data']}},
+        });
+        expect(pin).toMatchObject({baseSnapshotId: 'ordinary', baseAttestation: {manifestSha256: digest}});
+        expect(pin.seed).toBeUndefined();
+        expect(updateLog.map(u => u.payload)).toContainEqual(expect.objectContaining({
+          seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,
+        }));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.each(['off', 'on'])('ordinary backup bytes without seed capability (flag %s)', async (flag) => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+      vi.stubEnv('BACKUP_BASE_LEASE_MS', '604800000');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-14T12:00:00Z'));
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        writeDeliveryMock.broker.mockImplementationOnce((async (input: { payload: Record<string, unknown> }) => {
+          const { providerConfig: _omit, ...rest } = input.payload;
+          return { mode: 'brokered', reason: 'ok', payload: { ...rest, storageSession: { version: 1, scope: 'snapshot_write' } } };
+        }) as never);
+
+        const result = await __testOnly.processDispatchBackup(DATA as any);
+
+        expect(result).toEqual({ dispatched: true });
+        const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0] as unknown as [string, { payload: Record<string, unknown> }];
+        expect(JSON.stringify(command.payload)).toBe(
+          '{"jobId":"job-1","configId":"config-1","provider":"s3","storageEncryption":{"required":false,"mode":"disabled"},"paths":["/data"],"baseSnapshotId":"","publishLeaseExpiresAt":"2026-12-21T12:00:00.000Z","storageSession":{"version":1,"scope":"snapshot_write"}}',
+        );
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+      }
     });
 
     it('sends a brokered payload with no storage destination to a capable helper', async () => {
@@ -1685,7 +2178,7 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
   // base-candidate lookup (`id`+`snapshotId`, ends in `.limit()`), (6) the
   // FOR SHARE lock on backup_snapshots ALONE (`id`, ends in `.for()`), (7)
   // the retirement-existence check (`id`, ends in `.limit()`).
-  function wireSelectsWithCandidate(candidateRows: unknown[], retirementRows: unknown[] = []) {
+  function wireSelectsWithCandidate(candidateRows: unknown[], retirementRows: unknown[] = [], jobRows: unknown[] = [{ seedSeriesId: null }]) {
     mockDb.select.mockImplementation(((cols?: Record<string, unknown>) => {
       const keys = cols ? Object.keys(cols) : [];
       if (keys.length === 1 && keys[0] === 'orgId') return { from: () => ({ where: () => ({ limit: async () => [{ orgId: 'org-1' }] }) }) };
@@ -1695,6 +2188,7 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
       else if (keys[0] === 'agentId') rows = [{ agentId: 'agent-1', ...REPORTED_OLD_HELPER }];
       else if (keys.includes('featureLinkId')) rows = [{ featureLinkId: null, backupMode: 'file', modeTargets: { paths: ['/data'] } }];
       else if (keys.length === 2 && keys.includes('id') && keys.includes('snapshotId')) rows = candidateRows;
+      else if (keys.length === 1 && keys[0] === 'seedSeriesId') rows = jobRows;
       else if (keys.length === 1 && keys[0] === 'id') rows = candidateRows; // locked row mirrors the candidate (same row, just re-selected under FOR SHARE)
       return {
         from: vi.fn().mockReturnValue({
@@ -1753,12 +2247,34 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
     expect(typeof capturedCommand?.payload?.publishLeaseExpiresAt).toBe('string');
   });
 
-  it('stamps storage_identity (but no lease/pin) directly via stampDispatchPinAndIdentity when mode is null (hyperv/mssql)', async () => {
-    await (__testOnly as any).stampDispatchPinAndIdentity({
+  it('settles only the unreadable job as base_unavailable and never dispatches a guessed base', async () => {
+    wireSelectsWithCandidate([], [], []);
+    expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: false });
+    expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+    expect(updateLog.map(row => row.payload)).toContainEqual(expect.objectContaining({
+      status: 'failed', errorCount: 1, errorLog: 'base_unavailable', completedAt: expect.any(Date),
+    }));
+  });
+
+  it.each([[], [{ seedSeriesId: 'series' }]].map(jobRows => ({ jobRows })))(
+    'fails closed without a readable job or series when the device read is empty ($jobRows)', async ({ jobRows }) => {
+      wireSelectsWithCandidate([], [], jobRows);
+      await expect(__testOnly.stampDispatchPinAndIdentity({
+        deviceId: 'device-1', configId: 'config-1', jobId: 'job-1', mode: 'file',
+        provider: 'local', providerConfig: { path: '/tmp/gc-test' },
+      })).rejects.toThrow('base_unavailable');
+      expect(updateLog).toEqual([]);
+    },
+  );
+
+  // These had no lease until a policy's own SQL Server and Hyper-V backups ran
+  // past the reaper's limits: a success that arrived after it was refused.
+  it.each(['database', 'application'] as const)('stamps identity, lease and backup type, but no base pin, on a %s backup (mssql/hyperv)', async (mode) => {
+    const pin = await __testOnly.stampDispatchPinAndIdentity({
       deviceId: 'device-1',
       configId: 'config-1',
       jobId: 'job-hv-1',
-      mode: null,
+      mode,
       provider: 'local',
       providerConfig: { path: '/tmp/gc-test' },
     });
@@ -1766,7 +2282,9 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
     const entry = updateLog.find((u) => u.payload.storageIdentity !== undefined);
     expect(entry).toBeDefined();
     expect(entry?.payload.storageIdentity).toBe('local::/tmp/gc-test');
-    expect(entry?.payload.publishLeaseExpiresAt).toBeUndefined();
+    expect(entry?.payload.backupType).toBe(mode);
+    expect((entry?.payload.publishLeaseExpiresAt as Date).getTime()).toBeGreaterThan(Date.now());
+    expect(pin.publishLeaseExpiresAt).toEqual(entry?.payload.publishLeaseExpiresAt);
     expect(entry?.payload.baseSnapshotId).toBeUndefined();
   });
 
@@ -1938,7 +2456,9 @@ describe('processDispatchBackup — approval_generation mismatch (site-ceiling g
         rows = [];
       } else if (keys.length === 1 && keys[0] === 'id') {
         rows = [];
-      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
+      } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
+        rows = [{ seedSeriesId: null }];
+      } else if (keys.length === 3 && keys[0] === 'integrityVersion' && keys[1] === 'manifestVersion' && keys[2] === 'incarnationStartedAt') {
         rows = []; // helper-capability read: an older helper (legacy base selection)
       } else {
         throw new Error(`unexpected select shape: ${JSON.stringify(keys)}`);

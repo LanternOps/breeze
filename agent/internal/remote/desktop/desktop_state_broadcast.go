@@ -12,7 +12,8 @@ import (
 // active or when a session's control channel is not yet open.
 //
 // Called from the macOS handoff reconciler (heartbeat/desktop_handoff_darwin.go)
-// on helper attach and on every login/logout/fast-user-switch event. The viewer
+// on helper attach and on every login/logout/fast-user-switch event, and by the
+// desktop helper (userhelper/client.go), which hosts the sessions on a Mac. The viewer
 // uses these events to decide whether to auto-fall-back to VNC (loginwindow) or
 // offer a switch back to WebRTC (user_session).
 //
@@ -58,6 +59,14 @@ func (m *SessionManager) BroadcastDesktopState(state string, userName string) {
 			)
 		}
 	}
+}
+
+// DesktopState returns the state and user name of the last broadcast, both empty
+// before the first one.
+func (m *SessionManager) DesktopState() (state, userName string) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.lastDesktopState, m.lastDesktopUsername
 }
 
 // SendDesktopStateTo sends the current cached desktop state to a single session

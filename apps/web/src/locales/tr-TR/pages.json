@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Hesap silme talebi",
     "adminAccountDeletionRequests": "Hesap silme talepleri",
     "adminAiKillSwitch": "Yapay Zeka Acil Durdurma Anahtarı",
+    "adminPreviewFeatures": "Önizleme özellikleri",
     "adminConnectedApps": "Bağlı uygulamalar (yönetici)",
     "adminLlmProviderCatalog": "LLM Sağlayıcı Kataloğu",
     "adminQuarantined": "Karantinaya alınmış cihazlar",
@@ -38,8 +39,8 @@
     "alerts": "Uyarılar",
     "analytics": "Analitik",
     "approvals": "Eylem Onayları",
-    "auditBaselinesDetail": "Denetim Referans Noktası",
-    "auditBaselines": "Denetim Referans Noktaları",
+    "auditBaselinesDetail": "Uyumluluk Esası",
+    "auditBaselines": "Uyumluluk Esasları",
     "audit": "Denetim İzi",
     "auth": "Giriş yapın veya hesap oluşturun",
     "authConnectSso": "Girişinizi bağlayın",
@@ -48,7 +49,7 @@
     "jobsDetail": "İşi Düzenle",
     "jobs": "İşler",
     "jobsNew": "Yeni İş",
-    "backup": "Yedekleme",
+    "backup": "Cihaz Yedekleme",
     "billingInvoices": "Faturalar",
     "billingInvoicesDetail": "Fatura",
     "billingQuotes": "Teklifler",
@@ -103,6 +104,7 @@
     "remoteProxyTunnel": "Ağ Proxy'si",
     "remoteQuickSupport": "Hızlı Destek",
     "remoteSessions": "Oturum Geçmişi",
+    "remoteDesktopDevice": "Uzak Masaüstü",
     "remoteTerminalDevice": "Uzak Terminal",
     "remoteTerminal": "Terminal Oturumu Başlat",
     "remoteTools": "Uzaktan Araçlar",
@@ -190,7 +192,8 @@
     "aiTask": "Yapay zekâ görevi",
     "settingsAi": "Yapay zeka ayarları",
     "settingsFlowLimits": "Akış sınırları",
-    "ticketsImport": "Biletleri İçe Aktar"
+    "ticketsImport": "Biletleri İçe Aktar",
+    "adminPatchAdvisories": "Yama bildirimleri"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Uzaktan İzleme ve Yönetim",
@@ -331,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Bağlı uygulamalar",
-    "description": "OAuth üzerinden kiracınıza erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
+    "description": "OAuth üzerinden iş ortağınızın verilerine erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Organizasyon ayarları",
@@ -339,7 +342,6 @@
     "description": "Bu organizasyonun faturalarında kullanılan vergi kimliği ve fatura adresi."
   },
   "alertsCorrelationsPage": {
-    "heading": "Uyarı Korelasyonları",
     "description": "Gruplandırılmış uyarı olaylarını, paylaşılan kanıtları ve talep üzerine kök neden analizini (RCA) inceleyin."
   },
   "reportsBuilderPage": {
@@ -361,6 +363,9 @@
   "remoteToolsPage": {
     "loading": "Uzaktan araçlar yükleniyor...",
     "loadingHint": "Uzaktan yönetim araçlarına erişmek için bir cihaz seçin"
+  },
+  "remoteDesktopPage": {
+    "loading": "Uzak Masaüstü yükleniyor..."
   },
   "remoteTerminalPage": {
     "loading": "Uzak terminal yükleniyor...",

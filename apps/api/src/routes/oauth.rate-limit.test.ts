@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   getProvider: vi.fn(),
   getRedis: vi.fn(),
   rateLimiter: vi.fn<CallableDelegate>(),
+  reserveRateLimitSlot: vi.fn<CallableDelegate>(),
+  refundRateLimitEntries: vi.fn<CallableDelegate>(),
 }));
 
 vi.mock('../config/env', () => Object.defineProperty({
@@ -25,7 +27,11 @@ vi.mock('../config/env', () => Object.defineProperty({
 }));
 vi.mock('../oauth/provider', () => ({ getProvider: mocks.getProvider }));
 vi.mock('../services/redis', () => ({ getRedis: mocks.getRedis }));
-vi.mock('../services/rate-limit', () => ({ rateLimiter: mocks.rateLimiter }));
+vi.mock('../services/rate-limit', () => ({
+  rateLimiter: mocks.rateLimiter,
+  reserveRateLimitSlot: mocks.reserveRateLimitSlot,
+  refundRateLimitEntries: mocks.refundRateLimitEntries,
+}));
 
 import { oauthRoutes } from './oauth';
 
@@ -70,6 +76,10 @@ describe('oauthRoutes rate limits', () => {
     mocks.getRedis.mockReturnValue(null);
     mocks.rateLimiter.mockReset();
     mocks.rateLimiter.mockResolvedValue({ allowed: true, remaining: 1, resetAt });
+    mocks.reserveRateLimitSlot.mockReset();
+    mocks.reserveRateLimitSlot.mockResolvedValue({ allowed: true, remaining: 1, resetAt, member: 'slot-1' });
+    mocks.refundRateLimitEntries.mockReset();
+    mocks.refundRateLimitEntries.mockResolvedValue(true);
   });
 
   it('returns 429 on the 11th POST /oauth/reg from the same IP', async () => {
@@ -436,7 +446,7 @@ describe('oauthRoutes rate limits', () => {
     expect(rateLimiter).toHaveBeenCalledWith(null, 'oauth:register:203.0.113.22', 10, 3600);
   });
 
-  it('keys POST /oauth/token by IP and client_id when client_id is present', async () => {
+  it('keys POST /oauth/token by IP and checks the client-wide budget by client_id', async () => {
     const rateLimiter = vi.fn(async () => ({ allowed: true, remaining: 59, resetAt }));
     const app = await loadApp(rateLimiter);
 
@@ -451,7 +461,13 @@ describe('oauthRoutes rate limits', () => {
 
     expect(res.status).toBe(200);
     expect(rateLimiter).toHaveBeenNthCalledWith(1, null, 'oauth:token:ip:203.0.113.20', 60, 60);
-    expect(rateLimiter).toHaveBeenNthCalledWith(2, null, tokenClientKey('foo'), 30, 60);
+    expect(mocks.reserveRateLimitSlot).toHaveBeenCalledWith(null, tokenClientKey('foo'), 30, 60);
+    // No provider wrote a token response here (the stand-in is an error
+    // handler, not the bridge), so the client-wide budget is not charged.
+    // Charging through the real bridge: oauth.tokenBudgetBridge.test.ts.
+    expect(rateLimiter).not.toHaveBeenCalledWith(null, tokenClientKey('foo'), 30, 60);
+    // The slot reserved for the request is given back.
+    expect(mocks.refundRateLimitEntries).toHaveBeenCalledWith(null, tokenClientKey('foo'), ['slot-1']);
   });
 
   it('keys POST /oauth/token by IP when client_id is missing', async () => {
@@ -519,29 +535,11 @@ describe('oauthRoutes rate limits', () => {
     expect(rateLimiter).toHaveBeenLastCalledWith(null, 'oauth:token:ip:203.0.113.35', 60, 60);
   });
 
-  it('returns 429 on the 31st POST /oauth/token for the same client_id', async () => {
-    const rateLimiter = vi.fn(async (_redis, key: string) => {
-      if (key.startsWith('oauth:token:client:')) {
-        const clientCalls = rateLimiter.mock.calls.filter(([, calledKey]) =>
-          String(calledKey).startsWith('oauth:token:client:'),
-        ).length;
-        return { allowed: clientCalls < 31, remaining: 0, resetAt };
-      }
-      return { allowed: true, remaining: 59, resetAt };
-    });
+  it('returns 429 on POST /oauth/token once the client has used its issued-token budget', async () => {
+    const rateLimiter = vi.fn(async () => ({ allowed: true, remaining: 59, resetAt }));
     const app = await loadApp(rateLimiter);
-
-    for (let i = 0; i < 30; i++) {
-      const res = await app.request('/oauth/token', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          'x-forwarded-for': '203.0.113.36',
-        },
-        body: new URLSearchParams({ client_id: 'client-1', grant_type: 'authorization_code' }),
-      });
-      expect(res.status).toBe(200);
-    }
+    // Issued tokens already fill client-1's budget for this window.
+    mocks.reserveRateLimitSlot.mockResolvedValue({ allowed: false, remaining: 0, resetAt, member: null });
 
     const res = await app.request('/oauth/token', {
       method: 'POST',
@@ -554,7 +552,8 @@ describe('oauthRoutes rate limits', () => {
 
     expect(res.status).toBe(429);
     await expect(res.json()).resolves.toEqual({ error: 'rate_limited' });
-    expect(rateLimiter).toHaveBeenLastCalledWith(null, tokenClientKey('client-1'), 30, 60);
+    expect(mocks.reserveRateLimitSlot).toHaveBeenLastCalledWith(null, tokenClientKey('client-1'), 30, 60);
+    expect(mocks.getProvider).not.toHaveBeenCalled();
   });
 
   it('returns 413 for oversized POST /oauth/token bodies before provider bridge', async () => {
@@ -608,6 +607,41 @@ describe('oauthRoutes rate limits', () => {
     expect(res.status).toBe(429);
     await expect(res.json()).resolves.toEqual({ error: 'rate_limited' });
     expect(rateLimiter).toHaveBeenCalledWith(null, 'oauth:authorize:203.0.113.40', 20, 60);
+  });
+
+  it('keys POST /oauth/par by source and rate-limits at 20/minute', async () => {
+    const rateLimiter = vi.fn(async () => ({ allowed: false, remaining: 0, resetAt }));
+    const app = await loadApp(rateLimiter);
+
+    const res = await app.request('/oauth/par', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'x-forwarded-for': '203.0.113.41',
+      },
+      body: 'client_id=c1&response_type=code',
+    });
+
+    expect(res.status).toBe(429);
+    await expect(res.json()).resolves.toEqual({ error: 'rate_limited' });
+    expect(rateLimiter).toHaveBeenCalledWith(null, 'oauth:par:203.0.113.41', 20, 60);
+  });
+
+  it('lets POST /oauth/par through to the provider while under the limit', async () => {
+    const rateLimiter = vi.fn(async () => ({ allowed: true, remaining: 19, resetAt }));
+    const app = await loadApp(rateLimiter);
+
+    const res = await app.request('/oauth/par', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'x-forwarded-for': '203.0.113.42',
+      },
+      body: 'client_id=c1&response_type=code',
+    });
+
+    expect(res.status).not.toBe(429);
+    expect(rateLimiter).toHaveBeenCalledWith(null, 'oauth:par:203.0.113.42', 20, 60);
   });
 
   it('does not rate-limit other OAuth paths', async () => {
@@ -678,8 +712,8 @@ describe('oauthRoutes rate limits', () => {
     }, { incoming } as any);
 
     expect(res.status).toBe(200);
-    // Per-client RL was keyed by the parsed client_id.
-    expect(rateLimiter).toHaveBeenCalledWith(null, tokenClientKey('node-client'), 30, 60);
+    // The client-wide budget was checked under the parsed client_id.
+    expect(mocks.reserveRateLimitSlot).toHaveBeenCalledWith(null, tokenClientKey('node-client'), 30, 60);
     // rawBody is set for the bridge to replay (downstream readability).
     expect(incoming.rawBody).toBeInstanceOf(Buffer);
     expect((incoming.rawBody as Buffer).toString('utf8')).toBe(bodyStr);

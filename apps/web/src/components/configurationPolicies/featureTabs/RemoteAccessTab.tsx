@@ -51,7 +51,8 @@ const defaults: RemoteAccessSettings = {
   idleTimeoutMinutes: 30,
   maxSessionDurationHours: 8,
   sessionPromptMode: "notify",
-  consentUnavailableBehavior: "proceed",
+  // No answer blocks by default; proceeding is an explicit choice.
+  consentUnavailableBehavior: "block",
   notifyOnSessionEnd: true,
   showActiveIndicator: true,
   allowUserEndSession: true,
@@ -186,16 +187,26 @@ export default function RemoteAccessTab({
     );
   const handleSave = async () => {
     clearError();
+    // Editing a saved policy sends the no-answer behaviour only when it was
+    // changed here; the API keeps the stored value otherwise, and a stored
+    // value nobody chose stays recorded as such.
+    const storedNoAnswer = (existingLink?.inlineSettings as Partial<RemoteAccessSettings> | undefined)
+      ?.consentUnavailableBehavior;
+    const { consentUnavailableBehavior, ...rest } = settings;
+    const inlineSettings =
+      existingLink && storedNoAnswer !== undefined && consentUnavailableBehavior === storedNoAnswer
+        ? rest
+        : settings;
     const result = await save(existingLink?.id ?? null, {
       featureType: "remote_access",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: settings,
+      inlineSettings,
     });
     if (result) onLinkChanged(result, "remote_access");
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "remote_access");
   };
   // Revert = delete the child's own override link, falling back to the
@@ -203,7 +214,7 @@ export default function RemoteAccessTab({
   // remove path, so the detail page's own featureLinks state doesn't go stale.
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "remote_access");
   };
   return (

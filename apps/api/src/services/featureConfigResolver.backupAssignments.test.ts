@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { selectMock, systemDepth, selectDepths, systemStats } = vi.hoisted(() => ({
+const { selectMock, systemDepth, selectDepths, systemStats, storedMembersMock } = vi.hoisted(() => ({
   selectMock: vi.fn(),
+  // A device_group assignment's stored members, from the shared member reader.
+  storedMembersMock: vi.fn(),
   // Depth of the simulated system DB access context, and the depth each
   // db.select() ran at — lets a test prove a query executed INSIDE
   // withSystemDbAccessContext (the only way RLS shows partner-wide rows).
@@ -209,6 +211,11 @@ vi.mock('drizzle-orm', () => {
     SQL: class SQL {},
   };
 });
+
+vi.mock('./executionGroupMembers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./executionGroupMembers')>()),
+  storedDeviceIdsForGroups: storedMembersMock,
+}));
 
 import * as dbModule from '../db';
 import {
@@ -646,6 +653,8 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
   beforeEach(() => {
     vi.clearAllMocks();
     selectMock.mockReset();
+    storedMembersMock.mockReset();
+    storedMembersMock.mockImplementation(async (ids: string[]) => new Map(ids.map((id) => [id, ['device-live']])));
     systemDepth.value = 0;
     selectDepths.length = 0;
     systemStats.maxDepth = 0;
@@ -719,8 +728,7 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
       .mockReturnValueOnce(
         makeSelectChain((condition: unknown) => {
           captured = condition;
-          // `device_group` selects `deviceId`, every other branch selects `id`.
-          return [{ id: 'device-live', deviceId: 'device-live' }];
+          return [{ id: 'device-live' }];
         })
       )
       .mockImplementation(() =>
@@ -785,4 +793,37 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
       expect(predicate).toContain('devices.orgId = "org-a"');
     }
   );
+
+  it('reads a device_group assignment\'s stored members through the shared reader, then re-tenants them', async () => {
+    const predicate = await captureDeviceExpansionPredicate('device_group', 'group-1');
+
+    expect(storedMembersMock).toHaveBeenCalledWith(['group-1']);
+    expect(predicate).toMatch(/devices\.id = ANY\(\{"op":"param","value":\["device-live"\]\}::uuid\[\]\)/);
+  });
+
+  it('a device_group with no stored members reads no devices and assigns none', async () => {
+    storedMembersMock.mockImplementation(async (ids: string[]) => new Map(ids.map((id) => [id, []])));
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([{ partnerId: 'partner-1' }]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          {
+            backupSettings: { schedule: { frequency: 'daily', time: '01:00' } },
+            featureLinkId: 'feature-1',
+            featurePolicyId: 'config-1',
+            profileSelections: null,
+            assignmentLevel: 'device_group',
+            assignmentTargetId: 'group-empty',
+            assignmentPriority: 1,
+            assignmentCreatedAt: new Date('2026-04-01T00:00:00Z'),
+          },
+        ])
+      )
+      .mockReturnValueOnce(makeSelectChain([]))
+      .mockImplementation(() => makeSelectChain([{ id: 'device-should-not-appear' }]));
+
+    expect(await resolveAllBackupAssignedDevices('org-a')).toEqual([]);
+    expect(storedMembersMock).toHaveBeenCalledWith(['group-empty']);
+    expect(selectMock).toHaveBeenCalledTimes(3);
+  });
 });

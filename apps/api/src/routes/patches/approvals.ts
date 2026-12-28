@@ -14,7 +14,13 @@ import {
   declineActionSchema,
   deferSchema
 } from './schemas';
-import { declineAllRingApprovals, getPagination, resolvePatchApprovalPartnerIdForRing, upsertPatchApproval } from './helpers';
+import {
+  declineAllRingApprovals,
+  getPagination,
+  resolvePatchApprovalPartnerIdForRing,
+  upsertPatchApproval,
+} from './helpers';
+import { visibleCatalogIds } from './catalogVisibility';
 import type { AuthContext } from '../../middleware/auth';
 import {
   canManagePartnerWidePolicies,
@@ -104,8 +110,13 @@ approvalsRoutes.post(
 
     const approved: string[] = [];
     const failed: string[] = [];
+    const visible = await visibleCatalogIds(auth, data.patchIds);
 
     for (const patchId of data.patchIds) {
+      if (!visible.has(patchId)) {
+        failed.push(patchId);
+        continue;
+      }
       try {
         await upsertPatchApproval({
           partnerId: targetPartnerId,
@@ -173,12 +184,8 @@ approvalsRoutes.post(
     }
     const targetPartnerId = partnerResolution.partnerId;
 
-    // Verify patch exists
-    const [patch] = await db
-      .select({ id: patches.id })
-      .from(patches)
-      .where(eq(patches.id, id))
-      .limit(1);
+    // Verify the patch exists and a device the caller can see reported it
+    const [patch] = [...await visibleCatalogIds(auth, [id])];
 
     if (!patch) {
       return c.json({ error: 'Patch not found' }, 404);
@@ -234,11 +241,7 @@ approvalsRoutes.post(
     }
     const targetPartnerId = partnerResolution.partnerId;
 
-    const [patch] = await db
-      .select({ id: patches.id })
-      .from(patches)
-      .where(eq(patches.id, id))
-      .limit(1);
+    const [patch] = [...await visibleCatalogIds(auth, [id])];
 
     if (!patch) {
       return c.json({ error: 'Patch not found' }, 404);
@@ -325,11 +328,7 @@ approvalsRoutes.post(
     }
     const targetPartnerId = partnerResolution.partnerId;
 
-    const [patch] = await db
-      .select({ id: patches.id })
-      .from(patches)
-      .where(eq(patches.id, id))
-      .limit(1);
+    const [patch] = [...await visibleCatalogIds(auth, [id])];
 
     if (!patch) {
       return c.json({ error: 'Patch not found' }, 404);

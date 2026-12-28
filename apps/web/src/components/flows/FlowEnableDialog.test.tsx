@@ -148,6 +148,27 @@ describe('FlowEnableDialog', () => {
     expect(await screen.findByTestId('flow-enable-error-version_conflict')).toBeTruthy();
   });
 
+  it('says a validation issue in the words of the editor, never the raw server text or a pointer', async () => {
+    const user = userEvent.setup();
+    api.enableFlow.mockRejectedValueOnce(
+      new ActionError('x', 422, undefined, {
+        error: 'invalid',
+        validation: {
+          valid: false,
+          issues: [
+            { code: 'input_invalid', severity: 'error', message: '/steps/0/input/scriptId: Invalid uuid', pointer: '/steps/0/input/scriptId' },
+            { code: 'reference_not_owned', severity: 'error', message: 'script not owned', pointer: '/steps/0/input/scriptId' },
+          ],
+        },
+      }),
+    );
+    setup();
+    await user.click(screen.getByTestId('flow-enable-confirm'));
+    const box = await screen.findByTestId('flow-enable-validation');
+    expect(box).toHaveTextContent('Choose a script');
+    expect(box.textContent).not.toMatch(/\/steps|uuid|not owned/);
+  });
+
   it('shows the event scope notice only for event flows', () => {
     setup(flow('event'));
     expect(screen.getByTestId('flow-enable-event-scope')).toBeTruthy();
@@ -161,7 +182,7 @@ describe('FlowEnableDialog', () => {
     setup();
     await user.click(screen.getByTestId('flow-enable-confirm'));
     const el = await screen.findByTestId('flow-enable-error-MFA_REQUIRED');
-    expect(el.textContent).toBe('Multi-factor authentication is required');
+    expect(el.textContent).toBe('Multi-factor authentication is required. Sign out and sign in again with your second factor.');
   });
 
   it('renders a localized message for flow_not_found', async () => {
@@ -175,7 +196,7 @@ describe('FlowEnableDialog', () => {
   it.each([
     [409, 'version_conflict', /changed since you opened/i],
     [409, 'already_enabled', /already enabled/i],
-    [422, 'event_dispatch_not_durable', /not durable/i],
+    [422, 'event_dispatch_not_durable', /deliver every event reliably/i],
     [422, 'foreach_concurrency_not_available', /in parallel/i],
     [403, 'delegation_scope_restricted', /limited to some sites/i],
     [403, 'partner_wide_forbidden', /all organizations/i],
@@ -405,5 +426,25 @@ describe('FlowEnableDialog', () => {
       setup();
       expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).toBeNull();
     });
+  });
+});
+
+describe('FlowEnableDialog — a document with several triggers (#13824)', () => {
+  const withTriggers = (...kinds: string[]) => {
+    const f = flow() as unknown as { definition: Record<string, unknown> };
+    const { trigger: _v1, ...rest } = f.definition;
+    const triggers = kinds.map((kind, i) => ({ id: `11111111-1111-4111-8111-00000000000${i}`, kind, ...(kind === 'event' ? { eventType: 'device.online', filter: {} } : { auth: 'hmac' }) }));
+    return { ...f, definition: { ...rest, version: 2, quietPeriodMinutes: 60, triggers } } as never;
+  };
+
+  it('offers pre-approval and names the event scope when one trigger is an event', () => {
+    render(<FlowEnableDialog open flow={withTriggers('webhook', 'event')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.getByTestId('flow-enable-event-scope')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
+  });
+
+  it('offers none when the webhook is the only trigger', () => {
+    render(<FlowEnableDialog open flow={withTriggers('webhook')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.getByTestId('flow-enable-webhook-no-preapproval')).toBeInTheDocument();
   });
 });

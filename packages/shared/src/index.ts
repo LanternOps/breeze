@@ -12,6 +12,9 @@ export * from './validators';
 export * from './utils';
 export * from './m365';
 export * from './reportTypes';
+export * from './reportLimits';
+// A report's own filter and columns (`config.selection`), #15370.
+export * from './reportSelection';
 export * from './types/remediationTrigger';
 export * from './validators/remediationTrigger';
 export * from './trustCenter';
@@ -21,5 +24,7 @@ export * from './entitlements';
 export * from './settings';
 // Feature maturity registry: Beta labels and hidden features.
 export * from './featureMaturity';
+// Preview features per partner: labels, reason bounds and admin/session DTOs.
+export * from './featurePreviews';
 export * from './validators/assistRequests';
 export { subjectFromText } from './utils/assistRequestSubject';

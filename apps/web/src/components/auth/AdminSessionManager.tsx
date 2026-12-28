@@ -10,6 +10,7 @@ import { getPartnersMe } from '../../lib/api/partnersMe';
 import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
 import { useOrgStore } from '../../stores/orgStore';
 import { getJwtClaims } from '../../lib/authScope';
+import { SHARED_ACTIVITY_KEY, createSharedActivityWriter } from '../../lib/sessionActivity';
 import { SESSION_TIMEOUT_MAX_MINUTES } from '../../lib/sessionTimeout';
 import IdleWarningDialog from './IdleWarningDialog';
 
@@ -33,11 +34,6 @@ const HEARTBEAT_INTERVAL_MS = 30 * 1000;
 const IDLE_WARNING_LEAD_MS = 2 * 60 * 1000;
 const COUNTDOWN_TICK_MS = 1000;
 
-// Every tab of the browser records its activity here, so an untouched tab
-// cannot idle-log-out the tab being used (#13022). mousemove and scroll fire
-// constantly, and a clock measured in minutes needs at most one write a second.
-const SHARED_ACTIVITY_KEY = 'breeze.session.lastActivityAt';
-const SHARED_ACTIVITY_WRITE_INTERVAL_MS = 1000;
 const SHARED_ACTIVITY_MAX_AHEAD_MS = 5000;
 
 // NaN or Infinity would stop idle logout for good, and a value written while
@@ -92,7 +88,7 @@ export default function AdminSessionManager() {
   // clamp when a later lookup fails — see settleTimeout.
   const lastKnownBudgetMsRef = useRef<number | null>(null);
   const lastActivityAtRef = useRef<number>(Date.now());
-  const lastSharedWriteAtRef = useRef<number>(0);
+  const [writeSharedActivity] = useState(createSharedActivityWriter);
   const lastRefreshAtRef = useRef<number>(0);
   const refreshInFlightRef = useRef(false);
   const idleLogoutInFlightRef = useRef(false);
@@ -154,14 +150,8 @@ export default function AdminSessionManager() {
   const markActivity = useCallback(() => {
     const now = Date.now();
     lastActivityAtRef.current = now;
-    if (now - lastSharedWriteAtRef.current < SHARED_ACTIVITY_WRITE_INTERVAL_MS) return;
-    lastSharedWriteAtRef.current = now;
-    try {
-      localStorage.setItem(SHARED_ACTIVITY_KEY, String(now));
-    } catch {
-      // Blocked or full storage: this tab keeps its own clock.
-    }
-  }, []);
+    writeSharedActivity(now);
+  }, [writeSharedActivity]);
 
   const dismissWarning = useCallback(() => {
     if (!warningVisibleRef.current || idleLogoutInFlightRef.current) return;
