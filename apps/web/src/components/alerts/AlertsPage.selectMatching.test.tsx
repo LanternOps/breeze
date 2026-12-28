@@ -37,6 +37,8 @@ const make = (n: number, over: Record<string, unknown> = {}) => ({
 let all: ReturnType<typeof make>[];
 /** Answers the read of the whole filtered set (100 a page); the list itself reads 10. */
 let onMatching: ((rows: unknown) => Response | Promise<Response>) | null;
+/** The read just before a bulk action is sent: its window is the time of the chosen alerts. */
+let onCheck: (params: URLSearchParams) => Response | Promise<Response>;
 let onPost: (body: { action: string; alertIds: string[] }) => Response;
 const bodies = () => fetchMock.mock.calls
   .filter(([, init]) => init?.method === 'POST')
@@ -48,12 +50,14 @@ beforeEach(() => {
   window.location.hash = '#size=10';
   all = Array.from({ length: 34 }, (_, i) => make(i + 1));
   onMatching = null;
+  onCheck = () => json({ data: all, pagination: { total: all.length } });
   onPost = ({ alertIds }) => json({ updated: alertIds.length, skipped: 0, failed: 0 });
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (init?.method === 'POST') return onPost(JSON.parse(String(init.body)));
     if (url.startsWith('/alerts?')) {
       const params = new URLSearchParams(url.split('?')[1]);
+      if (params.has('endDate')) return onCheck(params);
       const limit = Number(params.get('limit'));
       const start = (Number(params.get('page')) - 1) * limit;
       const body = { data: all.slice(start, start + limit), pagination: { total: all.length } };
@@ -223,5 +227,88 @@ describe('AlertsPage: select all of the filtered set', () => {
     fireEvent.click(await screen.findByTestId('bulk-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     expect(await screen.findByText('34 selected')).toBeInTheDocument();
+  });
+
+  describe('an alert that somebody else changed after it was chosen', () => {
+    const dismissAll = async () => {
+      render(<AlertsPage />);
+      await selectAll();
+      bulk('Dismiss permanently');
+      fireEvent.click(await screen.findByTestId('bulk-confirm'));
+    };
+
+    it('on another page: is not dismissed, and the answer says how many were left out', async () => {
+      // 30 was resolved, 31 left the filter.
+      onCheck = () => {
+        const now = all.filter((a) => a.id !== idOf(31)).map((a) => (a.id === idOf(30) ? { ...a, status: 'resolved' } : a));
+        return json({ data: now, pagination: { total: now.length } });
+      };
+      await dismissAll();
+      await waitFor(() => expect(bodies()).toHaveLength(1));
+      expect(bodies()[0]!.alertIds).toEqual(all.map((a) => a.id).filter((id) => ![idOf(30), idOf(31)].includes(id)));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '32 alerts dismissed (2 left out: changed by someone else)' })));
+    });
+
+    it('nothing is sent when none is as it was', async () => {
+      onCheck = () => json({ data: all.map((a) => ({ ...a, status: 'resolved' })), pagination: { total: 34 } });
+      await dismissAll();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'Nothing was sent: these alerts were changed by someone else in the meantime.' }));
+      expect(bodies()).toEqual([]);
+    });
+
+    it('nothing is sent when that cannot be read, and the selection stays', async () => {
+      onCheck = () => json({ error: 'x' }, 500);
+      await dismissAll();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: "Nothing was sent: Breeze couldn't check whether the alerts have changed. Try again." }));
+      expect(bodies()).toEqual([]);
+      expect(screen.getByText('34 selected')).toBeInTheDocument();
+    });
+
+    it('reads only the time of the chosen alerts, with the filter of the list', async () => {
+      window.location.hash = '#size=10&severity=critical';
+      all = all.map((a, i) => ({ ...a, triggeredAt: new Date(Date.UTC(2026, 7, 24, 16) - i * 60_000).toISOString() }));
+      let asked!: URLSearchParams;
+      onCheck = (params) => { asked = params; return json({ data: all, pagination: { total: 34 } }); };
+      await dismissAll();
+      await waitFor(() => expect(bodies()).toHaveLength(1));
+      expect(asked.get('severity')).toBe('critical');
+      expect(asked.get('startDate')).toBe(all[33]!.triggeredAt);
+      // The database keeps finer time than the answer gives.
+      expect(asked.get('endDate')).toBe(new Date(Date.parse(all[0]!.triggeredAt) + 1).toISOString());
+    });
+  });
+
+  it('after a partial failure exactly the failed alerts stay chosen, on every page, for a second try', async () => {
+    const failed = [idOf(4), idOf(20), idOf(33)];
+    onPost = () => json({ updated: 31, skipped: 0, failed: 3, failedIds: failed });
+    render(<AlertsPage />);
+    await selectAll();
+    bulk('Suppress');
+    fireEvent.click(await screen.findByTestId('suppress-confirm'));
+    expect(await screen.findByText('3 selected')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bulk Actions' })).toBeEnabled());
+    expect(box(4)).toBeChecked();
+    expect(box(5)).not.toBeChecked();
+    // One more of the page joins them.
+    fireEvent.click(box(5));
+    expect(screen.getByText('4 selected')).toBeInTheDocument();
+    bulk('Suppress');
+    expect(await screen.findByTestId('bulk-other-pages')).toHaveTextContent('2 of them are not on this page.');
+    fireEvent.click(screen.getByTestId('suppress-confirm'));
+    await waitFor(() => expect(bodies()).toHaveLength(2));
+    expect([...bodies()[1]!.alertIds].sort()).toEqual([...failed, idOf(5)].sort());
+  });
+
+  it('no bulk action can start while the other alerts are being read', async () => {
+    let answer!: () => void;
+    onMatching = (body) => new Promise<Response>((r) => { answer = () => r(json(body)); });
+    render(<AlertsPage />);
+    await tickPage();
+    fireEvent.click(offer()!);
+    await waitFor(() => expect(matchingReads()).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'Bulk Actions' })).toBeDisabled();
+    answer();
+    await screen.findByText('34 selected');
+    expect(screen.getByRole('button', { name: 'Bulk Actions' })).toBeEnabled();
   });
 });

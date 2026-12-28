@@ -1,14 +1,22 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { Alert } from './AlertList';
 
+/** The rows of the page, then the chosen alerts of other pages. The page has the newer copy of an alert. */
+export function withOtherPages(rows: readonly Alert[], others: readonly Alert[] | null): Alert[] {
+  if (!others) return [...rows];
+  const onPage = new Set(rows.map((row) => row.id));
+  return [...rows, ...others.filter((alert) => !onPage.has(alert.id))];
+}
+
 /**
- * "Select all matching" of /alerts: the alerts of the filter that the page does
- * not show, read once, up to what one bulk action takes. The set belongs to the
- * rows it was read beside: when those are read again or change, or another page
- * or filter is asked for (`rowsCurrent`), it is dropped, and so is an answer
- * that is still on its way.
+ * The chosen alerts of /alerts that the page does not show: those that "Select
+ * all matching" read, up to what one bulk action takes, or those that a bulk
+ * action failed on (`keep`). They belong to the `view` (page, filter and
+ * scope): in another one they are dropped, and so is an answer that is still
+ * on its way. They stay when the rows are read again; whether they changed is
+ * read just before an action is sent (`readUnchangedAlerts`).
  */
-export function useMatchingAlerts(rows: readonly Alert[], rowsCurrent: boolean, read: () => Promise<Alert[] | null>, onFailed: () => void) {
+export function useMatchingAlerts(view: string | null, read: () => Promise<Alert[] | null>, onFailed: () => void) {
   const [matching, setMatching] = useState<Alert[] | null>(null);
   const [reading, setReading] = useState(false);
   const newest = useRef(0);
@@ -22,7 +30,14 @@ export function useMatchingAlerts(rows: readonly Alert[], rowsCurrent: boolean, 
     setMatching(null);
     setReading(false);
   }, []);
-  useLayoutEffect(() => drop, [rows, rowsCurrent, drop]);
+  useLayoutEffect(() => drop, [view, drop]);
+
+  const keep = useCallback((alerts: Alert[]) => {
+    newest.current += 1;
+    inUse.current = true;
+    setReading(false);
+    setMatching(alerts);
+  }, []);
 
   const select = async () => {
     const request = ++newest.current;
@@ -39,5 +54,5 @@ export function useMatchingAlerts(rows: readonly Alert[], rowsCurrent: boolean, 
     }
   };
 
-  return { matching, reading, select, drop };
+  return { matching, reading, select, keep, drop };
 }

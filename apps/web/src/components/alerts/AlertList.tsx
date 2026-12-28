@@ -34,6 +34,7 @@ import { ListPager } from '@/components/shared/list/ListPager';
 import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import ResolveButton from './ResolveButton';
+import { withOtherPages } from './useMatchingAlerts';
 
 export type { AlertSeverity, AlertStatus };
 
@@ -100,7 +101,7 @@ type AlertListProps = {
   onBulkAction?: (action: string, alerts: Alert[]) => void;
   /** Alerts a bulk action is done with; a new array takes them out of the selection. */
   bulkDone?: readonly string[];
-  /** Every alert of the filter, once it was selected as a whole; null while the selection is of this page. */
+  /** Chosen alerts that may be on other pages: the whole filter, or what an action failed on; null while the selection is of this page. */
   matching?: readonly Alert[] | null;
   /** They are being read. */
   selectingMatching?: boolean;
@@ -176,7 +177,7 @@ export default function AlertList({
   const canWrite = can('alerts', 'write');
 
   useEffect(() => {
-    const present = new Set((matching ?? alerts).map(a => a.id));
+    const present = new Set(withOtherPages(alerts, matching).map(a => a.id));
     setSelectedIds(previous => new Set([...previous].filter(id => !actionsBlocked && present.has(id))));
   }, [actionsBlocked, alerts, matching]);
 
@@ -194,15 +195,18 @@ export default function AlertList({
     setSelectedIds(previous => new Set([...previous].filter(id => !bulkDone.includes(id))));
   }, [bulkDone]);
 
-  const isMatching = (id: string) => matching?.some((a) => a.id === id) ?? false;
+  /** What was ticked joins the chosen alerts of other pages; with more than one action takes, only the page stays. */
+  const select = (ids: string[]) => {
+    const next = new Set(ids);
+    if (next.size <= MAX_BULK_ALERTS) return setSelectedIds(next);
+    onDropMatching?.();
+    setSelectedIds(new Set(alerts.map((a) => a.id).filter((id) => next.has(id))));
+  };
 
   const handleSelectAll = (checked: boolean) => {
     if (actionsBlocked) return;
     if (checked) {
-      // Among the matching alerts the page adds to what is selected of the others; else the selection is of the page.
-      const withOthers = matching !== null && alerts.every(({ id }) => isMatching(id));
-      if (!withOthers) onDropMatching?.();
-      setSelectedIds(new Set([...(withOthers ? selectedIds : []), ...alerts.map(a => a.id)]));
+      select([...selectedIds, ...alerts.map(a => a.id)]);
     } else {
       clearSelection();
     }
@@ -212,21 +216,12 @@ export default function AlertList({
     if (actionsBlocked) return;
     // An answer that comes now is of the selection before.
     if (selectingMatching) onDropMatching?.();
-    // A row that is not among the newest matching ones cannot join them: one action takes no more.
-    const ofPage = checked && matching !== null && !isMatching(id);
-    if (ofPage) onDropMatching?.();
-    const newSet = new Set([...selectedIds].filter((other) => !ofPage || alerts.some((a) => a.id === other)));
-    if (checked) {
-      newSet.add(id);
-    } else {
-      newSet.delete(id);
-    }
-    setSelectedIds(newSet);
+    select(checked ? [...selectedIds, id] : [...selectedIds].filter((other) => other !== id));
   };
 
   const handleBulkAction = (action: string) => {
-    if (actionsBlocked) return;
-    const selected = (matching ?? alerts).filter(a => selectedIds.has(a.id));
+    if (actionsBlocked || selectingMatching) return;
+    const selected = withOtherPages(alerts, matching).filter(a => selectedIds.has(a.id));
     if (selected.length) onBulkAction?.(action, selected);
     // The selection stays: the action may ask first, and Cancel or a refusal
     // must not cost it. `bulkDone` ends it.
@@ -253,11 +248,11 @@ export default function AlertList({
       ...(suppressed
         ? [{ id: 'unsuppress', label: t('alertActions.endSuppression'), hint: t('alertActions.endSuppressionHint'), onSelect: () => onUnsuppress?.(alert) }]
         : []),
-      ...(open && canAck && alert.status === 'active'
+      ...((open && canAck && alert.status === 'active') || suppressed
         ? [{ id: 'resolve', label: t('alertList.resolve'), hint: t('alertList.closeThisAlertMarksTheIssueAs'), onSelect: () => onResolve?.(alert) }]
         : []),
-      ...(open
-        ? [{ id: 'suppress', label: t('alertList.suppress'), hint: t('alertList.silenceThisAlertStopsNotificationsWithoutResolving'), onSelect: () => onSuppress?.(alert) }]
+      ...(open || suppressed
+        ? [{ id: 'suppress', label: suppressed ? t('alertActions.changeSuppression') : t('alertList.suppress'), hint: suppressed ? t('alertActions.changeSuppressionHint') : t('alertList.silenceThisAlertStopsNotificationsWithoutResolving'), onSelect: () => onSuppress?.(alert) }]
         : []),
       ...ticket,
       {
@@ -274,7 +269,7 @@ export default function AlertList({
   const someSelected = alerts.some(a => selectedIds.has(a.id));
   // One bulk action takes no more than this, so no more is offered.
   const matchingOffered = Math.min(total ?? 0, MAX_BULK_ALERTS);
-  const offersMatching = !!onSelectMatching && !matching && allSelected && !actionsBlocked && !bulkSubmitting && matchingOffered > alerts.length;
+  const offersMatching = !!onSelectMatching && allSelected && !actionsBlocked && !bulkSubmitting && matchingOffered > selectedIds.size;
 
   return (
     <div className="rounded-lg border bg-card shadow-xs">
@@ -299,7 +294,8 @@ export default function AlertList({
       {selectedIds.size > 0 && (canAck || canWrite) && (
         <div className="flex items-center flex-wrap gap-3 border-b bg-muted/30 px-4 py-2">
           <span className="text-sm font-medium">{selectedIds.size} {t('alertList.selected')}</span>
-          {actionsBlocked || bulkSubmitting ? (
+          {/* The selection is about to change while the others are read: no question about the present one. */}
+          {actionsBlocked || bulkSubmitting || selectingMatching ? (
             <button type="button" disabled className={cn(BULK_TRIGGER, 'opacity-50')}>
               {bulkSubmitting ? t('common:states.processing') : t('alertList.bulkActions')}
               <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
