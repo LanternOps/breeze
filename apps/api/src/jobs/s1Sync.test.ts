@@ -1,26 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyPollFailure,
-  dedupeThreatDetections,
   logSyncFailureServerSide,
+  newestRecordPerThreat,
   normalizeSeverity,
   normalizeThreatStatus,
   resolveDeviceIdForAgent,
   resolveAgentSyncTargetById,
   truncateError
 } from './s1Sync';
-import { SentinelOneHttpError } from '../services/sentinelOne/client';
+import { SentinelOneHttpError, type S1Threat } from '../services/sentinelOne/client';
 
 describe('s1Sync helpers', () => {
-  it('deduplicates threat detections by SentinelOne threat ID', () => {
-    const deduped = dedupeThreatDetections([
-      { s1ThreatId: 'threat-a', severity: 'high' },
-      { s1ThreatId: 'threat-a', severity: 'high' },
-      { s1ThreatId: 'threat-b', severity: 'low' },
+  it('keeps the newest record of a threat that was returned more than once', () => {
+    const threat = (id: string, updatedAt: string | null) => ({ id, updatedAt }) as unknown as S1Threat;
+    const kept = newestRecordPerThreat([
+      threat('a', '2026-03-02T08:00:00Z'),
+      threat('b', null),
+      threat('a', '2026-03-02T09:00:00Z'),
+      threat('a', '2026-03-02T07:00:00Z'),
     ]);
 
-    expect(deduped).toHaveLength(2);
-    expect(deduped.map((row) => row.s1ThreatId)).toEqual(['threat-a', 'threat-b']);
+    expect(kept.map((row) => [row.id, row.updatedAt])).toEqual([['a', '2026-03-02T09:00:00Z'], ['b', null]]);
   });
 
   it.each([

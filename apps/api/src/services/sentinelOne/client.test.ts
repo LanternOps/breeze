@@ -360,7 +360,7 @@ describe('SentinelOneClient threat normalization', () => {
 
   const V21 = {
     id: 't1',
-    agentRealtimeInfo: { agentId: 'agent-1' },
+    agentRealtimeInfo: { agentId: 'agent-1', siteId: 'site-1' },
     mitigationStatus: [{ action: 'kill', status: 'success' }],
     threatInfo: {
       threatName: 'example.exe',
@@ -380,6 +380,7 @@ describe('SentinelOneClient threat normalization', () => {
     expect(await readThreat(V21)).toEqual({
       id: 't1',
       agentId: 'agent-1',
+      siteId: 'site-1',
       threatName: 'example.exe',
       classification: 'Trojan',
       threatSeverity: 'medium',
@@ -394,6 +395,17 @@ describe('SentinelOneClient threat normalization', () => {
       resolvedAt: null,
       mitreTechniques: undefined,
     });
+  });
+
+  it('takes the site at detection when the record does not name the present one', async () => {
+    expect((await readThreat({ ...V21, agentRealtimeInfo: { agentId: 'agent-1' }, agentDetectionInfo: { siteId: 'site-2' } })).siteId)
+      .toBe('site-2');
+  });
+
+  it('asks for the oldest change first', async () => {
+    await readThreat(V21);
+    const query = new URL(safeFetchMock.mock.calls.at(-1)![0] as string).searchParams;
+    expect([query.get('sortBy'), query.get('sortOrder')]).toEqual(['updatedAt', 'asc']);
   });
 
   it('reads a record in the old flat form as before', async () => {

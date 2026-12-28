@@ -45,6 +45,8 @@ export interface S1Site {
 export interface S1Threat {
   id: string;
   agentId: string | null;
+  /** Site the agent is in now; null for a record in the flat form. */
+  siteId: string | null;
   threatName: string | null;
   classification: string | null;
   threatSeverity: S1ThreatSeverity | null;
@@ -245,11 +247,15 @@ export class SentinelOneClient {
       .filter((row): row is S1Site => Boolean(row));
   }
 
+  /**
+   * Oldest change first: when the page limit cuts the answer off, everything up to
+   * the last threat's `updatedAt` has been read and the next call can go on there.
+   */
   async listThreats(updatedSince?: Date): Promise<PagedResult<S1Threat>> {
     const query: Record<string, string> = {
       limit: '200',
       sortBy: 'updatedAt',
-      sortOrder: 'desc'
+      sortOrder: 'asc'
     };
     if (updatedSince) {
       query.updatedAt__gte = updatedSince.toISOString();
@@ -388,6 +394,7 @@ export class SentinelOneClient {
     return {
       id,
       agentId: str(agent?.agentId) ?? str(row.agentId),
+      siteId: str(agent?.siteId) ?? str(asRecord(row.agentDetectionInfo)?.siteId),
       threatName: str(info?.threatName) ?? str(row.threatName),
       classification: str(info?.classification) ?? str(row.classification),
       threatSeverity: severity,

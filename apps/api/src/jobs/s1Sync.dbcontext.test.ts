@@ -123,6 +123,14 @@ vi.mock('../services/eventBus', () => ({
 
 const { processSyncIntegration, processPollActions } = await import('./s1Sync');
 
+const LOCKED = {
+  isActive: true,
+  managementUrl: 'https://s1.example.com',
+  threatsReadUntil: null,
+  threatsReadConsole: 'https://s1.example.com',
+  threatsNewsSince: null,
+};
+
 describe('s1Sync — DB context boundaries (#1896)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -146,6 +154,8 @@ describe('s1Sync — DB context boundaries (#1896)', () => {
         isActive: true,
         lastSyncAt: null,
       }],
+      [], [], // agent sync: lock, mapped sites
+      [LOCKED],
     ];
 
     const result = await processSyncIntegration({
@@ -211,10 +221,16 @@ describe('s1Sync — DB context boundaries (#1896)', () => {
         isActive: true,
         lastSyncAt: null,
       }],
-      // 2. integration row lock
-      [{ isActive: true }],
-      // 3. agentRows (s1_agents) — provides the org/device context for the threat
+      [LOCKED], [], // 2. reading position and sites, before the read
+      [LOCKED], [], // 3. the same again under the lock, before anything is stored
+      // 4. agentRows (s1_agents) — provides the org/device context for the threat
       [{ s1AgentId: 'agent-1', orgId: 'org-1', deviceId: 'device-1' }],
+      [], // 5. stored change dates
+      // 6. threats whose detection has yet to be announced
+      [{
+        id: 'row-1', s1ThreatId: 'threat-1', orgId: 'org-1', severity: 'high', deviceId: 'device-1',
+        detectedAt: new Date(), status: 'active', claimedAt: null, reportedAt: null,
+      }],
     ];
     // One active, recently-detected threat for agent-1 → a detection is emitted.
     // Use mockImplementationOnce (not mockResolvedValueOnce) so the depth-recording

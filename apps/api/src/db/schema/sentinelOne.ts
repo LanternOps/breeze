@@ -29,9 +29,15 @@ export const s1Integrations = pgTable('s1_integrations', {
   // Last agent sync that listed EVERY agent (no updatedAt filter) and was not
   // truncated; the only run allowed to mark missing s1_agents rows absent (#9248).
   lastFullAgentSyncAt: timestamp('last_full_agent_sync_at'),
-  // Start of the last threat read that was complete and stored; the next one asks
-  // for changes since then. NULL = read all. lastSyncAt also moves on agent-only runs.
-  lastThreatSyncStartedAt: timestamp('last_threat_sync_started_at'),
+  // How far the threats have been read: every threat the vendor changed before this
+  // moment was. NULL = read from the beginning. It says nothing about which threats
+  // are news, and lastSyncAt also moves on agent-only runs.
+  threatsReadUntil: timestamp('threats_read_until'),
+  // The console address threatsReadUntil and threatsNewsSince belong to.
+  threatsReadConsole: text('threats_read_console'),
+  // Start of the last complete read: a threat reported after it is news. NULL = no
+  // complete read of this console yet, then only the last day is news.
+  threatsNewsSince: timestamp('threats_news_since'),
   lastSyncStatus: varchar('last_sync_status', { length: 20 }),
   lastSyncError: text('last_sync_error'),
   createdBy: uuid('created_by').references(() => users.id),
@@ -80,6 +86,11 @@ export const s1Threats = pgTable('s1_threats', {
   detectedAt: timestamp('detected_at'),
   resolvedAt: timestamp('resolved_at'),
   details: jsonb('details'),
+  // When s1.threat_detected went out, or when it was settled that this threat needs
+  // none (too old to be news). NULL = still waiting.
+  detectionAnnouncedAt: timestamp('detection_announced_at'),
+  // A sync run is sending the event right now; void after S1_ANNOUNCE_CLAIM_MS.
+  detectionClaimedAt: timestamp('detection_claimed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -89,6 +100,9 @@ export const s1Threats = pgTable('s1_threats', {
   integrationIdx: index('s1_threats_integration_idx').on(table.integrationId),
   integrationDetectedIdx: index('s1_threats_integration_detected_idx').on(table.integrationId, table.detectedAt),
   deviceIdx: index('s1_threats_device_idx').on(table.deviceId),
+  unannouncedIdx: index('s1_threats_unannounced_idx')
+    .on(table.integrationId)
+    .where(sql`${table.detectionAnnouncedAt} IS NULL`),
   orgDetectedAtIdx: index('s1_threats_org_detected_at_idx')
     .on(table.orgId, table.detectedAt)
     .where(sql`${table.detectedAt} IS NOT NULL`),

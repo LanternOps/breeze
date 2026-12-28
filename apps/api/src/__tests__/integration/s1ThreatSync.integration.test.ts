@@ -3,9 +3,10 @@
  * client. Only the HTTP call and the event bus are replaced; the records have
  * the v2.1 form with invented values.
  *
- * Threats have their own start time (`last_threat_sync_started_at`): the moment
- * the last complete and stored threat read started. Empty = read all threats,
- * which each integration does once after the upgrade.
+ * `threats_read_until` = how far the threats have been read (empty = from the
+ * beginning, which each integration does once after the upgrade), for the console in
+ * `threats_read_console`. `threats_news_since` = start of the last complete read.
+ * `s1_threats.detection_announced_at` empty = the event has yet to go out.
  *
  * Run (needs `pnpm test-stack up`):
  *   cd apps/api && npx vitest run --config vitest.integration.config.ts \
@@ -13,7 +14,8 @@
  */
 import './setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { readFileSync } from 'node:fs';
+import { eq, sql } from 'drizzle-orm';
 
 const { safeFetchMock, publishEventMock } = vi.hoisted(() => ({
   safeFetchMock: vi.fn(),
@@ -29,18 +31,19 @@ vi.mock('../../services/eventBus', async (importOriginal) => ({
 }));
 
 import { processSyncIntegration } from '../../jobs/s1Sync';
-import { s1Agents, s1Integrations, s1Threats } from '../../db/schema';
+import { s1Agents, s1Integrations, s1OrgMappings, s1Threats } from '../../db/schema';
 import { encryptSecret } from '../../services/secretCrypto';
-import { createOrganization, createPartner } from './db-utils';
+import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
 const OLD = '2026-03-02T08:00:00.000Z';
 const LATER = '2026-03-09T08:00:00.000Z';
+const CONSOLE = 'https://example.sentinelone.net';
 
 function record(id: string, threatInfo: Record<string, unknown> = {}) {
   return {
     id,
-    agentRealtimeInfo: { agentId: 'agent-1' },
+    agentRealtimeInfo: { agentId: 'agent-1', siteId: 'site-1' },
     mitigationStatus: [{ action: 'quarantine', status: 'success' }],
     threatInfo: {
       threatName: `${id}.exe`,
@@ -65,17 +68,26 @@ function vendorAnswers(records: unknown[]) {
 const askedSince = () =>
   safeFetchMock.mock.calls.map((call) => new URL(call[0] as string).searchParams.get('updatedAt__gte'));
 
-async function seed(opts: { agents?: boolean; startedAt?: Date | null } = {}) {
+async function seed(opts: { agents?: boolean; mapped?: boolean; startedAt?: Date | null } = {}) {
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
   const [integration] = await getTestDb().insert(s1Integrations).values({
     partnerId: partner.id,
     name: 'S1',
     apiTokenEncrypted: encryptSecret('s1-token', { aad: 's1_integrations.api_token_encrypted' }),
-    managementUrl: 'https://example.sentinelone.net',
+    managementUrl: CONSOLE,
     lastSyncAt: new Date(Date.now() - 5 * 60_000),
-    lastThreatSyncStartedAt: opts.startedAt ?? null,
+    threatsReadUntil: opts.startedAt ?? null,
+    threatsNewsSince: opts.startedAt ?? null,
+    threatsReadConsole: CONSOLE,
   }).returning();
+  await getTestDb().insert(s1OrgMappings).values({
+    integrationId: integration!.id,
+    partnerId: partner.id,
+    s1SiteId: 'site-1',
+    orgId: opts.mapped === false ? null : org.id,
+    metadata: opts.mapped === false ? {} : { threatsCoveredForOrg: org.id },
+  });
   if (opts.agents !== false) await addAgent(org.id, integration!.id);
   return { orgId: org.id, integrationId: integration!.id };
 }
@@ -93,6 +105,22 @@ const announced = () => publishEventMock.mock.calls.map((call) => call[2].s1Thre
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 const newRecord = (id: string, at = minutesAgo(1).toISOString()) =>
   record(id, { createdAt: at, identifiedAt: at, updatedAt: at });
+
+/** Holds the vendor's answer back until `during` has run. */
+async function whileReading(integrationId: string, records: unknown[], during: () => Promise<unknown>) {
+  let answer!: () => void;
+  const gate = new Promise<void>((resolve) => { answer = resolve; });
+  safeFetchMock.mockImplementationOnce(async () => {
+    await gate;
+    return { ok: true, json: async () => ({ data: records, pagination: {} }) };
+  });
+  const calls = safeFetchMock.mock.calls.length;
+  const slow = syncThreats(integrationId);
+  await vi.waitFor(() => expect(safeFetchMock.mock.calls.length).toBeGreaterThan(calls));
+  await during();
+  answer();
+  await slow;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -127,19 +155,6 @@ describe('the first threat sync after the upgrade', () => {
       ]);
     }
   });
-
-  it('reads all again as long as there is no agent to attach a threat to', async () => {
-    const { integrationId, orgId } = await seed({ agents: false });
-    vendorAnswers([record('old-1')]);
-    await syncThreats(integrationId);
-    expect((await integrationRow(integrationId)).lastThreatSyncStartedAt).toBeNull();
-
-    await addAgent(orgId, integrationId);
-    await syncThreats(integrationId);
-    expect(askedSince()).toEqual([null, null]);
-    expect(await threatsOf(integrationId)).toHaveLength(1);
-    expect((await integrationRow(integrationId)).lastThreatSyncStartedAt).not.toBeNull();
-  });
 });
 
 describe('the start time of the threat sync', () => {
@@ -149,7 +164,7 @@ describe('the start time of the threat sync', () => {
 
     await run(integrationId, true, false);
     const afterAgents = await integrationRow(integrationId);
-    expect(afterAgents.lastThreatSyncStartedAt).toEqual(start);
+    expect(afterAgents.threatsReadUntil).toEqual(start);
     expect(afterAgents.lastSyncAt!.getTime()).toBeGreaterThan(minutesAgo(1).getTime());
 
     safeFetchMock.mockClear();
@@ -168,8 +183,10 @@ describe('the start time of the threat sync', () => {
       return { ok: true, json: async () => ({ data: [], pagination: {} }) };
     });
     await syncThreats(integrationId);
-    const { lastThreatSyncStartedAt } = await integrationRow(integrationId);
-    expect(lastThreatSyncStartedAt!.getTime()).toBeLessThan(answeredAt - 30);
+    const { threatsReadUntil } = await integrationRow(integrationId);
+    // Some minutes before it: the vendor's clock may differ.
+    expect(threatsReadUntil!.getTime()).toBeLessThan(answeredAt - 30 - 4 * 60_000);
+    expect(threatsReadUntil!.getTime()).toBeGreaterThan(answeredAt - 6 * 60_000);
   });
 
   it('does not move when the run fails', async () => {
@@ -179,7 +196,7 @@ describe('the start time of the threat sync', () => {
     safeFetchMock.mockResolvedValueOnce({ ok: false, status: 503, text: async () => '' });
 
     await expect(syncThreats(integrationId)).rejects.toThrow('503');
-    expect((await integrationRow(integrationId)).lastThreatSyncStartedAt).toEqual(start);
+    expect((await integrationRow(integrationId)).threatsReadUntil).toEqual(start);
   });
 
   it('does not move when the threats were read but could not be stored', async () => {
@@ -189,62 +206,60 @@ describe('the start time of the threat sync', () => {
     vendorAnswers([newRecord('ok'), record('refused', { classification: 'x'.repeat(61) })]);
 
     await expect(syncThreats(integrationId)).rejects.toThrow();
-    expect((await integrationRow(integrationId)).lastThreatSyncStartedAt).toEqual(start);
+    expect((await integrationRow(integrationId)).threatsReadUntil).toEqual(start);
     expect(await threatsOf(integrationId)).toEqual([]);
     expect(announced()).toEqual([]);
-  });
-
-  it('does not move when the page limit cuts the run off, and the repeat announces nothing twice', async () => {
-    process.env.S1_SYNC_MAX_PAGES = '1';
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const start = minutesAgo(5);
-    const { integrationId } = await seed({ startedAt: start });
-    safeFetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ data: [newRecord('t')], pagination: { nextCursor: 'more' } }),
-    });
-
-    await syncThreats(integrationId);
-    await syncThreats(integrationId);
-
-    expect(await integrationRow(integrationId)).toMatchObject({ lastThreatSyncStartedAt: start, lastSyncStatus: 'partial' });
-    expect(await threatsOf(integrationId)).toHaveLength(1);
-    expect(announced()).toEqual(['t']);
   });
 });
 
 describe('a threat that was stored but not active', () => {
-  it('is announced when it becomes active', async () => {
+  it('is announced when it becomes active within a day after it was reported', async () => {
     const { integrationId } = await seed({ startedAt: minutesAgo(5) });
-    // Reported while the first run reads, so it is inside the window of the second too.
-    const createdAt = new Date(Date.now() + 1000).toISOString();
-    vendorAnswers([record('t', { createdAt, incidentStatus: 'in_progress' })]);
+    const createdAt = minutesAgo(60).toISOString();
+    vendorAnswers([record('t', { createdAt, updatedAt: minutesAgo(4).toISOString(), incidentStatus: 'in_progress' })]);
     await syncThreats(integrationId);
     expect(announced()).toEqual([]);
 
-    vendorAnswers([record('t', { createdAt })]);
+    vendorAnswers([record('t', { createdAt, updatedAt: minutesAgo(1).toISOString() })]);
+    await syncThreats(integrationId);
     await syncThreats(integrationId);
     expect(announced()).toEqual(['t']);
+  });
+
+  it('is active again but not announced when an old one is reopened', async () => {
+    const { integrationId } = await seed();
+    vendorAnswers([record('t', { incidentStatus: 'resolved' })]);
+    await syncThreats(integrationId);
+
+    vendorAnswers([record('t', { updatedAt: minutesAgo(1).toISOString() })]);
+    await syncThreats(integrationId);
+    expect((await threatsOf(integrationId))[0]!.status).toBe('active');
+    expect(announced()).toEqual([]);
   });
 });
 
 describe('two threat runs at the same time', () => {
   it('store and announce a threat once: the later one waits and sees what the first stored', async () => {
     const { orgId, integrationId } = await seed({ startedAt: minutesAgo(5) });
-    vendorAnswers([newRecord('t')]);
+    let firstRun: Promise<unknown> | undefined;
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
 
     // The first run, held open before its commit: integration row locked, threat stored.
-    let second!: Promise<unknown>;
-    await getTestDb().transaction(async (tx) => {
-      await tx.select({ id: s1Integrations.id }).from(s1Integrations)
-        .where(eq(s1Integrations.id, integrationId)).for('no key update');
-      second = syncThreats(integrationId);
-      await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalled());
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      await tx.insert(s1Threats).values({
-        orgId, integrationId, s1ThreatId: 't', status: 'active', detectedAt: minutesAgo(1),
+    const second = whileReading(integrationId, [newRecord('t')], async () => {
+      firstRun = getTestDb().transaction(async (tx) => {
+        await tx.select({ id: s1Integrations.id }).from(s1Integrations)
+          .where(eq(s1Integrations.id, integrationId)).for('no key update');
+        locked();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await tx.insert(s1Threats).values({
+          orgId, integrationId, s1ThreatId: 't', status: 'active', detectedAt: minutesAgo(1),
+          detectionClaimedAt: new Date(),
+        });
       });
+      await isLocked;
     });
+    await firstRun;
     await second;
 
     expect(await threatsOf(integrationId)).toHaveLength(1);
@@ -268,5 +283,225 @@ describe('the date a threat was resolved', () => {
     vendorAnswers([record('t', { updatedAt: LATER })]);
     await syncThreats(integrationId);
     expect(await resolvedAt()).toBeNull();
+  });
+});
+
+const setIntegration = (integrationId: string, values: Partial<typeof s1Integrations.$inferInsert>) =>
+  getTestDb().update(s1Integrations).set(values).where(eq(s1Integrations.id, integrationId));
+
+describe('an answer that is older than what is stored', () => {
+  it('changes neither the threat nor the reading position, and announces nothing', async () => {
+    const { integrationId } = await seed({ startedAt: minutesAgo(5) });
+    const createdAt = minutesAgo(4).toISOString();
+    let afterNewer!: Awaited<ReturnType<typeof integrationRow>>;
+
+    await whileReading(integrationId, [record('t', { createdAt, updatedAt: createdAt })], async () => {
+      vendorAnswers([record('t', { createdAt, updatedAt: minutesAgo(1).toISOString(), incidentStatus: 'resolved' })]);
+      await syncThreats(integrationId);
+      afterNewer = await integrationRow(integrationId);
+    });
+
+    expect((await threatsOf(integrationId))[0]!.status).toBe('resolved');
+    expect(announced()).toEqual([]);
+    expect((await integrationRow(integrationId)).threatsReadUntil).toEqual(afterNewer.threatsReadUntil);
+  });
+});
+
+describe('an integration that changes while its threats are read', () => {
+  it.each([
+    ['disconnected', { isActive: false }],
+    ['at another console', { managementUrl: 'https://other.sentinelone.net' }],
+  ])('%s: the answer is dropped', async (_name, change) => {
+    const start = minutesAgo(5);
+    const { integrationId } = await seed({ startedAt: start });
+    await whileReading(integrationId, [newRecord('t')], () => setIntegration(integrationId, change));
+
+    expect(await threatsOf(integrationId)).toEqual([]);
+    expect(announced()).toEqual([]);
+    expect((await integrationRow(integrationId)).threatsReadUntil).toEqual(start);
+  });
+
+  it('is read from the beginning at its new console address, also after a reconnect', async () => {
+    const start = minutesAgo(5);
+    const { integrationId } = await seed({ startedAt: start });
+    await setIntegration(integrationId, { managementUrl: 'https://other.sentinelone.net' });
+    await syncThreats(integrationId);
+    await syncThreats(integrationId);
+    expect(askedSince()).toEqual([null, expect.any(String)]);
+    expect((await integrationRow(integrationId)).threatsReadConsole).toBe('https://other.sentinelone.net');
+  });
+});
+
+describe('the organization and the device of a threat', () => {
+  it('a threat of an agent that is not stored yet is stored at once, and gets its device later', async () => {
+    const { orgId, integrationId } = await seed({ agents: false });
+    const site = await createSite({ orgId });
+    const device = await createDevice({ orgId, siteId: site.id });
+    vendorAnswers([record('t')]);
+    await syncThreats(integrationId);
+    expect((await threatsOf(integrationId)).map((t) => [t.orgId, t.deviceId])).toEqual([[orgId, null]]);
+
+    await getTestDb().insert(s1Agents).values({ orgId, integrationId, s1AgentId: 'agent-1', deviceId: device.id });
+    vendorAnswers([]);
+    await syncThreats(integrationId);
+    expect((await threatsOf(integrationId)).map((t) => t.deviceId)).toEqual([device.id]);
+  });
+
+  it('goes by the organization its site is mapped to now, without the device of the former one', async () => {
+    const { orgId, integrationId } = await seed({ agents: false });
+    const site = await createSite({ orgId });
+    const device = await createDevice({ orgId, siteId: site.id });
+    await getTestDb().insert(s1Agents).values({ orgId, integrationId, s1AgentId: 'agent-1', deviceId: device.id });
+    vendorAnswers([record('t')]);
+    await syncThreats(integrationId);
+    expect((await threatsOf(integrationId)).map((t) => [t.orgId, t.deviceId])).toEqual([[orgId, device.id]]);
+
+    const { partnerId } = await integrationRow(integrationId);
+    const other = await createOrganization({ partnerId });
+    await getTestDb().update(s1OrgMappings).set({ orgId: other.id }).where(eq(s1OrgMappings.integrationId, integrationId));
+    await syncThreats(integrationId);
+    expect((await threatsOf(integrationId)).map((t) => [t.orgId, t.deviceId])).toEqual([[other.id, null]]);
+  });
+
+  it('a site that is mapped later gets its older threats, once, also after agent syncs', async () => {
+    const { orgId, integrationId } = await seed({ agents: false, mapped: false });
+    const setOrg = (to: string | null) => getTestDb().update(s1OrgMappings)
+      .set({ orgId: to, updatedAt: new Date() }).where(eq(s1OrgMappings.integrationId, integrationId));
+    vendorAnswers([record('t')]);
+    await syncThreats(integrationId);
+    await syncThreats(integrationId);
+    expect(askedSince()).toEqual([null, expect.any(String)]);
+    expect(await threatsOf(integrationId)).toEqual([]);
+
+    await setOrg(orgId);
+    safeFetchMock.mockClear();
+    await syncThreats(integrationId);
+    // What every agent sync does to the row.
+    await getTestDb().update(s1OrgMappings).set({ updatedAt: new Date() }).where(eq(s1OrgMappings.integrationId, integrationId));
+    await syncThreats(integrationId);
+    expect(askedSince()).toEqual([null, expect.any(String)]);
+    expect(await threatsOf(integrationId)).toHaveLength(1);
+
+    // Unmapped for one run, then mapped to the same organization again.
+    await setOrg(null);
+    await syncThreats(integrationId);
+    await setOrg(orgId);
+    safeFetchMock.mockClear();
+    await syncThreats(integrationId);
+    expect(askedSince()).toEqual([null]);
+  });
+});
+
+/** A console that filters, sorts and pages as asked. */
+function vendorHolds(records: ReturnType<typeof record>[], pageSize: number) {
+  const changed = (r: ReturnType<typeof record>) => String(r.threatInfo.updatedAt);
+  safeFetchMock.mockImplementation(async (raw: string) => {
+    const query = new URL(raw).searchParams;
+    const since = query.get('updatedAt__gte');
+    const direction = query.get('sortOrder') === 'desc' ? -1 : 1;
+    const found = records
+      .filter((r) => !since || changed(r) >= since)
+      .sort((x, y) => direction * changed(x).localeCompare(changed(y)));
+    const offset = Number(query.get('cursor') ?? 0);
+    const next = offset + pageSize;
+    return {
+      ok: true,
+      json: async () => ({
+        data: found.slice(offset, next),
+        pagination: { nextCursor: next < found.length ? String(next) : null },
+      }),
+    };
+  });
+}
+
+describe('a console with more threats than one run may read', () => {
+  it('is read to the end over several runs, without an event for an old threat', async () => {
+    process.env.S1_SYNC_MAX_PAGES = '1';
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { integrationId } = await seed();
+    const old = Array.from({ length: 6 }, (_, i) => {
+      const at = `2025-01-0${i + 1}T08:00:00.000Z`;
+      return record(`old-${i + 1}`, { createdAt: at, identifiedAt: at, updatedAt: at });
+    });
+    // Reported long ago, changed just now: not news either.
+    const touched = record('touched', { updatedAt: minutesAgo(2).toISOString() });
+    vendorHolds([newRecord('new'), touched, ...old], 3);
+
+    const seen: number[] = [];
+    const status: Array<string | null> = [];
+    for (let i = 0; i < 6 && status.at(-1) !== 'success'; i += 1) {
+      await syncThreats(integrationId);
+      seen.push((await threatsOf(integrationId)).length);
+      const row = await integrationRow(integrationId);
+      status.push(row.lastSyncStatus);
+      if (row.lastSyncStatus === 'partial') expect(row.threatsNewsSince).toBeNull();
+    }
+
+    expect(seen).toEqual([3, 5, 7, 8]);
+    expect(status).toEqual(['partial', 'partial', 'partial', 'success']);
+    expect(announced()).toEqual(['new']);
+    expect((await integrationRow(integrationId)).threatsNewsSince).not.toBeNull();
+  });
+});
+
+describe('the event of a threat', () => {
+  it('goes out with the next run when it could not be sent, and then not again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { integrationId } = await seed({ startedAt: minutesAgo(5) });
+    vendorAnswers([newRecord('t')]);
+    publishEventMock.mockRejectedValueOnce(new Error('no redis'));
+    await syncThreats(integrationId);
+    expect((await threatsOf(integrationId))[0]!.detectionAnnouncedAt).toBeNull();
+
+    vendorAnswers([]);
+    await syncThreats(integrationId);
+    await syncThreats(integrationId);
+    expect(announced()).toEqual(['t', 't']); // the failed attempt and the one that went out
+    expect((await threatsOf(integrationId))[0]!.detectionAnnouncedAt).not.toBeNull();
+  });
+
+  it('still waits after a stopped run, and is dropped after a day or when the threat is resolved', async () => {
+    const { orgId, integrationId } = await seed({ startedAt: minutesAgo(5) });
+    await getTestDb().insert(s1Threats).values([
+      { s1ThreatId: 'stopped', status: 'active', detectedAt: minutesAgo(60), detectionClaimedAt: minutesAgo(20) },
+      { s1ThreatId: 'being-sent', status: 'active', detectedAt: minutesAgo(60), detectionClaimedAt: minutesAgo(1) },
+      { s1ThreatId: 'too-old', status: 'active', detectedAt: minutesAgo(25 * 60) },
+      { s1ThreatId: 'resolved', status: 'resolved', detectedAt: minutesAgo(60) },
+    ].map((threat) => ({ orgId, integrationId, ...threat })));
+    await syncThreats(integrationId);
+    expect(announced()).toEqual(['stopped']);
+    const settled = (await threatsOf(integrationId)).filter((t) => t.detectionAnnouncedAt !== null);
+    expect(settled.map((t) => t.s1ThreatId).sort()).toEqual(['stopped', 'too-old']);
+  });
+
+  it('is sent for a threat reported while the sync was down for longer than a day', async () => {
+    const { integrationId } = await seed({ startedAt: minutesAgo(3 * 24 * 60) });
+    vendorAnswers([newRecord('during', minutesAgo(2 * 24 * 60).toISOString())]);
+    await syncThreats(integrationId);
+    expect(announced()).toEqual(['during']);
+  });
+});
+
+describe('the migration', () => {
+  it('counts existing threats as announced, and a replay leaves waiting ones alone', async () => {
+    const { orgId, integrationId } = await seed({ startedAt: minutesAgo(5) });
+    const migration = readFileSync(
+      new URL('../../../migrations/2027-03-02-144000-s1-threat-sync-start.sql', import.meta.url), 'utf8');
+    const db = getTestDb();
+    const threat = { orgId, integrationId, status: 'active', detectedAt: minutesAgo(10) };
+    const announcedAt = async () => Object.fromEntries(
+      (await threatsOf(integrationId)).map((t) => [t.s1ThreatId, t.detectionAnnouncedAt !== null]));
+
+    // As before the migration: the columns do not exist.
+    await db.execute(sql`ALTER TABLE s1_threats DROP COLUMN detection_announced_at, DROP COLUMN detection_claimed_at`);
+    await db.execute(sql`INSERT INTO s1_threats (org_id, integration_id, s1_threat_id, status, detected_at)
+      VALUES (${orgId}, ${integrationId}, 'existing', 'active', now())`);
+    await db.execute(sql.raw(migration));
+    await db.insert(s1Threats).values({ ...threat, s1ThreatId: 'waiting' });
+    await db.execute(sql.raw(migration));
+    expect(await announcedAt()).toEqual({ existing: true, waiting: false });
+
+    await syncThreats(integrationId);
+    expect(announced()).toEqual(['waiting']);
   });
 });

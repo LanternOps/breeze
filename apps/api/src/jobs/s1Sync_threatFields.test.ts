@@ -11,7 +11,7 @@ const { safeFetchMock, publishEventMock } = vi.hoisted(() => ({
   publishEventMock: vi.fn().mockResolvedValue(undefined),
 }));
 
-let selectResults: unknown[][] = [];
+let selectResults: Array<unknown[] | (() => unknown[])> = [];
 const insertedThreats: Array<Record<string, unknown>> = [];
 
 function chain(result: unknown, onValues?: (rows: Array<Record<string, unknown>>) => void) {
@@ -30,7 +30,10 @@ function chain(result: unknown, onValues?: (rows: Array<Record<string, unknown>>
 
 vi.mock('../db', () => ({
   db: {
-    select: vi.fn(() => chain(selectResults.shift() ?? [])),
+    select: vi.fn(() => {
+      const next = selectResults.shift() ?? [];
+      return chain(typeof next === 'function' ? next() : next);
+    }),
     insert: vi.fn(() => chain([{ id: 'row' }], (rows) => insertedThreats.push(...rows))),
     update: vi.fn(() => chain(undefined)),
   },
@@ -57,7 +60,7 @@ const OLD = '2026-03-02T08:00:00.000Z';
 function v21Threat(threatInfo: Record<string, unknown> = {}, id = 'threat-1'): Record<string, unknown> {
   return {
     id,
-    agentRealtimeInfo: { agentId: 'agent-1', agentComputerName: 'WS-EXAMPLE' },
+    agentRealtimeInfo: { agentId: 'agent-1', siteId: 'site-1', agentComputerName: 'WS-EXAMPLE' },
     agentDetectionInfo: { agentUuid: 'uuid-1', siteId: 'site-1' },
     indicators: [],
     mitigationStatus: [{ action: 'quarantine', status: 'success', latestReport: null }],
@@ -77,16 +80,23 @@ function v21Threat(threatInfo: Record<string, unknown> = {}, id = 'threat-1'): R
   };
 }
 
-async function sync(records: unknown[], integration: Record<string, unknown> = {}, storedActive: string[] = []) {
+async function sync(records: unknown[], position: Date | null = LAST_THREAT_SYNC) {
+  const managementUrl = 'https://example.sentinelone.net';
+  const locked = [{ isActive: true, managementUrl, threatsReadUntil: position, threatsReadConsole: managementUrl, threatsNewsSince: position }];
+  const sites = [{ id: 'map-1', s1SiteId: 'site-1', orgId: 'org-1', coveredForOrg: 'org-1' }];
   selectResults = [
     [{
-      id: 'int-1', partnerId: 'partner-1', managementUrl: 'https://example.sentinelone.net',
+      id: 'int-1', partnerId: 'partner-1', managementUrl,
       apiTokenEncrypted: 'enc', isActive: true, lastSyncAt: new Date(),
-      lastThreatSyncStartedAt: LAST_THREAT_SYNC, ...integration,
     }],
-    [{ isActive: true }], // integration row lock
+    locked, sites, // before the read
+    locked, sites, // after it
     [{ s1AgentId: 'agent-1', orgId: 'org-1', deviceId: 'device-1' }],
-    storedActive.map((s1ThreatId) => ({ s1ThreatId })),
+    // No threat is stored yet, whatever the number of batches; then the waiting ones.
+    ...Array.from({ length: Math.ceil(records.length / 300) }, () => []),
+    () => insertedThreats
+      .filter((t) => t.detectionAnnouncedAt === null)
+      .map((t) => ({ ...t, id: t.s1ThreatId, claimedAt: null, reportedAt: (t.details as { reportedAt: string }).reportedAt })),
   ];
   safeFetchMock.mockResolvedValue({ ok: true, json: async () => ({ data: records, pagination: {} }) });
   return processSyncIntegration({
@@ -100,7 +110,7 @@ beforeEach(() => {
 });
 
 describe('threat sync with SentinelOne v2.1 records', () => {
-  it('stores the threat with the values the vendor sent, for the organization and device of its agent', async () => {
+  it('stores the threat with the values the vendor sent, for the organization of its site and the device of its agent', async () => {
     await sync([v21Threat({ identifiedAt: OLD })]);
 
     expect(insertedThreats).toEqual([expect.objectContaining({
@@ -118,8 +128,8 @@ describe('threat sync with SentinelOne v2.1 records', () => {
     })]);
   });
 
-  it('still skips a threat whose agent has no mapped site', async () => {
-    const result = await sync([{ ...v21Threat(), agentRealtimeInfo: { agentId: 'agent-unmapped' } }]);
+  it('still skips a threat whose site is not mapped', async () => {
+    const result = await sync([{ ...v21Threat(), agentRealtimeInfo: { agentId: 'agent-1', siteId: 'site-unmapped' } }]);
 
     expect(result.fetchedThreats).toBe(1);
     expect(result.upsertedThreats).toBe(0);
@@ -164,16 +174,17 @@ describe('s1.threat_detected', () => {
     expect(publishEventMock).toHaveBeenCalledTimes(1);
   });
 
-  it('does not announce a threat again that is already stored as active', async () => {
-    await sync([v21Threat({}, 'known'), v21Threat({}, 'new')], {}, ['known']);
-    expect(publishEventMock.mock.calls.map((call) => call[2].s1ThreatId)).toEqual(['new']);
+  it('announces a threat once when it changed while the pages were read, with its newest state', async () => {
+    await sync([v21Threat({ threatName: 'first' }), v21Threat({ threatName: 'second', updatedAt: new Date().toISOString() })]);
+    expect(insertedThreats.map((t) => t.threatName)).toEqual(['second']);
+    expect(publishEventMock).toHaveBeenCalledTimes(1);
   });
 
   it('stays silent when hundreds of old active threats are read again, and announces only the new one', async () => {
     const old = Array.from({ length: 400 }, (_, i) =>
       v21Threat({ createdAt: OLD, identifiedAt: OLD }, `old-${i}`));
 
-    await sync([...old, v21Threat({}, 'new')], { lastThreatSyncStartedAt: null });
+    await sync([...old, v21Threat({}, 'new')], null);
 
     expect(insertedThreats).toHaveLength(401);
     expect(publishEventMock.mock.calls.map((call) => call[2].s1ThreatId)).toEqual(['new']);
@@ -183,13 +194,13 @@ describe('s1.threat_detected', () => {
 describe('which threats are asked for', () => {
   const askedSince = () => new URL(safeFetchMock.mock.calls[0]![0] as string).searchParams.get('updatedAt__gte');
 
-  it('asks for threats changed since the last threat sync, not since the last sync of any kind', async () => {
+  it('asks for threats changed since the reading position, not since the last sync of any kind', async () => {
     await sync([]);
     expect(askedSince()).toBe(LAST_THREAT_SYNC.toISOString());
   });
 
   it('asks for all threats when no threat sync has completed yet', async () => {
-    await sync([], { lastThreatSyncStartedAt: null });
+    await sync([], null);
     expect(askedSince()).toBeNull();
   });
 });

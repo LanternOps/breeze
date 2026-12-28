@@ -274,7 +274,7 @@ SentinelOne organizes agents into "Sites." Breeze lets you map SentinelOne sites
 <Steps>
 1. With your scope selector set to **All orgs**, open **Settings > Integrations > Security > SentinelOne** and find the **Site mapping** section.
 2. Review the list of discovered SentinelOne sites, each shown with its agent count.
-3. For each SentinelOne site, select the Breeze organization it should map to. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned.
+3. For each SentinelOne site, select the Breeze organization it should map to. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned. The next threat sync after you map a site also brings in its older threats.
 4. The mapping saves immediately.
 </Steps>
 
@@ -540,7 +540,7 @@ Both integrations emit platform events that can trigger [automations](/features/
 | `huntress.incident_created` | A new Huntress incident is synced or received via webhook |
 | `huntress.incident_updated` | An existing incident changes severity, status, or resolution |
 | `huntress.agent_offline` | A Huntress agent transitions from online to offline |
-| `s1.threat_detected` | A new SentinelOne threat is detected |
+| `s1.threat_detected` | A new SentinelOne threat is detected. Threats from before the first sync are stored without this event, except those of the last 24 hours |
 | `s1.device_isolated` | A device isolation initiated from Breeze completes in SentinelOne |
 | `s1.threat_action_completed` | A threat action initiated from Breeze (kill, quarantine, rollback) completes |
 
