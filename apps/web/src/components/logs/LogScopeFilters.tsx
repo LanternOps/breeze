@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
@@ -25,6 +25,7 @@ export function LogScopeFilters({ deviceIds, siteIds, onDevices, onSites }: {
   const { can } = usePermissions();
   const scope = useOrgScope();
   const panelId = useId();
+  const toggles = useRef<Partial<Record<Which, HTMLButtonElement | null>>>({});
   const [open, setOpen] = useState<Which | null>(null);
   const [deviceSearch, setDeviceSearch] = useState('');
   const [siteSearch, setSiteSearch] = useState('');
@@ -59,6 +60,7 @@ export function LogScopeFilters({ deviceIds, siteIds, onDevices, onSites }: {
     <div className="flex min-w-0 max-w-full gap-1">
       <button
         type="button"
+        ref={(node) => { toggles.current[which] = node; }}
         aria-expanded={open === which}
         aria-controls={open === which ? panelId : undefined}
         onClick={() => setOpen(open === which ? null : which)}
@@ -73,7 +75,8 @@ export function LogScopeFilters({ deviceIds, siteIds, onDevices, onSites }: {
           type="button"
           aria-label={clearLabel}
           title={clearLabel}
-          onClick={clear}
+          // The button goes with the choice: the focus stays at the filter.
+          onClick={() => { clear(); toggles.current[which]?.focus(); }}
           data-testid={`log-search-${which}-clear`}
           className="inline-flex w-8 shrink-0 items-center justify-center rounded-md border bg-background hover:bg-muted"
         >

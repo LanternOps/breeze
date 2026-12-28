@@ -268,10 +268,13 @@ export default function LogSearch() {
   };
 
   // Editing the start keeps an end that moves with the clock; only setting the end fixes it.
+  // A year being typed passes through 0002, 0020 and 0202: that is no search yet.
+  const setTime = (value: string, change: Partial<LogFilters>) =>
+    (value && new Date(value).getFullYear() < 1970 ? type : choose)(change);
   const changeStart = (start: string) =>
-    choose({ times: { lastHours: null, start, end: times.lastHours === null ? times.end : null } });
+    setTime(start, { times: { lastHours: null, start, end: times.lastHours === null ? times.end : null } });
   const changeEnd = (end: string) =>
-    choose({ times: { lastHours: null, start: startTime, end: end || null } });
+    setTime(end, { times: { lastHours: null, start: startTime, end: end || null } });
   const changeRange = (value: string) =>
     choose({ times: value === 'custom' ? { lastHours: null, start: startTime, end: null } : { lastHours: Number(value) } });
   const lastHoursLabels: Record<number, string> = {
@@ -515,6 +518,9 @@ export default function LogSearch() {
             ))}
           </div>
         </div>
+        {!can('devices', 'execute') && filters.categories.includes('security') && (
+          <p className="mt-2 text-xs text-muted-foreground" data-testid="log-search-no-security">{t('longTail.logs.LogSearch.securityNotIncluded')}</p>
+        )}
         <LogScopeFilters
           deviceIds={filters.deviceIds}
           siteIds={filters.siteIds}

@@ -2846,6 +2846,7 @@
           "application": "Application",
           "system": "Système"
         },
+        "securityNotIncluded": "Les journaux de sécurité ne figurent pas dans ces résultats : votre rôle ne les inclut pas.",
         "scope": {
           "device": "Appareil : {{value}}",
           "site": "Site : {{value}}",

@@ -2846,6 +2846,7 @@
           "application": "Aplicación",
           "system": "Sistema"
         },
+        "securityNotIncluded": "Los registros de seguridad no están en estos resultados: su rol no los incluye.",
         "scope": {
           "device": "Dispositivo: {{value}}",
           "site": "Sitio: {{value}}",

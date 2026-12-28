@@ -181,6 +181,7 @@ describe('device, site and category', () => {
     expect(window.location.hash).toBe(`#device=${DEVICE}`);
     fireEvent.click(screen.getByRole('button', { name: 'Search all devices' }));
     await waitFor(() => expect(searches().at(-1)).not.toHaveProperty('deviceIds'));
+    expect(screen.getByRole('button', { name: 'Device: all' })).toHaveFocus();
   });
 
   it('narrows the search to a site, named with its organization', async () => {
@@ -204,6 +205,45 @@ describe('device, site and category', () => {
     render(<LogSearch />);
     expect(screen.getByRole('checkbox', { name: 'Security' })).toBeInTheDocument();
     await found();
+  });
+});
+
+describe('another organization', () => {
+  it('drops the devices and sites of the one before, and nothing else', async () => {
+    Object.assign(orgState, { currentOrgId: 'org-1', allOrgs: false });
+    window.history.replaceState(null, '', `/logs#level=error&device=${DEVICE}&site=${SITE}`);
+    const { rerender } = render(<LogSearch />);
+    await found();
+    expect(searches()[0]).toMatchObject({ orgId: 'org-1', deviceIds: [DEVICE], siteIds: [SITE] });
+    orgState.currentOrgId = 'org-2';
+    rerender(<LogSearch />);
+    await waitFor(() => expect(window.location.hash).toBe('#level=error'));
+    await waitFor(() => expect(searches().at(-1)).toMatchObject({ orgId: 'org-2', level: ['error'] }));
+    expect(searches().at(-1)).not.toHaveProperty('deviceIds');
+    expect(searches().at(-1)).not.toHaveProperty('siteIds');
+  });
+});
+
+describe('what the answer cannot hold', () => {
+  it('is said for security logs a person may not read', async () => {
+    denied.add('devices:execute');
+    window.history.replaceState(null, '', '/logs#category=security,system');
+    render(<LogSearch />);
+    await found();
+    expect(screen.getByText('Security logs are not in these results: your role does not include them.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Security' }));
+    expect(screen.queryByText(/^Security logs are not/)).toBeNull();
+    await found();
+  });
+
+  it('a year that is still being typed is not searched', async () => {
+    render(<LogSearch />);
+    await found();
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: '0002-06-01T08:00' } });
+    await act(async () => { await Promise.resolve(); });
+    expect(searches()).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: '2026-02-01T08:00' } });
+    await waitFor(() => expect(searches()).toHaveLength(2));
   });
 });
 

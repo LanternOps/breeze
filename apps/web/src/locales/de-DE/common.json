@@ -2846,6 +2846,7 @@
           "application": "Anwendung",
           "system": "System"
         },
+        "securityNotIncluded": "Sicherheitsprotokolle sind in diesen Ergebnissen nicht enthalten: Ihre Rolle umfasst sie nicht.",
         "scope": {
           "device": "Gerät: {{value}}",
           "site": "Standort: {{value}}",

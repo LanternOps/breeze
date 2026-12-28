@@ -2846,6 +2846,7 @@
           "application": "Aplicativo",
           "system": "Sistema"
         },
+        "securityNotIncluded": "Os logs de segurança não estão nestes resultados: sua função não os inclui.",
         "scope": {
           "device": "Dispositivo: {{value}}",
           "site": "Local: {{value}}",

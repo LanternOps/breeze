@@ -2846,6 +2846,7 @@
           "application": "Uygulama",
           "system": "Sistem"
         },
+        "securityNotIncluded": "Güvenlik günlükleri bu sonuçlarda yer almıyor: rolünüz bunları kapsamıyor.",
         "scope": {
           "device": "Cihaz: {{value}}",
           "site": "Site: {{value}}",

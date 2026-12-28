@@ -2846,6 +2846,7 @@
           "application": "Applicazione",
           "system": "Sistema"
         },
+        "securityNotIncluded": "I log di sicurezza non sono in questi risultati: il tuo ruolo non li include.",
         "scope": {
           "device": "Dispositivo: {{value}}",
           "site": "Sito: {{value}}",
