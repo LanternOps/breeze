@@ -25,18 +25,33 @@ describe('AlertDeviceInfo', () => {
     expect(link).toHaveAttribute('href', '/devices/d-1');
   });
 
+  /** The rule, and the list under "Legacy alert rules" on the Monitors page: rules that are not converted yet. */
+  const answers = (rule: Record<string, unknown>, unconverted: string[]) => fetchWithAuth.mockImplementation(async (url: string) => ({
+    ok: true,
+    status: 200,
+    json: async () => (url.startsWith('/alerts/rules?')
+      ? { data: unconverted.map((id) => ({ id })), pagination: { page: 1, limit: 100, total: unconverted.length } }
+      : { id: 'r-1', ...rule }),
+  }));
+  const show = () => render(<AlertDeviceInfo deviceId="d-1" deviceName="web-01" ruleId="r-1" ruleName="High CPU" />);
+
   // A rule has no page of its own, so the link opens the list that holds it, and is named after that list.
   it.each([
-    // The answer does not say whether it was converted since, so the link promises no list that may lack it.
-    ['one written by hand', {}, 'Monitors', '/alerts/monitors'],
-    ['a built-in one', { systemManaged: true }, 'Built-in alerts', '/alerts/monitors'],
-    ['one that a monitor writes', { managedByMonitorId: 'm-2' }, 'Open monitor', '/alerts/monitors/m-2'],
-  ])('the rule, %s, is named beside a link to where it is', async (_name, rule, text, href) => {
-    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'r-1', ...rule }) });
-    render(<AlertDeviceInfo deviceId="d-1" deviceName="web-01" ruleId="r-1" ruleName="High CPU" />);
-
+    ['one written by hand', {}, ['r-0', 'r-1'], 'Legacy alert rules', '/alerts/monitors#needs-conversion'],
+    ['one that was converted or retired since', {}, ['r-0'], 'Monitors', '/alerts/monitors'],
+    ['a built-in one', { systemManaged: true }, [], 'Built-in alerts', '/alerts/monitors'],
+    ['one that a monitor writes', { managedByMonitorId: 'm-2' }, [], 'Open monitor', '/alerts/monitors/m-2'],
+  ])('the rule, %s, is named beside a link to where it is', async (_name, rule, unconverted, text, href) => {
+    answers(rule, unconverted);
+    show();
     expect(screen.getByText('High CPU')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', href);
+  });
+
+  it('asks for the list of unconverted rules only for a rule that can be in it', async () => {
+    answers({ managedByMonitorId: 'm-2' }, []);
+    show();
+    await screen.findByRole('link', { name: 'Open monitor' });
     expect(fetchWithAuth.mock.calls.map(([url]) => url)).toEqual(['/alerts/rules/r-1']);
   });
 

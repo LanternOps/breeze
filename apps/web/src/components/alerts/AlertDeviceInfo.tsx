@@ -1,6 +1,8 @@
 import { ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
+import { fetchAllPages } from '../../lib/fetchAllPages';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { fetchWithAuth } from '../../stores/auth';
 import { readBody, useRead } from '../shared/states/useRead';
 import AlertSubjectChip, { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
@@ -11,25 +13,38 @@ export type AlertDeviceInfoProps = AlertSubjectFields & {
   monitorId?: string | null;
 };
 
-type RuleHome = { managedByMonitorId?: string | null; systemManaged?: boolean };
+type RuleHome = { managedByMonitorId?: string | null; systemManaged?: boolean; unconverted?: boolean };
 
-const readRule = async (url: string, signal: AbortSignal) => readBody<RuleHome>(await fetchWithAuth(url, { signal }));
+/** Whether the "Legacy alert rules" list of the Monitors page has the rule; it reads the same route. */
+async function isUnconverted(ruleId: string, signal: AbortSignal): Promise<boolean> {
+  const rules = await fetchAllPages<{ id: string }>(async (page, limit) =>
+    readBody(await fetchWithAuth(`/alerts/rules?limit=${limit}&needsConversion=true&page=${page}`, { signal })), { strictShape: true });
+  return rules?.some((rule) => rule.id === ruleId) ?? false;
+}
+
+/** The rule itself does not say that it was converted or retired: only the list does, by leaving it out. */
+async function readRule(ruleId: string, signal: AbortSignal): Promise<RuleHome> {
+  const rule = await readBody<RuleHome>(await fetchWithAuth(`/alerts/rules/${encodeURIComponent(ruleId)}`, { signal }));
+  if (rule.managedByMonitorId || rule.systemManaged) return rule;
+  return { ...rule, unconverted: await isUnconverted(ruleId, signal) };
+}
 
 /**
  * Where the rule can be seen and changed. A rule has no page of its own: the
- * monitor that it belongs to, or the Monitors page. The answer does not say
- * whether a rule was converted since, so no link promises the list of those
- * that were not.
+ * monitor that it belongs to, the list of rules that are not converted yet, or
+ * the Monitors page.
  */
 function AlertRuleHome({ ruleId }: { ruleId?: string | null }) {
   const { t } = useTranslation(['alerts', 'monitoring']);
-  const { data: rule, loading } = useRead(ruleId ? `/alerts/rules/${encodeURIComponent(ruleId)}` : null, readRule);
+  const { data: rule, loading } = useRead(ruleId ?? null, readRule);
   if (loading) return null;
   const monitorId = rule?.managedByMonitorId;
-  const href = monitorId ? `/alerts/monitors/${encodeURIComponent(monitorId)}` : '/alerts/monitors';
-  const text = monitorId ? t('monitoring:managed.open') : rule?.systemManaged ? t('monitoring:builtInRules.title') : t('monitoring:list.title');
+  let [href, text] = ['/alerts/monitors', t('monitoring:list.title')];
+  if (monitorId) [href, text] = [`/alerts/monitors/${encodeURIComponent(monitorId)}`, t('monitoring:managed.open')];
+  else if (rule?.systemManaged) text = t('monitoring:builtInRules.title');
+  else if (rule?.unconverted) [href, text] = ['/alerts/monitors#needs-conversion', t('monitoring:legacy.title')];
   return (
-    <a href={href} className="mt-1 flex items-center gap-1 text-xs hover:underline">
+    <a href={href} onClick={(event) => claimSamePageHashClick(event)} className="mt-1 flex items-center gap-1 text-xs hover:underline">
       {text}
       <ExternalLink className="h-3 w-3" aria-hidden="true" />
     </a>
