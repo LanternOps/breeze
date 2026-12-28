@@ -47,7 +47,6 @@ components/settings/AccessReviewForm.tsx
 components/settings/AccessReviewPage.tsx
 components/settings/ApproverDevicesSection.tsx
 components/settings/CatalogDistributorDrawer.tsx
-components/settings/CatalogItemEditorDrawer.tsx
 components/settings/CustomFieldsPage.tsx
 components/settings/DeliverableTemplatesPage.tsx
 components/settings/EnrollmentKeyManager.tsx
