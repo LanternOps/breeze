@@ -501,6 +501,7 @@ function DeploymentWizardSteps({
   }, []);
   // Ticked in the list, and not added to the deployment.
   const [ticked, setTicked] = useState<ListToolbarSelection | null>(null);
+  const hasTicks = ticked !== null && (ticked.mode === "matching" || ticked.rowIds.length > 0);
   const notAdded = targetMode === "tree" ? ticksNotAdded(ticked, selectedDevices) : 0;
   const [notAddedAsked, setNotAddedAsked] = useState(false);
   // Begun: a step was finished, or a version typed. A created deployment is no longer lost by closing.
@@ -1765,15 +1766,6 @@ function DeploymentWizardSteps({
           {managerCoverageCallout}
           <div className="space-y-4">
             <ChosenDevices ids={selectedDevices} result={deviceOptions} onChange={setSelectedDevices} />
-            {notAddedAsked && notAdded > 0 && (
-              <p
-                role="alert"
-                data-testid="deployment-ticks-not-added"
-                className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-              >
-                {i18n.t("policies:software.deploymentWizard.ticksNotAdded", { count: notAdded })}
-              </p>
-            )}
             <DeploymentDevicePicker
               // Another organization is another list: nothing of the former one stays.
               key={targetOrgId ?? ""}
@@ -1786,6 +1778,16 @@ function DeploymentWizardSteps({
             <p className="text-xs text-muted-foreground">
               {i18n.t("policies:software.deploymentWizard.tipGroupsInAdvanced")}
             </p>
+            {/* Beside Next, which was pressed: above the list it would be out of view. */}
+            {notAddedAsked && notAdded > 0 && (
+              <p
+                role="alert"
+                data-testid="deployment-ticks-not-added"
+                className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {i18n.t("policies:software.deploymentWizard.ticksNotAdded", { count: notAdded })}
+              </p>
+            )}
           </div>
         </div>
       );
@@ -2130,7 +2132,8 @@ function DeploymentWizardSteps({
 
       <div>{renderStepContent()}</div>
 
-      <div className="flex items-center justify-between">
+      {/* On a phone the list's selection bar lies over the bottom of the window: Next stays reachable above it. */}
+      <div className={cn("flex items-center justify-between", hasTicks && "max-sm:pb-28")}>
         <button
           type="button"
           onClick={() => setActiveStepIndex((prev) => Math.max(prev - 1, 0))}

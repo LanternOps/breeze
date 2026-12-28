@@ -28,7 +28,7 @@ const PAGE_ACTIONS: DeviceAction[] = [{ id: 'pick-add', label: 'Add', appliesTo:
 it('tells each change of the ticks once, also "all matching", and null when the list is gone', async () => {
   const told = vi.fn();
   const { unmount } = render(
-    <DeviceListView context={{ scope: 'all' }} handlers={{}} hashPrefix="pick" listId="t.pick" agentOnly pageActions={PAGE_ACTIONS} onSelectionChange={told} testId="pick" />,
+    <DeviceListView context={{ scope: 'all' }} handlers={{}} hashPrefix="pick" listId="t.pick" agentOnly messagingEnabled={false} pageActions={PAGE_ACTIONS} onSelectionChange={told} testId="pick" />,
   );
   const table = await screen.findByTestId('pick-table');
   const tick = await within(table).findByRole('checkbox', { name: 'Select host-1' });
