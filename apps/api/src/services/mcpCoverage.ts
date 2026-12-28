@@ -875,6 +875,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'softwareUploads.ts': { exempt: 'ui_file_transfer', note: 'Chunked binary upload -- a browser file flow.' },
   'sso.ts': { exempt: 'identity' },
   'ssoDeviceMoveStepUp.ts': { exempt: 'identity', note: 'Interactive, browser-bound IdP MFA ceremony for the caller; not an AI tool or a device-move endpoint (#11880).' },
+  'ssoReauthReturn.ts': { exempt: 'identity', note: 'Return leg of the caller\'s own browser-bound IdP re-authentication; registers no endpoint and is not an AI tool (#13256).' },
   'stripeConnect/index.ts': { exempt: 'vendor_console_admin' },
   'supportPublic.ts': { exempt: 'portal' },
   'system.ts': { exempt: 'internal_plumbing', note: "Version/config-status reads are low AI value; setup-complete is onboarding UI. From #6807." },
