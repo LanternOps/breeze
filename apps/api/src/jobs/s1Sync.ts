@@ -559,7 +559,8 @@ async function syncAgentsForIntegration(
     tokenBySite = new Map(siteTokens.map((s) => [s.siteId, s.registrationToken]));
   } catch (error) {
     console.error('[s1-sync] listSites failed; continuing agent sync without token refresh:', error);
-    captureException(error instanceof Error ? error : new Error(String(error)));
+    // A token without sites:read fails here on every sync; only the customer can change it.
+    if (!isS1CredentialFailure(error)) captureException(error instanceof Error ? error : new Error(String(error)));
   }
   const fetchedAgents = agentResult.results;
 
@@ -1401,17 +1402,17 @@ export async function scheduleS1ActionPoll(): Promise<string> {
   );
 }
 
+/** SentinelOne refused the customer's API token, or the token lacks a permission. */
+function isS1CredentialFailure(error: unknown): boolean {
+  return error instanceof SentinelOneHttpError && (error.status === 401 || error.status === 403);
+}
+
 export async function initializeS1SyncJob(): Promise<void> {
   s1SyncWorker = createS1SyncWorker();
-  attachWorkerObservability(s1SyncWorker, 's1SyncWorker');
+  attachWorkerObservability(s1SyncWorker, 's1SyncWorker', { isRecordedElsewhere: isS1CredentialFailure });
 
   s1SyncWorker.on('error', (error) => {
     console.error('[S1SyncJob] Worker error:', error);
-    captureException(error);
-  });
-
-  s1SyncWorker.on('failed', (job, error) => {
-    console.error(`[S1SyncJob] Job ${job?.id} failed:`, error);
     captureException(error);
   });
 

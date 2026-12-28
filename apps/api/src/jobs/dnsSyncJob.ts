@@ -1126,17 +1126,17 @@ async function scheduleRepeatSyncAllJob(): Promise<void> {
   );
 }
 
+/** The provider refused the customer's key. The sync error is already on the integration or policy row. */
+function isDnsCredentialFailure(error: unknown): boolean {
+  return error instanceof DnsProviderHttpError && (error.status === 401 || error.status === 403);
+}
+
 export async function initializeDnsSyncJob(): Promise<void> {
   dnsSyncWorker = createDnsSyncWorker();
-  attachWorkerObservability(dnsSyncWorker, 'dnsSyncWorker');
+  attachWorkerObservability(dnsSyncWorker, 'dnsSyncWorker', { isRecordedElsewhere: isDnsCredentialFailure });
 
   dnsSyncWorker.on('error', (error) => {
     console.error('[DnsSyncJob] Worker error:', error);
-    captureException(error);
-  });
-
-  dnsSyncWorker.on('failed', (job, error) => {
-    console.error(`[DnsSyncJob] Job ${job?.id} failed:`, error);
     captureException(error);
   });
 

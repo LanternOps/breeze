@@ -5,6 +5,7 @@ import { pax8Integrations } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { captureException } from '../services/sentry';
+import { Pax8ApiError } from '../services/pax8Client';
 import { syncPax8Integration } from '../services/pax8SyncService';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
@@ -133,16 +134,17 @@ export async function schedulePax8SyncJobs(): Promise<void> {
   console.log('[Pax8SyncWorker] Scheduled nightly Pax8 sync');
 }
 
+/** Pax8 refused the partner's credentials. The sync error is already on the integration row. */
+function isPax8CredentialFailure(error: unknown): boolean {
+  return error instanceof Pax8ApiError && (error.status === 401 || error.status === 403);
+}
+
 export async function initializePax8SyncWorkers(): Promise<void> {
   try {
     pax8Worker = createPax8SyncWorker();
-  attachWorkerObservability(pax8Worker, 'pax8SyncWorker');
+    attachWorkerObservability(pax8Worker, 'pax8SyncWorker', { isRecordedElsewhere: isPax8CredentialFailure });
     pax8Worker.on('error', (error) => {
       console.error('[Pax8SyncWorker] Worker error:', error);
-      captureException(error);
-    });
-    pax8Worker.on('failed', (job, error) => {
-      console.error(`[Pax8SyncWorker] Job ${job?.id} failed:`, error);
       captureException(error);
     });
     await schedulePax8SyncJobs();

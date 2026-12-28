@@ -5,7 +5,7 @@ import { tdSynnexSftpIntegrations } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { captureException } from '../services/sentry';
-import { syncSftpPriceFile } from '../services/tdSynnexSftpSync';
+import { syncSftpPriceFile, TdSynnexSftpError } from '../services/tdSynnexSftpSync';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -138,16 +138,17 @@ export async function scheduleTdSynnexSftpJobs(): Promise<void> {
   console.log('[TdSynnexSftpWorker] Scheduled nightly TD SYNNEX P&A sync');
 }
 
+/** TD SYNNEX refused the partner's username or password. The sync error is already on the integration row. */
+function isTdSynnexCredentialFailure(error: unknown): boolean {
+  return error instanceof TdSynnexSftpError && error.code === 'SFTP_AUTH_FAILED';
+}
+
 export async function initializeTdSynnexSftpWorkers(): Promise<void> {
   try {
     sftpWorker = createTdSynnexSftpWorker();
-  attachWorkerObservability(sftpWorker, 'tdSynnexSftpSyncWorker');
+    attachWorkerObservability(sftpWorker, 'tdSynnexSftpSyncWorker', { isRecordedElsewhere: isTdSynnexCredentialFailure });
     sftpWorker.on('error', (error) => {
       console.error('[TdSynnexSftpWorker] Worker error:', error);
-      captureException(error);
-    });
-    sftpWorker.on('failed', (job, error) => {
-      console.error(`[TdSynnexSftpWorker] Job ${job?.id} failed:`, error);
       captureException(error);
     });
     await scheduleTdSynnexSftpJobs();
