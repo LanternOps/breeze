@@ -82,16 +82,21 @@ export function CveDrawer({
   const canMitigate = can('devices', 'write');
   const canCreateTicket = can('tickets', 'write');
 
+  // Only the last read's answer is shown.
+  const reads = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++reads.current;
     if (readFor.current !== cveId) setFailure(null);
     try {
       const p = await fetchCveDevices(cveId);
+      if (mine !== reads.current) return;
       setPayload(p);
       readFor.current = cveId;
       setFailure(null);
       // Pre-select only OPEN findings — they're the actionable ones; accepted/mitigated/patched rows start unchecked.
       setSelected(new Set(p.findings.filter((f) => f.status === 'open').map((f) => f.deviceVulnerabilityId)));
     } catch (err) {
+      if (mine !== reads.current) return;
       const next = loadErrorFromThrown(err);
       // Null: the session ended and the auth redirect takes over.
       if (!next) return;

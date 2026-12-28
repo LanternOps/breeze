@@ -13,6 +13,14 @@ export const VULN_TABS: readonly VulnTab[] = ['software', 'cves'];
 const STATUSES = ['open', 'accepted', 'mitigated', 'patched', 'all'] as const;
 const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 
+// What the server takes (routes/vulnerabilities.ts): it refuses anything else, and no Retry could help.
+const EXPIRING_MAX = 365;
+const SEARCH_MAX = 200;
+const RECORD_FORM: Record<VulnTab, RegExp> = {
+  software: /^(sw:|os:)[^]{1,597}$/,
+  cves: /^CVE-\d{4}-[A-Za-z0-9-]{1,32}$/i,
+};
+
 export type VulnHashFilters = Partial<VulnFleetFilters>;
 
 export interface ParsedVulnHash {
@@ -32,12 +40,14 @@ export function parseVulnHash(hash: string): ParsedVulnHash {
   if (params.kev?.[0] === '1') filters.kevOnly = true;
   if (params.patchAvailable?.[0] === '1') filters.patchAvailable = true;
   const expiring = Number(params.expiring?.[0]);
-  if (Number.isInteger(expiring) && expiring > 0) filters.expiringWithinDays = expiring;
-  const search = params.q?.[0];
+  if (Number.isInteger(expiring) && expiring > 0 && expiring <= EXPIRING_MAX) filters.expiringWithinDays = expiring;
+  const search = params.q?.[0]?.trim().slice(0, SEARCH_MAX);
   if (search) filters.search = search;
+  const known = tab as VulnTab | null;
   return {
-    tab: tab as VulnTab | null,
-    selection,
+    tab: known,
+    // An address that names no record opens the list, and nothing is read for it.
+    selection: known && selection && RECORD_FORM[known].test(selection) ? selection : null,
     filters: Object.keys(filters).length > 0 ? filters : null,
   };
 }

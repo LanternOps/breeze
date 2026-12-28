@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@/lib/i18n';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] as Perm[] }));
@@ -74,6 +74,26 @@ const PAYLOAD: CveDevicesPayload = {
     },
   ],
 };
+
+describe('CveDrawer and a late answer', () => {
+  it('never shows or ticks the findings of an earlier CVE under a later one', async () => {
+    vi.clearAllMocks();
+    const answers: Record<string, () => void> = {};
+    vi.mocked(api.fetchCveDevices).mockImplementation((cveId) => new Promise((resolve) => {
+      answers[cveId] = () => resolve({
+        cve: { ...PAYLOAD.cve, cveId },
+        findings: [{ ...PAYLOAD.findings[0]!, cveId, deviceVulnerabilityId: `of-${cveId}`, deviceName: `Device of ${cveId}` }],
+      });
+    }));
+    const drawer = (cveId: string) => <CveDrawer cveId={cveId} onClose={() => {}} onActionComplete={() => {}} />;
+    const { rerender } = render(drawer('CVE-2026-0001'));
+    rerender(drawer('CVE-2026-0002'));
+    await act(async () => answers['CVE-2026-0002']!());
+    await act(async () => answers['CVE-2026-0001']!());
+    expect(screen.getByText('Device of CVE-2026-0002')).toBeInTheDocument();
+    expect(screen.queryByText('Device of CVE-2026-0001')).toBeNull();
+  });
+});
 
 describe('CveDrawer', () => {
   beforeEach(() => {
