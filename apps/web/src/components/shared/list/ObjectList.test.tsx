@@ -1096,6 +1096,68 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
   });
 });
 
+describe('ObjectList: columns for one visit (visitColumns, #15690)', () => {
+  const security = { id: 'security', label: 'Security' };
+  const VISIT_COLUMNS: ListColumn<Fruit>[] = [
+    ...COLUMNS,
+    { id: 'firewall', label: 'Firewall', cell: (row) => `fw ${row.id}`, chooserGroup: security },
+    { id: 'encryption', label: 'Encryption', cell: (row) => `enc ${row.id}`, chooserGroup: security },
+  ];
+  const headers = () => within(table()).getAllByRole('columnheader').map((th) => th.textContent?.trim());
+  const STORED = 'breeze.list.u1.fruit';
+
+  it('columns of the visit are drawn, asked for and exported, and nothing is saved', async () => {
+    const { source, calls, last } = serverSource();
+    renderList({ source, columns: VISIT_COLUMNS, visitColumns: ['firewall'] });
+    // The export of a shared list writes the columns the source was last asked for.
+    expect(last().query.columns).toEqual(['name', 'kind', 'firewall']);
+    await settle(last(), { rows: fruits(2), total: 2 });
+    expect(headers()).toEqual(['', 'Name', 'Kind', 'Firewall']);
+    expect(within(table()).getByText('fw f0')).toBeInTheDocument();
+    expect(calls).toHaveLength(1);
+    expect(window.localStorage.getItem(STORED)).toBeNull();
+
+    // Unticked in the chooser: gone for this visit, still not saved.
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    expect(screen.queryByTestId('fruit-list-columns-move-up-firewall')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide Firewall' }));
+    expect(headers()).toEqual(['', 'Name', 'Kind']);
+    expect(within(screen.getByTestId('fruit-list-columns-group-security')).getByRole('checkbox', { name: 'Show Firewall' })).toHaveFocus();
+    expect(calls.at(-1)!.query.columns).toEqual(['name', 'kind']);
+    expect(window.localStorage.getItem(STORED)).toBeNull();
+  });
+
+  it("Reset clears the visit's choice too", async () => {
+    const { source, last } = serverSource();
+    renderList({ source, columns: VISIT_COLUMNS, visitColumns: ['firewall'] });
+    await settle(last(), { rows: fruits(2), total: 2 });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Encryption' }));
+    expect(headers()).toEqual(['', 'Name', 'Kind', 'Encryption', 'Firewall']);
+    fireEvent.click(screen.getByTestId('fruit-list-columns-reset'));
+    expect(headers()).toEqual(['', 'Name', 'Kind']);
+  });
+
+  it('a list without them is unchanged: same request, table and chooser', async () => {
+    const { source, last } = serverSource();
+    renderList({ source });
+    expect(last().query.columns).toEqual(['name', 'kind']);
+    await settle(last(), { rows: fruits(2), total: 2 });
+    expect(headers()).toEqual(['', 'Name', 'Kind']);
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    const chooser = screen.getByTestId('fruit-list-columns');
+    expect(within(chooser).getAllByRole('group').map((g) => g.getAttribute('data-testid'))).toEqual([
+      'fruit-list-columns-shown', 'fruit-list-columns-hidden',
+    ]);
+    expect(within(chooser).getAllByTestId(/-move-(up|down)-/)).toHaveLength(4);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide Kind' }));
+    const saved = JSON.parse(window.localStorage.getItem(STORED)!) as { columns: unknown };
+    expect(saved.columns).toEqual([
+      { id: 'name', visible: true }, { id: 'kind', visible: false }, { id: 'secret', visible: true },
+    ]);
+  });
+});
+
 describe('ObjectList: a sort the host says is not usable now (sortAllowed, #14316)', () => {
   const PREFS_KEY = 'breeze.list.u1.fruit';
   const savedSort = () => (JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}') as { sort?: unknown }).sort;
