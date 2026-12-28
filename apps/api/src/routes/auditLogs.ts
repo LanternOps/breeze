@@ -686,7 +686,7 @@ async function fetchAllForReports(orgCond: SQL | undefined, filters: { from?: st
   return queryRows(where, 5000, 0);
 }
 
-/** How many of the counted entries have a correction. The count itself stays: the effect may stand. */
+/** How many of the counted entries have a correction. A corrected entry is still counted: the effect may stand. */
 function countCorrected(rows: DbRow[], corrections: Corrections): number {
   return rows.filter((row) => corrections.has(row.log.id)).length;
 }

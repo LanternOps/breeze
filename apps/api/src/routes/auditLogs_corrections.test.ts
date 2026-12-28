@@ -139,7 +139,7 @@ describe('entries carry both directions', () => {
   });
 });
 
-describe('reports and stats count the corrected entries beside unchanged counts', () => {
+describe('reports and stats show the number of corrected entries beside each count', () => {
   const report = async (path: string) => await (await app.request(`/audit-logs${path}`)).json() as Record<string, any>;
   const LOGIN = '7b2f0b0e-1111-4222-8333-444455556666';
   const loginCorrection = `${LOGIN.slice(0, 14)}8${LOGIN.slice(15)}`;

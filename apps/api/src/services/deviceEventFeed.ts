@@ -223,7 +223,7 @@ export async function queryDeviceEventFeed(
   // `search` matches only the fields the response returns as stored: the
   // action (also the one a correcting entry names) and the resource name. The
   // response returns `details` redacted (AI provenance ids and secrets
-  // removed), so the stored `details` JSON is not matched.
+  // removed), so other keys of the stored `details` JSON are not matched.
   if (search) {
     const term = `%${search}%`;
     commonConditions.push(
