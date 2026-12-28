@@ -47,7 +47,8 @@ func (v eventValue) texts() []string {
 // shadowLossOf finds the first event that explains the loss of the copy of
 // volume ("C:") with this root. A full drive is only a danger to the copies. It
 // explains the loss when no other event does, and it is the reason behind a
-// storage that could not grow, unless that was for the limit.
+// storage that could not grow, unless that was for the limit. Windows may write
+// it before or after the copies go.
 func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 	var log struct {
 		Events []struct {
@@ -73,12 +74,11 @@ func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 		return ShadowLossUnknown, fmt.Errorf("read volsnap events: %w", err)
 	}
 	device := strings.TrimPrefix(root, `\\?\GLOBALROOT`)
-	full := false
-	reason := func(loss ShadowLoss) ShadowLoss {
-		if full {
-			return ShadowLossFull
+	full, loss := false, ShadowLossUnknown
+	first := func(reason ShadowLoss) {
+		if loss == ShadowLossUnknown {
+			loss = reason
 		}
-		return loss
 	}
 	for _, e := range log.Events {
 		if p := e.System.Provider; !strings.EqualFold(p.Name, "volsnap") && !strings.EqualFold(p.Source, "volsnap") {
@@ -101,17 +101,20 @@ func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 		case volsnapDiskFull:
 			full = true
 		case volsnapNoTime:
-			return reason(ShadowLossBusy), nil
+			first(ShadowLossBusy)
 		case volsnapGrowFailed:
-			return reason(ShadowLossNoRoom), nil
+			first(ShadowLossNoRoom)
 		case volsnapUserLimit:
-			return ShadowLossLimit, nil
+			first(ShadowLossLimit)
 		case volsnapOldest:
 			// Only one copy went. It may have been an older one.
 			if about == "" || strings.EqualFold(about, device) {
-				return ShadowLossLimit, nil
+				first(ShadowLossLimit)
 			}
 		}
 	}
-	return reason(ShadowLossUnknown), nil
+	if full && loss != ShadowLossLimit {
+		return ShadowLossFull, nil
+	}
+	return loss, nil
 }

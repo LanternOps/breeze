@@ -55,7 +55,11 @@ func TestShadowLossOf(t *testing.T) {
 		{"full, then no room in time", []string{volsnapEvent("volsnap", "24", "", "C:", "C:"), volsnapEvent("volsnap", "25", ours, "C:", "C:")}, ShadowLossFull},
 		{"full, but the limit was reached", []string{volsnapEvent("volsnap", "24", "", "C:", "C:"), volsnapEvent("volsnap", "36", ours, "C:", "C:")}, ShadowLossLimit},
 		{"no more room, no reason", []string{volsnapEvent("volsnap", "35", another, "C:", "C:")}, ShadowLossNoRoom},
-		{"full only after the loss", []string{volsnapEvent("volsnap", "35", ours, "C:", "C:"), volsnapEvent("volsnap", "24", "", "C:", "C:")}, ShadowLossNoRoom},
+		{"no more room, then full", []string{volsnapEvent("volsnap", "35", ours, "C:", "C:"), volsnapEvent("volsnap", "24", "", "C:", "C:")}, ShadowLossFull},
+		{"no room in time, then full", []string{volsnapEvent("volsnap", "25", ours, "C:", "C:"), volsnapEvent("volsnap", "24", "", "C:", "C:")}, ShadowLossFull},
+		{"no room in time, then another drive is full", []string{volsnapEvent("volsnap", "25", ours, "C:", "C:"), volsnapEvent("volsnap", "24", "", "D:", "C:")}, ShadowLossBusy},
+		{"the limit, then full", []string{volsnapEvent("volsnap", "36", ours, "C:", "C:"), volsnapEvent("volsnap", "24", "", "C:", "C:")}, ShadowLossLimit},
+		{"the oldest copy for the limit, then full", []string{volsnapEvent("volsnap", "33", ours, "C:", "C:"), volsnapEvent("volsnap", "24", "", "C:", "C:")}, ShadowLossLimit},
 		{"none", nil, ShadowLossUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
