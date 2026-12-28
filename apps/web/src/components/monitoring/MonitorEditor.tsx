@@ -322,6 +322,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   // Markup only — the submit path keeps reading `isPartnerScope` directly.
   const hydrated = useHydrated();
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const allOrgs = useOrgStore((s) => s.allOrgs);
   const organizations = useOrgStore((s) => s.organizations);
 
   const [loading, setLoading] = useState(!isNew);
@@ -382,7 +383,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     setValue,
     getValues,
     reset,
-    formState: { errors, isSubmitting, isDirty },
+    formState: { errors, isSubmitting, isDirty, dirtyFields },
   } = methods;
 
   // What a new monitor opens with. Values filled in from the address or the asset join it,
@@ -416,6 +417,21 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   // those callers AND when the partner has an external PSA bound. Any lookup
   // failure leaves `psaBoards` null and the select hidden.
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide ?? true);
+  // Whether the caller is a partner, and which organization is selected, is known
+  // only after the form was made (#15365): the default follows it until the
+  // person, or the asset the monitor is made for, chose the owner.
+  const ownerFromAsset = useRef(false);
+  const startOwner = canManagePartnerWide ? defaultOwnerScope : 'organization';
+  const ownerChosen = dirtyFields.ownerScope === true;
+  useEffect(() => {
+    if (!isNew || ownerFromAsset.current || ownerChosen || startValues.current.ownerScope === startOwner) return;
+    startWith({ ownerScope: startOwner });
+  }, [isNew, ownerChosen, startOwner, startWith]);
+  // In the All organizations view there is no organization for "this one" to mean.
+  const ownerOrgField = register('ownerScope');
+  const ownerOrgRef = useRef<HTMLInputElement | null>(null);
+  const noOwnerOrg = isNew && isPartnerScope && watchOwnerScope === 'organization'
+    && allOrgs === true && !currentOrgId && !prefillOrgId;
   const [psaBoards, setPsaBoards] = useState<Array<{ id: number; name: string }> | null>(null);
   const [psaLookupSettled, setPsaLookupSettled] = useState(false);
   const [psaBoardsUnavailable, setPsaBoardsUnavailable] = useState(false);
@@ -650,6 +666,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) return;
     let cancelled = false;
     setAssetPrefillError(false);
+    ownerFromAsset.current = true;
     startWith({ ownerScope: 'organization' });
     const initialCondition = getValues('condition');
     const initialBinding = [initialCondition.checkType, initialCondition.target, initialCondition.assetId];
@@ -699,6 +716,11 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     // Navigation can lag behind a successful create; never POST a second monitor.
     if (createdEditorUrl.current) {
       void navigateTo(createdEditorUrl.current);
+      return;
+    }
+    // Said beside the choice already: the server would only answer in its own words.
+    if (noOwnerOrg) {
+      ownerOrgRef.current?.focus();
       return;
     }
     setSaving(true);
@@ -1082,9 +1104,21 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 {t('monitoring:editor.ownerScope.partner')}
               </label>
               <label className="flex items-center gap-2 text-sm">
-                <input type="radio" value="organization" {...register('ownerScope')} />
+                <input
+                  data-testid="monitor-editor-owner-org"
+                  type="radio"
+                  value="organization"
+                  aria-describedby={noOwnerOrg ? 'monitor-editor-owner-problem' : undefined}
+                  {...ownerOrgField}
+                  ref={(el) => { ownerOrgField.ref(el); ownerOrgRef.current = el; }}
+                />
                 {t('monitoring:editor.ownerScope.organization')}
               </label>
+              {noOwnerOrg && (
+                <p id="monitor-editor-owner-problem" data-testid="monitor-editor-owner-problem" role="alert" className="text-sm text-destructive">
+                  {t('monitoring:deploy.noOrgSelected')}
+                </p>
+              )}
             </fieldset>
           )}
 
