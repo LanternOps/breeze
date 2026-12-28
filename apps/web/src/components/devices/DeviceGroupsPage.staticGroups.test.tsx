@@ -125,6 +125,7 @@ const selectDevice = async (
 };
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/devices/groups');
   vi.clearAllMocks();
   // A resolved focused-org scope: no fleet picker, create proceeds normally
   // (the injected ?orgId= supplies the owner).

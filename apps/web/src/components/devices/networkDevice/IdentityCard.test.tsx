@@ -159,6 +159,11 @@ describe('IdentityCard — object os fingerprint (#9645)', () => {
     expect(screen.getByText('Windows')).toBeInTheDocument();
   });
 
+  it('links the site of the asset', () => {
+    renderIdentity();
+    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/site-1');
+  });
+
   it('links the discovery profile to its row, in the site of the asset (F7)', async () => {
     renderIdentity({ profileId: 'profile-7' });
     await userEvent.click(screen.getByTestId('network-detail-scan-details-toggle'));

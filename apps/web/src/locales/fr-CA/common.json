@@ -1117,16 +1117,14 @@
         "recentResults": {
           "response": "Réponse",
           "time": "Temps",
-          "title": "Résultats récents"
+          "title_one": "Dernier résultat",
+          "title_other": "{{count}} derniers résultats",
+          "title_many": "{{count}} derniers résultats"
         },
         "status": {
           "degraded": "Dégradé"
         },
         "time": {
-          "daysAgo": "{{count}}d",
-          "hoursAgo": "{{count}}h",
-          "justNow": "À l’instant",
-          "minutesAgo": "{{count}}m",
           "never": "Jamais"
         },
         "types": {
@@ -1180,7 +1178,8 @@
           "response": "Réponse",
           "target": "Cible",
           "monitor": "Moniteur",
-          "openMonitor": "Ouvrir le moniteur"
+          "openMonitor": "Ouvrir le moniteur",
+          "asset": "Actif réseau"
         },
         "loading": "Chargement des moniteurs...",
         "messages": {
@@ -1190,10 +1189,6 @@
           "degraded": "Dégradé"
         },
         "time": {
-          "daysAgo": "{{count}}d",
-          "hoursAgo": "{{count}}h",
-          "justNow": "À l’instant",
-          "minutesAgo": "{{count}}m",
           "never": "Jamais"
         },
         "types": {
@@ -1203,6 +1198,7 @@
           "tcpPort": "Port TCP"
         },
         "notConverted": "Non converti",
+        "openAsset": "Ouvrir l’actif réseau",
         "regionLabel": "Résultats des vérifications réseau"
       },
       "NetworkCheckConversionBanner": {
@@ -2236,7 +2232,8 @@
           "deviceType": "Commutateur de cœur",
           "description": "Commutateurs à haut débit avec plusieurs liaisons montantes",
           "oidName": "Disponibilité du système",
-          "oidDescription": "Ce que mesure cet OID"
+          "oidDescription": "Ce que mesure cet OID",
+          "oidSearch": "Par exemple 1.3.6.1.2.1.1.3.0 ou sysUpTime"
         },
         "oidList": "Liste OID",
         "oidListDescription": "Configurez les OID qui alimentent les métriques et les seuils.",
@@ -2258,10 +2255,25 @@
         "searchByOidOrName": "Rechercher par OID ou nom",
         "loadingOidBrowser": "Chargement du navigateur OID...",
         "noMatchingOids": "Aucun OID correspondant trouvé.",
+        "oidBrowserMore": "{{shown}} OID affichés sur {{count}}. Précisez la recherche pour trouver les autres.",
         "noDescriptionProvided": "Aucune description fournie.",
         "validatingOids": "Validation des OIDs...",
         "saving": "Enregistrement...",
-        "saveTemplate": "Enregistrer modèle"
+        "saveTemplate": "Enregistrer modèle",
+        "saved": "Modèle « {{name}} » enregistré",
+        "builtInReadOnly": "Les modèles intégrés ne peuvent pas être modifiés. Faites une copie pour l’adapter.",
+        "readOnly": "Vous pouvez consulter les modèles SNMP, mais pas les modifier.",
+        "makeCopy": "Faire une copie",
+        "needsOrg": "Choisissez l’organisation à laquelle ce modèle appartient.",
+        "copyName": "{{name}} (copie)",
+        "unsaved": {
+          "title": "Abandonner les modifications non enregistrées ?",
+          "message": "Les modifications de « {{name}} » ne sont pas enregistrées. Ouvrir un autre modèle les abandonne.",
+          "messageNew": "Le nouveau modèle n’est pas enregistré. En ouvrir un autre l’abandonne.",
+          "discard": "Abandonner les modifications",
+          "keep": "Continuer la modification",
+          "leave": "Les modifications du modèle SNMP ne sont pas enregistrées. Quitter la page ?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
@@ -2301,13 +2313,6 @@
           "maintenance": "Maintenance",
           "unknown": "Inconnu"
         },
-        "relative": {
-          "never": "Jamais",
-          "justNow": "À l’instant",
-          "minutesAgo": "{{count}}m",
-          "hoursAgo": "{{count}}h",
-          "daysAgo": "{{count}}d"
-        },
         "errors": {
           "fetchAssets": "Impossible de récupérer les ressources de surveillance",
           "loadDetails": "Impossible de charger les détails de surveillance",
@@ -2331,10 +2336,13 @@
         "summary": {
           "configured": "Configuré",
           "snmpWarnings": "Avertissements SNMP",
-          "shown": "Présenté"
+          "shown": "Sans filtres"
         },
         "assets": "Actifs",
         "assetsDescription": "Vue unifiée des sondages et vérifications réseau de SNMP par actif découvert.",
+        "search": "Rechercher un nom ou une adresse IP",
+        "allTypes": "Tous les types",
+        "allStates": "Tous les états",
         "table": {
           "asset": "Actif",
           "overall": "Globalisation",
@@ -2413,6 +2421,7 @@
           "collecting": "Collecte en cours",
           "partial": "Partielle",
           "no_template": "Aucun modèle",
+          "no_agent": "Aucun agent sur l’emplacement",
           "failing": "En échec",
           "paused": "En pause",
           "never_polled": "Jamais interrogé",
@@ -3226,7 +3235,10 @@
     },
     "onedrive": {
       "presetLabel": "Signale un état OneDrive",
-      "empty": "Aucun appareil ne signale encore d’état OneDrive. Activez la fonctionnalité OneDrive Helper dans une politique de configuration et assignez-la à vos appareils — ils le signaleront au prochain heartbeat après l’application de la politique.",
+      "description": "OneDrive sur vos appareils : connexion, protection par le déplacement des dossiers connus et écarts de montage des bibliothèques.",
+      "emptyTitle": "Aucun appareil ne signale encore d’état OneDrive",
+      "empty": "Activez la fonctionnalité OneDrive Helper dans une politique de configuration et assignez-la à vos appareils. Ils signaleront leur état au prochain heartbeat après l’application de la politique.",
+      "openPolicies": "Ouvrir les politiques de configuration",
       "deviceLoading": "Chargement de l’état OneDrive…",
       "deviceLoadFailed": "Impossible de charger l’état OneDrive",
       "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
@@ -3254,11 +3266,11 @@
         "redirected": "{{redirected}}/{{total}} redirigés"
       },
       "filters": {
-        "kfmProtected": "Protégé par KFM",
-        "kfmGap": "Lacune KFM",
+        "kfmProtected": "Déplacement des dossiers connus : protégé",
+        "kfmGap": "Déplacement des dossiers connus : non protégé",
         "hasDrift": "Avec écart",
-        "kfmFolders": "Dossiers KFM signalés",
-        "kfmRedirected": "Dossiers KFM redirigés"
+        "kfmFolders": "Déplacement des dossiers connus : dossiers signalés",
+        "kfmRedirected": "Déplacement des dossiers connus : dossiers redirigés"
       },
       "driftReasons": {
         "not_mounted": "Non montée",
@@ -3539,6 +3551,8 @@
       "threats": "menaces",
       "incidents": "incidents",
       "devices": "appareils",
+      "networkAssets": "actifs réseau",
+      "networkChecks": "vérifications réseau",
       "recommendations": "recommandations",
       "updateRings": "anneaux de mise à jour",
       "installs": "installations",

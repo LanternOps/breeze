@@ -42,6 +42,13 @@
     "entry_mismatch": "La cantidad de archivos no coincide con la del punto de restauración anterior. Vuelva a ejecutar la copia de seguridad para crear un punto de restauración.",
     "newer_backup": "Una copia de seguridad más reciente terminó primero. Breeze conservó el resultado más reciente. No se requiere ninguna acción."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Empezó de nuevo desde el principio",
+    "startedOver": "La copia de seguridad anterior, sin terminar, tenía más de 4.5 días y no se pudo continuar. Esta copia de seguridad empezó de nuevo desde el principio.",
+    "startedOverHelp": "Qué ayuda: iniciar antes la siguiente ejecución (una programación más frecuente o “{{button}}”), copiar menos datos, usar una conexión más rápida, reiniciar menos el dispositivo.",
+    "willNotFinishLabel": "El tiempo no alcanza para terminar",
+    "willNotFinish": "A la velocidad actual, esta copia de seguridad necesita cerca de {{need}} más, pero la última ejecución que puede continuarla debe empezar en un plazo de {{left}} y puede durar 24 horas como máximo."
+  },
   "seedJobs": {
     "checkpointed": "Punto de control subido",
     "uploading": "Subiendo archivos",

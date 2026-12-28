@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveredAssetList, { type ApiDiscoveryAsset } from './DiscoveredAssetList';
 import { fetchWithAuth } from '../../stores/auth';
+import { navigateTo } from '../../lib/navigation';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -36,6 +38,51 @@ const show = async (props: Parameters<typeof DiscoveredAssetList>[0] = {}) => {
   await screen.findByTestId('responsive-table-desktop');
   return view;
 };
+
+describe('DiscoveredAssetList: find an asset and open it', () => {
+  const names = () => table().getAllByTestId('discovered-asset-dot').length;
+
+  it('opens the record from the name and from the row', async () => {
+    await show();
+    expect(table().getByRole('link', { name: 'sw-1' })).toHaveAttribute('href', '/devices/network/sw-1');
+    fireEvent.click(table().getByTestId('discovered-asset-reachability'));
+    expect(navigateTo).toHaveBeenCalledWith('/devices/network/sw-1');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a click that ends a text selection does not leave the page', async () => {
+    await show();
+    for (const view of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const address = within(screen.getByTestId(view)).getAllByText(/10\.0\.1\.5/)[0]!;
+      window.getSelection()!.selectAllChildren(address);
+      fireEvent.click(address);
+      expect(navigateTo, view).not.toHaveBeenCalled();
+      window.getSelection()!.removeAllRanges();
+      fireEvent.click(address);
+      expect(navigateTo, view).toHaveBeenCalledWith('/devices/network/sw-1');
+      vi.mocked(navigateTo).mockClear();
+    }
+  });
+
+  it('is searched by name, address and MAC, and the search stays in the address', async () => {
+    assets = [asset('sw-1'), asset('cam-2', { label: 'Front door', ipAddress: '10.0.1.77', macAddress: 'aa:bb:cc:dd:ee:ff' })];
+    const { unmount } = await show();
+    const box = () => screen.getByRole('textbox', { name: 'Search name, IP or MAC address' });
+    for (const text of ['front', '1.77', 'DD:EE']) {
+      fireEvent.change(box(), { target: { value: text } });
+      fireEvent.blur(box()); // Leaving the box sends the search at once.
+      expect(decodeURIComponent(window.location.hash)).toBe(`#assets&assets.q=${text}`);
+      expect(names()).toBe(1);
+      expect(table().getByRole('link', { name: 'Front door' })).toBeInTheDocument();
+    }
+    unmount();
+    await show();
+    expect(box()).toHaveValue('DD:EE');
+    expect(names()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(names()).toBe(2));
+  });
+});
 
 describe('DiscoveredAssetList: how old the state is', () => {
   const green = () => table().getByTestId('discovered-asset-dot').className.includes('bg-green-500');

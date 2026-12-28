@@ -43,6 +43,8 @@ export type PolicyHeaderOptions = {
    * no Copy control.
    */
   onCopy?: () => void;
+  /** Opens the question before Delete. Omitted for a read-only viewer: no control is rendered. */
+  onDelete?: () => void;
 };
 
 export const POLICIES_HREF = '/configuration-policies';
@@ -85,6 +87,7 @@ export function policyHeader({
   stateError,
   showFixedNote = false,
   onCopy,
+  onDelete,
 }: PolicyHeaderOptions): RecordHeaderSpec<PolicyRef> {
   const lineage = parentPolicy !== null || childPolicies.length > 0 || Boolean(orgId && orgName);
   const fixedNote = showFixedNote && !readOnly;
@@ -130,6 +133,18 @@ export function policyHeader({
           }]
         : []),
       ...stateActions,
+      ...(onDelete && !readOnly
+        ? [{
+            id: 'delete',
+            label: i18n.t('policies:configurationPolicies.configurationPoliciesPage.deletePolicy'),
+            appliesTo: () => true as const,
+            confirm: 'destructive' as const,
+            confirmation: 'own' as const,
+            run: async () => onDelete(),
+            surfaces: ['record' as const],
+            testId: 'config-policy-delete',
+          }]
+        : []),
     ],
     // A read-only viewer has no state action, only Copy.
     testIds: stateActions.length > 0 ? { actions: 'config-policy-state-actions' } : undefined,
