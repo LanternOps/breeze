@@ -1,4 +1,8 @@
 ---
+tracking_issue: LanternOps/breeze#15677
+---
+
+---
 title: Open threats in one place, implementation plan
 status: ready to build
 date: 2026-12-28
