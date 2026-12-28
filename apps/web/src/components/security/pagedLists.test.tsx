@@ -14,7 +14,6 @@ import PamAuditTab from '../pam/PamAuditTab';
 import PamRequestsTab from '../pam/PamRequestsTab';
 import PeripheralActivityLog from '../peripherals/PeripheralActivityLog';
 import FindingsTab from '../sensitiveData/FindingsTab';
-import AdminAuditPage from './AdminAuditPage';
 import RecommendationsPage from './RecommendationsPage';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
 import { answer, FAULTS, serve, settle, type Handler } from './readStatesTestKit';
@@ -40,11 +39,6 @@ const LISTS: Array<{ name: string; url: string; id: string; tab: ReactElement; r
   {
     name: 'Threats', url: '/security/threats', id: 'security-vulnerabilities', tab: <VulnerabilitiesPage />,
     row: { id: 't1', deviceId: 'd1', deviceName: 'WS-1', name: 'row-on-page', category: 'malware', severity: 'high', status: 'active', provider: 'x', filePath: '/a', detectedAt: at },
-    list: (data, totalPages) => ({ data, pagination: { page: 1, limit: 50, total: totalPages * 50, totalPages }, summary: null }),
-  },
-  {
-    name: 'Admin audit', url: '/security/admin-audit', id: 'security-admin-audit', tab: <AdminAuditPage />,
-    row: { deviceId: 'd1', deviceName: 'row-on-page', os: 'windows', totalAdmins: 0, admins: [], adminAccounts: [], issues: [], issueTypes: [], issueCounts: {} },
     list: (data, totalPages) => ({ data, pagination: { page: 1, limit: 50, total: totalPages * 50, totalPages }, summary: null }),
   },
   {

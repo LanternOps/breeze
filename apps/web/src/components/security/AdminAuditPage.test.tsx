@@ -1,182 +1,280 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceListSecurityStatusProjection, DeviceSummary } from '@breeze/shared';
+
+import '@/lib/i18n';
+import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
-  fetchWithAuth: vi.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    json: vi.fn().mockResolvedValue({ data: [] }),
-  }),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('@/lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
 
 import { i18n, loadLocale } from '@/lib/i18n';
-import { fetchWithAuth } from '@/stores/auth';
 import AdminAuditPage from './AdminAuditPage';
+import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
 
-describe('AdminAuditPage filter selects accessible name (#7156)', () => {
-  it('gives the issue and OS filter selects a real accessible name', async () => {
+const fetchMock = vi.mocked(fetchWithAuth);
+const LIST = 'admin-audit-list';
+const AUDIT = '/security/admin-audit';
+const ORG_A = 'org-a';
+const SUMMARY = { totalDevices: 9, devicesWithIssues: 3, notReported: 2, totalAdmins: 21, defaultAccounts: 4, weakPasswords: 0, staleAccounts: 5 };
+
+const device = (n: number, p: Partial<DeviceListSecurityStatusProjection>, over: Partial<DeviceSummary> = {}) =>
+  summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: securityStatusFixture(p) }, ...over });
+const ROWS = () => [
+  device(1, { adminAccounts: 7 }),
+  device(2, { adminAccounts: 0 }),
+  device(3, { adminAccounts: null }),
+  summary(4, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } }),
+];
+const account = (username: string, over: object = {}) =>
+  ({ username, isBuiltIn: false, enabled: true, lastLogin: '2026-06-20T12:00:00Z', passwordAgeDays: 0, issues: [], ...over });
+const audited = (n: number, adminAccounts: unknown[], over: object = {}) => ({
+  deviceId: uuid(n), deviceName: `host-${n}`, deviceDisplayName: null, os: 'macos', reported: true,
+  adminAccounts, totalAdmins: adminAccounts.length, hasIssues: false, issueTypes: [], ...over,
+});
+const ADMINS = [account('root', { isBuiltIn: true, lastLogin: '', issues: ['default_account'] }), account('ada', { passwordAgeDays: 12 })];
+
+type Audit = (query: URLSearchParams, init?: RequestInit) => Response | Promise<Response>;
+const auditOf = (data: unknown[], totalPages = 1): Audit => () => json({ data, summary: SUMMARY, pagination: { page: 1, limit: 50, total: data.length, totalPages } });
+
+function serve(audit: Audit = auditOf([audited(1, ADMINS)]), over: { counts?: Response; summary?: Response } = {}) {
+  const server = serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 4 }), (url, body) => {
+    if (url === COUNTS_URL && over.counts) return over.counts.clone();
+    return countsAnswer({ total: 9, counted: 6, notReported: 2 })(url, body) ?? json({ data: [] });
+  });
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url, init) => {
+    if (!String(url).startsWith(AUDIT)) return base(url, init);
+    if (String(url).endsWith('page=1&limit=1')) return over.summary?.clone() ?? json({ data: [], summary: SUMMARY });
+    return audit(new URL(String(url), 'http://x').searchParams, init);
+  });
+  return server;
+}
+const table = () => screen.findByTestId(`${LIST}-table`);
+const lastQuery = (server: ReturnType<typeof serve>) => server.queries[server.queries.length - 1];
+const openDetails = (n: number) => fireEvent.click(screen.getAllByTestId(`${LIST}-inline-security-details-agent:${uuid(n)}`)[0]!);
+const auditCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(AUDIT) && !String(url).endsWith('page=1&limit=1'));
+const accountsOf = (el: HTMLElement) => within(el).getAllByTestId('admin-account').map((row) => row.textContent);
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  window.history.replaceState(null, '', AUDIT);
+  window.localStorage.clear();
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [{ id: ORG_A, name: 'Alpha Org' }] } as never);
+});
+
+describe('Admin audit on the shared device list', () => {
+  it('starts with the device that has the most administrators, and sorts by them', async () => {
+    const server = serve();
     render(<AdminAuditPage />);
-    expect(await screen.findByRole('combobox', { name: 'Issue filter' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Operating system' })).toBeInTheDocument();
+    const list = await table();
+    expect(server.queries[0]).toMatchObject({ class: 'agent', sort: { key: 'securityStatus.adminAccounts', dir: 'desc' }, include: [{ name: 'securityStatus', args: {} }] });
+    fireEvent.click(within(within(list).getByRole('columnheader', { name: /^Administrators/ })).getByRole('button'));
+    await waitFor(() => expect(lastQuery(server)!.sort).toEqual({ key: 'securityStatus.adminAccounts', dir: 'asc' }));
+  });
+
+  it('tells a device without administrators from one whose number is not known, and from one that never reported', async () => {
+    serve();
+    render(<AdminAuditPage />);
+    const list = await table();
+    const cells = [1, 2, 3, 4].map((n) => within(list).getByTestId(`admin-audit-admins-${uuid(n)}`).textContent);
+    expect(cells).toEqual(['7', '0', 'Unknown', 'Not reported']);
+  });
+
+  it('gives a row the actions of every device list', async () => {
+    serve();
+    render(<AdminAuditPage />);
+    await table();
+    fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(1)}`)[0]!);
+    expect((await screen.findAllByRole('menuitem')).length).toBeGreaterThan(3);
+  });
+
+  it.each([
+    ['Windows', { field: 'osType', operator: 'equals', value: 'windows' }],
+    ['More than 2 administrators', { field: 'securityStatus.adminAccounts', operator: 'greaterThan', value: 2 }],
+    ['Not reported', { field: 'securityStatus.reported', operator: 'equals', value: false }],
+  ])('the %s quick filter asks the server for those devices', async (label, condition) => {
+    const server = serve();
+    render(<AdminAuditPage />);
+    await table();
+    fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
+    await waitFor(() => expect(lastQuery(server)!.filter).toEqual({ operator: 'AND', conditions: [condition] }));
+  });
+
+  it.each([
+    ['#os=linux&q=pc', 'pc', [{ field: 'osType', operator: 'equals', value: 'linux' }]],
+    ['#issue=not_reported', undefined, [{ field: 'securityStatus.reported', operator: 'equals', value: false }]],
+  ])('a link from before the shared list (%s) opens the same devices', async (hash, search, conditions) => {
+    window.history.replaceState(null, '', `${AUDIT}${hash}`);
+    const server = serve();
+    render(<AdminAuditPage />);
+    await waitFor(() => expect(lastQuery(server)?.filter).toEqual({ operator: 'AND', conditions }));
+    expect(lastQuery(server)!.search).toBe(search);
+    expect(screen.queryByTestId('admin-accounts')).toBeNull();
   });
 });
 
-describe('AdminAuditPage device name (#14760)', () => {
-  it('shows the display name with the hostname under it, or the hostname alone', async () => {
-    const row = { os: 'windows', adminAccounts: [], totalAdmins: 0, hasIssues: false, issueTypes: [] };
-    vi.mocked(fetchWithAuth).mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      json: vi.fn().mockResolvedValue({ data: [
-        { ...row, deviceId: 'd1', deviceName: 'pc-01', deviceDisplayName: 'Front desk' },
-        { ...row, deviceId: 'd2', deviceName: 'pc-02', deviceDisplayName: null },
-      ] }),
-    } as unknown as Response);
+describe('Admin audit: the numbers', () => {
+  it('count devices over the list, and open them', async () => {
+    const server = serve();
     render(<AdminAuditPage />);
-    expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/d1');
-    expect(screen.getByText('pc-01')).toHaveAttribute('title', 'pc-01');
-    expect(screen.getByRole('link', { name: 'pc-02' })).toHaveAttribute('href', '/devices/d2');
-    expect(screen.getAllByText('pc-02')).toHaveLength(1);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-total')).toHaveTextContent('Total Devices9'));
+    expect(screen.getByTestId('admin-audit-stat-not-reported')).toHaveTextContent('Not reported2');
+    // 9 devices, 2 without a report, 6 with a number.
+    expect(screen.getByTestId('admin-audit-stat-unknown')).toHaveTextContent('1');
+    fireEvent.click(screen.getByTestId('admin-audit-stat-not-reported').closest('a')!);
+    await waitFor(() => expect(lastQuery(server)!.filter).toEqual(countsCalls(server)[0]!.counts.find((c) => c.key === 'notReported')!.filter));
+  });
+
+  it('say that the age of a password is not reported, never that no password is old', async () => {
+    serve();
+    render(<AdminAuditPage />);
+    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-old-passwords')).toHaveTextContent('Passwords older than 180 daysNot reported'));
+  });
+
+  it.each([['devices', { counts: json({}, 500) }], ['accounts', { summary: json({}, 500) }]])('that could not be read (%s) are dashes, and Retry reads them again', async (_name, over: { counts?: Response; summary?: Response }) => {
+    serve(undefined, over);
+    render(<AdminAuditPage />);
+    const retry = await screen.findByTestId('admin-audit-counts-error-retry');
+    expect(screen.getByTestId(over.counts ? 'admin-audit-stat-total' : 'admin-audit-stat-admins')).toHaveTextContent('—');
+    await table();
+    serve();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId('admin-audit-counts-error')).toBeNull());
+    expect(screen.getByTestId('admin-audit-stat-admins')).toHaveTextContent('21');
   });
 });
 
-describe('AdminAuditPage: a device that never sent its administrators', () => {
-  const row = { os: 'windows', adminAccounts: [], totalAdmins: 0, hasIssues: false, issueTypes: [] };
-  const serve = () => vi.mocked(fetchWithAuth).mockResolvedValue({
-    ok: true, status: 200, statusText: 'OK',
-    json: vi.fn().mockResolvedValue({
-      data: [{ ...row, reported: false, deviceId: 'd1', deviceName: 'pc-01' }, { ...row, reported: true, deviceId: 'd2', deviceName: 'pc-02' }],
-      summary: { totalDevices: 2, devicesWithIssues: 0, notReported: 1, totalAdmins: 0, defaultAccounts: 0, weakPasswords: 0, staleAccounts: 0 },
-    }),
-  } as unknown as Response);
-
-  it('is Not reported in the row and the tile, never 0 administrators and no issues', async () => {
-    serve();
+describe('Admin audit: the administrators of a device', () => {
+  it('names them, asking for that device in its own organization', async () => {
+    serve(auditOf([audited(11, [account('stranger')]), audited(1, ADMINS)]));
     render(<AdminAuditPage />);
-    expect(await screen.findByTestId('admin-audit-admins-d1')).toHaveTextContent('—');
-    expect(screen.getByTestId('admin-audit-issues-d1')).toHaveTextContent('Not reported');
-    expect(screen.getByTestId('admin-audit-admins-d2')).toHaveTextContent('0');
-    expect(screen.getByTestId('admin-audit-issues-d2')).toHaveTextContent('None');
-    expect(screen.getByTestId('admin-audit-stat-not-reported')).toHaveTextContent('Not reported1');
-    fireEvent.click(screen.getByTestId('admin-audit-admins-d1'));
-    expect(screen.getByTestId('admin-audit-details-not-reported-d1')).toBeInTheDocument();
+    await table();
+    openDetails(1);
+    const drawer = await screen.findByTestId('admin-audit-details');
+    await within(drawer).findByText('root');
+    expect(accountsOf(drawer)).toEqual(['rootBuilt-inYesNot reportedNot reportedDefault', expect.stringMatching(/^adaCustomYes.*2026.*12 daysNone$/)]);
+    expect(within(drawer).getByRole('link', { name: 'host-1' })).toHaveAttribute('href', `/devices/${uuid(1)}`);
+    const [url, init] = auditCalls()[0]!;
+    expect(new URL(String(url), 'http://x').searchParams.get('search')).toBe('host-1');
+    expect(init).toMatchObject({ orgIdOverride: ORG_A });
+    expect(window.location.hash).toContain(`details=${uuid(1)}`);
   });
 
-  it('has its own filter', async () => {
-    serve();
+  it('looks for the device on every page of those whose name holds its name', async () => {
+    serve((query) => json({ data: [query.get('page') === '2' ? audited(1, ADMINS) : audited(11, [account('stranger')])], pagination: { totalPages: 2 } }));
     render(<AdminAuditPage />);
-    await screen.findByTestId('admin-audit-admins-d1');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Issue filter' }), { target: { value: 'not_reported' } });
-    await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.lastCall?.[0]).toContain('issue=not_reported'));
+    await table();
+    openDetails(1);
+    expect(await screen.findByText('root')).toBeInTheDocument();
+    expect(screen.queryByText('stranger')).toBeNull();
   });
-});
 
-describe('AdminAuditPage words', () => {
-  afterEach(async () => { await i18n.changeLanguage('en'); });
-
-  const serve = () => vi.mocked(fetchWithAuth).mockResolvedValue({
-    ok: true, status: 200, statusText: 'OK',
-    json: vi.fn().mockResolvedValue({ data: [{
-      deviceId: 'd1', deviceName: 'mac-01', os: 'macos', reported: true, totalAdmins: 2, hasIssues: true, issueTypes: ['default_account'],
-      adminAccounts: [
-        { username: 'root', isBuiltIn: true, enabled: true, lastLogin: '', passwordAgeDays: 0, issues: ['default_account'] },
-        { username: 'ada', isBuiltIn: false, enabled: true, lastLogin: '2026-06-20T12:00:00Z', passwordAgeDays: 3, issues: [] },
-      ],
-    }] }),
-  } as unknown as Response);
-
-  it('writes macOS, names the issue, and says Not reported for a login that never came', async () => {
-    serve();
+  it('says how many the device counted without a name', async () => {
+    serve(auditOf([audited(1, ADMINS, { totalAdmins: 7 })]));
     render(<AdminAuditPage />);
-    const os = await screen.findByTestId('admin-audit-os-d1');
-    expect(os).toHaveTextContent(/^macOS$/);
-    expect(os.className).not.toContain('capitalize');
-    fireEvent.click(screen.getByTestId('admin-audit-admins-d1'));
-    const account = (await screen.findByText('root')).closest('tr')!;
-    // The last login and the password age.
-    expect(account).toHaveTextContent(/Not reported.*Not reported/);
-    expect(screen.queryByText('default_account')).toBeNull();
-    expect(screen.queryByText('-')).toBeNull();
+    await table();
+    openDetails(1);
+    expect(await screen.findByTestId('admin-audit-details-unnamed')).toHaveTextContent('5 more administrators, whose names the device did not send.');
+  });
+
+  it('says that a device sent none, never that it has none', async () => {
+    serve(auditOf([audited(4, [], { reported: false })]));
+    render(<AdminAuditPage />);
+    await table();
+    openDetails(4);
+    expect(await screen.findByTestId('admin-audit-details-not-reported')).toHaveTextContent('Not reported');
+    expect(screen.queryByTestId('admin-audit-details-none')).toBeNull();
+  });
+
+  it.each<[string, Audit]>([['fails', () => json({}, 500)], ['does not hold the device', auditOf([])]])('offers Retry when the read %s', async (_name, audit) => {
+    serve(audit);
+    render(<AdminAuditPage />);
+    await table();
+    openDetails(1);
+    const retry = await screen.findByTestId('admin-audit-details-error-retry');
+    serve();
+    fireEvent.click(retry);
+    expect(await screen.findByText('root')).toBeInTheDocument();
   });
 
   it('writes the last login as the language of the console does', async () => {
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');
-    serve();
-    render(<AdminAuditPage />);
-    fireEvent.click(await screen.findByTestId('admin-audit-admins-d1'));
-    expect((await screen.findByText('ada')).closest('tr')).toHaveTextContent(/20\.0?6\.2026/);
+    try {
+      serve();
+      render(<AdminAuditPage />);
+      await table();
+      openDetails(1);
+      expect((await screen.findByText('ada')).closest('tr')).toHaveTextContent(/20\.0?6\.2026.*12 Tage/);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });
 
-describe('AdminAuditPage: the fleet and its filters', () => {
-  const row = { os: 'windows', adminAccounts: [], totalAdmins: 1, hasIssues: false, issueTypes: [], reported: true };
-  const summary = (totalDevices: number) => ({ totalDevices, devicesWithIssues: 1, notReported: 2, totalAdmins: 9, defaultAccounts: 1, weakPasswords: 0, staleAccounts: 1 });
-  const reads = () => vi.mocked(fetchWithAuth).mock.calls.map(([url]) => String(url)).filter((url) => url.includes('limit=50'));
-  beforeEach(() => {
-    window.history.replaceState(null, '', '/security/admin-audit');
-    vi.mocked(fetchWithAuth).mockReset().mockImplementation(async (url) => {
-      const filtered = /issue=|search=|os=/.test(String(url));
-      return {
-        ok: true, status: 200, statusText: 'OK',
-        // As the server does: the summary is of the filtered devices.
-        json: async () => ({
-          data: [{ ...row, deviceId: 'd1', deviceName: 'pc-01' }], summary: summary(filtered ? 1 : 40),
-          pagination: { page: 1, limit: 50, total: filtered ? 1 : 40, totalPages: 1 },
-        }),
-      } as unknown as Response;
-    });
+describe('Admin audit: the accounts with an issue', () => {
+  const byIssue: Audit = (query) => json({
+    data: query.get('issue') === 'stale_account' ? [audited(2, [account('old', { issues: ['stale_account'] })])] : [audited(1, ADMINS), audited(3, [], { totalAdmins: 2, issueTypes: ['default_account'] })],
+    pagination: { totalPages: 1 },
   });
 
-  it('counts the whole fleet in the tiles, whatever the list is filtered by', async () => {
-    window.history.replaceState(null, '', '/security/admin-audit#issue=default_account');
+  it('are listed with their device from their number, beside the filter of the list', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#q=host`);
+    serve(byIssue);
     render(<AdminAuditPage />);
-    await waitFor(() => expect(reads().at(-1)).toContain('issue=default_account'));
-    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-total')).toHaveTextContent('Total Devices40'));
+    await table();
+    fireEvent.click(screen.getByTestId('admin-audit-stat-default'));
+    const drawer = await screen.findByTestId('admin-accounts');
+    await within(drawer).findByText('root');
+    // Only the accounts with the issue; a device that sent a number without names says so.
+    expect(accountsOf(drawer)).toEqual([expect.stringMatching(/^roothost-1/), 'Name not senthost-3']);
+    expect(window.location.hash).toMatch(/^#q=host&.*issue=default_account$/);
+    fireEvent.change(within(drawer).getByTestId('admin-accounts-issue'), { target: { value: 'stale_account' } });
+    expect(await within(drawer).findByText('old')).toBeInTheDocument();
+    expect(within(drawer).queryByText('root')).toBeNull();
+    fireEvent.click(within(drawer).getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(screen.queryByTestId('admin-accounts')).toBeNull());
+    expect(window.location.hash).toMatch(/^#q=host(?!.*issue)/);
   });
 
-  it('says that the age of a password is not reported, never that no password is old', async () => {
+  it('open from a link', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#issue=stale_account`);
+    serve(byIssue);
     render(<AdminAuditPage />);
-    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-old-passwords')).toHaveTextContent('Passwords older than 180 daysNot reported'));
+    expect(await screen.findByText('old')).toBeInTheDocument();
   });
 
-  it('keeps the search and the filters in the address, and starts them at page 1', async () => {
-    window.history.replaceState(null, '', '/security/admin-audit#os=linux&page=1');
+  it('are found by the name of the account', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#issue=all`);
+    serve();
     render(<AdminAuditPage />);
-    await waitFor(() => expect(reads().at(-1)).toContain('os=linux'));
-    fireEvent.change(screen.getByTestId('admin-audit-search'), { target: { value: 'pc-0' } });
-    await waitFor(() => expect(reads().at(-1)).toMatch(/search=pc-0&os=linux/));
-    expect(window.location.hash).toBe('#os=linux&q=pc-0');
+    await screen.findByText('root');
+    fireEvent.change(screen.getByTestId('admin-accounts-search'), { target: { value: 'ADA' } });
+    await waitFor(() => expect(String(auditCalls().at(-1)![0])).toBe(`${AUDIT}?page=1&limit=50&search=ADA`));
+    await waitFor(() => expect(accountsOf(screen.getByTestId('admin-accounts'))).toEqual([expect.stringMatching(/^ada/)]));
   });
 
-  it('says that the counts could not be read, and Retry reads them again', async () => {
-    const served = vi.mocked(fetchWithAuth).getMockImplementation()!;
-    vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => (
-      String(url).endsWith('limit=1') ? { ok: false, status: 500, statusText: 'ERROR', json: async () => ({}) } as unknown as Response : served(url, init)
-    ));
+  it('of the former organization do not stay after a switch, nor arrive late', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#issue=all`);
+    let late!: (value: Response) => void;
+    const answers = [new Promise<Response>((resolve) => { late = resolve; }), new Promise<Response>(() => {})];
+    serve(() => answers.shift()!);
     render(<AdminAuditPage />);
-    const notice = await screen.findByTestId('admin-audit-counts-error');
-    vi.mocked(fetchWithAuth).mockImplementation(served);
-    fireEvent.click(within(notice).getByRole('button'));
-    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-total')).toHaveTextContent('40'));
-    expect(screen.queryByTestId('admin-audit-counts-error')).toBeNull();
-  });
-
-  it('leaves out filters of the address that it does not have', async () => {
-    window.history.replaceState(null, '', '/security/admin-audit#issue=nope&os=beos');
-    render(<AdminAuditPage />);
-    await waitFor(() => expect(reads()).toEqual(['/security/admin-audit?page=1&limit=50']));
-    expect(await screen.findByText('pc-01')).toBeInTheDocument();
-  });
-
-  it('Not reported opens those devices', async () => {
-    window.history.replaceState(null, '', '/security/admin-audit#os=linux');
-    render(<AdminAuditPage />);
-    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-not-reported')).toHaveTextContent('2'));
-    fireEvent.click(screen.getByTestId('admin-audit-stat-not-reported').closest('a')!);
-    await waitFor(() => expect(reads().at(-1)).toBe('/security/admin-audit?page=1&limit=50&issue=not_reported'));
+    await waitFor(() => expect(auditCalls()).toHaveLength(1));
+    act(() => useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never));
+    await waitFor(() => expect(auditCalls()).toHaveLength(2));
+    await act(async () => { late(json({ data: [audited(1, ADMINS)], pagination: { totalPages: 1 } })); });
+    expect(screen.queryByText('root')).toBeNull();
   });
 });
