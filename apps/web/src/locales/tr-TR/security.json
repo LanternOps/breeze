@@ -141,6 +141,7 @@
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "rejected": "Reddedildi",
+      "refused": "Durduruldu",
       "expired": "Süresi doldu",
       "cancelled": "İptal edildi"
     },

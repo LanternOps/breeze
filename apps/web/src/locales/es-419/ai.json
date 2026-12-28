@@ -1357,6 +1357,12 @@
       "partnerEnforced_other": "{{display}} conversaciones en sus organizaciones deben eliminarse con este período; sus mensajes se eliminarán en la próxima ejecución nocturna."
     }
   },
+  "conversationDrawer": {
+    "untitled": "Conversación sin título",
+    "loadFailed": "No se pudo cargar la conversación",
+    "notFound": "Esta conversación ya no está disponible para usted.",
+    "empty": "Esta conversación no tiene mensajes."
+  },
   "aiErrorBanner": {
     "timedOut": "Esta respuesta agotó el tiempo de espera",
     "disconnected": "La conexión se interrumpió antes de que terminara la respuesta.",

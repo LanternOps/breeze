@@ -141,6 +141,7 @@
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
       "rejected": "Abgelehnt",
+      "refused": "Gestoppt",
       "expired": "Abgelaufen",
       "cancelled": "Abgebrochen"
     },

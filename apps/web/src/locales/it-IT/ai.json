@@ -1357,6 +1357,12 @@
       "partnerEnforced_other": "{{display}} conversazioni nelle tue organizzazioni sono da rimuovere con questo periodo; i loro messaggi verranno rimossi nella prossima esecuzione notturna."
     }
   },
+  "conversationDrawer": {
+    "untitled": "Conversazione senza titolo",
+    "loadFailed": "Impossibile caricare la conversazione",
+    "notFound": "Questa conversazione non è più disponibile per te.",
+    "empty": "Questa conversazione non contiene messaggi."
+  },
   "aiErrorBanner": {
     "timedOut": "Questa risposta è scaduta",
     "disconnected": "La connessione è stata interrotta prima che la risposta fosse completata.",

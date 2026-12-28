@@ -1357,6 +1357,12 @@
       "partnerEnforced_other": "{{display}} Unterhaltungen in Ihren Organisationen stehen unter diesem Zeitraum zur Entfernung an; ihre Nachrichten werden beim nächsten nächtlichen Lauf entfernt."
     }
   },
+  "conversationDrawer": {
+    "untitled": "Unterhaltung ohne Titel",
+    "loadFailed": "Die Unterhaltung konnte nicht geladen werden",
+    "notFound": "Diese Unterhaltung ist für Sie nicht mehr verfügbar.",
+    "empty": "Diese Unterhaltung enthält keine Nachrichten."
+  },
   "aiErrorBanner": {
     "timedOut": "Diese Antwort hat das Zeitlimit überschritten",
     "disconnected": "Die Verbindung wurde unterbrochen, bevor die Antwort abgeschlossen war.",

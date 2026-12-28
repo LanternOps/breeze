@@ -2,7 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn() }));
+const viewer = vi.hoisted(() => ({ user: { id: 'viewer', permissions: [{ resource: 'ai_sessions', action: 'use' }] } }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: fetchWithAuthMock,
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((select: (s: typeof viewer) => unknown) => select(viewer), { getState: () => viewer, subscribe: () => () => {} }),
+}));
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: ({ testId }: { testId: string }) => <div data-testid={testId} /> }));
 
 import AiRiskDashboard from './AiRiskDashboard';
@@ -189,5 +194,64 @@ describe('AiRiskDashboard says what was read', () => {
     expect(orgSwitchKeptHash()).toBe('denials');
     unmount();
     expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  describe('the conversation behind an action', () => {
+    const conversations = [
+      { id: 'own-0001-aaaa', userId: 'viewer', title: 'Printer offline' },
+      { id: 'other-001-bbbb', userId: 'someone', title: 'Disk full' },
+    ];
+    const answer = (rows: object[], events: object[] = [], sessions: () => Response = () => res(200, { data: conversations })) =>
+      fetchWithAuthMock.mockImplementation(async (url: string) =>
+        url.startsWith('/ai/admin/sessions') ? sessions()
+        : url.startsWith('/ai/sessions/') ? res(200, { session: {}, messages: [{ id: 'm1', role: 'user', content: 'Why is it offline?', createdAt: '2026-12-20T10:00:00Z' }] })
+        : url.includes('security-events') ? res(200, { data: events })
+        : url.includes('action-requests') ? res(200, { data: [] })
+        : res(200, executions(rows)));
+
+    it('is named in the denials, and the viewer\'s own opens read-only', async () => {
+      window.location.hash = '#denials';
+      answer([
+        execution({ id: 'a', sessionId: 'own-0001-aaaa', status: 'failed' }),
+        execution({ id: 'b', sessionId: 'other-001-bbbb', status: 'failed' }),
+        execution({ id: 'c', sessionId: 'unknown-id-cccc', status: 'failed' }),
+      ]);
+      render(<AiRiskDashboard />);
+      const own = await screen.findByRole('button', { name: 'Printer offline' });
+      expect(screen.getByText('Disk full')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Disk full' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('ai-risk-conversation-c')).toHaveTextContent('unknown-');
+      fireEvent.click(own);
+      const drawer = await screen.findByRole('dialog', { name: 'Printer offline' });
+      expect(await within(drawer).findByText('Why is it offline?')).toBeInTheDocument();
+      expect(calls()).toContain('/ai/sessions/own-0001-aaaa');
+    });
+
+    it('is named in the approvals', async () => {
+      window.location.hash = '#approvals';
+      answer([execution({ id: 'a', sessionId: 'own-0001-aaaa' })]);
+      render(<AiRiskDashboard />);
+      fireEvent.click(await screen.findByText(/run script/i));
+      expect(await screen.findByRole('button', { name: 'Session: Printer offline' })).toBeInTheDocument();
+    });
+
+    it('keeps the id when the names cannot be read', async () => {
+      window.location.hash = '#denials';
+      answer([execution({ id: 'a', sessionId: 'own-0001-aaaa', status: 'failed' })], [], () => res(500, {}));
+      render(<AiRiskDashboard />);
+      expect(await screen.findByTestId('ai-risk-conversation-a')).toHaveTextContent('own-0001');
+    });
+
+    it('shows no conversation for an event that names something else', async () => {
+      window.location.hash = '#denials';
+      const event = (over: object) => ({ id: 'v', timestamp: new Date().toISOString(), actorType: 'user', actorEmail: null, action: 'ai.tool.run_script', result: 'denied', errorMessage: null, details: null, ...over });
+      answer([], [
+        event({ id: 'v1', resourceType: 'ai_session', resourceId: 'own-0001-aaaa' }),
+        event({ id: 'v2', resourceType: 'ai_tool_execution', resourceId: 'exec-999-zzzz' }),
+      ]);
+      render(<AiRiskDashboard />);
+      expect(await screen.findByRole('button', { name: 'Printer offline' })).toBeInTheDocument();
+      expect(screen.queryByText(/exec-999/)).not.toBeInTheDocument();
+    });
   });
 });

@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { Search, XCircle, AlertTriangle } from "lucide-react";
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
 import type { ActionRequest, ToolExecution, SecurityEvent } from "./AiRiskDashboard";
+import { ConversationName, type ConversationOf } from "./useConversations";
 import { useExecutionErrorText } from "./useExecutionErrorText";
 interface Props {
   executions: ToolExecution[];
@@ -18,6 +19,8 @@ interface Props {
   /** The server is asked for this status. */
   filter: DenialStatusFilter;
   onFilterChange: (filter: DenialStatusFilter) => void;
+  /** Name and opener of the conversation behind an entry. */
+  conversationOf?: ConversationOf;
 }
 interface LogEntry {
   id: string;
@@ -28,6 +31,9 @@ interface LogEntry {
   sessionId: string | null;
   source: "execution" | "request" | "security";
 }
+/** The conversation a security event is about, or null when it names something else. */
+export const sessionOfEvent = (evt: SecurityEvent): string | null =>
+  evt.resourceType === "ai_session" ? evt.resourceId : null;
 export type DenialStatusFilter = "all" | "failed" | "rejected" | "refused" | "denied";
 export function RejectionDenialLog({
   executions,
@@ -38,6 +44,7 @@ export function RejectionDenialLog({
   completeSince = null,
   filter: statusFilter,
   onFilterChange,
+  conversationOf,
 }: Props) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
@@ -86,7 +93,8 @@ export function RejectionDenialLog({
           tool: evt.action.replace("ai.tool.", "").replace("ai.security.", ""),
           status: "denied",
           errorMessage: evt.errorMessage,
-          sessionId: evt.resourceId,
+          // Other events name a tool call or an agent here, not a conversation.
+          sessionId: sessionOfEvent(evt),
           source: "security",
         });
       }
@@ -109,11 +117,12 @@ export function RejectionDenialLog({
           e.tool.toLowerCase().includes(q) ||
           e.errorMessage?.toLowerCase().includes(q) ||
           (e.errorMessage && errorText(e.errorMessage).toLowerCase().includes(q)) ||
-          e.sessionId?.toLowerCase().includes(q),
+          e.sessionId?.toLowerCase().includes(q) ||
+          (e.sessionId && conversationOf?.(e.sessionId).title?.toLowerCase().includes(q)),
       );
     }
     return result;
-  }, [entries, statusFilter, search, errorText]);
+  }, [entries, statusFilter, search, errorText, conversationOf]);
   const statusBadge: Record<string, string> = {
     failed: "bg-red-500/15 text-red-700 border-red-500/30",
     rejected: "bg-amber-500/15 text-amber-700 border-amber-500/30",
@@ -241,17 +250,21 @@ export function RejectionDenialLog({
                   <td className="max-w-xs truncate px-4 py-2.5 text-xs text-muted-foreground">
                     {entry.errorMessage ? errorText(entry.errorMessage) : "—"}
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
+                  <td className="max-w-[16rem] break-words px-4 py-2.5 text-xs text-muted-foreground">
                     {entry.source === "request" ? (
                       // bare-hash-anchor-exempt: this page is never /approvals
                       <a
                         href={`/approvals#intent-${entry.id}`}
-                        className="font-sans text-primary hover:underline"
+                        className="text-primary hover:underline"
                         data-testid={`ai-risk-request-${entry.id}`}
                       >
                         {t("aiRiskAiRiskDashboard.openRequest")}
                       </a>
-                    ) : entry.sessionId ? entry.sessionId.slice(0, 8) : "—"}
+                    ) : entry.sessionId ? (
+                      <ConversationName conversation={conversationOf?.(entry.sessionId)} testId={`ai-risk-conversation-${entry.id}`}>
+                        {conversationOf?.(entry.sessionId).title ?? <span className="font-mono">{entry.sessionId.slice(0, 8)}</span>}
+                      </ConversationName>
+                    ) : "—"}
                   </td>
                 </tr>
               ))}

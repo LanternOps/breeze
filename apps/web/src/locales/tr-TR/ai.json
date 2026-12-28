@@ -1357,6 +1357,12 @@
       "partnerEnforced_other": "Kuruluşlarınızda {{display}} görüşme bu süreye göre kaldırılmalı; mesajları bir sonraki gece çalışmasında kaldırılacak."
     }
   },
+  "conversationDrawer": {
+    "untitled": "Başlıksız konuşma",
+    "loadFailed": "Konuşma yüklenemedi",
+    "notFound": "Bu konuşmaya artık erişemiyorsunuz.",
+    "empty": "Bu konuşmada mesaj yok."
+  },
   "aiErrorBanner": {
     "timedOut": "Bu yanıt zaman aşımına uğradı",
     "disconnected": "Yanıt tamamlanmadan bağlantı kesildi.",

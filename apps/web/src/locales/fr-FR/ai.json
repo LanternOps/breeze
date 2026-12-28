@@ -1357,6 +1357,12 @@
       "partnerEnforced_other": "{{display}} conversations dans vos organisations sont à supprimer avec cette durée ; leurs messages seront supprimés lors de la prochaine exécution nocturne."
     }
   },
+  "conversationDrawer": {
+    "untitled": "Conversation sans titre",
+    "loadFailed": "Impossible de charger la conversation",
+    "notFound": "Cette conversation ne vous est plus accessible.",
+    "empty": "Cette conversation ne contient aucun message."
+  },
   "aiErrorBanner": {
     "timedOut": "Cette réponse a expiré",
     "disconnected": "La connexion a été interrompue avant la fin de la réponse.",

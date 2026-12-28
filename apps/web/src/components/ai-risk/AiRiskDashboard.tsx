@@ -19,10 +19,11 @@ import { TierOverviewMatrix } from "./TierOverviewMatrix";
 import { ToolExecutionAnalytics } from "./ToolExecutionAnalytics";
 import { ApprovalHistoryFeed, ApprovalHistoryHeader, type ApprovalStatusFilter } from "./ApprovalHistoryFeed";
 import { RateLimitStatus } from "./RateLimitStatus";
-import { RejectionDenialLog, type DenialStatusFilter } from "./RejectionDenialLog";
+import { RejectionDenialLog, sessionOfEvent, type DenialStatusFilter } from "./RejectionDenialLog";
 import { ScriptProposalsPanel } from "./ScriptProposalsPanel";
 import type { ScriptProposalsMetrics } from "./ScriptProposalsPanel";
 import { ToolDiscoveryPanel } from "./ToolDiscoveryPanel";
+import { useConversations } from "./useConversations";
 import { useHashTab } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
@@ -259,6 +260,16 @@ export default function AiRiskDashboard() {
     read,
   );
 
+  // The conversations behind the actions listed now.
+  const { conversationOf, drawer } = useConversations(
+    activeTab === "approvals" ? (approvals.data?.executions ?? []).map((e) => e.sessionId)
+    : activeTab === "denials" ? [
+        ...(denials.data?.executions ?? []).map((e) => e.sessionId),
+        ...(blocked.data?.data ?? []).flatMap((e) => sessionOfEvent(e) ?? []),
+      ]
+    : [],
+  );
+
   const executionSource = (execution: Read<ToolExecData>, testId: string): TabSource => ({
     read: execution,
     errorTitle: t("aiRiskAiRiskDashboard.failedToLoadToolExecutions"),
@@ -471,6 +482,7 @@ export default function AiRiskDashboard() {
                 requests={requests.data?.data ?? []}
                 incomplete={incomplete}
                 completeSince={completeSince}
+                conversationOf={conversationOf}
               />
             ),
           )}
@@ -488,6 +500,7 @@ export default function AiRiskDashboard() {
             completeSince={completeSince}
             filter={denialStatus}
             onFilterChange={setDenialStatus}
+            conversationOf={conversationOf}
           />
         ))}
 
@@ -509,6 +522,7 @@ export default function AiRiskDashboard() {
         ))}
 
       {activeTab === "discovery" && <ToolDiscoveryPanel since={since} />}
+      {drawer}
     </div>
   );
 }

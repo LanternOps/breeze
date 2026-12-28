@@ -1357,6 +1357,12 @@
       "partnerEnforced_other": "{{display}} conversations across your organizations are due for removal under this window; their messages will be removed in the next nightly run."
     }
   },
+  "conversationDrawer": {
+    "untitled": "Untitled conversation",
+    "loadFailed": "The conversation could not be loaded",
+    "notFound": "This conversation is no longer available to you.",
+    "empty": "This conversation has no messages."
+  },
   "aiErrorBanner": {
     "timedOut": "This response timed out",
     "disconnected": "The connection was interrupted before the response finished.",
