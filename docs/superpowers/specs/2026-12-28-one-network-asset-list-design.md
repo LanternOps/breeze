@@ -3,8 +3,7 @@ title: One list of network assets, for all organizations
 status: Draft, waiting for the owner's answers (section 11)
 date: 2026-12-28
 issues: "#15038"
-builds_on: "The shared list (web-ui/2026-12-11-shared-list-component-spec.md), which left these tables for later"
-related: "#13018 (Printers), #14512 (site filter on Monitoring), #15595 (a list read page by page)"
+related: "The shared list (web-ui/2026-12-11-shared-list-component-spec.md), which left these tables for later; #13018 (Printers), #14512 (site filter on Monitoring), #15595 (a list read page by page)"
 ---
 
 # One list of network assets, for all organizations
@@ -23,8 +22,8 @@ verified unless it says **assumed**. Nothing was run: no browser, no measurement
   not linked to a device, and Discovery exists to handle the others (section 4).
 - With All organizations in view, the list shows the assets of every organization the person can
   open. Each row names its organization and its site, and both are links.
-- One new read serves Discovery and Monitoring, and Printers keeps the read it has. No new table, no
-  migration, no agent change. Old addresses keep working.
+- One new read serves Discovery and Monitoring; Printers keeps its own. No new table, no migration, no
+  agent change. Old addresses keep working.
 
 ## 2. What a technician wants to do
 
@@ -42,12 +41,12 @@ verified unless it says **assumed**. Nothing was run: no browser, no measurement
 
 ### 3.1 Pages
 
-| Page | List | All organizations | Columns today | Order and pages |
+| Page | List | All organizations | Columns today | Order |
 |---|---|---|---|---|
-| `/discovery`, Assets tab | `components/discovery/DiscoveredAssetList.tsx` (hand-written) | No. The whole page asks for an organization (`DiscoveryPage.tsx`) | Host, type, approval, last seen, actions | Sorted in the browser, no pages |
-| `/monitoring`, Assets tab | `components/monitoring/MonitoringAssetsDashboard.tsx` (hand-written) | No. The tab asks for an organization | Asset, IP, type, overall, reachability, collection, SNMP, network checks, actions | Sorted in the browser, no pages |
-| `/monitoring/printers`, Supplies tab | `components/monitoring/printers/PrinterSuppliesTable.tsx` (hand-written) | Yes, with an Organization column | Printer, organization, site, supplies, run-out, pages, last reading, actions | Sorted in the browser, no pages, at most 2,000 printers |
-| `/devices`, network class | `components/devices/list/DeviceListView.tsx` on `ObjectList` | Yes | The columns of the Devices list | Sorted and paged by the server |
+| `/discovery`, Assets tab | `components/discovery/DiscoveredAssetList.tsx` (hand-written) | No. The whole page asks for an organization (`DiscoveryPage.tsx`) | Host, type, approval, last seen, actions | Sorted in the browser, shown as one page |
+| `/monitoring`, Assets tab | `components/monitoring/MonitoringAssetsDashboard.tsx` (hand-written) | No. The tab asks for an organization | Asset, IP, type, overall, reachability, collection, SNMP, network checks, actions | Sorted in the browser, shown as one page |
+| `/monitoring/printers`, Supplies tab | `components/monitoring/printers/PrinterSuppliesTable.tsx` (hand-written) | Yes, with an Organization column | Printer, organization, site, supplies, run-out, pages, last reading, actions | Sorted in the browser, shown as one page; up to 2,000 printers |
+| `/devices`, network class | `components/devices/list/DeviceListView.tsx` on `ObjectList` | Yes | The columns of the Devices list | Sorted by the server, in numbered pages |
 
 - Discovery and Monitoring show neither the site nor the organization of a row.
 - Only Discovery has a bulk action: approve and dismiss, at most 200 ticked assets.
@@ -63,10 +62,10 @@ verified unless it says **assumed**. Nothing was run: no browser, no measurement
 
 | Route | File | Organizations in one answer | Notes |
 |---|---|---|---|
-| `GET /discovery/assets` | `routes/discovery.ts` | One | Every row in one answer. No search, order or pages. No site or organization name |
+| `GET /discovery/assets` | `routes/discovery.ts` | One | The page searches and sorts in the browser. The answer has no site or organization name |
 | `POST /discovery/assets/bulk-approve`, `…/bulk-dismiss` | `routes/discovery.ts` | One | At most 200 ids, all or nothing |
 | `GET`, `PATCH /discovery/assets/:id`, approve, dismiss | `routes/discovery.ts` | Taken from the asset | Work with All organizations |
-| `GET /monitoring/assets` | `routes/monitoring.ts` | One | Every row, with SNMP state and check counts |
+| `GET /monitoring/assets` | `routes/monitoring.ts` | One | With SNMP state and check counts |
 | `GET /monitoring/printers`, `…/usage` | `routes/monitoringPrinters.ts` | Several | Rows carry organization and site names |
 | `GET /discovery/profiles`, `/jobs`, `/topology`; `GET /monitors` | `routes/discovery.ts`, `routes/monitors.ts` | One | The other tabs |
 | `GET /network/changes`, `/network/baselines` | `routes/networkChanges.ts`, `routes/networkBaselines.ts` | Several | Their tabs still work with one organization |
@@ -86,16 +85,20 @@ approval, addresses, last seen, linked device, tags. Around it are `snmp_devices
 Two states are **worked out when a row is read** and are not stored:
 
 - **Reachability** (`services/assetReachability.ts`) weighs scans, checks, probes and polls by age.
-- **Collection** (collecting, failing, no agent …) follows from three `snmp_devices` columns. The
-  Monitoring page works it out in the browser; `services/snmpCollectionState.ts` has a similar rule.
+- **Collection** (collecting, partial, failing, no agent …) follows from three `snmp_devices` columns.
+  The Monitoring page works it out in the browser. The record page and Printers use a slightly
+  different rule in `services/snmpCollectionState.ts`: it has no "partial".
 
 ### 3.4 What `ObjectList` already gives
 
-Choosable columns saved per person, sorting, numbered pages, the filter bar, all states (loading,
-empty, no match, no permission, failed), a phone layout, a bulk bar, and list state in the address
-(`components/shared/list/`). A column can be offered for All organizations only.
-`legacyFilterKeys` turns old filter keys in an address into the new filter. It does **not** read the
-old order, `sort=-name`; the shared list writes `sort=name.desc`.
+Columns to choose, saved per person; sorting; numbered pages; the filter bar; every state (loading,
+empty, no permission, failed); a phone layout; a bulk bar; list state in the address. It needs **four
+small additions** (`components/shared/list/`):
+
+1. Read old sort names (`sort=-name`), as `legacyFilterKeys` already reads old filter keys.
+2. Offer "select all matching" only when a bulk action accepts it. Today the link always shows.
+3. Mark a `static` source as whole on purpose, without the developer warning for long sources.
+4. Tell the toolbar the filtered and sorted rows of a `static` source, for the printers CSV.
 
 ## 4. Ways to do it
 
@@ -104,15 +107,14 @@ old order, `sort=-name`; the shared list writes `sort=name.desc`.
 | Idea | Discovery and Monitoring become filters of the network class | A shared list; each page is a preset of it | Add organization, site, pages to each table |
 | Cost | Large: new fields, filters, bulk actions and row states in the device query | Medium: one read, one list, three pages | Small at first, then three times for every later change |
 | What breaks | The network class would have to show pending, dismissed and linked assets, so device counts change everywhere and a linked asset appears beside its own device | Chip counts on Discovery get fewer (section 5.3) | Nothing |
-| What stays wrong | Asset actions (approve, dismiss, SNMP) sit among device actions that do not fit | None of the questions in section 2 | Three definitions of one object, against rule 1 of `docs/agents/ui-coherence.md` |
+| What stays wrong | Asset actions (approve, dismiss, SNMP) sit among device actions that do not fit | Two pages still show one object (question 1) | Three definitions of one object, against rule 1 of `docs/agents/ui-coherence.md` |
 
 **Recommendation: B.** Against A, verified in `services/deviceListQuery/`: the network class holds only
 approved assets without a linked device, while Discovery also needs the pending, dismissed and linked
 ones. The status of a network row there cannot be filtered or sorted. Device groups, scripts and
 patches do not apply to an asset, and approval does not apply to a device.
 
-The Devices list says "what do we manage", the asset list says "what is on the networks". Both open
-the same record. The Devices list does not change.
+The Devices list does not change. Both lists open the same record.
 
 ## 5. The shared list
 
@@ -123,8 +125,7 @@ New folder `components/networkAssets/`:
 | File | Holds |
 |---|---|
 | `NetworkAssetListView.tsx` | The list: `ObjectList` with the columns, filter bar and actions below. A page gives it a list id, starting columns, starting order, a source and a hash prefix |
-| `assetTypes.ts` | Types, labels and mappers, moved out of `DiscoveredAssetList.tsx` |
-| `networkAssetColumns.tsx` | Every column, once |
+| `assetTypes.ts`, `networkAssetColumns.tsx` | Types, labels and mappers, moved out of `DiscoveredAssetList.tsx`; every column, once |
 | `networkAssetFilters.ts`, `legacyAssetKeys.ts` | The filter fields and one-click filters; what each old address key means now |
 | `networkAssetActions.ts`, `networkAssetSource.ts` | The row and bulk actions, from today's row menu; the server source for Discovery and Monitoring |
 
@@ -145,10 +146,11 @@ of it, so a printer cell and an asset cell are the same code on every page.
 | Monitoring (active, paused, none) | Yes | Off | On | Not offered |
 | Collection | Yes, problems first | Off | On | Not offered |
 | Reachability | No, the header says why | On | On | Not offered |
+| SNMP (version, interval, last poll) | By last poll | Off | On | Not offered |
 | Network checks (active of total) | Yes | Off | On | Not offered |
-| Last seen | Yes | On | Off | Not offered |
+| Last seen (first seen, for an asset never seen) | Yes | On | Off | Not offered |
 | Linked device, profile, tags | Device and profile | Off | Off | Not offered |
-| Supplies, lowest supply, runs out, pages in 30 days, last reading | All but Supplies | Not offered | Not offered | On |
+| Supplies (sorts by what needs attention), lowest supply, runs out, pages in 30 days, last reading | Yes | Not offered | Not offered | On |
 
 **How a row names its customer.** Organization stands right after the name. Organization and Site are
 `EntityLink`s to their records. On a phone they form the line under the name: "Organization · Site".
@@ -159,24 +161,26 @@ Northwind?".
 Empty values use `MissingValue`. As `DESIGN.md` asks, a coloured chip appears only for a state that
 needs attention; "Approved", "Active" and "Collecting" become plain text.
 
-### 5.3 Filters, search and counts
+### 5.3 Filters, search and numbers
 
 - **Fields:** organization (only with All organizations), site, type, approval, monitoring,
-  collection, network, last seen, linked to a device (yes, no), manufacturer, tags. Profile is offered
-  with one organization chosen, since profile names repeat between customers.
-- **Network** takes a range such as `10.0.0.0/24`, "outside the scanned networks", or "no address".
-- **Search** covers name, host name, IP, MAC, manufacturer and model.
-- **One-click filters:** Discovery has Pending, Approved, Dismissed. Monitoring has the four tiles it
-  has now. Printers has its cards. Each shows its number, counted for the chosen organization or all
-  of them, and drops the search when pressed, as the tiles do today.
-- **What is lost:** the numbers beside each type, profile and subnet on Discovery. The choices stay in
-  the filter bar.
-- **Reachability cannot be filtered or sorted**, as today. The server would have to work it out for
-  every asset before it could cut a page. Its column header says so.
+  collection, network, last seen, linked to a device, manufacturer, tags. Profile is offered with one
+  organization chosen, since profile names repeat between customers. Printers has site, organization,
+  model, **printer state** (critical, low, not reporting, no supply data, OK, not monitored) and
+  **runs out within** (days).
+- **Network** takes a range such as `10.0.0.0/24`, "no address", or "outside the scanned networks": in
+  none of the networks that the profiles of the asset's **own organization** scan.
+- **Search** covers name, host name, IP, MAC, manufacturer and model; on Printers also serial number,
+  organization and site, as now.
+- **Tiles above the list**, on all three pages: Discovery has Pending, Approved, Dismissed; Monitoring
+  its four of today; Printers its cards. A tile counts the chosen organization (or all) and site.
+  Pressing it **replaces** the filter and the search, so its number equals the list it opens.
+- **What is lost:** on Discovery, the numbers beside each type, profile and subnet, the response time
+  (it stays on the record) and the tint of pending rows. On all three, a click beside the name no
+  longer opens the record; the name does, and Enter on the row.
+- **Reachability cannot be filtered or sorted**, as today: it is not stored. Its header says so.
 
-### 5.4 Actions and permissions
-
-All existing, none new:
+### 5.4 Actions and permissions, all existing
 
 | Action | Where | Permission |
 |---|---|---|
@@ -184,9 +188,9 @@ All existing, none new:
 | Open the asset's web page (today's `NetworkAssetWebUiButton`, in a narrow column of its own) | Row | `devices:execute` and `remote:access` |
 | Monitoring settings | Row | `devices:read` to open, as now |
 | Pause, resume, disable SNMP | Row | `devices:write` |
-| Approve, dismiss | Row and bulk (Discovery) | `devices:write`; the bulk routes ask for MFA as now |
+| Approve, dismiss | Row and bulk (Discovery) | `devices:write` |
 
-- Bulk works on ticked rows, at most 200, across pages. "All matching" is not offered for approve and
+- Changes ask for MFA as now. Bulk works on ticked rows, at most 200, across pages. "All matching" is not offered for approve and
   dismiss: nobody should approve rows they have not seen.
 - Monitoring and Printers have no bulk action today and get none, so their rows have no checkboxes.
 
@@ -194,33 +198,32 @@ All existing, none new:
 
 ### 6.1 Discovery
 
-- **Assets** is the shared list. Start: every asset, last seen first, hash prefix `assets`.
+- **Assets** is the shared list. Start: every asset, newest "last seen" first, hash prefix `assets`.
 - With All organizations, the page no longer hides everything. The tabs are always shown. Assets
   works. Profiles, Jobs, Network map, Network changes and Baselines each show "Choose an organization"
   **inside their tab**, with the existing `OrgRequiredState`.
-- The quick view and `?asset=<id>` read the asset by id, so they open also when its row is on another
-  page.
+- The quick view and `?asset=<id>` read the asset by id, so its row may be on another page.
 
 ### 6.2 Monitoring
 
-- **Assets** is the shared list. Start: monitored assets, last seen first. The switch "Monitored /
-  All discovered" stays and is still written as `all=1`.
-- The four tiles stay and act as one-click filters.
-- **Add network asset** needs one organization. With All organizations the button is shown but
-  disabled, and its tooltip says to choose an organization.
+- **Assets** is the shared list. Start: monitored assets, newest "last seen" first. The switch
+  "Monitored / All discovered" stays and is still written as `all=1`.
+- **Add network asset** needs one organization. With All organizations the button is disabled and its
+  tooltip says to choose one. After adding, the page switches to All discovered, as now. The new asset
+  was never seen, so it sorts by when it was added and comes first.
 - **Results** shows "Choose an organization" inside its tab. **Templates** works without one
   (verified for the read; **assumed** for the whole editor).
 
 ### 6.3 Printers
 
-- **Supplies** is the shared list with the printer columns. Start: what needs attention first.
-- It keeps `GET /monitoring/printers`. The cards, the CSV file, the Usage tab and the list all come
-  from that one answer, so they always agree, and run-out dates exist only once it is complete. The
-  list uses the shared list's `static` source, which sorts and pages those rows in the browser. The
+- **Supplies** is the shared list with the printer columns. Start: what needs attention first. Pressing
+  the Supplies header brings that order back.
+- It keeps `GET /monitoring/printers`. Cards, CSV, Usage and list all come from that one answer, so
+  they always agree. The list uses the `static` source: the browser sorts and pages those rows. The
   answer stays limited to 2,000 printers, with today's notice.
-- `ObjectList` warns developers when a static source is longer than a page. It gets a small setting
-  for a source that is whole on purpose.
-- **Usage** stays its own table, a report grouped by customer. It uses the same filter as Supplies.
+- When the supply history could not be read, "Runs out soon" has no number and is disabled, as now.
+- The page, not the list, holds the filter (`useListFilterHash`), because **Usage** uses the same one.
+  Usage stays its own table, a report grouped by customer.
 
 ## 7. Addresses
 
@@ -229,22 +232,21 @@ history entry.
 
 | Old | New meaning |
 |---|---|
-| `/discovery#assets/site/<id>` | Unchanged; the site chip stays |
-| `/discovery#assets&assets.status=`, `.type=`, `.profile=`, `.subnet=` | Conditions in `assets.filters=` |
-| `/discovery#assets&assets.q=` | Unchanged |
-| `/discovery#assets&assets.sort=-lastSeen` (`host`, `type`, `approval`) | `assets.sort=lastSeen.desc` (`host` becomes `name`) |
-| `/discovery?asset=<id>` | Opens the quick view |
-| `/monitoring#assets&site=<id>&all=1&q=` | Unchanged |
-| `/monitoring#assets&state=`, `type=` | Conditions in `filters=`; `configured` means active or paused, `attention` means the four collection problems |
-| `/monitoring#assets&sort=-collection` (`asset`, `ip`, `type`, `overall`) | `sort=collection.desc` (`asset` becomes `name`, `overall` becomes `monitoring`) |
-| `/monitoring?assetId=<id>`, `#checks`, `#add-network-asset` | Unchanged |
-| `/monitoring/printers#supplies&state=&site=&q=&sort=` | `state` becomes a condition, `sort` as above, the rest unchanged |
-| `/monitoring/printers#usage&period=&from=&to=` | Unchanged |
+| `/discovery#assets/site/<id>`, `assets.q=`, `?asset=<id>` | Unchanged |
+| `/discovery#assets&assets.status=`, `.type=`, `.profile=` | Conditions in `assets.filters=` |
+| `…assets.subnet=<range>`, `other`, `none` | The network field: the range, "outside the scanned networks", "no address" |
+| `…assets.sort=[-]host`, `type`, `approval`, `lastSeen` | `assets.sort=name.asc` and so on; `host` becomes `name` |
+| `/monitoring#assets&site=<id>&all=1&q=`, `?assetId=<id>`, `#checks`, `#add-network-asset` | Unchanged |
+| `/monitoring#assets&type=`, `state=active`, `paused`, `unconfigured` | Conditions in `filters=` on type and monitoring |
+| `…state=configured`, `state=attention` | Active or paused; collection partial, failing, no template or no agent |
+| `…sort=[-]asset`, `ip`, `type`, `overall`, `collection` | `asset` becomes `name`, `overall` becomes `monitoring` |
+| `/monitoring/printers#supplies` or `#usage`, with `site=`, `q=`, `period=`, `from=`, `to=` | Unchanged, on both tabs |
+| `…state=not_reporting`, `not_monitored`, `monitored`, `attention`, `runs_out_soon` | Printer state; `monitored` is all but not monitored, `attention` is critical or low, `runs_out_soon` is within the same days as the card |
+| `…sort=[-]printer`, `org`, `site`, `lowest`, `runsOut`, `pages`, `lastReading` | The column of that name; `printer` becomes `name` |
 
+An old value that the page does not know is ignored, as today; it never empties the list.
 A link with a site still switches the header to that site's organization first
-(`hooks/useSiteFromHash.ts`). The links on site and organization records keep working and are written in
-the new form in the last part. The shared list gets one addition: a map of old sort names, read
-together with `legacyFilterKeys`.
+(`hooks/useSiteFromHash.ts`). Links on site and organization records take the new form in part 10.
 
 ## 8. The API
 
@@ -254,12 +256,12 @@ together with `legacyFilterKeys`.
   shared filter as JSON), `sortBy`, `sortDir`, `page`, `limit`, `includeTotal`.
 - **Answers:** the rows of one page and the total. A row has id, organization id and name, site id and
   name, names, addresses, type, approval, last seen, reachability, monitoring, SNMP, check counts,
-  collection, linked device, profile, tags and web pages.
-- **Order:** always ends with the asset id, so a row never appears on two pages. Empty values go last.
+  collection, linked device, profile, tags and web pages. Reachability comes from `loadReachability`.
+- **Order:** always ends with the asset id, so a row never appears on two pages. Empty values go last;
+  "last seen" uses the first sighting for an asset never seen, as the Devices read does.
 - **Refusals:** a field or a sort it does not know is a 400 that names it. It never ignores one.
-- **Reachability** is read for the rows of the page, with the existing `loadReachability`.
-- **Collection** gets one rule in `packages/shared`, used by the read's filter and order, by the cell
-  and by the printers. A table test holds the SQL and the function to the same answers.
+- **Collection:** the Monitoring page's rule moves to `packages/shared`, for the read's filter and
+  order and for the cell. The record page and Printers keep their own rule.
 
 **One more read: `GET /network/assets/summary`** with `orgId` and `siteId`: the numbers for the
 one-click filters of Discovery and Monitoring.
@@ -277,7 +279,7 @@ The new reads use `resolveAnalyticsOrgScope`, as Printers does, the site rules o
 `services/discoveredAssetListConditions.ts`, and the permission `devices:read`. The old reads keep
 their answers for the users named in section 3.2.
 
-**Tables and migrations:** none. If a part finds it needs an index, that is its own small migration.
+**Tables and migrations:** none.
 **Older agents:** nothing changes for them; no command, message or result is new. Where an older agent
 reported no model or web page, the cell shows a missing value, as now.
 
@@ -287,18 +289,17 @@ reported no model or web page, the cell shows a missing value, as now.
 |---|---|
 | The table in `components/discovery/DiscoveredAssetList.tsx`, then the file | `NetworkAssetListView`, `assetTypes.ts` |
 | `components/monitoring/MonitoringAssetsDashboard.tsx` | `NetworkAssetListView` and the tiles |
-| `components/monitoring/printers/PrinterSuppliesTable.tsx`, and the sorting in `printerFilters.ts` | `NetworkAssetListView` |
+| `components/monitoring/printers/PrinterSuppliesTable.tsx` | `NetworkAssetListView` |
 | `components/devices/networkDevice/NetworkAssetRowActions.tsx` (only these three tables use it) | `networkAssetActions.ts` |
 | The page-wide "Choose an organization" on Discovery | The same message inside the tabs that need it |
-| The lines of these files in `lib/__tests__/baselines/` | Nothing |
 
 No page, database table or route goes away, so no redirect is needed. Merging the pages (question 1)
 would be a later change with its own redirect.
 
 ## 10. Parts
 
-Each part is one pull request of at most about 800 changed lines, tests included. Language files count
-extra: each new text is needed in every language.
+Each part is one pull request of at most about 800 **new or changed** lines, tests included. Deleted
+tables and their old tests, and the language files, count extra.
 
 **Order:** 1 first. Then 2 and 4 at the same time; 3 at any time. 5 after 4. Then 6, 7 and 8 at the
 same time (6 and 7 need 2 and 5; 8 needs 5). Then 9, then 10. Parts that run at the same time share no
@@ -306,33 +307,33 @@ file. Until part 9 Discovery and Monitoring still ask for an organization, so ea
 
 | Part | Owns these files |
 |---|---|
-| **1. The read**: scope, search, order, pages | `packages/shared`: `types/networkAssetList.ts`, `validators/networkAssetList.ts`, `utils/snmpCollection.ts`. API: `services/networkAssetList/**`, `routes/networkAssets.ts`, its line in `index.ts`. `filter.ts` refuses every field for now |
-| **2. Filter and summary** | After part 1: `services/networkAssetList/filter.ts` and `summary.ts`, `routes/networkAssets.ts` |
+| **1. The read**: scope, search, order, pages | `packages/shared/src`: `networkAssetList.ts` in `types/` and `validators/`, `utils/snmpCollection.ts`, and their `index.ts` files. API: `services/networkAssetList/**`, `routes/networkAssets.ts`, its lines in `index.ts` and `services/mcpCoverage.ts`. `filter.ts` refuses every field for now |
+| **2. Filter and summary** | After part 1: `filter.ts` and `summary.ts` in `services/networkAssetList/`, `routes/networkAssets.ts` |
 | **3. Bulk over several customers** | The two bulk routes in `routes/discovery.ts` and their tests |
-| **4. Columns** | `components/networkAssets/`: `assetTypes.ts`, `networkAssetColumns.tsx`. `components/shared/list/**` and `components/shared/filter/legacyFilterKeys.ts` (old sort names, whole static source). The new language file `networkAssets.json`. The types in `DiscoveredAssetList.tsx`, which exports them again, so no importer changes |
-| **5. Filters, actions, the list** | The other files of `components/networkAssets/`, `networkAssets.json` |
-| **6. Discovery** | `DiscoveredAssetList*`, the Assets tab in `DiscoveryPage.tsx`, `useDiscoveryFilters`, `discovery.json`, checklist `discovery.md` |
-| **7. Monitoring** | `MonitoringAssetsDashboard*`, the Assets tab in `MonitoringPage.tsx`, `monitoringHash.ts`, `common.json`, checklist `monitoring.md` |
-| **8. Printers** | `components/monitoring/printers/**`, `monitoring.json`, `e2e-tests/tests/printer-supplies.spec.ts`, checklist `monitoring-printers.md` |
+| **4. Columns** | `components/networkAssets/`: `assetTypes.ts`, `networkAssetColumns.tsx`. The four additions in `components/shared/list/**` and `components/shared/filter/legacyFilterKeys.ts`. The new language file `networkAssets.json`. The types in `DiscoveredAssetList.tsx`, which exports them again, so no importer changes |
+| **5. Filters, actions, the list** | The other files of `components/networkAssets/`, `networkAssets.json`, `no-silent-mutations.test.ts` (adds the file with the bulk requests) |
+| **6. Discovery** | `DiscoveredAssetList*`, the Assets tab in `DiscoveryPage.tsx`, `useDiscoveryFilters`, `baselines/no-new-handwritten-selection.txt`, `e2e-tests/tests/sites-reachability.spec.ts` (it waits for the old read, twice), checklist `discovery.md` |
+| **7. Monitoring** | `MonitoringAssetsDashboard*`, the Assets tab in `MonitoringPage.tsx`, `monitoringHash.ts`, checklist `monitoring.md` |
+| **8. Printers** | `components/monitoring/printers/**` (keeps the exports `lib/siteLinks.ts` uses), `baselines/no-local-missing-value.txt`, `e2e-tests/pages/PrintersPage.ts`, `e2e-tests/tests/printer-supplies.spec.ts`, checklist `monitoring-printers.md` |
 | **9. All organizations** | `DiscoveryPage.tsx`, `MonitoringPage.tsx` (tabs, header buttons), `lib/routeScope.ts`, `networkAssets.json` |
-| **10. Clean-up** | `lib/siteLinks.ts`, `lib/orgLinks.ts`, imports that still use the old type exports, `NetworkAssetRowActions*`, the baselines, a new guard test, `docs/agents/ui-coherence.md` |
+| **10. Clean-up** | `lib/siteLinks.ts`, `lib/orgLinks.ts`, imports that still use the old type exports, then `DiscoveredAssetList.tsx` and its line in `no-silent-mutations.test.ts`, `NetworkAssetRowActions*`, unused texts in the old language files with `locales/humanizedKeyBaseline.json`, a new guard test, `docs/agents/ui-coherence.md` |
 
-The checklists are in `docs/testing/ui-coherence/monitoring-discovery/`. Tests and a short walk:
+New texts go into `networkAssets.json` only; parts 6 to 8 leave unused old texts for part 10.
+The checklists are in `docs/testing/ui-coherence/monitoring-discovery/`. Parts 6 to 9 are also
+checked at phone width, and with a person who may only read.
 
 | Part | Tests | Browser walk |
 |---|---|---|
-| 1 | Integration, with two partners, two organizations and two sites: only own rows; `orgId` and `siteId` narrow; a person limited to one site sees that site. Every sort both ways, with ties across a page break. An unknown sort gives 400. The collection rule: SQL and function agree | None; call the route once per sort |
-| 2 | Every filter field; an unknown one gives 400. Each summary number equals the total of its list | None; call the route once per field |
+| 1 | Integration, with two partners, two organizations and two sites: only own rows; `orgId` and `siteId` narrow; a person limited to one site sees that site. Every sort both ways, with ties across a page break; an asset never seen. An unknown sort gives 400. The collection rule: SQL and function agree | None; call the route once per sort |
+| 2 | Every filter field; an unknown one gives 400. "Outside the scanned networks" with two organizations that use the same range. Each summary number equals the total of its list | None; call the route once per field |
 | 3 | Assets of two organizations in one call; one asset out of reach changes nothing; 201 ids refused | None; part 9 walks it |
-| 4 | Each cell with full and with missing values. Organization only with All organizations. Old sort names | None; not mounted yet |
-| 5 | Each old key, alone and together. The tab name in the hash survives a change of page. Actions hidden without the permission | None; not mounted yet |
-| 6 | Two pages of ticks, one approve. `?asset=` for an asset on another page. Old Discovery links | Open a site's assets from its record, filter Pending, approve two, reload, go Back |
-| 7 | Each tile equals its list. `all=1`. An added asset is visible afterwards. Old Monitoring links | Press each tile, sort by Collection, pause SNMP on a row, open its settings |
-| 8 | With no sort, attention first. A card equals its list. The CSV has the filtered rows. Usage follows the filter | Sort by Runs out, turn to page 2, open Usage, go Back, export |
+| 4 | Each cell with full and with missing values. Organization only with All organizations. Old sort names. No "select all matching" when no action takes it | None; not mounted yet |
+| 5 | Every old key **and value** of section 7 gives the same assets as the old filter; an unknown value gives the whole list. The tab name in the hash survives a change of page. Actions hidden without the permission | None; not mounted yet |
+| 6 | Two pages of ticks, one approve. `?asset=` for an asset on another page. An unknown site reads no list, old or new route | Open a site's assets from its record, filter Pending, approve two, reload, go Back |
+| 7 | A tile pressed with a type and a search set equals its list. `all=1`. With more than one page, an added asset comes first | Press each tile, sort by Collection, pause SNMP on a row, open its settings |
+| 8 | With no sort, attention first. A card equals its list. The CSV has the filtered rows in the order shown. Old filtered links on both tabs | Sort by Runs out, turn to page 2, open Usage, go Back, export |
 | 9 | Each tab with All organizations: list or message, and no request that needs an organization. The header line | Choose All organizations, search a MAC, open the organization from the row, go Back, approve assets of two customers, open each tab |
 | 10 | Guard: no table of network assets outside the shared list. Link producers give addresses the page reads | The network links of a site and an organization record |
-
-Parts 6 to 9 are also checked at phone width, and with a person who may only read.
 
 ## 11. Owner questions
 
@@ -344,6 +345,3 @@ Parts 6 to 9 are also checked at phone width, and with a person who may only rea
 | 4 | Should Monitoring open on monitored assets only, as now, or on all discovered assets? | Monitored only. The switch is one click away | Monitored only |
 | 5 | Is it acceptable to lose the numbers beside each type, profile and subnet on Discovery? | Yes. Approval keeps its numbers | They go away |
 | 6 | Is a "Not responding" filter needed soon? | Not in this work. It needs a stored reachability state, which is a design of its own | The column is shown but cannot be filtered |
-
-**Decided here, not asked:** rows stay out of the Devices list; Printers keeps its read; Usage stays a
-report; approve and dismiss never act on "all matching"; no new permission.
