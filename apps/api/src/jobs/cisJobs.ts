@@ -11,6 +11,7 @@ import {
 import { defaultOfflinePolicy, deliverByFor } from '../services/commandOfflinePolicy';
 import { queueCommand } from '../services/commandQueue';
 import { normalizeCisSchedule } from '../services/cisHardening';
+import { CIS_ROLLBACK_NOT_AVAILABLE_CODE, CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE } from '../services/cisRollback';
 import { seedDefaultCisCheckCatalog } from '../services/cisCatalog';
 import { deferUntilDatabaseWritable } from '../db/deferUntilWritable';
 import { isReadOnlySqlError } from '../db/readOnlyDatabase';
@@ -511,6 +512,26 @@ async function processRemediationActionInContext(data: RemediateActionJobData): 
       `[CisJobs] processRemediationAction: action ${data.actionId} not eligible (status=${action.status}, approvalStatus=${action.approvalStatus})`,
     );
     return { actionId: data.actionId, queued: false, commandId: null };
+  }
+  // #15501, the last gate: the agent applies the fix whatever `action` it is
+  // sent, so only an exact `apply` may go out. Before the checks below, which
+  // can return an action for an approval that a rollback can never get.
+  if (action.action !== 'apply') {
+    console.warn(`[CisJobs] processRemediationAction: action ${action.id} closed, not an apply (action=${action.action})`);
+    await db
+      .update(cisRemediationActions)
+      .set({
+        status: 'failed',
+        details: {
+          ...(action.details ?? {}),
+          ...(action.action === 'rollback'
+            ? { error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE, errorCode: CIS_ROLLBACK_NOT_AVAILABLE_CODE }
+            : { error: `Breeze does not know the CIS action "${action.action}". Nothing was changed.` }),
+          failedAt: new Date().toISOString(),
+        },
+      })
+      .where(eq(cisRemediationActions.id, action.id));
+    return { actionId: action.id, queued: false, commandId: null };
   }
   if (!device || device.orgId !== action.orgId) {
     console.warn(
