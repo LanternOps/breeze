@@ -324,7 +324,7 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
     const reason = screen.getByTestId('group-unavailable-org-group');
     // The reason names the checkbox, and the row holds only phrasing content
     // (a <label> may not contain a <p> or <div>).
-    expect(screen.getByRole('checkbox', { name: 'filters.targets.unavailableGroup' })).toBe(unavailable);
+    expect(screen.getByRole('checkbox', { name: /^Not available as a target here/ })).toBe(unavailable);
     const row = unavailable.closest('label')!;
     expect(row.contains(reason)).toBe(true);
     expect(row.querySelector('p, div')).toBeNull();
@@ -462,7 +462,7 @@ describe('DeviceTargetSelector Save as group with partner groups (#13184 W4b)', 
     fireEvent.click(screen.getByTestId('target-save-as-group'));
     saveGroup({ id: 'org-new', name: 'Web servers', type: 'dynamic', ownerScope: 'organization' });
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByTestId('target-saved-group-not-partner')).toHaveTextContent('filters.targets.savedGroupNotPartnerWide');
+    expect(screen.getByTestId('target-saved-group-not-partner')).toHaveTextContent('Only partner-wide device groups can be targets here.');
     expect(screen.getByTestId('target-saved-group-not-partner').className).toContain('text-warning-ink');
     expect(screen.getByTestId('target-saved-group-not-partner').className).not.toMatch(/amber-/);
     fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
