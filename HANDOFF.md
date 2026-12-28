@@ -84,8 +84,56 @@ The API contract tests were not run: nothing they read was changed.
 - "Load older" reads by position. When a conversation starts meanwhile, a repeated row is dropped; nothing is skipped.
 - A person whose name cannot be read shows "Name not available", not an id.
 - Re-discover from the list is followed for about a minute, like on the source's page, then a message says that it goes on.
-- One private note for the orchestrator: `apps/web/src/components/clientAi/SessionsTab.tsx`.
 
 ## Release note
 
 AI settings: Wisp memory asks before it retracts and shows memories in plain words, tool sources can be re-discovered, edited and deleted from the list, AI usage loads older conversations and says whose they are, and AI for Office sessions open by link.
+
+## Round 2
+
+Tip of the PR branch: `70266a7fff`. All ten points hold; `main` had not moved, so there was nothing to merge.
+
+| Point | Result | Seen red first |
+|---|---|---|
+| 1. Edit undoes a newer change | fixed: Edit reads the source when the form opens (with loading and error states) and sends only changed fields. The source's own page uses the same form | yes: the old endpoint in the form, unchanged fields in the request |
+| 2. Technicians tab | fixed: actions only where `ownerUserId` is the viewer; one line says that only the person can change their own memories | yes |
+| 3. `nudge_feedback:` as subject | fixed: the prefix is internal, `content.summary` names it. The other places that write memories use `device:`, `instruction:` and `concern:` (known already), `work:` (shown as its words) or a key chosen to be read. The labels "Useful" and "Note" of feedback are translated now | yes |
+| 4. Tab lost on an organization switch | fixed with `keepHashAcrossOrgSwitch`: keeps `tab`, leaves out `org` and `user` | yes |
+| 5. Following a discovery | fixed: the source is read just before the request; when that read fails, no discovery starts and an error is shown. An edit that starts a discovery is followed, and neither that edit nor a rename saved meanwhile counts as the end | yes; the discovery that ended before failed when run alone |
+| 6. Refused user list | fixed: no error after a 403; other failures still offer Retry | yes |
+| 7a. UTC months on Usage | fixed: one line under the month range | yes |
+| 7b. End of a local day | fixed in `lib/localDate.ts`: next local midnight minus 1 ms. The API key form and the PAM audit filter use the same helper and get the fix | yes: Santiago 2026-04-04 and Beirut 2026-10-24, each one hour short |
+| 8. Session link without a UUID | fixed: shows the list, sends no request | yes |
+| 9. Deleting a source that is gone | fixed: on 404 the row goes and a message says that it had already been deleted | yes |
+| 10. Tests that notice nothing | added for every case named | these pass on the old code by nature. The code of each was taken out once, and its test failed each time |
+
+### Checks on the final code
+
+| Check | Result |
+|---|---|
+| `src/components/settings/` | 274 files, 4,626 passed |
+| `src/components/toolSources/`, `clientAi/`, `shared/`, `pam/` | 130 files, 1,984 passed |
+| `src/lib/i18n`, `src/locales`, `src/lib/__tests__`, `src/lib/localDate` | 108 files, 1,863 passed, 1 todo |
+| `astro check` | 0 errors, 0 warnings |
+| eslint, changed files | clean |
+| `pnpm pre-pr` | 61 passed, 0 failed, 0 skipped |
+| docs search | `features/wisp.mdx` and `features/ai-for-office.mdx` adapted |
+
+A first run of the locale checks failed: the French "Note" is spelled like the English. It is "Remarque" now; no baseline was changed.
+
+### Not verified
+
+- The changes of this round were not looked at in a browser. Worth a look: Edit from a row with a slow or failed read, the switch of the organization on `#tab=org`, the new lines on Technicians and Usage.
+- Playwright was not run; no spec uses a changed control.
+- No second reviewer read this round.
+- The rest of the web suite is left to CI, whose result was not awaited.
+
+### Left, outside the ten points
+
+- The source's own page (`ToolSourceDetail.tsx`) still compares a discovery with the source as the page last read it, and does not follow a discovery that an edit starts.
+- `SendAgreementDialog.tsx`, `VulnBulkActionModal.tsx`, `S1ThreatList.tsx` and `auditFilterParams.ts` compute an end of day at 23:59 themselves. They belong to other pages and were not changed.
+- An edit is followed when it changes the endpoint, the document address or the credential. When a colleague saved the same address first, the API starts nothing, and the row waits about a minute before it says that discovery goes on.
+
+### Refused calls
+
+None.
