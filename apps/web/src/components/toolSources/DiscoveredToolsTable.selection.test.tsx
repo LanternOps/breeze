@@ -65,6 +65,22 @@ describe('DiscoveredToolsTable selection', () => {
     await waitFor(() => expect(screen.queryByTestId('tools-enable-selected-dialog')).not.toBeInTheDocument());
   });
 
+  it('describes a selected tool as it is now, not as it was when ticked', () => {
+    const { again } = show();
+    tick('read_asset');
+    tick('delete_asset');
+    again(TOOLS.map((row) => (row.id === 'read_asset' ? { ...row, tier: 3 as const } : row.id === 'delete_asset' ? { ...row, tier: 1 as const } : row)));
+    const dialog = ask();
+    expect(within(dialog).getByTestId('tools-enable-selected-acts')).toHaveTextContent('hudu__read_asset');
+    expect(within(dialog).getByTestId('tools-enable-selected-reads')).toHaveTextContent('hudu__delete_asset');
+  });
+
+  it('selects all from the cards of a phone too', () => {
+    show();
+    fireEvent.click(screen.getByTestId('tools-select-all-cards'));
+    expect(screen.getByTestId('tools-bulk-count')).toHaveTextContent('3 selected');
+  });
+
   it('sends nothing when the question is cancelled', () => {
     show();
     tick('create_asset');

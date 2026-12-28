@@ -18,12 +18,13 @@ interface ConversationAnswer {
   messages?: Array<Record<string, unknown>>;
 }
 
-/** The transcript is read-only: nothing in it can be approved or denied. */
+/** No question of the conversation itself is open here. */
 const noop = () => {};
 
 /**
- * One conversation of the viewer's own, read-only: what was asked, answered and
- * run. `GET /ai/sessions/:id` answers only the person who held it, also after
+ * One conversation of the viewer's own, to read: what was asked, answered and
+ * run, without a composer. The card of a specialist run is the chat's own and
+ * shows that run as it is now. `GET /ai/sessions/:id` answers only the person who held it, also after
  * it ended, so callers open it for nobody else.
  */
 export default function ConversationDrawer({ conversation, onClose }: { conversation: ConversationRef; onClose: () => void }): JSX.Element {

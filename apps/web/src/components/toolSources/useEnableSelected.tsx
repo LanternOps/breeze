@@ -42,6 +42,9 @@ export function useEnableSelected({ sourceId, tools, onChanged }: {
     getRowId: byId, isSelectable: verdict, resetKey: sourceId, presentIds: selectableIds,
   });
 
+  // The selection keeps each row as it was when ticked; its risk tier may have been changed since.
+  const selected = tools.filter((tool) => selection.isSelected(tool.id));
+
   const enable = async (chosen: ToolSourceToolDto[]) => {
     setBusy(true);
     const results: Array<{ id: string; outcome: 'succeeded' | 'failed' }> = [];
@@ -83,7 +86,7 @@ export function useEnableSelected({ sourceId, tools, onChanged }: {
     id: 'enable',
     label: t('tools.enableSelected'),
     appliesTo: verdict,
-    run: async () => setAsked(Array.from(selection.tickedRows().values(), (ticked) => ticked.row)),
+    run: async () => setAsked(selected),
     surfaces: ['bulk'],
   };
   const count = selection.selectedCount;
@@ -96,7 +99,7 @@ export function useEnableSelected({ sourceId, tools, onChanged }: {
       <BulkBar
         selectedLabel={t('common:list.selection.announceSelected', { count, formatted: formatNumber(count) })}
         actions={[enableAction]}
-        gateFor={(action) => gateBulkAction(action, { mode: 'ids', rows: selection.tickedRows() })}
+        gateFor={(action) => gateBulkAction(action, { mode: 'ids', rows: new Map(selected.map((tool) => [tool.id, { row: tool, facts: null }])) })}
         onRun={(action) => action.run(selection.targets())}
         onClear={selection.clear}
         testId="tools-bulk"

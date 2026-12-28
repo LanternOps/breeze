@@ -187,6 +187,17 @@ export function DiscoveredToolsTable({
       </button>
     ) : null;
 
+  const selectAll = (testId: string) => (
+    <input
+      type="checkbox"
+      data-testid={testId}
+      aria-label={t('common:list.selection.selectPage')}
+      checked={pageState === 'all'}
+      ref={(input) => { if (input) input.indeterminate = pageState === 'some'; }}
+      onChange={() => selection.togglePage(tools)}
+    />
+  );
+
   if (tools.length === 0) {
     return (
       <p data-testid="tools-empty" className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
@@ -196,7 +207,7 @@ export function DiscoveredToolsTable({
   }
 
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${canChange && bar ? 'pb-20 sm:pb-0' : ''}`}>
       <div className="flex justify-end gap-2">
         <button type="button" data-testid="tools-enable-reads" className="h-8 rounded-md border px-2 text-sm" onClick={() => setConfirmingEnableReads(true)}>
           {t('tools.enableReads')}
@@ -251,14 +262,7 @@ export function DiscoveredToolsTable({
               <tr>
                 {canChange && (
                   <th className="w-10 p-2">
-                    <input
-                      type="checkbox"
-                      data-testid="tools-select-all"
-                      aria-label={t('common:list.selection.selectPage')}
-                      checked={pageState === 'all'}
-                      ref={(input) => { if (input) input.indeterminate = pageState === 'some'; }}
-                      onChange={() => selection.togglePage(tools)}
-                    />
+                    {selectAll('tools-select-all')}
                   </th>
                 )}
                 <th className="p-2">{t('tools.name')}</th>
@@ -305,6 +309,12 @@ export function DiscoveredToolsTable({
         }
         cards={
           <>
+            {canChange && (
+              <label className="flex items-center gap-2 px-1 text-sm">
+                {selectAll('tools-select-all-cards')}
+                {t('common:list.selection.selectPage')}
+              </label>
+            )}
             {tools.map((tool) => (
               <DataCard key={tool.id}>
                 <div className="space-y-2">

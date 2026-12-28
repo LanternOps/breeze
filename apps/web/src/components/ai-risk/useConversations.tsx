@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type JSX, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type JSX, type ReactNode } from 'react';
 import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { readBody, useRead } from '../shared/states';
@@ -42,6 +42,11 @@ export function useConversations(sessionIds: readonly string[]): { conversationO
     }
     return found;
   });
+
+  // The list keeps the ids then, so the reason would be lost.
+  useEffect(() => {
+    if (read.error) console.error('[useConversations] the conversation names could not be read', read.error);
+  }, [read.error]);
 
   const known = useMemo(() => new Map((read.data ?? []).map((s) => [s.id, s])), [read.data]);
   const conversationOf = useCallback<ConversationOf>((sessionId) => {
