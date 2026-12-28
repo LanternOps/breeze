@@ -84,10 +84,55 @@ None. The PR, both comments and all pushes were accepted.
 - The whole web suite and the whole API unit suite are left to CI. No contract or integration suite was run: nothing they read changed.
 - The French, German, Italian, Portuguese, Spanish and Turkish texts were not read by a native speaker.
 
+## Round 2
+
+Paths under `apps/web/src/components/software/`. All twelve points held.
+
+| Point | Result | What the page does now | Seen red first |
+|---|---|---|---|
+| 1 Added version without a clear answer | fixed | After a cancel once every byte was sent, a lost connection, a timeout or an unclear answer the versions are read again. Found: it is said, marked as the latest, and its form closes. Not found: "may have been added all the same", with "Check again". A clear refusal is as before. | 5 tests |
+| 2 Chosen devices in fleet mode | fixed | With chosen devices the organization is asked first, for everyone. | 3 tests |
+| 3 Package of one organization | fixed | Only the owner is offered, chosen already, with one line that says why. | 1 test |
+| 4 Link to a package | fixed | The message names the organization of the header and says to choose another one there. | 1 test |
+| 5 Leaving a running upload or save | fixed | X, Escape, the Details tab and Back ask first; the question goes when the work ends. Links, a reload and a closed tab use the shared guard. | 5 tests |
+| 6 Closing a package | fixed | Opening marks its history entry; closing a marked one goes back. A package from a link closes on the page. | 2 tests |
+| 7 Package that could not be read | fixed | A message with Retry above the list; a search or another filter takes the id out of the address. | 2 tests |
+| 8 Page and page size | fixed | Both in the address (`page`, `size`). A filter starts at page 1. A page past the end becomes the last one. | 2 page tests, 8 parser tests |
+| 9 Reason said twice | fixed | Beside the button only; as a message when the form is gone. | 3 tests |
+| 10 `#deploy=` without the right to deploy | fixed | Said at the start, or as soon as the permissions are read. | 3 tests |
+| 11 Tests | fixed | The type is kept, and the test store is typed. The organization test now starts from a name on screen, and was red on the code of `main`. New `SoftwareCatalog.deployDevices.test.tsx`: library, question, chosen devices and wizard together, up to the request. | 1 test |
+| 12 "Set as latest" and package managers | fixed | One more line names winget or Homebrew when the package has such a method. | 1 test |
+
+The combined test for point 11 is counted under point 2 (red with fleet mode, a guard without it).
+
+### Changed tests from before
+
+- `submitError` and one upload test expected the reason in a message too; they now expect it once.
+- A fleet test passed chosen devices and expected fleet mode to take over. It now runs without devices; what it checks is the package, not the devices.
+
+### Checks
+
+After merging `main`: `src/components/software` 1300 passed, `src/components/shared` 1523 passed, `src/lib/__tests__` with `usePageHistory` 904 passed and 1 todo, `src/lib/i18n` with `src/locales` 990 passed, `pnpm pre-pr` (with `astro check`) 59 passed, 0 failed, 0 skipped.
+
+### Not verified
+
+- Nothing was looked at in a browser. Worth a look: Cancel at the very end of a large upload; Back during an upload, then Stay; closing several packages, then one Back.
+- No Playwright spec was run, and the new texts were not read by native speakers.
+- CI results were not awaited.
+
+### Limits
+
+- Point 1: when the server is still working at the time of the second read, only "Check again" shows the version. The page does not ask by itself again.
+- Point 12: a package opened from a link that is not on the loaded page comes without its install methods, so the extra line is missing there.
+
+### Refused calls
+
+None. The push and the new PR text were accepted, and so was the comment that asks for the security review.
+
 ## Decisions for the owner
 
 1. `#versions=<id>` used to be removed from the address after it opened the package. It now stays, so that a reload opens the package again.
-2. A new search text replaces the history entry; category, source and opening a package add one. Closing a package replaces.
+2. A new search text replaces the history entry; category, source and opening a package add one. A new page or page size replaces it. Closing a package goes back when it was opened on the page.
 3. After a package is added, the page goes to the library with a search for it.
 4. The organization question moves the whole page to that organization, as the header would.
 5. F23: should the device list get a pick mode for dialogs? It would serve other pickers too.
@@ -95,4 +140,4 @@ None. The PR, both comments and all pushes were accepted.
 
 ## Release note
 
-Software library: search, filters and the open package survive a reload; changing the latest version asks first; deployments name their organization, and the wizard asks for it before the first step.
+Software library: search, filters, page and the open package survive a reload; a cancelled or interrupted upload says whether the version was added; changing the latest version asks first; deployments name their organization, and the wizard asks for it before the first step.
