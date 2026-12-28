@@ -17,9 +17,41 @@ export const DEVICE_LIST_EXPORT_MAX_ROWS = 10_000;
 const NOT_EXPORTED: ReadonlySet<string> = new Set(['diskUsage']);
 const COLUMN_IDS: ReadonlySet<string> = new Set(DEVICE_LIST_COLUMN_IDS);
 
-/** The visible columns the export writes, in order (custom-field columns are not in the list row). */
+/** The visible columns the export writes, in order (custom-field columns included; the server reads their values). */
 export function exportColumns(visible: readonly string[]): string[] {
-  return visible.filter((id) => COLUMN_IDS.has(id) && !NOT_EXPORTED.has(id));
+  return visible.filter((id) => (COLUMN_IDS.has(id) && !NOT_EXPORTED.has(id)) || id.startsWith('custom.'));
+}
+
+/** One of the page's own columns, written from a projection value (#14311). */
+export interface ExportProjectionColumn {
+  header: string;
+  projection: string;
+  field: string;
+}
+
+/** The part of a list column the export plan reads. */
+type PlannedColumn = { id: string; label: string; exportProjection?: { projection: string; field: string } };
+
+/**
+ * What the file holds for the columns the user sees: the standard device
+ * columns, then the page's own columns that name a projection value, each under
+ * the header the page shows. A page column with neither is `omitted` (by label),
+ * so the export can say so instead of dropping it silently.
+ */
+export function exportPlan(
+  visible: readonly string[],
+  pageColumns: readonly PlannedColumn[] | undefined,
+): { columns: string[]; projectionColumns: ExportProjectionColumn[]; omitted: string[] } {
+  const own = new Map((pageColumns ?? []).filter((col) => !COLUMN_IDS.has(col.id)).map((col) => [col.id, col]));
+  const projectionColumns: ExportProjectionColumn[] = [];
+  const omitted: string[] = [];
+  for (const id of visible) {
+    const col = own.get(id);
+    if (!col) continue;
+    if (col.exportProjection) projectionColumns.push({ header: col.label, ...col.exportProjection });
+    else omitted.push(col.label);
+  }
+  return { columns: exportColumns(visible), projectionColumns, omitted };
 }
 
 function filenameFrom(res: Response): string {
@@ -35,9 +67,11 @@ function filenameFrom(res: Response): string {
 export async function downloadDeviceListCsv(request: {
   query: DeviceListQuery;
   columns: string[];
+  projectionColumns?: ExportProjectionColumn[];
   rowIds?: string[];
 }): Promise<void> {
   const body: Record<string, unknown> = { query: request.query, columns: request.columns };
+  if (request.projectionColumns?.length) body.projectionColumns = request.projectionColumns;
   if (request.rowIds) body.rowIds = request.rowIds;
   let res: Response;
   try {

@@ -21,7 +21,7 @@ Disaster Recovery (DR) plans let you define how to bring your systems back onlin
 ## Creating a DR Plan
 
 <Steps>
-1. Navigate to the **Disaster Recovery** section.
+1. Navigate to **Backup → Disaster Recovery**.
 2. Click **Create Plan**.
 3. Enter the plan details:
    - **Name** — descriptive label (e.g., "Primary site failover")
@@ -60,6 +60,8 @@ Every recovery group has one step type, which determines how its devices are res
 | Bare-metal recover (boot media) | Boots the device from [Breeze recovery media](/backup/bare-metal-recovery/#recover-from-breeze-recovery-media) and enters a recovery code. |
 | Bare-metal rebuild (rebuild engine) | Runs the [rebuild engine](/backup/bare-metal-recovery/#rebuilding-a-linux-disk-from-scratch-breeze-backup-rebuild) against a rebuild host running the same platform as the snapshot. See [Bare-metal rebuild step](#bare-metal-rebuild-step) below. |
 
+Only the bare-metal rebuild step can run in a rehearsal. See [What can be rehearsed](#what-can-be-rehearsed).
+
 <Aside type="caution" title="Steps never store credentials (v0.118.0+)">
   A step's restore settings cannot include a recovery token or storage credentials. Breeze resolves the storage destination from the snapshot when the step runs. Saving a step that includes one is rejected. Steps saved on an earlier release that stored one **fail when they run**; the v0.118.0 upgrade removes those keys, so open each such step and save it again.
 </Aside>
@@ -68,11 +70,11 @@ Every recovery group has one step type, which determines how its devices are res
 
 The **bare-metal rebuild** step type behaves differently depending on the execution type:
 
-- **Rehearsal** — rebuilds each group device's latest **bare-metal restorable** snapshot into a VHDX image on a rebuild host, without touching production hardware. Configure:
-  - **Rebuild host** — an online device running the same platform as the group's snapshots (Linux: `qemu-utils` installed; Windows: Hyper-V role) that runs the rehearsal rebuilds. A mismatched pairing is refused.
+- **Rehearsal** — rebuilds each group device's latest **bare-metal restorable** snapshot into a VHDX image on a rebuild host. Nothing is restored onto the devices of the plan. Configure:
+  - **Rebuild host** — an online device running the same platform as the group's snapshots (Linux: `qemu-utils` installed; Windows: Hyper-V role) that runs the rehearsal rebuilds. A mismatched pairing is refused. It can be one of the plan's own devices: it then does the rebuild work and stores the images next to its normal work, so check its free disk space, or choose a device that is not in production. It must be a device of the plan's organization, and changing its group or starting the rehearsal needs access to its site. A user without that access sees that a rebuild host is set, but not which one, and can still change the plan's name, targets and other groups. A host that was deleted or moved to another organization is not shown either: choose another one.
   - **Output directory** — where the rebuild host writes one VHDX image per device; defaults to a per-OS path on the rebuild host (`/var/lib/breeze/rebuild/out` on Linux, `C:\ProgramData\Breeze\rebuild\out` on Windows) when left blank.
   - Rehearsals only write the VHDX — they never create a Hyper-V VM automatically, even on a Windows rebuild host; that automatic VM creation is a **Restore as VM** feature (see [Restore as VM](/backup/bare-metal-recovery/#restore-as-vm)).
-- **Failover** and **Failback** — boot each group device from Breeze recovery media instead, restoring it in place with its original device identity. The rebuild host and output directory settings are only used for rehearsals.
+- **Failover** and **Failback** — boot each group device from Breeze recovery media instead, restoring it in place with its original device identity. The rebuild host and output directory settings are only used for rehearsals, so a failover also starts when the rebuild host was deleted or moved.
 
 The **Wait timeout (minutes)** setting applies to all three execution types. It is how long each device's recovery may run before the step marks that device failed and cancels its recovery. For a failover or failback, this includes the time before someone boots the recovery media. The default is **1440** (24 hours), which is also the maximum. A whole-machine rebuild can take several hours: in testing, a Windows rebuild of about 133,000 files (20.6 GB) took over 5 hours. Steps saved on an earlier release stored the old default of **240** (4 hours) and keep it. On such a plan, a large rehearsal is cancelled at 4 hours, so open the step and raise the value.
 
@@ -105,9 +107,17 @@ Each device recovers from its own latest snapshot marked **Bare-metal restorable
 
 | Type | What happens | When to use |
 |------|-------------|-------------|
-| **Rehearsal** | Validates recovery steps without modifying production systems | Regular DR testing (quarterly recommended) |
+| **Rehearsal** | Rebuilds each device's latest snapshot into a disk image on a rebuild host. Only the rebuild host gets a command, and nothing is restored onto the plan's devices. Only for plans whose groups are all bare-metal rebuild steps | Regular DR testing (quarterly recommended) |
 | **Failover** | Live execution — actually restores systems according to the plan | Real disaster or planned migration |
 | **Failback** | Returns services to the primary environment after a failover | After the original site is repaired |
+
+### What can be rehearsed
+
+A rehearsal runs only steps that have a rehearsal form. Today that is the [bare-metal rebuild step](#bare-metal-rebuild-step). The other step types restore onto the plan's own devices, so they run only in a failover or a failback.
+
+If any group of the plan has another step type, or none, the whole rehearsal is refused before anything runs. The start dialog names those groups and does not offer the start. The API returns `400` with the error `rehearsal_not_supported` and the group names in `groups`.
+
+To rehearse the rest of the plan, move those groups to a plan of their own. Test their restores separately.
 
 ---
 
@@ -118,7 +128,7 @@ Each device recovers from its own latest snapshot marked **Bare-metal restorable
 2. Select the execution type: **Rehearsal**, **Failover**, or **Failback**.
 3. Confirm to start.
 4. Recovery groups execute in sequence order. Track progress in the execution detail view.
-5. To stop a running execution, click **Abort**.
+5. To stop a running execution, click **Abort**. Restores and bare-metal rebuilds that a device has not received yet are cancelled. One that a device has already started goes on.
 </Steps>
 
 If a group can't start, the execution error names the specific missing prerequisite — for example, no restorable snapshot for a device, or no valid recovery source — instead of a generic error, so you know exactly what to fix before retrying.
@@ -161,6 +171,7 @@ Past executions are listed on the plan detail page, showing:
 
 - **Rehearse quarterly** at minimum. Real disasters are not the time to discover your plan doesn't work.
 - **Start with a rehearsal** before relying on a plan for production failover.
+- **Test the other step types separately.** A plan with a Hyper-V, SQL Server or boot-media step cannot be rehearsed. Try those restores on a test machine instead.
 - **Review after each rehearsal** — update device assignments, sequence orders, and targets based on what you learned.
 - **Keep plans current** — when you add or decommission servers, update the recovery groups.
 - **Combine with SLA monitoring** — your [SLA policies](/backup/sla/) track whether RPO/RTO targets are achievable day-to-day, giving you confidence before a DR event.

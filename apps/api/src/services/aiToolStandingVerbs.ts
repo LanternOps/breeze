@@ -70,6 +70,14 @@ export const STANDING_INSTRUCTION_VERB_MAP: Readonly<Record<string, VerbRule>> =
     byAction: { list: 'none', get: 'none', summary: 'none', results: 'none', cancel: CHANGE },
   },
   remediate_software_violation: CHANGE_MAY_REBOOT,
+  // #8959 W7: remove uninstalls one title from its deviceIds; stop_removal and
+  // keep_removing_off (#14640) only cancel commands not yet claimed.
+  manage_software_inventory: {
+    ...CHANGE_MAY_REBOOT,
+    byAction: {
+      list: 'none', names: 'none', devices: 'none', remove_preview: 'none', stop_removal: 'none', keep_removing_off: 'none',
+    },
+  },
   trigger_agent_upgrade: CHANGE,
   trigger_agent_restart: CHANGE,
 

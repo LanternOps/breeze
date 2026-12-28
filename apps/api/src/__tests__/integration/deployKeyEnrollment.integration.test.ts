@@ -58,12 +58,19 @@ vi.mock('../../services/redis', async (importOriginal) => {
   };
 });
 
+// #13656 W2c: the replaced install is severed through the routing module (real, spied).
+vi.mock('../../services/agentRouting', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/agentRouting')>();
+  return { ...actual, disconnectGeneration: vi.fn(actual.disconnectGeneration) };
+});
+
 vi.mock('../../jobs/deviceGroupJobs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../jobs/deviceGroupJobs')>()),
   requestDeviceGroupReevaluation: reevaluateMock,
 }));
 
 import { getTestDb } from './setup';
+import { disconnectGeneration } from '../../services/agentRouting';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { insertDevice, seedHoldingOrg, seedParkedDevice } from './unassignedPoolFixtures';
 import {
@@ -442,6 +449,12 @@ describe('in-place re-enrollment onto a parked row', () => {
     // The re-enroll set status back to `pending`; dynamic groups must see it (#13430).
     expect(reevaluateMock).toHaveBeenCalledTimes(2);
     expect(reevaluateMock).toHaveBeenLastCalledWith({ deviceId: first.body.deviceId, orgId: device!.orgId, eventType: 'device.created', reason: 'device_enrolled' });
+    // uses agentRouting: the first install's credential generation is severed on every process.
+    expect(disconnectGeneration).toHaveBeenCalledWith(
+      first.body.agentId,
+      expect.arrayContaining([createHash('sha256').update(first.body.authToken).digest('hex')]),
+      'Agent credentials replaced by re-enrollment',
+    );
   });
 
   it.each(['first', 'second'] as const)('revoking the %s key expires the device', async (which) => {

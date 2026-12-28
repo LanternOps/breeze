@@ -434,7 +434,8 @@ reader (§4.A.4). A flow has no job-level device target; its steps target device
   slot skips it inside the quiet period and counts it as covered.
 - **A device that flaps** (agent reconnects publish `device.online` each time; `routes/agentWs.ts:3571`,
   verified 2026-12-11) runs at most once per quiet period.
-- **Event rate limit per job**: at most 60 event-started device runs per minute (proposed). Beyond it,
+- **Event rate limit per job** (configuration-policy items: only with a quiet period above 0, #13824):
+  at most 60 event-started device runs per minute (proposed). Beyond it,
   events are counted and dropped; the next schedule slot covers them. The job shows a warning when the
   limit was hit in the last day, and an event-only job gets the warning in its editor.
 - **Occurrence keys** extend the existing ones (`occurrence_key` and its unique indexes,

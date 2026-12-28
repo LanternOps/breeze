@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 fetchWithAuth.mockImplementation(async () => ({
@@ -10,14 +10,23 @@ fetchWithAuth.mockImplementation(async () => ({
   json: async () => ({ data: [] }),
 }));
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth,
-  registerOrgIdProvider: vi.fn(),
 }));
 
+vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('../shared/Toast')>()), showToast: vi.fn() }));
+
+import { useAuthStore } from '@/stores/auth';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
 
+import { showToast } from '../shared/Toast';
 import RecommendationsPage from './RecommendationsPage';
+
+const signIn = (...permissions: Array<[string, string]>) =>
+  useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);
+beforeEach(() => signIn(['*', '*']));
 
 describe('RecommendationsPage filter selects accessible name (#7156)', () => {
   it('gives the priority/category/status filter selects a real accessible name', async () => {
@@ -155,5 +164,188 @@ describe('RecommendationsPage card labels (#9643)', () => {
     expect(screen.getByTestId('recommendations-page')).toBeInTheDocument();
     expect(screen.getByTestId('recommendation-card-one')).toBeInTheDocument();
     expect(screen.getByTestId('recommendation-card-many')).toBeInTheDocument();
+  });
+});
+
+describe('RecommendationsPage: devices with no data', () => {
+  const rec = {
+    id: 'rec-enable-firewall', title: 'Enable firewall', description: 'd', priority: 'high', category: 'firewall', status: 'open',
+    impact: 'high', effort: 'low', affectedDevices: 3, noDataDevices: 4, steps: [],
+  };
+  const serve = (body: unknown) => {
+    fetchWithAuth.mockReset();
+    fetchWithAuth.mockImplementation((async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => body })) as never);
+  };
+
+  it('shows the number apart from the affected devices, on the card and in the summary', async () => {
+    serve({
+      data: [rec],
+      summary: {
+        total: 1, open: 1, completed: 0, dismissed: 0, criticalAndHigh: 1, noDataDevices: 6,
+        noData: [{ category: 'firewall', devices: 4 }, { category: 'patch_compliance', devices: 6 }],
+      },
+    });
+    render(<RecommendationsPage />);
+    const card = await screen.findByTestId('recommendation-card-rec-enable-firewall');
+    expect(card).toHaveTextContent('Devices: 3');
+    expect(screen.getByTestId('recommendation-no-data-rec-enable-firewall')).toHaveTextContent('No data: 4');
+    expect(screen.getByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data6');
+    // A category with nothing to recommend still says what was not measured.
+    const list = screen.getByTestId('recommendations-no-data');
+    expect(list).toHaveTextContent('Firewall: 4');
+    expect(list).toHaveTextContent('Patch Compliance: 6');
+  });
+
+  it('says nothing about missing data when every device was measured', async () => {
+    serve({ data: [{ ...rec, noDataDevices: 0 }], summary: { total: 1, open: 1, completed: 0, dismissed: 0, criticalAndHigh: 1, noDataDevices: 0, noData: [] } });
+    render(<RecommendationsPage />);
+    await screen.findByTestId('recommendation-card-rec-enable-firewall');
+    expect(screen.queryByTestId('recommendation-no-data-rec-enable-firewall')).toBeNull();
+    expect(screen.queryByTestId('recommendations-no-data')).toBeNull();
+    expect(screen.getByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data0');
+  });
+
+  it('a failed read shows a dash, never 0 devices with no data', async () => {
+    fetchWithAuth.mockReset();
+    fetchWithAuth.mockImplementation((async () => ({ ok: false, status: 500, statusText: 'x', json: async () => ({}) })) as never);
+    render(<RecommendationsPage />);
+    expect(await screen.findByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data—');
+  });
+
+  it('a fleet with no posture reading at all shows a dash, never 0 devices with no data', async () => {
+    serve({ data: [], summary: { total: 0, open: 0, completed: 0, dismissed: 0, criticalAndHigh: 0, noDataDevices: null, noData: [] } });
+    render(<RecommendationsPage />);
+    expect(await screen.findByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data—');
+  });
+});
+
+describe('RecommendationsPage permission and words', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const serveTwo = () => fetchWithAuth.mockImplementation((async () => ({
+    ok: true, status: 200, statusText: 'OK',
+    json: async () => ({ data: [
+      { id: 'r1', title: 'Enable firewall', description: 'd', priority: 'critical', category: 'firewall', status: 'open',
+        impact: 'high', effort: 'low', affectedDevices: 1, steps: [], orgs: [{ orgId: 'org-a', status: 'open', affectedDevices: 1 }] },
+      { id: 'r2', title: 'Encrypt disks', description: 'd', priority: 'low', category: 'encryption', status: 'dismissed',
+        impact: 'high', effort: 'low', affectedDevices: 1, steps: [], orgs: [{ orgId: 'org-a', status: 'dismissed', affectedDevices: 1 }] },
+    ] }),
+  })) as never);
+
+  it.each([
+    ['offers no action to a viewer', ['devices', 'read'], 0],
+    ['offers them with devices:write', ['devices', 'write'], 1],
+  ] as Array<[string, [string, string], number]>)('%s', async (_name, permission, count) => {
+    signIn(permission);
+    serveTwo();
+    render(<RecommendationsPage />);
+    await screen.findByText('Enable firewall');
+    for (const name of ['Mark Complete', 'Dismiss', 'Reopen']) {
+      expect(screen.queryAllByRole('button', { name })).toHaveLength(count);
+    }
+  });
+
+  it('shows priority, status, impact and effort in the language of the console', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    serveTwo();
+    render(<RecommendationsPage />);
+    const card = await screen.findByTestId('recommendation-card-r2');
+    expect(card).toHaveTextContent('Verworfen');
+    expect(card).toHaveTextContent('Hoch');
+    expect(card).toHaveTextContent('Niedrig');
+    expect(card).not.toHaveTextContent(/dismissed|high|low/);
+  });
+});
+
+describe('RecommendationsPage says more', () => {
+  const ORG_A = '11111111-1111-4111-8111-111111111111';
+  const rec = (over: Record<string, unknown> = {}) => ({
+    id: 'rec-1', title: 'Turn on encryption', description: 'd', priority: 'high', category: 'encryption', status: 'open',
+    impact: 'high', effort: 'low', affectedDevices: 3, steps: [], orgs: [{ orgId: ORG_A, status: 'open', affectedDevices: 3 }], ...over,
+  });
+  const all = [
+    rec(), rec({ id: 'rec-2', priority: 'critical', status: 'completed', category: 'vulnerability_management' }),
+    rec({ id: 'rec-3', priority: 'critical', status: 'dismissed' }), rec({ id: 'rec-4', priority: 'low' }),
+  ];
+  const serve = () => fetchWithAuth.mockImplementation((async (url: string, init?: { method?: string }) => {
+    const status = new URL(url, 'http://x').searchParams.get('status');
+    const body = init?.method === 'POST'
+      ? { data: { id: 'rec-1', status: 'completed' } }
+      : { data: status ? all.filter((r) => r.status === status) : all, summary: { total: 4, open: 2, completed: 1, dismissed: 1, criticalAndHigh: 3, noDataDevices: 0 } };
+    return { ok: true, status: 200, statusText: 'OK', json: async () => body };
+  }) as never);
+  const listReads = () => fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('limit=50'));
+
+  beforeEach(() => {
+    fetchWithAuth.mockReset();
+    vi.mocked(showToast).mockReset();
+    window.history.replaceState(null, '', '/security/recommendations');
+    act(() => useOrgStore.setState({ currentOrgId: null, organizations: [{ id: ORG_A, name: 'Alpha Org' }] } as never));
+    serve();
+  });
+
+  it('counts only open ones as critical and high', async () => {
+    render(<RecommendationsPage />);
+    expect(await screen.findByText('Open critical + high')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Open critical + high').parentElement).toHaveTextContent('Open critical + high1'));
+  });
+
+  it('says that the open critical and high ones could not be counted', async () => {
+    const served = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((async (url: string, init?: never) => (
+      String(url).includes('limit=100') ? { ok: false, status: 500, statusText: 'ERROR', json: async () => ({}) } : served(url, init)
+    )) as never);
+    render(<RecommendationsPage />);
+    expect(await screen.findByTestId('recommendations-urgent-error')).toBeInTheDocument();
+    expect(screen.getByText('Open critical + high').parentElement).toHaveTextContent('Open critical + high—');
+  });
+
+  it('names the one organization of a card while all are in view', async () => {
+    render(<RecommendationsPage />);
+    expect((await screen.findAllByText('Alpha Org · Open')).length).toBeGreaterThan(0);
+  });
+
+  it('says that an action worked, for what and whom, and that a completed one can open again', async () => {
+    render(<RecommendationsPage />);
+    expect(await screen.findByText(/opens again when a later reading still shows the problem/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /mark complete/i })[0]!);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success', message: expect.stringMatching(/"Turn on encryption" marked complete for Alpha Org\. It opens again/),
+    })));
+    fireEvent.click(screen.getAllByRole('button', { name: /dismiss/i })[0]!);
+    await waitFor(() => expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: '"Turn on encryption" dismissed for Alpha Org.' })));
+  });
+
+  it('keeps the filters in the address, and opens with those of a link', async () => {
+    window.history.replaceState(null, '', '/security/recommendations#category=encryption&status=open');
+    render(<RecommendationsPage />);
+    await waitFor(() => expect(listReads().at(-1)).toMatch(/category=encryption&status=open/));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Priority' }), { target: { value: 'high' } });
+    await waitFor(() => expect(listReads().at(-1)).toContain('priority=high'));
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('priority')).toBe('high');
+  });
+
+  it('leaves out filters of the address that it does not have', async () => {
+    window.history.replaceState(null, '', '/security/recommendations#priority=huge&category=nope&status=gone');
+    render(<RecommendationsPage />);
+    expect((await screen.findAllByText('Turn on encryption')).length).toBeGreaterThan(0);
+    expect(listReads()).toEqual(['/security/recommendations?page=1&limit=50']);
+  });
+
+  it('a tile opens the list it counts, whatever was filtered before', async () => {
+    window.history.replaceState(null, '', '/security/recommendations#category=encryption');
+    render(<RecommendationsPage />);
+    fireEvent.click(await screen.findByRole('link', { name: /^Completed/ }));
+    await waitFor(() => expect(listReads().at(-1)).toBe('/security/recommendations?page=1&limit=50&status=completed'));
+    fireEvent.click(screen.getByRole('link', { name: /^Total/ }));
+    await waitFor(() => expect(listReads().at(-1)).toBe('/security/recommendations?page=1&limit=50'));
+  });
+
+  it('a card leads to the page of its category, unless the category mixes several', async () => {
+    render(<RecommendationsPage />);
+    const links = await screen.findAllByRole('link', { name: 'Open Encryption' });
+    expect(links).toHaveLength(3);
+    expect(links[0]).toHaveAttribute('href', '/security/encryption');
   });
 });

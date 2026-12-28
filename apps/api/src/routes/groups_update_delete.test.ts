@@ -56,6 +56,10 @@ vi.mock('../services/deviceGroupDelete', async (importOriginal) => {
 });
 
 vi.mock('../services/filterEngine', () => ({
+  // Read by the request-rule check (requestRule.ts): no column kind here, so
+  // every value is kept as sent.
+  columnValueKind: vi.fn(() => null),
+  COLUMN_VALUE_PATTERNS: {},
   evaluateFilterWithPreview: vi.fn().mockResolvedValue({
     totalCount: 1,
     devices: [{
@@ -153,6 +157,7 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  hasSatisfiedMfa: vi.fn(() => true),
   requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
   isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
@@ -195,7 +200,9 @@ const SAVED_EXECUTION = { source: 'admissions', fields: ['hostname'], memberCoun
 import { authMiddleware } from '../middleware/auth';
 import { validateFilter } from '../services/filterEngine';
 import { evaluateGroupMembership, pruneGroupMembershipsOutsideSite } from '../services/groupMembership';
+import { writeRouteAudit } from '../services/auditEvents';
 import { DeviceGroupDeleteError } from '../services/deviceGroupDelete';
+import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
 
 function makeGroup(overrides: Record<string, unknown> = {}) {
   return {
@@ -774,7 +781,7 @@ describe('groups routes', () => {
       const body = await res.json();
       expect(body.data.id).toBe(GROUP_ID);
 
-      expect(deleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_ID });
+      expect(deleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_ID }, { codeAuthority: expect.objectContaining({ mfaSatisfied: true }) });
       expect(schedulePeripheralPolicyDevice.mock.calls).toEqual([
         [DEVICE_ID, 'group_deleted'],
         [DEVICE_ID_2, 'group_deleted'],
@@ -818,7 +825,22 @@ describe('groups routes', () => {
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.error).toContain('child groups');
-      expect(deleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_ID });
+      expect(deleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_ID }, { codeAuthority: expect.objectContaining({ mfaSatisfied: true }) });
+    });
+
+    it('answers a refusal of the caller\'s authority as it came, and audits nothing', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup()]) }) })
+      } as any);
+      const refusal = new ConfigPolicyCodeAuthoringError('ARM_REMOVE_EXECUTE_DENIED');
+      deleteDeviceGroup.mockRejectedValueOnce(refusal);
+      vi.mocked(writeRouteAudit).mockClear();
+
+      const res = await app.request(`/groups/${GROUP_ID}`, { method: 'DELETE', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual(refusal.body);
+      expect(writeRouteAudit).not.toHaveBeenCalled();
     });
 
     it('returns 409 with contractCount only when the caller lacks contracts:read', async () => {

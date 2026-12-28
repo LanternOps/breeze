@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEVICE_STATUSES,
   DEVICE_BULK_ACTIONS,
   DEVICE_PAGE_BULK_ACTION_IDS,
   DEVICE_STANDARD_BULK_ACTION_IDS,
@@ -44,7 +45,7 @@ vi.mock('../../shared/Toast', () => ({ showToast: nav.showToast }));
 const t = i18n.getFixedT('en', 'devices');
 
 const BULK_IDS = DEVICE_STANDARD_BULK_ACTION_IDS;
-const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat', 'terminal', 'edit-details'] as const;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat', 'terminal', 'connect-with', 'edit-details'] as const;
 
 function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
   const cls = overrides.class ?? 'agent';
@@ -80,7 +81,7 @@ function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
     hardwareModel: null,
     lastSeenAt: null,
     enrolledAt: null,
-    agentVersion: null,
+    agentVersion: '0.140.0',
     watchdogVersion: null,
     helperVersion: null,
     agentServerUrl: null,
@@ -208,7 +209,10 @@ describe('device action registry', () => {
   });
 
   it('agrees with the server limits on which statuses each action skips', () => {
-    for (const id of BULK_IDS) {
+    // Disable maintenance skips by its own rule, not by the removed-device gating
+    // sets; its limits are asserted in the shared package and on the row verdicts
+    // below, as is Wake's skip of online devices (#14307).
+    for (const id of BULK_IDS.filter((x) => x !== 'maintenance-off')) {
       const gid = gatingActionId(id);
       const skips = DEVICE_BULK_ACTIONS[id].excludeStatuses;
       expect({ id, skipsRemoved: skips.includes('decommissioned') })
@@ -220,6 +224,16 @@ describe('device action registry', () => {
 });
 
 describe('appliesTo', () => {
+  it('agrees with the server limits on which statuses Wake and Disable maintenance skip (#14307)', () => {
+    expect(DEVICE_BULK_ACTIONS['maintenance-off'].inMaintenance).toBe(true);
+    for (const status of DEVICE_STATUSES) {
+      expect({ status, wake: action('wake').appliesTo(row({ status })) === true })
+        .toEqual({ status, wake: !DEVICE_BULK_ACTIONS.wake.excludeStatuses.includes(status) });
+      // `inMaintenance`: without a lease, only the maintenance status itself.
+      expect({ status, off: action('maintenance-off').appliesTo(row({ status })) === true }).toEqual({ status, off: status === 'maintenance' });
+    }
+  });
+
   const agentOnly = t('deviceList.agentOnlyBulkAction');
 
   it('limits agent actions to agent rows, with the agent-only reason', () => {
@@ -264,7 +278,7 @@ describe('appliesTo', () => {
   });
 
   it('leaves ungated actions available for removed agents', () => {
-    for (const id of ['wake', 'maintenance-on', 'move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
+    for (const id of ['move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
       expect({ id, r: action(id).appliesTo(row({ status: 'decommissioned' })) }).toEqual({ id, r: true });
     }
   });
@@ -305,7 +319,7 @@ describe('row menus', () => {
     const ids = build()
       .filter(a => a.surfaces.includes('row') && !a.primary && a.visibleFor?.(row()) !== false)
       .map(a => a.id);
-    expect(ids.slice(0, 4)).toEqual(['terminal', 'run-script', 'start-chat', 'edit-details']);
+    expect(ids.slice(0, 5)).toEqual(['terminal', 'connect-with', 'run-script', 'start-chat', 'edit-details']);
     expect(ids[ids.length - 1]).toBe('decommission');
   });
 
@@ -315,6 +329,7 @@ describe('row menus', () => {
     expect(chat.visibleFor?.(row())).toBe(true);
     expect(chat.visibleFor?.(row({ status: 'offline' }))).toBe(true);
     expect(chat.visibleFor?.(row({ status: 'decommissioned' }))).toBe(false);
+    expect(chat.visibleFor?.(row({ status: 'quarantined' }))).toBe(false);
     expect(chat.visibleFor?.(row({ class: 'manual' }))).toBe(false);
     expect(chat.visibleFor?.(row({ class: 'network' }))).toBe(false);
     expect(byId(build({ handlers: {} })).has(chat.id)).toBe(false);
@@ -348,12 +363,24 @@ describe('row menus', () => {
     expect(rowMenu(row())).toContain('decommission');
     expect(rowMenu(row({ status: 'maintenance' }))).toContain('maintenance-off');
     expect(rowMenu(row({ status: 'maintenance' }))).not.toContain('maintenance-on');
-    // Wake stays on the bulk bar until the summary says whether the server can wake a device.
-    expect(rowMenu(row({ status: 'offline' }))).not.toContain('wake');
+    // Offline: Wake, and no Shut down, which would wait and turn the device off as it returns.
+    expect(rowMenu(row({ status: 'offline' }))).toContain('wake');
+    expect(rowMenu(row({ status: 'offline' }))).not.toContain('shutdown');
+    expect(rowMenu(row())).not.toContain('wake');
+    expect(rowMenu(row())).toEqual(expect.arrayContaining(['shutdown', 'lock', 'send-message', 'deploy-software', 'add-to-group']));
     const removed = rowMenu(row({ status: 'decommissioned' }));
     expect(removed).toEqual(expect.arrayContaining(['restore', 'permanent-delete']));
     expect(removed).not.toContain('decommission');
     expect(removed).not.toContain('maintenance-on');
+  });
+
+  it.each([
+    ['a Mac', { os: 'macos', agentVersion: '0.140.0' }, 'macOS'],
+    ['an old agent', { os: 'windows', agentVersion: '0.1.0' }, 'agent'],
+  ])('%s cannot be locked: its row says why, the bulk bar still takes it and skips it with the reason', (_name, device, reason) => {
+    expect(action('lock').appliesTo(row(device))).toEqual({ reason: expect.stringContaining(reason) });
+    expect(action('lock').appliesToFacts!(deviceRowFacts(row(device)))).toBe(true);
+    expect(action('lock').appliesTo(row({ os: 'windows', agentVersion: '0.140.0' }))).toBe(true);
   });
 
   it('does not hide bulk eligibility behind visibleFor', () => {
@@ -389,6 +416,7 @@ describe('permissions', () => {
     ['restore', 'devices:delete'],
     ['permanent-delete', 'devices:delete'],
     ['connect', 'remote:access'],
+    ['connect-with', 'remote:access'],
     ['view', 'devices:read'],
     ['edit', 'devices:write'],
   ];
@@ -467,13 +495,14 @@ describe('deploy-software hand-off', () => {
     const deploy = action('deploy-software', build({ handlers }));
     const agents = Array.from({ length: 3 }, (_, i) => row({ id: `dev-${i}` }));
     const network = row({ id: 'net-1', class: 'network' });
-    const rows = [...agents, network];
+    const removed = row({ id: 'gone', status: 'decommissioned' });
+    const rows = [...agents, network, removed];
     await deploy.run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
 
     expect(handlers['deploy-software']).not.toHaveBeenCalled();
     expect(nav.navigateTo).toHaveBeenCalledTimes(1);
     const nonce = nonceOf(nav.navigateTo.mock.calls[0]![0] as string);
-    // Device ids, not row ids, and the network asset is not a deploy target.
+    // Device ids, not row ids; a network asset and a removed device are no deploy targets.
     expect(takeSelection(nonce)).toEqual({ mode: 'ids', ids: ['dev-0', 'dev-1', 'dev-2'] });
   });
 
@@ -548,14 +577,27 @@ describe('individual menus', () => {
     const menu = deviceMenuEntries(actions, facts, 'row');
     expect(menu[0]).toMatchObject({ id: 'terminal', icon: DEVICE_ACTION_ICONS.terminal,
       disabledReason: deviceLiveSessionReason('offline', t) });
-    expect(menu.map(a => a.id)).not.toContain('wake');
     expect(menu.at(-1)).toMatchObject({ id: 'decommission', group: 'removal', tone: 'destructive' });
-    expect(deviceMenuEntries(actions, { ...facts, wakeAvailability: { show: true } }, 'row').map(a => a.id))
-      .toEqual(['terminal', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site', 'maintenance-on', 'decommission']);
+    expect(menu.map(a => a.id)).toEqual([
+      'terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'lock', 'send-message', 'deploy-software',
+      'edit-details', 'move-site', 'add-to-group', 'maintenance-on', 'decommission',
+    ]);
+    // The server knows that nothing can wake it.
+    expect(deviceMenuEntries(actions, { ...facts, wakeAvailability: { show: false } }, 'row').map(a => a.id)).not.toContain('wake');
   });
 });
 
 describe('record surface', () => {
+  it('offers no Start chat for a quarantined device, on the row menu or the record page (#14316)', () => {
+    const actions = buildDeviceActions({ t, can: allowAll, handlers: handlersFor(DEVICE_ACTION_IDS), messagingEnabled: true });
+    const facts = deviceMenuFacts({ status: 'quarantined', orgId: 'org', siteId: 'site' });
+    for (const surface of ['row', 'record'] as const) {
+      expect({ surface, ids: deviceMenuEntries(actions, facts, surface).map(a => a.id) })
+        .toEqual({ surface, ids: expect.not.arrayContaining(['start-chat']) });
+      expect(deviceMenuEntries(actions, { ...facts, status: 'online' }, surface).map(a => a.id)).toContain('start-chat');
+    }
+  });
+
   it('offers exactly the actions the device record page reads on the record surface', () => {
     const onRecord = build().filter((a) => a.surfaces.includes('record')).map((a) => a.id).sort();
     expect(onRecord).toEqual([...DEVICE_RECORD_ACTION_IDS].sort());
@@ -565,7 +607,7 @@ describe('record surface', () => {
 describe('deviceRowFacts', () => {
   it('captures class, status, organization, site and removal', () => {
     const facts: RowFacts = deviceRowFacts(row({ status: 'decommissioned', orgId: 'org-9', siteId: null }));
-    expect(facts).toEqual({ class: 'agent', status: 'decommissioned', orgId: 'org-9', siteId: null, decommissioned: true });
+    expect(facts).toEqual({ class: 'agent', status: 'decommissioned', maintenanceUntil: null, orgId: 'org-9', siteId: null, decommissioned: true });
     expect(deviceRowFacts(row()).decommissioned).toBe(false);
   });
 });
@@ -661,11 +703,68 @@ describe('status skips for Wake and Disable maintenance', () => {
     expect(wake.appliesTo(row({ status: 'offline' }))).toBe(true);
   });
 
+  it('counts a removed device as skipped for Wake, Start maintenance and Deploy software, with the reason', () => {
+    for (const id of ['wake', 'maintenance-on', 'deploy-software'] as const) {
+      expect(action(id).appliesTo(row({ status: 'decommissioned' })), id).toEqual({ reason: t('deviceActions.unavailable.decommissioned') });
+      expect(action(id).appliesTo(row({ status: 'offline' })), id).toBe(true);
+    }
+  });
+
   it('counts a device outside maintenance as skipped for Disable maintenance', () => {
     const off = action('maintenance-off');
     for (const status of ['online', 'offline'] as const) {
       expect(off.appliesTo(row({ status }))).toEqual({ reason: t('deviceListV2.actions.reasons.notInMaintenance') });
     }
     expect(off.appliesTo(row({ status: 'maintenance' }))).toBe(true);
+  });
+});
+
+describe('a device whose maintenance lease runs, while heartbeats report it online', () => {
+  const running = () => new Date(Date.now() + 3_600_000).toISOString();
+  const ended = () => new Date(Date.now() - 1000).toISOString();
+  const rowMenu = (r: DeviceRow) =>
+    build().filter((a) => a.surfaces.includes('row') && (a.visibleFor?.(r) ?? true)).map((a) => a.id);
+
+  it('offers End maintenance on the row, and Start maintenance again once the lease ended', () => {
+    const leased = rowMenu(row({ maintenanceUntil: running() }));
+    expect(leased).toContain('maintenance-off');
+    expect(leased).not.toContain('maintenance-on');
+    const after = rowMenu(row({ maintenanceUntil: ended() }));
+    expect(after).toContain('maintenance-on');
+    expect(after).not.toContain('maintenance-off');
+  });
+
+  it('counts as eligible for End maintenance, ticked rows of a page that is gone included', () => {
+    const off = action('maintenance-off');
+    const leased = row({ maintenanceUntil: running() });
+    expect(off.appliesTo(leased)).toBe(true);
+    expect(off.appliesToFacts?.(deviceRowFacts(leased))).toBe(true);
+    expect(off.appliesTo(row({ maintenanceUntil: ended() }))).toEqual({ reason: t('deviceListV2.actions.reasons.notInMaintenance') });
+    expect(off.appliesTo(row({ status: 'decommissioned', maintenanceUntil: running() }))).not.toBe(true);
+  });
+
+  it('keeps its live actions: the device is connected', () => {
+    expect(action('connect').appliesTo(row({ maintenanceUntil: running() }))).toBe(true);
+    expect(action('wake').appliesTo(row({ maintenanceUntil: running() }))).not.toBe(true);
+  });
+});
+
+describe('row menu order', () => {
+  const order = (can: (resource: PermissionResource, action: PermissionAction) => boolean) => build({ can }).map((a) => a.id);
+
+  it('starts with the live session, Run script, chat and details', () => {
+    const rowIds = build().filter((a) => a.surfaces.includes('row')).map((a) => a.id);
+    expect(rowIds.slice(0, 6)).toEqual(['connect', 'terminal', 'connect-with', 'run-script', 'start-chat', 'edit-details']);
+  });
+
+  it('is the same for every user: a missing permission takes actions out and moves none', () => {
+    const full = order(allowAll);
+    const permissions = [...new Set(DEVICE_ACTION_IDS.map(deviceActionPermission))];
+    for (const missing of permissions) {
+      const left = order((resource, a) => `${resource}:${a}` !== missing);
+      expect({ missing, ids: left }).toEqual({ missing, ids: full.filter((id) => left.includes(id)) });
+      const only = order((resource, a) => `${resource}:${a}` === missing);
+      expect({ only: missing, ids: only }).toEqual({ only: missing, ids: full.filter((id) => only.includes(id)) });
+    }
   });
 });

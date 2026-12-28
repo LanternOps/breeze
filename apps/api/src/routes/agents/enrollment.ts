@@ -48,10 +48,7 @@ import {
 import { captureException } from '../../services/sentry';
 import { detectReinstallCandidates } from '../../services/reinstallCandidates';
 import { publishEvent } from '../../services/eventBus';
-import {
-  disconnectAgentCredentialGeneration,
-  publishAgentCredentialRevocation,
-} from '../agentWs';
+import { disconnectGeneration } from '../../services/agentRouting';
 import {
   raiseDeviceIdentityCollisionAlert,
   type DeviceIdentityCollisionAlertInput,
@@ -1218,19 +1215,14 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
 
   // Run only after the credential replacement transaction commits. The live
   // DB generation check remains authoritative across API instances; this
-  // eagerly severs a stale socket owned by the current process.
+  // eagerly severs a stale socket on this process and, through the revocation
+  // channel, on every other one.
   if (enrollmentOutcome.replacedAgentId) {
-    disconnectAgentCredentialGeneration(
+    disconnectGeneration(
       enrollmentOutcome.replacedAgentId,
       enrollmentOutcome.replacedCredentialHashes ?? [],
       'Agent credentials replaced by re-enrollment',
     );
-    if (enrollmentOutcome.replacedCredentialHashes?.length) {
-      void publishAgentCredentialRevocation({
-        agentId: enrollmentOutcome.replacedAgentId,
-        revokedTokenHashes: enrollmentOutcome.replacedCredentialHashes,
-      });
-    }
   }
 
   // #1105: fire-and-forget BullMQ enqueue now runs after the transaction has

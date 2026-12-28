@@ -15,6 +15,8 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 // price-book write, so the lookup is gated on it (#3775 review #3).
 const partnerCurrency = { currency: 'USD' as string | null, failed: false, retry: vi.fn() };
 vi.mock('../../lib/usePartnerCurrency', () => ({ usePartnerCurrency: () => ({ ...partnerCurrency }) }));
+const markup = { markupPct: null as number | null, failed: false };
+vi.mock('../../lib/usePartnerDefaultMarkup', () => ({ usePartnerDefaultMarkup: () => ({ ...markup }) }));
 
 import Pax8CatalogDrawer from './Pax8CatalogDrawer';
 
@@ -24,6 +26,7 @@ const term = (currencyCode: string | null) =>
   ({ commitmentTerm: 'Annual', billingTerm: 'Monthly', partnerBuyRate: '18.50', suggestedRetailPrice: '22.00', currencyCode });
 
 beforeEach(() => {
+  markup.markupPct = null; markup.failed = false;
   pax8Import.mockReset(); pax8Search.mockReset(); pax8Pricing.mockReset(); showToast.mockReset();
   partnerCurrency.currency = 'USD'; partnerCurrency.failed = false; partnerCurrency.retry = vi.fn();
   pax8Search.mockResolvedValue(ok([{ pax8ProductId: 'p1', name: 'Microsoft 365', vendorName: 'Microsoft', vendorSku: 'CFQ7', shortDescription: null, raw: {} }]));
@@ -140,5 +143,26 @@ describe('Pax8CatalogDrawer', () => {
     expect(screen.queryByTestId('pax8-product-search-pax8-catalog')).toBeNull();
     fireEvent.click(screen.getByText('Retry'));
     expect(partnerCurrency.retry).toHaveBeenCalled();
+  });
+
+  it('imports as taxable unless the box is cleared, and says which default does not count', async () => {
+    const { rerender } = render(<Pax8CatalogDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
+    await openAndSearch();
+    const box = screen.getByRole('checkbox', { name: 'Taxable' });
+    expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(/“Auto-tax hardware items” does not apply/);
+    fireEvent.click(screen.getByTestId('pax8-product-add-p1'));
+    await waitFor(() => expect(pax8Import).toHaveBeenCalledTimes(1));
+    expect(pax8Import.mock.calls[0]![0].item.taxable).toBe(true);
+
+    fireEvent.click(box);
+    await waitFor(() => expect(screen.getByTestId('pax8-product-add-p1')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('pax8-product-add-p1'));
+    await waitFor(() => expect(pax8Import).toHaveBeenCalledTimes(2));
+    expect(pax8Import.mock.calls[1]![0].item.taxable).toBe(false);
+
+    rerender(<Pax8CatalogDrawer open={false} onClose={vi.fn()} onImported={vi.fn()} />);
+    rerender(<Pax8CatalogDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
+    expect(screen.getByRole('checkbox', { name: 'Taxable' })).toBeChecked();
   });
 });

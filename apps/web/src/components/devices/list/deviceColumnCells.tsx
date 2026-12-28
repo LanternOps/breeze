@@ -13,7 +13,10 @@ import type {
   VpnPresence,
 } from '@breeze/shared';
 
-import { EntityLink } from '@/components/shared/EntityLink';
+import { ENTITY_LINK_CLASS, EntityLink } from '@/components/shared/EntityLink';
+import { MissingValue } from '@/components/shared/states/MissingValue';
+import { deviceDisplayLabel, deviceSecondaryHostname } from '@/lib/deviceDisplayLabel';
+import { shownDeviceStatus } from '@/lib/maintenanceResource';
 import { formatLastSeen } from '@/lib/formatTime';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatDateOnly } from '@/lib/dateOnly';
@@ -38,11 +41,10 @@ import { WARRANTY_STATUS_BADGE } from '../DeviceWarrantyCard';
 import { DiskUsageBars, displayedDisks, type DeviceDiskUsage, type DiskUsageScope } from '../diskUsage';
 import { DeviceAttentionPills, type AttentionLookup } from '../deviceAttentionCounts';
 import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitions';
+import { AgentVersionBadges, HelperVersionBadge, reliabilityPresentation, StatusBadges } from './deviceRowBadges';
 
 export type DeviceRow = DeviceSummary;
 
-/** The list response does not include custom-field values yet; a later wave adds them. */
-export type DeviceRowWithCustomFields = DeviceRow & { customFields?: Record<string, unknown> };
 
 export interface CellEnv {
   t: TFunction;
@@ -50,6 +52,8 @@ export interface CellEnv {
   diskUsageScope: DiskUsageScope;
   attention: AttentionLookup | null;
   effectiveAgentVersionByOrgId: Record<string, string | null> | undefined;
+  /** Opens a manual row (its edit dialog on the Devices page); without it the name is plain text. */
+  onOpenManualRow?: (row: DeviceRow) => void;
 }
 
 const TAG_CHIP_CAP = 3;
@@ -57,21 +61,17 @@ const VPN_CHIP_CAP = 2;
 
 export const isAgent = (row: DeviceRow) => row.class === 'agent';
 
-/** "Not applicable": a dash for sighted users, words for assistive tech. */
-export function dash(t: TFunction): ReactNode {
-  return (
-    <>
-      <span className="text-muted-foreground" aria-hidden="true">
-        {t('devices:deviceList.text')}
-      </span>
-      <span className="sr-only">{t('devices:deviceList.notApplicable')}</span>
-    </>
-  );
-}
+const NOT_APPLICABLE = <MissingValue reason="notApplicable" />;
+const NOT_REPORTED = <MissingValue reason="notReported" />;
+/** The value is known, and it is nothing: no tags, no VPN, no reboot pending. */
+const NONE = <MissingValue reason="none" />;
+
+/** A cell with no value: an agent could have sent one, a network or manual row has no agent to send it. */
+const missing = (row: DeviceRow): ReactNode => (isAgent(row) ? NOT_REPORTED : NOT_APPLICABLE);
 
 /** Agent-only columns show the placeholder on network and manual rows. */
-const agentOnly = (env: CellEnv, row: DeviceRow, node: ReactNode): ReactNode =>
-  isAgent(row) ? node : dash(env.t);
+const agentOnly = (row: DeviceRow, node: ReactNode): ReactNode =>
+  isAgent(row) ? node : NOT_APPLICABLE;
 
 const MUTED = 'text-sm text-muted-foreground';
 
@@ -98,17 +98,52 @@ const KNOWN_STATUSES = new Set([
 ]);
 
 export function hostnameCell(env: CellEnv, row: DeviceRow): ReactNode {
-  const hasDisplayName = !!row.displayName && row.displayName !== row.hostname;
-  const primary = row.displayName || row.hostname;
+  return deviceNameCell(row, undefined, env.onOpenManualRow);
+}
+
+/**
+ * What the name opens (#14531): an agent row its device page, a network row
+ * its network page, a manual row whatever `onOpenManualRow` opens. The
+ * targets take no tab stop: the row's Enter opens them (`useRovingRows`).
+ */
+function nameOpener(row: DeviceRow, primary: string, hash?: string, onOpenManualRow?: (row: DeviceRow) => void): ReactNode {
+  if (isAgent(row)) return <EntityLink kind="device" id={row.id} name={primary} hash={hash} tabIndex={-1} />;
+  if (row.class === 'network') return <EntityLink kind="networkDevice" id={row.id} name={primary} tabIndex={-1} />;
+  if (row.class === 'manual' && onOpenManualRow) {
+    return (
+      <button
+        type="button"
+        data-row-open=""
+        data-testid={`device-${row.id}-open-manual`}
+        tabIndex={-1}
+        className={`${ENTITY_LINK_CLASS} text-left text-foreground`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpenManualRow(row);
+        }}
+      >
+        <span className="min-w-0 truncate">{primary}</span>
+      </button>
+    );
+  }
+  return primary;
+}
+
+/**
+ * The device column's cell. `hash` opens a tab of the device's page (the
+ * OneDrive page's list opens `#onedrive`).
+ */
+export function deviceNameCell(row: DeviceRow, hash?: string, onOpenManualRow?: (row: DeviceRow) => void): ReactNode {
+  const primary = deviceDisplayLabel(row.displayName, row.hostname, row.hostname);
+  const secondaryHostname = deviceSecondaryHostname(primary, row.hostname);
   return (
     <div className="min-w-0">
       <span className="block truncate font-medium" title={primary}>
-        {/* Network and manual rows have no device page (the network one is /devices/network/:id). */}
-        {isAgent(row) ? <EntityLink kind="device" id={row.id} name={primary} tabIndex={-1} /> : primary}
+        {nameOpener(row, primary, hash, onOpenManualRow)}
       </span>
-      {hasDisplayName && (
-        <span className="block truncate text-xs text-muted-foreground" title={row.hostname}>
-          {row.hostname}
+      {secondaryHostname && (
+        <span className="block truncate text-xs text-muted-foreground" title={secondaryHostname}>
+          {secondaryHostname}
         </span>
       )}
     </div>
@@ -142,8 +177,9 @@ export function classCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 /** Type is the asset type of a non-agent row, which the summary does not carry yet. */
-export function typeCell(env: CellEnv): ReactNode {
-  return <span className="whitespace-nowrap">{dash(env.t)}</span>;
+export function typeCell(env: CellEnv, row: DeviceRow): ReactNode {
+  if (row.class === 'agent' || !row.assetType) return <span className="whitespace-nowrap">{NOT_APPLICABLE}</span>;
+  return <span className="whitespace-nowrap text-muted-foreground">{getDeviceRoleLabel(row.assetType)}</span>;
 }
 
 export function organizationCell(row: DeviceRow): ReactNode {
@@ -155,7 +191,7 @@ export function organizationCell(row: DeviceRow): ReactNode {
 }
 
 export function siteCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.siteId || !row.siteName) return dash(env.t);
+  if (!row.siteId || !row.siteName) return missing(row);
   return (
     <span className="block max-w-[160px] truncate text-muted-foreground" title={row.siteName}>
       <EntityLink kind="site" id={row.siteId} name={row.siteName} tone="muted" tabIndex={-1} />
@@ -165,7 +201,6 @@ export function siteCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 export function osCell(env: CellEnv, row: DeviceRow): ReactNode {
   return agentOnly(
-    env,
     row,
     <OSIcon os={(row.os ?? '') as 'windows' | 'macos' | 'linux'} className="h-4 w-4 text-muted-foreground" />,
   );
@@ -173,11 +208,16 @@ export function osCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 export function osVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
   const v = formatDeviceOsVersion(row.os, row.osVersion);
-  return v ? <span className={`${MUTED} whitespace-nowrap`}>{v}</span> : dash(env.t);
+  return v ? <span className={`${MUTED} whitespace-nowrap`}>{v}</span> : missing(row);
 }
 
-export function plainTextCell(env: CellEnv, value: string | null | undefined): ReactNode {
-  return value ? <span className={MUTED}>{value}</span> : dash(env.t);
+export function plainTextCell(row: DeviceRow, value: string | null | undefined): ReactNode {
+  return value ? <span className={MUTED}>{value}</span> : missing(row);
+}
+
+/** The asset tag, location and source of a network or manual row: an agent row has none of them. */
+export function assetTextCell(value: string | null | undefined): ReactNode {
+  return value ? <span className={MUTED}>{value}</span> : NOT_APPLICABLE;
 }
 
 export function roleCell(env: CellEnv, row: DeviceRow): ReactNode {
@@ -188,7 +228,6 @@ export function roleCell(env: CellEnv, row: DeviceRow): ReactNode {
   return (
     <span data-testid={`device-${row.id}-role`}>
       {agentOnly(
-        env,
         row,
         <span
           className="inline-flex items-center justify-center rounded-full border bg-muted/50 p-1.5"
@@ -203,25 +242,26 @@ export function roleCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 export function headlessCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (typeof row.isHeadless !== 'boolean') return dash(env.t);
+  if (typeof row.isHeadless !== 'boolean') return missing(row);
   return <span className={MUTED}>{row.isHeadless ? env.t('devices:deviceList.yes') : env.t('devices:deviceList.no')}</span>;
 }
 
 export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
   const { t } = env;
-  const label = KNOWN_STATUSES.has(row.status)
-    ? t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${row.status}`)
-    : row.status;
-  // The summary carries no update-stuck / agent-silent / Assist-issue / control-plane-block
-  // fields yet, so only the primary status and the reboot dot are drawn.
+  const status = shownDeviceStatus(row);
+  const label = KNOWN_STATUSES.has(status)
+    ? t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${status}`)
+    : status;
+  // #8407: the primary status, at most one secondary pill (the rest behind "+N"), the reboot dot.
   return (
     <div className="flex items-center gap-1">
       <span
-        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${statusColors[row.status] ?? NEUTRAL_STATUS}`}
+        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${statusColors[status] ?? NEUTRAL_STATUS}`}
         title={label}
       >
         {label}
       </span>
+      <StatusBadges t={t} row={row} />
       {/* Pending reboot is only actionable while the box is reachable. */}
       {row.pendingReboot && row.status !== 'offline' && (
         <span
@@ -237,12 +277,12 @@ export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 export function attentionCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!isAgent(row) || !env.attention) return dash(env.t);
+  if (!isAgent(row) || !env.attention) return missing(row);
   return <DeviceAttentionPills deviceId={row.id} entry={env.attention(row.id)} />;
 }
 
 export function pendingRebootCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.pendingReboot) return dash(env.t);
+  if (!row.pendingReboot) return isAgent(row) && row.pendingReboot === false ? NONE : missing(row);
   return (
     <span className="inline-flex items-center whitespace-nowrap rounded-full border border-warning/30 bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">
       {env.t('devices:deviceList.rebootPending')}
@@ -252,13 +292,12 @@ export function pendingRebootCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 /**
  * Calm brand fill, escalating amber then red at genuine pressure (>=75% / >=90%).
- * An online device with no sample yet reads 0%, as the grid card and the CSV
- * export write it (one rendering for "no metrics", #14049).
+ * An online device with no sample yet reads a dash in the table, the grid and
+ * the CSV: 0% would claim a measurement that does not exist (#14306).
  */
-export function metricCell(env: CellEnv, row: DeviceRow, raw: number | null): ReactNode {
-  if (!isAgent(row)) return dash(env.t);
-  if (row.status !== 'online') return <span className="text-muted-foreground">{env.t('devices:deviceList.text')}</span>;
-  const percent = toPercent(raw ?? 0);
+export function metricCell(row: DeviceRow, raw: number | null): ReactNode {
+  if (!isAgent(row) || row.status !== 'online' || raw === null || raw === undefined) return missing(row);
+  const percent = toPercent(raw);
   return (
     <div className="flex items-center gap-2">
       <div className="h-2 w-16 overflow-hidden rounded-full bg-muted">
@@ -301,9 +340,9 @@ function batteryTooltip(env: CellEnv, b: BatteryStatus): string {
 
 export function powerCell(env: CellEnv, row: DeviceRow): ReactNode {
   const b = row.batteryStatus as BatteryStatus | null;
-  // No battery data, or a real no-battery desktop: the placeholder.
   if (!isAgent(row) || !b || !b.present) {
-    return <span data-testid={`device-${row.id}-power`}>{dash(env.t)}</span>;
+    // A desktop that reports no battery cannot have a charge.
+    return <span data-testid={`device-${row.id}-power`}>{b ? NOT_APPLICABLE : missing(row)}</span>;
   }
   const pct = typeof b.percent === 'number' ? Math.round(b.percent) : null;
   const charging = b.chargingState === 'charging';
@@ -324,16 +363,16 @@ export function powerCell(env: CellEnv, row: DeviceRow): ReactNode {
   );
 }
 
-export function truncatedCell(env: CellEnv, value: string | null | undefined, testId?: string): ReactNode {
+export function truncatedCell(row: DeviceRow, value: string | null | undefined, testId?: string): ReactNode {
   return (
     <span className={`block max-w-[220px] truncate ${MUTED}`} title={value ?? ''} data-testid={testId}>
-      {value || dash(env.t)}
+      {value || missing(row)}
     </span>
   );
 }
 
-export function numberCell(env: CellEnv, value: number | null | undefined, format: (n: number) => string): ReactNode {
-  return typeof value === 'number' ? <span className="tabular-nums">{format(value)}</span> : dash(env.t);
+export function numberCell(row: DeviceRow, value: number | null | undefined, format: (n: number) => string): ReactNode {
+  return typeof value === 'number' ? <span className="tabular-nums">{format(value)}</span> : missing(row);
 }
 
 export const formatRamGb = (mb: number) =>
@@ -346,16 +385,20 @@ export function diskUsageCell(env: CellEnv, row: DeviceRow): ReactNode {
   const shown = displayedDisks(disks, env.diskUsageScope, row.os as 'windows' | 'macos' | 'linux');
   const osVolumeUnknown =
     env.diskUsageScope === 'os' && row.os === 'windows' && disks.length > 0 && !disks.some((d) => d?.isOsVolume === true);
-  const missing = osVolumeUnknown ? <span title={env.t('devices:deviceList.osDiskUsageUnavailable')}>{dash(env.t)}</span> : dash(env.t);
+  const noUsage = osVolumeUnknown ? (
+    <MissingValue reason="notReported" hint={env.t('devices:deviceList.osDiskUsageUnavailable')} />
+  ) : (
+    NOT_REPORTED
+  );
   return (
     <div data-testid={`device-${row.id}-disk-usage`}>
-      {agentOnly(env, row, shown.length > 0 ? <DiskUsageBars disks={shown} /> : missing)}
+      {agentOnly(row, shown.length > 0 ? <DiskUsageBars disks={shown} /> : noUsage)}
     </div>
   );
 }
 
 export function lastSeenCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.lastSeenAt) return dash(env.t);
+  if (!row.lastSeenAt) return missing(row);
   return <span className={`${MUTED} whitespace-nowrap`}>{formatLastSeen(row.lastSeenAt, env.timezone)}</span>;
 }
 
@@ -369,11 +412,11 @@ export function agentVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
   const effective = env.effectiveAgentVersionByOrgId?.[row.orgId] ?? null;
   const relation = getAgentVersionRelation(row.agentVersion, effective);
   const testId = `device-${row.id}-agent-version`;
-  // The server's update-withheld / update-stuck fields are not in the summary yet.
   if (relation === 'unknown') {
     return (
       <span data-testid={testId} className={`${MUTED} whitespace-nowrap`}>
-        {row.agentVersion || dash(env.t)}
+        {row.agentVersion || missing(row)}
+        <AgentVersionBadges t={env.t} row={row} />
       </span>
     );
   }
@@ -392,16 +435,27 @@ export function agentVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
       >
         {row.agentVersion}
       </span>
+      <AgentVersionBadges t={env.t} row={row} />
     </span>
   );
 }
 
-/** Agent rows with nothing reported read "N/A"; network and manual rows the placeholder. */
-export function optionalVersionCell(env: CellEnv, row: DeviceRow, raw: string | null, testId?: string): ReactNode {
+export function optionalVersionCell(row: DeviceRow, raw: string | null, testId?: string): ReactNode {
   const version = raw?.trim();
   return (
     <span data-testid={testId} className={`${MUTED} whitespace-nowrap`}>
-      {agentOnly(env, row, version ? version : env.t('devices:deviceList.nA'))}
+      {agentOnly(row, version || NOT_REPORTED)}
+    </span>
+  );
+}
+
+/** The Assist version, and the badge when Assist is not installed or not run (#6925). */
+export function helperVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
+  const version = row.helperVersion?.trim();
+  return (
+    <span data-testid={`device-${row.id}-helper-version`} className={`${MUTED} whitespace-nowrap`}>
+      {agentOnly(row, version || NOT_REPORTED)}
+      <HelperVersionBadge t={env.t} row={row} />
     </span>
   );
 }
@@ -413,26 +467,26 @@ export function serverUrlCell(env: CellEnv, row: DeviceRow): ReactNode {
       title={row.agentServerUrl ?? undefined}
       data-testid={`device-${row.id}-server-url`}
     >
-      {serverHost(row.agentServerUrl) || dash(env.t)}
+      {serverHost(row.agentServerUrl) || missing(row)}
     </span>
   );
 }
 
 export function ipCell(env: CellEnv, row: DeviceRow, value: string | null, testId: string, agentOnlyValue: boolean): ReactNode {
-  const node = value || dash(env.t);
+  const node = value || missing(row);
   return (
     <span
       className={`${MUTED} whitespace-nowrap font-mono`}
       title={value ?? undefined}
       data-testid={`device-${row.id}-${testId}`}
     >
-      {agentOnlyValue ? agentOnly(env, row, node) : node}
+      {agentOnlyValue ? agentOnly(row, node) : node}
     </span>
   );
 }
 
 export function tagsCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.tags || row.tags.length === 0) return dash(env.t);
+  if (!row.tags || row.tags.length === 0) return NONE;
   return (
     <div className="flex max-w-[220px] flex-wrap items-center gap-1" title={row.tags.join(', ')}>
       {row.tags.slice(0, TAG_CHIP_CAP).map((tag) => (
@@ -454,19 +508,19 @@ export function tagsCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 export function uptimeCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (row.status !== 'online' || row.uptimeSeconds == null) return dash(env.t);
+  if (row.status !== 'online' || row.uptimeSeconds == null) return missing(row);
   return <span className={`${MUTED} whitespace-nowrap`}>{formatUptime(row.uptimeSeconds)}</span>;
 }
 
 export function enrolledCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.enrolledAt) return dash(env.t);
+  if (!row.enrolledAt) return missing(row);
   const text = formatDate(row.enrolledAt, { timeZone: env.timezone, fallback: row.enrolledAt });
   return <span className={`${MUTED} whitespace-nowrap`}>{text}</span>;
 }
 
 export function desktopAccessCell(env: CellEnv, row: DeviceRow): ReactNode {
   const da = row.desktopAccess as DesktopAccessState | null;
-  if (!da) return dash(env.t);
+  if (!da) return missing(row);
   return (
     <span
       className="inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium text-muted-foreground"
@@ -487,19 +541,23 @@ function reliabilityBand(score: number): string {
 
 export function reliabilityCell(env: CellEnv, row: DeviceRow): ReactNode {
   const score = row.reliabilityScore;
+  if (typeof score !== 'number') return <span data-testid={`device-${row.id}-reliability`}>{missing(row)}</span>;
+  const { provisional, title, trend } = reliabilityPresentation(env.t, row, score);
   return (
     <span data-testid={`device-${row.id}-reliability`}>
-      {typeof score !== 'number' ? (
-        dash(env.t)
-      ) : (
-        // The summary carries no trend or provisional flag yet.
-        <span
-          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${reliabilityBand(score)}`}
-          title={`Reliability ${score}/100`}
-        >
-          {score}
-        </span>
-      )}
+      <span
+        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${
+          provisional ? 'border-border bg-muted text-muted-foreground' : reliabilityBand(score)
+        }`}
+        title={title}
+      >
+        {score}
+        {trend && (
+          <span aria-label={trend.label} className="opacity-80">
+            {trend.glyph}
+          </span>
+        )}
+      </span>
     </span>
   );
 }
@@ -508,9 +566,8 @@ export function hardwareHealthCell(env: CellEnv, row: DeviceRow): ReactNode {
   return (
     <span data-testid={`device-${row.id}-hardware-health`}>
       {agentOnly(
-        env,
         row,
-        row.hardwareHealth ? <ComponentStatePill health={row.hardwareHealth as HardwareHealth} /> : dash(env.t),
+        row.hardwareHealth ? <ComponentStatePill health={row.hardwareHealth as HardwareHealth} /> : NOT_REPORTED,
       )}
     </span>
   );
@@ -523,7 +580,10 @@ export function activeVpnsOf(row: DeviceRow): VpnPresence[] {
 export function vpnCell(env: CellEnv, row: DeviceRow): ReactNode {
   const { t } = env;
   const active = activeVpnsOf(row);
-  if (active.length === 0) return <span data-testid={`device-${row.id}-vpn`}>{dash(t)}</span>;
+  if (active.length === 0) {
+    const known = isAgent(row) && Array.isArray(row.activeVpns);
+    return <span data-testid={`device-${row.id}-vpn`}>{known ? NONE : missing(row)}</span>;
+  }
   const shown = active.slice(0, VPN_CHIP_CAP);
   const overflow = active.length - shown.length;
   const stateLabel = (vpn: VpnPresence) =>
@@ -565,7 +625,6 @@ export function warrantyCell(env: CellEnv, row: DeviceRow): ReactNode {
   return (
     <span className="whitespace-nowrap" data-testid={`device-${row.id}-warranty`}>
       {agentOnly(
-        env,
         row,
         row.warrantyEndDate || badge ? (
           <span className="inline-flex items-center gap-2">
@@ -580,7 +639,7 @@ export function warrantyCell(env: CellEnv, row: DeviceRow): ReactNode {
             )}
           </span>
         ) : (
-          dash(env.t)
+          NOT_REPORTED
         ),
       )}
     </span>
@@ -591,7 +650,7 @@ export function warrantyCell(env: CellEnv, row: DeviceRow): ReactNode {
 export function inventoryCell(env: CellEnv, row: DeviceRow, value: string | null, testId: string): ReactNode {
   return (
     <span className={`block max-w-[200px] ${MUTED}`} data-testid={`device-${row.id}-${testId}`}>
-      {value ? <span className="block truncate" title={value}>{value}</span> : dash(env.t)}
+      {value ? <span className="block truncate" title={value}>{value}</span> : missing(row)}
     </span>
   );
 }
@@ -606,11 +665,11 @@ export function customFieldText(t: TFunction, def: CustomFieldDefinition, value:
 }
 
 export function customFieldCell(env: CellEnv, row: DeviceRow, def: CustomFieldDefinition): ReactNode {
-  const value = (row as DeviceRowWithCustomFields).customFields?.[def.fieldKey];
+  const value = row.customFields?.[def.fieldKey];
   const text = customFieldText(env.t, def, value);
   return (
     <span className={`block max-w-[200px] truncate ${MUTED}`} data-testid={`device-${row.id}-custom-${def.fieldKey}`}>
-      {text ?? dash(env.t)}
+      {text ?? missing(row)}
     </span>
   );
 }

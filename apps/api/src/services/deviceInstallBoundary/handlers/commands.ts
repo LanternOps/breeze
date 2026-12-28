@@ -19,12 +19,16 @@
  *    that waited behind the device lock) enqueued for the NEW install is
  *    fresh work and is left alone (§4.2).
  *
+ * The device's caller verifications are locked first and revoked later, by the
+ * grants handler, for a consistent lock order (`lockWorkstationVerifications`).
+ *
  * Ending a backup command also fires `device_commands_revoke_backup_storage_sessions`,
  * so the storage sessions those commands held are revoked by the same writes.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { deviceCommands } from '../../../db/schema';
+import { lockWorkstationVerifications } from '../../callerVerification/deviceMove';
 import { propagateCancelledDeviceCommands } from '../../commandCancelPropagation';
 import { SUPERSEDED_BY_REATTACH_REASON } from '../../commandIncarnation';
 import { terminalPayloadErasureSet } from '../../sensitiveCommandPayload';
@@ -38,6 +42,8 @@ export const commandsHandler: BoundaryHandler = {
   // The owning records are settled through the cancelled commands.
   tables: ['device_commands', 'script_executions', 'patch_job_results', 'deployment_results', 'automation_action_results'],
   async run(ctx) {
+    await lockWorkstationVerifications(db, ctx.orgId, ctx.deviceId);
+
     const earlierIncarnation = and(
       eq(deviceCommands.deviceId, ctx.deviceId),
       inArray(deviceCommands.status, [...OPEN_COMMAND_STATUSES]),

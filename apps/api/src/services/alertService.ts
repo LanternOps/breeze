@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { BUILTIN_ALERT_LIFECYCLE } from '@breeze/shared';
 import type { MonitorKind, AlertResolutionReason, ResolvedAlertLifecycle } from '@breeze/shared';
 import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
+import { builtInRuleTwin, deviceOrgNow, followMergedOrg, keptAlertRuleOf, MERGE_CHAIN_LIMIT, wasMergedInto } from './foldedAlertRules';
 import {
   alerts,
   alertRules,
@@ -49,12 +50,15 @@ import {
   type MonitorObservation,
 } from './monitors/episodeService';
 import { fireEscalationLatch } from './monitors/escalationLatch';
+import { hasOwnEvaluationPass } from './monitors/monitorEvaluationPass';
 import { isSubjectMonitorKind } from './monitors/subjectMonitorKinds';
 import { evaluateSubjectAlerts } from './alertSubjects';
 import { isDeviceEligibleForAlertEvaluation } from './alertSweepEligibility';
 import { runWithDiskRunwayDay } from './alertConditions/handlers/diskRunway';
 import { refreshOpenDiskRunwayAlertMessages } from './monitors/diskRunway/messageRefresh';
 import { resolveMaintenanceConfigForDevice, isInMaintenanceWindow } from './featureConfigResolver';
+import { loadAlertEvaluationPolicies, type AlertEvaluationPolicies } from './alertEvaluationPolicySet';
+import { hierarchyFor } from './deviceHierarchy';
 import {
   readClosedCursors, readOpenCursors, advanceOpenCursors, advanceOpenRuleCursors,
   mergeCursors, freezeRecoveryCursor, resolveSideCursors, contextWithCursorSql,
@@ -144,6 +148,24 @@ async function monitorEventFields(monitorId: string | null | undefined, kind?: M
   return { monitorId, kind: definition?.kind ?? null };
 }
 
+/** A merge combined the rule, or gave the device's organization its own: write the alert under this one instead. */
+type OtherRule = { ruleId: string; orgId: string };
+
+/**
+ * {@link raiseAlert}, again under the rule that holds now when an organization
+ * merge combined the named one on the way, however many merges that were.
+ */
+export async function createAlert(params: CreateAlertParams): Promise<string | null> {
+  let next = params;
+  for (let hop = 0; hop <= MERGE_CHAIN_LIMIT; hop += 1) {
+    const raised = await raiseAlert(next);
+    if (raised === null || typeof raised === 'string') return raised;
+    next = { ...next, ...raised, resolvedLifecycle: undefined };
+  }
+  console.error(`[AlertService] Rule ${params.ruleId} was combined more than ${MERGE_CHAIN_LIMIT} times; not raising alert for device=${params.deviceId}`);
+  return null;
+}
+
 /**
  * Create a new alert
  * - Checks cooldown to prevent duplicates
@@ -152,7 +174,7 @@ async function monitorEventFields(monitorId: string | null | undefined, kind?: M
  *
  * @returns Created alert ID, or null if blocked by cooldown/dedupe
  */
-export async function createAlert(params: CreateAlertParams): Promise<string | null> {
+async function raiseAlert(params: CreateAlertParams): Promise<string | null | OtherRule> {
   const {
     ruleId, deviceId, orgId, severity, title, message, context, monitorId,
     episodeId, requiresHuman, subjectKey, allocateSubjectEpisode, lifecycle,
@@ -170,6 +192,8 @@ export async function createAlert(params: CreateAlertParams): Promise<string | n
     .limit(1);
 
   if (!rule) {
+    const kept = await keptAlertRuleOf(ruleId);
+    if (kept) return { ruleId: kept, orgId };
     console.warn(`[AlertService] Rule ${ruleId} not found`);
     return null;
   }
@@ -259,17 +283,37 @@ export async function createAlert(params: CreateAlertParams): Promise<string | n
   // Allocated here so the legacy path can stage its outbox envelope (which
   // names the alert) in the same INSERT as the row.
   const alertId = randomUUID();
-  const insert = async (dispatch?: SubjectAlertDispatch): Promise<{ id: string } | undefined> => {
+  // The caller's organization is written; the device's is only read back, after
+  // waiting for a move that is under way. The rule is read after that wait: a
+  // merge may have deleted it, and then no row is written, where the foreign key
+  // would fail the caller's transaction. (Only system scope sees every rule.)
+  const insert = async (dispatch?: SubjectAlertDispatch): Promise<{ id: string } | undefined | OtherRule> => {
     const rowContext = dispatch ? { ...insertContext, _subjectDispatch: dispatch } : insertContext;
-    const [row] = await db.execute<{ id: string }>(sql`
+    const [row] = await db.execute<{ id: string; device_org: string | null }>(sql`
       INSERT INTO alerts (owner_kind, rule_id, device_id, org_id, severity, title, message, context,
         monitor_id, episode_id, requires_human, subject_key, status, triggered_at, id)
-      VALUES ('device', ${ruleId}, ${deviceId}, ${orgId}, ${severity}, ${title}, ${message},
-        ${JSON.stringify(rowContext)}::jsonb, ${monitorFields.monitorId}, ${episodeId ?? null},
-        ${requiresHuman ?? false}, ${subjectKey ?? null}, 'active', now(), ${alertId})
+      SELECT 'device', ${ruleId}::uuid, ${deviceId}::uuid, ${orgId}::uuid, ${severity}::alert_severity, ${title}, ${message},
+        ${JSON.stringify(rowContext)}::jsonb, ${monitorFields.monitorId}::uuid, ${episodeId ?? null}::uuid,
+        ${requiresHuman ?? false}::boolean, ${subjectKey ?? null}::text, 'active'::alert_status, now(), ${alertId}::uuid
+        FROM (SELECT ${deviceOrgNow(deviceId)} AS org_id OFFSET 0) device
+       WHERE current_setting('breeze.scope', true) IS DISTINCT FROM 'system'
+          OR EXISTS (SELECT 1 FROM alert_rules r
+                      WHERE r.id = ${ruleId} AND device.org_id IS NOT DISTINCT FROM device.org_id FOR KEY SHARE)
       ON CONFLICT (rule_id, device_id, COALESCE(subject_key, ''))
         WHERE rule_id IS NOT NULL AND status IN ('active', 'acknowledged', 'suppressed')
-      DO NOTHING RETURNING id`);
+      DO NOTHING RETURNING id, ${deviceOrgNow(deviceId)} AS device_org`);
+    if (!row) {
+      const kept = await keptAlertRuleOf(ruleId);
+      return kept ? { ruleId: kept, orgId } : undefined;
+    }
+    if (await wasMergedInto(orgId, row.device_org)) {
+      const own = await builtInRuleTwin(ruleId, row.device_org!);
+      if (own) {
+        await db.delete(alerts).where(eq(alerts.id, row.id));
+        return { ruleId: own, orgId: row.device_org! };
+      }
+      await followMergedOrg(row.id, orgId, row.device_org);
+    }
     return row;
   };
 
@@ -280,6 +324,7 @@ export async function createAlert(params: CreateAlertParams): Promise<string | n
     return withDbTransaction(async () => {
       const newAlert = await insert();
       if (!newAlert) return null;
+      if ('ruleId' in newAlert) return newAlert;
       const subjectEpisodeId = episodeId ?? (allocateSubjectEpisode ? await allocateSubjectEpisode() : null);
       const responsesOwner = subjectEpisodeId ? (await linkEpisodeAlert(subjectEpisodeId, newAlert.id)).owner : false;
       const pending: SubjectAlertDispatch = {
@@ -330,6 +375,7 @@ export async function createAlert(params: CreateAlertParams): Promise<string | n
     console.error('[AlertService] Failed to create alert');
     return null;
   }
+  if ('ruleId' in newAlert) return newAlert;
   // `newAlert.id` is the `alertId` written above, read back from RETURNING.
   scheduleStagedAlertDispatch(newAlert.id);
 
@@ -467,14 +513,15 @@ export async function createSourcedAlert(params: CreateSourcedAlertParams): Prom
       status: 'active',
       triggeredAt: triggeredAt ?? new Date()
     });
-  let newAlert: { id: string } | undefined;
+  let newAlert: { id: string; deviceOrg: string | null } | undefined;
   try {
     [newAlert] = await (params.owner
       ? insert.onConflictDoNothing({
         target: [alerts.orgId, alerts.ownerKind, alerts.ownerRef],
         where: sql`owner_kind NOT IN ('device', 'topology_site') AND status IN ('active', 'acknowledged', 'suppressed')`,
       })
-      : insert).returning({ id: alerts.id });
+      : insert).returning({ id: alerts.id, deviceOrg: deviceId === null ? sql<string | null>`NULL` : deviceOrgNow(deviceId) });
+    if (newAlert) await followMergedOrg(newAlert.id, orgId, newAlert.deviceOrg);
   } catch (error) {
     captureException(error, undefined, {
       alertSource: context.source, orgId, ownerKind, ownerRef: ownerRef ?? 'null',
@@ -1081,7 +1128,11 @@ export async function alertRuleOwnershipConditionForOrg(orgId: string): Promise<
     .from(organizations)
     .where(eq(organizations.id, orgId))
     .limit(1);
-  const partnerId = ownerOrg?.partnerId ?? null;
+  return alertRuleOwnershipCondition(orgId, ownerOrg?.partnerId ?? null);
+}
+
+/** {@link alertRuleOwnershipConditionForOrg} for a caller that already read the org's partner. */
+function alertRuleOwnershipCondition(orgId: string, partnerId: string | null): SQL {
   if (!partnerId) {
     // Orphaned org (no partner): only its own rules apply.
     return eq(alertRules.orgId, orgId) as unknown as SQL;
@@ -1090,19 +1141,27 @@ export async function alertRuleOwnershipConditionForOrg(orgId: string): Promise<
   return alertRuleOwnedBy(orgId, partnerId);
 }
 
-export async function getApplicableRules(deviceId: string): Promise<RuleWithTemplate[]> {
+/**
+ * The rules that apply to a device, each with its template and effective
+ * settings. The alert evaluation passes the policies it loaded
+ * (`loadAlertEvaluationPolicies`, #14571); every other caller reads here.
+ */
+export async function getApplicableRules(deviceId: string, policies?: AlertEvaluationPolicies): Promise<RuleWithTemplate[]> {
+  const hierarchy = hierarchyFor(deviceId, policies);
   // Get device info
-  const [device] = await db
-    .select()
-    .from(devices)
-    .where(eq(devices.id, deviceId))
-    .limit(1);
+  const [device] = hierarchy
+    ? [hierarchy]
+    : await db
+      .select()
+      .from(devices)
+      .where(eq(devices.id, deviceId))
+      .limit(1);
 
   if (!device) {
     return [];
   }
 
-  // Get device's group memberships
+  // Get device's group memberships (stored ones: `hierarchy.groupIds` is every membership row)
   //
   // Execution-target field-provenance tiering — NOT gated by field provenance,
   // deliberately. An alert rule only decides what gets REPORTED about this
@@ -1112,12 +1171,12 @@ export async function getApplicableRules(deviceId: string): Promise<RuleWithTemp
   // can at most pick which alert rule evaluates it (self-evasion — quieter
   // alerting for itself), never a lateral effect on another device or a code
   // execution path. Accepted risk, tracked, not gated.
-  const groupMemberships = await db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(eq(deviceGroupMemberships.deviceId, deviceId));
-
-  const groupIds = groupMemberships.map(g => g.groupId);
+  const groupIds = hierarchy
+    ? [...hierarchy.groupIds]
+    : (await db
+      .select({ groupId: deviceGroupMemberships.groupId })
+      .from(deviceGroupMemberships)
+      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map(g => g.groupId);
 
   // Build conditions for rule matching
   const targetConditions = [
@@ -1142,7 +1201,7 @@ export async function getApplicableRules(deviceId: string): Promise<RuleWithTemp
   // here) contributes no monitor-target rules either — same as a genuine zero,
   // since this function already returned [] earlier if the device never
   // existed for the `device` lookup above (#5677).
-  const monitorResolution = await resolveMonitorsForDevice(deviceId);
+  const monitorResolution = policies?.monitorResolution ?? await resolveMonitorsForDevice(deviceId, db, policies);
   const effectiveMonitors = monitorResolution.kind === 'resolved' ? monitorResolution.monitors : [];
   const enabledMonitorIds = effectiveMonitors.filter((m) => m.enabled).map((m) => m.monitorId);
   if (enabledMonitorIds.length > 0) {
@@ -1153,7 +1212,9 @@ export async function getApplicableRules(deviceId: string): Promise<RuleWithTemp
 
   // Get all active rules that apply to this device: the device org's own
   // rules plus its partner's partner-wide rules (#2128).
-  const ownershipCondition = await alertRuleOwnershipConditionForOrg(device.orgId);
+  const ownershipCondition = hierarchy
+    ? alertRuleOwnershipCondition(hierarchy.orgId, hierarchy.org?.partnerId ?? null)
+    : await alertRuleOwnershipConditionForOrg(device.orgId);
   const rules = await db
     .select()
     .from(alertRules)
@@ -1288,26 +1349,32 @@ export async function getApplicableRules(deviceId: string): Promise<RuleWithTemp
  */
 type DeviceEvaluationMode =
   | { kind: 'device_sweep' }
-  | { kind: 'network_check'; monitorIds: ReadonlySet<string> }
+  | {
+    kind: 'network_check'; monitorIds: ReadonlySet<string>; policies?: AlertEvaluationPolicies;
+    /** Filled with the checks whose rule failed (each already reported). */
+    failedMonitorIds: Set<string>;
+  }
   | { kind: 'disk_runway' };
 
 /**
  * What one pass does with one applicable rule. `count_only` skips the
  * evaluation but still counts the monitor as evaluated: the per-device sweep
  * does that for the kinds another pass owns, or its detach scan would close
- * their open episode as `monitor_detached` every minute.
+ * their open episode as `monitor_detached` every minute. Which kinds those are
+ * comes from `monitorEvaluationPass.ts`, shared with the stale-alert marker
+ * (#13532). Exported for the test that checks both for every kind.
  */
 type RuleDisposition = 'evaluate' | 'count_only' | 'skip';
 
-function ruleDisposition(
+export function ruleDisposition(
   mode: DeviceEvaluationMode,
-  rule: RuleWithTemplate['rule'],
-  monitor: RuleWithTemplate['monitor'],
+  rule: Pick<RuleWithTemplate['rule'], 'managedByMonitorId'>,
+  monitor: Pick<NonNullable<RuleWithTemplate['monitor']>, 'kind'> | null,
 ): RuleDisposition {
   const kind = monitor?.kind;
   switch (mode.kind) {
     case 'device_sweep':
-      return kind === 'network_check' || kind === 'disk_runway' ? 'count_only' : 'evaluate';
+      return hasOwnEvaluationPass(kind) ? 'count_only' : 'evaluate';
     case 'network_check':
       return kind === 'network_check' && !!rule.managedByMonitorId && mode.monitorIds.has(rule.managedByMonitorId)
         ? 'evaluate'
@@ -1331,13 +1398,23 @@ export async function evaluateDeviceAlerts(deviceId: string): Promise<string[]> 
  * sweep (episode seam, cooldown, flapping, dedupe per rule+device) so the alert
  * is indistinguishable from any other monitor alert; only the rule selection
  * and the detach scan differ. The device may be OFFLINE — that is the point.
+ *
+ * `policies` is what the sweep read to choose this device (#14572); the
+ * evaluation acts on it instead of reading the device's policy again.
+ *
+ * The sweep holds one transaction for the whole organization, so each check
+ * runs in its own savepoint (#14949): one that fails is reported, rolled back
+ * alone and named in `failedMonitorIds`, because it was NOT evaluated.
  */
 export async function evaluateNetworkCheckAlertsForDevice(
   deviceId: string,
   monitorIds: ReadonlySet<string>,
-): Promise<string[]> {
-  if (monitorIds.size === 0) return [];
-  return evaluateDeviceAlertsInMode(deviceId, { kind: 'network_check', monitorIds });
+  policies?: AlertEvaluationPolicies,
+): Promise<{ alertIds: string[]; failedMonitorIds: ReadonlySet<string> }> {
+  const failedMonitorIds = new Set<string>();
+  if (monitorIds.size === 0) return { alertIds: [], failedMonitorIds };
+  const alertIds = await evaluateDeviceAlertsInMode(deviceId, { kind: 'network_check', monitorIds, policies, failedMonitorIds });
+  return { alertIds, failedMonitorIds };
 }
 
 /**
@@ -1370,7 +1447,8 @@ export async function evaluateDiskRunwayAlertsForDevice(deviceId: string, today:
  *
  * Called INSIDE a context (the network_check sweep, integration tests), every
  * `withSystemDbAccessContext` below joins the caller's transaction, so those
- * callers keep their single-transaction behaviour.
+ * callers keep their single-transaction behaviour. The network_check sweep's
+ * rules are the exception: each is a savepoint in it (#14949).
  *
  * What depends on a transaction boundary, and where it now falls:
  *   - The subject branch's savepoint and `pg_advisory_xact_lock` sit inside the
@@ -1398,17 +1476,24 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
       return null;
     }
 
+    // #14571 — the device's groups and policy assignments, read once and used
+    // by the maintenance check, the rule lookup and the monitor resolution.
+    // For this evaluation only: a change made after this read counts from the
+    // next one.
+    const policies = (mode.kind === 'network_check' ? mode.policies : undefined)
+      ?? await loadAlertEvaluationPolicies(deviceId);
+
     // Match policy maintenance semantics before any monitor evaluation can
     // create an alert, subject alert, episode or escalation. Component recovery
     // shares this evaluator, so it must still run without admitting new breaches.
-    const maintenance = await resolveMaintenanceConfigForDevice(deviceId);
+    const maintenance = await resolveMaintenanceConfigForDevice(deviceId, policies);
     let suppressAlerts = false;
     if (maintenance) {
       const status = isInMaintenanceWindow(maintenance);
       suppressAlerts = status.active && status.suppressAlerts;
     }
 
-    const applicableRules = await getApplicableRules(deviceId);
+    const applicableRules = await getApplicableRules(deviceId, policies);
 
     // #13610 — the detach scan's open-episode read rides in this context, so a
     // device with no rules and no open episode costs one transaction per sweep.
@@ -1517,17 +1602,18 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     // itself raises (a SQL error poisons the transaction, so its COMMIT
     // throws) costs only this rule, never the rest of the device's rules.
     try {
-      const ruleAlertIds = await withSystemDbAccessContext(
-        () => evaluateRuleForDevice({
-          applicable, deviceId, device, suppressAlerts, evaluatedMonitorIds,
-          closedCursor: isEvidenceRule ? { entry: closedCursors.get(rule.id) } : undefined,
-        }),
-        'alertEvaluation.rule',
-      );
+      const evaluateRule = () => evaluateRuleForDevice({
+        applicable, deviceId, device, suppressAlerts, evaluatedMonitorIds,
+        closedCursor: isEvidenceRule ? { entry: closedCursors.get(rule.id) } : undefined,
+      });
+      const ruleAlertIds = mode.kind === 'network_check' && hasDbAccessContext()
+        ? await withDbTransaction(evaluateRule)
+        : await withSystemDbAccessContext(evaluateRule, 'alertEvaluation.rule');
       createdAlerts.push(...ruleAlertIds);
     } catch (error) {
       ruleFailures++;
       firstRuleError ??= error;
+      if (mode.kind === 'network_check' && rule.managedByMonitorId) mode.failedMonitorIds.add(rule.managedByMonitorId);
       console.error(`[AlertService] Error evaluating rule ${rule.id} for device ${deviceId}:`, error);
       // Also the only guard around the hardware subject transaction (W03):
       // report it, or a recurring failure silently stops hardware alerts.

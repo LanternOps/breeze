@@ -17,6 +17,7 @@ import {
   type FilterFieldDefinition,
   type FilterOperator,
   type OemDisplayState,
+  type OemLane,
 } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
@@ -27,7 +28,7 @@ import { OEM_VENDOR_NAMES } from '../devices/vendorUpdatesApi';
 import type { ListColumn } from '../shared/list/types';
 import { listClassFromHash } from '../devices/list/DeviceListView';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
-import { PATCHES_TABS, VENDOR_UPDATES_LIST_HASH_PREFIX, parsePatchesHash } from './patchesHash';
+import { PATCHES_TABS, VENDOR_UPDATES_LIST_HASH_PREFIX, heldFilterValue, parsePatchesHash } from './patchesHash';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -61,13 +62,13 @@ export function rowState(projection: DeviceListOemUpdateProjection): VendorUpdat
 
 // Same colours as the device section's badge, so a state looks alike on both.
 const STATE_BADGE: Record<VendorUpdateRowState, string> = {
-  up_to_date: 'bg-success/15 text-success',
-  overdue: 'bg-warning/15 text-warning',
-  failing: 'bg-destructive/15 text-destructive',
+  up_to_date: 'bg-success/15 text-success-ink',
+  overdue: 'bg-warning/15 text-warning-ink',
+  failing: 'bg-destructive/15 text-destructive-ink',
   not_supported: 'bg-muted text-muted-foreground',
   not_managed: 'bg-muted text-muted-foreground',
-  waiting_for_reboot: 'bg-warning/15 text-warning',
-  reboot_overdue: 'bg-destructive/15 text-destructive',
+  waiting_for_reboot: 'bg-warning/15 text-warning-ink',
+  reboot_overdue: 'bg-destructive/15 text-destructive-ink',
   pending: 'border border-dashed border-muted-foreground/40 text-muted-foreground',
 };
 
@@ -154,24 +155,73 @@ export function vendorUpdatesFilterFields(t: T): FilterFieldDefinition[] {
 }
 
 /**
- * Whether the fleet route's state counts describe what the list shows: they
- * count every agent device of the scope per state, so they fit a list narrowed
- * by its state quick filters alone, and no other filter, group or search.
+ * Which state counts of the fleet route describe what the list shows, if any.
+ * `apply` is false when none do: the chips then show no number. `lane` is the
+ * one lane the counts are asked for (`GET /oem-updates/fleet?lane=`), or null
+ * for every lane's.
  */
-export function countsDescribeList(hash: string): boolean {
+export interface FleetCountsView {
+  apply: boolean;
+  lane: OemLane | null;
+}
+
+const HIDDEN: FleetCountsView = { apply: false, lane: null };
+const isLane = (value: unknown): value is OemLane => (OEM_LANES as readonly unknown[]).includes(value);
+
+/** The lanes one `oemUpdate.lane` condition keeps, or null when it is not a choice of known lanes. */
+function lanesOf(condition: FilterCondition): OemLane[] | null {
+  const values = condition.operator === 'equals'
+    ? [condition.value]
+    : condition.operator === 'in' && Array.isArray(condition.value) ? condition.value : null;
+  if (!values || values.length === 0 || !values.every(isLane)) return null;
+  return [...new Set(values)];
+}
+
+/**
+ * The route counts every agent device of the scope per state, in one lane or in
+ * all, so its counts fit a list narrowed by its state chips (`equals`) and by a
+ * choice of vendors, and no other filter, group or search. Filtered to exactly
+ * one vendor, the counts are that vendor's, so a chip's number is the list's
+ * total once the chip is applied too; with more than one vendor chosen, they are
+ * every vendor's (owner ruling, #13852).
+ */
+export function fleetCountsView(hash: string): FleetCountsView {
   const opts = { hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS };
   const { filter, groupIds, search } = parseListHash(hash, opts);
-  if (search.trim() !== '' || groupIds.length > 0) return false;
-  if (listClassFromHash(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== 'agent') return false;
-  return (filter?.conditions ?? []).every(
-    (condition) => !('conditions' in condition) && condition.field === 'oemUpdate.state' && condition.operator === 'equals',
-  );
+  // The list holds on a filter it cannot read or with a condition without a value; no counts describe it.
+  if (heldFilterValue(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== undefined) return HIDDEN;
+  if (search.trim() !== '' || groupIds.length > 0) return HIDDEN;
+  if (listClassFromHash(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== 'agent') return HIDDEN;
+  const conditions = filter?.conditions ?? [];
+  let hasState = false;
+  const laneChoices: OemLane[][] = [];
+  for (const condition of conditions) {
+    if ('conditions' in condition) return HIDDEN;
+    if (condition.field === 'oemUpdate.state' && condition.operator === 'equals') {
+      hasState = true;
+      continue;
+    }
+    const lanes = condition.field === 'oemUpdate.lane' ? lanesOf(condition) : null;
+    if (!lanes) return HIDDEN;
+    laneChoices.push(lanes);
+  }
+  if (laneChoices.length === 0) return { apply: true, lane: null };
+  const any = filter?.operator === 'OR' && conditions.length > 1;
+  // A state or a lane: neither one lane's counts nor every lane's describe the list.
+  if (any && hasState) return HIDDEN;
+  const lanes = any
+    ? [...new Set(laneChoices.flat())]
+    : laneChoices.reduce((kept, choice) => kept.filter((lane) => choice.includes(lane)));
+  if (lanes.length === 0) return HIDDEN;
+  return { apply: true, lane: lanes.length === 1 ? lanes[0] : null };
 }
 
 /**
  * The hash with a link's `state=` and `lane=` turned into the list's own
  * filter, or null when the hash names neither. The link's filter replaces one
- * the list had (and its page); every other key stays.
+ * the list had (and its page); every other key stays. A `state` or `lane` it
+ * does not know, and a list filter that cannot be read, stay unreadable: the
+ * list holds.
  */
 export function adoptVendorUpdatesLink(hash: string): string | null {
   const { tab, params } = parseHashGrammar(hash, PATCHES_TABS);
@@ -179,18 +229,22 @@ export function adoptVendorUpdatesLink(hash: string): string | null {
   if (tab !== 'vendor-updates') return null;
   if (params.state === undefined && params.lane === undefined) return null;
   const { vendorState, vendorLane } = parsePatchesHash(hash);
+  const held = heldFilterValue(hash, VENDOR_UPDATES_LIST_HASH_PREFIX);
+  const isOne = (values: string[] | undefined, known: string | null) => values === undefined || (values.length === 1 && known !== null);
+  const known = isOne(params.state, vendorState) && isOne(params.lane, vendorLane);
   const conditions = [
     ...(vendorState ? [stateCondition(vendorState)] : []),
     ...(vendorLane ? [laneCondition(vendorLane)] : []),
   ];
   const filter: FilterConditionGroup = { operator: 'AND', conditions };
+  // `old:` is no filter value, so the list reads it as one it cannot read (`legacyFilterKeys.ts`).
+  const unknown = `old:${[params.state && `state=${params.state.join(',')}`, params.lane && `lane=${params.lane.join(',')}`].filter(Boolean).join('&')}`;
   return writeHashKeys(
     hash,
     {
       state: null,
       lane: null,
-      // A value outside the vocabulary filters nothing, as it did before.
-      [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters`]: conditions.length > 0 ? [encodeListFilter(filter)] : null,
+      [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters`]: [held ?? (known ? encodeListFilter(filter) : unknown)],
       [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.page`]: null,
     },
     PATCHES_TABS,
@@ -257,6 +311,7 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'oemUpdate.lane',
       card: 'field',
       testId: 'device-col-oemLane',
+      exportProjection: { projection: 'oemUpdate', field: 'lane' },
       exportValue: (row) => {
         const lane = oemUpdateProjection(row)?.lane;
         return lane ? OEM_VENDOR_NAMES[lane] : null;
@@ -276,6 +331,7 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: VENDOR_UPDATES_DEFAULT_SORT.key,
       card: 'subtitle',
       testId: 'device-col-oemState',
+      exportProjection: { projection: 'oemUpdate', field: 'state' },
       exportValue: (row) => {
         const projection = oemUpdateProjection(row);
         return projection ? rowState(projection) : null;
@@ -288,6 +344,7 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'oemUpdate.lastAttemptAt',
       card: 'field',
       testId: 'device-col-oemLastAttempt',
+      exportProjection: { projection: 'oemUpdate', field: 'lastAttemptAt' },
       exportValue: (row) => oemUpdateProjection(row)?.lastAttemptAt ?? null,
       cell: (row) => timeCell(row, 'lastAttemptAt', 'last-run', t),
     },
@@ -297,6 +354,7 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
       sortKey: 'oemUpdate.lastSuccessAt',
       card: 'field',
       testId: 'device-col-oemLastSuccess',
+      exportProjection: { projection: 'oemUpdate', field: 'lastSuccessAt' },
       exportValue: (row) => oemUpdateProjection(row)?.lastSuccessAt ?? null,
       cell: (row) => timeCell(row, 'lastSuccessAt', 'last-success', t),
     },

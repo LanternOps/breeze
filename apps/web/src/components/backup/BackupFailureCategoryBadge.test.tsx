@@ -60,7 +60,7 @@ describe('BackupFailureCategoryBadge (#11027)', () => {
   it.each(['staging_volume_low', 'device_disk_low'] as const)('uses the destructive tone for %s', category => {
     render(<BackupFailureCategoryBadge category={category} />);
     expect([...screen.getByTestId('backup-failure-category').classList]).toEqual(
-      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive']),
+      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive-ink']),
     );
   });
 
@@ -172,6 +172,8 @@ describe('BackupFailureCategoryBadge agent restart (#13804)', () => {
 
   it('keeps the crash presentation for a helper that stopped on its own', () => {
     render(<BackupFailureCategoryBadge category="agent" cause="helper_stopped" />);
+    expect(screen.getByTestId('backup-failure-category').title)
+      .toBe('The session with the backup helper ended early. Check whether the device went to sleep, restarted or shut down. Keep it awake and on during the backup window and run the backup again.');
 
     expect(screen.getByTestId('backup-failure-category').textContent).toBe(EN_COPY.agent.label);
   });

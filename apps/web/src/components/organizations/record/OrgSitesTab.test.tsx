@@ -14,6 +14,11 @@ vi.mock('@/stores/auth', async () => {
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+const granted = vi.hoisted(() => new Set<string>());
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
+}));
+
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const RECORD_ORG = 'org-record-1';
@@ -32,6 +37,10 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
 describe('OrgSitesTab', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    window.location.hash = '';
+    window.localStorage.clear();
+    granted.clear();
+    granted.add('sites:write');
     // The switcher points at a DIFFERENT org than the record — every request
     // this tab issues must still carry the record's own org.
     useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false } as never);
@@ -51,6 +60,19 @@ describe('OrgSitesTab', () => {
     // explicit page/limit rather than riding the server default of 50.
     expect(String(url)).toBe(`/orgs/sites?organizationId=${RECORD_ORG}&page=1&limit=100`);
     expect((init as { orgIdOverride?: string })?.orgIdOverride).toBe(RECORD_ORG);
+  });
+
+  it('says that a site still has removed devices, links them, and offers no Delete for it', async () => {
+    const orgId = '11111111-1111-4111-8111-111111111111';
+    const id = 'aaaaaaaa-0000-4000-8000-000000000001';
+    granted.add('devices:read');
+    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...SITE, id, orgId, removedDeviceCount: 1 }] }));
+    const user = userEvent.setup();
+    render(<OrgSitesTab orgId={orgId} orgName="Acme Dental" />);
+    const link = (await screen.findAllByRole('link', { name: /^1 removed/ }))[0]!;
+    expect(link.getAttribute('href')).toMatch(/^\/devices#.*removed=1/);
+    await user.click(screen.getAllByTestId(`sites-list-menu-${id}`)[0]!);
+    expect(screen.getByTestId(`sites-list-action-delete-${id}`)).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('the add flow POSTs a site scoped to the record org, then refreshes the list', async () => {
@@ -83,6 +105,30 @@ describe('OrgSitesTab', () => {
     await waitFor(() => expect(onSitesChanged).toHaveBeenCalledTimes(1));
   });
 
+  it('Edit navigates to the site record on its Details tab and does not open the edit modal', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
+    const user = userEvent.setup();
+    render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+
+    await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
+    vi.mocked(navigateTo).mockClear();
+    await user.click(screen.getAllByTestId('sites-list-menu-site-1')[0]!);
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+
+    expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1#details');
+    expect(screen.queryByLabelText(/site name/i)).toBeNull();
+  });
+
+  it('offers Edit and Delete only with sites:write, and no empty menu without it (#14565)', async () => {
+    granted.clear();
+    fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
+    render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+
+    await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
+    expect(screen.queryByTestId('sites-list-menu-site-1')).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
+  });
+
   it('tells the record page after a site delete (#12294)', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
       init?.method === 'DELETE' ? jsonResponse({ success: true }) : jsonResponse({ data: [{ ...SITE, deviceCount: 0 }] }));
@@ -90,24 +136,21 @@ describe('OrgSitesTab', () => {
     const onSitesChanged = vi.fn();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" onSitesChanged={onSitesChanged} />);
 
-    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
-    await user.click(screen.getByTestId('site-site-1-menu'));
+    await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
+    await user.click(screen.getAllByTestId('sites-list-menu-site-1')[0]!);
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await user.click(await screen.findByTestId('site-delete-confirm'));
     await waitFor(() => expect(onSitesChanged).toHaveBeenCalledTimes(1));
   });
 
-  it('a row click and the row\'s "Open" both open the site page (#9022)', async () => {
+  it('the row\'s "Open" opens the site page (#9022)', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
     const user = userEvent.setup();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
-    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
-    await user.click(screen.getByTestId('site-row-site-1'));
-    expect(navigateTo).toHaveBeenLastCalledWith('/settings/sites/site-1');
-
+    await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
     vi.mocked(navigateTo).mockClear();
-    await user.click(screen.getAllByRole('button', { name: 'Open Downtown Office' })[0]);
+    await user.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
     expect(navigateTo).toHaveBeenCalledTimes(1);
     expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1');
   });

@@ -54,7 +54,10 @@
     "agent_update_policy": [{ "page": "reference/organizations-and-sites", "mode": "section" }],
     "agent_rollback": [{ "page": "agents/commands", "mode": "section" }],
     "org_service_principals": [{ "page": "reference/api-keys", "mode": "section" }],
-    "ha_scale_out": [{ "page": "deploy/worker-split", "mode": "section" }],
+    "ha_scale_out": [
+      { "page": "deploy/worker-split", "mode": "section" },
+      { "page": "deploy/scaling", "mode": "section" }
+    ],
     "extensions": [{ "page": "features/extensions", "mode": "sidebar" }]
   },
   "hidden": {
@@ -65,7 +68,6 @@
     "backup_client_encryption": [],
     "backup_vm_restore_new": [],
     "backup_instant_boot": [],
-    "hp_warranty_collection": [],
-    "remote_multi_monitor": []
+    "hp_warranty_collection": []
   }
 }

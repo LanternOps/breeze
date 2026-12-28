@@ -52,7 +52,7 @@ func queuedRunLostFailure(session *Session, stopping bool) string {
 // noteBackupRunProgress records that a tracked run left the helper's execution
 // queue. Only the transition matters, so frames for untracked commands and
 // queue heartbeats change nothing.
-func (b *Broker) noteBackupRunProgress(env *ipc.Envelope) {
+func (b *Broker) noteBackupRunProgress(session *Session, env *ipc.Envelope) {
 	b.mu.RLock()
 	bh := b.backup
 	b.mu.RUnlock()
@@ -69,7 +69,11 @@ func (b *Broker) noteBackupRunProgress(env *ipc.Envelope) {
 	}
 	bh.mu.Lock()
 	defer bh.mu.Unlock()
-	run := bh.activeRuns[progress.CommandID]
+	runs := bh.activeRuns
+	if session.retiredSeeds != nil {
+		runs = session.retiredSeeds
+	}
+	run := runs[progress.CommandID]
 	if run == nil || run.started {
 		return
 	}
@@ -135,23 +139,31 @@ func (b *Broker) reportBackupHelperDeath(session *Session) (redispatch []string)
 	// Runs the agent stopped for a restart (#13812): ended by the agent,
 	// whatever the session's end says, and a queued one is not re-sent.
 	restartStopped := map[string]bool{}
-	stillTracked := len(bh.activeRuns)
+	updateStopped := map[string]bool{}
+	runs := bh.activeRuns
+	if session.retiredSeeds != nil {
+		runs = session.retiredSeeds
+		superseded = false
+	}
+	stillTracked := len(runs)
 	if !superseded {
-		for id, run := range bh.activeRuns {
+		for id, run := range runs {
 			switch run.state {
 			case backupRunExecuting:
 				executing = append(executing, id)
 				if run.stoppedForRestart {
 					restartStopped[id] = true
+				} else if !run.seedUntil.IsZero() {
+					updateStopped[id] = true
 				}
-				delete(bh.activeRuns, id)
+				delete(runs, id)
 			case backupRunQueued:
-				if bh.stopping || run.stoppedForRestart || run.redispatches >= maxBackupRunRedispatches {
+				if bh.stopping || run.stoppedForRestart || !run.seedUntil.IsZero() || run.redispatches >= maxBackupRunRedispatches {
 					neverStarted = append(neverStarted, id)
-					if run.stoppedForRestart {
+					if run.stoppedForRestart || !run.seedUntil.IsZero() {
 						restartStopped[id] = true
 					}
-					delete(bh.activeRuns, id)
+					delete(runs, id)
 					continue
 				}
 				run.state = backupRunRedispatching
@@ -187,6 +199,9 @@ func (b *Broker) reportBackupHelperDeath(session *Session) (redispatch []string)
 
 	for _, commandID := range executing {
 		failure := executingRunEndedError(session, stopping || restartStopped[commandID])
+		if updateStopped[commandID] {
+			failure = seedStoppedForUpdateError
+		}
 		backupLog.Warn("backup helper session ended with a run in flight, failing the job",
 			"sessionId", session.SessionID,
 			"commandId", commandID,

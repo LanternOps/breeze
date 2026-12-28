@@ -16,6 +16,12 @@ const base: DeviceSummary = {
 };
 
 describe('deviceRowToLegacyDevice', () => {
+  it('carries the maintenance lease, which the card and the page handlers read', () => {
+    const maintenanceUntil = '2026-12-24T12:00:00.000Z';
+    expect(deviceRowToLegacyDevice({ ...base, maintenanceUntil }).maintenanceUntil).toBe(maintenanceUntil);
+    expect(deviceRowToLegacyDevice(base).maintenanceUntil).toBeNull();
+  });
+
   it('carries what the page handlers read: identity, class, status, organization, site and link group', () => {
     const d = deviceRowToLegacyDevice(base);
     expect(d).toMatchObject({
@@ -33,7 +39,7 @@ describe('deviceRowToLegacyDevice', () => {
       lastSeen: '2026-12-01T00:00:00.000Z',
       agentVersion: '1.2.3',
       cpuPercent: 12,
-      ramPercent: 0,
+      ramPercent: null, // no sample stays unknown, never 0 (#14306)
       isHeadless: true,
       pendingReboot: true,
       serialNumber: 'SN1',

@@ -1,3 +1,4 @@
+import type { PresignBatch } from './backupStoragePresign';
 import { pipeline } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
@@ -182,21 +183,8 @@ function buildS3Client(config: {
   });
 }
 
-/**
- * Presigned GET for ONE exact object key of an S3 backup destination, built
- * with the same tenant-configuration client as the recovery download path.
- * The key is used verbatim: it is the PHYSICAL key, which the caller composes
- * from the snapshot's recorded key root (#7081, backupKeyLayout.ts
- * physicalKeyFor); this function never applies the destination's prefix. The
- * caller is responsible for authorizing the key and for bounding
- * `expiresInSeconds` (clamped here to 1..300).
- */
-export async function presignSnapshotObjectGet(args: {
-  providerConfig: Record<string, unknown>;
-  key: string;
-  expiresInSeconds: number;
-}): Promise<string> {
-  const providerConfig = asRecord(args.providerConfig);
+function snapshotGetClient(config: Record<string, unknown>) {
+  const providerConfig = asRecord(config);
   const bucket = getStringValue(providerConfig, 'bucket') || getStringValue(providerConfig, 'bucketName');
   const region =
     getStringValue(providerConfig, 'region')?.trim() ||
@@ -211,6 +199,26 @@ export async function presignSnapshotObjectGet(args: {
     secretAccessKey: getStringValue(providerConfig, 'secretKey') || getStringValue(providerConfig, 'secretAccessKey') || undefined,
     sessionToken: getStringValue(providerConfig, 'sessionToken') ?? undefined,
   });
+  return { bucket, client };
+}
+
+/**
+ * Presigned GET for ONE exact object key of an S3 backup destination, built
+ * with the same tenant-configuration client as the recovery download path.
+ * The key is used verbatim: it is the PHYSICAL key, which the caller composes
+ * from the snapshot's recorded key root (#7081, backupKeyLayout.ts
+ * physicalKeyFor); this function never applies the destination's prefix. The
+ * caller is responsible for authorizing the key and for bounding
+ * `expiresInSeconds` (clamped here to 1..300).
+ */
+export async function presignSnapshotObjectGet(args: {
+  providerConfig: Record<string, unknown>;
+  batch?: PresignBatch;
+  key: string;
+  expiresInSeconds: number;
+}): Promise<string> {
+  const { client, bucket } = args.batch?.forConfig(args.providerConfig, snapshotGetClient)
+    ?? snapshotGetClient(args.providerConfig);
   const expiresIn = Math.max(1, Math.min(300, Math.floor(args.expiresInSeconds)));
   return (getSignedUrl as any)(client, new GetObjectCommand({ Bucket: bucket, Key: args.key }), { expiresIn });
 }

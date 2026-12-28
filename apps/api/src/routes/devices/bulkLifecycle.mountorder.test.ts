@@ -144,6 +144,10 @@ vi.mock('../../services/deviceListQuery/targets', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../services/deviceListQuery/targets')>(),
   resolveMatchingTargets: vi.fn(async () => ({ eligibleIds: [], deviceReportedFields: ['targets-handler'] })),
 }));
+// #13852: POST /devices/query/counts is answered by its own router.
+vi.mock('../../services/deviceListQuery/counts', () => ({
+  readDeviceListCounts: vi.fn(async () => ({ counts: { total: 0 }, evaluatedAt: 'counts-handler' })),
+}));
 vi.mock('../../services/deviceListQuery/export', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../services/deviceListQuery/export')>(),
   runDeviceListExport: vi.fn(async () => ({ kind: 'csv', csv: 'export-handler', rowCount: 0 })),
@@ -284,6 +288,18 @@ describe('bulk-lifecycle routes mount order (#2787)', () => {
 
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('export-handler');
+  });
+
+  it('POST /devices/query/counts reaches the counts handler, not core', async () => {
+    rigDeviceLookup([]);
+    const res = await app.request('/devices/query/counts', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: { scope: {}, class: 'agent', page: 1, pageSize: 50 }, counts: [{ key: 'total' }] }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ evaluatedAt: 'counts-handler' });
   });
 
   it('a no-credentials request is still rejected (401) through the assembled routes', async () => {

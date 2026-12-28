@@ -511,8 +511,8 @@ async function requestWithPrefix<T>(
     );
     // Anchor the server clock from every response, INCLUDING failures: a phone
     // whose clock runs fast has its offline time entries rejected as too far in
-    // the future (createTimeEntrySchema refines startedAt with notFarFuture),
-    // and that 400 is permanent. Synchronous, never throws.
+    // the future (TIME_ENTRY_START_IN_FUTURE), and that 400 is permanent.
+    // Synchronous, never throws.
     noteServerDate(response.headers.get('date'));
     assertCurrentSession(capturedGeneration);
 

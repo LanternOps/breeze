@@ -53,6 +53,7 @@ export * from './security';
 export * from './yara';
 export * from './software';
 export * from './softwarePolicies';
+export * from './softwareRemoval';
 export * from './deployments';
 export * from './backup';
 export * from './recoveryTokens';
@@ -75,6 +76,7 @@ export * from './auditBaselines';
 export * from './reliability';
 export * from './userRisk';
 export * from './ai';
+export * from './aiActionReviews';
 export * from './aiAgents';
 export * from './aiAgentFixWatches';
 export * from './aiAgentOpEvidence';
@@ -272,3 +274,8 @@ export * from './aiMemoryBlocks';
 export * from './deviceWake';
 
 export * from './orgJobRequests';
+
+// Third-party patch outcomes (#14129 W2a)
+export * from './patchOutcomes';
+export * from './patchAdvisories';
+export * from './signedFeedCursors';

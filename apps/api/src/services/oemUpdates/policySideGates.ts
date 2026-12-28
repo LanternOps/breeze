@@ -16,7 +16,7 @@ import { vendorCanaryFingerprint } from '../vendorCanary';
  * Bump when `computeOemPolicySideRow` changes what it stores for the same inputs: it is
  * part of the fingerprint, so every row computed by older code reads as pending.
  */
-const OEM_POLICY_SIDE_VERSION = 1;
+const OEM_POLICY_SIDE_VERSION = 2;
 
 function csv(name: string): string[] {
   return (process.env[name] ?? '')

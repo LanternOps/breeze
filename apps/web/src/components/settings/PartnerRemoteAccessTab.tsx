@@ -1,4 +1,4 @@
-import { useCallback, useId } from 'react';
+import { useCallback } from 'react';
 import { Plus, Trash2, MonitorPlay, Eye, EyeOff, Globe } from 'lucide-react';
 import { useState } from 'react';
 import { isAllowedLauncherScheme, tunnelOriginOptInFromSettings } from '@breeze/shared';
@@ -11,6 +11,8 @@ import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import FieldError from './partnerSettings/FieldError';
+import { invalidProviderFields, providerFieldId } from './partnerSettings/partnerFieldLimits';
 import { randomUuid } from '@/lib/randomUuid';
 import MaturityBadge from '../shared/MaturityBadge';
 
@@ -36,6 +38,8 @@ export function urlTemplateError(template: string, translate?: (key: string) => 
 
 type Props = {
   data: InheritableRemoteAccessSettings;
+  /** What is stored now, to tell a changed field from an old one. */
+  saved?: InheritableRemoteAccessSettings;
   onChange: (data: InheritableRemoteAccessSettings) => void;
   /** `settings.networkProxy` (#8155). Partner-only; saved by the page Save. */
   networkProxy: PartnerNetworkProxySettings;
@@ -60,8 +64,7 @@ function emptyProvider(): RemoteAccessProvider {
   };
 }
 
-export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, onNetworkProxyChange }: Props) {
-  const uid = useId();
+export default function PartnerRemoteAccessTab({ data, saved, onChange, networkProxy, onNetworkProxyChange }: Props) {
   const { t } = useTranslation('settings');
   // Same resolver as the API (isTunnelOriginEnabledForOrg), so an unset value
   // shows the platform default the server actually applies.
@@ -101,9 +104,9 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
             <MonitorPlay className="h-5 w-5 text-muted-foreground" />
             <h3 className="text-sm font-semibold">{t('partnerRemoteAccess.title')}</h3>
             <SettingBadge fieldId="remoteAccessProviders.providers" />
@@ -154,7 +157,19 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
           {providers.map((p, idx) => {
             const templateError = urlTemplateError(p.urlTemplate, t);
             const isDefault = p.id === defaultProviderId;
-            const fid = `${uid}-${p.id}`;
+            // An empty field names what is missing; the page cannot save until it is filled.
+            const wrong = invalidProviderFields(p, saved?.providers?.find((was) => was.id === p.id));
+            const urlError = templateError ?? (wrong.includes('url')
+              ? (p.urlTemplate === '' ? t('partnerRemoteAccess.errors.required') : t('partnerRemoteAccess.errors.tooLong', { max: 2000 }))
+              : null);
+            const textError = (field: 'name' | 'field', value: string) => (!wrong.includes(field) ? null
+              : value.trim() === '' ? t('partnerRemoteAccess.errors.required') : t('partnerRemoteAccess.errors.tooLong', { max: 100 }));
+            const nameError = textError('name', p.name);
+            const keyError = textError('field', p.customFieldKey);
+            const nameId = providerFieldId(p.id, 'name');
+            const urlId = providerFieldId(p.id, 'url');
+            const keyId = providerFieldId(p.id, 'field');
+            const passwordId = providerFieldId(p.id, 'password');
             return (
               <div
                 key={p.id}
@@ -194,58 +209,64 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <label className="text-sm font-medium" htmlFor={`${fid}-name`}>{t('partnerRemoteAccess.displayName')}</label>
+                    <label className="text-sm font-medium" htmlFor={nameId}>{t('partnerRemoteAccess.displayName')}</label>
                     <input
-                      id={`${fid}-name`}
+                      id={nameId}
+                      aria-invalid={nameError ? true : undefined}
+                      aria-describedby={nameError ? `${nameId}-error` : undefined}
                       type="text"
                       value={p.name}
                       placeholder={t('partnerRemoteAccess.displayNamePlaceholder')}
                       onChange={(e) => updateProvider(idx, { name: e.target.value })}
                       className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                     />
+                    {nameError && <FieldError id={`${nameId}-error`}>{nameError}</FieldError>}
                   </div>
 
                   <div className="space-y-1 sm:col-span-2">
-                    <label className="text-sm font-medium" htmlFor={`${fid}-url`}>{t('partnerRemoteAccess.urlTemplate')}</label>
+                    <label className="text-sm font-medium" htmlFor={urlId}>{t('partnerRemoteAccess.urlTemplate')}</label>
                     <input
-                      id={`${fid}-url`}
-                      aria-describedby={`${fid}-url-note`}
-                      aria-invalid={templateError ? true : undefined}
+                      id={urlId}
+                      aria-describedby={`${urlId}-note`}
+                      aria-invalid={urlError ? true : undefined}
                       type="text"
                       value={p.urlTemplate}
                       placeholder={t('partnerRemoteAccess.urlPlaceholder')}
                       onChange={(e) => updateProvider(idx, { urlTemplate: e.target.value })}
-                      className={`h-10 w-full rounded-md border bg-background px-3 text-sm font-mono ${templateError ? 'border-destructive' : ''}`}
+                      className={`h-10 w-full rounded-md border bg-background px-3 text-sm font-mono ${urlError ? 'border-destructive' : ''}`}
                     />
-                    {templateError ? (
-                      <p id={`${fid}-url-note`} className="text-xs text-destructive">{templateError}</p>
+                    {urlError ? (
+                      <p id={`${urlId}-note`} className="text-xs text-destructive">{urlError}</p>
                     ) : (
-                      <p id={`${fid}-url-note`} className="text-xs text-muted-foreground">{t('partnerRemoteAccess.templateHint')}</p>
+                      <p id={`${urlId}-note`} className="text-xs text-muted-foreground">{t('partnerRemoteAccess.templateHint')}</p>
                     )}
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-sm font-medium" htmlFor={`${fid}-field`}>{t('partnerRemoteAccess.customFieldKey')}</label>
+                    <label className="text-sm font-medium" htmlFor={keyId}>{t('partnerRemoteAccess.customFieldKey')}</label>
                     <input
-                      id={`${fid}-field`}
+                      id={keyId}
+                      aria-invalid={keyError ? true : undefined}
+                      aria-describedby={keyError ? `${keyId}-error` : undefined}
                       type="text"
                       value={p.customFieldKey}
                       placeholder={t('partnerRemoteAccess.fieldPlaceholder')}
                       onChange={(e) => updateProvider(idx, { customFieldKey: e.target.value })}
                       className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                     />
+                    {keyError && <FieldError id={`${keyId}-error`}>{keyError}</FieldError>}
                     <p className="text-xs text-muted-foreground">
                       <Trans i18nKey="partnerRemoteAccess.customFieldHelp" t={t} components={{ code: <code /> }} />
                     </p>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-sm font-medium" htmlFor={`${fid}-password`}>
+                    <label className="text-sm font-medium" htmlFor={passwordId}>
                       {t('partnerRemoteAccess.presetPassword')} <span className="text-muted-foreground font-normal">({t('common:labels.optional')})</span>
                     </label>
                     <div className="relative">
                       <input
-                        id={`${fid}-password`}
+                        id={passwordId}
                         type={revealPassword[p.id] ? 'text' : 'password'}
                         value={p.password ?? ''}
                         onChange={(e) => updateProvider(idx, { password: e.target.value })}
@@ -282,7 +303,7 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
           every session of this partner is served, so no org overrides it. It
           only takes effect where the region offers a dedicated origin. */}
       <div className="border-t pt-6">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Globe className="h-4 w-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">{t('partnerRemoteAccess.networkProxy.title')}</h3>
           <SettingBadge fieldId="networkProxy.dedicatedTunnelOrigin" />

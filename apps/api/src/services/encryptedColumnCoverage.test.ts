@@ -108,6 +108,27 @@ function holdProblem(hold: Hold): string | null {
   return REGISTERED.has(hold) ? null : `${hold} is not in encryptedColumnRegistry`;
 }
 
+/**
+ * Registered columns that already left the Drizzle schema and wait for the
+ * release that drops them. Rotation skips a column the database does not have
+ * (encryptedColumnRegistry.ts), so a mistyped name would never fail there: a
+ * registry row must be a schema column or be listed here, with the reason.
+ */
+const BEING_REMOVED: Record<string, string> = {
+  'unifi_integrations.api_key_encrypted': 'unused since #12279; dropped one release later, and its values must stay readable until then',
+};
+
+/** Registry rows whose column is neither in its own table's schema source nor being removed. */
+function unknownRegistryRows(registry: ReadonlyArray<{ table: string; column: string }>): string[] {
+  // Scoped to the row's own pgTable() call: another table in the same file may have a column of that name.
+  const tables = schemaFiles().map((f) => readSource(f)).flatMap((source) => source.split(/(?=\bpgTable\(\s*['"])/).slice(1));
+  return registry.filter((spec) => !tables.some((source) =>
+    new RegExp(`^pgTable\\(\\s*['"]${spec.table}['"]`).test(source)
+    && new RegExp(`\\(\\s*['"]${spec.column}['"]`).test(source)))
+    .map((spec) => `${spec.table}.${spec.column}`)
+    .filter((location) => !(location in BEING_REMOVED));
+}
+
 describe('encrypted column coverage contract', () => {
   it('every function with a seal call is listed with its exact call count', () => {
     const census = callsPerFunction(SEAL_NAMES);
@@ -159,15 +180,23 @@ describe('encrypted column coverage contract', () => {
     expect(files.some((f) => f.startsWith('ee/workspace/'))).toBe(true);
   });
 
-  it('every registry row is a real schema column', () => {
+  it('every registry row is a real schema column, or one being removed', () => {
     // A registry row naming a column that does not exist would let a typo pass
     // as coverage. Columns not secret-named (settings, config, url) are checked
     // by finding the column name in the table's schema source.
-    const schemaSources = schemaFiles().map((f) => readSource(f));
-    const missing = encryptedColumnRegistry.filter((spec) => !schemaSources.some((source) =>
-      new RegExp(`pgTable\\(\\s*['"]${spec.table}['"]`).test(source)
-      && new RegExp(`\\(\\s*['"]${spec.column}['"]`).test(source)))
-      .map((spec) => `${spec.table}.${spec.column}`);
-    expect(missing).toEqual([]);
+    expect(unknownRegistryRows(encryptedColumnRegistry)).toEqual([]);
+  });
+
+  it('a mistyped registry row is caught, also when another table in the file has that column', () => {
+    expect(unknownRegistryRows([
+      { table: 'snmp_devices', column: 'comunity' },
+      { table: 'unifi_sites', column: 'api_key_encrypted' },
+      { table: 'snmp_devices', column: 'community' },
+    ])).toEqual(['snmp_devices.comunity', 'unifi_sites.api_key_encrypted']);
+  });
+
+  it('every column being removed is still registered and gone from the schema, so the list cannot rot', () => {
+    const schemaColumns = new Set(censusSecretColumns());
+    expect(Object.keys(BEING_REMOVED).filter((c) => !REGISTERED.has(c) || schemaColumns.has(c))).toEqual([]);
   });
 });

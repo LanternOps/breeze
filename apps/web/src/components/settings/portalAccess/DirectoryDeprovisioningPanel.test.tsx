@@ -86,7 +86,7 @@ describe('DirectoryDeprovisioningPanel', () => {
     mockStatus(view());
     render(<DirectoryDeprovisioningPanel orgId={ORG} canEdit providers={BOTH} />);
     const panel = await screen.findByTestId('portal-directory-panel');
-    expect(within(panel).getByTestId('portal-directory-mode')).toHaveTextContent('Report only: nobody is disabled automatically yet');
+    expect(await within(panel).findByTestId('portal-directory-mode')).toHaveTextContent('Report only: nobody is disabled automatically yet');
     const row = within(panel).getByTestId('portal-directory-action-ident-1');
     expect(row).toHaveTextContent('Pat Leaver');
     expect(row).toHaveTextContent('Microsoft');

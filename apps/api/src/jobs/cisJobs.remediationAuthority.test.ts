@@ -48,6 +48,7 @@ vi.mock('../services/sensitiveDataPolicyAuthority', async (importOriginal) => ({
 }));
 
 import { __testOnly } from './cisJobs';
+import { CIS_ROLLBACK_NOT_AVAILABLE_CODE, CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE } from '../services/cisRollback';
 import { captureException } from '../services/sentry';
 import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 
@@ -111,17 +112,14 @@ describe('CIS remediation device organization authority', () => {
 
     expect(result).toEqual({ actionId: ACTION.id, queued: true, commandId: 'command-1' });
     expect(queueCommandMock).toHaveBeenCalledOnce();
-    // The command it creates carries claim-time provenance (#5128). A row with
-    // both submitted_org_id and deliver_by NULL is read by
-    // commandClaimEligibility as a pre-#5128 LEGACY row and delivered
-    // unconditionally, which would leave this lane with no post-creation move
-    // fence at all.
+    // The command it creates carries claim-time provenance (#5128) and a
+    // delivery deadline that ends with its approval at the latest (#15470).
     expect(queueCommandMock).toHaveBeenCalledWith(
       ACTION.deviceId,
       expect.any(String),
       expect.any(Object),
       ACTION.requestedBy,
-      { submittedOrgId: ACTION.orgId },
+      { submittedOrgId: ACTION.orgId, deliverBy: new Date(new Date(ACTION.approvedAt).getTime() + 7 * 24 * 60 * 60 * 1000) },
     );
   });
 
@@ -229,5 +227,48 @@ describe('CIS remediation device organization authority', () => {
 
     expect(result.queued).toBe(true);
     expect(queueCommandMock).toHaveBeenCalledOnce();
+  });
+
+  // #15501: the agent applies the fix whatever `action` it is sent.
+  describe('only an apply is ever sent to a device', () => {
+    const run = async (row: typeof ACTION | (Omit<typeof ACTION, 'action'> & { action: unknown })) => {
+      selectMock
+        .mockReturnValueOnce(selectRows([row]))
+        .mockReturnValueOnce(selectRows([{ id: ACTION.deviceId, orgId: ACTION.orgId, siteId: 'site-1' }], true))
+        .mockReturnValueOnce(selectRows([row], true));
+      return __testOnly.processRemediationAction({ type: 'remediate-action', actionId: ACTION.id });
+    };
+
+    it('closes a rollback as failed with the reason, and queues no command', async () => {
+      const result = await run({ ...ACTION, action: 'rollback', details: { source: 'api' } as never });
+      expect(result).toEqual({ actionId: ACTION.id, queued: false, commandId: null });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+      expect(setMock).toHaveBeenCalledTimes(1);
+      expect(setMock).toHaveBeenCalledWith({
+        status: 'failed',
+        details: {
+          source: 'api',
+          error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE,
+          errorCode: CIS_ROLLBACK_NOT_AVAILABLE_CODE,
+          failedAt: expect.any(String),
+        },
+      });
+    });
+
+    it.each(['', 'Apply', ' apply', 'undo', null])('closes the unknown action %j as failed too', async (action) => {
+      const result = await run({ ...ACTION, action });
+      expect(result.queued).toBe(false);
+      expect(queueCommandMock).not.toHaveBeenCalled();
+      expect(setMock).toHaveBeenCalledTimes(1);
+      const set = setMock.mock.calls[0]![0];
+      expect(set.status).toBe('failed');
+      expect(set.details.error).toMatch(/Nothing was changed/);
+      expect(set.details.error).not.toBe(CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE);
+    });
+
+    it('closes an expired rollback instead of returning it for an approval it cannot get', async () => {
+      await run({ ...ACTION, action: 'rollback', approvedAt: new Date(0) });
+      expect(setMock.mock.calls.map(([s]) => s.status)).toEqual(['failed']);
+    });
   });
 });

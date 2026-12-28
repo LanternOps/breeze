@@ -36,6 +36,11 @@ export function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
+/** One statement as the database owner, for state no route here can set or read; returns the rows it prints. */
+export function sql(statement: string): string {
+  return docker('exec', 'breeze-multi-api-postgres', 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-At', '-c', statement);
+}
+
 export function openRedis(): Redis {
   return new Redis({
     host: HOST,
@@ -91,6 +96,67 @@ export async function metric(base: string, name: string): Promise<number> {
   return Number(line.slice(name.length + 1));
 }
 
+/** One labelled sample from a process's own metrics, e.g. `result="overflow"`. */
+export async function labelledMetric(base: string, name: string, labels: string): Promise<number> {
+  const res = await fetch(`${base}/metrics/scrape`, {
+    headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
+  });
+  const body = await res.text();
+  if (res.status !== 200) throw new Error(`scrape ${base}: HTTP ${res.status}`);
+  const line = body.split('\n').find((l) => l.startsWith(`${name}{${labels}} `));
+  if (!line) throw new Error(`scrape ${base}: no ${name}{${labels}}`);
+  return Number(line.slice(line.lastIndexOf(' ') + 1));
+}
+
+/**
+ * Requests a process answered, from its own `http_requests_total`, summed over
+ * the route templates that start with `prefix` (or equal it, with `exact`),
+ * and only those sent with `method` when given: which process served a request.
+ */
+export async function servedRequests(base: string, prefix: string, exact = false, method?: string): Promise<number> {
+  const res = await fetch(`${base}/metrics/scrape`, {
+    headers: { authorization: `Bearer ${setting('METRICS_SCRAPE_TOKEN')}` },
+  });
+  if (res.status !== 200) throw new Error(`scrape ${base}: HTTP ${res.status}`);
+  let sum = 0;
+  for (const line of (await res.text()).split('\n')) {
+    const m = /^http_requests_total\{([^}]*)\} (\S+)$/.exec(line);
+    if (!m) continue;
+    const route = /(?:^|,)route="([^"]*)"/.exec(m[1]!)?.[1];
+    if (route === undefined || !(exact ? route === prefix : route.startsWith(prefix))) continue;
+    if (method !== undefined && /(?:^|,)method="([^"]*)"/.exec(m[1]!)?.[1] !== method) continue;
+    sum += Number(m[2]);
+  }
+  return sum;
+}
+
+/** A process that was frozen or overloaded steps its admission level down in about 35 s. */
+const SETTLE_TIMEOUT_MS = 120_000;
+
+/**
+ * Every file calls this first: the files share one stack and may run in any
+ * order, and an earlier one may have paused, killed or restarted api-2.
+ *
+ * `/ready` alone is not enough. A process that was paused sees the pause as a
+ * blocked event loop, goes to admission level 3 and from then on refuses most
+ * agent sockets (503 before the upgrade) while `/ready` answers 200 again. So
+ * this waits for level 0 too: both processes serve and admit agent sockets.
+ *
+ * It waits and repairs nothing: a file that stops a process starts it again
+ * itself, so a process that crashed fails the next file here.
+ */
+export async function stackSettled(): Promise<void> {
+  for (const base of [API_1, API_2]) {
+    await eventually(`${base} to be ready and admit agent sockets`, SETTLE_TIMEOUT_MS, async () => {
+      if (!(await isReady(base))) throw new Error('/ready does not answer ready');
+      const level = await metric(base, 'breeze_admission_level');
+      if (level !== 0) throw new Error(`admission level ${level}`);
+      return true;
+    });
+  }
+  await eventually(`${PROXY}/ready`, SETTLE_TIMEOUT_MS, async () => (await isReady(PROXY)) || undefined);
+}
+
 /** The instance whose process owns the agent's socket, from the presence lease. */
 export async function ownerOf(redis: Redis, agentId: string): Promise<string | undefined> {
   const raw = await redis.get(`agent-presence:${agentId}`);
@@ -99,10 +165,38 @@ export async function ownerOf(redis: Redis, agentId: string): Promise<string | u
 
 export interface CommandRow { id: string; type: string; status: string }
 
+/**
+ * Empties the per-user request budget and the per-address ceiling of signed-in
+ * requests (middleware/rateLimitBudget.ts, globalRateLimit.ts): each file runs
+ * as the one bootstrap admin from one address, and a case that makes hundreds
+ * of requests would refuse the next minute of the suite. No suite here tests
+ * those limits.
+ */
+export async function resetRequestBudgets(): Promise<void> {
+  const redis = openRedis();
+  try {
+    const budgets = [...await redis.keys('rl:session:*'), ...await redis.keys('global:session:*')];
+    if (budgets.length > 0) await redis.del(budgets);
+  } finally {
+    redis.disconnect();
+  }
+}
+
 export class Admin {
   private constructor(private readonly token: string) {}
 
   static async login(base: string): Promise<Admin> {
+    // Every file signs in, and together they pass the per-account login limit.
+    // No suite here tests that limit.
+    const redis = openRedis();
+    try {
+      const attempts = await redis.keys('login:*');
+      if (attempts.length > 0) await redis.del(attempts);
+    } finally {
+      redis.disconnect();
+    }
+    // Nor the request budgets: a file that spends the admin's minute must not refuse the next one's requests.
+    await resetRequestBudgets();
     const body = JSON.stringify({
       email: setting('BREEZE_BOOTSTRAP_ADMIN_EMAIL'), password: setting('BREEZE_BOOTSTRAP_ADMIN_PASSWORD'),
     });
@@ -119,13 +213,22 @@ export class Admin {
     return new Admin(tokens.accessToken);
   }
 
-  async call<T>(base: string, method: 'GET' | 'POST', route: string, body?: unknown, ok?: readonly number[]): Promise<T> {
-    const res = await fetch(`${base}/api/v1${route}`, {
+  /** The admin's credentials, for a request this class does not make (a stream read by the caller). */
+  headers(): Record<string, string> {
+    return { authorization: `Bearer ${this.token}` };
+  }
+
+  /** One request, whatever its answer. `base` may end in a slot prefix. */
+  request(base: string, method: 'GET' | 'POST' | 'DELETE', route: string, body?: unknown): Promise<Response> {
+    return fetch(`${base}/api/v1${route}`, {
       method,
       headers: { authorization: `Bearer ${this.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    return json<T>(res, `${method} ${route}`, ok);
+  }
+
+  async call<T>(base: string, method: 'GET' | 'POST' | 'DELETE', route: string, body?: unknown, ok?: readonly number[]): Promise<T> {
+    return json<T>(await this.request(base, method, route, body), `${method} ${route}`, ok);
   }
 
   /** An enrollment key on the first site of the seeded organization. */
@@ -156,6 +259,18 @@ export interface CommandFrame { id: string; type: string }
 export class SimAgent {
   /** Every command that reached this agent, over the socket or a heartbeat. */
   readonly received: CommandFrame[] = [];
+  /** Every late ICE candidate relayed to this agent: a frame with no id, so not a command. */
+  readonly candidates: string[] = [];
+  /** Answers a command at once with this stdout; `undefined` leaves it unanswered. */
+  respond: (command: CommandFrame) => string | undefined = () => undefined;
+  /** Refuses a command with this error. A `terminal_stop` or `tunnel_close` that is not refused is done, as by the Go agent. */
+  refuse: (command: CommandFrame) => string | undefined = () => undefined;
+  /** Takes a command (it is done) without answering it yet, as an agent whose answer is slow. */
+  silent: (command: CommandFrame) => boolean = () => false;
+  /** Every drain frame a draining process sent this agent (#14262), with when it arrived. */
+  readonly drains: Array<{ reconnectWithinMs: unknown; reason: unknown; at: number }> = [];
+  /** How the last socket ended, once it has. */
+  closed: { code: number; reason: string; at: number } | null = null;
   private socket: WebSocket | null = null;
 
   private constructor(
@@ -185,16 +300,36 @@ export class SimAgent {
     // Node's WebSocket takes request headers here; the DOM type only knows protocols.
     const init = { headers: { authorization: `Bearer ${this.token}` } } as unknown as string[];
     const socket = new WebSocket(url, init);
+    this.closed = null;
+    socket.addEventListener('close', ({ code, reason }) => {
+      if (this.socket === socket) this.closed = { code, reason, at: Date.now() };
+    });
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => { socket.close(); reject(new Error(`no welcome frame from ${url}`)); }, 15_000);
       const fail = (why: string) => { clearTimeout(timer); reject(new Error(`agent socket ${url}: ${why}`)); };
       socket.addEventListener('error', () => fail('failed before the welcome frame'));
       socket.addEventListener('close', (event) => fail(`closed with ${event.code} before the welcome frame`));
       socket.addEventListener('message', (event) => {
-        const frame = JSON.parse(String(event.data)) as { type?: string; id?: string };
-        if (frame.type === 'connected') { clearTimeout(timer); resolve(); return; }
+        const frame = JSON.parse(String(event.data)) as {
+          type?: string; id?: string; candidate?: { candidate?: string }; reconnectWithinMs?: unknown; reason?: unknown;
+        };
+        if (frame.type === 'drain') { this.drains.push({ reconnectWithinMs: frame.reconnectWithinMs, reason: frame.reason, at: Date.now() }); return; }
+        if (frame.type === 'connected') { this.socket = socket; clearTimeout(timer); resolve(); return; }
         if (frame.type === 'ping') { socket.send(JSON.stringify({ type: 'pong', timestamp: Date.now() })); return; }
-        if (frame.id) this.received.push({ id: frame.id, type: frame.type ?? '' });
+        if (frame.type === 'desktop_ice_candidate') { this.candidates.push(frame.candidate?.candidate ?? ''); return; }
+        if (!frame.id) return;
+        const command = { id: frame.id, type: frame.type ?? '' };
+        this.received.push(command);
+        if (this.silent(command)) return;
+        const error = this.refuse(command);
+        if (error !== undefined || command.type === 'terminal_stop' || command.type === 'tunnel_close') {
+          socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, ...(error === undefined ? { status: 'completed' } : { status: 'failed', error }) }));
+          return;
+        }
+        const stdout = this.respond(command);
+        if (stdout !== undefined) {
+          socket.send(JSON.stringify({ type: 'command_result', commandId: command.id, status: 'completed', exitCode: 0, stdout }));
+        }
       });
     });
     this.socket = socket;
@@ -214,9 +349,23 @@ export class SimAgent {
     this.received.push(...(body.commands ?? []).map(({ id, type }) => ({ id, type })));
   }
 
-  complete(commandId: string): void {
-    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout: '' }));
+  /** A command's result over HTTP, to any process: how an agent reports one while its socket is down. */
+  async postResult(base: string, commandId: string, result: object): Promise<unknown> {
+    const res = await fetch(`${base}/api/v1/agents/${this.agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(result),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return json(res, `result of ${commandId} via ${base}`);
   }
+
+  complete(commandId: string, stdout = ''): void {
+    this.socket!.send(JSON.stringify({ type: 'command_result', commandId, status: 'completed', exitCode: 0, stdout }));
+  }
+
+  /** One frame as the agent sends it. */
+  send(frame: object): void { this.socket!.send(JSON.stringify(frame)); }
 
   close(): void { this.socket?.close(); }
 }

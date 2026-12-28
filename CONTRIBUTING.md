@@ -129,7 +129,7 @@ make build-all # Cross-platform builds
    pnpm install --frozen-lockfile
    pnpm lint                                                 # CI: Lint
    # tsc on apps/api exceeds Node's default heap; CI's Type Check job sets the same value.
-   NODE_OPTIONS=--max-old-space-size=12288 \
+   NODE_OPTIONS=--max-old-space-size=14336 \
      pnpm exec tsc --build apps/api/tsconfig.tests.json      # CI: Type Check
    pnpm --filter=@breeze/web exec astro check                # CI: Type Check
    pnpm test --filter=@breeze/api                            # CI: Test API

@@ -4,7 +4,7 @@
  * how the internal CC is resolved (spec §3.8). `combine.ts` supplies the rows
  * and performs the writes; nothing here touches the database.
  */
-import type { ReportType } from '@breeze/shared';
+import { unappliedReportRules, type ReportType } from '@breeze/shared';
 import {
   canonicalize,
   combineGroupKey,
@@ -16,7 +16,7 @@ import {
   type CombineFormat,
 } from './combineKey';
 import { ReportSeriesError } from './errors';
-import { assertSeriesConfigOrgAgnostic, assertSeriesTypeSupported } from './validation';
+import { assertSeriesConfigOrgAgnostic, assertSeriesTypeSupported, type SeriesConfigOptions } from './validation';
 
 /** One `reports` row as `combine.ts` selects it (org name joined in). */
 export interface CombineSourceRow {
@@ -63,7 +63,8 @@ export type CombineExclusion =
   | 'incomplete_execution_scope'
   | 'type_unsupported'
   | 'config_invalid'
-  | 'config_org_specific';
+  | 'config_org_specific'
+  | 'filter_not_applied';
 
 export interface KeyedCombineRow {
   row: EligibleCombineRow;
@@ -105,9 +106,13 @@ function hasCompleteExecutionScope(row: CombineSourceRow): boolean {
  *    a restricted row would silently start covering every site.
  *  - incomplete_execution_scope: see hasCompleteExecutionScope. Such a row
  *    stays standalone, exactly as it is today.
+ *  - filter_not_applied: the report holds a rule of the old builder that no run
+ *    ever applied. The key ignores such rules, so combining would drop this
+ *    one without a word; a person decides about it first.
  */
 export function keyCombineRow(
   row: CombineSourceRow,
+  configOpts: SeriesConfigOptions = {},
 ): { ok: true; keyed: KeyedCombineRow } | { ok: false; reason: CombineExclusion } {
   if (row.orgId === null) return { ok: false, reason: 'partner_owned' };
   if (row.archivedAt !== null) return { ok: false, reason: 'archived' };
@@ -130,10 +135,11 @@ export function keyCombineRow(
   const normalized = normalizeCombineConfig(row.type, row.schedule, row.config);
   if (normalized === null) return { ok: false, reason: 'config_invalid' };
   try {
-    assertSeriesConfigOrgAgnostic(row.config);
+    assertSeriesConfigOrgAgnostic(row.config, configOpts);
   } catch {
     return { ok: false, reason: 'config_org_specific' };
   }
+  if (unappliedReportRules(row.type, row.config).length > 0) return { ok: false, reason: 'filter_not_applied' };
   const eligible = row as EligibleCombineRow;
   return {
     ok: true,
@@ -150,8 +156,11 @@ export function keyCombineRow(
   };
 }
 
-export function combineExclusionReason(row: CombineSourceRow): CombineExclusion | null {
-  const result = keyCombineRow(row);
+export function combineExclusionReason(
+  row: CombineSourceRow,
+  configOpts: SeriesConfigOptions = {},
+): CombineExclusion | null {
+  const result = keyCombineRow(row, configOpts);
   return result.ok ? null : result.reason;
 }
 
@@ -167,10 +176,13 @@ export interface CombineRowGroup {
 }
 
 /** Eligible rows grouped by key; only groups spanning >= 2 distinct orgs. */
-export function groupCombineRows(rows: readonly CombineSourceRow[]): CombineRowGroup[] {
+export function groupCombineRows(
+  rows: readonly CombineSourceRow[],
+  configOpts: SeriesConfigOptions = {},
+): CombineRowGroup[] {
   const byKey = new Map<string, KeyedCombineRow[]>();
   for (const candidate of rows) {
-    const result = keyCombineRow(candidate);
+    const result = keyCombineRow(candidate, configOpts);
     if (!result.ok) continue;
     const list = byKey.get(result.keyed.groupKey) ?? [];
     list.push(result.keyed);

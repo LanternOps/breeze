@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
+import { errorKindOf, HttpError, type LoadErrorKind } from "@/lib/httpError";
 import { ActionError } from "@/lib/runAction";
 import { friendlyFetchError } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
+import { NotFoundState } from "../../shared/states";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
+import { useUnsavedForm } from "../../settings/unsavedForms";
 import { showToast } from "../../shared/Toast";
 import RuleSetBadges from "./RuleSetBadges";
 import { useOwnerLabel } from "./RuleSetList";
@@ -53,25 +55,30 @@ export default function RuleSetEditor({
   setId,
   tab,
   onTabChange,
+  onImported,
   onChanged,
   onDeleted,
 }: {
   setId: string;
   tab: EditorTab;
+  /** Asked for by the person: what was typed asks first. */
   onTabChange: (tab: EditorTab) => void;
+  /** The indicators were saved as rules. */
+  onImported: () => void;
   onChanged: () => void;
   onDeleted: () => void;
 }) {
   const { t } = useTranslation("security");
   const ownerLabel = useOwnerLabel();
   const [set, setSet] = useState<YaraRuleSetDetail | null>(null);
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
+  const [errorKind, setErrorKind] = useState<LoadErrorKind | "notFound">("none");
   const [loadError, setLoadError] = useState<string>();
   const [lastOutcome, setLastOutcome] = useState<PublishOutcome | null>(null);
   const [dialogRule, setDialogRule] = useState<YaraRuleRow | null | undefined>(undefined);
   const [confirm, setConfirm] = useState<{ kind: "set" } | { kind: "rule"; rule: YaraRuleRow } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
+  useUnsavedForm(renaming && nameDraft.trim() !== set?.name);
   const [busy, setBusy] = useState(false);
   const [sweeping, setSweeping] = useState(false);
 
@@ -90,6 +97,11 @@ export default function RuleSetEditor({
       setRefreshFailed(false);
     } catch (err) {
       console.error("[RuleSetEditor] load:", err);
+      // Deleted, or an address that names no set: also when it was on screen before.
+      if (err instanceof HttpError && err.status === 404) {
+        setErrorKind("notFound");
+        return;
+      }
       if (loadedRef.current && errorKindOf(err) === "other") {
         setRefreshFailed(true);
         return;
@@ -132,11 +144,21 @@ export default function RuleSetEditor({
   );
 
   if (errorKind === "denied") return <AccessDenied testId="rule-set-editor-denied" />;
+  if (errorKind === "notFound") {
+    return (
+      <NotFoundState
+        object={t("detectionRules.ruleSet")}
+        homeHref="/security/detection-rules"
+        homeLabel={t("detectionRules.back")}
+        testId="rule-set-not-found"
+      />
+    );
+  }
   if (!set) {
     return (
       <div data-testid="rule-set-editor" className="py-10">
         {errorKind === "other" ? (
-          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
             <span>{loadError}</span>
             <button
               type="button"
@@ -338,12 +360,12 @@ export default function RuleSetEditor({
               </label>
               <label
                 className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
-                title={t("detectionRules.editor.autoQuarantineHelp")}
               >
                 <input
                   type="checkbox"
                   data-testid="rule-set-toggle-auto-quarantine"
                   checked={set.autoQuarantine}
+                  aria-describedby="rule-set-auto-quarantine-help"
                   disabled={busy}
                   onChange={() => void patchSet({ autoQuarantine: !set.autoQuarantine })}
                 />
@@ -358,6 +380,9 @@ export default function RuleSetEditor({
                 <Trash2 className="h-4 w-4" />
                 {t("detectionRules.editor.deleteSet")}
               </button>
+              <p id="rule-set-auto-quarantine-help" className="basis-full text-xs text-muted-foreground">
+                {t("detectionRules.editor.autoQuarantine")}: {t("detectionRules.editor.autoQuarantineHelp")}
+              </p>
             </div>
           )}
         </div>
@@ -367,7 +392,7 @@ export default function RuleSetEditor({
         <div
           data-testid="rule-set-refresh-error"
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
         >
           <span>{t("detectionRules.editor.refreshFailed")}</span>
           <button
@@ -385,7 +410,7 @@ export default function RuleSetEditor({
         <div
           data-testid="rule-set-publish-banner"
           role="status"
-          className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800"
+          className="flex gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="space-y-1">
@@ -449,7 +474,7 @@ export default function RuleSetEditor({
         <IocImportPanel
           set={set}
           onImported={(body) => {
-            onTabChange("rules");
+            onImported();
             void afterRuleMutation(body, set);
           }}
         />

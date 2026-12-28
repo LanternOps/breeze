@@ -544,6 +544,35 @@ describe('alert correlation RCA evidence builder', () => {
     expect(result.gaps).toEqual([]);
   });
 
+  it('names a scheduled job in a change by its program', async () => {
+    state.changes = [{
+      id: 'change-job',
+      orgId: ORG_ID,
+      deviceId: DEVICE_ID,
+      timestamp: new Date('2026-06-18T11:59:00Z'),
+      changeType: 'scheduled_task',
+      changeAction: 'added',
+      subject: 'example',
+      beforeValue: null,
+      afterValue: { path: '/etc/crontab:3', status: 'active', schedule: '@daily', command: 'MODE=a/example /opt/job.sh' },
+      details: null,
+    }];
+
+    const result = await buildAlertCorrelationRca({
+      orgId: ORG_ID,
+      groupId: 'group-1',
+      groupScore: 0.5,
+      windowHours: 4,
+      maxEvidenceItems: 5,
+      alerts: [
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+      ],
+    });
+
+    expect(result.timeline.find((item) => item.id === 'device_change:change-job')).toMatchObject({ title: 'job.sh', summary: 'added scheduled_task: job.sh' });
+    expect(JSON.stringify(result)).not.toContain('example');
+  });
+
   it('keeps high-importance evidence over earlier low-weight noise when truncating', async () => {
     // Flood the window with many low-weight device_context items that are EARLIER in time than
     // the single high-weight device_change. An earliest-N truncation would keep the noise and

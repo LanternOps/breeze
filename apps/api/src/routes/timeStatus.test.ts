@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   authorized: true,
   permitted: true,
   list: vi.fn(),
+  domains: vi.fn(),
   current: vi.fn(),
   history: vi.fn(),
   context: vi.fn(),
@@ -42,6 +43,9 @@ vi.mock('../services/timeSync/fleet', async (original) => ({
   ...(await original<typeof import('../services/timeSync/fleet')>()),
   listFleetTimeStatus: m.list,
 }));
+vi.mock('../services/timeSync/fleetDomains', () => ({
+  listFleetTimeDomains: m.domains,
+}));
 vi.mock('../services/timeSync/exports', async (original) => ({
   ...(await original<typeof import('../services/timeSync/exports')>()),
   exportCurrentTimeCsv: m.current,
@@ -69,6 +73,9 @@ beforeEach(() => {
   m.list
     .mockReset()
     .mockResolvedValue({ data: [], total: 0, page: 1, limit: 50, domains: [] });
+  m.domains
+    .mockReset()
+    .mockResolvedValue({ data: [], total: 0, page: 1, limit: 50 });
   m.capture.mockReset();
   m.globalError.mockReset();
   m.finalized.mockReset();
@@ -87,9 +94,10 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.useRealTimers());
-it('requires authentication and device read for all three routes', async () => {
+it('requires authentication and device read for all four routes', async () => {
   for (const path of [
     '/time-status',
+    '/time-status/domains',
     '/time-status/export',
     '/time-status/history/export?from=2026-09-28&to=2026-09-28',
   ]) {
@@ -101,6 +109,7 @@ it('requires authentication and device read for all three routes', async () => {
     m.permitted = true;
   }
   expect(m.list).not.toHaveBeenCalled();
+  expect(m.domains).not.toHaveBeenCalled();
   expect(m.current).not.toHaveBeenCalled();
   expect(m.history).not.toHaveBeenCalled();
 });
@@ -130,6 +139,71 @@ it('returns a paginated result and rejects invalid filters', async () => {
     'role=bad',
   ])
     expect((await app.request(`/time-status?${query}`)).status).toBe(400);
+});
+it('gives the domains for the filters of the report', async () => {
+  const response = await app.request(
+    '/time-status/domains?health=warning&noDomain=true&page=2&limit=10',
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: [], total: 0, page: 1, limit: 50 });
+  expect(m.domains.mock.calls[0]![0]).toMatchObject({
+    health: 'warning',
+    noDomain: true,
+    page: 2,
+    limit: 10,
+  });
+  expect(m.domains.mock.calls[0]![1]).toMatchObject({ orgId: m.org });
+  expect(m.list).not.toHaveBeenCalled();
+  for (const query of ['limit=101', 'noDomain=maybe', 'groupBy=domain'])
+    expect((await app.request(`/time-status/domains?${query}`)).status).toBe(400);
+});
+it('passes "no domain" to the list and to both exports', async () => {
+  await app.request('/time-status?noDomain=true');
+  await app.request('/time-status/export?noDomain=true');
+  await app.request(
+    '/time-status/history/export?noDomain=true&from=2026-09-28&to=2026-09-28',
+  );
+  for (const call of [m.list, m.current, m.history])
+    expect(call.mock.calls[0]![0]).toMatchObject({ noDomain: true });
+});
+it('passes the search, the order and the choice about removed devices to the list and to both exports', async () => {
+  const query = 'search=%20front%20&sort=received&sortDir=desc&includeDecommissioned=false';
+  for (const path of [
+    `/time-status?${query}`,
+    `/time-status/export?${query}`,
+    `/time-status/history/export?${query}&from=2026-09-28&to=2026-09-28`,
+  ])
+    expect((await app.request(path)).status, path).toBe(200);
+  for (const call of [m.list, m.current, m.history])
+    expect(call.mock.calls[0]![0]).toMatchObject({
+      search: 'front',
+      sort: 'received',
+      sortDir: 'desc',
+      includeDecommissioned: false,
+    });
+});
+it('refuses an unknown order and a search that is too long', async () => {
+  for (const query of [
+    'sort=hostname',
+    'sort=findings',
+    'sort=toString',
+    'sort=device&sortDir=up',
+    `search=${'a'.repeat(256)}`,
+    'includeDecommissioned=maybe',
+  ])
+    for (const path of ['', '/export', '/domains'])
+      expect((await app.request(`/time-status${path}?${query}`)).status, `${path} ${query}`).toBe(400);
+  expect(m.list).not.toHaveBeenCalled();
+});
+it('searches the domains too, which have an order of their own', async () => {
+  const ok = await app.request('/time-status/domains?search=front&includeDecommissioned=false');
+  expect(ok.status).toBe(200);
+  expect(m.domains.mock.calls[0]![0]).toMatchObject({ search: 'front', includeDecommissioned: false });
+  expect((await app.request('/time-status/domains?sort=device')).status).toBe(400);
+});
+it('hands a caller without the new parameters on as before', async () => {
+  await app.request('/time-status?role=member');
+  expect(m.list.mock.calls[0]![0]).toEqual({ role: 'member', page: 1, limit: 50 });
 });
 it('denies foreign organization exports before creating the iterator', async () => {
   expect(

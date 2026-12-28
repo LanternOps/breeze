@@ -120,8 +120,8 @@ The record (`<data>/restartsuspend/restart-suspend.json`, atomic writes) holds:
 
 **Consistent** means: still suspended, the remaining count equals 2 minus the boots since suspension,
 and the clock is not earlier than the last observation. After at least one boot the count may also
-read one higher, because Windows lowers it about a minute after a boot, not during it (64 s on the
-Windows 11 test VM), and the agent checks within seconds of starting. On the boot of the suspension it
+read one higher, because Windows lowers it some time after a boot, not during it (8 s and 64 s on two lab VMs: from
+seconds to about a minute), and the agent checks within seconds of starting. On the boot of the suspension it
 must match exactly, and it may never rise.
 
 - **Read failures keep the record.** A failed read retries at the next check (every 5 minutes and at
@@ -159,6 +159,10 @@ must match exactly, and it may never rise.
   switch-back, and the restart step refuses while it is set (cleared if the hand-off fails).
 
 ### D. Scheduled restarts
+
+- Timing: the suspend runs when the final one-minute countdown starts (`finalNoticeLead`, 60 s), one
+  minute before the restart, not at the restart instant. With `delayMinutes: 1` that is at scheduling
+  time.
 
 - `RebootOptions` gains `SuspendBitLocker` and `SuspendOwner`. Every rebuild carries them: `Schedule`,
   `deferSchedule` (postpone), `restartNow`, `restoreOptions`, and the `schedule_reboot` handler.
@@ -215,6 +219,14 @@ leaves protection to Windows' count (stated in the docs).
    - A refused or not-sent restart sets the device's result row, creating the summary row if the
      device has none.
    - The command is matched by reporting device and command type.
+
+## Per-restart choice (#13203): rulings
+
+- The mobile quick-action route `POST /mobile/devices/{id}/actions` refuses `bitLockerChoice` with 400
+  (use `POST /devices/{id}/commands`); it never drops the field silently.
+- Responses echo `bitLockerChoice` at the top level when the request sent it, so a client can tell an
+  API that knows the field from one that does not. For a bulk request it is echoed even if every
+  device failed; it is not proof the choice was applied.
 
 ## Wording
 

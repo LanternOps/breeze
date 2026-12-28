@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -35,12 +36,19 @@ func less(a, b item) bool {
 	return a.Path < b.Path
 }
 
-func (s *store) item(r Record) (item, error) {
+func (s *store) splitPath(r Record) (int, string, error) {
 	label, rel, ok := strings.Cut(r.Path, "/")
 	digits, prefixed := strings.CutPrefix(label, "path_")
 	root, err := strconv.ParseUint(digits, 10, 32)
 	if !ok || !prefixed || err != nil || root >= uint64(len(s.LiveRoots)) {
-		return item{}, errTorn
+		return 0, "", errTorn
+	}
+	return int(root), rel, nil
+}
+func (s *store) item(r Record) (item, error) {
+	root, rel, err := s.splitPath(r)
+	if err != nil {
+		return item{}, err
 	}
 	path := strings.ReplaceAll(s.LiveRoots[root]+"/"+rel, "\\", "/")
 	parts := strings.Split(path, "/")
@@ -154,27 +162,71 @@ func (s *store) reader(seg run, index int) *reader {
 // Join against one stable view of the promoted base before any visitor
 // can change it. No done state survives a change of base or a retry.
 func (s *store) join() ([]byte, error) {
-	if s.Done == nil {
+	if s.Done == nil && s.Coverage == nil {
 		return nil, nil
 	}
 	done := make([]byte, (s.SeedFilesInventoried+7)/8)
+	if s.Coverage != nil {
+		return done, s.Coverage(done, s.scanKeys)
+	}
+	err := s.scanRecords(func(r Record, index int) error {
+		if s.Done(r.Path) {
+			done[index/8] |= 1 << (index % 8)
+		}
+		return nil
+	})
+	return done, err
+}
+
+// The queue prefix retains root types across retries. A selected file and
+// a directory containing a same-named child have indistinguishable labels.
+func (s *store) scanKeys(add func(string, int) error) error {
+	if len(s.JoinRoots) != len(s.Roots) {
+		return errTorn
+	}
+	files := make([]bool, len(s.Roots))
+	for pos := int64(0); pos < s.QueueEnd; {
+		q, next, err := s.directory(pos)
+		if err != nil {
+			return err
+		}
+		if q.rel != "" {
+			break
+		}
+		files[q.root] = q.fileRoot
+		pos = next
+	}
+	return s.scanRecords(func(r Record, index int) error {
+		root, rel, err := s.splitPath(r)
+		if err != nil {
+			return err
+		}
+		key := s.JoinRoots[root]
+		if !files[root] {
+			key = filepath.Join(key, filepath.FromSlash(rel))
+		}
+		return add(key, index)
+	})
+}
+
+func (s *store) scanRecords(visit func(Record, int) error) error {
 	index := 0
 	for _, seg := range s.Runs {
 		r := s.reader(seg, index)
 		for r.left > 0 {
 			if err := s.ctx.Err(); err != nil {
-				return nil, err
+				return err
 			}
 			if err := r.advance(s); err != nil {
-				return nil, err
+				return err
 			}
-			if s.Done(r.head.Path) {
-				done[index/8] |= 1 << (index % 8)
+			if err := visit(r.head.Record, index); err != nil {
+				return err
 			}
 			index++
 		}
 	}
-	return done, nil
+	return nil
 }
 
 func (r *reader) pending(s *store, done []byte) (bool, error) {

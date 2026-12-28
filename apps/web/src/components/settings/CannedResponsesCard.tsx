@@ -9,6 +9,7 @@ import {
   deleteCannedResponse,
   type CannedResponse,
 } from '../../lib/ticketResponseTemplatesApi';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 interface FormState {
   id: string | null; // null = creating a new one
@@ -26,6 +27,8 @@ export default function CannedResponsesCard() {
   const [error, setError] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<CannedResponse | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,11 +74,16 @@ export default function CannedResponsesCard() {
 
   const remove = useCallback(
     async (id: string) => {
+      setRemoving(true);
       try {
         await deleteCannedResponse(id);
+        setDeleting(null);
+        setForm((open) => (open?.id === id ? null : open));
         await load();
       } catch {
         // surfaced via runAction toast
+      } finally {
+        setRemoving(false);
       }
     },
     [load],
@@ -210,7 +218,7 @@ export default function CannedResponsesCard() {
                     {t('cannedResponsesCard.edit')}</button>
                   <button
                     type="button"
-                    onClick={() => void remove(response.id)}
+                    onClick={() => setDeleting(response)}
                     className="text-muted-foreground hover:text-foreground"
                     data-testid={`canned-response-delete-${response.id}`}
                   >
@@ -221,6 +229,17 @@ export default function CannedResponsesCard() {
           </ul>
         )}
       </section>
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => { if (!removing) setDeleting(null); }}
+        onConfirm={() => { if (deleting) void remove(deleting.id); }}
+        title={t('cannedResponsesCard.deleteTitle')}
+        message={t('cannedResponsesCard.deleteMessage', { name: deleting?.name })}
+        confirmLabel={t('cannedResponsesCard.delete')}
+        isLoading={removing}
+        confirmTestId="canned-response-delete-confirm"
+        dialogTestId="canned-response-delete-dialog"
+      />
     </div>
   );
 }

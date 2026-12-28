@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/breeze-rmm/agent/internal/logging"
 )
 
 func TestAssistRevisions_UpsertsFirst64AndEvictsLeastRecentlyUpdatedOwner(t *testing.T) {
@@ -135,9 +133,7 @@ func TestAssistRevisions_JSONShapesAndDuplicateKeys(t *testing.T) {
 }
 
 func TestAssistRevisions_InvalidInputWarnsOncePerTenMinutes(t *testing.T) {
-	var logs syncBuf
-	logging.Init("text", "info", &logs)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	logs := captureLog(t, "info")
 	h := newRevisionHarness(t)
 	h.m.setMintAllowed(true)
 	warnings := func(want int) {

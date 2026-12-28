@@ -704,6 +704,40 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
     orgDbContexts.length = 0;
   });
 
+  it.each([
+    { report: undefined, watchdog: false },
+    { report: '[invalid', watchdog: false },
+    { report: '[]', watchdog: true },
+    { report: '[]', watchdog: false },
+  ])('backup startup with report $report and watchdog $watchdog', async ({ report, watchdog }) => {
+    const startup = await import('../../services/backupStartup');
+    const reconcile = startup.reconcileBackupStartup;
+    const update = vi.fn(() => { throw new Error('database error'); });
+    const check = vi.spyOn(startup, 'reconcileBackupStartup').mockImplementation((_db, agent, value, received) =>
+      reconcile({ update }, agent, value, received));
+    try {
+      const headers = new Headers();
+      if (report) headers.set('X-Breeze-Backup-In-Flight', report);
+      headers.set('content-type', 'application/json');
+      selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+      selectMock.mockReturnValue(selectChainResolving([]));
+      updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+      insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+      const app = watchdog ? buildWatchdogApp() : buildApp();
+      const response = await app.request('/agents/device-1/heartbeat', {
+        method: 'POST', headers,
+        body: JSON.stringify(watchdog
+          ? { agentVersion: '0.65.10', role: 'watchdog', watchdogState: 'MONITORING' }
+          : minimalHeartbeatBody),
+      });
+      expect(response.status).toBe(200);
+      expect(check).toHaveBeenCalledTimes(report && !watchdog ? 1 : 0);
+      expect(update).toHaveBeenCalledTimes(report === '[]' && !watchdog ? 1 : 0);
+    } finally {
+      check.mockRestore();
+    }
+  });
+
   // #4673 W02 — the heartbeat is THE agent config-delivery path, and it is in
   // SELF_MANAGED_DB_CONTEXT_ACTIONS: it skips agentAuthMiddleware's
   // request-long wrap and hand-builds its own org context. So it must copy
@@ -7666,15 +7700,52 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
       });
     });
 
-    it.each([
-      [1, 1], [0, 0], [2, 0], [null, null], [undefined, 0], ['1', 0],
-    ])('replaces stored seed capability on a %p beat with %p', async (reported, expected) => {
+    it('audits a missing seed protocol after a version one report', async () => {
       arrange({ backupSeedProtocolVersion: 1 });
+      expect((await beat(minimalHeartbeatBody)).status).toBe(200);
+      expect((await regressionAudits()).map(a => a.details)).toEqual([{ capability: 'seed', before: 1, after: 0 }]);
+      expect(await auditCalls()).toContainEqual([expect.anything(), expect.objectContaining({
+        details: { changes: expect.arrayContaining([{ field: 'backupSeedProtocolVersion', before: 1, after: 0 }]) },
+      })]);
+    });
+
+    it.each([
+      [1, true, 2], [1, false, 1], [1, undefined, 1], [1, 'true', 1], [1, null, 1],
+      [0, true, 0], [2, true, 0], [null, undefined, null], [undefined, true, 0], ['1', true, 0],
+      [0, undefined, 0], [2, undefined, 0], [undefined, undefined, 0], ['1', undefined, 0],
+    ] as const)('stores protocol %o and automatic slicing %o as %o', async (reported, autoSlice, expected) => {
+      arrange({ backupSeedProtocolVersion: expected === 2 ? 1 : 2 });
       const set = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
       updateMock.mockReturnValue({ set });
-      const resp = await beat({ ...minimalHeartbeatBody, backupSeedProtocolVersion: reported });
+      const resp = await beat({ ...minimalHeartbeatBody, backupSeedProtocolVersion: reported, backupSeedAutoSlice: autoSlice });
       expect(resp.status).toBe(200);
       expect(set).toHaveBeenCalledWith(expect.objectContaining({ backupSeedProtocolVersion: expected }));
+      const audits = (await regressionAudits()).map(a => a.details);
+      expect(audits).toEqual(expected === 2 || expected === null ? [] : [{ capability: 'seed', before: 2, after: expected }]);
+      if (expected === null) {
+        expect(await auditCalls()).toContainEqual([expect.anything(), expect.objectContaining({
+          details: { changes: expect.arrayContaining([{ field: 'backupSeedProtocolVersion', before: 2, after: null }]) },
+        })]);
+      }
+    });
+
+    it.each([
+      [1, true, 2], [1, undefined, 1], [null, undefined, null], [0, true, 0], [undefined, undefined, 0],
+    ] as const)('uses the carrying beat for seed delivery (%o, %o)', async (reported, autoSlice, expected) => {
+      arrange({ backupSeedProtocolVersion: expected === 2 ? 1 : 2 });
+      const { deliveryRefreshers } = await import('../../services/commandDelivery');
+      const refresh = vi.fn(async (payload: Record<string, unknown>) => payload);
+      deliveryRefreshers.seed_probe = refresh;
+      try {
+        claimPendingCommandsForDeviceMock.mockResolvedValueOnce([{
+          id: 'cmd-seed', deviceId: 'device-1', type: 'seed_probe', payload: {}, executedAt: new Date(),
+        }]);
+        const resp = await beat({ ...minimalHeartbeatBody, backupSeedProtocolVersion: reported, backupSeedAutoSlice: autoSlice });
+        expect(resp.status).toBe(200);
+        expect(refresh).toHaveBeenCalledWith({}, expect.objectContaining({ reportedBackupSeedProtocolVersion: expected }));
+      } finally {
+        delete deliveryRefreshers.seed_probe;
+      }
     });
 
     it.each([
@@ -8461,7 +8532,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
 
     const resp = await buildApp().request('/agents/device-1/heartbeat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-breeze-agent-session': 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' },
       body: JSON.stringify({
         ...minimalHeartbeatBody,
         securityCapabilities: { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2, pamReconciliationResetProtocolVersion: 1, pamUserNotifyProtocolVersion: 1 },
@@ -8475,7 +8546,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
     ]);
     expect(releaseClaimedCommandDeliveryMock).not.toHaveBeenCalled();
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(
-      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', undefined,
+      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa' }, 10, 'agent', undefined,
       { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2, pamReconciliationResetProtocolVersion: 1, pamUserNotifyProtocolVersion: 1 },
     );
   });
@@ -8511,7 +8582,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
 
     expect(resp.status).toBe(200);
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(
-      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 },
+      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: null },
       10,
       'agent',
       ['self_uninstall'],
@@ -9369,7 +9440,7 @@ describe('POST /agents/:id/heartbeat — device-remove uninstall drain (#3986)',
   async function drainBeat(body: unknown = richHeartbeatBody) {
     return buildDeviceDrainApp().request('/agents/device-1/heartbeat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-breeze-agent-session': 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' },
       body: JSON.stringify(body),
     });
   }
@@ -9398,7 +9469,7 @@ describe('POST /agents/:id/heartbeat — device-remove uninstall drain (#3986)',
     await drainBeat();
 
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledTimes(1);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', [
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa' }, 10, 'agent', [
       'self_uninstall',
     ]);
   });
@@ -10531,7 +10602,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
   async function parkedBeat(role: 'agent' | 'watchdog' = 'agent', body: unknown = richHeartbeatBody) {
     return buildParkedApp(role).request('/agents/device-1/heartbeat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-breeze-agent-session': 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' },
       body: JSON.stringify(role === 'watchdog' ? { ...(body as object), role: 'watchdog' } : body),
     });
   }
@@ -10566,7 +10637,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       await parkedBeat(role);
 
       expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledTimes(1);
-      expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, role, ['self_uninstall']);
+      expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa' }, 10, role, ['self_uninstall']);
     });
 
     it(`${role}: runs no ingest, config, upgrade, policy or trust resolution`, async () => {

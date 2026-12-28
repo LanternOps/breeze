@@ -16,7 +16,9 @@ const SITE_ID_2 = '12121212-1212-4121-8121-121212121212';
 vi.mock('../services/deviceGroupOwnership', async (original) => ({ ...await original<typeof import('../services/deviceGroupOwnership')>(), resolveOrgSessionPartnerId: vi.fn(), readPartnerGroupsForOrgSession: vi.fn(), findPartnerOwnedGroupIds: vi.fn().mockResolvedValue([]) }));
 vi.mock('../jobs/partnerGroupEvaluationJobs', () => ({ requestPartnerGroupEvaluationAfterCommit: vi.fn() }));
 vi.mock('../services/partnerGroupPreview', () => ({ previewPartnerGroup: vi.fn() }));
-vi.mock('../services/deviceGroupDelete', () => ({ deleteDeviceGroup: vi.fn(), DeviceGroupDeleteError: class extends Error {} }));
+vi.mock('../services/deviceGroupDelete', () => ({
+  deleteDeviceGroup: vi.fn(), DeviceGroupDeleteError: class extends Error {}, groupDeleteAuthorityRefusal: vi.fn(() => null),
+}));
 vi.mock('../services', () => ({}));
 
 vi.mock('../services/auditEvents', () => ({
@@ -28,6 +30,10 @@ vi.mock('../jobs/peripheralJobs', () => ({
 }));
 
 vi.mock('../services/filterEngine', () => ({
+  // Read by the request-rule check (requestRule.ts): no column kind here, so
+  // every value is kept as sent.
+  columnValueKind: vi.fn(() => null),
+  COLUMN_VALUE_PATTERNS: {},
   evaluateFilterWithPreview: vi.fn().mockResolvedValue({
     totalCount: 1,
     devices: [{
@@ -41,7 +47,10 @@ vi.mock('../services/filterEngine', () => ({
     evaluatedAt: new Date('2026-01-01')
   }),
   extractFieldsFromFilter: vi.fn().mockReturnValue(['osType']),
-  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] })
+  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] }),
+  FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {},
+  // Same class identity the route imports, so its `instanceof` check is real.
+  FilterValueError: class FilterValueError extends Error {}
 }));
 
 vi.mock('../services/groupMembership', async () => {
@@ -145,6 +154,7 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  hasSatisfiedMfa: vi.fn(() => true),
   requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
   isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
@@ -169,7 +179,7 @@ vi.mock('../middleware/auth', () => ({
 import { db } from '../db';
 import { writeRouteAudit } from '../services/auditEvents';
 import { authMiddleware } from '../middleware/auth';
-import { validateFilter } from '../services/filterEngine';
+import { FilterValueError, validateFilter } from '../services/filterEngine';
 import { resolveOrgSessionPartnerId, readPartnerGroupsForOrgSession, findPartnerOwnedGroupIds } from '../services/deviceGroupOwnership';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { previewPartnerGroup } from '../services/partnerGroupPreview';
@@ -334,7 +344,7 @@ describe('partner-owned groups W3', () => {
     setScope(scope); vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
     vi.mocked(deleteDeviceGroup).mockResolvedValue({group:makeGroup(),affectedDeviceIds:[DEVICE_ID]} as never);
     expect((await request('DELETE','/'+GROUP_ID)).status).toBe(200);
-    expect(deleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID,{partnerId:PARTNER_ID});
+    expect(deleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID,{partnerId:PARTNER_ID},{codeAuthority:expect.objectContaining({mfaSatisfied:true})});
     expect(schedulePeripheralPolicyDevice).toHaveBeenCalledWith(DEVICE_ID,'group_deleted');
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({orgId:null,action:'device_group.delete'}));
   });
@@ -382,7 +392,10 @@ describe('partner-owned groups W3', () => {
     expect(res.status).toBe(404);expect(await res.json()).toEqual({error:'Group not found'});
   });
 
-  it.each(['partner','organization'] as const)('orgId outside access retains %s partner definitions with zero members', async scope => {
+  // A partner-wide group counts its members in the caller's own organizations whatever
+  // `?orgId` says (#14316), so an out-of-access orgId neither drops the definition nor
+  // reaches the count.
+  it.each(['partner','organization'] as const)('orgId outside access retains %s partner definitions and counts only accessible organizations', async scope => {
     setScope(scope);
     if(scope === 'partner') vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
     else vi.mocked(db.select).mockReturnValueOnce(query([]) as never);
@@ -390,7 +403,7 @@ describe('partner-owned groups W3', () => {
     const res = await request('GET','?ownerScope=partner&orgId='+ORG_ID_2);
     expect(res.status).toBe(200);expect((await res.json()).data).toEqual([expect.objectContaining({id:GROUP_ID,deviceCount:0})]);
     const condition = new PgDialect().sqlToQuery(counts.where.mock.calls[0]?.[0]);
-    expect(condition.sql).toContain('false');
+    expect(condition.params).toContain(ORG_ID);expect(condition.params).not.toContain(ORG_ID_2);
   });
 
   it('default ownerScope selects only organizations; partner scope pins owner', async () => {
@@ -470,6 +483,14 @@ describe('partner-owned groups W3', () => {
     const res = await request('DELETE','/'+GROUP_ID);
     expect(res.status).toBe(403);expect(await res.json()).toEqual({error:'Access to this site denied'});
     expect(deleteDeviceGroup).not.toHaveBeenCalled();
+  });
+
+  it('preview answers a stored value its column cannot read with a 400 naming the field (#14387)', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
+    vi.mocked(previewPartnerGroup).mockRejectedValueOnce(new FilterValueError('siteId equals takes an id; "" is not one'));
+    const res = await request('POST','/'+GROUP_ID+'/preview');
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: ['siteId equals takes an id; "" is not one'] });
   });
 
   it('preview timeout before any completed org uses the shared timeout response', async () => {

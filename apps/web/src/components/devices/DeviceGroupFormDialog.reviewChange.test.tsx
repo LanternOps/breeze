@@ -83,7 +83,7 @@ function signIn(permissions: Array<[string, string]> = [['devices', 'read'], ['d
 }
 
 async function openAndSave(group: DeviceGroupFormGroup, onSaved = vi.fn()) {
-  render(<DeviceGroupFormDialog open mode="edit" devices={[]} group={group} onClose={vi.fn()} onSaved={onSaved} />);
+  render(<DeviceGroupFormDialog open mode="edit" group={group} onClose={vi.fn()} onSaved={onSaved} />);
   await settle();
   await userEvent.click(screen.getByTestId('group-form-submit'));
   return onSaved;
@@ -174,7 +174,7 @@ describe('DeviceGroupFormDialog review-change confirmation', () => {
     const onSaved = vi.fn();
     const onClose = vi.fn();
     serve([confirmationRequired([enterChange])]);
-    render(<DeviceGroupFormDialog open mode="edit" devices={[]} group={orgGroup} onClose={onClose} onSaved={onSaved} />);
+    render(<DeviceGroupFormDialog open mode="edit" group={orgGroup} onClose={onClose} onSaved={onSaved} />);
     await settle();
     await userEvent.click(screen.getByTestId('group-form-submit'));
 

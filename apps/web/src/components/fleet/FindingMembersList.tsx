@@ -48,6 +48,7 @@ export function FindingMembersList({ findingId, orgId }: FindingMembersListProps
       extraColumns={columns}
       defaultColumns={FINDING_MEMBERS_DEFAULT_COLUMNS}
       handlers={{}}
+      rowSelection={false}
       messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
       emptyState={
         <p className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="finding-members-empty">

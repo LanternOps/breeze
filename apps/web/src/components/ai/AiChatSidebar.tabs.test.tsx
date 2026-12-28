@@ -258,7 +258,7 @@ describe('AiChatSidebar tabs: a direct session or Wisp', () => {
     expect(tab('wisp')).toHaveAttribute('tabindex', '-1');
     fireEvent.keyDown(tab('session'), { key: 'ArrowRight' });
     await waitFor(() => expect(selectPanelTab).toHaveBeenCalledWith('wisp', expect.objectContaining({ grantId: 'grant-1' })));
-    expect(tab('wisp')).toHaveFocus();
+    await waitFor(() => expect(tab('wisp')).toHaveFocus());
   });
 
   it('New conversation on the direct session stays direct, even with an active grant', async () => {

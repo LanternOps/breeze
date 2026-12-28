@@ -5,7 +5,12 @@
  * reboot commands via the existing command queue infrastructure.
  */
 
-import { queueCommandForExecution, queueCommandForExecutionWithSystemPrecheck } from './commandQueue';
+import {
+  queueCommandForExecution,
+  queueCommandForExecutionWithSystemPrecheck,
+  type CommandDispatchRefusal,
+  type QueueCommandForExecutionResult,
+} from './commandQueue';
 import { checkDeviceMaintenanceWindow, resolvePatchConfigForDevice } from './featureConfigResolver';
 import { captureException } from './sentry';
 import { rebootPromptTextSchemas } from '@breeze/shared/validators';
@@ -344,8 +349,18 @@ export interface RebootEvaluation {
 export interface RebootResult {
   success: boolean;
   error?: string;
+  /**
+   * The dispatch seam's refusal class, when it refused (#13202). Lets a caller
+   * tell an expected skip (`bitlocker_agent_too_old`: the device's patch policy
+   * suspends BitLocker before restarts and its agent cannot) from a fault.
+   */
+  refusal?: CommandDispatchRefusal;
+  /** On a `bitlocker_agent_too_old` refusal, the versions it compared (#13202). */
+  bitlockerAgent?: { agentVersion: string | null; minAgentVersion: string };
   /** The delay actually dispatched, so the caller can record it on the job. */
   delayMinutes?: number;
+  /** Only for `deferDelivery`: pushes the queued row. See `QueueCommandForExecutionResult.deliver`. */
+  deliver?: QueueCommandForExecutionResult['deliver'];
 }
 
 export type RebootPolicy = 'never' | 'if_required' | 'always' | 'maintenance_window';
@@ -448,8 +463,23 @@ export async function executeReboot(
     deadlineAction?: 'hold';
     /** Echoed back on the heartbeat as `rebootStatus.source`. Defaults to `patch_job`. */
     source?: 'patch_job' | 'oem_updates';
+    /**
+     * #13202. The patch job this restart finishes, added to the payload as
+     * `patchJobId` so the agent's BitLocker report on the restart can be
+     * recorded on the job (services/patchRestartHold.ts). Only the patch job
+     * finalizer passes it; other callers' payloads carry no key.
+     */
+    patchJobId?: string;
   } & (
-    | { commitBeforeDelivery?: false }
+    | {
+        commitBeforeDelivery?: false;
+        /**
+         * Write the row through the caller's open transaction and return `deliver`
+         * for the caller to run once that has committed (#14401), instead of pushing
+         * it from inside the transaction.
+         */
+        deferDelivery?: boolean;
+      }
     | {
         /**
          * Commit the row on its own short transaction, then push it. For a caller with
@@ -510,6 +540,9 @@ export async function executeReboot(
     ...rebootPromptPayload(promptText),
     // #11065 W06. Additive and only present for a hold.
     ...(hold ? { deadlineAction: 'hold' as const } : {}),
+    // #13202. Additive and only present for a patch job's restart; the agent
+    // ignores it.
+    ...(options.patchJobId ? { patchJobId: options.patchJobId } : {}),
   };
   const result = options.commitBeforeDelivery
     ? await queueCommandForExecutionWithSystemPrecheck(deviceId, 'schedule_reboot', payload, {
@@ -517,11 +550,17 @@ export async function executeReboot(
       })
     : await queueCommandForExecution(deviceId, 'schedule_reboot', payload, {
         expectedOrgId: options.expectedOrgId,
+        ...(options.deferDelivery ? { deferDelivery: true } : {}),
       });
 
   if (result.error) {
-    return { success: false, error: result.error };
+    return {
+      success: false,
+      error: result.error,
+      ...(result.refusal ? { refusal: result.refusal } : {}),
+      ...(result.bitlockerAgent ? { bitlockerAgent: result.bitlockerAgent } : {}),
+    };
   }
 
-  return { success: true, delayMinutes };
+  return { success: true, delayMinutes, ...(result.deliver ? { deliver: result.deliver } : {}) };
 }

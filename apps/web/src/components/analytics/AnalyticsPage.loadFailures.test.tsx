@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AnalyticsPage from './AnalyticsPage';
@@ -6,7 +6,11 @@ import { fetchWithAuth } from '../../stores/auth';
 
 // `AnalyticsPage`, `QueryBuilder` and `DashboardGrid` all read the API through
 // this one helper, so mocking it here controls every request the page makes.
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } })
+}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -18,6 +22,9 @@ class ResizeObserverStub {
   disconnect() {}
 }
 (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = ResizeObserverStub;
+
+// jsdom lays nothing out: without a width the tab strip folds into "More".
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1200 });
 
 const jsonResponse = (
   payload: unknown,
@@ -88,7 +95,7 @@ const routeFetch = (overrides: Record<string, () => Response> = {}) => {
       return jsonResponse({ data: [{ name: 'Windows 11', value: 7 }] });
     }
     if (url.startsWith('/alerts/summary')) {
-      return jsonResponse({ data: { bySeverity: { critical: 1, high: 2, medium: 0, low: 0 } } });
+      return jsonResponse({ data: { openBySeverity: { critical: 1, high: 2, medium: 0, low: 0 } } });
     }
     if (url.startsWith('/devices')) return jsonResponse({ data: [{ id: 'device-1' }] });
     return jsonResponse({});
@@ -134,6 +141,50 @@ describe('AnalyticsPage load failures', () => {
     await waitForLoadedPage();
 
     expect(screen.getByText('Unable to load: alerts')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['performance', '/metrics/trends'],
+    ['os', '/analytics/os-distribution'],
+    ['alerts', '/alerts/summary'],
+    ['analytics', '/analytics/executive-summary'],
+  ])('a failed read of %s is said in its card, not as "No data available", and Retry reads again', async (source, url) => {
+    routeFetch({ [url]: () => jsonResponse({}, { status: 500 }) });
+    render(<AnalyticsPage />);
+    await screen.findByText(/^Updated /);
+    const said = screen.getByTestId(`analytics-${source}-error`);
+    expect(said).toHaveTextContent('This data could not be loaded');
+    expect(within(said.closest('.shadow-xs') as HTMLElement).queryByText('No data available')).toBeNull();
+
+    routeFetch();
+    fireEvent.click(screen.getByTestId(`analytics-${source}-error-retry`));
+    await waitFor(() => expect(screen.queryByTestId(`analytics-${source}-error`)).toBeNull());
+  });
+
+  it('a refused read is "Access denied" in its card, and nothing offers Retry', async () => {
+    routeFetch({ '/analytics/os-distribution': () => jsonResponse({ error: 'Forbidden' }, { status: 403 }) });
+    render(<AnalyticsPage />);
+    await waitForLoadedPage();
+    expect(screen.getByTestId('analytics-os-error')).toHaveTextContent('Access denied');
+    expect(screen.getByText('Unable to load: os')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('is one "Access denied" when every read is refused', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ error: 'Forbidden' }, { status: 403 }));
+    render(<AnalyticsPage />);
+    expect(await screen.findByTestId('analytics-no-access')).toHaveTextContent('Access denied');
+    expect(screen.getAllByText('Access denied')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByText('No data available')).toBeNull();
+  });
+
+  it('a failed list of agreements is said on the SLA tab', async () => {
+    routeFetch({ '/analytics/sla': () => jsonResponse({}, { status: 500 }) });
+    render(<AnalyticsPage />);
+    await waitForLoadedPage();
+    openSlaTab();
+    expect(screen.getByTestId('analytics-sla-error')).toHaveTextContent('This data could not be loaded');
   });
 
   it('reports a failed device list instead of silently reading as an empty fleet', async () => {

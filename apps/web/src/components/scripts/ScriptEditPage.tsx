@@ -1,17 +1,29 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, History, Copy } from 'lucide-react';
+import { History, Copy, Play, Trash2 } from 'lucide-react';
 import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './ScriptForm';
 import { mappingToRows } from './ScriptFormSchema';
 import ScriptProvenancePanel from './ScriptProvenancePanel';
-import { fetchWithAuth } from '../../stores/auth';
+import ScriptExecutionModal from './ScriptExecutionModal';
+import { useRunSites } from './useRunSites';
+import { followRun } from './followRun';
+import type { ScriptParameter } from './ScriptFormSchema';
+import type { Script } from './ScriptList';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { PageHeader } from '../shared/PageHeader';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { RecordState } from '../shared/record';
+import { loadErrorFromThrown, readBody, StateRegion, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
-import { getJwtClaims } from '@/lib/authScope';
-import { runAction, handleActionError } from '@/lib/runAction';
+import { useJwtClaims } from '@/lib/authScope';
+import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { cloneScript } from '@/lib/api/scripts';
+import { usePermissions } from '@/lib/permissions';
+import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
+import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { draftPrompt, takeScriptDraft } from '@/lib/scriptDraftHandoff';
 import { useScriptAiStore } from '@/stores/scriptAiStore';
 import Breadcrumbs from '../layout/Breadcrumbs';
@@ -19,7 +31,6 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 
 type ScriptEditPageProps = {
@@ -32,15 +43,36 @@ type ScriptScope = {
   isSystem: boolean;
 };
 
+type StoredScript = Script & { parameters?: ScriptParameter[]; content?: string };
+
 export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
   const { t } = useTranslation('scripts');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  return (
+    <StateRegion label={t('scriptEditPage.object')}>
+      <ScriptEditor scriptId={scriptId} />
+    </StateRegion>
+  );
+}
+
+function ScriptEditor({ scriptId }: ScriptEditPageProps) {
+  const { t } = useTranslation('scripts');
   const [script, setScript] = useState<ScriptFormValues | null>(null);
   const [scriptScope, setScriptScope] = useState<ScriptScope | null>(null);
-  const [loading, setLoading] = useState(!!scriptId);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | LoadError>(scriptId ? 'loading' : 'ready');
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+
+  const [dirty, setDirty] = useState(false);
+  const [running, setRunning] = useState<StoredScript | null>(null);
+  const runSites = useRunSites(running);
+  const [asksDelete, setAsksDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  // The name as it is stored: a save before a test run stays on this page.
+  const [storedName, setStoredName] = useState<string>();
+  const { can } = usePermissions(); // UX gates; the API enforces them
+  const mayWritePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
 
   const isNew = !scriptId;
   // Read-once hand-off from a research draft request; new scripts only.
@@ -51,24 +83,27 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
     useScriptAiStore.getState().setDraftInput(draftPrompt(draft));
   }, [draft]);
   const { organizations } = useOrgStore();
-  const { scope: jwtScope } = getJwtClaims();
+  const jwt = useJwtClaims();
+  const jwtScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
 
+  // An answer that a newer read has overtaken is dropped.
+  const readSeq = useRef(0);
   const fetchScript = useCallback(async () => {
     if (!scriptId) return;
 
+    const mine = ++readSeq.current;
     try {
-      setLoading(true);
-      setError(undefined);
+      setLoadState('loading');
       const response = await fetchWithAuth(`/scripts/${scriptId}`);
-      if (!response.ok) {
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        throw new Error(stableT('scriptEditPage.errors.fetch'));
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return;
       }
-      const data = await response.json();
-      const scriptData = data.script ?? data;
+      const data = await readBody<any>(response);
+      if (mine !== readSeq.current) return;
+      const scriptData = data?.script ?? data;
+      // Without the script the form would open empty, and Save would write that over the stored one.
+      if (typeof scriptData?.name !== 'string') throw new Error('script: the answer came without it');
       const scopeOrgId: string | null = scriptData.orgId ?? null;
       setScript({
         name: scriptData.name,
@@ -92,23 +127,25 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
         availability: scopeOrgId ? 'org' : 'partner',
         orgId: scopeOrgId ?? undefined,
       });
+      setStoredName(scriptData.name);
       setScriptScope({
         orgId: scopeOrgId,
         partnerId: scriptData.partnerId ?? null,
         isSystem: scriptData.isSystem ?? false,
       });
+      setLoadState('ready');
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('scriptEditPage.errors.generic'));
-    } finally {
-      setLoading(false);
+      if (mine !== readSeq.current) return;
+      const failure = loadErrorFromThrown(err);
+      if (failure) setLoadState(failure); // none: the session ended, and the auth redirect handles it
     }
-  }, [scriptId, stableT]);
+  }, [scriptId]);
 
   useEffect(() => {
     fetchScript();
   }, [fetchScript]);
 
-  const handleSubmit = async (values: ScriptSubmitValues, options?: { navigate?: boolean }) => {
+  const handleSubmit = async (values: ScriptSubmitValues) => {
     setSubmitting(true);
     setError(undefined);
 
@@ -147,21 +184,13 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
         }
       }
 
-      const response = await fetchWithAuth(url, {
-        method,
-        body: JSON.stringify(payload)
+      await runAction({
+        request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
+        errorFallback: t('scriptEditPage.errors.save'),
+        successMessage: isNew ? t('scriptEditPage.toast.created') : t('scriptEditPage.toast.saved'),
+        onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-
-      if (!response.ok) {
-        let errorMessage = t('scriptEditPage.errors.save');
-        try {
-          const data = await response.json();
-          if (data.error) errorMessage = data.error;
-        } catch { /* non-JSON response body (e.g. proxy error page) */ }
-        throw new Error(errorMessage);
-      }
-
-      showToast({ type: 'success', message: isNew ? t('scriptEditPage.toast.created') : t('scriptEditPage.toast.saved') });
+      setStoredName(values.name);
       // Keep the local scope in sync after an in-place save that re-scoped the
       // script — a later save would otherwise compare against the stale scope,
       // strip the availability fields as "unchanged", and silently leave the
@@ -169,11 +198,12 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
       if (!isNew && payload.availability !== undefined) {
         setScriptScope(prev => prev ? { ...prev, orgId: payload.orgId ?? null } : prev);
       }
-      // Test-run saves stay in the editor (navigate: false); the explicit Save
-      // button keeps its return-to-list behavior.
-      if (options?.navigate !== false) void navigateTo('/scripts');
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('scriptEditPage.errors.generic'));
+      handleActionError(err, t('scriptEditPage.errors.save'));
+      // It stays beside Save, where the form is long and the toast is gone by then.
+      if (!(err instanceof ActionError && err.status === 401)) {
+        setError(err instanceof ActionError ? err.message : t('scriptEditPage.errors.save'));
+      }
       throw err; // re-throw so ScriptForm knows the save failed
     } finally {
       setSubmitting(false);
@@ -209,72 +239,124 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
     }
   };
 
-  usePageItemName(script?.name);
+  // The categories typed for other scripts are choices here too.
+  const [categories, setCategories] = useState<{ names: string[]; unread: boolean }>({ names: [], unread: false });
+  const readCategories = useCallback(async () => {
+    try {
+      const { data } = await fetchAllScripts<Script>();
+      setCategories({ names: [...new Set(data.map((row) => row.category).filter(Boolean))].sort(), unread: false });
+    } catch (err) {
+      console.warn('[ScriptEditPage] could not read the categories of the scripts', err);
+      setCategories((prev) => ({ ...prev, unread: true }));
+    }
+  }, []);
+  useEffect(() => { void readCategories(); }, [readCategories]);
 
-  if (loading) {
+  const runAsked = useRef(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const handleRun = async () => {
+    if (!scriptId || runAsked.current) return;
+    runAsked.current = true;
+    try {
+      // The run takes the stored script, so the dialog shows that one: a test run can have saved it since.
+      const body = await readBody<{ script?: StoredScript } & StoredScript>(await fetchWithAuth(`/scripts/${scriptId}`));
+      // Changed meanwhile: the button is off now, and the line below it says why.
+      if (!dirtyRef.current) setRunning(body.script ?? body);
+    } catch (err) {
+      console.warn('[ScriptEditPage] could not read the script to run', err);
+      if (loadErrorFromThrown(err)) showToast({ type: 'error', message: t('scriptEditPage.errors.fetch') });
+    } finally {
+      runAsked.current = false;
+    }
+  };
+
+  const handleExecute = async (
+    id: string,
+    target: ScriptRunTarget,
+    parameters: Record<string, string | number | boolean>,
+    runAs: 'system' | 'user',
+  ): Promise<ScriptExecuteResult> => {
+    // A failure is thrown to the dialog, which shows it.
+    const result = await postScriptExecute(id, target, parameters, runAs, t('scriptsPage.errors.execute'));
+    followRun(id, target, result);
+    return result;
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/scripts/${scriptId}`, { method: 'DELETE' }),
+        errorFallback: t('scriptsPage.errors.delete'),
+        successMessage: t('scriptsPage.toast.deleted', { name: storedName }),
+        onUnauthorized: () => void navigateTo('/login', { replace: true }),
+      });
+      setDeleted(true);
+    } catch (err) {
+      handleActionError(err, t('scriptsPage.errors.deleteTryAgain'));
+    } finally {
+      setDeleting(false);
+      setAsksDelete(false);
+    }
+  };
+  // Once the form is gone: it would ask about unsaved changes of a script that is no more.
+  useEffect(() => { if (deleted) void navigateTo('/scripts'); }, [deleted]);
+
+  usePageItemName(isNew ? undefined : storedName);
+
+  if (deleted) return null;
+
+  if (scriptId && loadState !== 'ready') {
+    const refused = typeof loadState === 'object' && loadState.kind === 'forbidden';
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('scriptEditPage.loading')}</p>
-        </div>
-      </div>
+      <RecordState
+        id={scriptId}
+        object={t('scriptEditPage.object')}
+        home={{ href: '/scripts', label: t('scriptEditPage.actions.backToScripts') }}
+        copy={{ errorTitle: t('scriptEditPage.errors.fetch') }}
+        status={loadState}
+        onRetry={refused ? undefined : () => void fetchScript()}
+        testId="script"
+      />
     );
   }
 
-  if (error && !script && !isNew) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <div className="mt-4 flex justify-center gap-3">
-          <a
-            href="/scripts"
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-          >
-            {t('scriptEditPage.actions.backToScripts')}
-          </a>
-          <button
-            type="button"
-            onClick={fetchScript}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            {t('common:actions.retry')}
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const mayRun = !isNew && can('scripts', 'execute');
+  // A built-in script is read-only, and one of all organizations takes the right to those.
+  const mayDelete = can('scripts', 'delete') && scriptScope !== null && !scriptScope.isSystem
+    && (scriptScope.orgId !== null || mayWritePartnerWide);
 
   return (
     <div className="space-y-6" data-testid="script-edit-page">
       <Breadcrumbs items={[
         { label: t('scriptEditPage.breadcrumb.scripts'), href: '/scripts' },
-        { label: isNew ? t('scriptEditPage.breadcrumb.new') : (script?.name || t('scriptEditPage.breadcrumb.edit')) }
+        { label: isNew ? t('scriptEditPage.breadcrumb.new') : (storedName || t('scriptEditPage.breadcrumb.edit')) }
       ]} />
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-4">
-          <a
-            href="/scripts"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border hover:bg-muted"
-            aria-label={t('scriptEditPage.actions.backToScripts')}
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </a>
-          <h1 className="text-xl font-semibold tracking-tight">
-            {isNew ? t('scriptEditPage.title.new') : (script?.name || t('scriptEditPage.title.edit'))}
-          </h1>
-          {!isNew && scriptScope && (
-            <ScopeBadge
-              orgId={scriptScope.orgId}
-              partnerId={scriptScope.partnerId}
-              isSystem={scriptScope.isSystem}
-              orgName={organizations.find(o => o.id === scriptScope.orgId)?.name}
-            />
-          )}
-        </div>
-        {!isNew && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
+      <PageHeader
+        title={isNew ? t('scriptEditPage.title.new') : (storedName || t('scriptEditPage.title.edit'))}
+        badge={!isNew && scriptScope && (
+          <ScopeBadge
+            orgId={scriptScope.orgId}
+            partnerId={scriptScope.partnerId}
+            isSystem={scriptScope.isSystem}
+            orgName={organizations.find(o => o.id === scriptScope.orgId)?.name}
+          />
+        )}
+        actions={!isNew && (
+          <>
+            {mayDelete && (
+              <button
+                type="button"
+                onClick={() => setAsksDelete(true)}
+                data-testid="script-page-delete"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+              >
+                <Trash2 className="h-4 w-4" />
+                {t('common:actions.delete')}
+              </button>
+            )}
+            {can('scripts', 'write') && <button
               type="button"
               onClick={() => void handleDuplicate()}
               disabled={duplicating}
@@ -282,7 +364,7 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
             >
               <Copy className="h-4 w-4" />
               {t('scriptEditPage.actions.duplicate')}
-            </button>
+            </button>}
             <a
               href={`/scripts/${scriptId}/executions`}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
@@ -290,20 +372,33 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
               <History className="h-4 w-4" />
               {t('scriptEditPage.actions.executionHistory')}
             </a>
-          </div>
+            {mayRun && (
+              <button
+                type="button"
+                onClick={() => void handleRun()}
+                disabled={dirty}
+                aria-describedby={dirty ? 'script-page-run-unsaved' : undefined}
+                data-testid="script-page-run"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Play className="h-4 w-4" />
+                {t('scriptEditPage.actions.run')}
+              </button>
+            )}
+          </>
         )}
-      </div>
-
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
+      />
+      {mayRun && dirty && (
+        <p id="script-page-run-unsaved" role="status" data-testid="script-page-run-unsaved" className="text-sm text-muted-foreground md:text-right">
+          {t('scriptEditPage.runUnsaved')}
+        </p>
       )}
 
       {!isNew && scriptId && <ScriptProvenancePanel scriptId={scriptId} />}
 
       <ScriptForm
         onSubmit={handleSubmit}
+        onSaved={() => void navigateTo('/scripts')}
         onCancel={handleCancel}
         defaultValues={script || (draft ? {
           name: draft.title,
@@ -311,10 +406,28 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
           osTypes: draft.language === 'bash' ? ['linux', 'macos'] : draft.language === 'python' ? ['windows', 'linux', 'macos'] : ['windows'],
         } : undefined)}
         submitLabel={isNew ? t('scriptEditPage.actions.create') : t('scriptEditPage.actions.saveChanges')}
+        saveError={error}
+        onDirtyChange={setDirty}
+        categories={categories.names}
+        categoriesUnread={categories.unread ? readCategories : undefined}
         loading={submitting}
         isNew={isNew}
         isSystemScript={scriptScope?.isSystem ?? false}
         scriptId={scriptId}
+      />
+
+      {running && (
+        <ScriptExecutionModal script={running} {...runSites} isOpen onClose={() => setRunning(null)} onExecute={handleExecute} />
+      )}
+      <ConfirmDialog
+        open={asksDelete}
+        onClose={() => setAsksDelete(false)}
+        onConfirm={() => void handleDelete()}
+        title={t('scriptsPage.deleteDialog.title')}
+        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${storedName ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
+        confirmLabel={t('common:actions.delete')}
+        isLoading={deleting}
+        confirmTestId="script-page-delete-confirm"
       />
     </div>
   );

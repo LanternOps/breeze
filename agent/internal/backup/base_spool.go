@@ -24,21 +24,31 @@ import (
 // after every cursor in the join has finished. The workspace is reached only
 // through dir (its verified handles). The manifest download itself is staged
 // by manifestsource's defaults, exactly like fetchServerOwnedBase and every
-// live reader (the root object in the OS temp directory, v4 parts in a
-// private manifest-reads slot under the helper's staging directory), never
+// live reader (the root object in private scratch, v4 parts in a
+// private manifest-reads slot under the same directory), never
 // by pathname inside the workspace.
 type baseSpoolOptions struct {
-	dir    *extsort.Dir
-	budget int
-	hash   func(string) uint64
+	auto             *autoSelection
+	scratch          string
+	ordinaryOrder    bool  // retain the last manifest ordinal for incremental comparisons
+	ordinaryFallback *bool // set only for the first slice without an open series
+	checkpoint       bool
+	dir              *extsort.Dir
+	budget           int
+	hash             func(string) uint64
 }
 
 type baseSpool struct {
+	names      *autoSelection
+	excluded   func(string, string) bool
+	checkpoint bool
+	metadata   *Snapshot
 	// Selection happens during preflight, but is reported after the scan.
 	legacyTimestamp            time.Time
 	candidates, skippedForeign int
 	id                         string
 	count                      uint64
+	filesOnly                  int64
 	entries                    *extsort.Sorter
 	tainted                    taintedOrdinals
 	spilled                    bool
@@ -53,6 +63,13 @@ func (s *baseSpool) Drain(visit func(SnapshotFile) error) error {
 	emit := func() error {
 		if last == nil {
 			return nil
+		}
+		if s.checkpoint {
+			entry, _, err := decodeCheckpoint(last, s.names.entryKey)
+			if err != nil {
+				return err
+			}
+			return visit(entry)
 		}
 		var f SnapshotFile
 		if err := json.Unmarshal(last[12+len(walkKey(last)):], &f); err != nil {
@@ -71,6 +88,17 @@ func (s *baseSpool) Drain(visit func(SnapshotFile) error) error {
 		}
 		if s.tainted.has(ordinal) {
 			return nil
+		}
+		// Apply the current policy before collapsing duplicates. An
+		// excluded copy under one root cannot cover another root.
+		if s.excluded != nil {
+			f, _, err := decodeCheckpoint(record, s.names.entryKey)
+			if err != nil {
+				return err
+			}
+			if s.excluded(string(key), f.SeedRoot) {
+				return nil
+			}
 		}
 		if last != nil && !bytes.Equal(key, walkKey(last)) {
 			if err := emit(); err != nil {
@@ -185,12 +213,19 @@ func (o baseSpoolOptions) builder() *baseBuilder {
 		budget = extsort.DefaultBudget
 	}
 	budget = max(1, budget/2)
-	return &baseBuilder{baseSpool: baseSpool{entries: o.dir.New(budget, walkLess)}, paths: newPathTaint(o.dir, budget, o.hash)}
+	less := walkLess
+	if o.checkpoint && !o.ordinaryOrder {
+		less = checkpointLess
+	}
+	return &baseBuilder{baseSpool: baseSpool{names: o.auto, checkpoint: o.checkpoint, entries: o.dir.New(budget, less)}, paths: newPathTaint(o.dir, budget, o.hash)}
 }
 
 func (b *baseBuilder) keep(f *SnapshotFile) bool {
 	if b.err != nil {
 		return false
+	}
+	if f.Kind != KindDir {
+		b.filesOnly++
 	}
 	if b.adoption != nil {
 		b.err = b.adoption.Append(*f)
@@ -202,11 +237,19 @@ func (b *baseBuilder) keep(f *SnapshotFile) bool {
 		b.err = err
 		return false
 	}
-	key := journalEntryKey(*f)
-	record := make([]byte, 0, 12+len(key)+len(raw))
+	key := b.names.entryKey(*f)
+	size := 12 + len(key) + len(raw)
+	if b.checkpoint {
+		size += 4 + len(f.BackupPath)
+	}
+	record := make([]byte, 0, size)
 	record = walkOrder.AppendUint32(record, uint32(len(key)))
 	record = append(record, key...)
 	record = walkOrder.AppendUint64(record, b.count)
+	if b.checkpoint {
+		record = walkOrder.AppendUint32(record, uint32(len(f.BackupPath)))
+		record = append(record, f.BackupPath...)
+	}
 	if b.err = b.entries.Add(append(record, raw...)); b.err == nil {
 		b.err = b.paths.add(f.BackupPath)
 	}
@@ -219,6 +262,9 @@ func (b *baseBuilder) finish(candidate *Snapshot, why string, err error) (*baseS
 		return nil, why, errors.Join(b.err, err, b.entries.Close(), b.paths.sorted.Close())
 	}
 	b.id = candidate.ID
+	if b.checkpoint {
+		b.metadata = candidate
+	}
 	b.spilled = b.spilled || b.entries.Spilled() || b.paths.sorted.Spilled()
 	b.tainted, err = b.paths.finish()
 	if err != nil {
@@ -233,9 +279,20 @@ const baseFallbackIndexFailed = "base_index_failed"
 func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider, id, identity string, att *BaseAttestation) (*baseSpool, string, error) {
 	b := o.builder()
 	download := &baseDownload{BackupProvider: p}
-	candidate, why, err := readServerOwnedBase(ctx, download, id, identity, att, true, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
-		return o.decodeBase(src, b, true)
+	var openedRoot, ordinaryLayoutMismatch bool
+	candidate, why, err := readServerOwnedBase(ctx, download, id, identity, att, true, o.auto, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+		openedRoot = true
+		decoded, decodeErr := o.decodeBase(src, b, true)
+		if o.ordinaryFallback != nil && decodeErr == nil {
+			ordinaryLayoutMismatch = decoded.ID == id && decoded.BackupIdentity != identity && decoded.CoverageKind == ""
+		}
+		return decoded, decodeErr
 	})
+	// Only a missing root permits fallback. A missing segment could
+	// belong to a checkpoint that we never finished decoding.
+	if o.ordinaryFallback != nil {
+		*o.ordinaryFallback = (!openedRoot && errors.Is(err, providers.ErrObjectNotFound)) || (err == nil && candidate == nil && ordinaryLayoutMismatch)
+	}
 	// keep cannot return an error through the manifest visitor. An unusable
 	// index still permits a full backup, just as in legacy mode.
 	if b.err != nil {
@@ -335,6 +392,7 @@ func (o baseSpoolOptions) legacy(ctx context.Context, p providers.BackupProvider
 	}
 	// A concurrent replacement invalidates the entire ordering, including
 	// which snapshot belongs to this identity. Re-list at most once.
+	o.scratch = backupScratch(ctx)
 	s, why, err := o.selectLegacy(p, identity)
 	if errors.Is(err, manifestsource.ErrRootMismatch) {
 		s, why, err = o.selectLegacy(p, identity)
@@ -394,7 +452,7 @@ func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, exp
 	// needs a writer-based provider download (DownloadTo(ctx, key, io.Writer)
 	// into a file created through the run root), not a pathname.
 	download := &baseDownload{BackupProvider: p}
-	src, err := manifestsource.OpenManifest(download, path.Base(path.Dir(key)), manifestsource.Options{Key: key, Expected: expected})
+	src, err := manifestsource.OpenManifest(download, path.Base(path.Dir(key)), runManifestOptions(o.scratch, key, expected))
 	if err != nil {
 		if diskErr := download.stagingError(err); diskErr != nil {
 			return out, diskErr
@@ -423,6 +481,13 @@ func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, exp
 	return baseCandidate{key, s.ID, s.BackupIdentity, s.Timestamp, digest}, nil
 }
 
+func (o baseSpoolOptions) reader(src *manifestsource.ManifestSource) io.Reader {
+	if o.auto != nil && o.auto.ctx != nil {
+		return &ctxReader{ctx: o.auto.ctx, r: src}
+	}
+	return src
+}
+
 // A single-object manifest can contain repeated files members. The standard
 // decoder reuses slots in the old slice, including fields omitted from the
 // replacement, until null or [] clears it. Replay only such manifests by
@@ -433,7 +498,7 @@ func (o baseSpoolOptions) decodeBase(src *manifestsource.ManifestSource, b *base
 		keep = b.keep
 	}
 	if src.Format != "single" {
-		return decodeSnapshotManifest(src, keep)
+		return decodeSnapshotManifest(o.reader(src), keep)
 	}
 	return o.decodeSingleBase(src, b, strict, false)
 }
@@ -445,7 +510,7 @@ func (o baseSpoolOptions) decodeSingleBase(src *manifestsource.ManifestSource, b
 		sorted = o.dir.New(o.budget, byOrdinal)
 		defer func() { err = errors.Join(err, sorted.Close()) }()
 	}
-	d := json.NewDecoder(src)
+	d := json.NewDecoder(o.reader(src))
 	tok, err := d.Token()
 	if err != nil {
 		return nil, err

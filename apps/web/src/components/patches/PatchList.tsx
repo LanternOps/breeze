@@ -1,8 +1,5 @@
-import { useMemo, useState, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Search,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   ChevronDown,
   ChevronsUpDown,
@@ -20,11 +17,27 @@ import {
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
-import { FilterSelect } from '../shared/FilterSelect';
+import ReadFailed from '../shared/ReadFailed';
+import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromThrown } from '../shared/states';
 import { formatDateOnly } from '../../lib/dateOnly';
+import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
+import type { FilterBarState } from '../shared/filter/types';
+import { ListPager } from '../shared/list/ListPager';
+import { useListFocus } from '../shared/list/useListFocus';
+import { shownPage } from '../shared/list/usePagedRead';
+import PatchFilterBar from './PatchFilterBar';
+import { sourceLabel } from './patchListFilterCatalog';
+import { isApprovedByRing, listedStatus } from './patchListFilterQuery';
+import { DEFAULT_PATCH_PAGE_SIZE, PATCH_PAGE_SIZES, type PatchCatalog, type PatchListView, type PatchPageSize, type PatchSortKey, type TickedPatch } from './usePatchCatalog';
+import { showToast } from '../shared/Toast';
 import { usePatchSelection } from './usePatchSelection';
+import { tellApart, titlesApart } from './patchTellApart';
+import { PatchBulkApproveDialog } from './PatchBulkApproveDialog';
+import { PatchBulkDeclineDialog, type DeclineScope } from './PatchBulkDeclineDialog';
 import { PatchDevicesPopover, type LoadPatchDevices } from './PatchDevicesPopover';
+import { PATCH_CHIP, PATCH_SEVERITY_CHIP } from './patchChips';
 
 export type PatchSeverity = 'critical' | 'important' | 'moderate' | 'low' | 'unrated';
 export type PatchApprovalStatus = 'pending' | 'approved' | 'declined' | 'deferred';
@@ -48,6 +61,10 @@ export type Patch = {
   os: string;
   releaseDate: string;
   approvalStatus: PatchApprovalStatus;
+  /** When a deferral ends (ISO); null on a deferred patch: it waits until somebody decides. */
+  deferUntil?: string | null;
+  /** Pending only in the sense that nobody decided: the listed ring's own rules approve it. */
+  approvedByRing?: boolean;
   description?: string;
   vendor?: string | null;
   cveIds?: string[];
@@ -78,280 +95,284 @@ export type Patch = {
 };
 
 type PatchListProps = {
-  patches: Patch[];
+  /** The page of rows on screen, and what is known of the rest of the list. */
+  catalog: PatchCatalog;
+  /** The search, filter, order and page, as the address has them. */
+  view: PatchListView;
   onReview?: (patch: Patch) => void;
-  onDeploy?: (patch: Patch) => void;
+  /** Deploy on one approved row, or once for all ticked approved rows. Left out for a viewer who may not install. */
+  onDeploy?: (patches: TickedPatch[]) => void;
   onView?: (patch: Patch) => void;
   /** Unapprove/decline a single already-approved row (#5585) — opens the
    * approval modal preselected on 'decline', distinct from onReview (which
    * opens on 'approve' and is only offered for non-approved rows). */
   onUnapprove?: (patch: Patch) => void;
+  /** Runs after the confirmation, which names the ring or the partner it counts for. */
   onBulkApprove?: (patchIds: string[]) => Promise<void>;
-  onBulkDecline?: (patchIds: string[]) => Promise<void>;
+  /** Runs after the confirmation; `allRings` is the choice made there. */
+  onBulkDecline?: (patchIds: string[], scope: DeclineScope) => Promise<void>;
+  /** Name of the selected update ring, for the approve and decline confirmations. */
+  ring?: { id: string; name: string | null } | null;
   /** Set when the viewer may read patches but not approve, decline or defer
-   *  them (#14047): bulk approve/decline and row Unapprove render disabled,
+   *  them (#14047, #14309): bulk approve/decline and row Unapprove render disabled,
    *  with this as the reason in their title. */
   approvalDisabledReason?: string;
-  /** Initial rows-per-page; user can change it via the page-size selector. */
-  initialPageSize?: number;
-  loading?: boolean;
-  error?: string;
-  onRetry?: () => void;
+  /** A filter that is part of which list is read; the bar shows it as a chip, and Clear ends it too. */
+  hostFilter?: { label: string; testId: string; clear(): void };
+  /** The next step while there are no patches at all. */
+  onScan?: () => void;
+  scanning?: boolean;
   /** Loads the devices behind a row's outstanding count (#8728). The Devices
-   * column only renders when this is given — the ring view has no count. */
+   * column only renders when this is given. */
   loadPatchDevices?: LoadPatchDevices;
 };
 
 const severityConfig: Record<PatchSeverity, { labelKey: string; color: string }> = {
-  critical: { labelKey: 'patchList.severity.critical', color: 'bg-red-500/20 text-red-700 border-red-500/40' },
-  important: { labelKey: 'patchList.severity.important', color: 'bg-orange-500/20 text-orange-700 border-orange-500/40' },
-  moderate: { labelKey: 'patchList.severity.moderate', color: 'bg-yellow-500/20 text-yellow-700 border-yellow-500/40' },
-  low: { labelKey: 'patchList.severity.low', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40' },
-  unrated: { labelKey: 'patchList.severity.unrated', color: 'bg-muted text-muted-foreground border-border' }
+  critical: { labelKey: 'patchList.severity.critical', color: PATCH_SEVERITY_CHIP.critical },
+  important: { labelKey: 'patchList.severity.important', color: PATCH_SEVERITY_CHIP.important },
+  moderate: { labelKey: 'patchList.severity.moderate', color: PATCH_SEVERITY_CHIP.moderate },
+  low: { labelKey: 'patchList.severity.low', color: PATCH_SEVERITY_CHIP.low },
+  unrated: { labelKey: 'patchList.severity.unrated', color: PATCH_SEVERITY_CHIP.unrated }
 };
 
 const approvalConfig: Record<PatchApprovalStatus, { labelKey: string; color: string; icon: typeof CheckCircle }> = {
-  pending: { labelKey: 'patchList.approval.pending', color: 'bg-warning/15 text-warning border-warning/30', icon: Clock },
-  approved: { labelKey: 'patchList.approval.approved', color: 'bg-success/15 text-success border-success/30', icon: CheckCircle },
-  declined: { labelKey: 'patchList.approval.declined', color: 'bg-destructive/15 text-destructive border-destructive/30', icon: XCircle },
-  deferred: { labelKey: 'patchList.approval.deferred', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40', icon: Clock }
+  pending: { labelKey: 'patchList.approval.pending', color: PATCH_CHIP.warn, icon: Clock },
+  approved: { labelKey: 'patchList.approval.approved', color: PATCH_CHIP.good, icon: CheckCircle },
+  declined: { labelKey: 'patchList.approval.declined', color: PATCH_CHIP.bad, icon: XCircle },
+  deferred: { labelKey: 'patchList.approval.deferred', color: PATCH_CHIP.info, icon: Clock }
 };
 
 const formatDate = formatDateOnly;
 
-type SortKey = 'title' | 'severity' | 'source' | 'os' | 'releaseDate' | 'approvalStatus';
-type SortDir = 'asc' | 'desc';
+/** What `normalizePatch` gives for an operating system that is not known; a value to filter and sort by, not a text to show. */
+const UNKNOWN_OS = 'Unknown';
 
-const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
-const DEFAULT_PAGE_SIZE = 25;
-
-// Semantic ordering for severity / approval so a sort reflects priority rather
-// than raw alphabetical order of the enum value.
-//
-// Server-side sort: the API's sortBy=severity orders the resolved
-// `patch_severity` enum (routes/patches/list.ts), and Postgres sorts enums in
-// declaration order (critical, important, moderate, low, unknown) — the same
-// priority as this client-side rank. The web still sorts/paginates 100%
-// client-side and never sends sortBy/sortDir. Note that `os` and
-// `approvalStatus` are SortKeys here with no matching column in the API's
-// PATCH_SORT_COLUMNS — they can't be pushed down without server-side support.
-//
-// The "never disagree" claim has one limit: PatchesPage walks at most
-// PATCH_FETCH_MAX_PAGES x 200 = 5,000 patches. Past that the client holds only
-// the newest 5,000 by createdAt (and renders a truncation notice saying so), so
-// a server-side severity sort would rank a DIFFERENT subset than this one does.
-const severityRank: Record<PatchSeverity, number> = {
-  critical: 0,
-  important: 1,
-  moderate: 2,
-  low: 3,
-  unrated: 4
+// The name column takes the flexible width; secondary columns drop out below
+// the breakpoint where they would squeeze it to a few characters (#14316).
+// Severity, release and devices stay columns from 1400px (laptop width) up;
+// source and OS only from 1800px. Hidden fields repeat under the name.
+const WIDE_COLUMN = 'hidden min-[1400px]:table-cell';
+const COLUMN_CLASS: Partial<Record<PatchSortKey, string>> = {
+  title: 'min-w-[16rem] min-[1800px]:w-full',
+  severity: WIDE_COLUMN,
+  source: 'hidden min-[1800px]:table-cell',
+  os: 'hidden min-[1800px]:table-cell',
+  releaseDate: WIDE_COLUMN,
 };
 
-const approvalRank: Record<PatchApprovalStatus, number> = {
-  pending: 0,
-  deferred: 1,
-  approved: 2,
-  declined: 3
+type BulkAction = 'approve' | 'decline' | 'deploy';
+/**
+ * Which ticked patches each bulk button is about. Approving one that is decided
+ * already changes nothing. A decline is also the way to take an approval back
+ * (#5585). An approval ends a deferral, as the newer decision.
+ */
+const TAKES: Record<BulkAction, (patch: TickedPatch) => boolean> = {
+  approve: (patch) => patch.approvalStatus !== 'approved' && patch.approvalStatus !== 'declined',
+  decline: (patch) => patch.approvalStatus !== 'declined',
+  deploy: (patch) => patch.approvalStatus === 'approved',
 };
 
-function compareBySort(a: Patch, b: Patch, key: SortKey): number {
-  switch (key) {
-    case 'severity':
-      return severityRank[a.severity] - severityRank[b.severity];
-    case 'approvalStatus':
-      return approvalRank[a.approvalStatus] - approvalRank[b.approvalStatus];
-    case 'releaseDate': {
-      const at = new Date(a.releaseDate).getTime();
-      const bt = new Date(b.releaseDate).getTime();
-      const aValid = Number.isNaN(at) ? -Infinity : at;
-      const bValid = Number.isNaN(bt) ? -Infinity : bt;
-      return aValid - bValid;
-    }
-    default:
-      return String(a[key] ?? '').localeCompare(String(b[key] ?? ''), undefined, {
-        sensitivity: 'base'
-      });
-  }
+/** What a bulk question asks about, as it was when the button was pressed: the ticked patches it counts, and the ring it was asked in. */
+interface BulkQuestion {
+  kind: 'approve' | 'decline';
+  ids: string[];
+  /** The status of each patch that the check found and the question counts on. */
+  statuses: ReadonlyMap<string, ReturnType<typeof listedStatus>>;
+  /** Named in the question: a ticked patch can be on another page. */
+  titles: string[];
+  /** How many ticks were lost, because their patch was decided or removed since. */
+  lost: number;
+  approvedCount: number;
+  deferredUntil: Array<string | null>;
+  ring: NonNullable<PatchListProps['ring']> | null;
 }
 
 export default function PatchList({
-  patches,
+  catalog,
+  view,
   onReview,
   onDeploy,
   onView,
   onUnapprove,
   onBulkApprove,
   onBulkDecline,
+  ring = null,
   approvalDisabledReason,
-  initialPageSize = DEFAULT_PAGE_SIZE,
-  loading,
-  error,
-  onRetry,
+  hostFilter,
+  onScan,
+  scanning,
   loadPatchDevices
 }: PatchListProps) {
   const { t } = useTranslation('patches');
-  const [query, setQuery] = useState('');
-  const [severityFilter, setSeverityFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [osFilter, setOsFilter] = useState<string>('all');
-  const [sourceFilter, setSourceFilter] = useState<string>('all');
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(initialPageSize);
-  const [sortKey, setSortKey] = useState<SortKey | null>(null);
-  const [sortDir, setSortDir] = useState<SortDir>('asc');
-  const [bulkLoading, setBulkLoading] = useState(false);
+  const { filter, unreadableFilter, search, supports, held, sortKey, sortDir, update } = view;
+  const { patches, total, busy, outdated, error, scope: listKey } = catalog;
+  // A page after the last one has no rows: the pager is on its way to the last page.
+  const pastEnd = !error && patches.length === 0 && (total ?? 0) > 0;
+  const loading = catalog.loading || pastEnd || (outdated && patches.length === 0);
 
   // Clicking a header toggles direction when it's already the active sort,
-  // otherwise selects that column ascending. Resetting to page 1 keeps the
-  // user from landing on an out-of-range page after a re-sort.
-  const handleSort = useCallback((key: SortKey) => {
-    setSortKey(prevKey => {
-      if (prevKey === key) {
-        setSortDir(prevDir => (prevDir === 'asc' ? 'desc' : 'asc'));
-        return key;
-      }
-      setSortDir('asc');
-      return key;
-    });
-    setCurrentPage(1);
-  }, []);
+  // otherwise selects that column ascending; another order starts at page 1.
+  const handleSort = (key: PatchSortKey) =>
+    update({ sort: { key, dir: sortKey === key && sortDir === 'asc' ? 'desc' : 'asc' }, page: 1 });
 
-  const availableSources = useMemo(() => {
-    const sources = new Set(patches.map(patch => patch.source));
-    return Array.from(sources).sort();
-  }, [patches]);
+  const filtered = search !== '' || filter !== null || hostFilter !== undefined;
+  const clearFilters = () => {
+    update({ filter: null, search: '' });
+    hostFilter?.clear();
+  };
+  const barState: FilterBarState = {
+    filter,
+    setFilter: view.setFilter,
+    search,
+    setSearch: (next) => update({ search: next }),
+    clearFilters,
+    unreadable: unreadableFilter !== undefined,
+    unreadableFilter,
+    listKey,
+  };
 
-  const availableOs = useMemo(() => {
-    const osList = new Set(patches.map(patch => patch.os));
-    return Array.from(osList).sort();
-  }, [patches]);
-
-  const filteredPatches = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return patches.filter(patch => {
-      const matchesQuery =
-        normalizedQuery.length === 0
-          ? true
-          : patch.title.toLowerCase().includes(normalizedQuery) ||
-            patch.description?.toLowerCase().includes(normalizedQuery);
-      const matchesSeverity = severityFilter === 'all' ? true : patch.severity === severityFilter;
-      const matchesStatus = statusFilter === 'all' ? true : patch.approvalStatus === statusFilter;
-      const matchesOs = osFilter === 'all' ? true : patch.os === osFilter;
-      const matchesSource = sourceFilter === 'all' ? true : patch.source === sourceFilter;
-
-      return matchesQuery && matchesSeverity && matchesStatus && matchesOs && matchesSource;
-    });
-  }, [patches, query, severityFilter, statusFilter, osFilter, sourceFilter]);
-
-  const sortedPatches = useMemo(() => {
-    if (!sortKey) return filteredPatches;
-    const dirFactor = sortDir === 'asc' ? 1 : -1;
-    // Copy before sort so we don't mutate the memoized filtered array.
-    return [...filteredPatches].sort((a, b) => compareBySort(a, b, sortKey) * dirFactor);
-  }, [filteredPatches, sortKey, sortDir]);
-
-  const totalPages = Math.max(1, Math.ceil(sortedPatches.length / pageSize));
-  const startIndex = (currentPage - 1) * pageSize;
-  const paginatedPatches = sortedPatches.slice(startIndex, startIndex + pageSize);
-
-  const paginatedIds = useMemo(() => paginatedPatches.map(p => p.id), [paginatedPatches]);
-  // Every patch matching the active filters, across all pages PatchesPage
-  // managed to load — backs the "select all N matching" action so approving a
-  // >1-page result set doesn't require a select-all click per page (#3157). If
-  // the catalog was truncated at the fetch cap this is a subset of what truly
-  // matches; PatchesPage renders its truncation notice for exactly that case.
-  const matchingIds = useMemo(() => sortedPatches.map(p => p.id), [sortedPatches]);
-  const {
-    selectedIds,
-    allPageSelected,
-    somePageSelected,
-    allMatchingSelected,
-    selectAllMatching,
-    toggleSelect,
-    toggleSelectAll,
-    clearSelection,
-  } = usePatchSelection(paginatedIds, matchingIds);
-
-  const selectedPatches = useMemo(
-    () => patches.filter(p => selectedIds.has(p.id)),
-    [patches, selectedIds]
-  );
-
-  // Approve only makes sense for a not-yet-decided row (approving an already
-  // approved/declined row is a no-op the API doesn't need a bulk path for).
-  const selectedApprovableIds = useMemo(
-    () => selectedPatches.filter(p => p.approvalStatus !== 'approved' && p.approvalStatus !== 'declined').map(p => p.id),
-    [selectedPatches]
-  );
-
-  // Decline is meaningful for anything not already declined — INCLUDING
-  // approved rows (#5585: bulk decline used to exclude them entirely, which
-  // was the whole bug: there was no way to unapprove more than one patch at
-  // a time from the UI).
-  const selectedDeclinableIds = useMemo(
-    () => selectedPatches.filter(p => p.approvalStatus !== 'declined').map(p => p.id),
-    [selectedPatches]
-  );
-
-  const selectedApprovedIds = useMemo(
-    () => selectedPatches.filter(p => p.approvalStatus === 'approved').map(p => p.id),
-    [selectedPatches]
-  );
+  const { selected, selectedPatches, allPageSelected, somePageSelected, replace, toggleSelect, togglePage, clearSelection } =
+    usePatchSelection(patches, catalog.decision);
+  const countFor = useMemo(() => ({
+    approve: selectedPatches.filter(TAKES.approve).length,
+    decline: selectedPatches.filter(TAKES.decline).length,
+    deploy: selectedPatches.filter(TAKES.deploy).length,
+  }), [selectedPatches]);
 
   const [bulkError, setBulkError] = useState<string>();
+  const [asked, setAsked] = useState<BulkQuestion | null>(null);
+  /** The run that goes on, with what its question said: the list under it can be another one by now. */
+  const [running, setRunning] = useState<BulkQuestion | null>(null);
+  const bulkLoading = running !== null;
+  const question = running ?? asked;
 
-  const handleBulkApprove = useCallback(async () => {
-    if (!onBulkApprove || selectedApprovableIds.length === 0) return;
-    setBulkLoading(true);
+  // The ticks and an open question belong to the rows that the filter and the search showed.
+  const viewKey = JSON.stringify([listKey, filter, unreadableFilter, search]);
+  const [lastView, setLastView] = useState(viewKey);
+  if (lastView !== viewKey) {
+    setLastView(viewKey);
+    clearSelection();
+    setAsked(null);
+    setBulkError(undefined);
+  }
+
+  // The list can be read again under an open question. One that asks about a patch
+  // with another status now is closed; the next press checks the ticks anew.
+  if (asked !== null && running === null && patches.some((patch) => asked.statuses.has(patch.id) && asked.statuses.get(patch.id) !== listedStatus(patch))) {
+    setAsked(null);
+  }
+
+  // What a press reads before it does anything: every matching patch, or the
+  // ticked ones as they are now. It ends with the view it was pressed in, with
+  // any other change of the ticks, and with a decision made meanwhile: it can
+  // have been read before that.
+  const reading = useRef<AbortController | null>(null);
+  const [readingFor, setReadingFor] = useState<BulkAction | 'all' | null>(null);
+  const stopReading = useCallback(() => {
+    if (reading.current === null) return;
+    reading.current.abort();
+    reading.current = null;
+    setReadingFor(null);
+  }, []);
+  useEffect(() => stopReading, [viewKey, catalog.decision, stopReading]);
+  const readFor = async <T,>(what: BulkAction | 'all', read: (signal: AbortSignal) => Promise<T>, then: (answer: T) => void, failed: string) => {
+    const controller = new AbortController();
+    reading.current = controller;
+    setReadingFor(what);
     setBulkError(undefined);
     try {
-      await onBulkApprove(selectedApprovableIds);
-      clearSelection();
+      const answer = await read(controller.signal);
+      if (!controller.signal.aborted) then(answer);
     } catch (err) {
-      setBulkError(err instanceof Error ? err.message : t('patchList.errors.approvePatches'));
+      // Null: the session ended and the auth redirect takes over.
+      if (!controller.signal.aborted && loadErrorFromThrown(err)) setBulkError(failed);
     } finally {
-      setBulkLoading(false);
+      if (reading.current === controller) stopReading();
     }
-  }, [onBulkApprove, selectedApprovableIds, clearSelection, t]);
-
-  const handleBulkDecline = useCallback(async () => {
-    if (!onBulkDecline || selectedDeclinableIds.length === 0) return;
-    setBulkLoading(true);
-    setBulkError(undefined);
-    try {
-      await onBulkDecline(selectedDeclinableIds);
-      clearSelection();
-    } catch (err) {
-      setBulkError(err instanceof Error ? err.message : t('patchList.errors.declinePatches'));
-    } finally {
-      setBulkLoading(false);
-    }
-  }, [onBulkDecline, selectedDeclinableIds, clearSelection, t]);
-
-  // #9533: distinct catalog entries can share a title (one update id per OS
-  // build, or the same app from two feeds). Side by side with identical Review
-  // buttons they read as one patch listed twice, so rows whose title repeats in
-  // the current view say what tells them apart.
-  const repeatedTitles = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const p of filteredPatches) {
-      const key = p.title.trim().toLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return new Set([...counts].filter(([, n]) => n > 1).map(([key]) => key));
-  }, [filteredPatches]);
-
-  const disambiguator = (patch: Patch): string | null => {
-    if (!repeatedTitles.has(patch.title.trim().toLowerCase())) return null;
-    const parts = [
-      patch.version ? t('patchList.disambiguator.version', { version: patch.version }) : null,
-      patch.externalId ? t('patchList.disambiguator.id', { id: patch.externalId }) : null,
-    ].filter((p): p is string => p !== null);
-    return parts.length > 0 ? parts.join(' · ') : null;
   };
+  const changeTicks = (change: () => void) => {
+    stopReading();
+    change();
+  };
+
+  const selectAllMatching = () => readFor('all', catalog.readMatching, (all) => {
+    if (all === null) return setBulkError(t('patchList.errors.tooManyToSelect'));
+    // A patch that was ticked or is on screen keeps its number of devices, which only a row has.
+    const known = new Map<string, TickedPatch>([...selected, ...patches.map((patch) => [patch.id, patch] as const)]);
+    replace(all.map((patch) => ({ ...known.get(patch.id), ...patch })));
+  }, t('patchList.errors.selectAllMatching'));
+
+  /** Checks the ticks, so that a decision somebody else made since is not overturned, and then asks (or deploys). */
+  const press = (action: BulkAction) => readFor(action, (signal) => catalog.readTicked([...selected.keys()], signal), (now) => {
+    if (now === null) return setBulkError(t('patchList.errors.tooManyToCheck'));
+    const kept = selectedPatches.flatMap((patch) => {
+      const current = now.get(patch.id);
+      return current && listedStatus(current) === listedStatus(patch) ? [{ ...patch, ...current }] : [];
+    });
+    const lost = selectedPatches.length - kept.length;
+    if (lost > 0) {
+      replace(kept);
+      // The rows on screen are as old as the ticks were.
+      catalog.reload();
+    }
+    const taken = kept.filter(TAKES[action]);
+    if (taken.length === 0) return setBulkError(t('patchList.ticksLost.nothingLeft'));
+    if (action === 'deploy') {
+      if (lost > 0) showToast({ type: 'warning', message: t('patchList.ticksLost.line', { count: lost }) });
+      return onDeploy?.(taken);
+    }
+    setAsked({
+      kind: action,
+      ids: taken.map((patch) => patch.id),
+      statuses: new Map(taken.map((patch) => [patch.id, listedStatus(patch)])),
+      titles: titlesApart(t, taken),
+      lost,
+      approvedCount: taken.filter(TAKES.deploy).length,
+      deferredUntil: taken.filter((patch) => patch.approvalStatus === 'deferred').map((patch) => patch.deferUntil ?? null),
+      ring,
+    });
+  }, t('patchList.errors.checkFailed'));
+
+  // The list on screen when a run ends can be another one than it was started in.
+  const shownList = useRef(listKey);
+  shownList.current = listKey;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const runBulk = async (next: BulkQuestion, run: () => Promise<void>, failed: string) => {
+    setRunning(next);
+    setBulkError(undefined);
+    try {
+      await run();
+      clearSelection();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : failed;
+      if (mounted.current && shownList.current === listKey) {
+        setBulkError(message);
+        return;
+      }
+      const inItsRing = next.ring
+        ? t('patchList.errors.bulkInRing', { ring: next.ring.name ?? t('patchApprovalModal.confirm.selectedRing'), message })
+        : t('patchList.errors.bulkInAllRings', { message });
+      if (mounted.current) setBulkError(inItsRing);
+      // The tab was left: there is no list to say it in.
+      else showToast({ type: 'error', message: inItsRing });
+    } finally {
+      setRunning(null);
+      setAsked(null);
+    }
+  };
+  const handleBulkApprove = () => {
+    if (onBulkApprove && question && !running) void runBulk(question, () => onBulkApprove(question.ids), t('patchList.errors.approvePatches'));
+  };
+  const handleBulkDecline = (scope: DeclineScope) => {
+    if (onBulkDecline && question && !running) void runBulk(question, () => onBulkDecline(question.ids, scope), t('patchList.errors.declinePatches'));
+  };
+
+  // Side by side with identical Review buttons, rows of one title read as one patch listed twice.
+  const disambiguator = useMemo(() => tellApart(t, patches), [t, patches]);
 
   // Row pieces shared by the desktop table and the mobile cards so the two
   // surfaces can't drift.
@@ -386,7 +407,7 @@ export default function PatchList({
               href={`https://nvd.nist.gov/vuln/detail/${cve}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-block px-1.5 py-0.5 rounded text-[10px] bg-red-100 text-red-700 hover:bg-red-200"
+              className="inline-block px-1.5 py-0.5 rounded text-[10px] bg-destructive/15 text-destructive-ink hover:bg-destructive/25"
             >
               {cve}
             </a>
@@ -406,6 +427,7 @@ export default function PatchList({
 
   // A missing release date (every Linux patch, #7800) reads "Unknown" — never a
   // stand-in date the vendor did not publish.
+  const osLabel = (patch: Patch) => (patch.os === UNKNOWN_OS ? t('patchFilters.os.unknown') : patch.os);
   const renderReleaseDate = (patch: Patch) => (
     <span data-testid={`patch-row-${patch.id}-release`}>
       {patch.releaseDate ? formatDate(patch.releaseDate) : t('patchList.releaseUnknown')}
@@ -436,13 +458,25 @@ export default function PatchList({
   };
 
   const renderApprovalBadge = (patch: Patch) => {
-    const approval = approvalConfig[patch.approvalStatus];
+    const byRing = isApprovedByRing(patch);
+    const approval = approvalConfig[listedStatus(patch)];
     const ApprovalIcon = approval.icon;
+    const label = byRing
+      ? t('patchList.approval.approvedByRing')
+      : patch.approvalStatus !== 'deferred'
+        ? t(/* i18n-dynamic */ approval.labelKey)
+        : patch.deferUntil
+          ? t('patchList.approval.deferredUntil', { date: formatDateTime(patch.deferUntil) })
+          : t('patchList.approval.deferredUndated');
     const failure = patch.installFailure;
     const approvalBadge = (
-      <span className={cn('inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium', approval.color)}>
-        <ApprovalIcon className="h-3.5 w-3.5" />
-        {t(/* i18n-dynamic */ approval.labelKey)}
+      <span
+        data-testid={`patch-row-${patch.id}-approval`}
+        title={byRing ? t('patchList.approval.approvedByRingHint') : undefined}
+        className={cn('inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium', approval.color)}
+      >
+        <ApprovalIcon className="h-3.5 w-3.5 shrink-0" />
+        {label}
       </span>
     );
     if (!failure) return approvalBadge;
@@ -457,18 +491,18 @@ export default function PatchList({
         <span
           data-testid={`patch-row-${patch.id}-install-failed`}
           title={t('patchList.installFailure.failedAt', { when: formatDateTime(failure.failedAt) })}
-          className="inline-flex w-fit items-center gap-1 rounded-full border border-destructive/30 bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive"
+          className="inline-flex w-fit items-center gap-1 rounded-full border border-destructive/30 bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive-ink"
         >
           <AlertTriangle className="h-3.5 w-3.5" />
           {t('patchList.installFailure.badgeDevices', { count: failure.deviceCount })}
         </span>
         <span className="break-words text-xs text-muted-foreground">{reason}</span>
-        {patch.approvalStatus !== 'pending' && approvalBadge}
+        {listedStatus(patch) !== 'pending' && approvalBadge}
       </span>
     );
   };
 
-  const renderDevicesCell = (patch: Patch) => {
+  const renderDevicesCell = (patch: Patch, testId?: string) => {
     const count = patch.outstandingDeviceCount ?? 0;
     if (!loadPatchDevices || count === 0) {
       return (
@@ -487,23 +521,28 @@ export default function PatchList({
         patchTitle={patch.title}
         count={count}
         loadDevices={loadPatchDevices}
+        testId={testId}
       />
     );
   };
 
+  // The title claims the width that is left only where every column is drawn. Below that the
+  // buttons keep one line while they fit, and go on a second before the table outgrows its box.
   const renderRowActions = (patch: Patch) => (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 min-[1800px]:flex-nowrap">
       {patch.approvalStatus === 'approved' ? (
         <>
-          <button
-            type="button"
-            onClick={() => onDeploy?.(patch)}
-            data-testid={`patch-row-${patch.id}-deploy`}
-            className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {t('patchList.actions.deploy')}
-          </button>
+          {onDeploy && (
+            <button
+              type="button"
+              onClick={() => onDeploy([patch])}
+              data-testid={`patch-row-${patch.id}-deploy`}
+              className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {t('patchList.actions.deploy')}
+            </button>
+          )}
           {onUnapprove && (
             <button
               type="button"
@@ -526,12 +565,14 @@ export default function PatchList({
           className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted"
         >
           <Eye className="h-3.5 w-3.5" />
-          {t('patchList.actions.review')}
+          {/* A ring's own approval waits for nobody; a person can still overrule it. */}
+          {isApprovedByRing(patch) ? t('patchList.actions.change') : t('patchList.actions.review')}
         </button>
       )}
       <button
         type="button"
         onClick={() => onView?.(patch)}
+        data-focus-first=""
         data-testid={`patch-row-${patch.id}-details`}
         className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
       >
@@ -540,181 +581,97 @@ export default function PatchList({
     </div>
   );
 
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('patchList.title'));
+
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div ref={focusRoot} className="rounded-lg border bg-card p-6 shadow-xs">
+      <div className="flex flex-wrap items-start gap-4">
         <div>
           <h2 className="text-lg font-semibold">{t('patchList.title')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('patchList.summary', { shown: filteredPatches.length, total: patches.length })}
+          {/* The line keeps its place while its numbers are those of other rows. */}
+          <p className="min-h-5 text-sm text-muted-foreground">
+            {!held && !outdated && total !== null && catalog.catalogTotal !== null
+              && t('patchList.summary', { shown: formatNumber(total), total: formatNumber(catalog.catalogTotal) })}
           </p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center flex-wrap">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              placeholder={t('patchList.searchPlaceholder')}
-              value={query}
-              onChange={event => {
-                setQuery(event.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-48"
-            />
-          </div>
-          <FilterSelect
-            label={t('patchList.filters.severityLabel')}
-            value={severityFilter}
-            onChange={event => {
-              setSeverityFilter(event.target.value);
-              setCurrentPage(1);
-            }}
-            className="w-full sm:w-36"
-          >
-            <option value="all">{t('patchList.filters.allSeverities')}</option>
-            <option value="critical">{t('patchList.severity.critical')}</option>
-            <option value="important">{t('patchList.severity.important')}</option>
-            <option value="moderate">{t('patchList.severity.moderate')}</option>
-            <option value="low">{t('patchList.severity.low')}</option>
-            <option value="unrated">{t('patchList.severity.unrated')}</option>
-          </FilterSelect>
-          <FilterSelect
-            label={t('patchList.filters.statusLabel')}
-            value={statusFilter}
-            onChange={event => {
-              setStatusFilter(event.target.value);
-              setCurrentPage(1);
-            }}
-            className="w-full sm:w-36"
-          >
-            <option value="all">{t('patchList.filters.allStatus')}</option>
-            <option value="pending">{t('patchList.approval.pending')}</option>
-            <option value="approved">{t('patchList.approval.approved')}</option>
-            <option value="declined">{t('patchList.approval.declined')}</option>
-            <option value="deferred">{t('patchList.approval.deferred')}</option>
-          </FilterSelect>
-          <button
-            type="button"
-            onClick={() => setShowMoreFilters(prev => !prev)}
-            className={cn(
-              'h-10 rounded-md px-3 text-sm font-medium',
-              showMoreFilters || sourceFilter !== 'all' || osFilter !== 'all'
-                ? 'text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {showMoreFilters ? t('patchList.filters.lessFilters') : t('patchList.filters.moreFilters')}
-            {(sourceFilter !== 'all' || osFilter !== 'all') && !showMoreFilters && (
-              <span className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-                {(sourceFilter !== 'all' ? 1 : 0) + (osFilter !== 'all' ? 1 : 0)}
-              </span>
-            )}
-          </button>
-          {showMoreFilters && (
-            <>
-              <FilterSelect
-                label={t('patchList.filters.sourceLabel')}
-                value={sourceFilter}
-                onChange={event => {
-                  setSourceFilter(event.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full sm:w-40"
-              >
-                <option value="all">{t('patchList.filters.allSources')}</option>
-                {availableSources.map(source => (
-                  <option key={source} value={source}>
-                    {source}
-                  </option>
-                ))}
-              </FilterSelect>
-              <FilterSelect
-                label={t('patchList.filters.osLabel')}
-                value={osFilter}
-                onChange={event => {
-                  setOsFilter(event.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full sm:w-32"
-              >
-                <option value="all">{t('patchList.filters.allOs')}</option>
-                {availableOs.map(os => (
-                  <option key={os} value={os}>
-                    {os}
-                  </option>
-                ))}
-              </FilterSelect>
-            </>
-          )}
-        </div>
+        <PatchFilterBar
+          state={barState}
+          supports={supports}
+          counts={held ? null : catalog.counts}
+          presetChip={hostFilter && { label: hostFilter.label, testId: hostFilter.testId, onRemove: hostFilter.clear, clearedWithFilters: true }}
+        />
       </div>
 
       {/* Bulk action toolbar */}
-      {selectedIds.size > 0 && (
+      {selected.size > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border bg-muted/50 px-4 py-3">
           <span className="text-sm font-medium">
-            {t('patchList.selection.selected', { count: selectedIds.size })}
+            {t('patchList.selection.selected', { count: selected.size })}
           </span>
           {/* The header checkbox only ever covers the visible page, so once the
               filtered set spans more than one page offer a one-click way to
-              take the whole thing (#3157). This lives inside the bulk toolbar,
-              so it only appears after at least one row is selected. */}
-          {!allMatchingSelected && matchingIds.length > paginatedIds.length && (
+              take the whole thing (#3157). They are read on the click, and are
+              the selection then: nothing stays ticked beside them. */}
+          {total !== null && selected.size < total && total > patches.length && (
             <button
               type="button"
-              onClick={selectAllMatching}
+              onClick={() => void selectAllMatching()}
+              disabled={busy || bulkLoading || readingFor !== null}
+              aria-busy={readingFor === 'all' || undefined}
               data-testid="patch-select-all-matching"
-              className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
             >
-              {t('patchList.selection.selectAllMatching', { count: matchingIds.length })}
+              {readingFor === 'all' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              {t('patchList.selection.selectAllMatching', { count: total })}
             </button>
           )}
           <div className="h-4 w-px bg-border" />
-          {onBulkApprove && selectedApprovableIds.length > 0 && (
+          {onBulkApprove && countFor.approve > 0 && (
             <button
               type="button"
-              onClick={handleBulkApprove}
-              disabled={bulkLoading || approvalDisabledReason !== undefined}
+              onClick={() => void press('approve')}
+              // Until the rows are read, what is ticked is not known to be so still.
+              disabled={busy || bulkLoading || readingFor !== null || approvalDisabledReason !== undefined}
+              aria-busy={readingFor === 'approve' || undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-approve"
               className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-              {t('patchList.actions.approveCount', { count: selectedApprovableIds.length })}
+              {running?.kind === 'approve' || readingFor === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
+              {t('patchList.actions.approveCount', { count: countFor.approve })}
             </button>
           )}
-          {onBulkDecline && selectedDeclinableIds.length > 0 && (
+          {onBulkDecline && countFor.decline > 0 && (
             <button
               type="button"
-              onClick={handleBulkDecline}
-              disabled={bulkLoading || approvalDisabledReason !== undefined}
+              onClick={() => void press('decline')}
+              disabled={busy || bulkLoading || readingFor !== null || approvalDisabledReason !== undefined}
+              aria-busy={readingFor === 'decline' || undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-decline"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
-              {t('patchList.actions.declineCount', { count: selectedDeclinableIds.length })}
+              {running?.kind === 'decline' || readingFor === 'decline' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
+              {t('patchList.actions.declineCount', { count: countFor.decline })}
             </button>
           )}
-          {onDeploy && selectedApprovedIds.length > 0 && (
+          {onDeploy && countFor.deploy > 0 && (
             <button
               type="button"
-              onClick={() => {
-                for (const p of selectedPatches.filter(p => p.approvalStatus === 'approved')) {
-                  onDeploy(p);
-                }
-              }}
-              disabled={bulkLoading}
+              onClick={() => void press('deploy')}
+              disabled={busy || bulkLoading || readingFor !== null}
+              aria-busy={readingFor === 'deploy' || undefined}
+              data-testid="patch-bulk-deploy"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
             >
-              <Download className="h-3.5 w-3.5" />
-              {t('patchList.actions.deployCount', { count: selectedApprovedIds.length })}
+              {readingFor === 'deploy' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {t('patchList.actions.deployCount', { count: countFor.deploy })}
             </button>
           )}
           <button
             type="button"
-            onClick={clearSelection}
+            onClick={() => changeTicks(clearSelection)}
             className="ml-auto h-8 rounded-md px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             {t('patchList.actions.clearSelection')}
@@ -722,68 +679,95 @@ export default function PatchList({
         </div>
       )}
 
+      {question?.kind === 'approve' && (
+        <PatchBulkApproveDialog
+          count={question.ids.length}
+          titles={question.titles}
+          lost={question.lost}
+          deferredUntil={question.deferredUntil}
+          ring={question.ring}
+          isLoading={bulkLoading}
+          // Escape does not end a run either; its result is said here.
+          onClose={() => { if (!bulkLoading) setAsked(null); }}
+          onConfirm={handleBulkApprove}
+        />
+      )}
+
+      {question?.kind === 'decline' && (
+        <PatchBulkDeclineDialog
+          count={question.ids.length}
+          titles={question.titles}
+          lost={question.lost}
+          approvedCount={question.approvedCount}
+          ring={question.ring}
+          isLoading={bulkLoading}
+          onClose={() => { if (!bulkLoading) setAsked(null); }}
+          onConfirm={handleBulkDecline}
+        />
+      )}
+
       {bulkError && (
-        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           {bulkError}
         </div>
       )}
 
-      {/* A failed refresh leaves the PREVIOUS list on screen (PatchesPage only
-          commits `patches` on a fully successful walk). The full-page error
-          state below only renders when there's nothing to show, so without this
-          banner a failed reload — switching rings, hitting Refresh, a mid-walk
-          page failing — would silently display stale rows, potentially from a
-          different ring, with no indication anything went wrong (#3157). */}
-      {!loading && error && patches.length > 0 && (
-        <div
-          data-testid="patch-list-stale-error"
-          className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive"
-        >
-          <span>{t('patchList.errors.staleList', { message: error })}</span>
-          {onRetry && (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="ml-auto rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium hover:bg-destructive/20"
-            >
-              {t('patchList.actions.tryAgain')}
-            </button>
-          )}
+      <StateRegion label={t('patchList.title')}>
+      {/* A failed refresh leaves the previous rows of the same ring on screen, so it says so. */}
+      {!held && error && patches.length > 0 && (
+        <div className="mt-4">
+          <ReadFailed
+            variant="warning"
+            message={t('patchList.errors.staleList', { message: t('patchList.errors.loadFailed') })}
+            onRetry={catalog.reload}
+            testId="patch-list-stale-error"
+          />
         </div>
       )}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center">
-            <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-            <p className="mt-4 text-sm text-muted-foreground">{t('patchList.loading')}</p>
-          </div>
-        </div>
+      {held ? (
+        <div className="mt-6"><UnreadableFilterState onClear={clearFilters} testId="patch-list-filter-unreadable" /></div>
+      ) : loading ? (
+        <div className="mt-6"><LoadingState layout="rows" columns={6} label={t('patchList.loading')} testId="patch-list-loading" /></div>
       ) : error && patches.length === 0 ? (
-        <div className="mt-6 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-          {onRetry && (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              {t('patchList.actions.tryAgain')}
-            </button>
-          )}
+        <div className="mt-6">
+          <LoadErrorState error={error} onRetry={catalog.reload} title={t('patchList.errors.loadFailed')} testId="patch-list-failed" />
+        </div>
+      ) : patches.length === 0 && filtered ? (
+        <div className="mt-6"><NoMatchState object={t('patchList.object')} onClearFilters={clearFilters} testId="patch-list-no-match" /></div>
+      ) : patches.length === 0 ? (
+        <div className="mt-6">
+          <EmptyState
+            title={t('patchList.emptyTitle')}
+            description={t('patchList.emptyDescription')}
+            testId="patch-list-empty"
+            action={onScan && (
+              <button
+                type="button"
+                onClick={onScan}
+                disabled={scanning}
+                data-testid="patch-list-empty-scan"
+                className="inline-flex items-center rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              >
+                {scanning ? t('patchesPage.actions.scanning') : t('patchesPage.actions.runScan')}
+              </button>
+            )}
+          />
         </div>
       ) : (
+        <div data-testid="patch-list-rows" aria-busy={busy || undefined} className={cn(busy && !catalog.reloading && 'opacity-60')}>
         <ResponsiveTable
           className="mt-6"
           table={
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="w-10 px-4 py-3">
+                <th className="w-10 px-3 py-3">
                   <button
                     type="button"
-                    onClick={toggleSelectAll}
-                    className="flex items-center justify-center text-muted-foreground hover:text-foreground"
+                    onClick={() => changeTicks(togglePage)}
+                    disabled={outdated}
+                    className="flex items-center justify-center text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     title={allPageSelected ? t('patchList.selection.deselectAll') : t('patchList.selection.selectAll')}
                     aria-label={allPageSelected ? t('patchList.selection.deselectAllPatches') : t('patchList.selection.selectAllPatches')}
                   >
@@ -803,7 +787,7 @@ export default function PatchList({
                   ['os', 'patchList.table.os'],
                   ['releaseDate', 'patchList.table.release'],
                   ['approvalStatus', 'patchList.table.approval']
-                ] as Array<[SortKey, string]>).map(([key, label]) => {
+                ] as Array<[PatchSortKey, string]>).map(([key, label]) => {
                   const active = sortKey === key;
                   const SortIcon = active
                     ? sortDir === 'asc'
@@ -811,7 +795,7 @@ export default function PatchList({
                       : ChevronDown
                     : ChevronsUpDown;
                   return (
-                    <th key={key} className="px-4 py-3" aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <th key={key} className={cn('px-3 py-3', COLUMN_CLASS[key])} aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                       <button
                         type="button"
                         onClick={() => handleSort(key)}
@@ -828,28 +812,23 @@ export default function PatchList({
                     </th>
                   );
                 })}
-                {loadPatchDevices && <th className="px-4 py-3">{t('patchList.table.devices')}</th>}
-                <th className="px-4 py-3 text-right">{t('patchList.table.actions')}</th>
+                {loadPatchDevices && <th className={cn('px-3 py-3', WIDE_COLUMN)}>{t('patchList.table.devices')}</th>}
+                <th className="px-3 py-3 text-right">{t('patchList.table.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
-              {paginatedPatches.length === 0 ? (
-                <tr>
-                  <td colSpan={loadPatchDevices ? 9 : 8} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {t('patchList.empty')}
-                  </td>
-                </tr>
-              ) : (
-                paginatedPatches.map(patch => {
-                  const isSelected = selectedIds.has(patch.id);
+              {patches.map(patch => {
+                  const isSelected = selected.has(patch.id);
 
                   return (
-                    <tr key={patch.id} className={cn('text-sm', isSelected && 'bg-primary/5')}>
-                      <td className="w-10 px-4 py-3">
+                    <tr key={patch.id} data-focus-row={patch.id} className={cn('text-sm', isSelected && 'bg-primary/5')}>
+                      <td className="w-10 px-3 py-3">
                         <button
                           type="button"
-                          onClick={() => toggleSelect(patch.id)}
-                          className="flex items-center justify-center text-muted-foreground hover:text-foreground"
+                          onClick={() => changeTicks(() => toggleSelect(patch))}
+                          // These rows are on their way out: the search or the filter is another one by now.
+                          disabled={outdated}
+                          className="flex items-center justify-center text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                           aria-label={
                             isSelected
                               ? t('patchList.selection.deselectPatch', { title: patch.title })
@@ -863,38 +842,59 @@ export default function PatchList({
                           )}
                         </button>
                       </td>
-                      <td className="px-4 py-3">{renderTitleCell(patch)}</td>
-                      <td className="px-4 py-3">{renderSeverityBadge(patch)}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{patch.source}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{patch.os}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{renderReleaseDate(patch)}</td>
-                      <td className="px-4 py-3">{renderApprovalBadge(patch)}</td>
-                      {loadPatchDevices && <td className="px-4 py-3">{renderDevicesCell(patch)}</td>}
-                      <td className="px-4 py-3">{renderRowActions(patch)}</td>
+                      <td className={cn('px-3 py-3', COLUMN_CLASS.title)}>
+                        {/* Its text asks for no width of its own, so a long title takes none from the buttons. */}
+                        <div className="w-0 min-w-full">
+                        {renderTitleCell(patch)}
+                        {/* Fields whose columns are hidden at this width repeat here. */}
+                        <div
+                          data-testid={`patch-row-${patch.id}-meta`}
+                          className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+                        >
+                          <span
+                            title={patch.severitySource === 'derived' ? t('patchList.severity.derivedTooltip') : undefined}
+                            data-testid={`patch-row-${patch.id}-severity-chip`}
+                            className={cn(
+                              'inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[10px] font-medium min-[1400px]:hidden',
+                              severityConfig[patch.severity].color
+                            )}
+                          >
+                            {t(/* i18n-dynamic */ severityConfig[patch.severity].labelKey)}
+                          </span>
+                          <span className="min-[1800px]:hidden">{sourceLabel(t, patch.source)} · {osLabel(patch)}</span>
+                          {loadPatchDevices && (patch.outstandingDeviceCount ?? 0) > 0 && (
+                            <span className="min-[1400px]:hidden">
+                              {renderDevicesCell(patch, `patch-row-${patch.id}-devices-compact`)}
+                            </span>
+                          )}
+                        </div>
+                        </div>
+                      </td>
+                      <td className={cn('px-3 py-3', COLUMN_CLASS.severity)}>{renderSeverityBadge(patch)}</td>
+                      <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.source)}>{sourceLabel(t, patch.source)}</td>
+                      <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.os)}>{osLabel(patch)}</td>
+                      <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.releaseDate)}>{renderReleaseDate(patch)}</td>
+                      <td className="px-3 py-3">{renderApprovalBadge(patch)}</td>
+                      {loadPatchDevices && <td className={cn('px-3 py-3', WIDE_COLUMN)}>{renderDevicesCell(patch)}</td>}
+                      <td className="px-3 py-3">{renderRowActions(patch)}</td>
                     </tr>
                   );
-                })
-              )}
+                })}
             </tbody>
           </table>
           }
           cards={
-            paginatedPatches.length === 0 ? (
-              <DataCard>
-                <p className="py-2 text-center text-sm text-muted-foreground">
-                  {t('patchList.empty')}
-                </p>
-              </DataCard>
-            ) : (
-              paginatedPatches.map(patch => {
-                const isSelected = selectedIds.has(patch.id);
+            patches.map(patch => {
+                const isSelected = selected.has(patch.id);
                 return (
-                  <DataCard key={patch.id} className={isSelected ? 'bg-primary/5' : undefined}>
+                  <DataCard key={patch.id} rowId={patch.id} className={isSelected ? 'bg-primary/5' : undefined}>
                     <div className="flex items-start gap-3">
                       <button
                         type="button"
-                        onClick={() => toggleSelect(patch.id)}
-                        className="mt-0.5 flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+                        onClick={() => changeTicks(() => toggleSelect(patch))}
+                        // These rows are on their way out: the search or the filter is another one by now.
+                        disabled={outdated}
+                        className="mt-0.5 flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                         aria-label={
                           isSelected
                             ? t('patchList.selection.deselectPatch', { title: patch.title })
@@ -912,10 +912,10 @@ export default function PatchList({
                     <div className="mt-3 space-y-2 border-t pt-3">
                       <CardField label={t('patchList.table.severity')}>{renderSeverityBadge(patch)}</CardField>
                       <CardField label={t('patchList.table.source')}>
-                        <span className="text-muted-foreground">{patch.source}</span>
+                        <span className="text-muted-foreground">{sourceLabel(t, patch.source)}</span>
                       </CardField>
                       <CardField label={t('patchList.table.os')}>
-                        <span className="text-muted-foreground">{patch.os}</span>
+                        <span className="text-muted-foreground">{osLabel(patch)}</span>
                       </CardField>
                       <CardField label={t('patchList.table.release')}>
                         <span className="text-muted-foreground">{renderReleaseDate(patch)}</span>
@@ -929,59 +929,25 @@ export default function PatchList({
                   </DataCard>
                 );
               })
-            )
           }
         />
+        </div>
       )}
+      </StateRegion>
 
-      {!loading && !(error && patches.length === 0) && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-          <div className="flex items-center gap-2">
-            <label htmlFor="patch-page-size" className="whitespace-nowrap">
-              {t('patchList.pagination.rowsPerPage')}
-            </label>
-            <select
-              id="patch-page-size"
-              data-testid="patch-page-size"
-              value={pageSize}
-              onChange={event => {
-                setPageSize(Number(event.target.value));
-                setCurrentPage(1);
-              }}
-              className="h-8 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              {PAGE_SIZE_OPTIONS.map(size => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </div>
-          {totalPages > 1 && (
-            <div className="flex items-center gap-3">
-              <span>
-                {t('patchList.pagination.pageStatus', { current: currentPage, total: totalPages })}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                  disabled={currentPage === 1}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                  disabled={currentPage === totalPages}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          )}
+      {!held && total !== null && total > 0 && (
+        <div className="mt-4">
+          <ListPager
+            page={shownPage(view.page, view.pageSize, total, busy)}
+            pageSize={view.pageSize}
+            pageSizes={PATCH_PAGE_SIZES}
+            total={total}
+            pageRowCount={patches.length}
+            onPageChange={(page) => update({ page })}
+            onPageSizeChange={(size) => update({ pageSize: size === DEFAULT_PATCH_PAGE_SIZE ? null : (size as PatchPageSize), page: 1 })}
+            busy={busy}
+            testId="patch-list-pager"
+          />
         </div>
       )}
     </div>

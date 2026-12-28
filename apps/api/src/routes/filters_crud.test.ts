@@ -15,6 +15,10 @@ vi.mock('../services/auditEvents', () => ({
 }));
 
 vi.mock('../services/filterEngine', () => ({
+  // Read by the request-rule check (requestRule.ts): no column kind here, so
+  // every value is kept as sent.
+  columnValueKind: vi.fn(() => null),
+  COLUMN_VALUE_PATTERNS: {},
   // POST / validates the rule before it writes (#13184 C8); default to valid.
   validateFilter: vi.fn(() => ({ valid: true, errors: [] })),
   evaluateFilterWithPreview: vi.fn().mockResolvedValue({

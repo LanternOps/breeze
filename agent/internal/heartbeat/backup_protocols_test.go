@@ -22,6 +22,9 @@ func TestParseBackupProtocols(t *testing.T) {
 		{"all three", `{"backupReadProtocolVersion":1,"backupIntegrityProtocolVersion":2,"backupWriteProtocolVersion":1}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1}, true},
 		{"future versions pass through", `{"backupReadProtocolVersion":3,"backupIntegrityProtocolVersion":7}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 3, BackupIntegrityProtocolVersion: 7}, true},
 		{"explicit zeros", `{"backupReadProtocolVersion":0,"backupIntegrityProtocolVersion":0,"backupWriteProtocolVersion":0}`, backupipc.ProtocolInfo{}, true},
+		{"seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupSeedProtocolVersion: 1}, true},
+		{"null seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":null}`, backupipc.ProtocolInfo{}, false},
+		{"negative seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":-1}`, backupipc.ProtocolInfo{}, false},
 		// A known answer overrides what the server last stored (and a lower
 		// one is audited as a drop), so only an object that carries the read
 		// field every helper with the flag prints counts as an answer.
@@ -511,16 +514,17 @@ func TestHeartbeatPayloadBackupProtocolVersionsJSON(t *testing.T) {
 		}
 		return m
 	}
-	keys := []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion"}
+	keys := []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupSeedProtocolVersion"}
 
 	// Known versions travel as numbers at the top level.
 	p := HeartbeatPayload{}
-	p.setBackupProtocols(backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1}, true)
+	p.setBackupProtocols(backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1, BackupSeedProtocolVersion: 1}, true)
 	m := topLevel(p)
 	for key, want := range map[string]float64{
 		"backupReadProtocolVersion":      1,
 		"backupIntegrityProtocolVersion": 2,
 		"backupWriteProtocolVersion":     1,
+		"backupSeedProtocolVersion":      1,
 	} {
 		if v, ok := m[key]; !ok || v != want {
 			t.Fatalf("%s = %v (present %v), want %v at the top level", key, v, ok, want)
@@ -581,6 +585,44 @@ func TestManifestProtocolHeartbeat(t *testing.T) {
 			}
 			if got := string(fields["backupManifestProtocolVersion"]); got != tc.manifest {
 				t.Fatalf("manifest = %s, want %s", got, tc.manifest)
+			}
+		})
+	}
+}
+
+func TestAutoSliceHeartbeat(t *testing.T) {
+	const supported = `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1,"backupSeedAutoSlice":true}`
+	for _, tc := range []struct {
+		name, next string
+		known      bool
+	}{
+		{"older helper", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1}`, true},
+		{"no seed", `{"backupReadProtocolVersion":1,"backupSeedAutoSlice":true}`, true},
+		{"disabled", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1,"backupSeedAutoSlice":false}`, true},
+		{"failed probe", "", false},
+		{"wrong type", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1,"backupSeedAutoSlice":"true"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p HeartbeatPayload
+			for _, report := range []string{supported, tc.next} {
+				info, known := parseBackupProtocols(report)
+				want := report == supported
+				if known != (want || tc.known) {
+					t.Fatalf("known = %v for %s", known, report)
+				}
+				p.setBackupProtocols(info, known)
+				raw, err := json.Marshal(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &fields); err != nil {
+					t.Fatal(err)
+				}
+				got, present := fields["backupSeedAutoSlice"]
+				if present != want || want && (string(got) != "true" || string(fields["backupSeedProtocolVersion"]) != "1") {
+					t.Errorf("probe %s: capability = %s, present = %v, want %v", report, got, present, want)
+				}
 			}
 		})
 	}

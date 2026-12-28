@@ -6,6 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 // orgStore calls registerOrgIdProvider at module scope, and useOrgScope pulls
 // orgStore in, so the mock has to expose it or the whole suite fails to import.
 // Same shape as the sibling DeploymentWizard.preselect.test.tsx.
+// Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
+vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),

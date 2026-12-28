@@ -254,12 +254,17 @@ The API will now generate TURN credentials pointing to your external TURN server
 
 ## Using the Bundled TURN Server
 
-If your Breeze server has a public IP (not behind a tunnel), the bundled coturn container works out of the box. Set these in `.env`:
+If your Breeze server has a public IP (not behind a tunnel), the bundled coturn container works out of the box. Run these commands in a shell. They write both values into `.env`:
 
 ```bash
-TURN_HOST=YOUR_SERVER_PUBLIC_IP
-TURN_SECRET=$(openssl rand -hex 32)
+sed -i "s|^TURN_HOST=.*|TURN_HOST=YOUR_SERVER_PUBLIC_IP|" .env
+sed -i "s|^TURN_SECRET=.*|TURN_SECRET=$(openssl rand -hex 32)|" .env
+
+# Must print both lines. If one is missing, add TURN_HOST= or TURN_SECRET= to .env and repeat.
+grep -E '^TURN_(HOST|SECRET)=' .env
 ```
+
+Do not paste a `$(…)` command into `.env`: Docker Compose does not run commands there, so the text itself becomes the secret.
 
 Then start Breeze with the `turn` profile enabled:
 
@@ -307,10 +312,10 @@ port is not listening instead of saying nothing. An expired or unparseable certi
 still enables the listener (coturn binds it either way) but logs a loud
 `WARNING` at startup, since every handshake against it will fail.
 
-The API also warns at startup when only one half is configured — a
-`TURN_TLS_HOST` with no `TURN_TLS_DIR` advertises a `turns:` URL that nothing
-is listening for, and a `TURN_TLS_DIR` with no `TURN_TLS_HOST` brings up a
-listener no client is ever told about.
+Check the `coturn` container's own startup log to confirm whether TURNS is on —
+the API container does not mount or inspect `TURN_TLS_DIR`, and only warns at
+startup if `TURN_TLS_HOST` is set without `TURN_HOST` (in which case no TURN or
+`turns:` server is advertised at all).
 
 The API advertises `turns:` only when `TURN_TLS_HOST` is set, because a
 certificate cannot validate against the bare public IP that `TURN_HOST` holds.

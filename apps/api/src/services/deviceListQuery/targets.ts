@@ -9,9 +9,12 @@
  * then classified for the action, first match wins:
  *   - `excluded`: the user unticked it (`excluded` row ids);
  *   - `notAgent` / `notManual`: its class is not one the action takes;
- *   - `decommissioned` / `status`: its status is one the action skips;
+ *   - `decommissioned` / `status`: its status is one the action skips, or the
+ *     action needs a device in maintenance and it is not;
  *   - `admissionState`: a group decision (`group-admit`, `group-dismiss`) does
  *     not apply to its state in the group's review list;
+ *   - `noApprovedPatches`: a patch install would take nothing on the device
+ *     (`bulkInstallableDeviceSql`, the install's own rule);
  *   - otherwise eligible.
  *
  * Preflight (`countOnly`) counts the eligible rows of every requested action
@@ -48,16 +51,21 @@
 import { inArray, sql, type SQL } from 'drizzle-orm';
 import {
   DEVICE_BULK_ACTIONS,
+  LOCK_MIN_AGENT_VERSION_PARTS,
+  LOCK_SUPPORTED_OS,
   type DeviceBulkActionId,
   type DeviceBulkActionLimits,
   type DeviceListQueryInput,
   type DeviceListReviewTarget,
   type GroupAdmissionState,
+  type LockSkipReason,
 } from '@breeze/shared';
 import { deviceGroups, devices, discoveredAssets, manualAssets, organizations, sites } from '../../db/schema';
 import { canListGroupMembers } from '../deviceGroupReadAccess';
+import { bulkInstallableDeviceSql } from '../patchBulkInstall';
 import { groupSiteAllowed } from '../groupSiteAccess';
 import { MAX_JUDGED_GROUPS } from '../deviceGroupTargetJudge';
+import { deviceInMaintenanceSql } from '../deviceMaintenanceStatus';
 import { isExecutionRefusedFilterField } from '../filterEngine';
 import { invalidListQuery } from './errors';
 import { requestedGroupIds } from './groups';
@@ -71,7 +79,10 @@ import {
 import type { DeviceListAuth, DeviceListPermissions } from './scope';
 
 export type BlockReason = 'mixedOrg' | 'belowMin';
-export type SkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState';
+export type SkipReason =
+  | 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState'
+  | LockSkipReason
+  | 'noApprovedPatches';
 
 export interface MatchingCount {
   eligible: number;
@@ -128,20 +139,20 @@ function reviewFor(
 
 /**
  * One row per matching row of the requested classes: class, id, organization,
- * site, status, and with `review` the row's state in that review list.
+ * site, status, whether it is in maintenance, and with `review` the row's state in that review list.
  */
 function matchingRows(compiled: CompiledDeviceListQuery, review: DeviceListReview | null): SQL {
   const state = (value: SQL): SQL => (review ? sql`, ${value} AS admission_state` : sql``);
   const branches = compiled.classes.map((cls) => {
     if (cls === 'agent') {
       return sql`SELECT 'agent'::text AS cls, ${devices.id} AS id, ${devices.orgId} AS org_id, ${devices.siteId} AS site_id,
-          ${devices.status}::text AS status${state(review?.state ?? sql`NULL::text`)} FROM ${devices} WHERE ${compiled.where.agent}`;
+          ${devices.status}::text AS status, ${deviceInMaintenanceSql()} AS in_maintenance, ${devices.osType}::text AS os_type, ${devices.agentVersion}::text AS agent_version${state(review?.state ?? sql`NULL::text`)} FROM ${devices} WHERE ${compiled.where.agent}`;
     }
     const table = cls === 'network' ? discoveredAssets : manualAssets;
     // A network asset's status is derived at read time and a manual asset's is
     // always unknown: neither is an agent status an action can skip on.
     return sql`SELECT ${cls}::text AS cls, ${table.id} AS id, ${table.orgId} AS org_id, ${table.siteId} AS site_id,
-        NULL::text AS status${state(sql`NULL::text`)} FROM ${table} WHERE ${compiled.where[cls]}`;
+        NULL::text AS status, false AS in_maintenance, NULL::text AS os_type, NULL::text AS agent_version${state(sql`NULL::text`)} FROM ${table} WHERE ${compiled.where[cls]}`;
   });
   return sql.join(branches, sql` UNION ALL `);
 }
@@ -163,10 +174,40 @@ function skipReason(limits: DeviceBulkActionLimits, excluded: readonly string[])
     arms.push(sql`WHEN matching.status IN (${textList(limits.excludeStatuses)})
       THEN CASE WHEN matching.status = 'decommissioned' THEN 'decommissioned' ELSE 'status' END`);
   }
+  if (limits.inMaintenance) arms.push(sql`WHEN NOT matching.in_maintenance THEN 'status'`);
   if (limits.admissionStates) {
     arms.push(sql`WHEN matching.admission_state IS NULL OR matching.admission_state NOT IN (${textList(limits.admissionStates)}) THEN 'admissionState'`);
   }
+  if (limits.lockable) arms.push(...lockArms());
+  // #14586: the install's own rule, so the count names the devices it queues.
+  if (limits.patchInstallable) {
+    arms.push(sql`WHEN NOT ${bulkInstallableDeviceSql({ id: sql`matching.id`, orgId: sql`matching.org_id`, status: sql`matching.status` })} THEN 'noApprovedPatches'`);
+  }
   return sql`(CASE ${sql.join(arms, sql` `)} END)`;
+}
+
+/**
+ * Lock (#14375): the shared rule of `lockSkipReason` (@breeze/shared
+ * utils/deviceLock.ts) in SQL, so "all matching" counts and caps only devices
+ * Lock can run on. The OS first (macOS named, anything else "this device"),
+ * then the agent version, failing closed like `agentSupportsLock`: the trimmed
+ * version must be semverCompare's MAJOR.MINOR.PATCH[-suffix] of ASCII digits,
+ * the suffix ignored, at or above LOCK_MIN_AGENT_VERSION.
+ */
+function lockArms(): SQL[] {
+  // Integers from code, never input, inlined so the array has one type.
+  const [major, minor, patch] = LOCK_MIN_AGENT_VERSION_PARTS.map((n) => Math.trunc(n));
+  // JavaScript's trim() strips this whitespace (and rarer Unicode spaces).
+  const version = sql`btrim(matching.agent_version, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13))`;
+  return [
+    sql`WHEN matching.os_type IS NULL OR matching.os_type NOT IN (${textList(LOCK_SUPPORTED_OS)})
+      THEN CASE WHEN matching.os_type = 'macos' THEN 'lockMacos' ELSE 'lockOsNotSupported' END`,
+    sql`WHEN matching.agent_version IS NULL
+      OR ${version} !~ '^[0-9]+[.][0-9]+[.][0-9]+(-[A-Za-z0-9_.]+)?$'
+      OR (regexp_match(${version}, '^([0-9]+)[.]([0-9]+)[.]([0-9]+)'))::numeric[]
+         < ARRAY[${sql.raw(`${major}, ${minor}, ${patch}`)}]::numeric[]
+      THEN 'lockAgentUpgrade'`,
+  ];
 }
 
 /**

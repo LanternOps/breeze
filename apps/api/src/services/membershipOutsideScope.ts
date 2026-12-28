@@ -32,6 +32,34 @@ export class MembershipOutsideScopeError extends Error {
 }
 
 /**
+ * Every membership an account holds, in any tenant. An account counts as a
+ * removed one only when both lists are empty: being disabled with no password
+ * does not prove it, because an SSO member never had a password and keeps the
+ * membership when the account is disabled.
+ *
+ * Must run in a SYSTEM DB context (it throws anywhere else): a tenant context
+ * hides other tenants' rows. To act on the answer, hold the `users` row FOR
+ * UPDATE first; inserting a membership takes FOR KEY SHARE on that row.
+ */
+export async function listAccountMemberships(
+  tx: Tx,
+  userId: string,
+): Promise<{ orgIds: string[]; partnerIds: string[] }> {
+  if (getCurrentDbAccessContext()?.scope !== 'system') {
+    throw new Error('listAccountMemberships must run in a system DB context');
+  }
+  const orgRows = await tx
+    .select({ orgId: organizationUsers.orgId })
+    .from(organizationUsers)
+    .where(eq(organizationUsers.userId, userId));
+  const partnerRows = await tx
+    .select({ partnerId: partnerUsers.partnerId })
+    .from(partnerUsers)
+    .where(eq(partnerUsers.userId, userId));
+  return { orgIds: orgRows.map((row) => row.orgId), partnerIds: partnerRows.map((row) => row.partnerId) };
+}
+
+/**
  * Authority gate for member-management mutations whose effect is account-wide
  * rather than limited to the caller's tenant: an MFA reset clears every factor
  * on the account, and a role change, removal or access-review revocation

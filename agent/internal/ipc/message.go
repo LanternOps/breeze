@@ -439,6 +439,9 @@ type PamRequestDialog struct {
 	Reason         string `json:"reason"`
 	IntentSummary  string `json:"intentSummary"`
 	TimeoutSeconds int    `json:"timeoutSeconds"`
+	// AutoApproved marks a request an IT rule already approved (#12647). The
+	// user's click is still required; only the dialog's wording changes.
+	AutoApproved bool `json:"autoApproved,omitempty"`
 }
 
 // PamDialogResult is the user helper's response after showing a PAM dialog.

@@ -223,7 +223,7 @@ describe("ConnectionHealthPanel — page-owned data (critique 10-20)", () => {
       <ConnectionHealthPanel
         health={{
           state: { kind: "ready", open: { data: [incident()], truncated: false }, recent: { data: [], truncated: false } },
-          retry: vi.fn(),
+          retry: vi.fn(), refresh: vi.fn(),
         }}
       />,
     );
@@ -248,7 +248,7 @@ describe("ConnectionHealthPanel — page-owned data (critique 10-20)", () => {
             },
             recent: { data: [], truncated: false },
           },
-          retry: vi.fn(),
+          retry: vi.fn(), refresh: vi.fn(),
         }}
       />,
     );
@@ -261,12 +261,14 @@ describe("ConnectionHealthPanel — page-owned data (critique 10-20)", () => {
       <ConnectionHealthPanel
         health={{
           state: { kind: "ready", open: { data: [], truncated: false }, recent: { data: [], truncated: false } },
-          retry: vi.fn(),
+          retry: vi.fn(), refresh: vi.fn(),
         }}
       />,
     );
     expect(screen.getByTestId("connection-health-empty-detail")).toHaveTextContent(
-      /checked automatically/i,
+      /checks automatically and that your access includes/i,
     );
+    expect(screen.getByText("No problems in the connections you can see")).toBeInTheDocument();
+    expect(screen.queryByText(/all connections are healthy/i)).toBeNull();
   });
 });

@@ -12,6 +12,9 @@ devices a monitor reaches.
 Open **Alerts** to review active problems. Filter by severity, device, status or
 time, then open an alert to see its context and history. Acknowledge an alert
 when someone takes responsibility; resolve it when the problem is fixed.
+With **All organizations** selected, the **Organization** filter narrows the
+list and its counts to one organization, including alerts that are not about a
+device.
 Suppression and maintenance windows affect notification/evaluation behavior
 according to their configured scope. Correlations remain available when enabled.
 
@@ -40,7 +43,7 @@ these alerts show a **Backup workload** or **Topology site** chip naming the
 subject instead of a device, and device-only actions are hidden. Notifications
 name the subject where they would name the device. Users limited to selected
 sites see topology site alerts only for their sites, and do not see backup
-workload alerts. Monitor responses and **Jobs → Alert workflows** do not run for
+workload alerts. Monitor responses and **Fleet → Automations → Jobs → Alert workflows** do not run for
 these alerts, but delivery routing still notifies your channels.
 
 ### When alerts close on their own
@@ -81,7 +84,7 @@ Attach the monitor to a configuration policy and assign that policy to devices.
 See [Monitors](/features/monitors/) for kinds, deployment and legacy retirement.
 
 Per-monitor responses run on the device whose alert triggered them. For a broad
-workflow such as “any critical CPU alert → triage,” open **Jobs → Alert workflows**.
+workflow such as “any critical CPU alert → triage,” open **Fleet → Automations → Jobs → Alert workflows**.
 Optional severity and monitor-kind filters narrow which alerts start that workflow.
 Compiler-managed automations are hidden from the Jobs list.
 

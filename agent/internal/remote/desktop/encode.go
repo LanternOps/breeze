@@ -90,27 +90,27 @@ func ScaleImage(img *image.RGBA, factor float64) *image.RGBA {
 	return scaled
 }
 
+// ScaledSize returns the size ScaleImageFast gives a w x h image.
+func ScaledSize(w, h int, factor float64) (int, int) {
+	if factor >= 1.0 {
+		return w, h
+	}
+	if factor <= 0 {
+		factor = 0.1
+	}
+	return max(int(float64(w)*factor), 1), max(int(float64(h)*factor), 1)
+}
+
 // ScaleImageFast performs nearest-neighbor downscale using direct Pix slice
 // manipulation. Approximately 10-20x faster than ScaleImage for typical resolutions.
 func ScaleImageFast(img *image.RGBA, factor float64) *image.RGBA {
 	if factor >= 1.0 {
 		return img
 	}
-	if factor <= 0 {
-		factor = 0.1
-	}
-
 	srcBounds := img.Bounds()
 	srcW := srcBounds.Dx()
 	srcH := srcBounds.Dy()
-	dstW := int(float64(srcW) * factor)
-	dstH := int(float64(srcH) * factor)
-	if dstW < 1 {
-		dstW = 1
-	}
-	if dstH < 1 {
-		dstH = 1
-	}
+	dstW, dstH := ScaledSize(srcW, srcH, factor)
 
 	scaled := scaledImagePool.Get(dstW, dstH)
 

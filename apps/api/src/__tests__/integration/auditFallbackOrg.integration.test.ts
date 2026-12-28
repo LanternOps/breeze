@@ -22,6 +22,7 @@ vi.mock('../../services/invoiceEvents', () => ({ emitInvoiceEvent: vi.fn().mockR
 
 import { auditLogs, devices, users } from '../../db/schema';
 import { invoiceSettingsRoutes } from '../../routes/invoices/settings';
+import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { getAuditRetryQueueDepth, runWithAuditRequestTracking } from '../../services/auditService';
 import { authMiddleware } from '../../middleware/auth';
@@ -59,6 +60,7 @@ function buildApp() {
   const api = new Hono();
   api.use('*', fallbackAudit);
   api.post('/catalog/__fallback-probe', authMiddleware, (c) => c.json({ data: { ok: true } }, 201));
+  api.route('/software-inventory', softwareInventoryRemovalRoutes);
   api.route('/', invoiceSettingsRoutes);
   return new Hono().route('/api/v1', api);
 }
@@ -271,5 +273,31 @@ describe('fallback audit rows that resolve no org (real database, breeze_app)', 
     expect(res.status).toBe(201);
     const row = await expectLandedAndSealed(env.user.id, null);
     expect(row.details).not.toHaveProperty('partnerId');
+  });
+
+  it('writes no row for the read-only removal summary and preview, which are POST for their body (#14796)', async () => {
+    const env = await setupTestEnvironment({
+      scope: 'organization',
+      rolePermissions: [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }],
+    });
+    const orgId = env.organization.id;
+    const app = buildApp();
+    for (const [path, body] of [
+      ['removals/summary', { orgId, titles: [{ name: 'Example App' }] }],
+      ['remove/preview', { orgId, name: 'Example App' }],
+    ] as const) {
+      const res = await app.request(`/api/v1/software-inventory/${path}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+    }
+    // A later audited write has landed, so an earlier one would have too.
+    expect((await postProbe(env.token)).status).toBe(201);
+    const read = () => getTestDb().select({ path: sql<string>`${auditLogs.details}->>'path'` }).from(auditLogs).where(eq(auditLogs.actorId, env.user.id));
+    await awaitAuditRows(read, 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect((await read()).map((row) => row.path)).toEqual([PROBE_PATH]);
   });
 });

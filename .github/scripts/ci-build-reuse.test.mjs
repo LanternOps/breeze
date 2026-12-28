@@ -94,6 +94,29 @@ test('pre-pull selects only dependencies, even when Caddy depends on all apps', 
   }
 });
 
+test('multi-API pre-pulls only registry dependencies for both stack layouts', () => {
+  const api = { image: 'breeze-api:multi-api-123' };
+  const services = {
+    postgres: { image: 'example.org/pg:16' },
+    redis: { image: 'example.org/redis:8' },
+    'binaries-init': { image: 'example.org/alpine:3' },
+    caddy: { image: 'example.org/caddy:2', depends_on: { api: {}, 'api-2': {} } },
+    api, 'api-2': api, worker: api,
+  };
+  const refs = ['example.org/pg:16', 'example.org/redis:8', 'example.org/alpine:3', 'example.org/caddy:2'];
+  assert.deepEqual(dependencies({ services }), refs);
+  services['llm-stub'] = { image: 'example.org/node:22' };
+  assert.deepEqual(dependencies({ services }), [...refs, 'example.org/node:22']);
+  const single = { ...services };
+  delete single['api-2'];
+  assert.deepEqual(dependencies({ services: single }), refs.slice(0, 3));
+  assert.deepEqual(dependencies({ services: single }, true), [...refs, 'registry:2']);
+  services['llm-stub'] = api;
+  assert.throws(() => dependencies({ services }), /Invalid smoke dependency for llm-stub/u);
+  delete services.caddy;
+  assert.throws(() => dependencies({ services }), /Invalid smoke dependency for caddy/u);
+});
+
 test('a truncated Compose config fails without printing interpolated secrets', () => {
   const script = fileURLToPath(new URL('../../scripts/smoke-pull.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [script], { encoding: 'utf8', input: '{"POSTGRES_PASSWORD": "example-secret"' });

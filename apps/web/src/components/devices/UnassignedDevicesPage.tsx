@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Inbox, KeyRound, MonitorSmartphone, RefreshCw } from 'lucide-react';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePreAssignmentGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
+import { showToast } from '../shared/Toast';
 import PreAssignmentDenied, { readPreAssignmentDenial, type PreAssignmentDenial } from './PreAssignmentDenied';
 import { usePreAssignmentPartner } from '../../lib/preAssignmentPartner';
 import { preAssignmentPath } from '../../lib/preAssignmentPath';
 import AssignParkedDeviceDialog, { type ParkedDeviceSummary } from './AssignParkedDeviceDialog';
 import { useHashState } from '../../lib/useHashState';
+import { PageHeader } from '../shared/PageHeader';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import DeployKeysPanel from './deployKeys/DeployKeysPanel';
+import { DEPLOY_KEY_NAME_HASH } from './deployKeys/deployKeyHash';
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useDeviceListPreview } from './list/useDeviceListPreview';
@@ -35,6 +39,14 @@ const TABS = ['devices', 'deploy-keys'] as const;
 type UnassignedTab = (typeof TABS)[number];
 const DEPLOY_KEYS_TAB: UnassignedTab = 'deploy-keys';
 const TAB_TEST_ID_PREFIX = 'unassigned-tab-';
+
+/** `assign=<id>,<id>`: the devices whose shared assign dialog is open. */
+const BATCH_HASH_KEY = 'assign';
+
+/** The key tab, on the keys of one name when a name is given. */
+function deployKeysHref(name?: string): string {
+  return `#${DEPLOY_KEYS_TAB}${name ? `&${DEPLOY_KEY_NAME_HASH}=${encodeURIComponent(name)}` : ''}`;
+}
 
 /** The hash's leading segment (before the first `&`), unless it is a `key=value` pair. */
 function leadingToken(hash: string): string {
@@ -76,8 +88,10 @@ function writeHash(token: string | null) {
 
 /**
  * Devices enrolled with a partner deploy key wait in the partner's holding
- * area until a full partner admin assigns them. Only full partner admins reach
- * this page (the API refuses everyone else with 403). The second tab manages
+ * area until someone assigns them: a full partner admin, or a technician
+ * limited to selected orgs while the partner's technician triage is on
+ * (#8318 §9, wave H). The API refuses everyone else with 403. Only full
+ * partner admins see the second tab. It manages
  * the partner's deploy-key switch and its deploy keys (#8318 wave D-2).
  */
 /**
@@ -105,7 +119,12 @@ function UnassignedDevicesContent() {
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
   const [bulkOpen, setBulkOpen] = useState(false);
   // The batch chosen in the shared list.
-  const [batchIds, setBatchIds] = useState<string[] | null>(null);
+  const [batchIds, setBatchIds] = useHashState<string[] | null>(null, (hash) => parseHashGrammar(hash, []).params[BATCH_HASH_KEY] ?? null);
+  const showBatch = useCallback((ids: string[] | null) => {
+    setBatchIds(ids);
+    const hash = writeHashKeys(window.location.hash, { [BATCH_HASH_KEY]: ids }, []);
+    if (hash !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + hash);
+  }, [setBatchIds]);
   // Bumped when an assignment completes: the shared list starts again with nothing ticked.
   const [listGeneration, setListGeneration] = useState(0);
   const [tab, setTab] = useHashState<UnassignedTab>('devices', parseHashTab);
@@ -114,6 +133,14 @@ function UnassignedDevicesContent() {
   // A 403 is a permission (or MFA) state, not a transient failure: show it
   // instead of the page chrome and a raw server error.
   const [denial, setDenial] = useState<PreAssignmentDenial | null>(null);
+  // From the list (`access.fullAdmin`) once it answers. Until then, or when
+  // the list read fails, the session's own partner-wide right decides
+  // (`canManagePartnerWide`, the rule the API's `fullAdmin` uses), so a full
+  // admin keeps the key tab and `#deploy-keys` without the list. A technician
+  // never sees the key tab (§9.2).
+  const [listFullAdmin, setFullAdmin] = useState<boolean | null>(null);
+  const sessionPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
+  const fullAdmin: boolean | null = listFullAdmin ?? (sessionPartnerWide === true ? true : null);
   const partner = usePreAssignmentPartner();
   const partnerId = partner.status === 'ready' ? partner.partnerId : null;
   const devices = useMemo(
@@ -146,6 +173,8 @@ function UnassignedDevicesContent() {
       const body = await response.json();
       if (!current()) return;
       const list: ParkedDeviceRow[] = Array.isArray(body?.devices) ? body.devices : [];
+      // An API without `access` (before wave H) answers only full partner admins.
+      setFullAdmin(body?.access ? body.access.fullAdmin === true : true);
       setLoaded({ partnerId: partner.partnerId, rows: list });
       setSelected((prev) => new Set([...prev].filter((id) => list.some((d) => d.id === id))));
     } catch (err) {
@@ -175,10 +204,9 @@ function UnassignedDevicesContent() {
 
   const openSingle = useCallback((id: string) => { setActiveId(id); writeHash(id); }, [setActiveId]);
   const closeSingle = () => { setActiveId(null); writeHash(null); };
-  const openBatch = useCallback((ids: string[]) => setBatchIds(ids), []);
   const completed = () => {
     setSelected(new Set());
-    setBatchIds(null);
+    showBatch(null);
     setListGeneration((n) => n + 1);
     void load();
   };
@@ -186,13 +214,43 @@ function UnassignedDevicesContent() {
   const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString() : t('unassignedDevices.never'));
 
   const changeTab = (next: string) => {
+    // Already there: the address keeps the key the panel is showing.
+    if (next === DEPLOY_KEYS_TAB && shownTab === DEPLOY_KEYS_TAB) return;
     const chosen = next === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : 'devices';
+    replaceUrl(window.location.pathname + window.location.search + writeHashKeys(window.location.hash, { [DEPLOY_KEY_NAME_HASH]: null }, [DEPLOY_KEYS_TAB]));
     setTab(chosen);
     setActiveId(null);
     writeHash(chosen === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : null);
   };
 
-  const onDevicesTab = partner.status === 'ready' && tab !== DEPLOY_KEYS_TAB;
+  // The key tab is a full-partner-admin surface: a technician on
+  // `#deploy-keys` stays on the device list.
+  const keyTabShown = fullAdmin === true;
+  const shownTab: UnassignedTab = keyTabShown ? tab : 'devices';
+  const onDevicesTab = partner.status === 'ready' && shownTab !== DEPLOY_KEYS_TAB;
+
+  // A batch in the address may name devices that somebody assigned or deleted meanwhile.
+  const batchReadFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (batchIds === null || !onDevicesTab || !preview.available || loadError) return;
+    const batch = batchIds.join(',');
+    if (loading || loaded?.partnerId !== partnerId) {
+      batchReadFor.current = batch;
+      return;
+    }
+    const left = batchDevices.map((d) => d.id);
+    const gone = batchIds.filter((id) => !left.includes(id)).length;
+    if (gone === 0 && left.length > 1) return;
+    if (gone > 0 && batchReadFor.current !== batch) {
+      // The list may have shown a device that enrolled after this page's read.
+      batchReadFor.current = batch;
+      void load();
+      return;
+    }
+    if (gone > 0) showToast({ type: 'warning', message: t('unassignedDevices.batchGone', { count: gone }) });
+    showBatch(left.length > 1 ? left : null);
+    if (left.length === 1) openSingle(left[0]!);
+  }, [batchIds, batchDevices, onDevicesTab, preview.available, loadError, loading, loaded, partnerId, load, showBatch, openSingle, t]);
 
   if (denial) {
     return <PreAssignmentDenied denial={denial} testId="unassigned-devices-denied" />;
@@ -200,32 +258,38 @@ function UnassignedDevicesContent() {
 
   return (
     <div className="space-y-4" data-testid="unassigned-devices-page">
-      <div>
-        <h1 className="text-2xl font-semibold text-foreground">{t('unassignedDevices.title')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t('unassignedDevices.description')}</p>
-      </div>
+      <PageHeader
+        title={t('unassignedDevices.title')}
+        description={(
+          <span data-testid="unassigned-devices-description">
+            {fullAdmin === false ? t('unassignedDevices.descriptionTechnician') : t('unassignedDevices.description')}
+          </span>
+        )}
+      />
 
       <OverflowTabs
         tabs={[
           { id: 'devices', label: t('unassignedDevices.tabs.devices'), icon: <MonitorSmartphone className="h-4 w-4" aria-hidden="true" /> },
-          { id: DEPLOY_KEYS_TAB, label: t('unassignedDevices.tabs.deployKeys'), icon: <KeyRound className="h-4 w-4" aria-hidden="true" /> },
+          ...(keyTabShown
+            ? [{ id: DEPLOY_KEYS_TAB, label: t('unassignedDevices.tabs.deployKeys'), icon: <KeyRound className="h-4 w-4" aria-hidden="true" /> }]
+            : []),
         ]}
-        activeTab={tab}
+        activeTab={shownTab}
         onTabChange={changeTab}
         testIdPrefix={TAB_TEST_ID_PREFIX}
       />
 
       <div
         role="tabpanel"
-        id={overflowPanelId(tab, TAB_TEST_ID_PREFIX)}
-        aria-labelledby={overflowTabId(tab, TAB_TEST_ID_PREFIX)}
+        id={overflowPanelId(shownTab, TAB_TEST_ID_PREFIX)}
+        aria-labelledby={overflowTabId(shownTab, TAB_TEST_ID_PREFIX)}
         className="space-y-4"
       >
       {partner.status === 'needsOrg' ? (
         <OrgRequiredState description={t('unassignedDevices.partnerRequired')} />
       ) : partner.status === 'pending' ? (
         <p className="text-sm text-muted-foreground" data-testid="unassigned-devices-pending">{t('unassignedDevices.loading')}</p>
-      ) : tab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : preview.available ? (
+      ) : shownTab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : preview.available ? (
       <>
       <p className="text-xs text-muted-foreground" data-testid="parked-devices-reported-caption">
         {t('unassignedDevices.reportedCaption')}
@@ -238,7 +302,8 @@ function UnassignedDevicesContent() {
         loadError={loadError}
         onRefresh={() => void load()}
         onAssign={openSingle}
-        onAssignBatch={openBatch}
+        onAssignBatch={showBatch}
+        deployKeysHref={keyTabShown ? deployKeysHref : undefined}
       />
       </>
       ) : (
@@ -360,6 +425,7 @@ function UnassignedDevicesContent() {
           onClose={closeSingle}
           onCompleted={completed}
           offerReattach
+          fullAdmin={fullAdmin !== false}
         />
       )}
       {onDevicesTab && !preview.available && bulkOpen && selectedDevices.length > 1 && (
@@ -376,7 +442,7 @@ function UnassignedDevicesContent() {
           open
           devices={batchDevices}
           partnerId={partnerId}
-          onClose={() => setBatchIds(null)}
+          onClose={() => showBatch(null)}
           onCompleted={completed}
         />
       )}

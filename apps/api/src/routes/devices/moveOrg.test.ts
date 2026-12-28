@@ -134,8 +134,8 @@ vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
 
-vi.mock('../agentWs', () => ({
-  disconnectAgent: vi.fn(() => true),
+vi.mock('../../services/agentRouting', () => ({
+  disconnect: vi.fn(async () => 'closed'),
 }));
 
 vi.mock('../../services/deviceLinkGroups', () => ({
@@ -204,7 +204,7 @@ import { db } from '../../db';
 import { auditLogs, ticketComments, ticketOutbox, tickets } from '../../db/schema';
 import { getDeviceWithOrgAndSiteCheck } from './helpers';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { disconnectAgent } from '../agentWs';
+import { disconnect as disconnectAgent } from '../../services/agentRouting';
 import { dissolveLinkGroupIfBelowMinimum } from '../../services/deviceLinkGroups';
 import { propagateCancelledDeviceCommands } from '../../services/commandCancelPropagation';
 import { moveOrgRoutes } from './moveOrg';
@@ -571,6 +571,13 @@ describe('POST /devices/:id/move-org', () => {
       rigMove();
       expect((await move()).status).toBe(200);
     });
+    it('uses agentRouting', async () => {
+      rigMove();
+      expect((await move()).status).toBe(200);
+      expect(disconnectAgent).toHaveBeenCalledWith(
+        'agent-abc-123', 4040, 'device moved to a different organization, reconnecting',
+      );
+    });
     it('maps the database isolation move fence to the same 409 after a race', async () => {
       rigMove();
       rigTransactionSuccess(undefined, Object.assign(new Error('query failed'), { cause: { code: '55000', message: 'isolation_unresolved: release before moving' } }));
@@ -841,8 +848,8 @@ describe('POST /devices/:id/move-org', () => {
       // org's RLS context until natural reconnect (could be hours).
       expect(disconnectAgent).toHaveBeenCalledWith(
         'agent-abc-123',
-        expect.any(Number),
-        expect.stringContaining('different organization'),
+        4040,
+        'device moved to a different organization, reconnecting',
       );
     });
 
@@ -1359,7 +1366,7 @@ describe('POST /devices/:id/move-org', () => {
         body: JSON.stringify({ orgId: TARGET_ORG, siteId: TARGET_SITE, stepUpGrant: GRANT_ID }),
       });
       expect(res.status).toBe(200);
-      return rigged;
+      return { ...rigged, body: await res.json() };
     }
 
     /** The one statement issued against `table`, collapsed to a single line. */
@@ -1579,6 +1586,15 @@ describe('POST /devices/:id/move-org', () => {
       for (const row of auditRows) {
         expect(row.details).not.toHaveProperty('alertChildRewrite');
       }
+    });
+
+    it('answers how many custom field values and static group memberships the move dropped', async () => {
+      executeResultFor = (text) => {
+        if (text.includes('breeze_rehome_device_custom_field_values')) return [{ rehomed: 1, dropped: 2, static_groups: 3 }];
+        return null;
+      };
+      const { body } = await moveDevice();
+      expect(body.lost).toEqual({ customFieldValues: 2, staticGroupMemberships: 3 });
     });
 
     it('#12491: names the removed config policy assignments on the source row and only counts them on the target row', async () => {

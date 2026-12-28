@@ -149,7 +149,9 @@ async function seed(): Promise<{ f: TwoPartners }> {
           FROM generate_series(1, ${ENTRIES_PER_DEVICE}) e)))
       END
     FROM generate_series(1, ${DEVICES}) n`);
-  await admin.execute(sql.raw('ANALYZE public.devices'));
+  // The baseline and the filtered list both check parked organizations. Give
+  // them the same statistics before comparing the plan nodes and their work.
+  await admin.execute(sql.raw('ANALYZE public.devices, public.organizations'));
   return { f };
 }
 

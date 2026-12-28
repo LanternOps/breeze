@@ -1,3 +1,4 @@
+import { laterCheckpointSql, unpromotedPartSql } from '../../backupSeedProtection';
 /**
  * Backup continuity condition handler (#5291 W04).
  *
@@ -16,7 +17,8 @@
  * no_successful_backup check, and it is also NOT counted as a "failure" for
  * consecutive_failures; see below).
  */
-import { desc, eq, sql } from 'drizzle-orm';
+import { intentionalSeedStop } from '../../backupSeedOutcome';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupJobs } from '../../../db/schema';
 import type { ConditionHandler } from '../registry';
@@ -54,6 +56,9 @@ export const backupContinuityHandler: ConditionHandler = {
 
   async evaluate(condition: unknown, deviceId: string): Promise<ConditionResult> {
     const cond = condition as BackupContinuityCondition;
+    const byTime = sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`;
+    // Give the age check a stable first row even when two jobs finish together.
+    const order = cond.check === 'no_successful_backup' ? sql`${byTime}, ${backupJobs.id} DESC` : byTime;
 
     const jobs = await db
       .select({
@@ -62,8 +67,9 @@ export const backupContinuityHandler: ConditionHandler = {
         completedAt: backupJobs.completedAt,
       })
       .from(backupJobs)
-      .where(eq(backupJobs.deviceId, deviceId))
-      .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
+      .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`,
+        cond.check === 'no_successful_backup' ? sql`NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}` : undefined))
+      .orderBy(order)
       .limit(jobLimit(cond));
 
     // A device that has never had a backup job at all is a "no backup
@@ -72,6 +78,19 @@ export const backupContinuityHandler: ConditionHandler = {
     // never set up to back up in the first place. That's a job for a
     // backup-config presence check, not this monitor.
     if (jobs.length === 0) {
+      // Only deliberate seed stops so far: backups are configured, and none
+      // has succeeded.
+      if (cond.check === 'no_successful_backup') {
+        const [stopped] = await db
+          .select({ id: backupJobs.id })
+          .from(backupJobs)
+          .where(eq(backupJobs.deviceId, deviceId))
+          .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
+          .limit(1);
+        if (stopped) {
+          return { passed: true, description: 'No successful backup found: every backup so far was deferred or stopped' };
+        }
+      }
       return { passed: false, description: 'No backup jobs found for this device (no backup configured)' };
     }
 
@@ -94,7 +113,7 @@ export const backupContinuityHandler: ConditionHandler = {
         return { passed: false, description: 'Last successful backup has no timestamp' };
       }
 
-      const ageHours = Math.floor((Date.now() - successAt.getTime()) / MS_PER_HOUR);
+      const ageHours = Math.floor((Date.now() - new Date(successAt).getTime()) / MS_PER_HOUR);
       const passed = ageHours > maxAgeHours;
       return {
         passed,

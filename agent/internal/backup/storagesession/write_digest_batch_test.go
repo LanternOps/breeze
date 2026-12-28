@@ -1,9 +1,11 @@
 package storagesession
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -215,5 +217,57 @@ func TestDigestBatchRetryOnlyResolvesFailedFile(t *testing.T) {
 	calls := b.callsFor("objects:resolve")
 	if len(calls) != 2 || len(calls[1].body["requests"].([]any)) != 1 {
 		t.Fatal("expected just the changed file in the second resolve")
+	}
+}
+
+type blockingHashSource struct {
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (s blockingHashSource) ReadAt(b []byte, offset int64) (int, error) {
+	close(s.entered)
+	<-s.resume
+	return strings.NewReader("a").ReadAt(b, offset)
+}
+
+func TestDigestUnplannedHashDoesNotHoldResolveGate(t *testing.T) {
+	t.Run("no plan", func(t *testing.T) { checkHashOutsideGate(t, nil) })
+	t.Run("plan without bindings", func(t *testing.T) {
+		checkHashOutsideGate(t, []providers.PlannedUpload{{Key: objKey("files/a")}, {Key: objKey("files/b")}})
+	})
+}
+
+func checkHashOutsideGate(t *testing.T, plan []providers.PlannedUpload) {
+	p, _ := digestStore(t, "valid")
+	if err := p.EnableDigests("A", ""); err != nil {
+		t.Fatal(err)
+	}
+	p.PrepareUploads(plan)
+	slow := blockingHashSource{make(chan struct{}), make(chan struct{})}
+	done := make(chan error, 1)
+	ctx := boundedCtx(t)
+	size := int64(1)
+	go func() {
+		req := writeRequest{Method: http.MethodPut, Key: objKey("files/a"), Size: &size}
+		_, _, err := p.resolveBound(ctx, &req, slow, 0, size, "A", false)
+		done <- err
+	}()
+	defer func() {
+		close(slow.resume)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	select {
+	case <-slow.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	fast, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req := writeRequest{Method: http.MethodPut, Key: objKey("files/b"), Size: &size}
+	if _, _, err := p.resolveBound(fast, &req, strings.NewReader("b"), 0, size, "A", false); err != nil {
+		t.Fatalf("unrelated resolve blocked during hash: %v", err)
 	}
 }

@@ -46,6 +46,7 @@ describe('StorageRunway', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
     fetchWithAuth.mockReset();
+    window.history.replaceState(null, '', '/analytics');
   });
 
   afterEach(() => {
@@ -219,6 +220,14 @@ describe('StorageRunway', () => {
       await expectError();
     });
 
+    it('on a 403 as "Access denied", without Retry', async () => {
+      fetchWithAuth.mockResolvedValue(failed(403));
+      render(<StorageRunway refreshToken={0} />);
+      await expectError();
+      expect(screen.getByTestId('storage-runway-error')).toHaveTextContent('Access denied');
+      expect(within(screen.getByTestId('storage-runway-error')).queryByRole('button')).toBeNull();
+    });
+
     it('on a network error', async () => {
       fetchWithAuth.mockRejectedValue(new TypeError('Failed to fetch'));
       render(<StorageRunway refreshToken={0} />);
@@ -294,6 +303,22 @@ describe('StorageRunway', () => {
     await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('1–25 of 60'));
     expect(requestedUrls().at(-1)).toBe(url('90', 1));
     expect(screen.getByTestId('storage-runway-prev')).toBeDisabled();
+  });
+
+  it('opens the window and page the address names, and keeps the choice there', async () => {
+    window.history.replaceState(null, '', '/analytics#capacity&range=7d&within=180&page=2');
+    fetchWithAuth.mockResolvedValue(okJson({ ...fixture, pagination: { page: 2, limit: 25, total: 60 } }));
+    render(<StorageRunway refreshToken={0} />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(requestedUrls()).toEqual([url('180', 2)]);
+    expect(screen.getByTestId('storage-runway-window-180')).toHaveAttribute('aria-pressed', 'true');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('storage-runway-next'));
+    expect(window.location.hash).toBe('#capacity&range=7d&within=180&page=3');
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(screen.getByTestId('storage-runway-window-30'));
+    expect(window.location.hash).toBe('#capacity&range=7d&within=30');
   });
 
   it('a later page that comes back empty returns to page 1', async () => {

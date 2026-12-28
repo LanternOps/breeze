@@ -109,6 +109,18 @@ describe('admin sending domains', () => {
     expect(mocks.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action, resourceId: DOMAIN_ID }));
   });
 
+  it.each(['provisioning', 'pending'] as const)('unsuspend answers the status the domain went to: %s', async (status) => {
+    mocks.unsuspend.mockResolvedValue(status);
+    const res = await buildApp().request(`/admin/sending-domains/${DOMAIN_ID}/unsuspend`, { method: 'POST' });
+    expect(await res.json()).toEqual({ success: true, status, statusReason: null });
+  });
+
+  it('suspend answers the status and its reason', async () => {
+    mocks.suspend.mockResolvedValue(undefined);
+    const res = await buildApp().request(`/admin/sending-domains/${DOMAIN_ID}/suspend`, { method: 'POST' });
+    expect(await res.json()).toEqual({ success: true, status: 'suspended', statusReason: 'platform_suspended' });
+  });
+
   it('the admin route suspends with the default platform_suspended reason', async () => {
     mocks.suspend.mockResolvedValue(undefined);
     const res = await buildApp().request(`/admin/sending-domains/${DOMAIN_ID}/suspend`, { method: 'POST' });

@@ -7,6 +7,7 @@ vi.mock('../db', () => ({
     insert: vi.fn(),
     delete: vi.fn(),
   },
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
 }));
 
 vi.mock('../db/schema', () => ({

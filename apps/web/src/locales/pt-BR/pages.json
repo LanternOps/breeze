@@ -39,8 +39,8 @@
     "alerts": "Alertas",
     "analytics": "Análises",
     "approvals": "Aprovações de ações",
-    "auditBaselinesDetail": "Linha de base de auditoria",
-    "auditBaselines": "Linhas de base de auditoria",
+    "auditBaselinesDetail": "Linha de Base de Conformidade",
+    "auditBaselines": "Linhas de Base de Conformidade",
     "audit": "Trilha de auditoria",
     "auth": "Entrar ou criar conta",
     "authConnectSso": "Conectar seu acesso",
@@ -49,7 +49,7 @@
     "jobsDetail": "Editar job",
     "jobs": "Jobs",
     "jobsNew": "Novo job",
-    "backup": "Backup",
+    "backup": "Backup de Dispositivos",
     "billingInvoices": "Faturas",
     "billingInvoicesDetail": "Fatura",
     "billingQuotes": "Orçamentos",
@@ -68,7 +68,7 @@
     "devicesUnassigned": "Dispositivos não atribuídos",
     "devicesDetail": "Detalhes do dispositivo",
     "devices": "Dispositivos e ativos",
-    "devicesNetworkDetail": "Detalhes do dispositivo de rede",
+    "devicesNetworkDetail": "Detalhes do ativo de rede",
     "devicesPosture": "Postura da frota",
     "discovery": "Descoberta de rede",
     "dnsSecurity": "Segurança de DNS",
@@ -92,7 +92,7 @@
     "organizations": "Organizações",
     "organizationsDetail": "Organização",
     "pam": "Acesso privilegiado",
-    "partner": "Portal do parceiro",
+    "partner": "Visão geral do parceiro",
     "patches": "Correções",
     "peripherals": "Controle de periféricos",
     "quick": "Suporte rápido",
@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Proxy de rede",
     "remoteQuickSupport": "Suporte rápido",
     "remoteSessions": "Histórico de sessões",
+    "remoteDesktopDevice": "Área de trabalho remota",
     "remoteTerminalDevice": "Terminal remoto",
     "remoteTerminal": "Iniciar sessão de terminal",
     "remoteTools": "Ferramentas remotas",
@@ -191,7 +192,8 @@
     "aiTask": "Tarefa de IA",
     "settingsAi": "Configurações de IA",
     "settingsFlowLimits": "Limites de fluxos",
-    "ticketsImport": "Importar chamados"
+    "ticketsImport": "Importar chamados",
+    "adminPatchAdvisories": "Avisos de patches"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Monitoramento e Gerenciamento Remoto",
@@ -240,7 +242,7 @@
   },
   "settingsIndex": {
     "heading": "Configurações",
-    "description": "Gerencie as configurações, usuários e sites da sua organização.",
+    "description": "Contas, cobrança, dispositivos, IA e integrações: todas as páginas de configurações, agrupadas e pesquisáveis.",
     "cards": {
       "ticketing": {
         "title": "Chamados",
@@ -254,6 +256,9 @@
         "title": "Faturamento",
         "description": "Moeda das faturas, impostos, numeração, termos e rodapé padrão."
       },
+      "billingPayments": {
+        "description": "Lembretes de pagamento, pagamento automático e taxas de cartão."
+      },
       "organizations": {
         "title": "Organizações",
         "description": "Gerencie organizações, contratos e configurações de conta."
@@ -261,6 +266,9 @@
       "users": {
         "title": "Usuários",
         "description": "Convide usuários, gerencie funções e controle permissões de acesso."
+      },
+      "roles": {
+        "description": "Defina o que cada função pode ver e alterar."
       },
       "sso": {
         "title": "Login único (SSO)",
@@ -274,6 +282,9 @@
         "title": "Aplicativos Conectados",
         "description": "Revise e revogue clientes de IA autorizados a acessar seu locatário."
       },
+      "integrations": {
+        "description": "Conecte Microsoft 365, contabilidade, segurança, backup e outros serviços."
+      },
       "officeAddinBindings": {
         "title": "Vínculos do Suplemento do Outlook",
         "description": "Gerencie técnicos vinculados ao suplemento do Outlook e revogue acesso."
@@ -286,18 +297,30 @@
         "title": "Modelos de entregáveis",
         "description": "Defina um nível de serviço uma vez e aplique seus entregáveis a qualquer cliente."
       },
+      "enrollmentKeys": {
+        "description": "Chaves que adicionam novos dispositivos a um site quando o agente é instalado."
+      },
+      "customFields": {
+        "description": "Campos extras para os dispositivos, como etiqueta de patrimônio ou data de compra."
+      },
+      "variables": {
+        "description": "Valores e segredos que os scripts leem ao serem executados."
+      },
       "ticketChecklistTemplates": {
         "title": "Modelos de checklist de chamados",
         "description": "Listas de etapas reutilizáveis que seus técnicos podem aplicar a qualquer chamado."
       },
       "profile": {
-        "title": "Meu perfil"
+        "title": "Meu perfil",
+        "description": "Seu nome, senha, verificação em duas etapas, idioma e dispositivos de aprovação."
       },
       "apiKeys": {
-        "title": "Chaves de API"
+        "title": "Chaves de API",
+        "description": "Crie e revogue chaves que scripts e outros sistemas usam para chamar a API do Breeze."
       },
       "partnerServicePrincipals": {
-        "title": "Entidades de serviço"
+        "title": "Entidades de serviço",
+        "description": "Contas para softwares que atuam nas suas organizações sem o login de uma pessoa."
       },
       "plan": {
         "title": "Plano e recursos",
@@ -306,6 +329,24 @@
       "wispMemory": {
         "title": "Memória do Wisp",
         "description": "Revise, confirme e retire o que o Wisp lembra."
+      },
+      "aiAgents": {
+        "description": "Ative ou desative agentes de IA e defina o que eles podem fazer sozinhos."
+      },
+      "aiUsage": {
+        "description": "Mensagens, tokens e custo de IA, por organização."
+      },
+      "aiModels": {
+        "description": "Conecte provedores de IA, defina preços dos modelos e escolha o modelo padrão."
+      },
+      "aiScriptAuthoring": {
+        "description": "O que a IA pode fazer ao escrever e executar scripts."
+      },
+      "toolSources": {
+        "description": "Conecte ferramentas externas que agentes de IA e fluxos podem usar."
+      },
+      "knowledgeSources": {
+        "description": "Documentos e páginas da web que a IA lê para responder perguntas."
       },
       "flowLimits": {
         "title": "Limites de fluxos",
@@ -324,7 +365,9 @@
       "label": "Pesquisar configurações",
       "placeholder": "Pesquisar configurações…"
     },
-    "noResults": "Nenhuma configuração corresponde à sua pesquisa."
+    "noResults": "Nenhuma configuração corresponde à sua pesquisa.",
+    "noResultsAi": "Nenhuma configuração de IA corresponde à sua pesquisa.",
+    "openAll": "Abrir todas as configurações"
   },
   "settingsBillingPage": {
     "heading": "Configurações de faturamento",
@@ -332,7 +375,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Aplicativos conectados",
-    "description": "Clientes de IA que foram autorizados a acessar seu locatário via OAuth. Revogue o acesso a qualquer momento — o token do aplicativo será rejeitado em até 10 minutos."
+    "description": "Clientes de IA autorizados a acessar os dados do seu parceiro via OAuth. Revogue o acesso a qualquer momento — o token do aplicativo será rejeitado em até 10 minutos."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Configurações da organização",
@@ -340,7 +383,6 @@
     "description": "Identidade fiscal e endereço de cobrança usados nas faturas desta organização."
   },
   "alertsCorrelationsPage": {
-    "heading": "Correlações de alertas",
     "description": "Revise incidentes de alertas agrupados, evidências compartilhadas e RCA sob demanda."
   },
   "reportsBuilderPage": {
@@ -362,6 +404,9 @@
   "remoteToolsPage": {
     "loading": "Carregando ferramentas remotas...",
     "loadingHint": "Selecione um dispositivo para acessar as ferramentas de gerenciamento remoto"
+  },
+  "remoteDesktopPage": {
+    "loading": "Carregando a área de trabalho remota..."
   },
   "remoteTerminalPage": {
     "loading": "Carregando terminal remoto...",

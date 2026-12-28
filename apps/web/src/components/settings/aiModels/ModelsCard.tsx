@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import OfferingDrawer from './OfferingDrawer';
 import { jobFingerprint, useJobPoll } from './useJobPoll';
+import OrgNameList from './OrgNameList';
 import ManualModelForm from './ManualModelForm';
 import { ENABLE_BLOCKER_KEYS, SURFACE_LABEL_KEYS, registryFriendly } from './surfaceLabels';
 
@@ -27,9 +28,9 @@ function ratePair(rates: NonNullable<AiOfferingDto['rates']>, t: TFunction<'sett
   });
 }
 
-function surfaceSummary(inUse: DefaultFor, t: TFunction<'settings'>): { surfaces: string; orgCount: number } {
+function surfaceSummary(inUse: DefaultFor, t: TFunction<'settings'>): { surfaces: string; orgIds: string[] } {
   const surfaces = [...new Set(inUse.map((u) => u.surface))].map((s) => t(/* i18n-dynamic */ SURFACE_LABEL_KEYS[s]));
-  return { surfaces: surfaces.join(', '), orgCount: inUse.filter((u) => u.level === 'org').length };
+  return { surfaces: surfaces.join(', '), orgIds: [...new Set(inUse.flatMap((u) => (u.level === 'org' && u.orgId !== null ? [u.orgId] : [])))] };
 }
 
 interface Group { key: string; name: string; offerings: AiOfferingDto[]; /** Set for a gateway connection the admin can add models to by hand. */ manualConnectionId: string | null }
@@ -42,12 +43,19 @@ const VERIFICATION_CLASS: Record<OfferingVerificationState, string> = {
   invalid: 'bg-warning/10 text-warning',
 };
 
+/** The list chip stays short; the model's Details view shows the saved reason in full (#14453). */
+const CHIP_SUMMARY_MAX = 160;
+function chipSummary(summary: string): string {
+  const text = summary.replace('[responses_api_required]', '').replace(/\s+/g, ' ').trim();
+  return text.length > CHIP_SUMMARY_MAX ? `${text.slice(0, CHIP_SUMMARY_MAX - 1)}…` : text;
+}
+
 function verificationLabel(v: NonNullable<AiOfferingDto['verification']>, t: TFunction<'settings'>): string {
   switch (v.state) {
     case 'verified': return t('aiModels.models.verification.verified');
     case 'unverified': return t('aiModels.models.verification.unverified');
     case 'failed': return v.summary
-      ? t('aiModels.models.verification.failedWithSummary', { summary: v.summary })
+      ? t('aiModels.models.verification.failedWithSummary', { summary: chipSummary(v.summary) })
       : t('aiModels.models.verification.failed');
     case 'stale': return t('aiModels.models.verification.stale');
     case 'invalid': return t('aiModels.models.verification.invalid');
@@ -253,7 +261,12 @@ export default function ModelsCard({
         {summary && (
           <div data-testid="ai-offering-disable-confirm-surfaces" className="mt-2 space-y-1 text-sm">
             <p>{summary.surfaces}</p>
-            {summary.orgCount > 0 && <p className="text-muted-foreground">{t('aiModels.models.orgOverrides', { count: summary.orgCount })}</p>}
+            {summary.orgIds.length > 0 && (
+              <>
+                <p className="text-muted-foreground">{t('aiModels.models.orgOverrides', { count: summary.orgIds.length })}</p>
+                <OrgNameList orgIds={summary.orgIds} />
+              </>
+            )}
           </div>
         )}
       </ConfirmDialog>

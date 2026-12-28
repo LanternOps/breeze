@@ -116,4 +116,13 @@ describe('POST /devices/query/targets', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ code: 'ACCESS_DENIED' });
   });
+
+  it('a scalar operand for in is 400 at its value, for the resolution (real service)', async () => {
+    const query = { ...QUERY, filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'in', value: 'x' }] } };
+    for (const body of [{ query, action: 'reboot' }]) {
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['filter', 'conditions', 0, 'value'] } });
+    }
+  });
 });

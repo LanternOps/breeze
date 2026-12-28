@@ -22,17 +22,19 @@
 import { createHash } from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import { and, asc, count, eq, getTableColumns, isNull, ne, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { assertOutsideHeldDbContext, db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { resolveDocumentBrand } from './partnerDocumentBrand';
 import { invoiceAutopaySchedules, billingNoticeOutbox, invoices, invoiceLineDevices, invoiceLines, invoiceDocuments, organizations, partners, portalBranding, tickets } from '../db/schema';
 import { isPartnerOnlinePaymentAvailable, isPartnerOnlinePaymentAvailableOnCallerConnection } from './partnerStripe';
 import { getOrMintInvoiceLink, buildPublicInvoiceUrl } from './invoiceLinkToken';
-import { getEmailService, buildInvoiceTemplate } from './email';
+import { getEmailService, buildInvoiceTemplate, type SendEmailParams } from './email';
+import { NOTICE_DELIVERY_FAILED_REASON } from './autopay/types';
 import { isEmailSendHeldError } from './emailDomains/heldSend';
+import { emailWasRefused, EmailNotDeliveredError, EmailSentNotRecordedError } from './emailSendOutcome';
 import { partnerEmailCustomFromSettings } from './emailTemplates/renderPartnerEmail';
 import { emitInvoiceEvent } from './invoiceEvents';
 import { portalBase } from './portalUrl';
-import { InvoiceServiceError } from './invoiceTypes';
+import { InvoiceServiceError, assertAppendixChoosable } from './invoiceTypes';
 import type { InvoiceActor } from './invoiceTypes';
 import { buildSellerSnapshot, type SellerSnapshot } from './sellerSnapshot';
 import { computeChargeNow, formatMoney, resolveInvoiceLineDetail, type InvoiceLineDetail } from '@breeze/shared';
@@ -42,7 +44,7 @@ import {
 import { resolvePartnerDocumentLocale } from './documentLocale';
 import { resolveDocumentFooter } from './documentFooter';
 import { pdfPageSize, registerThemeFonts, resolvePageSize, resolvePartnerPageSize, resolveThemeId, type DocumentPageSize } from './documentThemes';
-import { toCustomerInvoiceHeader } from './invoiceService';
+import { toCustomerInvoiceHeader, type IssueInvoiceOptions } from './invoiceService';
 import { assembleCustomerInvoiceDocument, projectCustomerInvoiceLines, invoiceDisplayStatus, type PreloadedBranding } from './customerDocument';
 import { documentColumnsFor, drawDocumentLineTable, drawDocumentTotals, type DocumentPdfStyle } from './documentPdfTable';
 import {
@@ -656,6 +658,8 @@ export interface SendInvoiceResult {
   reason?: SendInvoiceEmailReason;
   /** Addresses the envelope actually went to (empty when nothing was sent). */
   recipients: string[];
+  /** With `send_failed`: the mail server said no, so nothing can have arrived. */
+  refused?: boolean;
 }
 
 /**
@@ -723,7 +727,33 @@ async function deliverInvoiceEmail(
   invoice: InvoiceRow,
   opts: SendInvoiceEmailOptions,
   { swallowThrow }: { swallowThrow: boolean },
-): Promise<{ emailed: boolean; reason?: SendInvoiceEmailReason; recipients: string[] }> {
+): Promise<{ emailed: boolean; reason?: SendInvoiceEmailReason; recipients: string[]; refused?: boolean }> {
+  const built = await buildInvoiceEmail(invoice, opts, { swallowThrow });
+  if (!built.message) return { emailed: false, reason: built.reason, recipients: [] };
+  try {
+    await getEmailService()!.sendEmail(built.message);
+  } catch (err) {
+    // A held send (#12249) definitely did not go out: rethrow it even on the
+    // re-send path, so the route answers with a 4xx and a retry time instead
+    // of the ambiguous send_failed.
+    if (isEmailSendHeldError(err)) throw err;
+    if (!swallowThrow) throw new EmailNotDeliveredError(err);
+    console.error(`[invoicePdf] re-send email failed for invoice ${invoice.id}:`, err);
+    return { emailed: false, reason: 'send_failed', recipients: built.recipients, refused: emailWasRefused(err) };
+  }
+  return { emailed: true, recipients: built.recipients };
+}
+
+type BuiltInvoiceEmail =
+  | { message: SendEmailParams; recipients: string[] }
+  | { message: null; reason: 'no_email_service' | 'no_billing_contact' | 'pdf_render_failed' };
+
+/** Everything of the customer invoice email up to the send itself: the link, the PDF, the recipients and the text. */
+async function buildInvoiceEmail(
+  invoice: InvoiceRow,
+  opts: SendInvoiceEmailOptions,
+  { swallowThrow }: { swallowThrow: boolean },
+): Promise<BuiltInvoiceEmail> {
   const invoiceId = invoice.id;
 
   // Mint/reproduce the public link FIRST, from the row snapshot we hold — a
@@ -764,7 +794,7 @@ async function deliverInvoiceEmail(
     } catch (err) {
       if (!swallowThrow) throw err;
       console.error(`[invoicePdf] re-send PDF render failed for invoice ${invoiceId}:`, err);
-      return { emailed: false, reason: 'pdf_render_failed', recipients: [] };
+      return { message: null, reason: 'pdf_render_failed' };
     }
   }
 
@@ -787,11 +817,11 @@ async function deliverInvoiceEmail(
   const emailService = getEmailService();
   if (!emailService) {
     console.warn(`[invoicePdf] Email not configured — invoice ${invoiceId} issued but not emailed`);
-    return { emailed: false, reason: 'no_email_service', recipients: [] };
+    return { message: null, reason: 'no_email_service' };
   }
   if (recipients.length === 0) {
     console.warn(`[invoicePdf] No billing email for org ${invoice.orgId} — invoice ${invoiceId} issued but not emailed`);
-    return { emailed: false, reason: 'no_billing_contact', recipients: [] };
+    return { message: null, reason: 'no_billing_contact' };
   }
 
   // §7: the email CTA is the DURABLE PUBLIC LINK — view, PDF, and pay with no
@@ -834,8 +864,9 @@ async function deliverInvoiceEmail(
     payEnabled,
     custom: partnerEmailCustomFromSettings(partner?.settings, 'invoice_send'),
   });
-  try {
-    await emailService.sendEmail({
+  return {
+    recipients,
+    message: {
       to: recipients,
       cc: cc.length > 0 ? cc : undefined,
       // MSP-branded envelope, mirroring the quote send path: the registry's
@@ -851,16 +882,8 @@ async function deliverInvoiceEmail(
       html: template.html,
       text: template.text,
       attachments: pdf ? [{ filename: `${invoice.invoiceNumber ?? 'invoice'}.pdf`, content: pdf, contentType: 'application/pdf' }] : undefined,
-    });
-  } catch (err) {
-    // A held send (#12249) definitely did not go out: rethrow it even on the
-    // re-send path, so the route answers with a 4xx and a retry time instead
-    // of the ambiguous send_failed.
-    if (!swallowThrow || isEmailSendHeldError(err)) throw err;
-    console.error(`[invoicePdf] re-send email failed for invoice ${invoiceId}:`, err);
-    return { emailed: false, reason: 'send_failed', recipients };
-  }
-  return { emailed: true, recipients };
+    },
+  };
 }
 
 /**
@@ -873,9 +896,11 @@ async function deliverInvoiceEmail(
  *
  * `opts` carries the composer fields when a human sent this from the web UI;
  * every caller that passes nothing gets the historical behaviour unchanged.
+ * `issueOpts` is what the issue itself takes; an appendix choice for an invoice
+ * that is already issued refuses the send rather than being ignored.
  */
 export async function sendInvoiceEmail(
-  invoiceId: string, actor: InvoiceActor, opts: SendInvoiceEmailOptions = {},
+  invoiceId: string, actor: InvoiceActor, opts: SendInvoiceEmailOptions = {}, issueOpts: IssueInvoiceOptions = {},
 ): Promise<SendInvoiceResult> {
   const { issueInvoice } = await import('./invoiceService');
 
@@ -890,6 +915,8 @@ export async function sendInvoiceEmail(
     throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
   }
 
+  assertAppendixChoosable(invoice, issueOpts.deviceAppendix);
+
   // Server-side lifecycle gate (the web gate is advisory): /send is the
   // FIRST-send path — it stamps sent_at and emits invoice.sent. A VOID invoice
   // is a cancelled demand, and a PAID one would email "Amount due now: $0.00";
@@ -903,16 +930,18 @@ export async function sendInvoiceEmail(
   if (invoice.status === 'paid') {
     throw new InvoiceServiceError('This invoice is already paid — use re-send to email a copy', 409, 'INVALID_STATE');
   }
+  if (invoice.status !== 'draft' && invoice.sentAt) {
+    throw new InvoiceServiceError('This invoice was already emailed — use re-send to email it again', 409, 'ALREADY_EMAILED');
+  }
 
   if (invoice.status === 'draft') {
-    await issueInvoice(invoiceId, actor);
+    await issueInvoice(invoiceId, actor, issueOpts);
     [invoice] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
     if (!invoice) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
   }
 
-  const [autopay] = await db.select().from(invoiceAutopaySchedules)
-    .where(eq(invoiceAutopaySchedules.invoiceId, invoiceId)).limit(1);
-  if (autopay?.eligible && ['awaiting_notice', 'scheduled', 'collecting', 'retry_scheduled'].includes(autopay.state)) {
+  const autopay = await autopayThatCarries(invoiceId);
+  if (autopay) {
     const [notice] = autopay.noticeOutboxId ? await db.select().from(billingNoticeOutbox)
       .where(eq(billingNoticeOutbox.id, autopay.noticeOutboxId)).limit(1) : [];
     if (notice?.status === 'sent') {
@@ -926,22 +955,76 @@ export async function sendInvoiceEmail(
   //      not configured or no recipient is known).
   const { emailed, reason, recipients } = await deliverInvoiceEmail(invoice, opts, { swallowThrow: false });
 
-  // 5. Stamp sent_at for ordinary delivery. Autopay returns above and its
-  //    notice-sent handler stamps delivery. issueInvoice leaves it null so a
-  //    plain Issue reads "Issued". sent_at means "send attempted",
-  //    so it's stamped even when no email service / billing contact exists
-  //    (see the emailed:false case + invoicePdf.integration.test). A RE-SEND
-  //    deliberately does NOT re-stamp it — see resendInvoiceEmail.
-  await db.update(invoices).set({ sentAt: new Date(), updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
+  let updated: InvoiceRow | undefined;
+  try {
+    // 5. Stamp sent_at for ordinary delivery. Autopay returns above and its
+    //    notice-sent handler stamps delivery. issueInvoice leaves it null so a
+    //    plain Issue reads "Issued". sent_at means "send attempted",
+    //    so it's stamped even when no email service / billing contact exists
+    //    (see the emailed:false case + invoicePdf.integration.test). A RE-SEND
+    //    deliberately does NOT re-stamp it — see resendInvoiceEmail.
+    await db.update(invoices).set({ sentAt: new Date(), updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
 
-  // 6. Emit the invoice.sent lifecycle event (spec §16). The send action has
-  //    completed (issuance done + sent_at stamped) whether or not an email
-  //    service was configured — emit after the DB write so a failed send never
-  //    claims "sent". Fire-and-forget (a Redis outage must not fail the send).
-  await emitInvoiceEvent({ type: 'invoice.sent', invoiceId, orgId: invoice.orgId, partnerId: invoice.partnerId, actorUserId: actor.userId });
+    // 6. Emit the invoice.sent lifecycle event (spec §16). The send action has
+    //    completed (issuance done + sent_at stamped) whether or not an email
+    //    service was configured — emit after the DB write so a failed send never
+    //    claims "sent". Fire-and-forget (a Redis outage must not fail the send).
+    await emitInvoiceEvent({ type: 'invoice.sent', invoiceId, orgId: invoice.orgId, partnerId: invoice.partnerId, actorUserId: actor.userId });
 
-  const [updated] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    [updated] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+  } catch (err) {
+    throw emailed ? new EmailSentNotRecordedError(err) : err;
+  }
   return { invoice: updated!, emailed, reason, recipients };
+}
+
+/** The automatic payment whose notice brings this invoice to the client, so that no invoice email goes out beside it.
+ *  Not one on hold because its notice could not be confirmed: nothing brings that invoice until staff act. */
+async function autopayThatCarries(invoiceId: string): Promise<typeof invoiceAutopaySchedules.$inferSelect | null> {
+  const [autopay] = await db.select().from(invoiceAutopaySchedules)
+    .where(eq(invoiceAutopaySchedules.invoiceId, invoiceId)).limit(1);
+  return autopay?.eligible && autopay.stateReason !== NOTICE_DELIVERY_FAILED_REASON
+    && ['awaiting_notice', 'scheduled', 'collecting', 'retry_scheduled'].includes(autopay.state) ? autopay : null;
+}
+
+export type PreparedInvoiceEmail =
+  | { via: 'email'; message: SendEmailParams }
+  /** The notice of the automatic payment brings the invoice. */
+  | { via: 'autopay_notice' }
+  /** No email can go out: no email on this server, or nobody to send it to. */
+  | { via: 'none'; reason: 'no_email_service' | 'no_billing_contact' };
+
+/**
+ * `sendInvoiceEmail` in three steps, for a background sender that must not hold
+ * a transaction while it talks to the mail server and that has to know whether a
+ * failed send can be repeated (services/contractAutoIssue.ts): prepare inside a
+ * transaction, `dispatchInvoiceEmail` outside of any, `recordInvoiceEmailed`
+ * inside the next one. The invoice is already issued and still open.
+ */
+export async function prepareInvoiceEmail(invoiceId: string): Promise<PreparedInvoiceEmail> {
+  const [invoice] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+  if (!invoice) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
+  if (await autopayThatCarries(invoiceId)) return { via: 'autopay_notice' };
+  const built = await buildInvoiceEmail(invoice, {}, { swallowThrow: false });
+  if (built.message) return { via: 'email', message: built.message };
+  // With swallowThrow false, a failed render throws instead.
+  if (built.reason === 'pdf_render_failed') throw new Error('The invoice PDF could not be rendered');
+  return { via: 'none', reason: built.reason };
+}
+
+export async function dispatchInvoiceEmail(message: SendEmailParams): Promise<void> {
+  assertOutsideHeldDbContext('dispatchInvoiceEmail');
+  const service = getEmailService();
+  if (!service) throw new Error('Email transport is not configured');
+  await service.sendEmail(message);
+}
+
+/** Stamp `sent_at` and, on commit, emit `invoice.sent`. Only once: a second call changes nothing. */
+export async function recordInvoiceEmailed(invoiceId: string): Promise<void> {
+  const [stamped] = await db.update(invoices).set({ sentAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(invoices.id, invoiceId), isNull(invoices.sentAt), ne(invoices.status, 'draft')))
+    .returning({ orgId: invoices.orgId, partnerId: invoices.partnerId });
+  if (stamped) await emitInvoiceEvent({ type: 'invoice.sent', invoiceId, orgId: stamped.orgId, partnerId: stamped.partnerId, actorUserId: null });
 }
 
 /**
@@ -991,6 +1074,6 @@ export async function resendInvoiceEmail(
     throw new InvoiceServiceError('This invoice has no invoice number and cannot be re-sent', 409, 'INVALID_STATE');
   }
 
-  const { emailed, reason, recipients } = await deliverInvoiceEmail(invoice, opts, { swallowThrow: true });
-  return { invoice, emailed, reason, recipients };
+  const { emailed, reason, recipients, refused } = await deliverInvoiceEmail(invoice, opts, { swallowThrow: true });
+  return { invoice, emailed, reason, recipients, ...(refused === undefined ? {} : { refused }) };
 }

@@ -24,7 +24,7 @@ import { ownDeviceRowChangedHands, selectOwnDeviceRowForUpdate, updateOwnDeviceR
 import type { OsFloorHoldReason } from '../../services/agentOsFloor';
 import { hashRecoveryNonce } from '../../services/bareMetalRecoveryCodes';
 import type { AssistOwnerRevision, BatteryStatus, ContainmentDesiredBlock, DesktopAccessState, TCCPermissions } from '@breeze/shared';
-import { ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
+import { AGENT_SESSION_HEADER, ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { recordWithheldAgentReportedRole, resolveAgentReportedDeviceRole } from '../../services/agentReportedDeviceRole';
 import { raiseRenamedHostnameCollisionAlert } from '../../services/deviceIdentityCollisionAlert';
@@ -100,6 +100,7 @@ import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHisto
 import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
+import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { publishEvent } from '../../services/eventBus';
 import { DRAIN_CLAIM_TYPE_ALLOWLIST, staleAgentCredentialRejection } from '../../middleware/agentAuth';
@@ -646,6 +647,7 @@ heartbeatRoutes.on('POST', '/:id/heartbeat', async (c, next) => {
 });
 
 heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onError: (c) => c.json({ error: 'Request body too large' }, 413) }), zValidator('json', heartbeatSchema), async (c) => {
+  const received = new Date();
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
   const agent = c.get('agent') as AgentAuthContext | undefined;
@@ -653,6 +655,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   if (!agent?.deviceId) {
     return c.json({ error: 'Agent context not found' }, 401);
   }
+  const agentSessionId = parseAgentSessionHeader(c.req.header(AGENT_SESSION_HEADER));
 
   // #3986 Layer 4 — MINIMAL DRAIN BEAT.
   //
@@ -705,7 +708,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     const drainCommands = await runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const claimed = await claimPendingCommandsForDevice(
-          { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+          { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
           10,
           'agent',
           // Fail closed: the middleware always populates this while draining,
@@ -1382,7 +1385,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     data.backupHypervCheckpointProtocolVersion,
   );
 
-  deviceUpdates.backupSeedProtocolVersion = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion);
+  const seedCapability = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion, data.backupSeedAutoSlice);
+  deviceUpdates.backupSeedProtocolVersion = seedCapability;
   deviceUpdates.backupManifestProtocolVersion = manifestProtocolColumnWrite(data.backupManifestProtocolVersion);
 
   // #6449 — persist the edition-gate withhold on the device row so stranded
@@ -2193,6 +2197,16 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
 
   if (data.onedriveDeviceState) {
     const s = data.onedriveDeviceState;
+    // A map or list the schema dropped (over its bound, another shape, or null) is null: stored as JSON
+    // null, unknown, so its stored count is NULL and not 0. The columns are NOT
+    // NULL; a JS null would bind as SQL NULL, hence the literal.
+    const jsonOrUnknown = (value: unknown) => (value === null ? sql`'null'::jsonb` : value);
+    const lists = {
+      kfmFolderStates: jsonOrUnknown(s.kfmFolderStates),
+      mountedLibraries: jsonOrUnknown(s.mountedLibraries),
+      entitledLibraries: jsonOrUnknown(s.entitledLibraries),
+      driftEntries: jsonOrUnknown(s.driftEntries),
+    };
     try {
       await withDbTransaction(() => db.insert(onedriveDeviceState).values({
         deviceId: device.id,
@@ -2200,11 +2214,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         signedIn: s.signedIn,
         oneDriveVersion: s.oneDriveVersion ?? null,
         filesOnDemandOn: s.filesOnDemandOn,
-        kfmFolderStates: s.kfmFolderStates,
-        mountedLibraries: s.mountedLibraries,
-        entitledLibraries: s.entitledLibraries,
+        ...lists,
         signedInUpns: s.signedInUpns,
-        driftEntries: s.driftEntries,
         lastReportedAt: new Date(),
         updatedAt: new Date(),
       }).onConflictDoUpdate({
@@ -2213,11 +2224,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
           signedIn: s.signedIn,
           oneDriveVersion: s.oneDriveVersion ?? null,
           filesOnDemandOn: s.filesOnDemandOn,
-          kfmFolderStates: s.kfmFolderStates,
-          mountedLibraries: s.mountedLibraries,
-          entitledLibraries: s.entitledLibraries,
+          ...lists,
           signedInUpns: s.signedInUpns,
-          driftEntries: s.driftEntries,
           lastReportedAt: new Date(),
           updatedAt: new Date(),
         },
@@ -2253,8 +2261,17 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // Today a device-remove drain returns from the minimal branch at the top of
   // this handler and never reaches this line; the invariant is stated here
   // because that branch is what a future refactor is most likely to remove.
+  const inventory = c.req.header('X-Breeze-Backup-In-Flight');
+  if (inventory && agent.role === 'agent') {
+    try {
+      const { reconcileBackupStartup } = await import('../../services/backupStartup');
+      await withDbTransaction(() => reconcileBackupStartup(db, agent, inventory, received));
+    } catch (error) {
+      console.warn('[heartbeat] Could not check interrupted backups. The normal timeout checks will continue.', error);
+    }
+  }
   const commands = await claimPendingCommandsForDevice(
-    { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+    { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
     10,
     'agent',
     agent?.claimTypeAllowlist,
@@ -2583,7 +2600,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // The checkpoint capability's null is carried through: a checkpoint
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
-    reportedBackupSeedProtocolVersion: backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion),
+    // A failed probe still defers an ordinary seed on this beat.
+    reportedBackupSeedProtocolVersion: seedCapability,
     reportedBackupManifestProtocolVersion: manifestProtocolColumnWrite(data.backupManifestProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,

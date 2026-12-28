@@ -12,7 +12,7 @@ Remote desktop sessions use WebRTC as the primary transport. The Breeze server a
 
 The Breeze stack includes a **coturn TURN server** that relays WebRTC traffic when a direct peer-to-peer connection is not possible (symmetric NAT, restrictive firewalls). The API generates short-lived TURN credentials via a shared secret and distributes them to both the viewer and agent during ICE negotiation. See [Environment Variables](/deploy/environment/#webrtc--turn) for configuration.
 
-If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, and no low-latency cursor streaming.
+If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, no multi-monitor switching, and no low-latency cursor streaming.
 
 <Aside>
   Multi-factor authentication (MFA) is required for all remote access sessions. Your role must also include the `remote:access` permission — see **Settings → Roles** if session creation returns "Access denied."
@@ -28,7 +28,7 @@ Remote Desktop streams the device's screen to your browser and forwards your mou
 
 <Steps>
 
-1. Navigate to **Devices**, locate the target device, and open its detail page.
+1. Navigate to **Devices & Assets**, locate the target device, and open its detail page.
 
 2. Click **Connect** and select **Desktop**.
 
@@ -136,9 +136,13 @@ In headless mode, all desktop and screenshot commands are routed through IPC to 
   If no Helper process is connected when a remote desktop session is requested in headless mode, the agent returns an error immediately rather than streaming zero frames.
 </Aside>
 
-### Displays
+### Multi-Display Support
 
-The viewer shows one display of the target device per session.
+The viewer shows one display of the target device at a time. When a Windows or Linux device reports two or more displays over WebRTC, the viewer toolbar has one numbered button per display. Point at a button to see the display's name and resolution, and select it to switch to that display.
+
+- **Windows:** the list holds the displays of the default graphics adapter. A display connected to a second graphics adapter is not listed.
+- **macOS:** the picker is not offered, because the agent reports a single display.
+- **WebSocket fallback:** the picker is not offered.
 
 ### Adaptive Bitrate
 
@@ -287,7 +291,7 @@ From v0.122.1, Ctrl/Cmd+Shift+V and Ctrl/Cmd+Shift+F are no longer viewer shortc
 
 The **Keyboard mode** control in the Breeze Viewer toolbar (v0.123.0+) sets how your keystrokes reach the remote:
 
-- **Type what I see** (default). The remote resolves each key through its own keyboard layout, so the characters you see on your keys are what gets typed. IME composition (Chinese, Japanese, Korean input) and dead keys (for example ´ then E for É) are sent as finished text once you commit them. The remote sees nothing until the composition is committed.
+- **Type what I see** (default). The remote resolves each key through its own keyboard layout, so the characters you see on your keys are what gets typed. IME composition (Chinese, Japanese, Korean input) and dead keys (for example ´ then E for É) are sent as finished text once you commit them. The remote sees nothing until the composition is committed. From a Mac to a Windows device, on a session that supports this, **Option** with a character key types the character your Mac shows (Option+S is ß). Option with any other key, a click or a drag is still Alt. For an Alt+letter menu shortcut, use **Physical keys**.
 - **Physical keys**. The viewer sends the physical key position and the remote's own layout decides what it types, which keeps distinctions such as the numpad and the right-hand modifier keys. Use it when your keyboard and the remote machine share a non-US layout (French or Belgian AZERTY, Spanish, German): punctuation keys such as `ù`, `^`, `$`, `)`, `;`, `:`, `!` and `<>` then type exactly what is printed on them. It needs a WebRTC session and an agent from v0.123.0 or later (v0.127.0 or later for the punctuation and letter keys on Windows); on an older agent or a WebSocket session the option is disabled and its tooltip says why.
 
 The mode is remembered for each device, and the last mode you chose becomes the default for devices that have no choice of their own. Keyboard mode does not apply to VNC sessions.
@@ -351,15 +355,17 @@ Network Proxy lets you access web-based admin UIs on an agent's local network wi
 
 <Steps>
 
-1. Go to **Devices → Network** and open the discovered device's detail page.
+1. Go to **Devices & Assets → Network** and open the discovered device's detail page.
 
-2. Find the open port for the service you want to reach (80, 443, 8080, and similar web ports are detected automatically) and click **Open Web UI** on that port.
+2. Click **Open Web UI** at the top of the page, or on a port in the **Open ports** list. Breeze offers this only for the web pages that the network scan found. If the scan found none, or has not looked for them yet, the page says so. Lists that show the asset, such as the discovered assets list, have the same button on its row; a list that does not know the pages looks them up when you click, and tells you if there are none.
 
-3. In the **Proxy to `ip:port`** popover, pick the agent to proxy **through**. This defaults to the agent that discovered the device on its network — not any device you've linked to this asset for identity purposes, since bridging traffic through the identity-linked device would be a loopback. Choose a different online agent if needed, set the scheme, and check **Allow self-signed certificate** up front if you already know the target uses one (common for printers, iLO/IPMI, and switches).
+3. In the **Proxy to `ip:port`** popover, check the port and protocol, for example **443 · HTTPS**. If the device has more than one page, choose one. A port that the scan has not checked for a web page says so, and there you can change the protocol. Then pick the agent to proxy **through**. This defaults to the agent that discovered the device on its network — not any device you've linked to this asset for identity purposes, since bridging traffic through the identity-linked device would be a loopback. Choose a different online agent if needed. If the scan could not verify the certificate of the device for this address, the popover says so. This is common for printers, iLO/IPMI, and switches: the certificate can be self-signed, or name a host instead of the IP address. Check **Allow self-signed certificate** to connect; the box is never checked for you, and closing the popover clears it. If the device was last seen more than a day ago, the popover shows when.
 
 4. Click **Connect**. The LAN device's web UI opens in a new tab.
 
 </Steps>
+
+For a web page on a port that the scan does not cover, click **Other port** at the top of the device page and enter the port and protocol yourself.
 
 <Aside type="note">
   If the target device uses a self-signed certificate and you didn't check the box up front, the request fails with an untrusted-certificate error and the session shows a **Reconnect allowing self-signed certificate** button in place. Clicking it opens a fresh session to the same target with certificate verification skipped — it does not change any persistent trust settings, and it only applies to that session.
@@ -377,9 +383,27 @@ If your administrator has set up a dedicated tunnel domain, a partner can turn o
 
 A proxy session stays alive as long as it's actively used: each request slides the session's expiry forward, so there's no fixed cutoff while you're working — up to an absolute cap of 12 hours from when the session started. If the session sits idle for 10 minutes with no requests, it stops sliding and the page shows a **Session expired — Reconnect** state instead of silently failing behind the scenes. Clicking **Reconnect** reloads the embedded page from scratch, so any in-progress form state on the target device's own web UI (for example, a partially filled-out printer configuration page) is lost — save your work on the target's UI before stepping away for a while.
 
+#### When a page does not open
+
+If the device does not serve its first page, the proxy page says what the device did. The session stays open, so you can fix the cause and select **Try again**. The message stays until you do. If a page fails later, or in its own tab, the same reason is shown in short where that page would be, and the rest keeps working.
+
+| Message | What it means | What to check |
+|---|---|---|
+| The device did not answer on port … | The bridge computer tried to connect and got no answer. | Is the device on, and does it have a web page on this port? A firewall that drops connections, or a very slow device, looks the same. |
+| The device refused the connection on port … | The device is on the network, but nothing is listening on this port. | The port number, and whether the web interface is switched on in the device. |
+| The bridge computer cannot reach the device | The device is switched off, or the bridge computer has no route to it. | Is the device on, and is the address right? If the device is on another network, choose a bridge computer on that network. |
+| The secure connection on port … failed | The port answers, but HTTPS could not be set up. | Whether the device uses plain HTTP on this port, or only an old TLS version. An untrusted certificate has its own message with a **Reconnect allowing self-signed certificate** button. |
+| Port … does not serve a web page | The port answers with something that is not HTTP. | Whether another service, such as SSH, uses the port. |
+| The device did not finish its answer on port … | The bridge computer connected, but no complete answer came in time. | Whether the device is busy or still starting. |
+| The device closed the connection on port … | The device ended the connection before it sent a complete page. | Whether the device is restarting. |
+
+When port 80 or 443 fails, the page can also offer the other one: **Try port 80 (HTTP)** or **Try port 443 (HTTPS)**. That opens a new session and closes the old one. The [allowlist](#network-proxy) must permit the other port as well. If it does not, the page says that the port is not allowed yet. When you came from a network device, it also links to that device, where connecting to the port allows it.
+
+If the agent on the bridge computer itself does not answer, or reports an error Breeze does not recognize, the message names the bridge agent and not the device. If the bridge computer is offline, the page says so. Try again when it is back online.
+
 **Security model:**
 
-- **Default-deny allowlists** control which destinations agents can proxy to. Configure allowlists per-site in **Settings → Remote Access**. Connecting through the popover automatically allowlists the single `ip:port` you connected to — it does not open the whole host.
+- **Default-deny allowlists** control which destinations agents can proxy to. Configure allowlists per-site in **Organizations → (organization) → Settings → Remote Access**. Connecting through the popover automatically allowlists the single `ip:port` you connected to — it does not open the whole host.
 - **Source IP restrictions** limit which users or networks can open proxy sessions.
 - Idle timeout and an absolute 12-hour session cap apply to prevent long-lived, unattended sessions.
 - A built-in SSRF-safe blocklist prevents proxying to internal metadata endpoints and loopback addresses.
@@ -410,7 +434,7 @@ Wake-on-LAN powers on an offline device from the Breeze dashboard without visiti
 
 <Steps>
 
-1. Go to **Devices** and open the offline device's detail page.
+1. Go to **Devices & Assets** and open the offline device's detail page.
 
 2. Click **Actions** and select **Wake**.
 
@@ -457,7 +481,7 @@ By default, **Connect → Desktop** opens the built-in Breeze WebRTC desktop ses
 
 <Steps>
 
-1. Go to **Settings** and open **Remote Access** (under Security & Access; partner-level access required).
+1. Go to **Organizations**, open the organization, select **Settings**, then open **Remote Access** (under Security & Access; partner-level access required).
 
 2. Keep the built-in WebRTC desktop session (the default, which cannot be deleted), or click **Add provider**.
 
@@ -481,7 +505,7 @@ Each device then needs that custom field populated with its identifier for the t
 
 **Per-technician preference.** Each technician can pick their own remote tool from the tenant's enabled providers under **Settings → Profile → Preferred remote tool**. The preference only selects among providers the partner has already configured — it can never add one — and only affects that user's own **Connect → Desktop** clicks. If the chosen provider is later disabled or deleted, launches fall back to the tenant default. The chooser is hidden from users without remote-access permission.
 
-**Choosing a tool per click.** When a device can be opened with more than one tool, the **Connect Desktop** button on the device page and on Remote Tools becomes a split button. The main part does what it always did: it launches your preferred tool, or the tenant default, or the built-in viewer when neither applies (hover it to see which). The arrow next to it lists the other tools this device can use plus **Built-in viewer**, so you can pick AnyDesk for one session and the built-in viewer for the next without changing any setting. A tool appears in the list only when it is enabled and the device has its identifier custom field filled in. As with the preference, a pick only selects among the tools the partner has configured. If the tool was disabled after the page loaded, Breeze tells you it is no longer available and does not launch a different tool instead. The list appears only for users with remote-access permission, and only on the full-size button, not in the compact device-menu entries.
+**Choosing a tool per click.** When a device can be opened with more than one tool, the **Connect Desktop** button on the device page and on Remote Tools becomes a split button. The main part does what it always did: it launches your preferred tool, or the tenant default, or the built-in viewer when neither applies (hover it to see which). The arrow next to it lists the other tools this device can use plus **Built-in viewer**, so you can pick AnyDesk for one session and the built-in viewer for the next without changing any setting. A tool appears in the list only when it is enabled and the device has its identifier custom field filled in. As with the preference, a pick only selects among the tools the partner has configured. If the tool was disabled after the page loaded, Breeze tells you it is no longer available and does not launch a different tool instead. The list appears only for users with remote-access permission, and only on the full-size button. On a phone, **Connect Desktop** is in the device page's **More actions** menu, whose button reads **Actions** there, and opens the preferred tool.
 
 ---
 
@@ -495,11 +519,11 @@ On Windows, terminal sessions use the modern **ConPTY** pseudo-console API, so c
 
 <Steps>
 
-1. Navigate to **Devices**, locate the target device, and open its detail page.
+1. Navigate to **Devices & Assets**, locate the target device, and open its detail page.
 
 2. Click **Connect** and select **Terminal**.
 
-3. A browser terminal window opens. Wait for the **connected** indicator in the toolbar before typing — the terminal is ready only after the WebRTC P2P connection is fully established and the agent confirms the PTY is open.
+3. A browser terminal window opens. Wait for the **connected** indicator in the toolbar before typing — the terminal is ready only after the WebRTC P2P connection is fully established and the agent confirms the PTY is open. Until the device's shell answers, the toolbar says **Waiting for the device...**.
 
 4. Resizing the browser window (or the terminal pane) automatically adjusts the PTY dimensions on the device.
 
@@ -523,7 +547,7 @@ Quick Support connects you to a machine that runs **no permanently enrolled agen
 
 <Steps>
 
-1. On **Remote Access → Quick Support**, create a session. Optionally attribute it to a customer organization and add a label (e.g. "Contoso — CFO laptop"). Attribution is for reporting only; it does not grant or change access to that customer's data.
+1. On **Fleet → Remote Access → Quick Support**, create a session. Optionally attribute it to a customer organization and add a label (e.g. "Contoso — CFO laptop"). Attribution is for reporting only; it does not grant or change access to that customer's data.
 
 2. Breeze returns a one-time code (`234-567-892`) and a link. Codes are digits only (2–9, with no 0 or 1) and displayed in groups of three so they read cleanly over the phone. The code works once and expires in 15 minutes; a countdown shows the time left. Codes issued before v0.105.0 that contain letters remain redeemable.
 
@@ -534,6 +558,8 @@ Quick Support connects you to a machine that runs **no permanently enrolled agen
 5. **End session** revokes the client's credentials, tells it to remove itself, and drops its connection.
 
 </Steps>
+
+The search, the filters and the page of the session history are part of the address, so you can bookmark or share a filtered list.
 
 Clicking a row in the session history re-opens a live detail panel for that session — you can connect to (or end) a still-active session from history.
 
@@ -592,7 +618,7 @@ When a session ends (`disconnected` or `failed`), the platform records `duration
 
 ## Why a session ended
 
-Every remote session that ends records a reason, shown under its status in **Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
+Every remote session that ends records a reason, shown under its status in **Fleet → Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
 
 | Reason | What happened |
 |--------|---------------|
@@ -667,7 +693,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 | POST | `/remote/sessions` | Create a session (body: `deviceId`, `type`) |
 | GET | `/remote/sessions` | List sessions (`?deviceId=&status=&type=&includeEnded=`) |
 | GET | `/remote/sessions/:id` | Get session details |
-| GET | `/remote/sessions/history` | Session statistics (total sessions, total duration, average duration) |
+| GET | `/remote/sessions/history` | Your ended sessions (`?page=&limit=&orgId=&deviceId=&userId=&type=&startDate=&endDate=&search=`; `orgId` is one of your organizations, by default all of them; `search` is part of a device name), with the totals of every session that matches: count, total and average duration, bytes transferred |
 | DELETE | `/remote/sessions/stale` | Terminate all pending, connecting, and active sessions |
 | GET | `/remote/devices/:deviceId/active-sessions` | Live sessions on a device (all users), for the [Who's Connected](#whos-connected) banner |
 | GET | `/remote/ice-servers` | Get ICE/TURN server configuration for WebRTC |
@@ -695,7 +721,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 | POST | `/mobile/devices/:id/actions` | Body `{ "action": "wake" }` — equivalent quick-action wake used by the mobile app. |
 | POST | `/devices/:id/remote-access-launch` | Issue a one-shot remote-desktop launch URL for the device's configured provider. Optional body `{ "providerId": "<id>" }` launches that provider instead of the default; it must be one of the tenant's enabled providers. Returns the resolved `launchUrl`, `scheme` and `providerId`. Returns `404` if no provider applies (`code` `provider_not_available` when the requested id is not an enabled provider), `400` for a body that is not empty or `{ "providerId": string }`, and `422` if the resolved URL fails the scheme check. |
 
-Remote-access providers are configured per partner under **Settings → Remote**; see [Pluggable Remote-Desktop Launcher](#pluggable-remote-desktop-launcher).
+Remote-access providers are configured per partner under **Settings → Partner → Remote Access**; see [Pluggable Remote-Desktop Launcher](#pluggable-remote-desktop-launcher).
 
 ### Events
 
@@ -723,12 +749,20 @@ The Linux build of the Breeze Viewer ships as a single AppImage, `breeze-viewer-
    ~/Downloads/breeze-viewer-linux.AppImage
    ```
 
-3. Confirm the scheme is claimed:
+3. Confirm that the viewer is the default for the scheme:
 
    ```bash
-   xdg-mime query default x-scheme-handler/breeze
-   # → breeze-viewer.desktop
+   gio mime x-scheme-handler/breeze
+   # → Default application for “x-scheme-handler/breeze”: breeze-viewer.desktop
    ```
+
+   If it answers *No default applications*, set it yourself and check again:
+
+   ```bash
+   xdg-mime default breeze-viewer.desktop x-scheme-handler/breeze
+   ```
+
+   Do not check with `xdg-mime query default`. It also names an entry that is only present and not registered, which GNOME and Firefox do not open.
 
 </Steps>
 
@@ -739,6 +773,8 @@ The Linux build of the Breeze Viewer ships as a single AppImage, `breeze-viewer-
 Keep the AppImage at a stable path. The registration records the absolute path it was run from, so moving or deleting the file after the first run leaves `breeze://` pointing at a file that no longer exists — run it again from the new location to refresh the entry.
 
 The entry is `~/.local/share/applications/breeze-viewer.desktop`. Each launch checks it and rewrites it only when it is missing, when it is an unedited entry the viewer wrote for a different path, or when it cannot work: its `Exec=` program is gone, it starts an extracted AppImage's `usr/bin/breeze-viewer` directly without a `Path=` key, or it no longer lists `x-scheme-handler/breeze`. Only the first word of `Exec=` is checked, so a script or `env` wrapper counts as working. An entry you edited, for example to run your own launcher script, is otherwise left as it is. Run from a terminal, the viewer prints a line saying when it rewrote or kept the entry. Delete the file to have the viewer write its own again.
+
+Each launch also checks that your `mimeapps.list` names this entry as the default for `breeze://`, and registers it if not. If you set another program for `breeze://`, the viewer takes the links back the next time it starts.
 
 If you extracted the AppImage (`--appimage-extract`) and run it from the resulting `squashfs-root` folder, the entry points at `squashfs-root/AppRun`, not at `squashfs-root/usr/bin/breeze-viewer`. `AppRun` sets the working directory the bundled WebKit needs to find its helper processes. Started directly, the binary fails with `Unable to spawn a new child process: ... WebKitNetworkProcess` and the window shows *Connection Error: Load failed*. Viewers older than this fix wrote the `usr/bin` path. Run the new viewer from the extracted folder once and it rewrites that entry.
 
@@ -790,8 +826,9 @@ The viewer handles both. The first is detected before connecting, so WebRTC is s
 |---|---|
 | Screen view, keyboard, mouse | Remote audio |
 | Paste as keystrokes | Clipboard sync |
-| Quality, scale and FPS limit | Bitrate control |
-| Reconnect, session end | Secure attention sequence (Ctrl+Alt+Del) |
+| Quality, scale and FPS limit | Multi-monitor switching |
+| Reconnect, session end | Bitrate control |
+| | Secure attention sequence (Ctrl+Alt+Del) |
 | | Switching between user sessions |
 | | Low-latency cursor streaming |
 
@@ -867,6 +904,12 @@ The AppImage bundles its TLS library (GnuTLS) from the Ubuntu build host. That l
 **Linux viewer always connects on the WebSocket transport, never WebRTC.**
 The host's webkit2gtk build does not expose `RTCPeerConnection`, so the viewer skips WebRTC and uses the WebSocket (JPEG) transport. The session window shows a notice saying so, and the browser console logs `WebRTC is unavailable in this WebView (no RTCPeerConnection global)`. Installing the GStreamer plugin sets usually restores it — see [WebRTC needs webkit2gtk built with the GStreamer plugins](#webrtc-needs-webkit2gtk-built-with-the-gstreamer-plugins). This is a property of the host, not of the device you are connecting to.
 
+**Windows viewer opened from a link runs as `BREEZE~1.EXE`.**
+Windows viewer installers released before Breeze v0.133.0 registered the `breeze://` link handler with the short (8.3) form of the install path, so a viewer started from a console link ran under the name `BREEZE~1.EXE` instead of its real file name. The installer shipped with v0.133.0 registers the full path. Installing that viewer, or updating to it, rewrites the registration; nothing else needs to change.
+
+**A second session appears for a device whose viewer window is already open.**
+When you connect to a device whose viewer window is already open, or still opening, the viewer brings that window forward instead of opening another. The console still created a session for the new link. With a viewer released before Breeze v0.133.0, that session stayed pending until it timed out and then showed as **Never connected**. The viewer shipped with v0.133.0 ends that link's pending session straight away. The session in the open window is never ended.
+
 **Session stuck in `connecting`.**
 WebRTC signalling has not completed. Confirm the device is online and the agent WebSocket connection is active (check the device detail page). Common causes:
 
@@ -889,7 +932,7 @@ Both sides reached the STUN server, but the server offered no TURN relay, so onl
 A TURN relay was offered, but neither side got a relay address from it. Check that coturn is running (`docker compose logs coturn`), that `TURN_HOST` is its public IP, that `TURN_SECRET` matches, and that TCP and UDP 3478 plus the UDP relay range (49152–65535 by default) are open to it. The **Setup guide** button opens [TURN Server](/deploy/turn-server/). For the other connection errors, it opens this troubleshooting section.
 
 **Poor video quality, high latency, or stalls — where are the WebRTC diagnostics?**
-While a desktop session is live, the device emits two periodic diagnostic lines: `Viewer WebRTC stats` (RTT, jitter, packet loss, frame drops as reported by the viewer) and `Desktop WebRTC metrics` (`captureMs`, `convertMs`, `encodeMs`, frames captured/encoded/sent, bandwidth). Both are shipped to **Devices → Select Device → Agent Logs** for the duration of the session regardless of `log_shipping_level`, so you do not need to lower the level to see them. Read `captureMs` against `encodeMs`: a high `captureMs` with a low `encodeMs` means the screen capturer is the bottleneck, not the encoder.
+While a desktop session is live, the device emits two periodic diagnostic lines: `Viewer WebRTC stats` (RTT, jitter, packet loss, frame drops as reported by the viewer) and `Desktop WebRTC metrics` (`captureMs`, `convertMs`, `encodeMs`, frames captured/encoded/sent, bandwidth). Both are shipped to **Devices & Assets → Select Device → Agent Logs** for the duration of the session regardless of `log_shipping_level`, so you do not need to lower the level to see them. Read `captureMs` against `encodeMs`: a high `captureMs` with a low `encodeMs` means the screen capturer is the bottleneck, not the encoder.
 
 On macOS with `isService=true` the desktop-helper writes the same lines locally to `/Library/Application Support/Breeze/logs/desktop-helper.log`; on Windows they are in `C:\ProgramData\Breeze\logs\user-helper.log`. The Windows user-role helper (toasts, chat, user-context scripts) runs as the logged-in user and writes `%LOCALAPPDATA%\Breeze\logs\user-helper.log` in that user's profile instead. Windows helpers have no log-shipping credentials of their own, so they relay their warning and error lines to the agent, which records them in Agent Logs under component `helper` with `helperRole` and `helperSessionId` (capped at about 20 lines a minute per helper). If the helper logs `Log shipping disabled: helper config is missing required keys` at startup, the listed `agent.yaml` keys are absent and nothing from that process reaches Agent Logs — re-enrol or repair the config, then restart the helper.
 

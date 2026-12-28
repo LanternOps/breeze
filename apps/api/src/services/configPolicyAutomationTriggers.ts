@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
+  MAX_TRIGGERS,
   QUIET_PERIOD_MINUTES,
   isJobTriggerLimitIssue,
+  isValidIanaTimezone,
   jobTriggerInputListSchema,
   quietPeriodMinutesSchema,
 } from '@breeze/shared';
 import { AutomationValidationError } from './automationValidationError';
+import { INVALID_TIME_ZONE_MESSAGE } from './scheduleTimeZone';
 
 /**
  * The trigger list of a config-policy automation item (#13837, contract C9).
@@ -13,8 +16,9 @@ import { AutomationValidationError } from './automationValidationError';
  * An item carries `triggers` (each with a stable `id`, stored as
  * `config_policy_automation_triggers.trigger_key`) and `quietPeriodMinutes`.
  * The legacy single-trigger fields (`triggerType`, `cronExpression`,
- * `timezone`, `eventType`) stay accepted for one release, and the worker reads
- * them until the release that runs every trigger: a save that sends only
+ * `timezone`, `eventType`) stay accepted for one release: an older replica
+ * during a rolling deploy runs them, and the worker reads them for an item
+ * that has no trigger rows; a later release drops them. A save that sends only
  * `triggers` writes them from the first trigger, any other save keeps them as
  * sent. This module is the one place that decides, for a saved
  * item, which shape the caller meant and which keys its triggers keep; and,
@@ -25,8 +29,8 @@ import { AutomationValidationError } from './automationValidationError';
  * static check before any write.
  */
 
-/** Triggers an item may hold in this release. The worker runs one per item until the multi-trigger release raises this. */
-export const CONFIG_POLICY_MAX_TRIGGERS = 1;
+/** Triggers an item may hold: the shared ceiling (#13838; one per item until the worker ran every trigger). */
+export const CONFIG_POLICY_MAX_TRIGGERS = MAX_TRIGGERS;
 
 export type AutomationTriggerErrorCode = 'TRIGGER_LIMIT' | 'TRIGGER_INVALID' | 'TRIGGER_CONFLICT';
 
@@ -74,9 +78,51 @@ export interface StoredTriggerRow {
 /** A live item as the save reads it before the rewrite. */
 export interface LiveItemTriggers {
   itemKey: string;
+  enabled?: boolean;
   legacy: LegacyTriggerColumns;
   triggers: ConfigPolicyTrigger[];
   quietPeriodMinutes: number;
+}
+
+/**
+ * Which live item each item of an update is, by position: the live item's key,
+ * or null for an item the save stores as a new one. A sent `itemKey` (compared
+ * in lower case) counts when it is a live item's and not used twice; an item
+ * without such a key is the live item of the same name when that name is unique
+ * on both sides and the live item is not taken. The save
+ * (normalizeConfigPolicyAutomationSettings) and the device-acting gate both
+ * ask here, so the gate judges an item against the one the save will keep.
+ */
+export function matchLiveAutomationItems(
+  items: ReadonlyArray<{ itemKey?: unknown; name: string }>,
+  live: ReadonlyArray<{ itemKey: string; name: string }>,
+): Array<string | null> {
+  const liveKeys = new Set(live.map((item) => item.itemKey));
+  const used = new Set<string>();
+  const byKey = items.map((item) => {
+    const sent = typeof item.itemKey === 'string' ? item.itemKey.toLowerCase() : null;
+    if (!sent || !liveKeys.has(sent) || used.has(sent)) return null;
+    used.add(sent);
+    return sent;
+  });
+  const uniqueNames = (list: ReadonlyArray<{ name: string }>) => {
+    const counts = new Map<string, number>();
+    for (const { name } of list) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return (name: string) => counts.get(name) === 1;
+  };
+  const uniqueIncoming = uniqueNames(items);
+  const uniqueLive = uniqueNames(live);
+  return items.map((item, index) => {
+    if (byKey[index]) return byKey[index]!;
+    if (!uniqueIncoming(item.name) || !uniqueLive(item.name)) return null;
+    const named = live.find((candidate) => candidate.name === item.name)!.itemKey;
+    return used.has(named) ? null : named;
+  });
+}
+
+/** The name the save stores for an item. */
+export function automationItemName(item: Record<string, unknown>, index: number): string {
+  return String(item.name ?? `Automation ${index + 1}`);
 }
 
 const LEGACY_FIELDS = ['triggerType', 'cronExpression', 'timezone', 'eventType'] as const;
@@ -199,7 +245,7 @@ function checkAuthoredList(value: unknown, maxTriggers: number, label: string): 
   if (Array.isArray(value) && value.length > maxTriggers) {
     throw new AutomationTriggerError(
       'TRIGGER_LIMIT',
-      `Automation ${label} has ${value.length} triggers; an automation can have at most ${maxTriggers} for now.`,
+      `Automation ${label} has ${value.length} triggers; an automation can have at most ${maxTriggers}.`,
     );
   }
   const parsed = jobTriggerInputListSchema('config_policy', maxTriggers).safeParse(value);
@@ -210,6 +256,19 @@ function checkAuthoredList(value: unknown, maxTriggers: number, label: string): 
   }
   const path = issue.path.length > 0 ? ` (triggers.${issue.path.join('.')})` : '';
   throw invalid(`Automation ${label} has an invalid trigger${path}: ${issue.message}.`);
+}
+
+/**
+ * Refuses a schedule whose time zone is unknown, unless the live item already
+ * has that same schedule: an edit of anything else on such an item is saved.
+ * `turnsOn`: the save switches the item on, so every schedule is checked.
+ */
+function checkTimeZones(shapes: readonly TriggerShape[], live: LiveItemTriggers | undefined, turnsOn: boolean, fromList: boolean, label: string): void {
+  shapes.forEach((shape, index) => {
+    if (shape.kind !== 'schedule' || isValidIanaTimezone(shape.timezone)) return;
+    if (!turnsOn && live?.triggers.some((trigger) => sameShape(shapeOf(trigger), shape))) return;
+    throw invalid(`Automation ${label} has an invalid trigger (${fromList ? `triggers.${index}.` : ''}timezone): ${INVALID_TIME_ZONE_MESSAGE}.`);
+  });
 }
 
 function checkQuietPeriod(item: Record<string, unknown>, label: string): void {
@@ -329,6 +388,8 @@ export function resolveItemTriggers(
   }
 
   const shapes: Array<TriggerShape & { id?: string }> = source === 'legacy' ? fromLegacy : sent;
+  // An absent `enabled` is saved as on.
+  checkTimeZones(shapes, live, live?.enabled === false && item.enabled !== false, source !== 'legacy', label);
   const liveTriggers = live?.triggers ?? [];
   const ownKeys = new Set(liveTriggers.map((trigger) => trigger.id.toLowerCase()));
   const used = new Set<string>();
@@ -355,11 +416,11 @@ export function resolveItemTriggers(
  * (routes/configurationPolicies/automationExecuteGate.ts): the legacy fields
  * as sent (projected from the list when none are sent), the trigger list's
  * schedules and events (ids and order ignored), and the quiet period (60 when
- * absent, so an absent value over a stored other one reads as a change: the
- * gate errs toward asking). Built from the item as sent, with no stored state,
- * so both ways of describing a trigger are in it: a change to either changes
- * the signature. `null` when `triggers` is not a list of
- * schedule or event entries (such an item never saves).
+ * absent, as a new item gets; for an update the gate first fills in the value
+ * the save keeps). Built from the item, with no stored state, so both ways of
+ * describing a trigger are in it: a change to either changes the signature.
+ * `null` when `triggers` is not a list of schedule or event entries (such an
+ * item never saves).
  */
 export function automationItemTriggerSignature(item: Record<string, unknown>): Record<string, unknown> | null {
   let shapes: TriggerShape[];

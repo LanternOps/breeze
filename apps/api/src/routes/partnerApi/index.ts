@@ -5,6 +5,7 @@ import { partnerOrganizationRoutes } from './organizations';
 import { partnerInventoryRoutes } from './inventory';
 import { partnerRelationshipRoutes } from './relationships';
 import { partnerConfigurationRoutes } from './configuration';
+import { partnerConfigurationFlowRoutes } from './configurationFlows';
 import { partnerProvisioningRoutes } from './provisioning';
 import { partnerContractRoutes } from './contracts';
 import { partnerAlertRoutes } from './alerts';
@@ -27,6 +28,7 @@ partnerApiRoutes.route('/', partnerDeviceRoutes);
 partnerApiRoutes.route('/', partnerInventoryRoutes);
 partnerApiRoutes.route('/', partnerRelationshipRoutes);
 partnerApiRoutes.route('/', partnerConfigurationRoutes);
+partnerApiRoutes.route('/', partnerConfigurationFlowRoutes);
 // Provisioning writes (#3243). Non-GET routes must ALSO be listed in the
 // writeSurface.test.ts allowlist — adding a route here alone fails CI.
 partnerApiRoutes.route('/', partnerProvisioningRoutes);

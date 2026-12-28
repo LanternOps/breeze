@@ -16,6 +16,26 @@
     "pendingApproverTitle": "Onaylayıcı Bekleniyor",
     "selfApproveTitle": "Onayınız Gerekli",
     "pendingApproverDescription": "Bu işlemin Onaylar alanında veya Breeze mobil uygulamasında onaylanması gerekiyor.",
+    "askReason": {
+      "standing_instruction": "Kalıcı bir talimat bu istekteki bir cihazı kapsadığı için soruluyor",
+      "chat_paused": "Bu sohbet duraklatıldığı için soruluyor",
+      "pause_unknown": "Breeze bu sohbetin duraklatılıp duraklatılmadığını denetleyemediği için soruluyor",
+      "outside_plan": "Bu, onaylanan planın sıradaki adımı olmadığı için soruluyor",
+      "many_devices": "{{count}} cihazı etkilediği için soruluyor",
+      "all_customers": "İş ortağının tüm organizasyonlarını etkileyebileceği için soruluyor",
+      "runs_as_admin": "Cihazda yönetici olarak çalıştığı için soruluyor",
+      "remote_control": "Bir cihazın uzaktan denetimini aldığı için soruluyor",
+      "customer_sees": "Bir müşteriye veya son kullanıcıya ulaşabileceği için soruluyor",
+      "changes_access": "Hesapları veya erişimi değiştirdiği için soruluyor",
+      "affects_billing": "Faturalandırmayı etkilediği için soruluyor",
+      "reads_private": "Cihazdaki özel verileri okuyabileceği için soruluyor",
+      "lowers_protection": "Bir güvenlik korumasını kaldırdığı için soruluyor",
+      "cannot_undo": "Geri alınamayacağı için soruluyor",
+      "changes_policy": "Bir politikayı değiştirdiği için soruluyor",
+      "runs_on_its_own": "Otomatik olarak çalışanları değiştirdiği için soruluyor",
+      "changes_alerting": "Uyarıları veya izlemeyi değiştirdiği için soruluyor",
+      "needs_approver": "Bu tür işlemler bir onaylayan gerektirdiği için soruluyor"
+    },
     "timeRemaining": "{{minutes}} dakika {{seconds}} saniye kaldı",
     "urgentWarning": "30 saniyeden az kaldı. Bu istek otomatik olarak reddedilecek.",
     "progressLabel": "Otomatik reddedilmeden önce kalan süre",
@@ -65,6 +85,7 @@
     "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
     "openInApprovals": "Onaylar'da aç",
     "codeRejected": "Bu kod kabul edilmedi. Her kod yalnızca bir kez geçerlidir; kimlik doğrulayıcı uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
+    "partnerApproverRequired": "Bu işlem iş ortağının kendi işlemidir; bu nedenle ilgili organizasyonun değil, iş ortağından birinin onaylaması gerekir.",
     "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
     "noApproverDevice": "Kendi isteğinizi onaylamak için Touch ID / Windows Hello gerekir.",
     "freshFactorRequired": "Bu kontrol, bu onay için yapılmış yeni bir geçiş anahtarı doğrulaması (Touch ID, Windows Hello veya donanım anahtarı) gerektirir. Tekrar deneyin.",
@@ -86,7 +107,8 @@
     "waiting": "Yanıt bekleniyor...",
     "placeholder": "Cihazlarınız hakkında bilgi alın...",
     "stopResponse": "Yanıtı durdur",
-    "send": "Mesajı gönder"
+    "send": "Mesajı gönder",
+    "armed": "Bu yanıt bitince gönderilir. Bekletmek için Esc."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +119,8 @@
     "unattendedRelease": "Yapay zekâ betik incelemecisi tarafından incelendi ve onay kartı olmadan yayınlandı.",
     "openScriptProposal": "Çalıştırmalarını görmek veya kitaplığa kaydetmek için öneriyi açın",
     "pauseAi": "AI'yi duraklat",
+    "paused": "Bu sohbet duraklatıldı. Her değişiklik önce onay ister.",
+    "resumeAi": "Sürdür",
     "quickActions": {
       "serverHealth": {
         "label": "Sunucu sağlığını kontrol edin",
@@ -160,7 +184,9 @@
       "session": "Doğrudan oturum",
       "sessionHint": "Bunun üzerinde kendiniz çalışın. Breeze AI bu sohbette işlem yapar ve gereken her onayı burada ister.",
       "wispHint": "Kalıcı asistanınız. Wisp uzun işleri uzmanlara devreder ve sonucu bildirir."
-    }
+    },
+    "listTruncated": "Burada yalnızca en yeni {{count}} konuşmanız okunur. Daha eskileri için arama yapın.",
+    "searchTruncated": "Başka eşleşmeler olabilir. Aramayı daraltmak için daha fazla yazın."
   },
   "aiConversationMove": {
     "openInAssistant": "Breeze AI'da aç",
@@ -210,7 +236,7 @@
     "policyRefused": "Organizasyonunuzun onay politikası bu planı onaylamak için daha güçlü bir doğrulama gerektiriyor. Plan hâlâ bekliyor: Onaylar sayfasında onaylayın."
   },
   "aiToolCallCard": {
-    "running": "Koşuyor...",
+    "running": "Çalışıyor...",
     "failed": "Başarısız",
     "approvedRunning": "Onaylandı · çalışıyor",
     "approvedFailed": "Onaylandı · başarısız",
@@ -234,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Aktif",
+      "consentedOff": "Onay verildi, yapay zekâ kapalı",
       "consentPending": "Onay bekleniyor",
       "notProvisioned": "Temel hazırlığı yapılmadı"
     },
@@ -312,7 +339,11 @@
       "ruleNameRequired": "Her özel Veri Kaybını Önleme kuralının bir ada ihtiyacı vardır",
       "invalidPattern": "DLP kuralı \"{{ruleName}}\" geçersiz bir kalıp içeriyor; kaydetmeden önce düzeltin",
       "save": "Politika kaydedilemedi",
-      "load": "Kuruluş politikası yüklenemedi."
+      "load": "Kuruluş politikası yüklenemedi.",
+      "loadUsers": "Bu kuruluşun kullanıcıları yüklenemedi.",
+      "limitRange": "{{min}} ile {{max}} arasında bir tam sayı girin.",
+      "wholeOrBlank": "{{min}} ile {{max}} arasında bir tam sayı girin veya alanı boş bırakın.",
+      "amountOrBlank": "{{min}} ile {{max}} arasında, en fazla iki ondalık basamaklı bir tutar girin veya sınır olmaması için alanı boş bırakın."
     },
     "messages": {
       "saved": "Politika kaydedildi"
@@ -385,7 +416,12 @@
     "matchCount_other": "{{count}} örnekte eşleşiyor",
     "patternCompiles": "Desen derlenir — eşleşmeleri görmek için yukarıya bir test örneği ekleyin",
     "patternError": "Desen hatası: {{error}}",
-    "savePolicy": "Kaydetme politikası"
+    "savePolicy": "Kaydetme politikası",
+    "titleFor": "{{organization}} için ilke",
+    "unsavedConfirm": "Bu ilkede kaydedilmemiş değişiklikler var. Çıkılsın ve değişiklikler atılsın mı?",
+    "discardTitle": "Bu ilkedeki değişiklikler atılsın mı?",
+    "discardMessage": "Değişiklikleriniz kaydedilmedi. İlkeden çıkmak bunları atar.",
+    "discardConfirm": "Değişiklikleri at"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -400,6 +436,8 @@
       "flag": "Oturum işaretlenemedi",
       "unflag": "Oturumun işareti kaldırılamadı",
       "load": "Oturumlar yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
+      "users": "Kullanıcılar yüklenemedi; bu nedenle burada kullanıcı seçilemiyor.",
       "loadTranscript": "Oturum dökümü yüklenemedi."
     },
     "messages": {
@@ -455,6 +493,7 @@
     "errors": {
       "delete": "Şablon silinemedi",
       "load": "Şablonlar yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
       "update": "Şablon güncellenemedi",
       "create": "Şablon oluşturulamadı"
     },
@@ -489,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Dışa aktarma başarısız oldu",
-      "load": "Kullanım raporu yüklenemedi."
+      "load": "Kullanım raporu yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor."
     },
     "fromMonth": "Aydan itibaren",
     "toMonth": "Aya kadar",
+    "utcMonths": "Aylar UTC’ye göre sayılır; bu nedenle ay başı veya sonundaki kullanım komşu aya yazılabilir.",
     "allOrganizations": "Tüm kuruluşlar",
     "exporting": "Dışa aktarılıyor…",
     "exportCsv": "CSV'yi dışa aktar",
@@ -514,10 +555,28 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Bu görüşmeden otomatik olarak taslak oluşturulamadı; bileti manuel olarak doldurabilirsiniz.",
-      "createTicket": "Bilet oluşturulamadı."
+      "createTicket": "Bilet oluşturulamadı.",
+      "restore": "Bu konuşma yüklenemedi.",
+      "restoreHint": "Mesajları hâlâ kayıtlı. Okumak için yeniden deneyin.",
+      "rename": "Sohbet yeniden adlandırılamadı.",
+      "start": "Konuşma başlatılamadı.",
+      "send": "Mesaj gönderilemedi.",
+      "abortPlan": "Plan iptal edilemedi.",
+      "pause": "Yapay zekâ duraklatılamadı.",
+      "interrupt": "Yanıt durdurulamadı.",
+      "flag": "Konuşma işaretlenemedi.",
+      "unflag": "Konuşmanın işareti kaldırılamadı."
     },
     "createTicket": "Bilet Oluştur",
-    "dismiss": "Kapat"
+    "dismiss": "Kapat",
+    "conversation": "Konuşma",
+    "sessionClosed": "Bu sekmedeki konuşma kapatıldı. Sonraki mesajınız yeni bir konuşma başlatır.",
+    "openTicket": "Bileti aç",
+    "ticketCreated": "{{number}} numaralı bilet oluşturuldu",
+    "ticketCreatedResolved": "{{number}} numaralı bilet oluşturuldu ve çözüldü",
+    "ticketNotResolved": "Bilet oluşturuldu ancak otomatik olarak çözülemedi. Lütfen elle çözün.",
+    "ticketTimeNotLogged": "Bilet oluşturuldu ancak zaman kaydı girilemedi.",
+    "newChat": "Yeni sohbet"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -540,7 +599,7 @@
     "problem": "Sorun",
     "open": "Aç",
     "resolved": "Çözüldü",
-    "resolution": "Çözünürlük",
+    "resolution": "Çözüm",
     "resolutionRequired": "Çözüm için bir çözüm notu gereklidir.",
     "timeMinutes": "Süre (dak)",
     "timeMinutesAria": "Zaman (dakika)",
@@ -727,6 +786,7 @@
       "opening": "Açılıyor…",
       "grantEnded": "Wisp bu kapsam için artık açık değil. Yeniden açmak için kimliğinizi doğrulayın.",
       "unattendedReadsTitle": "Gözetimsiz okumaları aç",
+      "eventLogsTitle": "Wisp'in daha fazla olay günlüğü okumasına izin ver",
       "actingTitle": "Wisp'in ilke dahilinde işlem yapmasına izin ver",
       "actingExplain": "Bu, Wisp'in durmuş bir hizmeti sormadan yeniden başlatmasına izin verir; ancak yalnızca yapay zeka aracısı ilkenizin izin verdiği ve iki kişinin o tür yeniden başlatmayı yükselttiği yerlerde. Bunu istediğiniz zaman düşürebilirsiniz.",
       "actingNeedsFactor": "Bunu açmak için bir geçiş anahtarı veya kimlik doğrulayıcı uygulaması gerekir. Önce profilinizde birini kurun.",
@@ -770,6 +830,10 @@
         "registryKey": "Bir kayıt defteri anahtarını oku",
         "registryValue": "Bir kayıt defteri değerini oku",
         "securityLog": "Güvenlik olay günlüğünde arama yap",
+        "eventLogs": "Şu olay günlüklerinde arama yap: Uygulama, WMI, Windows Hello, Microsoft Entra oturum açma, Hyper-V, yazdırma ve zamanlanmış görevler; ayrıca Sistem ve Kurulum günlüklerinde filtreli aramalar",
+        "eventLogsNote": "Programlar bu günlüklere kendi metinlerini yazar, bu nedenle kişisel veri veya parola içerebilirler. PowerShell günlükleri için her zaman sorulur.",
+        "eventLogsNew": "Yeni: Bu anahtar, Uygulama, Hyper-V ve oturum açma günlükleri gibi daha fazla olay günlüğünü de kapsayabilir. Siz onaylayana kadar Wisp bunları okumadan önce sormaya devam eder.",
+        "eventLogsConfirm": "İncele ve onayla",
         "deviceNote": "Bir cihaz hakkında not kaydet",
         "applies": "Yeni konuşmalara ve yeni arka plan çalıştırmalarına uygulanır."
       },
@@ -832,6 +896,8 @@
       "resumeFailed": "Wisp devam ettirilemedi",
       "unattendedReadsOn": "Gözetimsiz okumalar açıldı",
       "unattendedReadsOnFailed": "Gözetimsiz okumalar açılamadı",
+      "eventLogsOn": "Wisp artık bu olay günlüklerini sormadan okuyabilir",
+      "eventLogsOnFailed": "Bu olay günlükleri eklenemedi",
       "unattendedReadsOff": "Gözetimsiz okumalar kapatıldı",
       "unattendedReadsOffFailed": "Gözetimsiz okumalar kapatılamadı",
       "summaryRefineOn": "Oturum notları açıldı",
@@ -875,7 +941,8 @@
     },
     "live": {
       "checking": "{{org}} kontrol ediliyor…",
-      "checkingUnnamed": "Bir müşteri kontrol ediliyor…"
+      "checkingUnnamed": "Bir müşteri kontrol ediliyor…",
+      "unread": "Wisp’in şu anda neyi kontrol ettiği okunamadı"
     },
     "thread": {
       "notFound": "Bu Wisp konuşması yok ya da size ait değil.",
@@ -915,6 +982,8 @@
       "threadEnded": "Bu yetki sona erdi. Wisp ile konuşmak için yeni bir yetki başlatın.",
       "threadOpening": "Konuşma açılıyor…",
       "threadOpenFailed": "Konuşma açılamadı.",
+      "threadMoved": "Yan panel artık bu konuşmayı göstermiyor.",
+      "threadContinueHere": "Burada devam et",
       "threadDismissError": "Kapat",
       "openChats": "Tüm sohbetler",
       "memory": "Bellek",
@@ -1014,7 +1083,8 @@
       },
       "cancel": "Planlı kontrolü iptal et",
       "cancelled": "Planlı kontrol iptal edildi",
-      "cancelFailed": "Planlı kontrol iptal edilemedi."
+      "cancelFailed": "Planlı kontrol iptal edilemedi.",
+      "labelledUntil": "{{label}} · en geç {{time}}"
     },
     "welcome": {
       "title": "{{scope}} kapsamına göz atıyorum.",
@@ -1051,6 +1121,8 @@
     "rail": {
       "workersTitle": "Çalışanlar",
       "workersEmpty": "Çalışan uzman yok.",
+      "workersNoneRecent_one": "Son {{count}} etkinlikte uzman yok.",
+      "workersNoneRecent_other": "Son {{count}} etkinlikte uzman yok.",
       "allRuns": "Tüm çalıştırmalar",
       "details": "Ayrıntılar",
       "ended": "Bu yetki sona erdi; bu nedenle sorunları, çalışanları ve etkinlikleri artık gösterilmiyor.",
@@ -1100,6 +1172,13 @@
         "patch_install": "yama yükleme",
         "any_change": "herhangi bir değişiklik yapma"
       }
+    },
+    "nextMoves": {
+      "label": "Hızlı yanıtlar",
+      "accept": "Evet, yap",
+      "acceptPrompt": "Evet, yap.",
+      "about": "{{name}} hakkında daha fazla",
+      "aboutPrompt": "Bana {{name}} hakkında daha fazla bilgi ver."
     }
   },
   "wispConcerns": {
@@ -1153,6 +1232,16 @@
       "withheld": "Bu kuruluşun yalnızca bir bölümünü görüyorsunuz, bu nedenle burada onaylayamazsınız."
     },
     "openLink": "Aç",
+    "openSubject": {
+      "ticket": "Talebi aç",
+      "device": "Cihazı aç",
+      "alert": "Uyarıyı aç",
+      "site": "Konumu aç",
+      "quote": "Teklifi aç",
+      "invoice": "Faturayı aç",
+      "contract": "Sözleşmeyi aç"
+    },
+    "severalOrgs": "Birden fazla kuruluş",
     "useful": "Yararlı",
     "notUseful": "Yararlı değil",
     "feedbackNotePlaceholder": "Ne daha iyi olabilirdi? (isteğe bağlı)",

@@ -10,7 +10,7 @@
  * tenant data between tests, so a memoized fixture would be stale and vacuous.
  */
 import './setup';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import {
   db,
@@ -19,12 +19,19 @@ import {
   type DbAccessContext,
 } from '../../db';
 import { ticketMailboxConnections } from '../../db/schema/ticketMailbox';
+import { connectImapMailbox } from '../../services/ticketMailbox/imapConnection';
+import { probeImapMailbox } from '../../services/ticketMailbox/imapMailboxClient';
+import { decryptSecret } from '../../services/secretCrypto';
 import { createOrganization, createPartner } from './db-utils';
 import {
   countConnectedMailboxes,
   disableConnection,
+  getMailboxConnection,
   listMailboxConnections,
 } from '../../services/ticketMailbox/connectionService';
+
+vi.mock('../../services/ticketMailbox/imapMailboxClient');
+afterEach(() => vi.unstubAllEnvs());
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -56,6 +63,90 @@ async function captureCause(fn: () => Promise<unknown>): Promise<{ code?: string
 }
 
 describe('ticket_mailbox_connections RLS — partner-axis forge (breeze_app role)', () => {
+  runDb('verifies before sealing credentials and refuses a reconnect that raced a disable', async () => {
+    const { partnerA, partnerAContext } = await seedTwoPartners();
+    vi.stubEnv('IS_HOSTED', 'false');
+    vi.stubEnv('TICKET_MAILBOX_IMAP_ALLOWED_HOSTS', 'mail.example.com');
+    vi.stubEnv('APP_ENCRYPTION_KEY_ID', 'imap-test-key');
+    vi.stubEnv('APP_ENCRYPTION_KEY', '5e934ab4be76c3d9c0efa198224e5642c3a26e14f4a62d9dbb2a22435030f582');
+    const input = {
+      host: 'mail.example.com', folder: 'INBOX', username: 'support', password: 'test-app-password',
+      mailboxAddress: 'imap@example.com', partnerId: partnerA.id, createdBy: null,
+    };
+    vi.mocked(probeImapMailbox).mockRejectedValueOnce(new Error('unreachable'));
+    await expect(connectImapMailbox(input, partnerAContext)).rejects.toThrow('unreachable');
+    expect(await withDbAccessContext(partnerAContext, () => listMailboxConnections(partnerA.id))).toEqual([]);
+
+    const id = await connectImapMailbox(input, partnerAContext);
+    if (!id) throw new Error('connect returned no row');
+    const [row] = await withDbAccessContext(partnerAContext, () => db.select({
+      password: ticketMailboxConnections.imapPasswordEncrypted,
+    }).from(ticketMailboxConnections).where(eq(ticketMailboxConnections.id, id)));
+    expect(row?.password).toMatch(/^enc:v3:/);
+    expect(decryptSecret(row?.password, { aad: `ticket_mailbox_connections.imap_password_encrypted:${id}` }))
+      .toBe(input.password);
+
+    vi.mocked(probeImapMailbox).mockImplementationOnce(async () => {
+      expect(await withDbAccessContext(partnerAContext, () => disableConnection(id, partnerA.id))).toBe(true);
+    });
+    expect(await connectImapMailbox(input, partnerAContext)).toBeNull();
+    const [remaining] = await withDbAccessContext(partnerAContext, () => listMailboxConnections(partnerA.id));
+    expect(remaining?.status).toBe('disabled');
+  });
+
+  runDb('stores IMAP settings only on partner-scoped IMAP rows and never lists the credential', async () => {
+    const { partnerB, partnerAContext } = await seedTwoPartners();
+    const org = await withSystemDbAccessContext(() => createOrganization({ partnerId: partnerB.id }));
+    const values = {
+      partnerId: partnerB.id,
+      mailboxAddress: 'imap@example.com',
+      provider: 'imap',
+      status: 'connected',
+      eligibleAfter: new Date(),
+      imapHost: 'mail.example.com',
+      imapUsername: 'imap@example.com',
+      imapFolder: 'INBOX',
+      imapPasswordEncrypted: 'test-ciphertext',
+    };
+    const insert = (row: typeof ticketMailboxConnections.$inferInsert) =>
+      db.insert(ticketMailboxConnections).values(row);
+    for (const invalid of [
+      { ...values, imapPasswordEncrypted: null },
+      { ...values, orgId: org.id },
+      { ...values, provider: 'm365', status: 'disabled' },
+    ]) {
+      expect((await captureCause(() => withSystemDbAccessContext(() => insert(invalid))))?.code).toBe('23514');
+    }
+    const crossPartner = await captureCause(() => withDbAccessContext(partnerAContext, () => insert(values)));
+    expect(crossPartner?.code).toBe('42501');
+    const context = partnerCtx(partnerB.id);
+    const [row] = await withDbAccessContext(context, () => insert(values).returning({
+      id: ticketMailboxConnections.id,
+      generation: ticketMailboxConnections.consentAttemptId,
+    }));
+    if (!row) throw new Error('insert returned no row');
+
+    expect(await withDbAccessContext(partnerAContext, () => listMailboxConnections(partnerB.id))).toEqual([]);
+    const [listed] = await withDbAccessContext(context, () => listMailboxConnections(partnerB.id));
+    expect(listed?.provider).toBe('imap');
+    expect(listed).not.toHaveProperty('imapPasswordEncrypted');
+    const connection = await withDbAccessContext(context, () => getMailboxConnection(row.id, partnerB.id));
+    expect(connection?.id).toBe(row.id);
+    expect(connection).not.toHaveProperty('imapPasswordEncrypted');
+    expect(await withDbAccessContext(context, () => countConnectedMailboxes(partnerB.id))).toBe(0);
+    expect(await withDbAccessContext(partnerAContext, () => disableConnection(row.id, partnerB.id))).toBe(false);
+    expect(await withDbAccessContext(context, () => disableConnection(row.id, partnerB.id))).toBe(true);
+    const [disabled] = await withDbAccessContext(context, () =>
+      db.select({
+        generation: ticketMailboxConnections.consentAttemptId,
+        password: ticketMailboxConnections.imapPasswordEncrypted,
+        status: ticketMailboxConnections.status,
+      }).from(ticketMailboxConnections).where(eq(ticketMailboxConnections.id, row.id)),
+    );
+    expect(disabled).toMatchObject({ password: null, status: 'disabled' });
+    expect(disabled?.generation).not.toBe(row.generation);
+  });
+
   // Non-vacuity guard: if the code-under-test pool is ever a BYPASSRLS role
   // (e.g. a worktree missing its .env.test symlink), every forge assertion
   // below passes even with broken policies. Fail loudly here first.

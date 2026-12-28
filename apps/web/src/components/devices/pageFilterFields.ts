@@ -7,7 +7,9 @@
  */
 import { createContext, useContext, useMemo } from 'react';
 import type { FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
-import { getAllFilterFields, getFieldDef } from './filterFields';
+import { V2_FILTER_FIELDS, getAllFilterFields, getFieldDef } from './filterFields';
+
+const CATALOG_KEYS = new Set(V2_FILTER_FIELDS.map((field) => field.key));
 
 const NONE: readonly FilterFieldDefinition[] = [];
 
@@ -34,6 +36,12 @@ export interface FilterFieldLookup {
   pageField(key: string): FilterFieldDefinition | undefined;
   /** Whether only this list can evaluate the filter. */
   usesPageFields(group: FilterConditionGroup | null | undefined): boolean;
+  /**
+   * Whether the field's label is looked up under the filter controls' locale
+   * keys. Only the device catalog's fields are; a page's field and a custom
+   * field carry the label to show (a page's is already translated).
+   */
+  translatesLabel(key: string): boolean;
 }
 
 /** The fields a filter control offers and labels. Reads the custom fields live, as `getFieldDef` does. */
@@ -46,6 +54,7 @@ export function useFilterFieldLookup(): FilterFieldLookup {
       get: (key) => pageField(key) ?? getFieldDef(key),
       pageField,
       usesPageFields: (group) => filterUsesFields(group, fields),
+      translatesLabel: (key) => !pageField(key) && CATALOG_KEYS.has(key),
     };
   }, [fields]);
 }

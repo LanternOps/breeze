@@ -687,6 +687,7 @@ export default function AiChatSidebar() {
 
           {/* Input: attachments (Wisp) left of the text, the model chip row under it (#critique) */}
           <AiChatInput
+            conversationId={sessionId}
             onSend={sendMessage}
             value={composerDraft}
             focusRequest={composerFocusRequest}
@@ -695,6 +696,7 @@ export default function AiChatSidebar() {
             disabled={isLoading}
             isStreaming={isStreaming}
             isInterrupting={isInterrupting}
+            turnFailed={error !== null}
             placeholder={wisp ? t("wisp.composer.placeholder") : undefined}
             leftSlot={wisp ? <WispAttachmentsButton key={wisp.threadId} wisp={wisp} /> : undefined}
             bottomSlot={<AiModelPicker variant="inline" disabled={isStreaming} />}
@@ -733,7 +735,7 @@ function AiChatHistory({
   onSwitch: (sessionId: string) => Promise<void>;
 }) {
   const { t } = useTranslation("ai");
-  const { items, query, setQuery, isLoading, isSearching, error } = useAiConversationSource({ surface: "panel" });
+  const { items, query, setQuery, isLoading, isSearching, error, truncated } = useAiConversationSource({ surface: "panel" });
   const { continueInPanel, replaceDialog } = useContinueInPanel();
 
   const pick = useCallback(
@@ -770,6 +772,7 @@ function AiChatHistory({
         isLoading={isLoading}
         isSearching={isSearching}
         error={error}
+        truncated={truncated}
       />
       {replaceDialog}
     </>

@@ -11,6 +11,12 @@ const published = seedPublishSchema.parse({
   seedStopReason: 'slice_time', seedUnknownSubtrees: 0, seedOutstandingFiles: 0, seedLiveRoots: 0,
 });
 
+it('keeps optional file coverage through publish without changing entry counts', () => {
+  const result = seedPublishSchema.parse({ ...published, seedFilesCoveredOnly: 0 });
+  expect(result).toMatchObject({ seedFilesCoveredOnly: 0, seedFilesCovered: 5 });
+  expect(countBaseEntries(result)).toBe(4);
+});
+
 it('checks all four base outcomes in manifest entries, never bytes or unique paths', () => {
   expect(countBaseEntries(published)).toBe(4);
   expect(countBaseEntries({...published, seedFilesDroppedDeleted: 2})).toBe(6);
@@ -71,4 +77,53 @@ it('preserves the previous failure count only if update did not publish a checkp
     .toEqual({consecutiveFailures: 2, nextEligibleAt: new Date(900000)});
   expect(promotionFields(before, 'seed', 2, {...published, ...deferred}, now))
     .toMatchObject({consecutiveFailures: 0, nextEligibleAt: now});
+});
+
+const later = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'seed', baseSnapshotId: 'base'};
+const fallback = {...later, seedStopReason: 'base_unavailable' as const};
+
+it('requires a later first slice and all echoes for an ordinary full fallback', () => {
+  expect(checkSeedResult(later, fallback, true)).toBeNull();
+  expect(checkSeedResult(later, fallback, false)).toBe('seed_result_missing');
+  expect(checkSeedResult(later, {...fallback, seedSeriesId: undefined}, true)).toBe('seed_result_missing');
+  expect(checkSeedResult({...later, seedSliceKind: 'reconcile'}, fallback, true)).toBe('seed_result_missing');
+  expect(checkSeedResult({...later, baseSnapshotId: null}, fallback, true)).toBe('seed_result_missing');
+  expect(checkSeedResult(stamp, {...stamp, seedStopReason: 'base_unavailable'}, true)).toBe('seed_result_missing');
+});
+
+it('accepts an unpublished slice only with matching echoes and a non-error stop', () => {
+  const empty = {...stamp, seedStopReason: 'slice_time' as const};
+  expect(checkSeedResult(stamp, empty, false)).toBeNull();
+  expect(checkSeedResult(stamp, empty, true)).toBe('seed_result_missing');
+  expect(checkSeedResult(stamp, stamp, false)).toBe('seed_result_missing');
+  expect(checkSeedResult(stamp, {...empty, seedOrdinal: undefined}, false)).toBe('seed_result_missing');
+  expect(checkSeedResult(stamp, {...empty, seedBaseEpoch: 0}, false)).toBe('seed_result_mismatch');
+  expect(checkSeedResult(stamp, {...empty, seedStopReason: 'disk_full'}, false)).toBe('seed_result_missing');
+});
+
+it('accepts an empty later run before a series exists only with a pinned base', () => {
+  const empty = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedStopReason: 'calls' as const};
+  expect(checkSeedResult(later, empty, false)).toBeNull();
+  expect(checkSeedResult({...later, baseSnapshotId: null}, empty, false)).toBe('seed_result_missing');
+});
+
+it.each(['deferred_for_update', 'deferred_for_reboot'] as const)('refuses a published slice that claims %s', seedStopReason => {
+  expect(checkSeedResult(stamp, {...published, seedStopReason}, true)).toBe('seed_result_mismatch');
+});
+
+it('keeps the verified byte total when an older helper reports only this slice', () => {
+  const series = {reconcileAttempts: 0, reconcileRemainingBytes: null, bytesCovered: 90};
+  expect(promotionFields(series, 'seed', 2, published, new Date()).bytesCovered).toBe(90);
+  expect(promotionFields(series, 'seed', 2, {...published, seedBytesCovered: 105}, new Date()).bytesCovered).toBe(105);
+});
+
+it('promotes a smaller cumulative selection after files are removed', () => {
+  const series = {reconcileAttempts: 0, reconcileRemainingBytes: null, bytesCovered: 90};
+  const result = seedPublishSchema.parse({...published, seedBytesCoveredCumulative: true});
+  expect(promotionFields(series, 'seed', 2, result, new Date()).bytesCovered).toBe(10);
+});
+
+it('requires the exact parent when verifying the first automatic checkpoint', () => {
+  expect(matchesSeedParent(1, 'complete', null, 'reconcile')).toBe(false);
+  expect(matchesSeedParent(1, 'complete', 'complete', 'reconcile')).toBe(true);
 });

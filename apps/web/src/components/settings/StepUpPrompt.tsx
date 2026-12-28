@@ -1,3 +1,4 @@
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { useTranslation } from 'react-i18next';
 
 export type ReauthTier = 'passkey' | 'totp' | 'password';
@@ -72,6 +73,8 @@ type Props = {
    * means a re-auth grant is in hand; `onStart` leaves for the IdP (absent =
    * no way to start one here, so the button is disabled). */
   sso?: { verified: boolean; starting: boolean; onStart?: () => void };
+  /** Enter in the code or password field: what the button beside the prompt does. */
+  onSubmit?: () => void;
 };
 
 /**
@@ -80,7 +83,7 @@ type Props = {
  * existing_factor_step_up_required) is the intended second consumer —
  * tracked as a PR #2710 follow-up, not yet wired up.
  */
-export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, sso }: Props) {
+export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, sso, onSubmit }: Props) {
   const { t } = useTranslation('settings');
 
   if (tier === 'sso') {
@@ -131,6 +134,7 @@ export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, ss
           maxLength={6}
           value={reauthValue}
           onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
+          onKeyDown={onSubmit && submitOnEnter(reauthValue.length === 6, onSubmit)}
           className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           disabled={disabled}
           data-testid="approver-stepup-code"
@@ -150,6 +154,7 @@ export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, ss
         autoComplete="current-password"
         value={reauthValue}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onSubmit && submitOnEnter(reauthValue.length > 0, onSubmit)}
         className="h-10 w-full rounded-md border bg-background px-3 text-sm"
         disabled={disabled}
         data-testid="approver-stepup-password"

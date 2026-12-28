@@ -230,6 +230,17 @@ groups:
           summary: "Redis memory usage is high"
           description: "Redis is using {{ $value | humanizePercentage }} of available memory"
 
+      # A lost schedule comes back by itself within a minute. 15m, because during
+      # an update a schedule can be left to the process that replaces it for 10m.
+      - alert: BreezeRecurringJobsMissing
+        expr: breeze_job_schedules_missing > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} recurring job(s) do not run on {{ $labels.instance }}"
+          description: "Redis does not have them, and {{ $labels.instance }} ({{ $labels.job }}) could not register them again. Its log names them in the line with [CRITICAL] [jobSchedulerLoss]. Check that Redis accepts writes (memory, permissions), then restart the process."
+
       - alert: PostgresDown
         expr: up{job="postgres"} == 0
         for: 2m
@@ -830,3 +841,87 @@ groups:
       # workspace crawl-config poll the simulator also models).
       - record: breeze:agent_requests_per_agent_minute:region
         expr: 60 * sum by (region) (rate(http_requests_total{job=~"breeze-api.*", route=~"/api/v1/agents/.*|/api/v1/workspace/agent/.*"}[5m])) / (breeze:agent_ws_connections:region > 0)
+
+  # Connection budget (#14247, #13656 W5p). Budget rule: Σ(P + s) + overlap
+  # ≤ 0.8 × max_connections. The ratio is cluster-wide (every API and worker
+  # process reports the same backends / max_connections), so max() collapses the
+  # per-process copies instead of alerting once per instance. The series is
+  # ABSENT, not zero, when the read fails, so an outage of the read never
+  # satisfies or clears this rule.
+  - name: breeze-db-connection-budget
+    interval: 1m
+    rules:
+      - alert: BreezeDbConnectionBudgetHigh
+        expr: max(breeze_db_connection_budget_ratio) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "breeze-api connections exceed 80% of Postgres max_connections"
+          description: "breeze-api backends are at {{ $value | humanizePercentage }} of max_connections for 10m, past the connection budget rule (Σ(P+s)+overlap ≤ 0.8 × max_connections). Rolling deploys overlap two generations, so there is little headroom left before new connections are refused. Lower DB_POOL_MAX or the process count, or raise POSTGRES_MAX_CONNECTIONS (see docs deploy/environment)."
+
+  # Cross-process agent command relay (#13656 W2b, #4136). The owner_mismatch
+  # ratio carries a minimum-volume guard so a handful of dispatches cannot fire
+  # it; the queue-age p95 is the relay's own wait, against a 5 s delivery deadline.
+  - name: breeze-agent-relay
+    interval: 1m
+    rules:
+      - alert: BreezeAgentRelayOwnerMismatchSustained
+        expr: |
+          (
+            sum(rate(breeze_agent_relay_outcomes_total{outcome="owner_mismatch"}[10m]))
+            / sum(rate(breeze_agent_relay_outcomes_total[10m]))
+          ) > 0.05
+          and
+          sum(rate(breeze_agent_relay_outcomes_total[10m])) > 0.05
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent command relay keeps reaching a process that no longer owns the agent"
+          description: "{{ $value | humanizePercentage }} of agent command relay attempts were answered owner_mismatch over 10m. Sustained owner_mismatch means presence leases keep naming an instance that no longer holds the agent's socket: lease fencing or the live-instance registry is not converging. The pre-send retry hides single moves, so this is not a one-off agent reconnect."
+
+      - alert: BreezeAgentRelayQueueAgeHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(breeze_agent_relay_queue_age_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent command relay jobs are waiting in the shard queue"
+          description: "p95 relay queue age is {{ $value | humanizeDuration }} over 5m. Relay jobs are waiting close to the 5s delivery deadline in a shard queue; past it they answer expired and the command waits for the agent's next heartbeat."
+
+  # Rolling deploy of several API processes (#14774). Each process exports its own
+  # drain state, so scrape every slot, not only `api`. An install with one API
+  # process has neither series, and neither rule can fire there.
+  - name: breeze-api-drain
+    interval: 1m
+    rules:
+      # A drained process is out of the proxy until it is restarted or cancelled,
+      # and says so nowhere else. 15m = the default drain window (5m), plus the
+      # longest its closes can be held in all (5m), plus 5m. max() joins the two
+      # states: a drain that goes from draining to drained must not start again.
+      # A drain given a longer --window-ms or --max-hold-ms can fire this.
+      - alert: BreezeApiProcessLeftDrained
+        expr: max by (job, instance) (breeze_api_drain_state{state=~"draining|drained"}) == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API process {{ $labels.instance }} has been drained for more than 15 minutes"
+          description: "{{ $labels.instance }} ({{ $labels.job }}) serves no traffic, and the other API processes carry its agents. A rolling deploy that stopped partway can leave this. If no deploy runs, undrain it: docker exec <container> node dist/scripts/api-drain.cjs cancel"
+
+      # The counter does not exist before its first stop, so increase() alone
+      # misses that one: the second half catches a series that is new.
+      - alert: BreezeApiDrainStoppedAtHoldLimit
+        expr: |
+          sum by (job, instance, mode) (increase(breeze_api_drain_hold_limit_total[15m])) > 0
+          or
+          sum by (job, instance, mode) (breeze_api_drain_hold_limit_total unless breeze_api_drain_hold_limit_total offset 15m) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A {{ $labels.mode }} on API process {{ $labels.instance }} stopped short"
+          description: "The other API processes stayed overloaded, so {{ $labels.instance }} ({{ $labels.job }}) stopped closing agent sockets. A stopped drain serves again, on the image it had: the deploy did not go on. Add capacity, choose a quieter time, or roll without a drain."

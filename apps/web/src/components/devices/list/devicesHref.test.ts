@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseListHash } from '../../shared/list/useListHashState';
-import { devicesListHash, devicesListHref } from './devicesHref';
+import { devicesListHash, devicesListHref, deviceGroupDevicesHref } from './devicesHref';
+import { groupReference, referencedGroupId } from '../deviceGroupMenuData';
 
 const ONLINE = { operator: 'AND' as const, conditions: [{ field: 'status', operator: 'equals' as const, value: 'online' }] };
 
@@ -28,5 +29,21 @@ describe('devicesListHref', () => {
 
   it('encodes key values', () => {
     expect(devicesListHref({ extra: { admission: 'a&b' } })).toBe('/devices#admission=a%26b');
+  });
+});
+
+// One producer for a link to a group's devices (#14679). It is written as the
+// reference the Devices page Groups menu recognises, and read back by the
+// destination's own hash parser.
+describe('deviceGroupDevicesHref', () => {
+  it('parses back to the group reference, class agent, no orgId, no group= key', () => {
+    const href = deviceGroupDevicesHref('group-1');
+    expect(href.startsWith('/devices#')).toBe(true);
+    expect(href).not.toMatch(/orgId=|group=/);
+    const parsed = parseListHash(href.slice('/devices'.length));
+    expect(parsed.cls).toBe('agent');
+    expect(parsed.filter).toEqual(groupReference('group-1'));
+    expect(parsed.groupIds).toEqual([]);
+    expect(referencedGroupId(parsed.filter)).toBe('group-1');
   });
 });

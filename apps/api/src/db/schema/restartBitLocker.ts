@@ -29,6 +29,8 @@ export const restartBitLockerEventReceipts = pgTable('restart_bitlocker_event_re
   }).onDelete('cascade'),
   uniqueIndex('restart_bitlocker_event_receipts_device_event_uq').on(table.deviceId, table.eventId),
   index('restart_bitlocker_event_receipts_org_received_idx').on(table.orgId, table.receivedAt),
+  // The observation retention job's age scan (#13202, 2027-02-19-200000).
+  index('restart_bitlocker_event_receipts_received_at_idx').on(table.receivedAt),
 ]);
 
 export type RestartBitLockerEventReceiptRow = typeof restartBitLockerEventReceipts.$inferSelect;

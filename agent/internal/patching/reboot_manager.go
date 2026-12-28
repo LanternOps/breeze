@@ -345,8 +345,8 @@ func (r *RebootManager) Schedule(delay time.Duration, deadline time.Time, reason
 // with no edit at all.
 func (r *RebootManager) ScheduleWithOptions(delay time.Duration, deadline time.Time, reason, source string, opts RebootOptions) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if err := r.scheduleLocked(delay, deadline, reason, source, opts); err != nil {
+		r.mu.Unlock()
 		return err
 	}
 	// An operator's schedule is a new campaign; the re-plans of the
@@ -355,6 +355,12 @@ func (r *RebootManager) ScheduleWithOptions(delay time.Duration, deadline time.T
 	// On disk before the command reports success, so an agent restart from
 	// here on re-arms this restart instead of dropping it (#12827).
 	r.savePendingLocked("scheduling a restart")
+	gate, ok := r.backupGate.(seedBackupGate)
+	now := r.nowFn()
+	r.mu.Unlock()
+	if ok {
+		gate.StopSeedRuns(now)
+	}
 	return nil
 }
 
@@ -715,6 +721,7 @@ func (r *RebootManager) Cancel() error {
 	// would make every cancellation there look like a failure.
 	if !aborting {
 		r.tellCancelled(surface, campaign)
+		endRestartHold()
 		return nil
 	}
 	err := abort()
@@ -727,7 +734,19 @@ func (r *RebootManager) Cancel() error {
 		return fmt.Errorf("reboot schedule cleared, but the OS countdown could not be aborted: %w", err)
 	}
 	r.tellCancelled(surface, campaign)
+	endRestartHold()
 	return nil
+}
+
+// endRestartHold ends a flash guard restart hold once the restart it waited for
+// is called off (#14541): staged firmware still applies at whatever restart
+// comes later, and the hold would otherwise keep agent upgrades and shutdowns
+// waiting until its TTL. A running flash is never a restart hold, so this
+// cannot release one.
+func endRestartHold() {
+	if _, err := flashguard.Default().CancelRestartHold(); err != nil {
+		log.Warn("could not end the firmware restart hold; it ends at its TTL", "error", err.Error())
+	}
 }
 
 // tellOSRestartFailed withdraws the after-the-fact entry of a restart the OS

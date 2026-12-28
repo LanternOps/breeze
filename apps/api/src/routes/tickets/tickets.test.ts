@@ -274,6 +274,8 @@ vi.mock('../../db/schema', () => ({
   alerts: { id: 'id', title: 'title', severity: 'severity', status: 'status', deviceId: 'deviceId' },
   devices: { id: 'id', hostname: 'hostname', orgId: 'orgId', siteId: 'siteId' },
   organizations: { id: 'id', name: 'name' },
+  // #14528: the siteId filter resolves the site (and its organization) first.
+  sites: { id: 'sites.id', orgId: 'sites.org_id' },
   users: { id: 'id', name: 'name' },
   // Required by timeEntryService module-scope const entrySelection (imported via export.ts)
   timeEntries: {
@@ -2512,6 +2514,110 @@ describe('site-axis scoping — list and stats', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data).toMatchObject({ open: 2, mine: 2 });
+  });
+});
+
+describe('GET /tickets?siteId — tickets on this site\'s devices (#14528)', () => {
+  const SITE_ID = '7a6b5c4d-3333-4444-8555-666677778888';
+  const OTHER_SITE_ID = '7a6b5c4d-9999-4444-8555-666677778888';
+  const SITE_ORG_ID = '5e4d3c2b-1111-4222-8333-444455556666';
+  const RESTRICTED_AUTH = {
+    ...DEFAULT_AUTH,
+    scope: 'organization' as string,
+    orgId: SITE_ORG_ID as string | null,
+    partnerId: null as string | null,
+    accessibleOrgIds: [SITE_ORG_ID] as string[] | null,
+    canAccessOrg: (id: string) => id === SITE_ORG_ID,
+    allowedSiteIds: [SITE_ID] as string[],
+  };
+  const siteLookups = () => lastSelectColumns.filter(
+    (cols) => JSON.stringify(cols ?? null).includes('sites.org_id'),
+  );
+  /** The devices subquery's own WHERE: names the site id, and is not the site lookup. */
+  const membershipWhere = () => lastWhereArgs
+    .map((w) => JSON.stringify(w.conditions))
+    .find((text) => text.includes(SITE_ID) && !text.includes('sites.id'));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuth();
+    lastSelectColumns.length = 0;
+    dbSelectMock.mockReset();
+  });
+
+  it('rejects a non-uuid siteId with 400 and reads nothing', async () => {
+    const res = await makeApp().request('/tickets?siteId=not-a-uuid');
+    expect(res.status).toBe(400);
+    expect(dbSelectMock).not.toHaveBeenCalled();
+  });
+
+  it('403 for a site outside allowedSiteIds, before any read', async () => {
+    authRef.current = RESTRICTED_AUTH as typeof authRef.current;
+    const res = await makeApp().request(`/tickets?siteId=${OTHER_SITE_ID}`);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toHaveProperty('error', 'Access to this site denied');
+    expect(siteLookups()).toHaveLength(0);
+    expect(dbSelectMock).not.toHaveBeenCalled();
+  });
+
+  it('403 for any siteId under an empty allowlist', async () => {
+    authRef.current = { ...RESTRICTED_AUTH, allowedSiteIds: [] } as typeof authRef.current;
+    const res = await makeApp().request(`/tickets?siteId=${SITE_ID}`);
+    expect(res.status).toBe(403);
+    expect(dbSelectMock).not.toHaveBeenCalled();
+  });
+
+  it('404 when the site is not visible under the request context', async () => {
+    dbSelectMock.mockResolvedValueOnce([]); // site lookup: no row under RLS
+    const res = await makeApp().request(`/tickets?siteId=${SITE_ID}`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toHaveProperty('error', 'Site not found');
+    expect(siteLookups()).toHaveLength(1);
+    expect(dbSelectMock).toHaveBeenCalledTimes(1); // no ticket read
+  });
+
+  it('404 when the site belongs to an organization the caller cannot access', async () => {
+    authRef.current = { ...DEFAULT_AUTH, canAccessOrg: (id: string) => id !== SITE_ORG_ID } as typeof authRef.current;
+    dbSelectMock.mockResolvedValueOnce([{ id: SITE_ID, orgId: SITE_ORG_ID }]);
+    const res = await makeApp().request(`/tickets?siteId=${SITE_ID}`);
+    expect(res.status).toBe(404);
+    expect(dbSelectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters by devices at the site AND in the site\'s organization', async () => {
+    dbSelectMock.mockResolvedValueOnce([{ id: SITE_ID, orgId: SITE_ORG_ID }]).mockResolvedValue([]);
+    const res = await makeApp().request(`/tickets?siteId=${SITE_ID}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [], pagination: { page: 1, limit: 50, total: 0 } });
+    expect(siteLookups()).toHaveLength(1);
+    // The devices subquery names the site and the site's organization.
+    const membership = membershipWhere();
+    expect(membership).toBeDefined();
+    expect(membership).toContain('"siteId"');
+    expect(membership).toContain(SITE_ORG_ID);
+    // The list and its total both carry the ticket organization constraint.
+    const ticketWheres = lastWhereArgs
+      .map((w) => JSON.stringify(w.conditions))
+      .filter((text) => text.includes('deletedAt'));
+    expect(ticketWheres).toHaveLength(2);
+    for (const text of ticketWheres) expect(text).toContain(SITE_ORG_ID);
+  });
+
+  it('a restricted caller naming an allowed site gets the filtered list', async () => {
+    authRef.current = RESTRICTED_AUTH as typeof authRef.current;
+    dbSelectMock.mockResolvedValueOnce([{ id: SITE_ID, orgId: SITE_ORG_ID }]).mockResolvedValue([]);
+    const res = await makeApp().request(`/tickets?siteId=${SITE_ID}`);
+    expect(res.status).toBe(200);
+    expect(membershipWhere()).toContain(SITE_ORG_ID);
+  });
+
+  it('without siteId there is no site lookup and no site-membership filter', async () => {
+    authRef.current = RESTRICTED_AUTH as typeof authRef.current;
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets');
+    expect(res.status).toBe(200);
+    expect(siteLookups()).toHaveLength(0);
+    expect(lastWhereArgs.map((w) => JSON.stringify(w.conditions)).some((t) => t.includes(SITE_ORG_ID) && t.includes('"siteId"') && !t.includes('deletedAt'))).toBe(false);
   });
 });
 

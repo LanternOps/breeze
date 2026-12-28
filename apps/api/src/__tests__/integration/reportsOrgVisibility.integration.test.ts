@@ -13,12 +13,12 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { reportRuns, reports } from '../../db/schema';
+import { organizations, partners, reportRuns, reports } from '../../db/schema';
 import { processRunScheduledReport } from '../../jobs/reportScheduleWorker';
 import { authMiddleware } from '../../middleware/auth';
 import { reportRoutes } from '../../routes/reports';
@@ -165,7 +165,7 @@ describe('scheduled delivery summary (multi-org series W01)', () => {
   });
 });
 
-type ListedDefinition = { id: string; orgId: string | null; orgName: string | null; lastDeliveryStatus: string | null };
+type ListedDefinition = { id: string; orgId: string | null; orgName: string | null; lastDeliveryStatus: string | null; scheduleTimezone?: string | null };
 type ListedRun = {
   id: string;
   reportId: string;
@@ -261,6 +261,37 @@ describe('org visibility on the report lists (multi-org series W01)', () => {
 });
 
 type SeriesListed = { id: string; orgId: string | null; seriesId: string | null; seriesName: string | null; archivedAt: string | null };
+
+describe('the zone a listed report runs in', () => {
+  runDb('is the worker\'s chain (organization, partner, UTC), null where the caller cannot read the partner, and carries no settings', async () => {
+    const f = await seedFixture();
+    const app = buildApp();
+    const a = await createOrgDefinition(app, f.adminToken, f.orgA.id, 'Zone A');
+    const b = await createOrgDefinition(app, f.adminToken, f.orgB.id, 'Zone B');
+    const setOrg = (id: string, settings: Record<string, unknown>) =>
+      getTestDb().update(organizations).set({ settings }).where(eq(organizations.id, id));
+    await setOrg(f.orgA.id, { timezone: 'Asia/Tokyo', note: 'not for the list' });
+    await setOrg(f.orgB.id, {});
+    await getTestDb().update(partners).set({ timezone: 'Europe/Berlin' })
+      .where(eq(partners.id, sql`(select partner_id from organizations where id = ${f.orgA.id})`));
+
+    const read = async (token: string) => {
+      const res = await call(app, token, 'GET', '/reports?limit=100');
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain('not for the list');
+      expect(text).not.toContain('zoneOrg');
+      return new Map((JSON.parse(text) as { data: ListedDefinition[] }).data.map((row) => [row.id, row.scheduleTimezone]));
+    };
+    const admin = await read(f.adminToken);
+    expect(admin.get(a.id)).toBe('Asia/Tokyo');
+    expect(admin.get(b.id)).toBe('Europe/Berlin');
+
+    expect((await read(f.orgToken)).get(a.id)).toBe('Asia/Tokyo');
+    await setOrg(f.orgA.id, {});
+    expect((await read(f.orgToken)).get(a.id)).toBeNull();
+  });
+});
 
 describe('series fields on the report lists (multi-org series W02 Task 11)', () => {
   /** A 2-org series (children for A and B) created as the partner admin. */

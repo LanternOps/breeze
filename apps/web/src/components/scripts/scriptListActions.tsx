@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { SCRIPT_BULK_MAX, type BulkItemsResult, type ScriptBulkCode } from '@breeze/shared';
+import { fetchWithAuth } from '../../stores/auth';
+import { ActionError, runAction } from '../../lib/runAction';
+import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
+import { navigateTo } from '@/lib/navigation';
+import { formatNumber } from '../../lib/i18n/format';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { showToast } from '../shared/Toast';
+import { showBulkResult } from '../shared/list/bulkResultToast';
+import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import { useListSetChange } from '../shared/list/useListSetChange';
+import { SCRIPT_LEGACY_KEYS } from './scriptFilterQuery';
+import type { Script } from './ScriptList';
+
+type BulkBody =
+  | { action: 'delete'; ids: string[] }
+  | { action: 'set_category'; ids: string[]; category: string };
+
+export interface ScriptListActionOptions {
+  /** The rows of the list: a row action receives the row's id and finds the script here. */
+  scripts: Script[];
+  /** The categories the category dialog suggests. */
+  categories: string[];
+  onRun?: (script: Script) => void;
+  onEdit?: (script: Script) => void;
+  onDuplicate?: (script: Script) => void;
+  /** The row delete: the page owns its undo window. */
+  onDelete?: (script: Script) => void;
+  /** A bulk request changed something: the page reloads the scripts. */
+  onChanged: () => void;
+  /** A bulk question opened or closed: the page opens nothing over one. Must keep its identity between renders. */
+  onQuestion?: (open: boolean) => void;
+}
+
+type Targets = ActionTargets<unknown>;
+
+/** Ticked rows only: the scripts list is a static source, so it has no "all matching". */
+function tickedIds(targets: Targets): string[] {
+  if (targets.mode !== 'ids') throw new Error('Script bulk actions take ticked rows only');
+  return targets.ids;
+}
+
+/**
+ * The scripts list's row and bulk actions (#7947). Bulk Delete and Change
+ * category go through `POST /scripts/bulk`; each asks in its own dialog first,
+ * so the action's `run` only records what was asked and the dialog sends it.
+ */
+export function useScriptListActions(opts: ScriptListActionOptions): {
+  actions: ObjectAction<Script, unknown>[];
+  element: ReactNode;
+} {
+  const { t } = useTranslation(['scripts', 'common']);
+  const { scripts, categories, onRun, onEdit, onDuplicate, onDelete, onChanged, onQuestion } = opts;
+  const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[] } | null>(null);
+  const [category, setCategory] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const labels = useMemo<Record<ScriptBulkCode, string>>(
+    () => ({
+      NOT_FOUND: t('scripts:scriptList.bulk.codes.NOT_FOUND'),
+      SYSTEM_SCRIPT_READ_ONLY: t('scripts:scriptList.bulk.codes.SYSTEM_SCRIPT_READ_ONLY'),
+      PARTNER_WIDE_FORBIDDEN: t('scripts:scriptList.bulk.codes.PARTNER_WIDE_FORBIDDEN'),
+      ACTIVE_EXECUTIONS: t('scripts:scriptList.bulk.codes.ACTIVE_EXECUTIONS'),
+    }),
+    [t],
+  );
+
+  const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
+
+  const close = () => setPending(null);
+  const asking = pending !== null;
+  useEffect(() => {
+    if (!asking) return;
+    onQuestion?.(true);
+    return () => onQuestion?.(false);
+  }, [asking, onQuestion]);
+  // The question is about rows ticked in the list as it was.
+  useListSetChange(close, { legacyKeys: SCRIPT_LEGACY_KEYS });
+
+  const send = async (body: BulkBody) => {
+    const asked = pending;
+    setBusy(true);
+    try {
+      const result = await runAction<BulkItemsResult<string, ScriptBulkCode>>({
+        request: () => fetchWithAuth('/scripts/bulk', { method: 'POST', body: JSON.stringify(body) }),
+        errorFallback: t('scripts:scriptList.bulk.failed'),
+      });
+      // Only the question that was answered: a change of the list closed it, and another can be open.
+      setPending((open) => (open === asked ? null : open));
+      showBulkResult(result, labels, {
+        action: body.action === 'delete' ? 'deleted' : 'moved',
+        nameOf: (id) => byId.get(id)?.name,
+      });
+      onChanged();
+    } catch (err) {
+      // An ActionError was toasted by runAction; the dialog stays open to retry.
+      if (!(err instanceof ActionError)) {
+        showToast({ type: 'error', message: err instanceof Error ? err.message : t('scripts:scriptList.bulk.failed') });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ask = (kind: 'delete' | 'category', targets: Targets) => {
+    setCategory('');
+    setPending({ kind, ids: tickedIds(targets) });
+  };
+
+  const actions = useMemo<ObjectAction<Script, unknown>[]>(() => {
+    const rowAction = (
+      id: string,
+      label: string,
+      handler: ((script: Script) => void) | undefined,
+      extra: Partial<ObjectAction<Script, unknown>> = {},
+    ): ObjectAction<Script, unknown> => ({
+      id,
+      label,
+      appliesTo: () => true,
+      surfaces: ['row'],
+      run: async (targets) => {
+        const script = targets.mode === 'ids' && targets.ids[0] !== undefined ? byId.get(targets.ids[0]) : undefined;
+        if (script) handler?.(script);
+      },
+      ...extra,
+    });
+    const list: ObjectAction<Script, unknown>[] = [
+      ...(onRun ? [rowAction('run', t('common:actions.run'), onRun, { primary: true, permission: 'scripts:execute' })] : []),
+      rowAction('runs', t('scripts:scriptExecutionsPage.title'), (script) => void navigateTo(scriptExecutionsHref(script.id)), { permission: 'scripts:read' }),
+      rowAction('edit', t('common:actions.edit'), onEdit, { permission: 'scripts:write' }),
+    ];
+    if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate, { permission: 'scripts:write' }));
+    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { permission: 'scripts:delete', confirm: 'destructive' }));
+    list.push({
+      id: 'changeCategory',
+      label: t('scripts:scriptList.bulk.changeCategory'),
+      permission: 'scripts:write',
+      appliesTo: () => true,
+      maxTargets: SCRIPT_BULK_MAX,
+      matching: false,
+      surfaces: ['bulk'],
+      run: async (targets) => ask('category', targets),
+    });
+    list.push({
+      id: 'bulkDelete',
+      label: t('common:actions.delete'),
+      permission: 'scripts:delete',
+      appliesTo: () => true,
+      maxTargets: SCRIPT_BULK_MAX,
+      matching: false,
+      confirm: 'destructive',
+      surfaces: ['bulk'],
+      run: async (targets) => ask('delete', targets),
+    });
+    return list;
+  }, [t, byId, onRun, onEdit, onDuplicate, onDelete]);
+
+  const count = formatNumber(pending?.ids.length ?? 0);
+  const element = (
+    <>
+      <ConfirmDialog
+        open={pending?.kind === 'delete'}
+        onClose={close}
+        onConfirm={() => pending && void send({ action: 'delete', ids: pending.ids })}
+        title={t('scripts:scriptList.bulk.deleteTitle')}
+        message={t('scripts:scriptList.bulk.deleteMessage', { formatted: count })}
+        confirmLabel={t('common:actions.delete')}
+        isLoading={busy}
+        confirmTestId="script-bulk-delete-confirm"
+        dialogTestId="script-bulk-delete-dialog"
+      />
+      <Dialog
+        open={pending?.kind === 'category'}
+        onClose={close}
+        title={t('scripts:scriptList.bulk.categoryTitle')}
+        maxWidth="md"
+        className="p-6"
+      >
+        <div data-testid="script-bulk-category-dialog">
+          <h2 className="text-lg font-semibold">{t('scripts:scriptList.bulk.categoryTitle')}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t('scripts:scriptList.bulk.categoryMessage', { formatted: count })}
+          </p>
+          <label htmlFor="script-bulk-category-input" className="mt-4 block text-sm font-medium">
+            {t('scripts:scriptList.headers.category')}
+          </label>
+          <input
+            id="script-bulk-category-input"
+            data-testid="script-bulk-category-input"
+            list="script-bulk-category-options"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            placeholder={t('scripts:scriptList.bulk.categoryPlaceholder')}
+            maxLength={100}
+            className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          />
+          <datalist id="script-bulk-category-options">
+            {categories.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+          <div className="mt-6 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={close}
+              data-testid="script-bulk-category-cancel"
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              {t('common:actions.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={busy || category.trim() === ''}
+              onClick={() => pending && void send({ action: 'set_category', ids: pending.ids, category: category.trim() })}
+              data-testid="script-bulk-category-confirm"
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {t('common:actions.apply')}
+            </button>
+          </div>
+        </div>
+      </Dialog>
+    </>
+  );
+
+  return { actions, element };
+}

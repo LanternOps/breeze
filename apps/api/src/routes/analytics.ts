@@ -1740,6 +1740,16 @@ analyticsRoutes.post(
       }
     }
 
+    // A new target follows the caller's site access, by the same rule as the
+    // list and compliance routes. No site limit: no lookup and no change.
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const [permittedTarget] = await filterSlaDefinitionsForSiteScope(orgId, perms, [
+      { targetType: data.targetType, targetIds: data.targetIds ?? null }
+    ]);
+    if (!permittedTarget) {
+      return c.json({ error: 'Access denied' }, 403);
+    }
+
     const [sla] = await db
       .insert(slaDefinitionsTable)
       .values({
@@ -1851,6 +1861,7 @@ analyticsRoutes.get(
 
     // Maintenance exclusion is a point-in-time check (devices in a window right
     // now); historical window overlap needs the availability-interval work (#9273).
+    // Only a policy window counts: a standalone one suppresses nothing (#15483).
     let maintenanceWindows: 'not_requested' | 'applied' | 'skipped_too_many_devices' | 'unavailable' = 'not_requested';
     let excludedDevices = 0;
     if (sla.excludeMaintenanceWindows === true) {
@@ -1868,7 +1879,7 @@ analyticsRoutes.get(
             const chunk = targetDevices.slice(i, i + 10);
             const statuses = await Promise.all(chunk.map((d) => isDeviceInMaintenance(d.id, { scan })));
             statuses.forEach((st, idx) => {
-              if (st.active) inMaintenance.add(chunk[idx]!.id);
+              if (st.active && st.source === 'config_policy') inMaintenance.add(chunk[idx]!.id);
             });
           }
         } catch (err) {
@@ -1952,12 +1963,15 @@ analyticsRoutes.get(
       let online = 0;
       let offline = 0;
       let pending = 0;
+      // Per status: `offline` here also counts devices in maintenance.
+      const byStatus: Record<string, number> = {};
       for (const row of statusCounts) {
         const n = Number(row.count);
         total += n;
         if (row.status === 'online') online = n;
         if (row.status === 'offline' || row.status === 'maintenance') offline += n;
         if (row.status === 'pending') pending = n;
+        byStatus[row.status] = n;
       }
 
       // Weekly enrollment trend (last 12 weeks). Deliberately keeps
@@ -1987,7 +2001,7 @@ analyticsRoutes.get(
       return c.json({
         data: {
           periodType: query.periodType ?? 'monthly',
-          devices: { total, online, offline, pending },
+          devices: { total, online, offline, pending, byStatus },
           totalDevices: total,
           onlineDevices: online,
           offlineDevices: offline,
@@ -2056,6 +2070,9 @@ analyticsRoutes.get(
           rows.map((r) => ({
             name: `${r.osType} ${r.osVersion}`.trim(),
             value: Number(r.count),
+            // As stored: the page filters the Devices list by them, never by `name`.
+            osType: r.osType,
+            osVersion: r.osVersion,
           }))
         );
       }

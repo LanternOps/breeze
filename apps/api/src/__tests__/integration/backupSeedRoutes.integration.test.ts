@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { closeDb, db, withDbAccessContext } from '../../db';
 import { backupConfigs, backupJobs, backupSeedSeries } from '../../db/schema';
 import { checkSeedAlerts } from '../../jobs/backupSeedMonitor';
-import { seedSeriesRoutes } from '../../routes/backup/seedSeries';
+import { finishOutstandingRead, seedSeriesRoutes } from '../../routes/backup/seedSeries';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -29,6 +29,7 @@ afterAll(() => closeDb());
 
 function router(orgId: string, siteId: string, userId: string) {
   const app = new Hono();
+  app.use('*', finishOutstandingRead);
   app.use('*', async (c, next) => {
     c.set('auth', { scope: 'organization', orgId, accessibleOrgIds: [orgId], user: { id: userId } } as never);
     c.set('permissions', { allowedSiteIds: [siteId] } as never);
@@ -40,6 +41,28 @@ function router(orgId: string, siteId: string, userId: string) {
 }
 
 describe('seed operator control under request RLS', () => {
+  it('scopes pending folder reads before returning an empty first backup', async () => {
+    const { id: partnerId } = await createPartner();
+    const { id: orgId } = await createOrganization({ partnerId });
+    const other = await createOrganization({ partnerId });
+    const { id: siteId } = await createSite({ orgId });
+    const { id: deviceId } = await createDevice({ orgId, siteId });
+    const [config] = await getTestDb().insert(backupConfigs).values({
+      orgId, name: 'Seed', type: 'file', provider: 's3', providerConfig: { bucket: 'test' },
+    }).returning();
+    const [series] = await getTestDb().insert(backupSeedSeries).values({
+      orgId, deviceId, configId: config!.id, storageIdentity: 's3::::test', phase: 'inventorying',
+      layoutFingerprint: 'a'.repeat(64), filterFingerprint: 'b'.repeat(64),
+    }).returning();
+    const url = '/seed-series/' + series!.id + '/outstanding';
+    const userId = randomUUID();
+    expect((await router(other.id, siteId, userId).request(url)).status).toBe(404);
+    expect((await router(orgId, randomUUID(), userId).request(url)).status).toBe(404);
+    expect(await (await router(orgId, siteId, userId).request(url)).json()).toEqual({
+      data: [], truncated: false, pendingRoots: [], pendingRootsTruncated: false,
+    });
+  });
+
   it.each([true, false])('pauses a running slice without cancelling its publication (stop delivered %s)', async delivered => {
     const admin = getTestDb();
     const { id: partnerId } = await createPartner();

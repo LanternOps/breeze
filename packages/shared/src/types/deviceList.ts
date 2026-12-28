@@ -1,6 +1,8 @@
 import type { FilterConditionGroup } from './filters';
 import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
+import type { SoftwareRemovalAutomaticState, SoftwareRemovalDeviceState } from '../constants/softwareRemoval';
+import type { WebPage } from '../utils/networkPorts';
 import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -35,6 +37,30 @@ export interface DeviceListSoftwareProjection {
   lastSeen: string | null;
 }
 
+/**
+ * Args of the `softwareRemoval` projection. `vendor` absent matches a run of
+ * any vendor; name and vendor compare case-insensitively.
+ */
+export interface DeviceListSoftwareRemovalProjectionArgs {
+  name: string;
+  vendor?: string;
+}
+
+/** `projections.softwareRemoval` of a row: the latest removal-run target state of the title on the device (all null when no run targeted it), and its automatic uninstall. */
+export interface DeviceListSoftwareRemovalProjection {
+  /** `found_again`: the latest target is removed, and the device reports the title now. */
+  status: SoftwareRemovalDeviceState | null;
+  runId: string | null;
+  /** The target's redacted result summary. */
+  reason: string | null;
+  /** When the target finished (ISO 8601, UTC). */
+  completedAt: string | null;
+  /** An uninstall a software policy queued by itself, outside any run; `failed` covers the last 24 hours. */
+  automatic: SoftwareRemovalAutomaticState | null;
+  /** With `automatic: 'waiting'`: when the maintenance window that holds it ends (ISO 8601, UTC). */
+  automaticUntil: string | null;
+}
+
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
 export interface DeviceListPatchProjectionArgs {
   ringId?: string;
@@ -60,8 +86,17 @@ export interface DeviceListPatchProjection {
   thirdParty: number;
   /** Distinct container (repository, tag) with any replica behind. */
   staleImages: number;
-  /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
-  compliant: boolean;
+  /**
+   * False with an outstanding patch or a stale image, true for a scanned device
+   * with neither. Null when nothing was measured: never scanned.
+   */
+  compliant: boolean | null;
+  /**
+   * A patch install would take the device: it has a machine-wide pending patch
+   * its partner's latest manual decision approves, in any ring. The rule of
+   * `POST /patches/install`, whatever the ring the counts are for (#14586).
+   */
+  installable: boolean;
   /** Latest patch install (ISO 8601, UTC). */
   lastInstalledAt: string | null;
   /** Latest patch scan (ISO 8601, UTC). */
@@ -71,8 +106,8 @@ export interface DeviceListPatchProjection {
 }
 
 /**
- * `projections.quarantine` of a row: when and why the device was quarantined.
- * Both are null unless the device's status is `quarantined` (approving a
+ * `projections.quarantine` of a row: when and why the device was quarantined,
+ * and its agent id. When and why are null unless the device's status is `quarantined` (approving a
  * device clears them; any other status shows none).
  */
 export interface DeviceListQuarantineProjection {
@@ -80,6 +115,62 @@ export interface DeviceListQuarantineProjection {
   at: string | null;
   /** Why, as the server recorded it (for example `mtls_cert_expired`). */
   reason: string | null;
+  /** The device's agent id, whatever its status; null on a row with no agent. */
+  agentId: string | null;
+}
+
+/**
+ * `projections.brokenInstall` of a row (#14618): the apps a winget update left
+ * missing on the device, from its open `device_broken_installs` records, for the
+ * Patches page's Missing apps list. The projection takes no args. A device with
+ * no open record, and every network or manual row, has `count: 0` and every
+ * other field null.
+ */
+export interface DeviceListBrokenInstallProjection {
+  /** Open records of the device: one per missing package. */
+  count: number;
+  /** Every open record's package id, sorted case-insensitively and joined with ", ". */
+  packages: string | null;
+  /** The newest open record's package id (for example `Zoom.Zoom`). */
+  packageId: string | null;
+  /** The version the newest open record's app had before the update; null when unknown. */
+  fromVersion: string | null;
+  /** The version the update to the newest open record's app was meant to install. */
+  failedVersion: string | null;
+}
+
+/**
+ * `projections.onedrive` of a row: the device's reported OneDrive state
+ * (`onedrive_device_state`, one row per device), as the OneDrive page shows it.
+ * The `onedrive` projection takes no args. A device with no reported state has
+ * `reported: false` and every other field null.
+ *
+ * A device that did report can also have a null count (and then a null
+ * `kfmProtected`): the heartbeat stores a folder map or list that is over its
+ * bound (more than 64 folders, 20,000 mounted libraries, 1000 entitled
+ * libraries or 1000 drift entries, or an over-long string in it) as unknown.
+ * Otherwise every count is the exact number of entries stored.
+ */
+export interface DeviceListOneDriveProjection {
+  /** The device has reported a OneDrive state. */
+  reported: boolean;
+  signedIn: boolean | null;
+  filesOnDemandOn: boolean | null;
+  oneDriveVersion: string | null;
+  /** Known Folder Move folders the device reports; null when unknown. */
+  kfmFolders: number | null;
+  /** Of those, the folders reported as redirected. */
+  kfmRedirected: number | null;
+  /** At least one folder reported and every one redirected. */
+  kfmProtected: boolean | null;
+  /** Libraries mounted on the device; null when unknown. */
+  mountedCount: number | null;
+  /** Libraries the device's user is entitled to; null when unknown. */
+  entitledCount: number | null;
+  /** Mount drift entries; null when unknown. */
+  driftCount: number | null;
+  /** When the state was last reported (ISO 8601, UTC). */
+  lastReportedAt: string | null;
 }
 
 /** Args of the `admission` projection: the reviewed device group whose review list the rows' states come from. */
@@ -171,7 +262,7 @@ export interface DeviceListQuery {
   include?: DeviceListProjectionRequest[]; // <= 3
   includeDecommissioned?: boolean;
   includeTotal?: boolean; // default true
-  fields?: Array<'disks' | 'warranty'>; // optional heavy fields
+  fields?: Array<'disks' | 'warranty' | 'customFields'>; // optional heavy fields
 }
 
 export interface DeviceSummary {
@@ -186,6 +277,12 @@ export interface DeviceSummary {
   hostname: string;
   displayName: string | null;
   status: string;
+  /**
+   * Agent rows only. The end of the maintenance lease (ISO 8601), null without
+   * one. While it runs the device is in maintenance although `status` may say
+   * otherwise: read the two through `shownDeviceStatus` or `isInMaintenance`.
+   */
+  maintenanceUntil?: string | null;
   os: string | null;
   osVersion: string | null;
   osBuild: string | null;
@@ -220,6 +317,12 @@ export interface DeviceSummary {
   hardwareHealth: string | null;
   linkGroupId: string | null;
   linkGroupRole: string | null;
+  /**
+   * Agent rows only. For a VM host (`linkGroupRole` 'host'): how many of its
+   * guest VMs the caller may read, on this page or not and whatever the
+   * request filters; 0 when none. Null for any other agent row.
+   */
+  vmGuestTotal?: number | null;
   /** Only with `fields: ['disks']`. */
   disks?: Array<{
     id: string;
@@ -233,6 +336,39 @@ export interface DeviceSummary {
   /** Only with `fields: ['warranty']`. */
   warrantyEndDate?: string | null;
   warrantyStatus?: string | null;
+  /** Only with `fields: ['customFields']`: the device's custom-field values by field key (agent rows; asset rows get `{}`). */
+  customFields?: Record<string, unknown>;
+  // Row badges of the device list (#13863), through `reliabilityProvisional`:
+  // agent rows always carry them (null when there is nothing to show), read from
+  // the device's own row and its reliability row. Network and manual rows leave
+  // them out, as agent rows leave out `assetType`.
+  /** Agent rows only. Why the server withholds agent update offers (#6449): the "update withheld" badge. */
+  updateOfferWithheldReason?: string | null;
+  /** Agent rows only. The agent self-update being attempted (#4073): the "update stuck" badge. */
+  updateAttemptTargetVersion?: string | null;
+  /** Agent rows only. When the attempt at `updateAttemptTargetVersion` started (ISO 8601). */
+  updateAttemptStartedAt?: string | null;
+  /** Agent rows only. When the agent last retried it (ISO 8601). */
+  updateAttemptLastAt?: string | null;
+  /** The Assist install problem the agent reports (#6925): the Assist badge. */
+  helperInstallIssue?: string | null;
+  /**
+   * The kind of an active control-plane block (#8868); null when there is none
+   * or it is too old to show (`deriveControlPlaneBlockListView`).
+   */
+  controlPlaneBlockKind?: string | null;
+  /** Set when the block is shown as last known: the device stopped reporting it. */
+  controlPlaneBlockLastKnownAt?: string | null;
+  /** The device this enrollment may be replacing (#2764): the "possible duplicate" badge. */
+  possibleReplacementOfDeviceId?: string | null;
+  /** Since when the main agent is silent (#851); the badge needs the watchdog not offline. */
+  mainAgentSilentSince?: string | null;
+  /** The watchdog's own state (`connected`, `failover`, `offline`). */
+  watchdogStatus?: string | null;
+  /** The reliability trend (`improving`, `stable`, `degrading`). */
+  reliabilityTrend?: string | null;
+  /** The reliability score is provisional (a recent fix or reimage, #5876). */
+  reliabilityProvisional?: boolean;
   /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
   assetType?: string;
   /** Network and manual rows only: what the scan or the person recorded. */
@@ -244,6 +380,8 @@ export interface DeviceSummary {
   source?: string | null;
   /** Network rows only: the identity of a website or service asset. */
   url?: string | null;
+  /** Network rows only: the web pages that the last scan found (`findWebPages`); empty when it found none or has not looked. */
+  webPages?: WebPage[];
   /** Manual rows only. */
   assetTag?: string | null;
   location?: string | null;
@@ -255,5 +393,27 @@ export interface DeviceListPage {
   pagination: { page: number; pageSize: DeviceListPageSize; total: number | null };
   classCounts?: Record<DeviceRowClass, number>; // W3a1
   appliedSort: { key: DeviceListSortKey; dir: DeviceListSortDir } | null;
+  evaluatedAt: string;
+}
+
+/**
+ * One count of `POST /devices/query/counts`: the list's total for its query
+ * with `filter` ANDed in (no filter: the list's own total).
+ */
+export interface DeviceListCountRequest {
+  /** Names the count in the answer: a letter, then letters and digits (at most 32). */
+  key: string;
+  filter?: FilterConditionGroup;
+}
+
+/** The body of `POST /devices/query/counts`: the list's query (its page, sort and fields are not read) and up to 8 counts. */
+export interface DeviceListCountsRequest {
+  query: DeviceListQuery;
+  counts: DeviceListCountRequest[];
+}
+
+/** The answer of `POST /devices/query/counts`: each count by key, read in one statement. */
+export interface DeviceListCounts {
+  counts: Record<string, number>;
   evaluatedAt: string;
 }

@@ -1,44 +1,57 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { isGatewayStatus } from '@/lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
-import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory } from 'lucide-react';
+import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory, PackageX, PauseCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { patchOutcomesReleased } from '@breeze/shared';
 import PatchList, {
   type Patch,
   type PatchApprovalStatus,
 } from './PatchList';
 import PatchDetailsDrawer from './PatchDetailsDrawer';
 import PatchApprovalModal, { type PatchApprovalAction } from './PatchApprovalModal';
-import PatchComplianceView from './PatchComplianceView';
+import { PatchComplianceDeviceList } from './PatchComplianceDeviceList';
+import type { DeclineScope } from './PatchBulkDeclineDialog';
+import { PatchInstallChoice } from './PatchInstallChoice';
 import { queuePatchScan } from './patchBulkRequests';
 import VendorUpdatesView from './VendorUpdatesView';
+import MissingAppsTab from './MissingAppsTab';
+import HeldVersionsTab from './HeldVersionsTab';
 import PatchJobsList from './PatchJobsList';
 import PatchJobDetail from './PatchJobDetail';
-import UpdateRingList, { type UpdateRingItem } from './UpdateRingList';
-import UpdateRingForm, { DiscardRingChangesDialog, type UpdateRingFormValues } from './UpdateRingForm';
+import UpdateRingList, { type RingHeldCount, type UpdateRingItem } from './UpdateRingList';
+import RingEditor from './RingEditor';
+import type { UpdateRingFormValues } from './UpdateRingForm';
 import RingSelector, { type UpdateRing } from './RingSelector';
-import SourceFilterChips from './SourceFilterChips';
 import type { LoadPatchDevices } from './PatchDevicesPopover';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '../../lib/authScope';
-import { normalizePatch, normalizeRing } from './patchHelpers';
+import { normalizeRing } from './patchHelpers';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { Dialog } from '../shared/Dialog';
-import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
+import { PageHeader } from '../shared/PageHeader';
 import { runAction, ActionError } from '@/lib/runAction';
-import { asList } from '@/lib/asList';
+import { asList, hasList } from '@/lib/asList';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useVendorUpdatesGate } from '../../stores/featuresStore';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
-import { replaceUrl } from '../../lib/replaceUrl';
+import { replaceUrl, seedRouterHistoryState } from '../../lib/replaceUrl';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
+import ReadFailed from '../shared/ReadFailed';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
-import { orgAgnosticPatchesHash, parsePatchesHash, type PatchesTab } from './patchesHash';
+import {
+  NEW_RING, carriesRing, openJobFromHash, orgAgnosticPatchesHash, parsePatchesHash, ringEditorFromHash,
+  withOpenJob, withOpenPatch, withPatchesTab, withRing, withRingEditor, type PatchesTab,
+} from './patchesHash';
+import { titlesApart } from './patchTellApart';
+import { usePatchCatalog, usePatchListView, type PatchDecision, type TickedPatch } from './usePatchCatalog';
+import { usePatchListLinks } from './usePatchListLinks';
 
 type TabKey = PatchesTab;
 
@@ -51,6 +64,7 @@ type TabKey = PatchesTab;
 //
 // `#patches/<patchId>` deep-links the read-only patch details drawer (#9544): the
 // tab is the segment before the first `/`, the drawer's patch id the rest.
+// `#rings/<ringId>` is the ring's editor, a view of its own in place of the tabs.
 //
 // Tabs are read through the shared hash grammar (#9791 C, patchesHash.ts), so
 // `#compliance&status=failed` and a bare `#status=failed` (no tab token) both
@@ -61,23 +75,21 @@ function getTabFromHash(): TabKey {
 }
 
 function parsePatchIdFromHash(hash: string): string | null {
-  const [tab, ...rest] = hash.split('/');
-  const id = rest.join('/');
-  if (tab !== 'patches' || !id) return null;
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return null; // malformed percent-escape in a hand-edited URL — no drawer
-  }
+  const { tab, selection } = parsePatchesHash(hash);
+  return tab === 'patches' ? selection : null;
 }
 
-function setTabInHash(tab: TabKey) {
+function setTabInHash(tab: TabKey, ringId: string | null) {
   if (typeof window === 'undefined') return;
   // Already there: keep the hash, which holds the compliance list's filter, sort and page.
   if (tab === 'compliance' && getTabFromHash() === 'compliance') return;
-  const url = new URL(window.location.href);
-  url.hash = tab === 'compliance' ? '' : tab;
-  replaceUrl(url.toString());
+  // Likewise the patches tab's held filter.
+  if (tab === 'patches' && getTabFromHash() === 'patches') return;
+  writeHash(withPatchesTab(window.location.hash, tab, ringId));
+}
+
+function writeHash(hash: string) {
+  replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
 }
 
 // Resolve a hash-derived tab against the user's access. Rings are partner-scoped:
@@ -94,33 +106,22 @@ function resolveTab(tab: TabKey, canManageRings: boolean): TabKey {
 
 const DEVICE_SCAN_PAGE_LIMIT = 100;
 
-// Page size used when walking the patch catalog. 200 is MAX_PAGE_LIMIT in
-// apps/api/src/routes/patches/helpers.ts — the API clamps anything larger, so
-// asking for more just wastes a round trip.
-const PATCH_FETCH_PAGE_LIMIT = 200;
-
-// Hard ceiling on how many pages we walk (25 x 200 = 5,000 patches). PatchList
-// filters, sorts and paginates the whole array client-side, so an unbounded
-// walk would both hammer the API and put an arbitrarily large list in memory.
-// Beyond this we stop and tell the user the view is truncated instead of
-// silently dropping the tail (which is exactly what #3157 was).
-const PATCH_FETCH_MAX_PAGES = 25;
-
 // Ids per POST /patches/bulk-approve request. The route upserts sequentially,
 // one awaited round trip per id, so request duration scales with batch size —
-// and "Select all N matching" can hand us the whole loaded catalog. Batching
+// and "Select all N matching" can hand us the whole catalog. Batching
 // keeps any single request short enough to finish well inside an edge-proxy
 // timeout, and gives each batch its own audit entry.
 const BULK_APPROVE_BATCH_SIZE = 200;
+/** A bulk decline stops after this many requests in a row without an answer. */
+const MAX_UNANSWERED_DECLINES = 3;
 
 interface LinkedPolicy { id: string; name: string; orgId: string | null }
 
 export default function PatchesPage() {
   const { t } = useTranslation('patches');
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const canScan = can('devices', 'execute'); // UX gate; POST /patches/scan requires devices.execute
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { organizations } = useOrgStore();
+  const { organizations, currentOrgId } = useOrgStore();
   // Reactive claims, not the one-shot getJwtClaims(): access tokens are never
   // persisted, so on a cold load the store is empty at first paint and only
   // fills once the refresh cookie has been exchanged (#4010).
@@ -138,6 +139,8 @@ export default function PatchesPage() {
         : 'denied';
   // Fail closed for everything that only HIDES or DISABLES ui.
   const canManageRings = ringAccess === 'allowed';
+  // Creating, changing and deleting a ring need devices.write (UX gate; the API checks it).
+  const canWriteRings = can('devices', 'write');
   const RING_SCOPE_HINT = t('patchesPage.ringScopeHint');
   // #14047: approvals and ring writes are partner-wide, which the API allows only
   // for system scope or partner scope with org access "all"
@@ -150,6 +153,18 @@ export default function PatchesPage() {
   const partnerWideDenied = canManageRings && !canManagePartnerWide;
   const APPROVALS_ACCESS_HINT = t('patchesPage.partnerWideAccess.approvals');
   const RINGS_ACCESS_HINT = t('patchesPage.partnerWideAccess.rings');
+  // #14309: approve, bulk approve, decline and defer all require devices.execute.
+  // A view-only role (Partner Viewer) was offered them and got a bare 403. Like
+  // ConnectDesktopButton, it is denied only once the permissions are known, so
+  // no reason is claimed while /users/me is still loading. UX only; the API
+  // enforces the grant regardless.
+  const approvalPermissionDenied = permissions !== undefined && !can('devices', 'execute');
+  const APPROVALS_PERMISSION_HINT = t('patchesPage.approvalsPermissionRequired');
+  const approvalDisabledReason = partnerWideDenied
+    ? APPROVALS_ACCESS_HINT
+    : approvalPermissionDenied
+      ? APPROVALS_PERMISSION_HINT
+      : undefined;
 
   // The Update Rings tab is gated on the client-only JWT scope (canManageRings),
   // which is absent during SSR, so the server renders two tabs and the client
@@ -174,16 +189,46 @@ export default function PatchesPage() {
   const { enabled: vendorUpdatesEnabled } = useVendorUpdatesGate();
   useEffect(() => setMounted(true), []);
 
+  // Before every hook that reads the hash: what they read is the form the page keeps.
+  usePatchListLinks();
+  // Back out of a ring or a job stays on the page as it is.
+  usePageHistory();
+  // The search, filter, order and page of the patches list, which the server applies.
+  const listView = usePatchListView();
+  const { resync: resyncListView } = listView;
+
   // Start from the SSR-safe default; the hash (with the org-scope guard) is
   // applied post-mount by the sync effect below, avoiding an SSR hydration
   // mismatch (#2421).
   const [activeTab, setActiveTabState] = useState<TabKey>('compliance');
+  // The ring lives in the hash (`&ring=`, or the held filter's `&held=`), so a
+  // reload keeps it. Used only once the user is known to be let near the rings.
+  // The address of a tab that is not narrowed to a ring names none, and says nothing of the
+  // chosen one: a job or the ring editor is opened and left without a new read of the patches.
+  const hashRingRef = useRef<string | null>(null);
+  const [hashRingId, setHashRingId] = useHashState<string | null>(null, (hash) =>
+    carriesRing(parsePatchesHash(hash).tab) ? parsePatchesHash(hash).ringId : hashRingRef.current);
+  const selectedRingId = canManageRings ? hashRingId : null;
+  hashRingRef.current = hashRingId;
+  // `&job=<job id>`: a patch job, open over the Jobs or the Compliance tab.
+  const [selectedJobId, setSelectedJobId] = useHashState<string | null>(null, openJobFromHash);
+  const openJob = useCallback((jobId: string | null) => {
+    setSelectedJobId(jobId);
+    window.location.hash = withOpenJob(window.location.hash, jobId);
+    seedRouterHistoryState();
+  }, [setSelectedJobId]);
+  const [ringEditorTarget, setRingEditorTarget] = useHashState<string | null>(null, ringEditorFromHash);
   const setActiveTab = useCallback((tab: TabKey) => {
     setActiveTabState(tab);
-    setTabInHash(tab);
+    // Another tab's address names neither.
+    setSelectedJobId(null);
+    setRingEditorTarget(null);
+    setTabInHash(tab, hashRingRef.current);
+    // The address of the tab names no page of the list, which starts again.
+    if (tab === 'patches') resyncListView();
     // No `t` dependency: this never translates, and a `t` dep re-ran the hash
     // sync effect below on every locale change (#3632).
-  }, []);
+  }, [setSelectedJobId, setRingEditorTarget, resyncListView]);
 
   // Sync the active tab from the hash on mount and on every hashchange — browser
   // back/forward and manual hash edits re-select the tab, mirroring DiscoveryPage.
@@ -205,8 +250,15 @@ export default function PatchesPage() {
   // yet tokenless for up to 90s (#3696), and wiping the hash there would be
   // #4010 again in slow motion. Logout also lands here, and leaves `#rings`
   // behind — harmless, because every logout path navigates away from the page.
+  //
+  // Back or Forward to another page changes the address while this page is still
+  // mounted. That hash names no tab of ours: following it would mount another
+  // tab's list, which writes its own keys into the other page's address.
+  const pagePath = useRef<string | null>(null);
   useEffect(() => {
+    pagePath.current ??= window.location.pathname;
     const syncFromHash = () => {
+      if (window.location.pathname !== pagePath.current) return;
       const raw = getTabFromHash();
       const resolved = resolveTab(raw, ringAccess === 'allowed');
       if (resolved === raw) {
@@ -224,13 +276,27 @@ export default function PatchesPage() {
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [ringAccess, setActiveTab, vendorUpdatesEnabled]);
-  const [selectedRingId, setSelectedRingId] = useState<string | null>(null);
   const [selectedPatch, setSelectedPatch] = useState<Patch | null>(null);
   // Read-only details drawer (#9544): the patch id lives in the hash.
   const [detailsPatchId, setDetailsPatchId] = useHashState<string | null>(null, parsePatchIdFromHash);
+  // `#patches&held=<ring id>` (#13079): that ring, narrowed to the patches it
+  // holds with no end date. Choosing another ring, or none, ends the filter.
+  const [heldRingId, setHeldRingId] = useHashState<string | null>(null, (hash) => parsePatchesHash(hash).heldRingId);
+  const heldOnly = heldRingId !== null && heldRingId === selectedRingId;
+  const writeRing = useCallback((ringId: string | null) => {
+    setHeldRingId(null);
+    setHashRingId(ringId);
+    writeHash(withRing(window.location.hash, ringId));
+    // Its page of rows was one of the other list.
+    resyncListView();
+  }, [setHashRingId, setHeldRingId, resyncListView]);
+  const clearHeldFilter = useCallback(() => writeRing(selectedRingId), [writeRing, selectedRingId]);
+  const selectRing = (ringId: string | null) => {
+    if (ringId !== selectedRingId) writeRing(ringId);
+  };
   const openPatchDetails = useCallback((patch: Patch) => {
     setDetailsPatchId(patch.id);
-    window.location.hash = `patches/${encodeURIComponent(patch.id)}`;
+    window.location.hash = withOpenPatch(window.location.hash, patch.id);
   }, [setDetailsPatchId]);
   // The drawer is gated on the patches tab; drop the id when leaving it so a
   // return to the tab (tab switches replaceUrl without a hashchange) doesn't
@@ -239,55 +305,37 @@ export default function PatchesPage() {
   // 'compliance' until the hash syncs, and must not wipe a deep-linked id.
   const prevTabRef = useRef(activeTab);
   useEffect(() => {
-    if (prevTabRef.current === 'patches' && activeTab !== 'patches') setDetailsPatchId(null);
+    if (prevTabRef.current === 'patches' && activeTab !== 'patches') {
+      setDetailsPatchId(null);
+      setHeldRingId(null);
+    }
     prevTabRef.current = activeTab;
-  }, [activeTab, setDetailsPatchId]);
+  }, [activeTab, setDetailsPatchId, setHeldRingId]);
   const closePatchDetails = useCallback(() => {
     setDetailsPatchId(null);
-    window.location.hash = 'patches';
+    window.location.hash = withOpenPatch(window.location.hash, null);
   }, [setDetailsPatchId]);
   // #10083: a header org switch re-renders this page in place. Keep the tab and
   // the compliance status filter (same meaning in every org); never the patch id
   // the drawer selected, which belongs to the org being left. Read at switch
   // time, so it follows tab changes that replaceUrl made without a hashchange.
   useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticPatchesHash(window.location.hash)), []);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   // Which tab the approval modal opens on: 'approve' from Review (the default,
   // for not-yet-decided rows), 'decline' from the Unapprove row action on an
   // already-approved row (#5585).
   const [modalInitialAction, setModalInitialAction] = useState<PatchApprovalAction>('approve');
-  const [ringModalOpen, setRingModalOpen] = useState(false);
-  const [ringSubmitting, setRingSubmitting] = useState(false);
   const [pendingRingDelete, setPendingRingDelete] = useState<{ ring: UpdateRingItem; linked: LinkedPolicy[] } | null>(null);
   const [ringDeleting, setRingDeleting] = useState(false);
-  const [editingRing, setEditingRing] = useState<UpdateRingItem | null>(null);
-  // #12305: an edited ring form ignores stray backdrop clicks; every other way out asks first.
-  const [ringFormDirty, setRingFormDirty] = useState(false);
-  const [confirmDiscardRing, setConfirmDiscardRing] = useState(false);
-  useRegisterDirtyForm(ringModalOpen && ringFormDirty);
-  const closeRingModal = () => { setRingModalOpen(false); setEditingRing(null); };
-  const requestCloseRingModal = () => (ringFormDirty ? setConfirmDiscardRing(true) : closeRingModal());
-
   // Data
   const [rings, setRings] = useState<UpdateRingItem[]>([]);
   const [ringsLoading, setRingsLoading] = useState(true);
-  const [ringsError, setRingsError] = useState<string>();
-  const [patches, setPatches] = useState<Patch[]>([]);
-  const [patchesLoading, setPatchesLoading] = useState(true);
-  const [patchesError, setPatchesError] = useState<string>();
-  const [sourceCounts, setSourceCounts] = useState<Record<string, number>>({});
-  // Set when the walk brought back fewer patches than the API reported, i.e.
-  // the list on screen is incomplete and the user must be told (#3157). The
-  // cause decides the advice: hitting the fetch cap genuinely can't be resolved
-  // from this view, whereas a catalog that shifted mid-walk (an agent ingesting
-  // patches while we page — rows land at the front under createdAt DESC, so the
-  // offset window slides) is fixed by simply reloading.
-  const [patchesIncomplete, setPatchesIncomplete] =
-    useState<{ total: number; cause: 'cap' | 'shifted' } | null>(null);
-  // Monotonic id for the in-flight catalog walk; see fetchPatches.
-  const patchFetchGeneration = useRef(0);
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'microsoft' | 'apple' | 'linux' | 'third_party'>('all');
+  const [ringsFailure, setRingsFailure] = useState<LoadError | null>(null);
+  const ringsReadSeq = useRef(0);
+  // Per ring id; null until read, or when the read failed.
+  const [heldByRing, setHeldByRing] = useState<Record<string, RingHeldCount> | null>(null);
+  const [heldFailure, setHeldFailure] = useState<LoadError | null>(null);
+  const heldReadSeq = useRef(0);
   const [scanLoading, setScanLoading] = useState(false);
   const [pendingScan, setPendingScan] = useState<{ deviceIds: string[]; orgNames: string[] } | null>(null);
 
@@ -295,11 +343,14 @@ export default function PatchesPage() {
     () => [
       { id: 'compliance' as TabKey, label: t('patchesPage.tabs.compliance'), icon: <BarChart3 className="h-4 w-4" /> },
       { id: 'patches' as TabKey, label: t('patchesPage.tabs.patches'), icon: <FileCog className="h-4 w-4" /> },
+      { id: 'held-versions' as TabKey, label: t('patchesPage.tabs.heldVersions'), icon: <PauseCircle className="h-4 w-4" /> },
       ...(vendorUpdatesEnabled ? [{ id: 'vendor-updates' as TabKey, label: t('patchesPage.tabs.vendorUpdates'), icon: <Factory className="h-4 w-4" /> }] : []),
       { id: 'jobs' as TabKey, label: t('patchesPage.tabs.jobs'), icon: <ClipboardList className="h-4 w-4" /> },
+      // Always empty until a released agent reports missing apps; its address still opens it.
+      ...(patchOutcomesReleased() || activeTab === 'missing-apps' ? [{ id: 'missing-apps' as TabKey, label: t('patchesPage.tabs.missingApps'), icon: <PackageX className="h-4 w-4" /> }] : []),
       ...(mounted && canManageRings ? [{ id: 'rings' as TabKey, label: t('patchesPage.tabs.updateRings'), icon: <Layers className="h-4 w-4" /> }] : [])
     ],
-    [mounted, canManageRings, vendorUpdatesEnabled, t]
+    [mounted, canManageRings, vendorUpdatesEnabled, activeTab, t]
   );
 
   // Ring selector data (simplified for dropdown)
@@ -318,152 +369,132 @@ export default function PatchesPage() {
   // ---- Data Fetching ----
 
   const fetchRings = useCallback(async () => {
+    const seq = ++ringsReadSeq.current;
     try {
       setRingsLoading(true);
-      setRingsError(undefined);
       const response = await fetchWithAuth('/update-rings');
+      if (seq !== ringsReadSeq.current) return;
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        throw new Error(t('patchesPage.errors.fetchRings'));
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       }
       const data = await response.json();
+      if (seq !== ringsReadSeq.current) return;
+      if (!hasList(data)) throw new Error('update rings: malformed response');
       const ringData = asList(data);
       const normalized = Array.isArray(ringData)
         ? ringData.map((r: Record<string, unknown>) => normalizeRing(r))
         : [];
       setRings(normalized);
-    } catch (err) {
-      setRingsError(err instanceof Error ? err.message : t('patchesPage.errors.fetchRings'));
-    } finally {
+      setRingsFailure(null);
       setRingsLoading(false);
+    } catch (err) {
+      if (seq !== ringsReadSeq.current) return;
+      const failure = loadErrorFromThrown(err);
+      if (failure?.kind === 'forbidden') setRings([]);
+      setRingsFailure(failure);
+      // Null: the session ended. It stays loading until the auth redirect, and never says "none".
+      if (failure) setRingsLoading(false);
     }
   }, []);
 
-  const fetchPatches = useCallback(async () => {
-    // Only the newest walk may write state. A walk is now up to
-    // PATCH_FETCH_MAX_PAGES sequential requests, so switching rings (or hitting
-    // Refresh) mid-walk leaves a much wider window in which a superseded walk
-    // could finish last and repaint the list with the previous ring's patches.
-    const generation = patchFetchGeneration.current + 1;
-    patchFetchGeneration.current = generation;
-    const isStale = () => patchFetchGeneration.current !== generation;
-
+  // The held counts scan the rings' pending patches, so they are read only while
+  // the rings tab shows them, and again on each return: approving there releases
+  // a patch. A failed read says so, leaves the counts unknown and the rings usable.
+  const fetchHeldCounts = useCallback(async () => {
+    const seq = ++heldReadSeq.current;
     try {
-      setPatchesLoading(true);
-      setPatchesError(undefined);
-      // Walk every page of the catalog, not just the first. PatchList sorts AND
-      // paginates entirely client-side over this array (issue #1316), so
-      // whatever isn't fetched here can never be searched, sorted, paged to, or
-      // selected. A single `limit=200` request therefore hard-capped the UI at
-      // the API's MAX_PAGE_LIMIT: an org with 333 patches could only ever see
-      // and approve the first 200 (#3157). Both endpoints return
-      // `pagination: { page, limit, total }`, so we page until exhausted — or
-      // until PATCH_FETCH_MAX_PAGES, after which the user is told the list is
-      // short. Whatever happens, a short list is never presented as complete.
-      //
-      // Note: this never sends sortBy/sortDir, so the server-side sort added to
-      // the API (list.ts / schemas.ts) is NOT yet consumed by the web; wiring it
-      // up (along with server-side filtering and select-all) is the scalable
-      // follow-up that would let us drop the page walk entirely.
-      //
-      // Ring-scoped patches use a dedicated endpoint with the same page shape
-      // and the same 200 cap, so the walk is identical for both.
-      const baseUrl = selectedRingId
-        ? `/update-rings/${selectedRingId}/patches?limit=${PATCH_FETCH_PAGE_LIMIT}`
-        : `/patches?limit=${PATCH_FETCH_PAGE_LIMIT}`;
-
-      const collected: Patch[] = [];
-      const seenIds = new Set<string>();
-      let counts: Record<string, number> | null = null;
-      let reportedTotal: number | null = null;
-      let hitPageCap = false;
-      let page = 1;
-      let lastPage = 1;
-
-      while (page <= lastPage) {
-        // Page 1 keeps the bare `?limit=200` URL it has always used so the
-        // request is byte-identical to the pre-fix single-page fetch.
-        const url = page === 1 ? baseUrl : `${baseUrl}&page=${page}`;
-        const response = await fetchWithAuth(url);
-        // A newer walk started while this request was in flight — abandon this
-        // one silently; the newer walk owns the loading/error state now.
-        if (isStale()) return;
-        if (!response.ok) {
-          if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-          throw new Error(stableT('patchesPage.errors.fetchPatches'));
-        }
-        const data = await response.json();
-        const patchData = asList(data, 'patches', 'items');
-        const rows = Array.isArray(patchData) ? patchData : [];
-        for (const patch of rows) {
-          // normalizePatch's index only seeds a fallback id for rows with no
-          // id; offsetting by the running total keeps those unique across pages.
-          const normalized = normalizePatch(patch as Record<string, unknown>, collected.length);
-          // Offset paging can hand back the same row on two pages if rows are
-          // inserted or deleted mid-walk. Duplicates would collide on React
-          // keys and inflate the "select all N matching" count, so drop them —
-          // the completeness check below is what tells the user rows are short.
-          if (seenIds.has(normalized.id)) continue;
-          seenIds.add(normalized.id);
-          collected.push(normalized);
-        }
-        // Counts are catalog-wide and identical on every page — keep the first
-        // page that supplies them.
-        if (counts === null && data && typeof data.counts === 'object' && data.counts !== null) {
-          counts = data.counts as Record<string, number>;
-        }
-
-        const pagination = (data?.pagination ?? {}) as { total?: unknown; limit?: unknown };
-        const total = Number(pagination.total);
-        const pageLimit = Number(pagination.limit) || PATCH_FETCH_PAGE_LIMIT;
-        if (rows.length > 0 && Number.isFinite(total) && total > 0) {
-          reportedTotal = total;
-          lastPage = Math.ceil(total / pageLimit);
-          if (lastPage > PATCH_FETCH_MAX_PAGES) {
-            lastPage = PATCH_FETCH_MAX_PAGES;
-            hitPageCap = true;
-          }
-        } else {
-          // On page 1 this is the ordinary "endpoint returned no pagination
-          // metadata, or the catalog is empty" case — one page IS the whole
-          // answer. From page 2 on it's an anomaly (page 1 already promised
-          // more), so stop here and let the completeness check flag the gap
-          // rather than silently serving a short list.
-          lastPage = page;
-        }
-        page += 1;
-      }
-
-      // A short list must never render as the complete catalog — that silence
-      // is precisely what #3157 was. Fires for the page cap, for a mid-walk
-      // anomaly, and for rows dropped as duplicates.
-      const shortOfTotal = reportedTotal !== null && collected.length < reportedTotal;
-
-      setPatches(collected);
-      setSourceCounts(counts ?? {});
-      setPatchesIncomplete(
-        shortOfTotal && reportedTotal !== null
-          ? { total: reportedTotal, cause: hitPageCap ? 'cap' : 'shifted' }
-          : null
-      );
+      const body = await readBody<{ data?: unknown } | null>(await fetchWithAuth('/update-rings/held-indefinitely'));
+      // Without its list the answer would read as "every ring holds nothing".
+      if (!Array.isArray(body?.data)) throw new Error('held-indefinitely: malformed response');
+      if (seq !== heldReadSeq.current) return;
+      const rows = body.data as Array<RingHeldCount & { ringId: string }>;
+      setHeldByRing(Object.fromEntries(rows.map(({ ringId, patchCount, deviceCount }) => [ringId, { patchCount, deviceCount }])));
+      setHeldFailure(null);
     } catch (err) {
-      if (isStale()) return;
-      setPatchesError(err instanceof Error ? err.message : stableT('patchesPage.errors.fetchPatches'));
-    } finally {
-      // A superseded walk must not clear the spinner the newer walk turned on.
-      if (!isStale()) setPatchesLoading(false);
+      if (seq === heldReadSeq.current) setHeldFailure(loadErrorFromThrown(err));
     }
-  }, [selectedRingId, stableT]);
+  }, []);
+  useEffect(() => {
+    if (activeTab !== 'rings' || rings.length === 0) return;
+    setHeldByRing(null);
+    setHeldFailure(null);
+    void fetchHeldCounts();
+    return () => { heldReadSeq.current++; };
+  }, [activeTab, rings, fetchHeldCounts]);
+  const ringRows = useMemo(
+    // A disabled ring is left out of the answer: it holds nothing.
+    () => heldByRing === null
+      ? rings
+      : rings.map((ring) => ({ ...ring, heldIndefinitely: heldByRing[ring.id] ?? { patchCount: 0, deviceCount: 0 } })),
+    [rings, heldByRing]
+  );
+
+  const previewHeld = useCallback(async (ringId: string, values: UpdateRingFormValues): Promise<RingHeldCount> => {
+    // runaction-exempt: read-only count for unsaved ring settings; changes nothing
+    const response = await fetchWithAuth(`/update-rings/${ringId}/held-indefinitely/preview`, {
+      method: 'POST',
+      body: JSON.stringify({
+        deferralDays: values.deferralDays,
+        autoApprove: values.autoApprove,
+        categoryRules: values.categoryRules,
+        appRules: values.appRules,
+        featureUpdates: values.featureUpdates,
+      }),
+    });
+    const held = (await readBody<{ data?: Partial<RingHeldCount> } | null>(response))?.data;
+    if (typeof held?.patchCount !== 'number' || typeof held.deviceCount !== 'number') {
+      throw new Error('held patches preview: malformed response');
+    }
+    return { patchCount: held.patchCount, deviceCount: held.deviceCount };
+  }, []);
+
+  // One list for each ring, and one for the patches a ring holds; both routes take the same view.
+  // Its numbers count the header's organization, which can settle after the first read.
+  const patchesUrl = selectedRingId
+    ? `/update-rings/${selectedRingId}/patches?view=catalog${heldOnly ? '&held=indefinitely' : ''}`
+    : '/patches?view=catalog';
+  const catalog = usePatchCatalog({
+    listUrl: patchesUrl,
+    scope: JSON.stringify([currentOrgId, patchesUrl]),
+    view: listView,
+    active: activeTab === 'patches',
+  });
+  const { patches, reload: reloadPatches, decide } = catalog;
 
   useEffect(() => {
     fetchRings();
   }, [fetchRings]);
 
+  // One for each time a list is chosen, so that a ring that was left and chosen
+  // again is not taken for the list that work was started in.
+  const [chosen, setChosen] = useState({ url: patchesUrl, turn: 0 });
+  if (chosen.url !== patchesUrl) setChosen({ url: patchesUrl, turn: chosen.turn + 1 });
+  const { turn } = chosen;
+  const listTurn = useRef(turn);
+  listTurn.current = turn;
+
+  // A review is about a patch in the ring it was opened in.
   useEffect(() => {
-    fetchPatches();
-  }, [fetchPatches]);
+    setModalOpen(false);
+    setSelectedPatch(null);
+  }, [patchesUrl]);
+
+  // The patches Deploy was pressed on, and the ring they are approved in (null: for the whole partner).
+  const [installChoice, setInstallChoice] = useState<{ ringId: string | null; patches: TickedPatch[] }>({ ringId: null, patches: [] });
 
   // ---- Handlers ----
+
+  /** Shows a decision made in the list on screen, or in one that was left since; either way the rows are read again. */
+  const applyDecision = useCallback((decision: PatchDecision) => {
+    // One that is not approved any more is not installed either.
+    if (decision.change.approvalStatus !== 'approved') {
+      setInstallChoice((prev) => ({ ...prev, patches: prev.patches.filter((patch) => !decision.ids.has(patch.id)) }));
+    }
+    // Decided in a list that was left: what it means in this one is for the server to say.
+    if (listTurn.current === turn) decide(decision);
+    else reloadPatches();
+  }, [decide, reloadPatches, turn]);
 
   const handleReview = (patch: Patch) => {
     setSelectedPatch(patch);
@@ -480,28 +511,23 @@ export default function PatchesPage() {
     setModalOpen(true);
   };
 
-  const handleApprovalSubmit = async (patchId: string, action: PatchApprovalAction, _notes: string) => {
+  const handleApprovalSubmit = async (patchId: string, action: PatchApprovalAction, _notes: string, deferUntil?: string) => {
     const nextStatus: PatchApprovalStatus =
       action === 'approve' ? 'approved' : action === 'decline' ? 'declined' : 'deferred';
 
-    setPatches(prev => prev.map(patch => (patch.id === patchId ? { ...patch, approvalStatus: nextStatus } : patch)));
-    setModalOpen(false);
-    setSelectedPatch(null);
+    applyDecision({ ids: new Set([patchId]), change: { approvalStatus: nextStatus, deferUntil: deferUntil ?? null, approvedByRing: false } });
   };
 
-  // Flip the given ids to approved in the local table.
-  const markApproved = useCallback((ids: string[]) => {
-    const approved = new Set(ids);
-    setPatches(prev =>
-      prev.map(patch =>
-        approved.has(patch.id) ? { ...patch, approvalStatus: 'approved' as PatchApprovalStatus } : patch
-      )
-    );
-  }, []);
+  /** Shows the given ids as approved, and says how many were. */
+  const reportApproved = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    applyDecision({ ids: new Set(ids), change: { approvalStatus: 'approved' } });
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkApproved', { count: ids.length }) });
+  }, [t, applyDecision]);
 
-  // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError/ringsError
+  // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError
   // feedback pattern (aggregate/partial-success semantics + PatchList-owned error UI) rather than
-  // runAction's per-call toast. This is a deliberate, valid feedback pattern — not a silent failure.
+  // runAction's per-call toast; what worked is reported once, with its count. This is a deliberate, valid feedback pattern — not a silent failure.
   // See spec 2026-05-15-ws-a-action-feedback-design.md (targeted scope; sweeping migration is a non-goal).
   const handleBulkApprove = async (patchIds: string[]) => {
     // Partner/system users can approve partner-wide (the API derives the partner
@@ -510,7 +536,7 @@ export default function PatchesPage() {
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
-    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: defence in depth, the controls are disabled
+    if (approvalDisabledReason) throw new Error(approvalDisabledReason); // #14047/#14309: defence in depth, the controls are disabled
     // Submit in batches. The API applies approvals one awaited upsert at a time
     // (routes/patches/approvals.ts), so a single request for the whole
     // selection scales linearly with it — and "Select all N matching" can now
@@ -525,7 +551,9 @@ export default function PatchesPage() {
     // drop per-id rejections those batches already reported, or "40 of your
     // first 200 were refused" vanishes behind the generic abort message.
     const abortError = (message: string): Error => {
-      if (approvedIds.length > 0) markApproved(approvedIds);
+      // Without an answer it can still have been done: the rows are read again.
+      if (approvedIds.length === 0) reloadPatches();
+      reportApproved(approvedIds);
       return new Error(
         failedIds.length > 0
           ? t('patchesPage.errors.approveAbortedWithFailures', {
@@ -537,16 +565,27 @@ export default function PatchesPage() {
     };
     for (let i = 0; i < patchIds.length; i += BULK_APPROVE_BATCH_SIZE) {
       const batch = patchIds.slice(i, i + BULK_APPROVE_BATCH_SIZE);
-      // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
-      const response = await fetchWithAuth('/patches/bulk-approve', {
-        method: 'POST',
-        body: JSON.stringify({
-          patchIds: batch,
-          ringId: selectedRingId ?? undefined
-        })
-      });
+      let response: Response;
+      try {
+        // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
+        response = await fetchWithAuth('/patches/bulk-approve', {
+          method: 'POST',
+          body: JSON.stringify({
+            patchIds: batch,
+            ringId: selectedRingId ?? undefined
+          })
+        });
+      } catch (err) {
+        // The session is over and the page is on its way to /login.
+        if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
+        // No answer: this batch may have been applied or not.
+        console.error('[patches] bulk approval got no answer', err);
+        throw abortError(t('patchesPage.errors.approveUnknown'));
+      }
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
+        // A gateway answered in place of the server: the batch may have been applied or not.
+        if (isGatewayStatus(response.status)) throw abortError(t('patchesPage.errors.approveUnknown'));
         // A 403 carries the API's reason (e.g. partner org access is not "all");
         // show it instead of the generic failure so the user knows it is a permission gap.
         if (response.status === 403) {
@@ -571,7 +610,11 @@ export default function PatchesPage() {
       if (Array.isArray(body.failed)) failedIds.push(...body.failed);
     }
 
-    markApproved(approvedIds);
+    // The server named no patch at all: that is no evidence of an approval.
+    if (approvedIds.length === 0 && failedIds.length === 0) {
+      throw new Error(t('patchesPage.errors.approveUnknown'));
+    }
+    reportApproved(approvedIds);
     if (failedIds.length > 0) {
       throw new Error(
         t(
@@ -600,34 +643,52 @@ export default function PatchesPage() {
     };
   }, []);
 
-  const handleBulkDecline = async (patchIds: string[]) => {
+  const handleBulkDecline = async (patchIds: string[], scope: DeclineScope) => {
     // Same partner-level scope requirement as approve (see handleBulkApprove).
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
-    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: defence in depth, the controls are disabled
-    // #5585: bulk decline now includes already-approved rows (PatchList's
-    // selectedDeclinableIds), which is exactly the case a scoped decline
-    // silently under-delivers on — an approved patch can carry BOTH a
-    // blanket approval and one or more ring-specific approvals, and a plain
-    // `ringId: selectedRingId` decline only clears the scope currently being
-    // viewed while this handler still reports the row as fully "declined".
-    // Route an already-approved row through allRings so bulk decline can't
-    // leave a stale ring approval live behind a false success.
-    const approvalStatusById = new Map(patches.map(p => [p.id, p.approvalStatus]));
+    if (approvalDisabledReason) throw new Error(approvalDisabledReason); // #14047/#14309: defence in depth, the controls are disabled
+    // #5585: an approved patch can carry a blanket approval AND ring-specific
+    // ones, and a scoped decline clears only the scope in view. The confirmation
+    // says so and asks which of the two is meant.
     const failed: string[] = [];
+    const done: string[] = [];
+    // No answer: these may have been declined or not.
+    const unknown: string[] = [];
     // A 403 carries the API's reason (partner org access is not "all"); keep it
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
+    // Requests in a row that got no answer (network, timeout, a gateway in its
+    // place). A refusal is an answer. After a few of them the server is out of reach, and each further
+    // one would only wait for its timeout.
+    let unanswered = 0;
+    let sent = 0;
     for (const id of patchIds) {
-      const body = approvalStatusById.get(id) === 'approved'
-        ? { allRings: true }
-        : { ringId: selectedRingId ?? undefined };
-      // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
-      const response = await fetchWithAuth(`/patches/${id}/decline`, {
-        method: 'POST',
-        body: JSON.stringify(body)
-      });
+      if (unanswered >= MAX_UNANSWERED_DECLINES) break;
+      sent += 1;
+      let response: Response;
+      try {
+        // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
+        response = await fetchWithAuth(`/patches/${id}/decline`, {
+          method: 'POST',
+          body: JSON.stringify(scope)
+        });
+      } catch (err) {
+        // The session is over and the page is on its way to /login.
+        if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
+        // One lost request must not keep the rest from being sent.
+        console.error(`[patches] declining ${id} got no answer`, err);
+        unknown.push(id);
+        unanswered += 1;
+        continue;
+      }
+      if (isGatewayStatus(response.status)) {
+        unknown.push(id);
+        unanswered += 1;
+        continue;
+      }
+      unanswered = 0;
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
         if (response.status === 403 && deniedReason === undefined) {
@@ -635,18 +696,25 @@ export default function PatchesPage() {
           if (typeof denied?.error === 'string' && denied.error.length > 0) deniedReason = denied.error;
         }
         failed.push(id);
+        continue;
       }
+      // Clearing all rings answers 200 with success:false when some ring was not cleared.
+      const answer = await response.json().catch(() => null) as { success?: unknown } | null;
+      if (answer?.success === false) failed.push(id);
+      else done.push(id);
     }
-    const declined = patchIds.filter(id => !failed.includes(id));
-    setPatches(prev =>
-      prev.map(patch =>
-        declined.includes(patch.id) ? { ...patch, approvalStatus: 'declined' as PatchApprovalStatus } : patch
-      )
-    );
-    if (deniedReason !== undefined) throw new Error(deniedReason);
-    if (failed.length > 0) {
-      throw new Error(t('patchesPage.errors.declineCount', { count: failed.length }));
+    const declined = done.length;
+    const notSent = patchIds.length - sent;
+    // An unanswered decline may have worked: its row shows what the server has now.
+    applyDecision({ ids: new Set(done), change: { approvalStatus: 'declined', deferUntil: null, approvedByRing: false } });
+    if (failed.length > 0 || unknown.length > 0) {
+      const parts = [t('patchesPage.errors.declineResult', { declined, failed: failed.length })];
+      if (unknown.length > 0) parts.push(t('patchesPage.errors.declineNotKnown', { unknown: unknown.length }));
+      if (notSent > 0) parts.push(t('patchesPage.errors.declineStopped', { notSent }));
+      if (deniedReason !== undefined) parts.push(deniedReason);
+      throw new Error(parts.join(' '));
     }
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkDeclined', { count: declined }) });
   };
 
   // Gather device IDs across all pages, then surface a scope-naming confirmation
@@ -667,7 +735,7 @@ export default function PatchesPage() {
         const devResponse = await fetchWithAuth(`/devices?limit=${DEVICE_SCAN_PAGE_LIMIT}&page=${page}`);
         if (!devResponse.ok) {
           if (devResponse.status === 401) { void navigateTo('/login', { replace: true }); return; }
-          throw new Error(t('patchesPage.errors.loadDevicesForScan'));
+          throw new Error(`devices for the scan: ${devResponse.status}`);
         }
 
         const devBody = await devResponse.json();
@@ -689,7 +757,10 @@ export default function PatchesPage() {
       }
 
       const deviceIds = [...ids];
-      if (deviceIds.length === 0) throw new Error(t('patchesPage.errors.noDevicesForScan'));
+      if (deviceIds.length === 0) {
+        showToast({ type: 'error', message: t('patchesPage.errors.noDevicesForScan') });
+        return;
+      }
 
       // Derive org names from the actual device payloads so the confirmation
       // always names the true scope. Map known orgIds to store names; if an
@@ -708,11 +779,9 @@ export default function PatchesPage() {
 
       setPendingScan({ deviceIds, orgNames });
     } catch (err) {
-      // Pre-scan errors only (device-list fetch failure, no devices).
-      showToast({
-        message: err instanceof Error ? err.message : t('patchesPage.scan.failedFallback'),
-        type: 'error',
-      });
+      // The devices could not be read. What was thrown is no text for the user: it is always English.
+      console.error('[patches] the devices for the scan could not be read', err);
+      showToast({ type: 'error', message: t('patchesPage.errors.loadDevicesForScan') });
     } finally {
       setScanLoading(false);
     }
@@ -724,32 +793,28 @@ export default function PatchesPage() {
     try {
       const outcome = await queuePatchScan(deviceIds, t);
       if (outcome !== 'queued') return;
-      await fetchPatches();
+      reloadPatches();
     } catch (err) {
       // The scan call above surfaces its own outcome and never throws; a 401
       // from the scan POST already redirected and returned before reaching here.
-      showToast({
-        message: err instanceof Error ? err.message : t('patchesPage.scan.failedFallback'),
-        type: 'error',
-      });
+      console.error('[patches] the scan failed', err);
+      showToast({ type: 'error', message: t('patchesPage.scan.failedFallback') });
     } finally {
       setScanLoading(false);
     }
   };
 
-  const handleRingSubmit = async (values: UpdateRingFormValues) => {
-    const isEditing = !!editingRing;
+  const saveRing = async (ring: UpdateRingItem | null, values: UpdateRingFormValues): Promise<boolean> => {
+    const isEditing = ring !== null;
     // Rings are partner-scoped: only partner/system users can create/edit them.
     // The UI already hides the rings tab and disables New Ring for org users, but
     // guard here too in case the form is somehow reachable.
     if (!canManageRings || partnerWideDenied) {
       showToast({ message: canManageRings ? RINGS_ACCESS_HINT : RING_SCOPE_HINT, type: 'error' });
-      return;
+      return false;
     }
-    setRingSubmitting(true);
-    setRingsError(undefined);
     try {
-      const url = isEditing ? `/update-rings/${editingRing.id}` : '/update-rings';
+      const url = isEditing ? `/update-rings/${ring.id}` : '/update-rings';
       await runAction({
         request: () =>
           fetchWithAuth(url, {
@@ -765,29 +830,24 @@ export default function PatchesPage() {
               categoryRules: values.categoryRules,
               appRules: values.appRules,
               featureUpdates: values.featureUpdates,
+              holdFailingVersions: values.holdFailingVersions,
+              restorePreviousOnMissing: values.restorePreviousOnMissing,
             }),
           }),
         errorFallback: isEditing ? t('patchesPage.errors.updateRing') : t('patchesPage.errors.createRing'),
         successMessage: isEditing ? t('patchesPage.toast.ringSaved') : t('patchesPage.toast.ringCreated'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      await fetchRings();
-      setRingModalOpen(false);
-      setEditingRing(null);
     } catch (err) {
-      // runAction already toasted (and 401 already redirected). Keep the dialog
-      // open + actionable by also surfacing the message inline in the form area.
-      if (err instanceof ActionError && err.status === 401) return;
-      setRingsError(
-        err instanceof ActionError
-          ? err.message
-          : isEditing
-            ? t('patchesPage.errors.updateRing')
-            : t('patchesPage.errors.createRing')
-      );
-    } finally {
-      setRingSubmitting(false);
+      // runAction already toasted (and 401 already redirected). The form stays open.
+      if (!(err instanceof ActionError)) {
+        showToast({ type: 'error', message: isEditing ? t('patchesPage.errors.updateRing') : t('patchesPage.errors.createRing') });
+      }
+      return false;
     }
+    // Not waited for: the ring is saved, whatever comes of this.
+    void fetchRings();
+    return true;
   };
 
   const executeRingDelete = async (ring: UpdateRingItem) => {
@@ -798,11 +858,23 @@ export default function PatchesPage() {
         successMessage: t('patchesPage.toast.ringDeleted'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      // Otherwise the page keeps reading and deciding for a ring that is gone.
+      setHashRingId((current) => (current === ring.id ? null : current));
       await fetchRings();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      setRingsError(err instanceof ActionError ? err.message : t('patchesPage.errors.deleteRing'));
+      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('patchesPage.errors.deleteRing') });
     }
+  };
+
+  const openRingEditor = (target: string) => {
+    window.location.hash = withRingEditor(target);
+    seedRouterHistoryState();
+  };
+
+  // In place of the editor's entry: Back must not open the form that was just saved.
+  const closeSavedRing = () => {
+    writeHash(withPatchesTab(window.location.hash, 'rings', null));
+    setRingEditorTarget(null);
   };
 
   // #8909: a deleted ring strands every config policy linked to it (patching is
@@ -839,30 +911,59 @@ export default function PatchesPage() {
     }
   };
 
-  // "Deploy" on an approved patch row: there is no single endpoint that pushes a
-  // catalog patch fleet-wide from this list — actual installation happens
-  // per-device on the Compliance tab (Select devices → Install) or on a device's
-  // own Patches tab. Wiring onDeploy here closes the dead-click (the button
-  // previously fired nothing because PatchesPage never passed onDeploy) by
-  // routing the user to where deployment is actually performed, with feedback.
-  const handleDeploy = useCallback(() => {
+  // "Deploy" on approved patches: installing happens on the Compliance tab
+  // (select devices → Install), so go there and keep the chosen patches in view.
+  // Nothing has been installed yet, hence the neutral toast.
+  const handleDeploy = useCallback((chosen: TickedPatch[]) => {
+    if (chosen.length === 0) return;
+    setInstallChoice({ ringId: selectedRingId, patches: chosen });
     setActiveTab('compliance');
     showToast({
       message: t('patchesPage.toast.chooseDevicesForInstall'),
-      type: 'success',
+      type: 'info',
     });
-  }, [setActiveTab, t]);
+  }, [setActiveTab, selectedRingId, t]);
+  // What is approved in one ring, or for the whole partner, can be declined in another ring.
+  const chosenForInstall = useMemo(() => {
+    if (installChoice.ringId !== selectedRingId) return [];
+    const current = new Map<string, TickedPatch>(patches.map((patch) => [patch.id, patch]));
+    return installChoice.patches
+      .map((patch) => current.get(patch.id) ?? patch)
+      .filter((patch) => patch.approvalStatus === 'approved');
+  }, [installChoice, patches, selectedRingId]);
+
+  // The open patch can leave the page, by a decision or another page of rows; its details
+  // stay. Another ring, or organization, can say something else of it: that one is read anew.
+  const detailsOf = JSON.stringify([currentOrgId, selectedRingId]);
+  const openedPatch = useRef<{ of: string; patch: Patch } | null>(null);
+  const openedRow = detailsPatchId === null ? undefined : patches.find((patch) => patch.id === detailsPatchId);
+  if (openedRow) openedPatch.current = { of: detailsOf, patch: openedRow };
+  else if (openedPatch.current?.of !== detailsOf || openedPatch.current.patch.id !== detailsPatchId) openedPatch.current = null;
 
   // ---- Derived ----
 
+  if (activeTab === 'rings' && ringEditorTarget !== null) {
+    return (
+      <RingEditor
+        key={ringEditorTarget}
+        target={ringEditorTarget}
+        rings={rings}
+        loading={ringsLoading}
+        failure={ringsFailure}
+        onRetry={fetchRings}
+        mayEdit={permissions === undefined ? undefined : canWriteRings && !partnerWideDenied}
+        deniedReason={partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
+        onSave={saveRing}
+        onSaved={closeSavedRing}
+        previewHeld={previewHeld}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('patchesPage.title')}</h1>
-          <p className="text-muted-foreground">{t('patchesPage.description')}</p>
-        </div>
-        <div className="flex items-center gap-3">
+      <PageHeader title={t('patchesPage.title')} description={t('patchesPage.description')} actions={
+        <>
           {canScan && (activeTab === 'compliance' || activeTab === 'patches') && (
             <button
               type="button"
@@ -875,14 +976,10 @@ export default function PatchesPage() {
               {scanLoading ? t('patchesPage.actions.scanning') : t('patchesPage.actions.runScan')}
             </button>
           )}
-          {activeTab === 'rings' && (
+          {activeTab === 'rings' && canWriteRings && (
             <button
               type="button"
-              onClick={() => {
-                setEditingRing(null);
-                setRingsError(undefined);
-                setRingModalOpen(true);
-              }}
+              onClick={() => openRingEditor(NEW_RING)}
               disabled={!canManageRings || partnerWideDenied}
               title={!canManageRings ? RING_SCOPE_HINT : partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
               data-testid="patch-new-ring"
@@ -892,8 +989,8 @@ export default function PatchesPage() {
               {t('patchesPage.actions.newRing')}
             </button>
           )}
-        </div>
-      </div>
+        </>
+      } />
 
       {/* Tabs */}
       <div className="border-b">
@@ -924,8 +1021,11 @@ export default function PatchesPage() {
           <RingSelector
             rings={ringSelectorItems}
             selectedRingId={selectedRingId}
-            onChange={setSelectedRingId}
+            onChange={selectRing}
             loading={ringsLoading}
+            // The API refuses the rings to an organization user every time: for them "all rings" is the whole choice.
+            failure={ringAccess === 'denied' ? null : ringsFailure}
+            onRetry={fetchRings}
           />
         </div>
       )}
@@ -941,51 +1041,58 @@ export default function PatchesPage() {
               {RINGS_ACCESS_HINT}
             </div>
           )}
-          {ringsLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <div className="text-center">
-                <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-                <p className="mt-4 text-sm text-muted-foreground">{t('patchesPage.loadingRings')}</p>
-              </div>
-            </div>
-          ) : ringsError && rings.length === 0 ? (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-              <p className="text-sm text-destructive">{ringsError}</p>
-              <button
-                type="button"
-                onClick={fetchRings}
-                className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-              >
-                {t('patchesPage.actions.tryAgain')}
-              </button>
-            </div>
+          <StateRegion label={t('patchesPage.tabs.updateRings')} className="space-y-4">
+          {ringsLoading && rings.length === 0 ? (
+            <LoadingState layout="rows" label={t('patchesPage.loadingRings')} testId="update-rings-loading" />
+          ) : ringsFailure && rings.length === 0 ? (
+            <LoadErrorState
+              error={ringsFailure}
+              onRetry={() => void fetchRings()}
+              title={t('patchesPage.errors.fetchRingsSentence')}
+              testId="update-rings-failed"
+            />
           ) : (
+            <>
+            {ringsFailure && (
+              <ReadFailed
+                variant="warning"
+                message={t('patchList.errors.staleList', { message: t('patchesPage.errors.fetchRingsSentence') })}
+                onRetry={fetchRings}
+                testId="update-rings-stale"
+              />
+            )}
+            {heldFailure?.kind === 'forbidden' ? (
+              <p role="alert" className="text-sm text-muted-foreground" data-testid="update-rings-held-denied">
+                {t('updateRingList.heldIndefinitelyFailed')} {t('common:shared.accessDenied.message')}
+              </p>
+            ) : heldFailure ? (
+              <ReadFailed
+                variant="warning"
+                message={t('updateRingList.heldIndefinitelyFailed')}
+                onRetry={fetchHeldCounts}
+                testId="update-rings-held-failed"
+              />
+            ) : null}
             <UpdateRingList
-              rings={rings}
-              onEdit={(ring) => {
-                setEditingRing(ring);
-                setRingsError(undefined);
-                setRingModalOpen(true);
-              }}
-              onDelete={handleRingDelete}
+              rings={ringRows}
+              onEdit={canWriteRings ? (ring) => openRingEditor(ring.id) : undefined}
+              onDelete={canWriteRings ? handleRingDelete : undefined}
               manageDisabledReason={partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
               onSelect={(ring) => {
-                setSelectedRingId(ring.id);
+                setHashRingId(ring.id);
+                hashRingRef.current = ring.id; // the tab writes it into the hash now
                 setActiveTab('patches');
               }}
             />
+            </>
           )}
+          </StateRegion>
         </div>
       )}
 
       {/* Patches tab */}
       {activeTab === 'patches' && (
         <>
-          <SourceFilterChips
-            counts={sourceCounts}
-            value={sourceFilter}
-            onChange={setSourceFilter}
-          />
           {partnerWideDenied && (
             <div
               data-testid="patches-partner-wide-notice"
@@ -994,30 +1101,20 @@ export default function PatchesPage() {
               {APPROVALS_ACCESS_HINT}
             </div>
           )}
-          {patchesIncomplete !== null && (
+          {!partnerWideDenied && approvalPermissionDenied && (
             <div
-              data-testid="patches-truncated-notice"
-              data-cause={patchesIncomplete.cause}
-              className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-700 dark:text-amber-400"
+              data-testid="patches-approval-permission-notice"
+              className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
             >
-              <span>
-                {t(
-                  /* i18n-dynamic */ patchesIncomplete.cause === 'cap'
-                    ? 'patchesPage.truncatedNotice'
-                    : 'patchesPage.shiftedNotice',
-                  { shown: patches.length, total: patchesIncomplete.total }
-                )}
-              </span>
-              {patchesIncomplete.cause === 'shifted' && (
-                <button
-                  type="button"
-                  onClick={fetchPatches}
-                  data-testid="patches-reload"
-                  className="ml-auto rounded-md border border-amber-500/40 px-2 py-1 text-xs font-medium hover:bg-amber-500/20"
-                >
-                  {t('patchList.actions.tryAgain')}
-                </button>
-              )}
+              {APPROVALS_PERMISSION_HINT}
+            </div>
+          )}
+          {heldOnly && (
+            <div
+              data-testid="patches-held-notice"
+              className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
+            >
+              {t('patchesPage.heldNotice.message')}
             </div>
           )}
           {/* An empty ring has no device reports of its own, so device-derived
@@ -1031,38 +1128,63 @@ export default function PatchesPage() {
             </div>
           )}
           <PatchList
-            patches={sourceFilter === 'all' ? patches : patches.filter((p) => p.source === sourceFilter)}
-            loading={patchesLoading}
-            error={patchesError}
-            onRetry={fetchPatches}
+            catalog={catalog}
+            view={listView}
+            hostFilter={heldOnly ? { label: t('patchFilters.held'), testId: 'patches-held-chip', clear: clearHeldFilter } : undefined}
+            onScan={canScan ? () => void handleScan() : undefined}
+            scanning={scanLoading}
             onReview={handleReview}
             onView={openPatchDetails}
-            onDeploy={handleDeploy}
+            // Deploy leads to POST /patches/install, which requires devices.execute as well.
+            onDeploy={can('devices', 'execute') ? handleDeploy : undefined}
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}
-            approvalDisabledReason={partnerWideDenied ? APPROVALS_ACCESS_HINT : undefined}
-            // The ring list (/update-rings/:id/patches) carries no device count.
-            loadPatchDevices={selectedRingId ? undefined : loadPatchDevices}
+            ring={selectedRingId ? { id: selectedRingId, name: rings.find(r => r.id === selectedRingId)?.name ?? null } : null}
+            approvalDisabledReason={approvalDisabledReason}
+            loadPatchDevices={loadPatchDevices}
           />
         </>
       )}
 
       {/* Compliance tab — merged device view with summary */}
-      {activeTab === 'compliance' && <PatchComplianceView ringId={selectedRingId} onOpenJob={setSelectedJobId} />}
+      {activeTab === 'compliance' && (
+        <>
+          {chosenForInstall.length > 0 && (
+            <PatchInstallChoice
+              patches={chosenForInstall}
+              loadDevices={loadPatchDevices}
+              onDismiss={() => setInstallChoice({ ringId: null, patches: [] })}
+            />
+          )}
+          <PatchComplianceDeviceList
+            ringId={selectedRingId}
+            onOpenJob={openJob}
+            chosenPatchTitles={titlesApart(t, chosenForInstall)}
+          />
+        </>
+      )}
 
       {/* Vendor updates tab: the fleet view of each maker's own update tool (#11074) */}
       {activeTab === 'vendor-updates' && vendorUpdatesEnabled && <VendorUpdatesView />}
 
       {/* Jobs tab — read-only list of patch_jobs (policy/ring/AI/API-created), #2606 */}
-      {activeTab === 'jobs' && <PatchJobsList onSelectJob={setSelectedJobId} />}
-      {selectedJobId && <PatchJobDetail jobId={selectedJobId} onClose={() => setSelectedJobId(null)} />}
+      {activeTab === 'jobs' && <PatchJobsList onSelectJob={openJob} />}
+      {/* Missing apps tab: devices with an app missing after an update (#14129) */}
+      {activeTab === 'missing-apps' && <MissingAppsTab />}
+
+      {activeTab === 'held-versions' && <HeldVersionsTab />}
+      {selectedJobId && <PatchJobDetail jobId={selectedJobId} onClose={() => openJob(null)} />}
 
       {/* Read-only patch details (#9544) */}
       {activeTab === 'patches' && (
         <PatchDetailsDrawer
-          patch={detailsPatchId ? patches.find((p) => p.id === detailsPatchId) ?? null : null}
+          patchId={detailsPatchId}
+          patch={openedPatch.current?.patch ?? null}
           rings={rings}
+          ringsLoading={ringsLoading}
+          ringsFailure={ringsFailure}
+          onRetryRings={fetchRings}
           onClose={closePatchDetails}
         />
       )}
@@ -1075,7 +1197,7 @@ export default function PatchesPage() {
         ringName={selectedRingId ? (rings.find(r => r.id === selectedRingId)?.name ?? null) : null}
         ringDeviceCount={selectedRingId ? (rings.find(r => r.id === selectedRingId)?.deviceCount ?? null) : null}
         initialAction={modalInitialAction}
-        partnerWideDeniedReason={partnerWideDenied ? APPROVALS_ACCESS_HINT : undefined}
+        partnerWideDeniedReason={canManageRings ? approvalDisabledReason : undefined}
         onClose={() => {
           setModalOpen(false);
           setSelectedPatch(null);
@@ -1144,64 +1266,6 @@ export default function PatchesPage() {
         variant="warning"
         isLoading={scanLoading}
         confirmTestId="confirm-fleet-action"
-      />
-
-      {/* Create / Edit Ring modal */}
-      <Dialog
-        open={ringModalOpen}
-        onClose={requestCloseRingModal}
-        dismissOnBackdrop={!ringFormDirty}
-        title={editingRing ? t('patchesPage.ringModal.editTitle') : t('patchesPage.ringModal.createTitle')}
-        maxWidth="2xl"
-        alignTop
-        className="flex max-h-[90vh] flex-col"
-      >
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <h2 className="text-lg font-semibold">
-            {editingRing ? t('patchesPage.ringModal.editTitle') : t('patchesPage.ringModal.createTitle')}
-          </h2>
-          <button
-            type="button"
-            aria-label={t('patchesPage.actions.close')}
-            onClick={requestCloseRingModal}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            &times;
-          </button>
-        </div>
-        <div className="overflow-y-auto px-6 py-5">
-          <UpdateRingForm
-            key={editingRing?.id ?? 'new'}
-            onSubmit={handleRingSubmit}
-            existingRingOrders={rings.map((ring) => ring.ringOrder)}
-            onCancel={requestCloseRingModal}
-            onDirtyChange={setRingFormDirty}
-            submitLabel={
-              ringSubmitting
-                ? (editingRing ? t('patchesPage.actions.saving') : t('patchesPage.actions.creating'))
-                : (editingRing ? t('patchesPage.actions.saveChanges') : t('patchesPage.actions.createRing'))
-            }
-            loading={ringSubmitting}
-            usage={editingRing ? { deviceCount: editingRing.deviceCount } : undefined}
-            defaultValues={editingRing ? {
-              name: editingRing.name,
-              description: editingRing.description ?? undefined,
-              ringOrder: editingRing.ringOrder,
-              deferralDays: editingRing.deferralDays,
-              deadlineDays: editingRing.deadlineDays,
-              gracePeriodHours: editingRing.gracePeriodHours,
-              autoApprove: editingRing.autoApprove ?? { enabled: false, severities: [], deferralDays: 0 },
-              categoryRules: editingRing.categoryRules,
-              appRules: editingRing.appRules ?? [],
-              featureUpdates: editingRing.featureUpdates,
-            } : undefined}
-          />
-        </div>
-      </Dialog>
-      <DiscardRingChangesDialog
-        open={confirmDiscardRing}
-        onClose={() => setConfirmDiscardRing(false)}
-        onConfirm={() => { setConfirmDiscardRing(false); closeRingModal(); }}
       />
     </div>
   );

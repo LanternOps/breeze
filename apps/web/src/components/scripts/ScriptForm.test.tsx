@@ -56,7 +56,7 @@ const { getJwtClaimsMock, orgStoreMock } = vi.hoisted(() => ({
 
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: getJwtClaimsMock };
+  return { ...actual, getJwtClaims: getJwtClaimsMock, useJwtClaims: () => ({ status: 'resolved', claims: getJwtClaimsMock() }) };
 });
 
 vi.mock('@/stores/orgStore', async () => {
@@ -75,6 +75,7 @@ vi.mock('@/stores/auth', async () => {
 });
 
 import ScriptForm from './ScriptForm';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { useAuthStore } from '@/stores/auth';
 
 describe('ScriptForm Monaco lifecycle (issue #1186)', () => {
@@ -1096,5 +1097,124 @@ describe('ScriptForm opens the collapsed section holding the first error (#12669
     await waitFor(() => expect(name).toHaveFocus());
     expect(isInert(timeout)).toBe(true);
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+it('shows a category that the bulk action set as free text', async () => {
+  render(<ScriptForm defaultValues={{ name: 'x', category: 'Onboarding' }} />);
+  const select = await screen.findByLabelText<HTMLSelectElement>('Category');
+  expect(select).toHaveValue('Onboarding');
+  expect([...select.options].map((option) => option.value)).toEqual(expect.arrayContaining(['Onboarding', 'Maintenance']));
+});
+
+describe('ScriptForm unsaved changes', () => {
+  beforeEach(() => {
+    getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });
+    orgStoreMock.mockReturnValue({ organizations: [], partners: [], sites: [] });
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+  });
+
+  it('asks before the page is left with an edit, also while it is saved and after a save that failed, not for the step after a save', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    let settle: { ok: () => void; fail: (err: Error) => void } | undefined;
+    const onSubmit = vi.fn(() => new Promise<void>((ok, fail) => { settle = { ok, fail }; }));
+    const onSaved = vi.fn(() => expect(confirmLeave()).toBe(true));
+    render(
+      <ScriptForm onSubmit={onSubmit} onSaved={onSaved} defaultValues={{ name: 'Draft', category: 'Custom', language: 'bash', content: 'exit 0' }} />,
+    );
+    expect(confirmLeave()).toBe(true);
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Edited' } });
+    await waitFor(() => expect(confirmLeave()).toBe(false));
+
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /save (script|changes)/i }));
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(confirmLeave()).toBe(false);
+    await act(async () => settle!.fail(new Error('refused')));
+    expect(confirmLeave()).toBe(false);
+    expect(onSaved).not.toHaveBeenCalled();
+
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    confirm.mockClear();
+    await act(async () => settle!.ok());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('ScriptForm says what it could not read, and keeps what was chosen', () => {
+  const stored = { name: 'Draft', category: 'Custom', language: 'powershell' as const, osTypes: ['windows' as const], content: 'echo {{var.nope}}' };
+  const variable = { key: 'known', description: null, isSecret: false, ownerScope: 'partner' };
+  let variables: () => Response;
+  beforeEach(() => {
+    variables = () => new Response(JSON.stringify({ data: [variable] }), { status: 200 });
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      (String(url).startsWith('/tenant-variables') ? variables() : new Response(JSON.stringify({ data: [] }), { status: 200 })));
+  });
+
+  it('a change of only the operating system is an unsaved change', async () => {
+    const onDirtyChange = vi.fn();
+    render(<ScriptForm defaultValues={stored} onDirtyChange={onDirtyChange} />);
+    expect(confirmLeave()).toBe(true);
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Linux' }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    expect(confirmLeave()).toBe(false);
+    ask.mockRestore();
+  });
+
+  it.each([
+    [['windows', 'linux'], 'Windows'],
+    [['linux', 'windows'], 'Linux'],
+  ])('an operating system of %j switched off and on again (%s) is no change', async (osTypes, name) => {
+    const onDirtyChange = vi.fn();
+    render(<ScriptForm defaultValues={{ ...stored, osTypes: osTypes as Array<'windows' | 'linux'> }} onDirtyChange={onDirtyChange} />);
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it('variables that could not be read are said to be so, with Retry; then the unknown one is flagged', async () => {
+    const works = variables;
+    variables = () => new Response('{}', { status: 500 });
+    render(<ScriptForm defaultValues={stored} />);
+    const notice = await screen.findByTestId('script-variables-unread');
+    expect(notice).toHaveTextContent('The variables could not be loaded, so unknown ones in the script are not pointed out.');
+    expect(screen.queryByTestId('script-variable-warning')).toBeNull();
+    variables = works;
+    await act(async () => { fireEvent.click(notice.querySelector('button')!); });
+    expect(await screen.findByTestId('script-variable-warning')).toHaveTextContent('nope');
+    expect(screen.queryByTestId('script-variables-unread')).toBeNull();
+  });
+
+  it('offers the categories of other scripts, and keeps the chosen one when they arrive late', async () => {
+    const { rerender } = render(<ScriptForm defaultValues={stored} />);
+    const select = screen.getByLabelText('Category') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'Maintenance' } });
+    rerender(<ScriptForm defaultValues={stored} categories={['Printers', 'Maintenance']} />);
+    expect([...select.options].filter((option) => option.value === 'Maintenance')).toHaveLength(1);
+    expect([...select.options].map((option) => option.value)).toContain('Printers');
+    expect(select).toHaveValue('Maintenance');
+  });
+
+  it('leaves Ctrl+S alone while a dialog is open over the form', () => {
+    const { rerender } = render(<><ScriptForm defaultValues={stored} /><div role="dialog" aria-modal="true"><input aria-label="In the dialog" /></div></>);
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'requestSubmit').mockImplementation(() => {});
+    fireEvent.keyDown(screen.getByLabelText('In the dialog'), { key: 's', ctrlKey: true });
+    expect(submit).not.toHaveBeenCalled();
+    rerender(<><ScriptForm defaultValues={stored} /></>);
+    fireEvent.keyDown(screen.getByLabelText('Category'), { key: 's', ctrlKey: true });
+    expect(submit).toHaveBeenCalledTimes(1);
+    submit.mockRestore();
+  });
+
+  it('shows why a save was refused beside the Save button', () => {
+    render(<ScriptForm defaultValues={stored} saveError="A secret cannot be used here" />);
+    const alert = screen.getByTestId('script-save-error');
+    expect(alert).toHaveTextContent('A secret cannot be used here');
+    expect(alert.parentElement).toContainElement(screen.getByRole('button', { name: 'Save script' }));
   });
 });

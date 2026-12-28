@@ -3,6 +3,7 @@ import { db, withDbAccessContext, type DbAccessContext } from '../db';
 import { tdSynnexDigitalBridgeIntegrations } from '../db/schema';
 import { encryptSecret, decryptForColumn } from './secretCrypto';
 import { createCatalogItem, type CatalogActor } from './catalogService';
+import { partnerTaxesHardware } from './partnerHardwareTax';
 import { importedCost } from './catalogPricing';
 import { enrichDistributorListing } from './catalogEnrichmentService';
 import type { CreateCatalogItemInput, EnrichmentProvenance } from '@breeze/shared';
@@ -556,7 +557,8 @@ export interface ImportTdSynnexCatalogItemInput {
     sellCurrency?: string;
     costBasis?: number | null;
     markupPercent?: number | null;
-    taxable: boolean;
+    /** Omitted → the partner's "Auto-tax hardware items" setting decides. */
+    taxable?: boolean;
   };
   /** When true, run a best-effort web-search enrichment of the product into a
    *  tidy name + technical description before persisting. Falls back to the raw
@@ -599,7 +601,7 @@ export async function importTdSynnexCatalogItem(input: ImportTdSynnexCatalogItem
   // Duplicate-SKU is enforced authoritatively by createCatalogItem's partial
   // unique index (it throws CatalogServiceError DUPLICATE_SKU/409, mapped by the
   // route). A pre-check here would only add a TOCTOU race and a second error code.
-  const catalogInput: CreateCatalogItemInput = {
+  const catalogInput: Omit<CreateCatalogItemInput, 'taxable'> = {
     itemType: 'hardware',
     name,
     sku: existingSku || null,
@@ -614,7 +616,6 @@ export async function importTdSynnexCatalogItem(input: ImportTdSynnexCatalogItem
     ...importedCost(input.item.costBasis, input.product.currency),
     markupPercent: input.item.markupPercent ?? null,
     unitOfMeasure: 'each',
-    taxable: input.item.taxable,
     taxCategory: null,
     isBundle: false,
     attributes: {
@@ -634,5 +635,9 @@ export async function importTdSynnexCatalogItem(input: ImportTdSynnexCatalogItem
       }
     }
   };
-  return withDbAccessContext(dbCtx, () => createCatalogItem(catalogInput, actor));
+  return withDbAccessContext(dbCtx, async () => {
+    const taxable = input.item.taxable ?? await partnerTaxesHardware(requirePartner(actor));
+    if (taxable === null) throw new TdSynnexDigitalBridgeError('The billing defaults could not be read');
+    return createCatalogItem({ ...catalogInput, taxable }, actor);
+  });
 }

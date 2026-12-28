@@ -11,6 +11,7 @@ export const FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
   'regional.timeFormat': 'partner.regional.timeFormat',
   'regional.businessHours': 'businessHoursCard.title',
   'security.requireMfa': 'partnerSecurity.requireMfa',
+  'security.allowIdpStepUp': 'partnerSecurity.allowIdpStepUp',
   'security.sessionTimeout': 'partnerSecurity.sessionTimeout',
   'notifications.pushoverAppToken': 'partnerNotifications.applicationToken',
   'notifications.pushoverDefaultUser': 'partnerNotifications.defaultUserKey',

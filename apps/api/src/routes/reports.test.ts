@@ -200,6 +200,8 @@ vi.mock('../db/schema', () => ({
     seriesId: 'reports.seriesId',
     archivedAt: 'reports.archivedAt'
   },
+  // The list joins it for the zone a scheduled report runs in.
+  partners: { id: 'partners.id', timezone: 'partners.timezone', settings: 'partners.settings' },
   // Multi-org report series W02 — the list joins it for seriesName.
   reportSeries: { id: 'reportSeries.id', name: 'reportSeries.name' },
   portalBranding: {
@@ -253,14 +255,13 @@ vi.mock('../db/schema', () => ({
     retiredAt: 'manualAssets.retiredAt',
     createdAt: 'manualAssets.createdAt'
   },
-  deviceSoftware: {
-    id: 'deviceSoftware.id',
-    name: 'deviceSoftware.name',
-    version: 'deviceSoftware.version',
-    publisher: 'deviceSoftware.publisher',
-    installDate: 'deviceSoftware.installDate',
-    isSystem: 'deviceSoftware.isSystem',
-    deviceId: 'deviceSoftware.deviceId'
+  softwareInventory: {
+    id: 'softwareInventory.id',
+    name: 'softwareInventory.name',
+    version: 'softwareInventory.version',
+    vendor: 'softwareInventory.vendor',
+    installDate: 'softwareInventory.installDate',
+    deviceId: 'softwareInventory.deviceId'
   },
   deviceMetrics: {
     deviceId: 'deviceMetrics.deviceId',
@@ -437,21 +438,31 @@ function mockSoftwareInventoryQueries(rows: Array<{ id: string; deviceId: string
       from: vi.fn().mockReturnValue({
         innerJoin: vi.fn().mockReturnValue({
           where: vi.fn((condition) => ({
-            orderBy: vi.fn().mockReturnValue({
-              limit: vi.fn().mockReturnValue({
-                offset: vi.fn().mockResolvedValue(filterByDeviceSite(rows, condition))
+            groupBy: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue(filterByDeviceSite(rows, condition))
+                })
               })
             })
           }))
         })
       })
     } as any)
+    // The grouped rows, then the count over them.
     .mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
         innerJoin: vi.fn().mockReturnValue({
-          where: vi.fn((condition) => Promise.resolve([{ count: filterByDeviceSite(rows, condition).length }]))
+          where: vi.fn((condition) => ({
+            groupBy: vi.fn().mockReturnValue({
+              as: vi.fn().mockReturnValue(filterByDeviceSite(rows, condition))
+            })
+          }))
         })
       })
+    } as any)
+    .mockReturnValueOnce({
+      from: vi.fn((grouped: unknown[]) => Promise.resolve([{ count: grouped.length }]))
     } as any)
     .mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
@@ -1219,7 +1230,10 @@ describe('report definition scope enforcement', () => {
   it('joins the owning org name and the latest scheduled delivery onto every listed definition (multi-org series W01)', async () => {
     const captured: unknown[] = [];
     const { leftJoin } = mockDefinitionPage(
-      [{ id: REPORT_ID, orgId: ORG_ID, orgName: 'Acme Dental', lastDeliveryStatus: 'no_recipients' }],
+      [{
+        id: REPORT_ID, orgId: ORG_ID, orgName: 'Acme Dental', lastDeliveryStatus: 'no_recipients',
+        zoneOrgId: ORG_ID, zoneOrg: 'Asia/Tokyo', zonePartnerId: null, zonePartner: null, zonePartnerSetting: null
+      }],
       1,
       captured
     );
@@ -1227,9 +1241,13 @@ describe('report definition scope enforcement', () => {
     const response = await app().request('/reports');
 
     expect(response.status).toBe(200);
-    expect((await response.json()).data[0]).toMatchObject({
+    // The parts of the zone stay in the route; the row carries only the zone.
+    expect((await response.json()).data[0]).toEqual({
+      id: REPORT_ID,
+      orgId: ORG_ID,
       orgName: 'Acme Dental',
-      lastDeliveryStatus: 'no_recipients'
+      lastDeliveryStatus: 'no_recipients',
+      scheduleTimezone: 'Asia/Tokyo'
     });
     const projection = vi.mocked(db.select).mock.calls[1]![0] as unknown as Record<string, unknown>;
     // Every reports column is still returned (getTableColumns), plus the two new fields.

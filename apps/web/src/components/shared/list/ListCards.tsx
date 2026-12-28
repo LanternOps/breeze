@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { CardActions, CardField, DataCard } from '../ResponsiveTable';
+import { ListSortSelect } from './ListSortSelect';
 import type { ListRowSelection, ListSort } from './parts';
-import type { ListColumn } from './types';
+import type { ListColumn, RowLayout } from './types';
 
 export interface ListCardsProps<Row> {
   /** Shown columns, in the user's order. */
@@ -15,8 +16,13 @@ export interface ListCardsProps<Row> {
   selection?: ListRowSelection<Row>;
   /** A row's actions; null when the row has none to show (the card then draws no action bar). */
   renderRowActions?(row: Row, rowIndex: number): ReactNode;
+  /** A row's lead, group edge and line after it (#14460), as in the table. */
+  rowLayout?(row: Row): RowLayout | undefined;
   testId: string;
 }
+
+/** The group's left edge on a card. */
+const GROUP_EDGE_CARD = 'border-l-2 border-l-primary/40';
 
 /** Splits columns by card role; with no `title` column, the first column is the title. */
 function placeColumns<Row>(columns: readonly ListColumn<Row>[]) {
@@ -29,14 +35,6 @@ function placeColumns<Row>(columns: readonly ListColumn<Row>[]) {
   return { title, subtitle, fields };
 }
 
-function parseSort(value: string): ListSort | null {
-  const i = value.lastIndexOf(':');
-  if (i < 0) return null;
-  const dir = value.slice(i + 1);
-  if (dir !== 'asc' && dir !== 'desc') return null;
-  return { key: value.slice(0, i), dir };
-}
-
 /** Phone layout of the shared list: one card per row, plus a sort select. */
 export function ListCards<Row>({
   columns,
@@ -46,38 +44,22 @@ export function ListCards<Row>({
   onSortChange,
   selection,
   renderRowActions,
+  rowLayout,
   testId,
 }: ListCardsProps<Row>) {
   const { t } = useTranslation('common');
   const { title, subtitle, fields } = placeColumns(columns);
   const sortable = columns.filter((c) => c.sortKey);
-  const sortValue = sort ? `${sort.key}:${sort.dir}` : '';
-  const sortKnown = sortable.some((c) => c.sortKey === sort?.key);
 
   return (
     <div data-testid={testId}>
       {sortable.length > 0 && (
-        <div className="mb-3 flex items-center gap-2">
-          <label htmlFor={`${testId}-sort`} className="text-sm text-muted-foreground">
-            {t('list.sort.label')}
-          </label>
-          <select
-            id={`${testId}-sort`}
-            data-testid={`${testId}-sort`}
-            value={sortKnown ? sortValue : ''}
-            onChange={(e) => onSortChange(parseSort(e.target.value))}
-            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
-          >
-            <option value="">{t('list.sort.none')}</option>
-            {sortable.flatMap((c) =>
-              (['asc', 'desc'] as const).map((dir) => (
-                <option key={`${c.sortKey}:${dir}`} value={`${c.sortKey}:${dir}`}>
-                  {dir === 'asc' ? t('list.sort.optionAsc', { column: c.label }) : t('list.sort.optionDesc', { column: c.label })}
-                </option>
-              )),
-            )}
-          </select>
-        </div>
+        <ListSortSelect
+          options={sortable.map((c) => ({ key: c.sortKey!, label: c.label }))}
+          sort={sort}
+          onSortChange={onSortChange}
+          testId={`${testId}-sort`}
+        />
       )}
       <ul role="list" className="space-y-2">
         {rows.map((row, index) => {
@@ -86,9 +68,13 @@ export function ListCards<Row>({
           const reason = selection?.selectableReason(row) ?? null;
           // null when the row has no action to show: then no action bar (and no orphan divider).
           const rowActions = renderRowActions ? renderRowActions(row, index) : null;
+          const layout = rowLayout?.(row);
+          const lead = layout?.lead ?? null;
+          const after = layout?.after ?? null;
           return (
-            <li key={id} data-testid={`${testId}-card-${id}`}>
-              <DataCard className={cn(ticked && 'ring-2 ring-primary/40')}>
+            <Fragment key={id}>
+            <li data-testid={`${testId}-card-${id}`} data-focus-row={id}>
+              <DataCard className={cn(ticked && 'ring-2 ring-primary/40', layout?.grouped && GROUP_EDGE_CARD)}>
                 <div className="flex items-start gap-3">
                   {selection && (
                     <input
@@ -104,7 +90,17 @@ export function ListCards<Row>({
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    {title && <div className="font-medium">{title.cell(row)}</div>}
+                    {title &&
+                      (lead !== null ? (
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <span data-row-lead="" className="inline-flex shrink-0 items-center">
+                            {lead}
+                          </span>
+                          <div className="min-w-0">{title.cell(row)}</div>
+                        </div>
+                      ) : (
+                        <div className="font-medium">{title.cell(row)}</div>
+                      ))}
                     {subtitle && <div className="text-xs text-muted-foreground">{subtitle.cell(row)}</div>}
                   </div>
                 </div>
@@ -126,6 +122,15 @@ export function ListCards<Row>({
                 )}
               </DataCard>
             </li>
+            {after !== null && (
+              <li
+                data-testid={`${testId}-after-${id}`}
+                className={cn('rounded-md bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground', layout?.grouped && GROUP_EDGE_CARD)}
+              >
+                {after}
+              </li>
+            )}
+            </Fragment>
           );
         })}
       </ul>

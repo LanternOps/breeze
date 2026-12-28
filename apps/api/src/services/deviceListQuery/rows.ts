@@ -12,8 +12,10 @@
  * cuts the page is in `run.ts` (one class) and `classes.ts` (the union).
  */
 import { sql, type SQL } from 'drizzle-orm';
-import type { DeviceSummary } from '@breeze/shared';
+import { alias } from 'drizzle-orm/pg-core';
+import { findWebPages, type DeviceSummary } from '@breeze/shared';
 import {
+  deviceCustomFieldValues,
   deviceDisks,
   deviceHardware,
   deviceHardwareHealth,
@@ -26,12 +28,14 @@ import {
   sites,
 } from '../../db/schema';
 import { maskOidShapedModel } from '../assetIdentity';
+import { deriveControlPlaneBlockListView } from '../controlPlaneBlockHealth';
+import { reliabilityProvisionalSql } from '../reliabilityBaselineQueries';
 import type { Reachability } from '../assetReachability';
 import { reachabilityToListStatus } from '../assetReachability';
 import { latestSampleSelect } from '../metricsStore';
 import { lanIpSql } from './sort';
 
-export type DeviceListField = 'disks' | 'warranty';
+export type DeviceListField = 'disks' | 'warranty' | 'customFields';
 
 /**
  * `devices` timestamps are `timestamp` without a zone, written in UTC; the raw
@@ -66,12 +70,35 @@ const textList = (value: unknown): string[] => (Array.isArray(value) ? (value as
 // ---------------------------------------------------------------------------
 // Agent rows
 
-/** The select list of one agent row (the page statement's aliases). */
-export function agentRowColumns(fields: ReadonlySet<DeviceListField>): SQL {
+/**
+ * `devices` under a second name: the guest VMs counted for a VM host's row.
+ * Built per call, as the sort expressions are (`sort.ts`), for modules that
+ * import the device routes with a partial schema.
+ */
+export const vmGuestTable = () => alias(devices, 'vm_guest');
+
+/**
+ * How many guest VMs a VM host has (#14585); null for any other row. Read for
+ * the rows of the page only, in their own statement. `readable` is the list's
+ * rule for what the caller may read, on `vmGuestTable` (`compileDeviceListQuery`):
+ * row security does not know about site limits, so the condition carries them.
+ */
+function vmGuestTotalColumn(readable: SQL): SQL {
+  const vmGuest = vmGuestTable();
+  return sql`CASE WHEN ${devices.linkGroupRole} = 'host' THEN (SELECT count(*)::int FROM ${devices} AS ${vmGuest}
+             WHERE ${vmGuest.linkGroupId} = ${devices.linkGroupId} AND ${vmGuest.linkGroupRole} = 'guest' AND ${readable}) END AS vm_guest_total`;
+}
+
+/**
+ * The select list of one agent row (the page statement's aliases).
+ * `vmGuestReadable`: which guests a VM host's total counts; without it the
+ * total is not read (the export).
+ */
+export function agentRowColumns(fields: ReadonlySet<DeviceListField>, vmGuestReadable?: SQL): SQL {
   return sql`${devices.id} AS id, ${devices.orgId} AS org_id, ${organizations.name} AS org_name,
            ${devices.siteId} AS site_id, ${sites.name} AS site_name, ${devices.agentId} AS agent_id,
            ${devices.hostname} AS hostname, ${devices.displayName} AS display_name,
-           ${devices.status}::text AS status, ${devices.osType}::text AS os, ${devices.osVersion} AS os_version,
+           ${devices.status}::text AS status, ${devices.maintenanceUntil} AS maintenance_until, ${devices.osType}::text AS os, ${devices.osVersion} AS os_version,
            ${devices.osBuild} AS os_build, ${devices.architecture} AS architecture, ${devices.deviceRole} AS device_role,
            ${devices.isHeadless} AS is_headless, ${devices.pendingReboot} AS pending_reboot,
            list_metric.cpu_percent AS cpu_percent, list_metric.ram_percent AS ram_percent,
@@ -88,9 +115,34 @@ export function agentRowColumns(fields: ReadonlySet<DeviceListField>): SQL {
            ${devices.desktopAccess} AS desktop_access, ${devices.activeVpns} AS active_vpns,
            ${deviceReliability.reliabilityScore} AS reliability_score,
            ${deviceHardwareHealth.health}::text AS hardware_health,
-           ${devices.linkGroupId} AS link_group_id, ${devices.linkGroupRole} AS link_group_role
+           ${devices.linkGroupId} AS link_group_id, ${devices.linkGroupRole} AS link_group_role,
+           ${agentBadgeColumns()}
+           ${vmGuestReadable ? sql`, ${vmGuestTotalColumn(vmGuestReadable)}` : sql``}
            ${fields.has('warranty') ? sql`, ${deviceWarranty.warrantyEndDate} AS warranty_end_date, ${deviceWarranty.status}::text AS warranty_status` : sql``}
-           ${fields.has('disks') ? sql`, list_disks.disks AS disks` : sql``}`;
+           ${fields.has('disks') ? sql`, list_disks.disks AS disks` : sql``}
+           ${fields.has('customFields') ? sql`, list_custom.custom_fields AS custom_fields` : sql``}`;
+}
+
+/**
+ * The row badges of the old Devices list (#13863), as `GET /devices` selects
+ * them (`routes/devices/core.ts`): columns of the device's own row and of the
+ * reliability row this statement already joins, so no join and no per-row
+ * read. Of the control-plane block record only its server-written
+ * `reportedAt` is read, for `deriveControlPlaneBlockListView`.
+ */
+function agentBadgeColumns(): SQL {
+  return sql`${devices.updateOfferWithheldReason} AS update_offer_withheld_reason,
+           ${devices.updateAttemptTargetVersion} AS update_attempt_target_version,
+           ${devices.updateAttemptStartedAt} AS update_attempt_started_at,
+           ${devices.updateAttemptLastAt} AS update_attempt_last_at,
+           ${devices.helperInstallIssue} AS helper_install_issue,
+           ${devices.controlPlaneBlockKind} AS control_plane_block_kind,
+           ${devices.controlPlaneBlock}->>'reportedAt' AS control_plane_block_reported_at,
+           ${devices.possibleReplacementOfDeviceId} AS possible_replacement_of_device_id,
+           ${devices.mainAgentSilentSince} AS main_agent_silent_since,
+           ${devices.watchdogStatus}::text AS watchdog_status,
+           ${deviceReliability.trendDirection}::text AS reliability_trend,
+           ${reliabilityProvisionalSql} AS reliability_provisional`;
 }
 
 /** The joins `agentRowColumns` reads, after `FROM devices` (or a join to it). */
@@ -114,7 +166,14 @@ export function agentRowJoins(fields: ReadonlySet<DeviceListField>): SQL {
                ORDER BY ${deviceDisks.mountPoint}, ${deviceDisks.id}), '[]'::jsonb) AS disks
           FROM ${deviceDisks}
          WHERE ${deviceDisks.deviceId} = ${devices.id}
-      ) list_disks ON true` : sql``}`;
+      ) list_disks ON true` : sql``}
+      ${fields.has('customFields') ? sql`LEFT JOIN LATERAL (
+        SELECT jsonb_object_agg(v.field_key, coalesce(
+                 to_jsonb(v.value_number), to_jsonb(v.value_date), to_jsonb(v.value_bool), to_jsonb(v.value_text))) AS custom_fields
+          FROM ${deviceCustomFieldValues} v
+         WHERE v.device_id = ${devices.id}
+           AND (v.value_number IS NOT NULL OR v.value_date IS NOT NULL OR v.value_bool IS NOT NULL OR v.value_text IS NOT NULL)
+      ) list_custom ON true` : sql``}`;
 }
 
 export function toAgentSummary(row: Record<string, unknown>, fields: ReadonlySet<DeviceListField>): DeviceSummary {
@@ -131,6 +190,7 @@ export function toAgentSummary(row: Record<string, unknown>, fields: ReadonlySet
     hostname: String(row.hostname),
     displayName: str(row.display_name),
     status: String(row.status),
+    maintenanceUntil: iso(row.maintenance_until),
     os: str(row.os),
     osVersion: str(row.os_version),
     osBuild: str(row.os_build),
@@ -165,13 +225,31 @@ export function toAgentSummary(row: Record<string, unknown>, fields: ReadonlySet
     hardwareHealth: str(row.hardware_health),
     linkGroupId: str(row.link_group_id),
     linkGroupRole: str(row.link_group_role),
+    updateOfferWithheldReason: str(row.update_offer_withheld_reason),
+    updateAttemptTargetVersion: str(row.update_attempt_target_version),
+    updateAttemptStartedAt: iso(row.update_attempt_started_at),
+    updateAttemptLastAt: iso(row.update_attempt_last_at),
+    helperInstallIssue: str(row.helper_install_issue),
+    ...deriveControlPlaneBlockListView(str(row.control_plane_block_kind), str(row.control_plane_block_reported_at), new Date()),
+    possibleReplacementOfDeviceId: str(row.possible_replacement_of_device_id),
+    mainAgentSilentSince: iso(row.main_agent_silent_since),
+    watchdogStatus: str(row.watchdog_status),
+    reliabilityTrend: str(row.reliability_trend),
+    reliabilityProvisional: row.reliability_provisional === true,
   };
+  if (row.vm_guest_total !== undefined) summary.vmGuestTotal = num(row.vm_guest_total);
   if (fields.has('warranty')) {
     summary.warrantyEndDate = isoDate(row.warranty_end_date);
     summary.warrantyStatus = str(row.warranty_status);
   }
   if (fields.has('disks')) {
     summary.disks = Array.isArray(row.disks) ? (row.disks as NonNullable<DeviceSummary['disks']>) : [];
+  }
+  if (fields.has('customFields')) {
+    const values = row.custom_fields;
+    summary.customFields = typeof values === 'object' && values !== null && !Array.isArray(values)
+      ? (values as Record<string, unknown>)
+      : {};
   }
   return summary;
 }
@@ -223,6 +301,7 @@ function assetSummary(base: AssetBase, extra: Partial<DeviceSummary>, fields: Re
     summary.warrantyStatus = null;
   }
   if (fields.has('disks')) summary.disks = [];
+  if (fields.has('customFields')) summary.customFields = {};
   return summary;
 }
 
@@ -236,7 +315,7 @@ export function networkRowSelect(): { columns: SQL; joins: SQL } {
            host(${da.ipAddress}) AS ip_address, ${da.macAddress} AS mac_address,
            ${da.assetType}::text AS asset_type, ${da.manufacturer} AS manufacturer, ${da.model} AS model,
            ${da.source}::text AS source, ${da.tags} AS tags, ${da.isOnline} AS is_online,
-           ${da.lastSeenAt} AS last_seen_at, ${da.firstSeenAt} AS first_seen_at`,
+           ${da.lastSeenAt} AS last_seen_at, ${da.firstSeenAt} AS first_seen_at, ${da.openPorts} AS open_ports`,
     joins: sql`
       LEFT JOIN ${organizations} ON ${organizations.id} = ${da.orgId}
       LEFT JOIN ${sites} ON ${sites.id} = ${da.siteId}`,
@@ -287,6 +366,7 @@ export function toNetworkSummary(
     macAddress: str(row.mac_address),
     source: str(row.source),
     url: str(row.url),
+    webPages: findWebPages(row.open_ports).pages,
   }, fields);
 }
 

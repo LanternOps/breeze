@@ -42,8 +42,8 @@ func unableReportServer(t *testing.T, status int) (*httptest.Server, func() []ca
 	}
 }
 
-func unableReportHeartbeat(serverURL string) *Heartbeat {
-	h := NewWithVersion(&config.Config{AgentID: "agent-9517", ServerURL: serverURL, AuthToken: "token"}, "test", nil, nil)
+func unableReportHeartbeat(t *testing.T, serverURL string) *Heartbeat {
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-9517", ServerURL: serverURL, AuthToken: "token"}, "test", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond}
 	return h
 }
@@ -51,7 +51,7 @@ func unableReportHeartbeat(serverURL string) *Heartbeat {
 // #9517: the wire shape the API's pamElevationUnableSchema accepts.
 func TestSendPamElevationUnablePostsReport(t *testing.T) {
 	ts, captured := unableReportServer(t, http.StatusOK)
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 
 	err := h.sendPamElevationUnable(context.Background(), "11111111-1111-4111-8111-111111111111",
 		pamUnable{Reason: pamUnableSessionUnavailable, Detail: "session 7 cannot host a SYSTEM helper"})
@@ -89,7 +89,7 @@ func TestSendPamElevationUnablePostsReport(t *testing.T) {
 // An empty detail is omitted rather than sent as "".
 func TestSendPamElevationUnableOmitsEmptyDetail(t *testing.T) {
 	ts, captured := unableReportServer(t, http.StatusOK)
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 
 	if err := h.sendPamElevationUnable(context.Background(), "req", pamUnable{Reason: pamUnableHelperUnavailable}); err != nil {
 		t.Fatalf("sendPamElevationUnable: %v", err)
@@ -103,7 +103,7 @@ func TestSendPamElevationUnableOmitsEmptyDetail(t *testing.T) {
 // and is not retried.
 func TestSendPamElevationUnableNotFoundIsAnErrorWithoutRetry(t *testing.T) {
 	ts, captured := unableReportServer(t, http.StatusNotFound)
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 3, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond}
 
 	if err := h.sendPamElevationUnable(context.Background(), "req", pamUnable{Reason: pamUnableHelperUnavailable}); err == nil {
@@ -126,7 +126,7 @@ func TestReportPamUnableSendsAsynchronously(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 	t.Cleanup(func() { close(release) })
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 
 	done := make(chan struct{})
 	go func() {
@@ -157,7 +157,7 @@ func TestReportPamUnableIgnoresNilAndEmptyRequest(t *testing.T) {
 }
 
 func TestDeliverPamUnableCancelsInFlightOnStop(t *testing.T) {
-	h := unableReportHeartbeat("https://example.test")
+	h := unableReportHeartbeat(t, "https://example.test")
 	// Short budget so joining Stop at cleanup costs milliseconds, not the 5s default.
 	h.shutdownTimeout = 100 * time.Millisecond
 	// A broker drain that uses its whole shutdown budget: the report must be
@@ -210,7 +210,7 @@ func TestDeliverPamUnableCancelsInFlightOnStop(t *testing.T) {
 }
 
 func TestDeliverPamUnableStopsPendingRetryWait(t *testing.T) {
-	h := unableReportHeartbeat("https://example.test")
+	h := unableReportHeartbeat(t, "https://example.test")
 	h.client = &http.Client{Transport: failoverRoundTripper(func(r *http.Request) (*http.Response, error) {
 		return failoverResponse(r, http.StatusServiceUnavailable, ""), nil
 	})}
@@ -270,7 +270,7 @@ func statusSequenceServer(t *testing.T, statuses ...int) (*httptest.Server, func
 // A server outage (5xx) is retried until the report lands.
 func TestDeliverPamUnableRetriesTransientFailures(t *testing.T) {
 	ts, attempts := statusSequenceServer(t, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusOK)
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 	var slept []time.Duration
 
 	err := h.deliverPamUnable("req", pamUnable{Reason: pamUnableHelperUnavailable}, time.Minute,
@@ -290,7 +290,7 @@ func TestDeliverPamUnableRetriesTransientFailures(t *testing.T) {
 // 429 is the server shedding load, not a rejection: retry it.
 func TestDeliverPamUnableRetriesRateLimit(t *testing.T) {
 	ts, attempts := statusSequenceServer(t, http.StatusTooManyRequests, http.StatusOK)
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 
 	if err := h.deliverPamUnable("req", pamUnable{Reason: pamUnableHelperUnavailable}, time.Minute,
 		[]time.Duration{time.Millisecond}, func(time.Duration) {}, time.Now); err != nil {
@@ -318,7 +318,7 @@ func TestDeliverPamUnableHonorsRetryAfter(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(ts.Close)
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 	var slept []time.Duration
 
 	if err := h.deliverPamUnable("req", pamUnable{Reason: pamUnableHelperUnavailable}, 5*time.Minute,
@@ -357,7 +357,7 @@ func TestDeliverPamUnableCountsRetryAfterAlreadySpent(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(ts.Close)
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 	var slept []time.Duration
 	now := func() time.Time {
 		mu.Lock()
@@ -379,7 +379,7 @@ func TestDeliverPamUnableCountsRetryAfterAlreadySpent(t *testing.T) {
 func TestDeliverPamUnableStopsOnRejection(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound} {
 		ts, attempts := statusSequenceServer(t, status)
-		h := unableReportHeartbeat(ts.URL)
+		h := unableReportHeartbeat(t, ts.URL)
 
 		err := h.deliverPamUnable("req", pamUnable{Reason: pamUnableHelperUnavailable}, time.Minute,
 			[]time.Duration{time.Millisecond}, func(time.Duration) {}, time.Now)
@@ -396,7 +396,7 @@ func TestDeliverPamUnableStopsOnRejection(t *testing.T) {
 // A server that stays down is given up on once the window would be exceeded.
 func TestDeliverPamUnableGivesUpAfterWindow(t *testing.T) {
 	ts, attempts := statusSequenceServer(t, http.StatusServiceUnavailable)
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 	clock := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
 	var slept []time.Duration
 
@@ -431,7 +431,7 @@ func TestDeliverPamUnableAttemptNeverOutlivesWindow(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 	t.Cleanup(func() { close(release) })
-	h := unableReportHeartbeat(ts.URL)
+	h := unableReportHeartbeat(t, ts.URL)
 
 	start := time.Now()
 	err := h.deliverPamUnable("req", pamUnable{Reason: pamUnableHelperUnavailable}, 300*time.Millisecond,

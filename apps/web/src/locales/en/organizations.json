@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Organization",
     "header": {
       "type": {
         "customer": "Customer",
@@ -8,10 +7,10 @@
       },
       "primaryContact": "Primary contact",
       "noPrimaryContact": "No primary contact",
-      "noOrgPrimaryContact": "No org-level primary contact",
+      "noOrgPrimaryContact": "No primary contact for the organization",
       "sitePrimaryContact": "Primary for {{siteName}}:",
       "moreSitePrimaries": "+{{count}} more",
-      "setOrgPrimaryLink": "Set an org-level primary",
+      "setOrgPrimaryLink": "Set a primary contact for the organization",
       "addContactLink": "Add contact",
       "billingAddress": "Billing address",
       "noBillingAddress": "No billing address",
@@ -21,13 +20,12 @@
       "workingHere": "Working here",
       "workingHereLabel": "Working in {{orgName}}",
       "scopeLine": "Working in {{currentOrg}} · this record is {{orgName}}",
-      "created": "Customer since {{date}}"
+      "created": "Added on {{date}}"
     },
     "actions": {
-      "workHere": "Work in this org",
+      "workHere": "Work in this organization",
       "workHereToast": "Switched to {{orgName}}",
       "settings": "Settings",
-      "more": "More actions",
       "archive": "Archive",
       "merge": "Merge",
       "restore": "Restore",
@@ -44,35 +42,54 @@
       "service": "Service",
       "documents": "Documents",
       "trust": "Trust Center",
+      "users": "Users",
       "activity": "Activity"
     },
-    "comingSoon": {
-      "title": "Coming shortly",
-      "description": "This tab lands in the next update of the organization record."
+    "users": {
+      "loadError": "The organization's users could not be loaded",
+      "rolesError": "The organization's roles could not be loaded. Close this dialog and open it again.",
+      "empty": {
+        "title": "No users yet",
+        "description": "Nobody signs in for {{orgName}} yet. Invite the first person."
+      },
+      "invite": {
+        "title": "Invite user to {{orgName}}",
+        "description": "They will sign in to Breeze for this organization only."
+      },
+      "changeRole": {
+        "title": "Change role",
+        "description": "Choose the new role for {{name}}. Saving it signs them out everywhere."
+      },
+      "remove": {
+        "message": "{{person}} loses access to {{orgName}} and is signed out everywhere. You can invite them again later."
+      },
+      "resetMfa": {
+        "message": "This removes every second factor of {{person}}. They are signed out everywhere, sign in with just their password, and are asked to set up MFA again."
+      },
+      "refusals": {
+        "partnerMember": "This person is on your own team, and a team member can't also be a member of an organization. To bring them here, use “Move to organization…”, offered below or on their row in Settings > Users. It needs access to all organizations and permission to invite and remove users.",
+        "partnerSelf": "This is your own account. A member of your team can't also be a member of an organization. You can't move yourself: ask another administrator of your team to do it, or invite a different email address.",
+        "otherOrgMember": "This person is already a member of another of your organizations. An account can belong to one organization only: remove them there first, or invite a different email address.",
+        "alreadyMember": "This person is already a member of this organization.",
+        "outsideAccess": "This person also has access outside this organization, for example on your team or in another organization. This change affects their whole account, so it can't be made here. Contact support.",
+        "mfaRequired": "This action requires multi-factor authentication. Please sign in again.",
+        "fullAccessRequired": "Only partner members with access to all organizations can manage these users. Your access may have changed.",
+        "accessChanged": "Your own access changed while this was running, so nothing was saved. Try again.",
+        "memberChanged": "This user changed while this was running, so nothing was saved. Check the list and try again.",
+        "inviteChanged": "This account changed while the invitation was being processed. Try again.",
+        "roleUnavailable": "This role can't be used in this organization. Choose another one.",
+        "roleAboveYours": "This role has permissions that your own role does not have, so you can't give it or manage someone who has it.",
+        "siteUnavailable": "One of the sites you chose isn't in this organization anymore. Choose the sites again.",
+        "permissionDenied": "Your role doesn't allow this action. Ask an administrator of your team.",
+        "memberGone": "This user is no longer a member of this organization.",
+        "orgUnavailable": "This organization can't be managed right now. It may have been suspended or archived.",
+        "mfaNotEnrolled": "This user has no MFA to reset.",
+        "notInvited": "This user has already accepted the invitation."
+      }
     },
     "devices": {
-      "loadError": "Couldn't load devices for this organization.",
-      "searchPlaceholder": "Search devices",
-      "searchLabel": "Search devices by hostname",
-      "statusFilterLabel": "Filter by status",
-      "siteFilterLabel": "Filter by site",
       "noneEnrolled": "No devices enrolled in {{orgName}} yet",
-      "addDevice": "Add device",
-      "noMatches": "No devices match",
-      "clearFilters": "Clear filters",
-      "capNotice": "Showing the first {{limit}} devices",
-      "openInDevices": "Open in Devices",
-      "allStatuses": "All statuses",
-      "allSites": "All sites",
-      "status": {
-        "online": "Online",
-        "offline": "Offline",
-        "maintenance": "Maintenance",
-        "decommissioned": "Removed",
-        "quarantined": "Quarantined",
-        "updating": "Updating",
-        "pending": "Pending"
-      }
+      "addDevice": "Add device"
     },
     "overview": {
       "tiles": {
@@ -87,9 +104,7 @@
         "invoicesOverdue_other": "{{count}} overdue",
         "invoicesNothingDue": "Nothing due",
         "contacts": "Contacts",
-        "portalUsers": "Portal users",
-        "sites": "Sites",
-        "lastActivity": "Last activity"
+        "portalUsers": "Portal users"
       },
       "activity": {
         "title": "Recent activity",
@@ -100,8 +115,12 @@
       "criticalAlerts": {
         "title": "Open critical alerts",
         "empty": "No open critical alerts.",
+        "mismatch_one": "The summary counts {{count}} open critical alert, but the list came back empty. The alerts have changed in the meantime.",
+        "mismatch_other": "The summary counts {{count}} open critical alerts, but the list came back empty. The alerts have changed in the meantime.",
+        "more_one": "Showing {{shown}} of {{count}} alert.",
+        "more_other": "Showing {{shown}} of {{count}} alerts.",
         "failed": "Couldn't check for open critical alerts.",
-        "viewAll": "View all alerts"
+        "viewAll": "View all critical alerts"
       },
       "lastActivity": "Last activity {{date}}",
       "noSummary": "Summary counts are unavailable right now.",
@@ -120,11 +139,14 @@
       },
       "account": {
         "title": "Account",
-        "invoices": "Outstanding invoices"
+        "invoices": "Outstanding invoices",
+        "invoicesFailed": "Couldn't load the amount"
       }
     },
     "archived": {
       "banner": "This organization is archived and read only. Restore it to make changes.",
+      "restored": "{{orgName}} was restored.",
+      "restoreNotKnown": "No answer came back, so it is not known whether {{orgName}} was restored. The record is being read again.",
       "restoreError": "Could not restore this organization."
     },
     "lifecycle": {
@@ -143,8 +165,12 @@
       "empty": "No reports or report runs found.",
       "definitionsTitle": "Report definitions",
       "definitionsEmpty": "No report definitions.",
+      "definitionsMore_one": "Showing {{shown}} of {{count}} report definition.",
+      "definitionsMore_other": "Showing {{shown}} of {{count}} report definitions.",
       "runsTitle": "Recent runs",
       "runsEmpty": "No report runs.",
+      "runsMore_one": "Showing the newest {{shown}} of {{count}} run.",
+      "runsMore_other": "Showing the newest {{shown}} of {{count}} runs.",
       "lastGenerated": "Last generated {{date}}",
       "neverGenerated": "Never generated",
       "rowCount_one": "{{count}} row",
@@ -155,16 +181,9 @@
       "description": "Organization records are a partner-level view. Your sign-in is scoped to a single organization, so there is nothing to switch between here.",
       "action": "Go to the dashboard"
     },
-    "notFound": {
-      "title": "Organization not found",
-      "description": "This organization does not exist, or you no longer have access to it.",
-      "action": "Back to organizations"
-    },
     "error": {
-      "title": "Could not load this organization",
-      "description": "Something went wrong fetching the record. Check your connection and try again."
+      "title": "Could not load this organization"
     },
-    "loading": "Loading organization…",
     "tickets": {
       "tabs": {
         "open": "Open",
@@ -173,8 +192,7 @@
       },
       "newTicket": "New ticket",
       "loadFailed": "Tickets failed to load.",
-      "forbidden": "You don't have permission to view tickets.",
-      "truncated": "Showing {{shown}} of {{total}} tickets."
+      "forbidden": "You don't have permission to view tickets."
     },
     "billing": {
       "sections": {
@@ -595,14 +613,40 @@
       "subtitle": "Runbooks, baselines, policies and delivery evidence for this organization.",
       "empty": "No documents yet. Upload a runbook, a baseline or a signed policy to start the library.",
       "emptyPortalHint": "Your customer sees documents marked Visible in portal. A signed proposal or agreement and a security baseline are good first documents.",
-      "emptyFiltered": "No documents in this category.",
-      "loadFailed": "Could not load documents.",
       "upload": "Upload document",
       "uploading": "Uploading…",
       "replace": "Replace",
       "download": "Download",
       "delete": "Delete",
+      "deleteTitle": "Delete document?",
       "deleteConfirm": "Delete \"{{title}}\"? This removes the file and every earlier version of it. This cannot be undone.",
+      "portal": {
+        "showTitle": "Show this document in the portal?",
+        "showMessage": "“{{title}}” will be visible to {{orgName}}: people with portal access can open it while documents are turned on in the portal.",
+        "showConfirm": "Show in portal",
+        "shown": "“{{title}}” is now visible to {{orgName}} in the portal.",
+        "hideTitle": "Hide this document from the portal?",
+        "hideMessage": "“{{title}}” will no longer be visible to {{orgName}} in the portal. It stays in this library.",
+        "hideNewestMessage": "This version of “{{title}}” will be hidden from the portal. {{orgName}} will then see an earlier version there: {{files}}.",
+        "hideConfirm": "Hide from portal",
+        "hidden": "“{{title}}” is no longer visible to {{orgName}} in the portal.",
+        "hiddenOne": "This version of “{{title}}” is now hidden from the portal.",
+        "hideStopped": "Not every version was hidden: {{reason}}. Still marked visible in the portal: {{files}}.",
+        "hideNotKnown": "No answer came back, so it is not known whether {{file}} is hidden, and nothing more was sent. Still marked visible in the portal: {{files}}. The list is being read again."
+      },
+      "earlier": {
+        "loading": "Reading the earlier versions…",
+        "visible": "Earlier versions that are marked visible in the portal:",
+        "hideToo": "Also hide the earlier versions",
+        "visibleDelete": "Earlier versions that are marked visible in the portal and are deleted with it:",
+        "failedHide": "The earlier versions could not be read. If one of them is marked visible, {{orgName}} will see it in the portal once this one is hidden.",
+        "failedDelete": "The earlier versions could not be read. They are deleted with this one."
+      },
+      "notKnown": {
+        "show": "No answer came back, so it is not known whether “{{title}}” is now visible in the portal. The list is being read again.",
+        "hide": "No answer came back, so it is not known whether “{{title}}” is hidden from the portal. The list is being read again.",
+        "delete": "No answer came back, so it is not known whether “{{title}}” was deleted. The list is being read again."
+      },
       "edit": "Edit",
       "save": "Save",
       "cancel": "Cancel",
@@ -613,6 +657,9 @@
         "description": "Description",
         "category": "Category",
         "portalVisible": "Visible in the customer portal",
+        "portalNowVisible": "This document became visible in the portal while this form was open. Nothing was uploaded yet. Check the box above, then press Replace again.",
+        "portalNowHidden": "This document was hidden from the portal while this form was open. Nothing was uploaded yet. Check the box above, then press Replace again.",
+        "portalNotRead": "It could not be checked whether this document is visible in the portal now. Nothing was uploaded. Try again.",
         "file": "File",
         "fileHint": "PDF, JPEG, PNG or WebP, up to 10 MB.",
         "replaceHint": "The current version is kept as history and the new file becomes the current one."
@@ -634,8 +681,7 @@
         "category": "Category",
         "size": "Size",
         "uploaded": "Uploaded",
-        "portal": "Portal",
-        "actions": "Actions"
+        "portal": "Portal"
       },
       "badge": {
         "superseded": "Earlier version",
@@ -655,58 +701,58 @@
       "toast": {
         "uploaded": "Document uploaded",
         "replaced": "New version uploaded",
-        "updated": "Document updated",
         "deleted": "Document deleted"
       }
     }
   },
+  "orgRecordPage": {
+    "object": "organization",
+    "breadcrumb": "Organizations",
+    "forbidden": "You do not have access to this organization."
+  },
   "orgBoard": {
-    "partnerOption": "{{id}}… ({{count}} orgs)",
-    "partnerOption_one": "{{id}}… ({{count}} org)",
-    "partnerScopeHint": "Showing one partner's accounts; totals below are for this partner only",
+    "partnerOption": "{{id}}… ({{count}} organizations)",
+    "partnerOption_one": "{{id}}… ({{count}} organization)",
+    "partnerScopeHint": "Showing one partner's organizations; totals below are for this partner only",
     "title": "Organizations",
     "description": "Every customer, what it still needs, and what is open.",
-    "loading": "Loading organizations…",
     "actions": {
       "addOrganization": "Add organization",
       "tryAgain": "Try again",
-      "clearFilters": "Clear filters",
       "openRecord": "Open record",
       "contact": "Contact {{name}}",
       "newTicket": "New ticket",
-      "workHere": "Work in this org",
+      "workHere": "Work in this organization",
       "settings": "Settings",
       "archive": "Archive organization",
       "merge": "Merge into another organization",
       "restore": "Restore",
       "restoring": "Restoring…"
     },
-    "rowMenu": { "label": "Actions for {{name}}" },
     "search": { "label": "Search organizations, contacts and emails" },
-    "lens": { "label": "Lens", "setup": "Setup", "account": "Account", "both": "Both" },
     "filters": {
-      "label": "Filter",
-      "all": "All",
       "setupIncomplete": "Setup incomplete",
       "accountMissing": "Account data missing",
       "openTickets": "Open tickets",
       "trial": "Trial",
       "archived": "Archived",
-      "unlinked": "Unlinked"
+      "unlinked": "Unlinked",
+      "notHere": "The organizations list cannot be filtered by this"
     },
-    "sort": { "label": "Sort", "manual": "Manual order", "name": "A to Z", "tickets": "Open tickets" },
-    "columns": { "organization": "Organization", "setup": "Setup", "account": "Account data", "tickets": "Open tickets", "actions": "Row actions", "integrations": "Integrations" },
+    "columns": { "setup": "Setup", "account": "Account data", "tickets": "Open tickets", "integrations": "Integrations", "order": "Order", "name": "Organization", "status": "Status", "devices": "Devices", "sites": "Sites", "contact": "Primary contact" },
     "band": {
-      "label": "Account readiness",
-      "all": "Accounts",
+      "label": "Organization readiness",
+      "all": "Organizations",
       "allSub": "{{trial}} trial · {{suspended}} suspended",
       "setupIncomplete": "Setup incomplete",
       "accountMissing": "Account data missing",
-      "openTickets": "Open tickets",
-      "openTicketsSub": "{{count}} SLA breached",
+      "openTickets": "With open tickets",
+      "openTicketsSub": "Tickets: {{open}} open, {{breached}} SLA breached",
+      "denied": "You do not have access to the readiness of these organizations.",
       "pending": "Checking organizations…",
       "partial": "Some organizations could not be checked.",
-      "unlinked": "Unlinked"
+      "unlinked": "Unlinked",
+      "partialMark": "Numbers with a + leave them out."
     },
     "chips": {
       "noSite": "No site",
@@ -727,7 +773,6 @@
       "complete": "Complete",
       "notApplicable": "Not applicable",
       "unavailable": "Unavailable",
-      "stillNeeded": "Still needed",
       "link": "{{chip}} for {{orgName}}",
       "noActiveContract": "No active contract",
       "noBackup": "No backup configured"
@@ -735,7 +780,7 @@
     "repair": {
       "sites": "Open the Sites tab for {{orgName}}",
       "devices": "Open the Devices tab for {{orgName}}",
-      "policies": "Open configuration policies",
+      "policies": "Open configuration policies for {{orgName}}",
       "contacts": "Open the Contacts tab for {{orgName}}",
       "settings": "Open settings for {{orgName}}",
       "billing": "Open the Billing tab for {{orgName}}",
@@ -794,24 +839,21 @@
     },
     "reorder": {
       "handle": "Reorder {{name}}",
-      "hint": "Use the up and down arrow keys to move this organization.",
+      "hint": "Use the up and down arrow keys to move this organization, also to the next or previous page.",
       "dragToReorder": "Drag to reorder",
-      "moved": "{{name}} moved to position {{position}} of {{total}}"
+      "moved": "{{name}} moved to position {{position}} of {{total}}",
+      "notSaved": "{{name}} was not moved: the new order was not saved."
     },
     "footer": {
-      "summary": "{{accounts}} active accounts · {{devices}} devices",
-      "summaryWithTickets": "{{accounts}} active accounts · {{devices}} devices · {{tickets}} open tickets",
-      "manualHint": "Manual order: drag a row or use the arrow keys on its handle."
+      "summary": "{{organizations}} active organizations · {{devices}} devices",
+      "summaryWithTickets": "{{organizations}} active organizations · {{devices}} devices · {{tickets}} open tickets",
+      "manualHint": "Manual order: drag a row within its page, or use the arrow keys on its handle, also to go to another page."
     },
     "empty": {
       "title": "No organizations yet",
-      "description": "Add your first customer to start tracking setup and account data.",
-      "noMatches": "No organizations match your search or filter."
+      "description": "Add your first customer to start tracking setup and account data."
     },
     "archived": {
-      "loading": "Loading archived organizations…",
-      "empty": "No archived organizations.",
-      "noMatches": "No archived organizations match your search.",
       "truncatedNote": "Showing the first {{count}} archived organizations. Search to narrow the list.",
       "fetchError": "Failed to load archived organizations"
     },
@@ -835,8 +877,24 @@
       "fetchOrganizations": "Failed to fetch organizations",
       "generic": "An error occurred",
       "saveOrder": "Failed to save organization order",
-      "saveOrganization": "Failed to save organization",
-      "readiness": "Could not check account readiness for some organizations."
+      "saveOrganization": "Failed to save organization"
+    },
+    "unchecked": {
+      "title_one": "{{count}} organization could not be checked",
+      "title_other": "{{count}} organizations could not be checked",
+      "hint": "They are not in this list, although they may belong in it.",
+      "object": "checked organizations"
+    },
+    "mergeNotice": {
+      "dismiss": "Dismiss",
+      "unknown": "The progress of merging {{loser}} into {{survivor}} could not be read. The merge goes on; check again to see when it is done.",
+      "running": "{{loser}} is still being merged into {{survivor}}.",
+      "done": "{{loser}} was merged into {{survivor}}.",
+      "failed": "{{loser}} was not merged into {{survivor}}.",
+      "back": "{{loser}} is in the organization list again.",
+      "selectionMoved": "Your selection moved to {{name}} while the merge ran.",
+      "check": "Check again",
+      "notFound": "The result of merging {{loser}} into {{survivor}} is not known: the server has no record of it any more. Check the organization list below."
     }
   },
   "shared": {

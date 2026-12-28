@@ -101,7 +101,7 @@ filesystemSystemCleanupRoutes.post(
     // The gate and the queue live in `services/systemCleanup.ts` so the W05 AI
     // lane runs the SAME code (alignment 17). The route keeps only HTTP
     // concerns: device resolution, status codes and the audit row.
-    const queued = await queueSystemCleanupList({ device, requestedBy: auth.user.id });
+    const queued = await queueSystemCleanupList({ device, requestedBy: auth.user.id, requesterScope: auth.scope === 'partner' ? 'partner' : undefined });
     if (!queued.ok) {
       if (queued.status === 409) return agentUpdateRequired(c);
       if (queued.status === 403) return c.json({ success: false, error: queued.error, code: REMOTE_TOOLS_DISABLED_BY_POLICY }, 403);
@@ -202,7 +202,7 @@ filesystemSystemCleanupRoutes.post(
     // rollback all live in `startSystemCleanupRun` (alignment 17). W05's AI
     // tool calls the same function, so there is exactly one place that can
     // leave a `running` row behind.
-    const started = await startSystemCleanupRun({ device, requestedBy: auth.user.id, actionIds, params });
+    const started = await startSystemCleanupRun({ device, requestedBy: auth.user.id, actionIds, params, requesterScope: auth.scope === 'partner' ? 'partner' : undefined });
     if (!started.ok) {
       if (started.status === 409 && started.error === 'run_in_progress') {
         // Spec §13 #4: one native run per device. The agent's maintenance lock

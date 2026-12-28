@@ -759,13 +759,14 @@ describe('SR5-20 manage_patches — compliance site scoping', () => {
       selected.push(keys);
       const rows = keys.includes('approved') ? [{ total: 3 }]
         : keys.includes('devicesNeedingPatches') ? [{ pending: 4, installed: 2, failed: 0, missing: 0, devicesNeedingPatches: 3 }]
-          : [{ deviceCount: 10 }];
+          : [{ total: 10, scanned: 8 }];
       const where = () => Promise.resolve(rows);
       return { from: () => ({ where, innerJoin: () => ({ where }) }) };
     });
     const parsed = JSON.parse(await handlerFor('manage_patches')({ action: 'compliance' }, makeAuthWithPartner(undefined, 'p1')));
     expect(parsed.snapshot.totalDevices).toBe(10);
-    expect(parsed.snapshot.compliantDevices).toBe(7);
+    expect(parsed.snapshot.compliantDevices).toBe(5);
+    expect(parsed.snapshot.notScannedDevices).toBe(2);
     expect(parsed.snapshot.siteScoped).toBeUndefined();
     expect(parsed.approvals.total).toBe(3);
     // No per-device site scan for an unrestricted caller.
@@ -877,6 +878,7 @@ describe('manage_maintenance_windows — site-axis read scoping (#3654)', () => 
     expect(body.count).toBe(1);
     expect(raw).not.toContain('site-FORBIDDEN');
     expect(body.activeWindows[0]).not.toHaveProperty('siteIds');
+    expect(body.note).toMatch(/standalone windows.*suppress nothing/i); // #15483
   });
 
   it('narrows a spanning window to the caller\u2019s own sites on get', async () => {

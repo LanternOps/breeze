@@ -9,6 +9,7 @@ import {
   createTenantVariable,
   deleteTenantVariable,
   listTenantVariables,
+  listTenantVariableUsage,
   TenantVariableError,
   tenantVariableOwnerScope,
   toApiTenantVariable,
@@ -31,6 +32,7 @@ const requireVariablesManage = requirePermission(
   PERMISSIONS.VARIABLES_MANAGE.resource,
   PERMISSIONS.VARIABLES_MANAGE.action
 );
+const requireScriptsRead = requirePermission(PERMISSIONS.SCRIPTS_READ.resource, PERMISSIONS.SCRIPTS_READ.action);
 const scopes = requireScope('organization', 'partner', 'system');
 
 const listQuerySchema = z.object({
@@ -146,6 +148,24 @@ tenantVariableRoutes.put(
     });
 
     return c.json({ data: toApiTenantVariable(row) });
+  }
+);
+
+// The scripts that use a variable, asked before it is deleted. The answer names
+// scripts, so it needs the permission to read them as well.
+tenantVariableRoutes.get(
+  '/tenant-variables/:id/usage',
+  authMiddleware,
+  scopes,
+  requireVariablesManage,
+  requireScriptsRead,
+  zValidator('param', idParamSchema),
+  async (c) => {
+    try {
+      return c.json({ data: await listTenantVariableUsage(c.get('auth'), c.req.valid('param').id) });
+    } catch (err) {
+      return handleServiceError(c, err);
+    }
   }
 );
 

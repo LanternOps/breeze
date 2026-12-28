@@ -52,11 +52,17 @@ describe('device group review counts', () => {
     serve([reviewed]); render(<DeviceGroupsPage />);
     const admitted = await screen.findByTestId('group-admitted-count-g-reviewed');
     const proposed = screen.getByTestId('group-proposed-count-g-reviewed');
-    expect(admitted).toHaveTextContent('5 admitted');
+    // 5 admitted rows, 1 of them proposed for removal: the card counts the 4 its link opens (#14316).
+    expect(admitted).toHaveTextContent('4 admitted');
     expect(proposed).toHaveTextContent('3 proposed');
     expect(readAdmissionStateFromHash(hashOf(admitted))).toBe('admitted');
     expect(readAdmissionStateFromHash(hashOf(proposed))).toBe('proposed');
     expect(referencedGroupId(decodeFilterFromHash(hashOf(admitted)))).toBe('g-reviewed');
+  });
+
+  it('never shows a negative admitted count when removals outnumber admitted rows', async () => {
+    serve([{ ...reviewed, execution: { ...reviewed.execution, admitted: 1, removalProposed: 2 } }]); render(<DeviceGroupsPage />);
+    expect(await screen.findByTestId('group-admitted-count-g-reviewed')).toHaveTextContent('0 admitted');
   });
 
   it('links To review to removals when nothing is proposed', async () => {

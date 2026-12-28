@@ -8,12 +8,18 @@ import { decodeListFilter } from '../shared/list/useListHashState';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { navigateTo } from '@/lib/navigation';
+import { HANDOFF_STORAGE_PREFIX } from '@/lib/selectionHandoff';
 
 // The Fleet posture report's drill-down on the shared device list (#13868).
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
+}));
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/navigation')>()),
+  navigateTo: vi.fn(),
 }));
 vi.mock('@/lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
@@ -92,6 +98,56 @@ beforeEach(() => {
   } as never);
 });
 
+describe('the devices behind "Never scanned" and "Stale scans" (F3)', () => {
+  const NEVER = { field: 'managementPosture.scannedAt', operator: 'isNull' };
+  const STALE = { field: 'managementPosture.scannedAt', operator: 'notWithinLast', value: { amount: 30, unit: 'days' } };
+  const counted = { ...totals, neverScanned: 4, stale: 3 };
+
+  function serveCounts(over: Partial<typeof totals> = {}) {
+    return serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 2 }), (url) => {
+      if (!url.startsWith('/devices/management-posture/summary')) return json({ data: [] });
+      const params = new URLSearchParams(url.split('?')[1]);
+      const data = SUMMARY(params.get('category') ?? 'rmm').data;
+      return json({ data: { ...data, stalenessDays: Number(params.get('stalenessDays')), totals: { ...counted, ...over } } });
+    });
+  }
+
+  it('each count opens the list of its devices, over every organization it counts, and closes it', async () => {
+    const server = serveCounts();
+    render(<FleetPostureReport />);
+    fireEvent.click(await screen.findByTestId('posture-total-never-scanned'));
+    await screen.findByTestId('posture-scan-list-table');
+    const never = lastQuery(server)!;
+    expect(never.filter).toMatchObject({ operator: 'AND', conditions: [NEVER] });
+    expect(never.scope?.orgIds).toBeUndefined();
+    expect(never.include).toEqual([{ name: 'managementPosture', args: { category: 'rmm' } }]);
+    expect(screen.getByTestId('posture-total-never-scanned')).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByTestId('posture-total-never-scanned'));
+    expect(screen.queryByTestId('posture-scan-list-neverScanned')).toBeNull();
+  });
+
+  it('stale uses the window the count was made with, and the organization in the header', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    const server = serveCounts();
+    render(<FleetPostureReport />);
+    await screen.findByTestId('posture-total-stale');
+    fireEvent.change(screen.getByTestId('posture-window-select'), { target: { value: '30' } });
+    await waitFor(() => expect(server.calls.some((c) => c.url.includes('stalenessDays=30'))).toBe(true));
+    fireEvent.click(await screen.findByTestId('posture-total-stale'));
+    await screen.findByTestId('posture-scan-list-table');
+    expect(lastQuery(server)).toMatchObject({ scope: { orgIds: [ORG_A] }, filter: { operator: 'AND', conditions: [STALE] } });
+    expect(screen.getByTestId('posture-scan-list-preset')).toHaveTextContent('Last scan more than 30 days ago');
+  });
+
+  it('a count of 0 opens nothing', async () => {
+    serveCounts({ neverScanned: 0, stale: 0 });
+    render(<FleetPostureReport />);
+    expect((await screen.findByTestId('posture-total-stale')).tagName).toBe('DIV');
+    expect(screen.getByTestId('posture-total-never-scanned').tagName).toBe('DIV');
+  });
+});
+
 describe('FleetPostureReport drill-down on the shared device list', () => {
   it('reads the devices of the clicked product in that organization only', async () => {
     const server = serve();
@@ -104,7 +160,45 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
       filter: { operator: 'AND', conditions: [{ field: 'managementPosture.detected', operator: 'equals', value: true }] },
     });
     expect(legacyCalls(server)).toHaveLength(0);
-    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM (active)');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Datto RMM (Active)');
+  });
+
+  it('offers the actions of the device list on the ticked devices (F4)', async () => {
+    serve();
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    await table();
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    // The scripts of the organization whose devices are ticked, not of the header.
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).startsWith('/scripts') && String(url).includes(`orgId=${ORG_A}`))).toBe(true));
+  });
+
+  it('hands every matching device to the deployment, with the product that chose them (F4)', async () => {
+    const rows = ROWS();
+    serveDeviceList(fetchMock, () => ({ rows, total: 300 }), (url, body) => {
+      if (url.startsWith('/devices/management-posture/summary')) return json(SUMMARY());
+      if (url === '/devices/query/targets' && (body as { countOnly?: boolean }).countOnly) {
+        return json({ counts: { 'deploy-software': { eligible: 300, overCap: false, blockReason: null } } });
+      }
+      return json({ data: [] });
+    });
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    await table();
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    const deploy = await screen.findByTestId(`${LIST}-bulk-action-deploy-software`);
+    await waitFor(() => expect(deploy).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(deploy);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(expect.stringMatching(/^\/software#deploy=@/)));
+    const stored = Object.entries(window.sessionStorage).find(([key]) => key.startsWith(HANDOFF_STORAGE_PREFIX));
+    expect(JSON.parse(stored?.[1] ?? '{}').selection.query).toMatchObject({
+      scope: { orgIds: [ORG_A] },
+      include: [{ name: 'managementPosture', args: { category: 'rmm', product: 'Datto RMM', status: 'active' } }],
+    });
   });
 
   it('a failed read says so with a retry that reads again', async () => {
@@ -126,7 +220,8 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     fireEvent.click((await productRows())[0]!);
     const t = await table();
     const one = within(within(t).getByText('host-1').closest('tr')!);
-    expect(one.getByTestId(`posture-${uuid(1)}-status`)).toHaveTextContent('active');
+    // The status reads as its label (#13852), as the report's own badges do.
+    expect(one.getByTestId(`posture-${uuid(1)}-status`)).toHaveTextContent(/^Active$/);
     expect(one.getByTestId(`posture-${uuid(1)}-version`)).toHaveTextContent('12.4.1');
     expect(one.getByTestId(`posture-${uuid(1)}-scanned`)).toHaveTextContent(
       formatDateTime(new Date(SCANNED), { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
@@ -148,13 +243,14 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     }
   });
 
-  it('offers the projection fields in Add filter', async () => {
+  it('offers the projection fields in Add filter, except the one the preset pins', async () => {
     const server = serve();
     render(<FleetPostureReport />);
     fireEvent.click((await productRows())[0]!);
     await table();
     fireEvent.click(screen.getByTestId('filter-more-button'));
-    expect(screen.getByTestId('filter-add-field-managementPosture.detected')).toHaveTextContent('Product detected');
+    // Every row has the product detected (the preset): the field is not offered (#14316).
+    expect(screen.queryByTestId('filter-add-field-managementPosture.detected')).toBeNull();
     fireEvent.click(screen.getByTestId('filter-add-field-managementPosture.scannedAt'));
     const scannedThisWeek = { field: 'managementPosture.scannedAt', operator: 'withinLast', value: { amount: 7, unit: 'days' } };
     // The list's own filter, sent after the locked preset.

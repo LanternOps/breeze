@@ -13,6 +13,7 @@
     "empty": "Bu kuruluş için henüz Filo Tasarımı yok.",
     "loadError": "Filo Tasarımları yüklenemedi.",
     "detailLoadError": "Bu Filo Tasarımı yüklenemedi.",
+    "detailStale": "Bu tasarım yeniden okunamadı, bu yüzden burada gördükleriniz güncel olmayabilir.",
     "loadingDesign": "Tasarım yükleniyor…",
     "downloadPdf": "PDF İndir",
     "downloadFailed": "PDF indirilemedi.",
@@ -61,7 +62,13 @@
         "actPrerequisitesNotMet": "Tasarımcı aracısının çalışabilmesi için bir alıcıya ihtiyacı var. Ayarlar → Yapay Zekâ Aracıları altında bir alıcı ekleyin.",
         "invalidRecipients": "Hesabınız tasarımcının alıcısı olarak ayarlanamadı. Ayarlar → Yapay Zekâ Aracıları altında bir alıcı ekleyin."
       }
-    }
+    },
+    "evidenceTruncated": "Kanıtlar kısaltıldı — bu tasarım tüm filoyu görmedi.",
+    "sitesLoadError": "Sahalar yüklenemedi.",
+    "runFailed": "Çalıştırma bir Filo Tasarımı üretmeden sona erdi.",
+    "openRun": "Çalıştırmayı aç",
+    "openDesign": "Bu tasarımı aç",
+    "newestOnly": "Yalnızca en yeni {{count}} tasarım gösteriliyor."
   },
   "sections": {
     "found": "Neler bulundu",
@@ -76,9 +83,15 @@
   "items": {
     "none": "Burada hiçbir şey yok.",
     "applied": "Uygulandı",
+    "unnamedDevice": "Bir cihaz",
+    "functionGroup": "“{{name}}” cihaz grubu",
+    "functionPolicy": "“{{name}}” ilkesi",
     "findingCount": "{{title}} — {{count}} cihaz",
     "functionMeta": "{{count}} cihaz · %{{pct}} güven",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Bu rolden emin değil: {{role}}",
+    "unreachableCount_one": "{{count}} cihaza ulaşılamadı",
+    "unreachableCount_other": "{{count}} cihaza ulaşılamadı"
   },
   "automation": {
     "showContent": "Betik içeriğini göster"
@@ -125,11 +138,20 @@
   "result": {
     "applied": "{{count}} öğe uygulandı.",
     "skipped": "Zaten uygulanmış {{count}} öğe atlandı.",
-    "partial": "Kısmen uygulandı — {{step}}. adımda başarısız oldu: {{reason}}",
+    "partial": "Tasarımın yalnızca bir kısmı uygulandı.",
+    "stoppedAt": {
+      "groups": "İşlem cihaz gruplarında durdu: hiçbiri oluşturulmadı veya değiştirilmedi, sonrakiler de uygulanmadı.",
+      "policies": "İşlem izleme ilkelerinde durdu: hiçbiri oluşturulmadı veya değiştirilmedi, sonrakiler de uygulanmadı.",
+      "scripts": "İşlem betiklerde durdu: hiçbiri oluşturulmadı, sonrakiler de uygulanmadı.",
+      "roles": "İşlem rol düzeltmelerinde durdu: hiçbiri yapılmadı.",
+      "other": "Geri kalanı uygulanamadı."
+    },
     "rollback": "Uygulananları geri al",
     "rollbackDone": "{{count}} öğe geri alındı.",
     "rollbackRefused": "Bazı öğeler geri alınamadı:",
-    "close": "Kapat"
+    "close": "Kapat",
+    "rollbackConfirmTitle": "Bu tasarım geri alınsın mı?",
+    "rollbackConfirmBody": "Bu tasarımın belirlediği cihaz grupları, ilkeler ve roller geri alınır. O zamandan beri değişenler olduğu gibi kalır, oluşturulan betikler kitaplıkta kalır."
   },
   "errors": {
     "genericPreview": "Bu Filo Tasarımının önizlemesi başarısız oldu.",
@@ -140,6 +162,24 @@
     "no_designer_agent": "Bu kuruluş için yapılandırılmış bir tasarımcı ajan yok.",
     "not_found": "Bu Filo Tasarımı bulunamadı.",
     "scripts_write_required": "Betik oluşturmak için Betikler yazma izni gerekir. Önerilen betiklerin seçimini kaldırın veya bir yöneticiden isteyin."
+  },
+  "reasons": {
+    "notInDesign": "bu tasarımın parçası değil",
+    "olderFormat": "eski bir biçimde yazılmış; uygulamak için yeni bir tasarım oluşturun",
+    "functionNotSelected": "ait olduğu işlev seçili değil",
+    "retiredGone": "artık ilkesinde yer almıyor",
+    "partnerWide": "tüm kuruluşlar için olan bir ilkede; hesabınız bu ilkeyi değiştiremez",
+    "sourceRetired": "artık buradan değiştirilemeyen eski bir izleme türünü kullanıyor",
+    "scriptNotAllowed": "hesabınız bu kuruluş için betik oluşturamaz",
+    "scriptInvalid": "betik geçerli değil",
+    "scriptSecret": "betik gizli bir değişken kullanıyor; bir tasarım bunu yapamaz",
+    "deviceGone": "cihaz artık yok",
+    "unknownRole": "önerilen rol Breeze tarafından bilinmiyor",
+    "roleByHand": "rolü elle ayarlanmış",
+    "changedSince": "tasarım uygulandıktan sonra değiştirildi veya bu olasılık dışlanamıyor",
+    "groupInUse": "cihaz grubunda artık başka cihazlar da var",
+    "policyGone": "ilkesi artık yok",
+    "needsScriptsWrite": "Betikler yazma izni gerekir"
   },
   "drift": {
     "banner": "{{date}} tarihinde uygulanan tasarımdan bu yana sapma: {{missing}} eksik, {{extra}} fazla, {{changed}} değişmiş.",
@@ -156,6 +196,21 @@
       "item": "Öğe",
       "scope": "İşlev / ilke",
       "detail": "Ayrıntı"
+    },
+    "kinds": {
+      "watch": "İzleme",
+      "rule": "Kural",
+      "assignment": "Atama",
+      "group_member": "Grup üyesi"
+    },
+    "fields": {
+      "enabled": "Etkin",
+      "severity": "Önem derecesi",
+      "cooldownMinutes": "Bekleme süresi (dakika)"
+    },
+    "values": {
+      "on": "Evet",
+      "off": "Hayır"
     }
   },
   "evidence": {

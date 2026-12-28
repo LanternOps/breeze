@@ -1,7 +1,9 @@
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { EndpointMessageDetail, EndpointMessageDeliveryStatus } from '@/lib/endpointMessages';
 import { DeviceCell } from '@/components/shared/list';
-import { SeverityBadge, StatusSummary } from './messageBadges';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { RetractBadge, SeverityBadge, StatusSummary } from './messageBadges';
 
 export interface EndpointMessageDetailViewProps {
   detail: EndpointMessageDetail;
@@ -13,7 +15,7 @@ export interface EndpointMessageDetailViewProps {
 
 const RESENDABLE: EndpointMessageDeliveryStatus[] = ['failed', 'expired'];
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : null);
+const fmt = (iso: string | null) => (iso ? formatDateTime(iso) : null);
 
 export default function EndpointMessageDetailView({ detail, canSend, busy, onRetract, onResend }: EndpointMessageDetailViewProps) {
   const { t } = useTranslation('devices');
@@ -32,9 +34,9 @@ export default function EndpointMessageDetailView({ detail, canSend, busy, onRet
             <span>{t('endpointMessages.history.fields.sent')}: {fmt(detail.createdAt)}</span>
             <span>{t('endpointMessages.history.fields.expires')}: {fmt(detail.expiresAt)}</span>
             {detail.requiresAck && <span>{t('endpointMessages.history.fields.requiresAck')}</span>}
-            {retracted && <span className="rounded bg-muted px-1.5 py-0.5 font-medium">{t('endpointMessages.history.badgeRetracted')}</span>}
+            <RetractBadge message={detail} />
           </div>
-          <StatusSummary counts={detail.statusCounts} />
+          <StatusSummary message={detail} />
         </div>
         <div className="flex gap-2">
           {showResend && (
@@ -90,21 +92,31 @@ export default function EndpointMessageDetailView({ detail, canSend, busy, onRet
             </thead>
             <tbody className="divide-y">
               {detail.deliveries.map((d) => {
+                // The delivery is marked retracted when it was asked; the device answers later.
+                const openRetract = d.status === 'retracted' && d.retractState !== 'confirmed' ? d.retractState ?? 'unknown' : null;
                 const times: Array<[string, string | null]> = [
                   [t('endpointMessages.history.fields.delivered'), fmt(d.deliveredAt)],
                   [t('endpointMessages.history.fields.displayed'), fmt(d.displayedAt)],
                   [t('endpointMessages.history.fields.acknowledged'), fmt(d.acknowledgedAt)],
                   [t('endpointMessages.history.fields.dismissed'), fmt(d.dismissedAt)],
-                  [t('endpointMessages.history.fields.retracted'), fmt(d.retractedAt)],
+                  [openRetract ? t('endpointMessages.history.badgeRetractRequested') : t('endpointMessages.history.fields.retracted'), fmt(d.retractedAt)],
                 ];
                 return (
                   <tr key={d.id} data-testid={`endpoint-delivery-row-${d.id}`} className="align-top">
                     <td className="px-3 py-2 font-medium">
-                      <DeviceCell device={{ id: d.deviceId, name: d.hostname ?? d.deviceId }} showOrg={false} />
+                      <DeviceCell device={{ id: d.deviceId, name: deviceDisplayLabel(d.displayName, d.hostname, d.deviceId), hostname: d.hostname }} showOrg={false} />
                     </td>
-                    <td className="px-3 py-2">{t(/* i18n-dynamic */ `endpointMessages.history.statuses.${d.status}`)}</td>
+                    <td className="px-3 py-2">
+                      {openRetract
+                        ? t(/* i18n-dynamic */ `endpointMessages.history.retractStates.${openRetract}`)
+                        : t(/* i18n-dynamic */ `endpointMessages.history.statuses.${d.status}`)}
+                    </td>
                     <td className="px-3 py-2">{d.surface ? (d.surface === 'assist' ? t('endpointMessages.history.surface.assist') : t('endpointMessages.history.surface.native')) : '-'}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{d.errorCode ?? '-'}</td>
+                    {openRetract === 'failed' ? (
+                      <td className="px-3 py-2 text-xs">{t('endpointMessages.history.retractStates.failedHint')}</td>
+                    ) : (
+                      <td className="px-3 py-2 font-mono text-xs">{d.errorCode ?? '-'}</td>
+                    )}
                     <td className="px-3 py-2 text-xs text-muted-foreground">
                       {times.filter(([, v]) => v).map(([label, v]) => (
                         <div key={label}>{label}: {v}</div>

@@ -100,6 +100,8 @@ type MFASettingsProps = {
   phoneVerified?: boolean;
   phoneLast4?: string;
   smsAllowed?: boolean;
+  /** The policy was read and refuses SMS codes; absent while that is not known. */
+  smsDisallowed?: boolean;
   qrCodeDataUrl?: string;
   /**
    * #5319: the base32 TOTP secret the `/auth/mfa/setup` response already
@@ -166,6 +168,7 @@ export default function MFASettings({
   phoneVerified = false,
   phoneLast4,
   smsAllowed = false,
+  smsDisallowed = false,
   qrCodeDataUrl,
   totpSecret,
   recoveryCodes,
@@ -784,8 +787,12 @@ export default function MFASettings({
 
         <div className="rounded-md border bg-muted/30 p-4 text-sm">
           <p>
-            {t('mFASettings.sMSCodesWillBeSentToYourVerifiedPhoneNumberEndingIn')}{' '}
-            <span className="font-mono font-medium">{localPhoneLast4 || phoneLast4 || '****'}</span>.
+            {localPhoneLast4 || phoneLast4 ? (
+              <>
+                {t('mFASettings.sMSCodesWillBeSentToYourVerifiedPhoneNumberEndingIn')}{' '}
+                <span className="font-mono font-medium">{localPhoneLast4 || phoneLast4}</span>.
+              </>
+            ) : t('mFASettings.smsWillBeSentToVerifiedPhone')}
           </p>
         </div>
 
@@ -930,8 +937,9 @@ export default function MFASettings({
           ) : null}
         </div>
 
-        {/* SMS codes row — only visible if org allows SMS */}
-        {smsAllowed && (
+        {/* SMS codes row — where the organization allows SMS, and always for
+            somebody who signs in with it: it is their second factor. */}
+        {(smsAllowed || currentMethod === 'sms') && (
           <div className="flex items-center justify-between rounded-md border bg-muted/30 p-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
@@ -951,11 +959,21 @@ export default function MFASettings({
               </div>
               <p className="text-xs text-muted-foreground">
                 {currentMethod === 'sms'
-                  ? t('mFASettings.smsSentToPhone', { last4: localPhoneLast4 || phoneLast4 || '****' })
+                  ? phoneLast4 || localPhoneLast4
+                    ? t('mFASettings.smsSentToPhone', { last4: phoneLast4 || localPhoneLast4 })
+                    : t('mFASettings.smsSentToVerifiedPhone')
                   : t('mFASettings.receiveVerificationCodesViaSMSAsABackup')}
               </p>
             </div>
-            {currentMethod === 'sms' ? (
+            {currentMethod === 'sms' && smsDisallowed ? (
+              // No code can be sent any more, so this factor cannot be turned off here.
+              <p className="max-w-56 text-xs text-muted-foreground" data-testid="mfa-sms-not-allowed">
+                {t('mFASettings.smsNoLongerAllowed')}</p>
+            ) : currentMethod === 'sms' && passkeyCount > 0 ? (
+              // The API refuses /mfa/disable while passkeys remain.
+              <p className="max-w-56 text-xs text-muted-foreground" data-testid="mfa-sms-passkeys-first">
+                {t('mFASettings.smsPasskeysFirst')}</p>
+            ) : currentMethod === 'sms' ? (
               <button
                 type="button"
                 onClick={() => {
@@ -1318,6 +1336,18 @@ export default function MFASettings({
               ? t('mFASettings.enterThe6DigitCodeSentToYourPhone')
               : t('mFASettings.enterThe6DigitCodeFromYourAuthenticatorApp')}
           </p>
+          {/* Opening this view sends nothing; the code has to be asked for. */}
+          {currentMethod === 'sms' && (
+            <button
+              type="button"
+              data-testid="mfa-disable-send-sms"
+              onClick={() => { void onSendRecoveryStepUpCode?.(); }}
+              disabled={isLoading}
+              className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {t('mFASettings.sendVerificationCode', { defaultValue: 'Send verification code' })}
+            </button>
+          )}
         </div>
 
         {isPasswordless ? renderSsoManageProof() : (
@@ -1339,6 +1369,7 @@ export default function MFASettings({
         )}
 
         {renderError()}
+        {currentMethod === 'sms' && renderSuccess()}
 
         <div className="flex flex-wrap items-center justify-end gap-3">
           <button

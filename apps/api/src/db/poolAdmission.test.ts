@@ -8,6 +8,7 @@ import {
   interactiveReserveFor,
   nestedReserveFor,
   registerRequestPoolAdmission,
+  requestPoolReserveWarnings,
   resolvePoolLaneConfig,
   __resetRequestPoolAdmissionForTests,
   type AcquireOptions,
@@ -1242,5 +1243,85 @@ describe('resolvePoolLaneConfig (#8840)', () => {
     expect(explicit.warnings[0]).toContain('DB_POOL_INTERACTIVE_RESERVE');
     expect(resolvePoolLaneConfig({ BREEZE_ROLE: 'api' }, 35, 1).interactiveReserve).toBe(7);
     expect(resolvePoolLaneConfig({ BREEZE_ROLE: 'all' }, 35, 1).interactiveReserve).toBe(7);
+  });
+});
+
+describe('requestPoolReserveWarnings (#13656 W5p)', () => {
+  function warningsFor(env: NodeJS.ProcessEnv, permits: number): string[] {
+    const nestedReserve = nestedReserveFor(permits);
+    const { interactiveReserve } = resolvePoolLaneConfig(env, permits, nestedReserve);
+    return requestPoolReserveWarnings({ env, permits, nestedReserve, interactiveReserve });
+  }
+  const smallPool = (lines: string[]) => lines.filter((l) => l.includes('console-serving process'));
+
+  it('a non-worker process with DB_POOL_MAX below 10 warns that the pre-auth cap is 1 and R is below 2', () => {
+    for (const role of [undefined, 'api', 'all']) {
+      const lines = smallPool(warningsFor(role ? { BREEZE_ROLE: role } : {}, 9));
+      expect(lines, `role ${role ?? '(unset)'}`).toHaveLength(1);
+      expect(lines[0]).toContain('DB_POOL_MAX=9');
+      expect(lines[0]).toContain('pre-auth cap 1');
+      expect(lines[0]).toMatch(/interactive reserve 1\b/);
+      expect(lines[0]).toContain('reserve is below 2');
+      expect(lines[0]).toContain('below 10');
+    }
+  });
+
+  it('a worker with P below 10 does not warn', () => {
+    expect(warningsFor({ BREEZE_ROLE: 'worker' }, 9)).toEqual([]);
+    expect(warningsFor({ BREEZE_ROLE: ' Worker ' }, 5)).toEqual([]);
+  });
+
+  it('warns on P below 10 even when an explicit reserve is 2 or more', () => {
+    const lines = smallPool(warningsFor({ DB_POOL_INTERACTIVE_RESERVE: '3' }, 9));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('below 10');
+    expect(lines[0]).not.toContain('reserve is below 2');
+  });
+
+  it('warns when an explicit reserve gives R below 2 on a pool of 10 or more', () => {
+    const lines = smallPool(warningsFor({ DB_POOL_INTERACTIVE_RESERVE: '1' }, 15));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('interactive reserve 1');
+    expect(lines[0]).not.toContain('below 10');
+  });
+
+  it('is silent at the default pool size and at P = 10', () => {
+    expect(warningsFor({}, 30)).toEqual([]);
+    expect(warningsFor({ BREEZE_ROLE: 'api' }, 10)).toEqual([]);
+  });
+
+  it('R = 0 keeps its own warning and does not claim a pre-auth cap of 1 (R = 0 removes the cap)', () => {
+    const tiny = warningsFor({}, 4);
+    expect(tiny.some((l) => l.includes('leaves no interactive reserve'))).toBe(true);
+    expect(smallPool(tiny)).toEqual([]);
+    const killSwitch = warningsFor({ DB_POOL_INTERACTIVE_RESERVE: '0' }, 9);
+    expect(killSwitch.some((l) => l.includes('kill switch'))).toBe(true);
+    expect(smallPool(killSwitch)).toEqual([]);
+  });
+
+  it('keeps the nested-reserve warning for pools below 3', () => {
+    expect(warningsFor({}, 2).some((l) => l.includes('no nested-escalation reserve'))).toBe(true);
+  });
+});
+
+describe('scripts/check-db-connection-budget.mjs mirrors the lane rule (#13656 W5p)', () => {
+  it('computes the same nested reserve, default reserve and effective reserve as the API', async () => {
+    const scriptUrl = new URL('../../../../scripts/check-db-connection-budget.mjs', import.meta.url).href;
+    const script = (await import(scriptUrl)) as {
+      nestedReserveFor: (p: number) => number;
+      interactiveReserveFor: (p: number) => number;
+      effectiveInteractiveReserve: (p: number, raw: string, role: string) => { reserve: number };
+    };
+    for (let permits = 1; permits <= 80; permits += 1) {
+      expect(script.nestedReserveFor(permits), `nested P=${permits}`).toBe(nestedReserveFor(permits));
+      expect(script.interactiveReserveFor(permits), `default P=${permits}`).toBe(interactiveReserveFor(permits));
+      for (const raw of ['', '0', '1', '2', '3', '7', String(permits - 2), String(permits), 'x', '-1', ' 4 ']) {
+        for (const role of ['api', 'all', 'worker']) {
+          const api = resolvePoolLaneConfig({ DB_POOL_INTERACTIVE_RESERVE: raw, BREEZE_ROLE: role }, permits, nestedReserveFor(permits));
+          expect(script.effectiveInteractiveReserve(permits, raw, role).reserve, `P=${permits} raw=${raw} role=${role}`)
+            .toBe(api.interactiveReserve);
+        }
+      }
+    }
   });
 });

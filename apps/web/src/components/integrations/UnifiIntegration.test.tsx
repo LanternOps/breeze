@@ -1,22 +1,26 @@
 import {
+  act,
   render,
   screen,
   waitFor,
   fireEvent,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UnifiIntegration from "./UnifiIntegration";
 import SyncHistoryCard from "./unifi/SyncHistoryCard";
 import type { SyncRun } from "./unifi/unifiTypes";
 import { fetchWithAuth } from "../../stores/auth";
+import { showToast } from "../shared/Toast";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
 }));
+vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(() => ({ scope: "partner" })),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner" } }),
   loginPathWithNext: vi.fn(() => "/login"),
 }));
 
@@ -73,6 +77,83 @@ function routeFetch(telemetry: Response) {
 }
 
 afterEach(() => vi.clearAllMocks());
+
+describe("UnifiIntegration site mapping when the hosts fetch fails", () => {
+  function routeHostsFailure(hostsRes: Response) {
+    routeFetch(res({}, false, 500));
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, ...rest: unknown[]) =>
+      url === "/unifi/hosts"
+        ? Promise.resolve(hostsRes)
+        : (base as (u: string, ...r: unknown[]) => Promise<Response>)(url, ...rest),
+    );
+  }
+
+  it("an auth failure names the rejected keys and points to the API keys card", async () => {
+    routeHostsFailure(
+      res(
+        {
+          success: false,
+          message: "unauthorized",
+          reason: "auth_failed",
+          keys: [
+            { id: "k1", label: "Independent", authFailure: true },
+            { id: "k2", label: "Fabric", authFailure: true },
+          ],
+        },
+        false,
+        502,
+      ),
+    );
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toContain("Independent");
+    expect(box.textContent).toContain("Fabric");
+    expect(box.textContent).toMatch(/rejected/i);
+    expect(box.textContent).toMatch(/API keys/i);
+    expect(box.textContent?.trim().toLowerCase()).not.toBe("unauthorized");
+    expect(box.textContent).not.toMatch(/^unauthorized$/i);
+    expect(within(box).getByTestId("unifi-mapping-error-keys-link")).toBeInTheDocument();
+  });
+
+  it("any other failure says the hosts could not be loaded, never the bare API word", async () => {
+    routeHostsFailure(
+      res(
+        {
+          success: false,
+          message: "unauthorized",
+          reason: "unavailable",
+          keys: [{ id: "k1", label: "Independent", authFailure: false }],
+        },
+        false,
+        502,
+      ),
+    );
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toMatch(/could not be loaded/i);
+    expect(box.textContent).not.toMatch(/unauthorized/i);
+    expect(box.textContent).not.toContain("Independent");
+    expect(screen.getByTestId("unifi-mapping-refresh")).toBeInTheDocument();
+  });
+
+  it("a 4xx refusal keeps its own first-party message", async () => {
+    routeHostsFailure(
+      res({ success: false, message: "Reconnect the integration." }, false, 400),
+    );
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toContain("Reconnect the integration.");
+  });
+
+  it("an older body with only a message still shows the generic text", async () => {
+    routeHostsFailure(res({ success: false, message: "unauthorized" }, false, 502));
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toMatch(/could not be loaded/i);
+    expect(box.textContent).not.toMatch(/unauthorized/i);
+  });
+});
 
 describe("UnifiIntegration connection-type chooser (not connected)", () => {
   it("offers cloud + self-hosted modes, and selecting self-hosted reveals the account label + Connect button", async () => {
@@ -989,5 +1070,301 @@ describe("UnifiIntegration collector agent location default", () => {
       expect((screen.getByTestId("unifi-controller-url") as HTMLInputElement).value).toBe(""),
     );
     expect(siteSelect().value).toBe("site-int");
+  });
+});
+
+describe("UnifiIntegration: mappings that were not read, and disconnect", () => {
+  const SAVED = {
+    id: "map-1", unifiHostId: "h1", unifiSiteId: "s1", unifiHostName: "Console",
+    unifiSiteName: "Main", siteId: "site-1", orgId: "org-1",
+  };
+  const putBodies = () =>
+    fetchMock.mock.calls
+      .filter((c) => c[0] === "/unifi/mappings" && (c[1] as RequestInit | undefined)?.method === "PUT")
+      .map((c) => JSON.parse((c[1] as RequestInit).body as string));
+
+  function route(connectionType: "cloud" | "self_hosted", mappings: () => Response | Promise<Response>) {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/unifi")
+        return Promise.resolve(res({ connected: true, status: "connected", connectionType }));
+      if (url.startsWith("/orgs/sites"))
+        return Promise.resolve(res({ data: [{ id: "site-1", name: "HQ", orgId: "org-1" }] }));
+      if (url.startsWith("/orgs/organizations"))
+        return Promise.resolve(res({ data: [{ id: "org-1", name: "Acme" }] }));
+      if (url === "/unifi/mappings" && init?.method === "PUT") return Promise.resolve(res({ success: true }));
+      if (url === "/unifi/mappings") return Promise.resolve(mappings());
+      if (url === "/unifi/collectors") return Promise.resolve(res({ collectors: [] }));
+      if (url === "/unifi/sync-runs") return Promise.resolve(res({ runs: [] }));
+      if (url.startsWith("/devices")) return Promise.resolve(res(devicesBody([])));
+      if (url === "/unifi/hosts")
+        return Promise.resolve(res({ hosts: [{ id: "h1", name: "Console", sites: [{ id: "s1", name: "Main" }] }] }));
+      if (url === "/unifi/controller-sites")
+        return Promise.resolve(res({ sites: [
+          { collectorId: "h1", localSiteId: "s1", name: "Main", mapped: true },
+          { collectorId: "h1", localSiteId: "s2", name: "Annex", mapped: false },
+        ] }));
+      return Promise.resolve(res({ success: true }));
+    });
+  }
+
+  it.each([
+    ["cloud", "unifi-mapping"],
+    ["self_hosted", "unifi-controller-mapping"],
+  ] as const)("%s: a failed read shows the error with Retry, no picker and no Save", async (type, prefix) => {
+    let mappings = () => res({ error: "boom" }, false, 500);
+    route(type, () => mappings());
+    render(<UnifiIntegration />);
+    expect(await screen.findByTestId(`${prefix}-load-error`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${prefix}-save`)).toBeNull();
+    expect(screen.queryAllByTestId(`${prefix}-select`)).toHaveLength(0);
+
+    mappings = () => res({ mappings: [SAVED] });
+    fireEvent.click(screen.getByTestId(`${prefix}-load-error-retry`));
+    const selects = await screen.findAllByTestId(`${prefix}-select`);
+    expect(selects[0]).toHaveValue("site-1");
+    expect(putBodies()).toEqual([]);
+  });
+
+  it("a network failure of the reads leaves no mapping form either", async () => {
+    route("self_hosted", () => Promise.reject(new Error("down")));
+    render(<UnifiIntegration />);
+    expect(await screen.findByTestId("unifi-controller-mapping-load-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("unifi-controller-mapping-save")).toBeNull();
+  });
+
+  it("self-hosted: Save names the mapping that was cleared and nothing else", async () => {
+    const other = { ...SAVED, id: "map-gone", unifiSiteId: "not-listed" };
+    route("self_hosted", () => res({ mappings: [SAVED, other] }));
+    render(<UnifiIntegration />);
+    const selects = await screen.findAllByTestId("unifi-controller-mapping-select");
+    await waitFor(() => expect(selects[0]).toHaveValue("site-1"));
+    fireEvent.change(selects[0]!, { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("unifi-controller-mapping-save"));
+    await waitFor(() => expect(putBodies()).toHaveLength(1));
+    expect(putBodies()[0]).toEqual({ mappings: [], removeMappingIds: ["map-1"] });
+  });
+
+  it("Disconnect asks first and names what is deleted", async () => {
+    route("cloud", () => res({ mappings: [SAVED] }));
+    const posts = () => fetchMock.mock.calls.filter((c) => c[0] === "/unifi/disconnect");
+    render(<UnifiIntegration />);
+    fireEvent.click(await screen.findByTestId("unifi-disconnect"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/API keys/i);
+    expect(dialog).toHaveTextContent(/site mappings/i);
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("unifi-disconnect"));
+    fireEvent.click(await screen.findByTestId("unifi-disconnect-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+});
+
+describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
+  const BEFORE = { connected: true, status: "connected", lastSyncAt: "2026-06-18T12:00:00.000Z", lastSyncStatus: "success", lastSyncError: null };
+  const COLLECTOR = {
+    id: "col-1", unifiHostId: "host:1", siteId: "site-1", collectorDeviceId: "agent-1", controllerUrl: "https://192.0.2.1",
+    isEnabled: true, status: "connected", firmwareOk: true, lastPollAt: null, lastPollStatus: null, lastPollError: null,
+  };
+  let status: Record<string, unknown>;
+  let runs: unknown[];
+  let deleteAnswer: Response;
+  const run = (over: Record<string, unknown> = {}) => ({
+    id: "run-1", startedAt: "2026-06-19T12:00:00.000Z", trigger: "manual", status: "success", error: null,
+    hostsSeen: 1, devicesCreated: 0, devicesUpdated: 0, devicesUnchanged: 0, devicesRemoved: 0, ...over,
+  });
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const said = (message: string) => vi.mocked(showToast).mock.calls.some(([toast]) => toast.message === message);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    status = BEFORE;
+    runs = [];
+    deleteAnswer = res({ success: true });
+    routeFetch(res({ devices: [], clients: [] }));
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => {
+      if (url === "/unifi") return Promise.resolve(res(status));
+      if (url === "/unifi/sync") return Promise.resolve(res({ success: true }));
+      if (url === "/unifi/sync-runs") return Promise.resolve(res({ runs }));
+      if (url === "/unifi/collectors") return Promise.resolve(res({ collectors: [COLLECTOR, { ...COLLECTOR, id: "col-3", unifiHostId: "host-3", controllerUrl: "https://192.0.2.3" }] }));
+      if (init?.method === "DELETE") return Promise.resolve(deleteAnswer);
+      if (url === "/unifi/hosts")
+        return Promise.resolve(res({
+          hosts: [
+            { id: "host:1", name: "UDM Pro", model: "UDMPRO", sites: [{ id: "s1", name: "Main" }] },
+            { id: "host-2", name: "UDM Annex", model: "UDM", sites: [] },
+            { id: "host-3", name: "UDM Depot", model: "UDM", sites: [] },
+          ],
+        }));
+      return base(url, init);
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const syncEnds = async (next: Record<string, unknown>) => {
+    fireEvent.click(await screen.findByTestId("unifi-sync"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: "UniFi sync started" })));
+    expect(screen.getByTestId("unifi-sync")).toBeDisabled();
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:00:00.000Z", ...next };
+    runs = [run({ status: next.lastSyncStatus ?? "success", error: next.lastSyncError ?? null })];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+  };
+
+  it("waits for the sync, shows its result and keeps what was typed", async () => {
+    render(<UnifiIntegration />);
+    const urls = await screen.findAllByTestId("unifi-collector-url");
+    await waitFor(() => expect(urls[2]).toHaveValue("https://192.0.2.3"));
+    fireEvent.change(urls[2]!, { target: { value: "https://192.0.2.9" } });
+    expect(screen.getByTestId("unifi-history-empty")).toBeInTheDocument();
+
+    await syncEnds({});
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success", message: "UniFi sync finished" })));
+    expect(screen.getAllByTestId("unifi-history-row")).toHaveLength(1);
+    expect(screen.getAllByTestId("unifi-collector-url")[2]).toHaveValue("https://192.0.2.9");
+    expect(screen.getByTestId("unifi-sync")).toBeEnabled();
+  });
+
+  it.each([
+    [{ lastSyncStatus: "failed", lastSyncError: "Console offline" }, "error", "UniFi sync failed: Console offline"],
+    [{ lastSyncStatus: "partial", lastSyncError: "One key failed" }, "warning", "UniFi sync finished with gaps: One key failed"],
+  ])("says how a sync ended that did not go well: %o", async (next, type, message) => {
+    render(<UnifiIntegration />);
+    await syncEnds(next);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type, message })));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: "UniFi sync finished" }));
+  });
+
+  it("waits for the requested sync when a scheduled one ends first", async () => {
+    runs = [run({ id: "old-manual" })];
+    render(<UnifiIntegration />);
+    fireEvent.click(await screen.findByTestId("unifi-sync"));
+    await waitFor(() => expect(said("UniFi sync started")).toBe(true));
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:00:00.000Z", lastSyncStatus: "failed", lastSyncError: "Scheduled trouble" };
+    runs = [run({ id: "sched", trigger: "scheduled", status: "failed", error: "Scheduled trouble" }), run({ id: "old-manual" })];
+    await wait(6100);
+    expect(screen.getByTestId("unifi-sync")).toBeDisabled();
+    expect(said("UniFi sync failed: Scheduled trouble")).toBe(false);
+
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:01:00.000Z" };
+    runs = [run({ id: "new-manual" }), ...runs];
+    await wait(3100);
+    await waitFor(() => expect(said("UniFi sync finished")).toBe(true));
+    expect(screen.getAllByTestId("unifi-history-row")).toHaveLength(3);
+  });
+
+  it("does not take a sync that ended before the click for the new one when the reads before the click fail", async () => {
+    render(<UnifiIntegration />);
+    const button = await screen.findByTestId("unifi-sync");
+    await screen.findByTestId("unifi-history-empty");
+    await screen.findAllByTestId("unifi-collector-url");
+    // A sync of the last minutes, since the page was opened.
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T11:59:00.000Z" };
+    runs = [run({ id: "minutes-ago" })];
+    const base = fetchMock.getMockImplementation()!;
+    let posted = false;
+    fetchMock.mockImplementation((url, init) => {
+      if (url === "/unifi/sync") posted = true;
+      if (!posted && (url === "/unifi" || url === "/unifi/sync-runs")) return Promise.resolve(res({ error: "busy" }, false, 503));
+      return base(url, init);
+    });
+    fireEvent.click(button);
+    await waitFor(() => expect(said("UniFi sync started")).toBe(true));
+    await wait(6100);
+    expect(said("UniFi sync finished")).toBe(false);
+
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:01:00.000Z" };
+    runs = [run({ id: "new-manual" }), ...runs];
+    await wait(3100);
+    await waitFor(() => expect(said("UniFi sync finished")).toBe(true));
+  });
+
+  it("reports a sync that failed without leaving a row in the history", async () => {
+    render(<UnifiIntegration />);
+    fireEvent.click(await screen.findByTestId("unifi-sync"));
+    await waitFor(() => expect(said("UniFi sync started")).toBe(true));
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:00:00.000Z", lastSyncStatus: "failed", lastSyncError: "Could not be saved" };
+    await wait(3100);
+    await waitFor(() => expect(said("UniFi sync failed: Could not be saved")).toBe(true));
+  });
+
+  it("does not call a sync finished when UniFi was disconnected elsewhere", async () => {
+    render(<UnifiIntegration />);
+    await screen.findByTestId("unifi-sync");
+    fireEvent.click(screen.getByTestId("unifi-sync"));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    status = { connected: false };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(await screen.findByTestId("unifi-connect-mode")).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: "UniFi sync finished" }));
+  });
+
+  it("leaves the telemetry on the site picked while a collector was being removed", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let removed: (r: Response) => void = () => undefined;
+    fetchMock.mockImplementation((url, init) => {
+      if (init?.method === "DELETE") return new Promise<Response>((resolve) => { removed = resolve; });
+      if (String(url).startsWith("/orgs/sites"))
+        return Promise.resolve(res({ data: [{ id: "site-1", name: "HQ", orgId: "org-1" }, { id: "site-2", name: "Annex", orgId: "org-1" }] }));
+      return base(url, init);
+    });
+    render(<UnifiIntegration />);
+    fireEvent.click((await screen.findAllByTestId("unifi-collector-remove"))[0]!);
+    const picker = await screen.findByTestId("unifi-telemetry-site");
+    await waitFor(() => expect(within(picker).getByRole("option", { name: /Annex/ })).toBeInTheDocument());
+    fireEvent.change(picker, { target: { value: "site-1" } });
+    fireEvent.click(await screen.findByTestId("unifi-collector-remove-confirm"));
+    fireEvent.change(picker, { target: { value: "site-2" } });
+    await act(async () => removed(res({ success: true })));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(picker).toHaveValue("site-2");
+  });
+
+  it("removes a collector after a question that names the console and says what stops", async () => {
+    render(<UnifiIntegration />);
+    const rows = await screen.findAllByTestId("unifi-collector-row");
+    // Only a console that has a collector offers it.
+    await waitFor(() => expect(within(rows[0]!).getByTestId("unifi-collector-remove")).toBeInTheDocument());
+    expect(within(rows[1]!).queryByTestId("unifi-collector-remove")).toBeNull();
+    fireEvent.change(within(rows[2]!).getByTestId("unifi-collector-url"), { target: { value: "https://192.0.2.9" } });
+
+    fireEvent.click(within(rows[0]!).getByTestId("unifi-collector-remove"));
+    const question = await screen.findByTestId("unifi-collector-remove-dialog");
+    expect(question).toHaveTextContent("Breeze stops reading the controller at https://192.0.2.1 for UDM Pro.");
+    for (const text of ["network map data", "deleted"]) expect(question).toHaveTextContent(text);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId("unifi-collector-remove-confirm"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/unifi/collectors/host%3A1", { method: "DELETE" }));
+    await waitFor(() => expect(screen.getAllByTestId("unifi-collector-remove")).toHaveLength(1));
+    const after = screen.getAllByTestId("unifi-collector-url");
+    expect(after[0]).toHaveValue("");
+    expect(after[2]).toHaveValue("https://192.0.2.9");
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success", message: "Deep telemetry removed from UDM Pro" }));
+  });
+
+  it("keeps the collector when the server refuses to remove it, and when the question is cancelled", async () => {
+    deleteAnswer = res({ error: "Not allowed" }, false, 403);
+    render(<UnifiIntegration />);
+    fireEvent.click((await screen.findAllByTestId("unifi-collector-remove"))[0]!);
+    await screen.findByTestId("unifi-collector-remove-dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(0);
+
+    fireEvent.click(screen.getAllByTestId("unifi-collector-remove")[0]!);
+    fireEvent.click(await screen.findByTestId("unifi-collector-remove-confirm"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not allowed" })));
+    expect(screen.getAllByTestId("unifi-collector-remove")[0]).toBeEnabled();
+    expect(screen.getAllByTestId("unifi-collector-url")[0]).toHaveValue("https://192.0.2.1");
   });
 });

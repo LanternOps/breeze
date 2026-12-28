@@ -15,7 +15,7 @@ import TicketPushoverSettings from './TicketPushoverSettings';
 import EmailNotificationSettings from './EmailNotificationSettings';
 import ApproverDevicesSection from './ApproverDevicesSection';
 import ThemingSettings from './ThemingSettings';
-import CharacterKeyShortcutsSettings from './CharacterKeyShortcutsSettings';
+import CharacterKeyShortcutsSettings, { CHARACTER_KEY_SHORTCUTS_ANCHOR } from './CharacterKeyShortcutsSettings';
 import { alternateReauthTier, pickReauthTier, type ReauthTier } from './StepUpPrompt';
 import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
 import { totpEnrolledAfterPrimaryChange } from '../../lib/mfaFactorState';
@@ -29,11 +29,15 @@ import {
 import type { MfaMethod, PasskeyAuthenticationOptions, PasskeyRegistrationOptions, Tokens, UserPreferences } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useAvatarBlobUrl } from '@/lib/avatarBlobCache';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ErrorState } from '../shared/states/ErrorState';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import {
   stashSsoReauthIntent,
   takeSsoReauthIntent,
@@ -42,6 +46,8 @@ import {
 } from '@/lib/ssoReauthIntent';
 import { clearSsoReauthGrant, readSsoReauthGrant, stashSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { useScrollToHash } from '../../lib/useScrollToHash';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 /**
  * #4045: the API's two factor-management rejections that mean "the SSO re-auth
@@ -50,6 +56,11 @@ import { replaceUrl } from '../../lib/replaceUrl';
  * apps/api/src/routes/auth/helpers.ts. Branch on the code, never the text.
  */
 const SSO_REAUTH_MANAGE_DEAD_GRANT_CODES = new Set(['sso_reauth_required', 'sso_reauth_grant_expired']);
+
+/** The section with the user's own notification cards. */
+const NOTIFICATIONS_ANCHOR = 'notifications';
+/** Sections that links from other places name in the hash. */
+const LINKED_ANCHORS = [CHARACTER_KEY_SHORTCUTS_ANCHOR, NOTIFICATIONS_ANCHOR];
 
 const createProfileSchema = (t: TFunction) => z.object({
   name: z.string().trim()
@@ -97,6 +108,8 @@ type User = {
   // backup beside a primary passkey (GET /users/me). Absent = unknown, which
   // reads as "not enrolled" everywhere below (no authenticator proof offered).
   totpEnrolled?: boolean;
+  // Last digits of the number that receives the codes, when the factor is SMS.
+  phoneLast4?: string | null;
   preferences?: UserPreferences;
 };
 
@@ -245,13 +258,6 @@ function formatBytes(n: number): string {
   return `${formatNumber(n / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 }
 
-function formatPasskeyDate(value?: string | null): string {
-  if (!value) return 'Never';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Unknown';
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
 type ProfilePageProps = {
   initialUser?: User;
 };
@@ -260,6 +266,10 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   const { t } = useTranslation('settings');
   const [user, setUser] = useState<User | null>(initialUser ?? null);
   const [isLoadingUser, setIsLoadingUser] = useState(!initialUser);
+  // Without the account there is nothing true to say about its sign-in factors.
+  const [userLoadError, setUserLoadError] = useState<LoadError | null>(null);
+  // The sign-in ended: the redirect is on its way and there is no account to show.
+  const [sessionEnded, setSessionEnded] = useState(false);
   const [profileError, setProfileError] = useState<string | undefined>();
   const [profileSuccess, setProfileSuccess] = useState<string | undefined>();
   const [tourResetMsg, setTourResetMsg] = useState<string | undefined>();
@@ -335,6 +345,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   // `totpAllowed`: live policy, read once for the one state it decides (a
   // passkey primary with no authenticator yet). Unknown = offer the flow.
   const [totpAllowed, setTotpAllowed] = useState<boolean | undefined>();
+  const [smsAllowed, setSmsAllowed] = useState<boolean | undefined>();
   const totpPolicyRequested = useRef(false);
   const [totpBackupGrant, setTotpBackupGrant] = useState<RetryableGrant | null>(null);
   const [totpRemoveGrant, setTotpRemoveGrant] = useState<RetryableGrant | null>(null);
@@ -352,13 +363,15 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     register,
     handleSubmit,
     reset,
-    formState: { errors, isSubmitting }
+    formState: { errors, isSubmitting, isDirty }
   } = useForm<ProfileFormValues>({
     resolver: zodResolver(createProfileSchema(t)),
     defaultValues: {
       name: user?.name ?? '',
     }
   });
+
+  const { register: registerForm } = useUnsavedForms({ dirty: isDirty || avatarChange !== null });
 
   const isProfileLoading = useMemo(() => isUpdatingProfile || isSubmitting, [isUpdatingProfile, isSubmitting]);
   const resolvedAvatarUrl = useAvatarBlobUrl(user?.avatarUrl ?? null);
@@ -369,32 +382,40 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
       : resolvedAvatarUrl ?? '';
   const canRemoveAvatar = Boolean(user?.avatarUrl && avatarChange?.kind !== 'remove');
 
-  useEffect(() => {
-    if (initialUser) return;
-
-    const fetchUser = async () => {
-      try {
-        setIsLoadingUser(true);
-        const response = await fetchWithAuth('/users/me');
-        if (!response.ok) {
-          if (response.status === 401) {
-            void navigateTo('/login', { replace: true });
-            return;
-          }
-          throw new Error(t('profilePage.failedToFetchUserData'));
+  const fetchUser = useCallback(async () => {
+    try {
+      setIsLoadingUser(true);
+      setSessionEnded(false);
+      const response = await fetchWithAuth('/users/me');
+      if (!response.ok) {
+        if (response.status === 401) {
+          setSessionEnded(true);
+          void navigateTo('/login', { replace: true });
+          return;
         }
-        const userData = await response.json();
-        setUser(userData);
-        reset({ name: userData.name ?? '' });
-      } catch {
-        setProfileError(t('profilePage.failedToLoadProfileData'));
-      } finally {
-        setIsLoadingUser(false);
+        setUserLoadError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        return;
       }
-    };
+      const userData = await response.json();
+      setUser(userData);
+      setUserLoadError(null);
+      reset({ name: userData.name ?? '' });
+    } catch (err) {
+      const loadError = loadErrorFromThrown(err);
+      if (!loadError) setSessionEnded(true);
+      setUserLoadError(loadError);
+    } finally {
+      setIsLoadingUser(false);
+    }
+  }, [reset]);
 
-    fetchUser();
-  }, [initialUser, reset]);
+  useEffect(() => {
+    if (!initialUser) void fetchUser();
+  }, [initialUser, fetchUser]);
+
+  // The sections are drawn once the user is known. `#ssoReauthGrant=` is no
+  // anchor and stays the business of the SSO effect below.
+  useScrollToHash(LINKED_ANCHORS, Boolean(user) && !isLoadingUser);
 
   const loadPasskeys = useCallback(async () => {
     try {
@@ -548,7 +569,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     currentPassword: string;
     newPassword: string;
     confirmPassword: string;
-  }) => {
+  }): Promise<boolean> => {
     setPasswordError(undefined);
     setPasswordSuccess(undefined);
     try {
@@ -569,9 +590,11 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         throw new Error(errorData.message ?? t('profilePage.failedToChangePassword'));
       }
 
-      setPasswordSuccess(t('profilePage.passwordChangedSuccessfully'));
+      setPasswordSuccess(t('profilePage.passwordChanged'));
+      return true;
     } catch (error) {
       setPasswordError(error instanceof Error ? error.message : t('profilePage.failedToChangePassword'));
+      return false;
     } finally {
       setIsChangingPassword(false);
     }
@@ -666,19 +689,25 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   // for a passkey primary with no authenticator — and nothing else, so it is
   // read only in that state, once. A failure leaves it unknown: the add flow
   // is offered and `/auth/mfa/setup` answers 403 if the policy says no.
-  const needsTotpPolicy = user?.mfaEnabled === true && user.mfaMethod === 'passkey' && user.totpEnrolled !== true;
+  // Somebody who signs in with SMS codes needs it too: without SMS in the policy
+  // no code can be sent, so the factor cannot be turned off here.
+  const needsMethodPolicy = user?.mfaEnabled === true
+    && (user.mfaMethod === 'sms' || (user.mfaMethod === 'passkey' && user.totpEnrolled !== true));
   useEffect(() => {
-    if (!needsTotpPolicy || totpPolicyRequested.current) return;
+    if (!needsMethodPolicy || totpPolicyRequested.current) return;
     totpPolicyRequested.current = true;
     void (async () => {
       try {
         const result = await apiGetMfaEnrollmentOptions();
-        if (result.success) setTotpAllowed(result.options.allowedMethods.totp);
+        if (result.success) {
+          setTotpAllowed(result.options.allowedMethods.totp);
+          setSmsAllowed(result.options.allowedMethods.sms);
+        }
       } catch {
         // Unknown — see above.
       }
     })();
-  }, [needsTotpPolicy]);
+  }, [needsMethodPolicy]);
 
   // Consume an `#ssoReauthGrant=<id>` handed back by the SSO callback: the user
   // has just re-proved their identity at the IdP. The fragment is stripped as
@@ -1810,7 +1839,22 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     setPasskeyError(undefined);
   };
 
-  if (isLoadingUser) {
+  if (userLoadError && !user) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-8">
+        <PageHeader title={t('profilePage.profileSettings')} />
+        <ErrorState
+          title={t('profilePage.failedToLoadProfileData')}
+          message={userLoadError.message}
+          onRetry={userLoadError.retryable ? () => { void fetchUser(); } : undefined}
+          busy={isLoadingUser}
+          testId="profile-load-error"
+        />
+      </div>
+    );
+  }
+
+  if (isLoadingUser || (sessionEnded && !user)) {
     return (
       <div className="flex u-min-h-px-400 items-center justify-center">
         <div className="text-sm text-muted-foreground">{t('profilePage.loadingProfile')}</div>
@@ -1819,12 +1863,12 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   }
 
   return (
+    <UnsavedFormsContext.Provider value={registerForm}>
     <div className="mx-auto max-w-2xl space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('profilePage.profileSettings')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t('profilePage.manageYourAccountSettingsAndSecurityPreferences')}</p>
-      </div>
+      <PageHeader
+        title={t('profilePage.profileSettings')}
+        description={t('profilePage.manageYourAccountSettingsAndSecurityPreferences')}
+      />
 
       {/* Profile Information */}
       <form
@@ -1934,7 +1978,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
             className="h-10 w-full rounded-md border bg-muted px-3 text-sm text-muted-foreground"
           />
           <p className="text-xs text-muted-foreground">
-            {t('profilePage.emailCannotBeChangedContactSupportForAssistance')}</p>
+            {t('profilePage.emailCannotBeChangedHere')}</p>
         </div>
 
         {profileError && (
@@ -1988,7 +2032,9 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         ssoReauthGrantAvailable={hasSsoReauthGrant}
         totpEnrolled={user?.totpEnrolled}
         totpAllowed={totpAllowed}
+        smsDisallowed={smsAllowed === false}
         passkeyCount={passkeys.length}
+        phoneLast4={user?.phoneLast4 ?? undefined}
         onRemoveTotp={handleRemoveTotp}
         qrCodeDataUrl={qrCodeDataUrl}
         totpSecret={totpSecret}
@@ -2065,7 +2111,9 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
                       <p className="truncate text-sm font-medium">{passkey.name || t('profilePage.passkey')}</p>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      {t('profilePage.lastUsedAt', { date: formatPasskeyDate(passkey.lastUsedAt) })}
+                      {passkey.lastUsedAt
+                        ? t('profilePage.lastUsedAt', { date: formatDate(passkey.lastUsedAt) })
+                        : t('profilePage.neverUsed')}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -2176,8 +2224,11 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         preferences={user?.preferences}
         onSaved={(preferences) => setUser(prev => (prev ? { ...prev, preferences } : prev))}
       />
-      <TicketPushoverSettings />
-      <EmailNotificationSettings />
+      {/* The notification panel in the header links here (#15408). */}
+      <div id={NOTIFICATIONS_ANCHOR} className="scroll-mt-4 space-y-8 md:scroll-mt-6">
+        <TicketPushoverSettings />
+        <EmailNotificationSettings />
+      </div>
 
       {/* Onboarding */}
       <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -2380,5 +2431,6 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         </ConfirmDialog>
       )}
     </div>
+    </UnsavedFormsContext.Provider>
   );
 }

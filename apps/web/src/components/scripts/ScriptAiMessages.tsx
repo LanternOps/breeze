@@ -7,6 +7,7 @@ import { Bot, User, Wrench, Check, X, Loader2 } from 'lucide-react';
 import { useScriptAiStore, type ScriptAiMessage } from '@/stores/scriptAiStore';
 import { SafeMarkdownImage } from '@/lib/safeMarkdownImage';
 import { approvalsPageHref } from '@/lib/chatToolApproval';
+import ApprovalAskReason from '../ai/ApprovalAskReason';
 
 type ScriptsT = TFunction<'scripts'>;
 
@@ -92,6 +93,7 @@ function ApprovalCard({ t }: { t: ScriptsT }) {
       <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
         {pendingApproval.description}
       </p>
+      <ApprovalAskReason reason={pendingApproval.askReason} testId="script-ai-approval-ask-reason" />
       {pendingApproval.policyRefusal && (
         <div role="alert" data-testid="script-ai-approval-policy-refused" className="mt-2 text-xs text-amber-800 dark:text-amber-200">
           <p>{t('scriptAiMessages.approval.policyRefused')}</p>

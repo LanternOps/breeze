@@ -4,13 +4,15 @@ import { X, ChevronDown, ChevronUp, Copy, Check, Loader2, Terminal, AlertOctagon
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import type { ScriptExecution, ScriptCustomFieldWriteResult } from './ExecutionHistory';
-import { computeDurationSeconds, formatDuration } from './ExecutionHistory';
-import { executionDetailStatusConfig as statusConfig, resolveExecutionStatusDescription, resolveExecutionStatusLabel } from './executionStatus';
+import { computeDurationSeconds, executionDeviceName, executionReason, formatDuration } from './ExecutionHistory';
+import { executionDetailStatusConfig as statusConfig, resolveExecutionStatusDescription, resolveExecutionStatusLabel, isExecutionFinished } from './executionStatus';
 import { RunContextChip } from '@/components/common/RunContext';
 import RestorePointInline from '../restorePoints/RestorePointInline';
 import { hasPermission } from '@/lib/permissions';
 import type { Permission } from '@/stores/auth';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { Dialog } from '@/components/shared/Dialog';
+import { DeviceCell } from '@/components/shared/list';
 import { isCancelledBeforeDelivery, type ExecutionStatus } from '@breeze/shared';
 
 // Mirrors ExecutionHistory.tsx — kept as a local constant rather than a shared
@@ -33,7 +35,15 @@ type ExecutionDetailsProps = {
   // permission-gated (hidden, not disabled) client-side as UX only.
   onCancel?: (execution: ScriptExecution, graceSeconds: number) => Promise<void> | void;
   permissions?: Permission[];
+  /**
+   * How far the read of the output is, where the host page reads it after
+   * opening the window. Omitted when `execution` already holds the output.
+   */
+  outputState?: ExecutionOutputState;
+  onRetryOutput?: () => void;
 };
+
+export type ExecutionOutputState = 'loading' | 'error' | 'ready';
 
 function formatDateTime(dateString: string, timezone?: string): string {
   const date = new Date(dateString);
@@ -259,7 +269,9 @@ export default function ExecutionDetails({
   timezone,
   onRunAgain,
   onCancel,
-  permissions
+  permissions,
+  outputState = 'ready',
+  onRetryOutput
 }: ExecutionDetailsProps) {
   const { t } = useTranslation('scripts');
   const [confirming, setConfirming] = useState(false);
@@ -272,9 +284,16 @@ export default function ExecutionDetails({
   const isCancelling = execution.status === 'cancelling';
   // #13159 — cancelled while still queued: nothing ran, so no duration/exit.
   const neverRan = isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus);
+  const reason = executionReason(execution);
   const purgedNote = execution.outputPurgedAt
     ? t('executionDetails.output.purged', { date: formatDateTime(execution.outputPurgedAt, timezone) })
     : undefined;
+
+  // "No output" is a claim about the run: only a finished run whose record was
+  // read can make it. Output that is already there is shown beside the notice.
+  const outputNotice = outputState !== 'ready'
+    ? outputState
+    : isExecutionFinished(execution.status) ? null : 'waiting';
 
   const handleConfirmCancel = async (graceSeconds: number) => {
     if (!onCancel) return;
@@ -293,12 +312,12 @@ export default function ExecutionDetails({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-4xl max-h-[90vh] overflow-hidden rounded-lg border bg-card shadow-lg flex flex-col">
+    <>
+      <Dialog open onClose={onClose} title={t('executionDetails.title')} labelledBy="execution-details-title" maxWidth="4xl" className="flex max-h-[90vh] flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between border-b px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold">{t('executionDetails.title')}</h2>
+            <h2 id="execution-details-title" className="text-lg font-semibold">{t('executionDetails.title')}</h2>
             <p className="text-sm text-muted-foreground">{execution.scriptName}</p>
           </div>
           <div className="flex items-center gap-2">
@@ -317,6 +336,7 @@ export default function ExecutionDetails({
             <button
               type="button"
               onClick={onClose}
+              aria-label={t('common:actions.close')}
               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             >
               <X className="h-5 w-5" />
@@ -347,6 +367,7 @@ export default function ExecutionDetails({
                 <p className="text-sm text-muted-foreground">
                   {t(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(execution.status, execution.deviceStatus, execution.cancelPrevStatus)}`)}
                 </p>
+                {reason && <p className="mt-1 text-sm wrap-break-word" data-testid="execution-reason">{reason}</p>}
               </div>
             </div>
           </div>
@@ -355,7 +376,11 @@ export default function ExecutionDetails({
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-md border bg-muted/20 p-4">
               <p className="text-xs font-medium text-muted-foreground">{t('common:labels.device')}</p>
-              <p className="text-sm font-medium mt-1">{execution.deviceHostname}</p>
+              <DeviceCell
+                className="mt-1"
+                device={{ id: execution.deviceId, name: executionDeviceName(execution), hostname: execution.deviceHostname, status: execution.deviceStatus }}
+                showOrg={false}
+              />
             </div>
             <div className="rounded-md border bg-muted/20 p-4">
               <p className="text-xs font-medium text-muted-foreground">{t('executionDetails.fields.startedAt')}</p>
@@ -381,7 +406,7 @@ export default function ExecutionDetails({
             <div className="rounded-md border bg-muted/20 p-4">
               <p className="text-xs font-medium text-muted-foreground">{t('executionDetails.fields.exitCode')}</p>
               <p className="text-sm font-medium mt-1">
-                {!neverRan && execution.exitCode !== undefined ? (
+                {!neverRan && execution.exitCode != null ? (
                   <span className={cn(
                     'inline-flex items-center rounded px-2 py-0.5 font-mono',
                     execution.exitCode === 0
@@ -416,22 +441,46 @@ export default function ExecutionDetails({
           <div className="space-y-4">
             <h3 className="text-sm font-semibold">{t('executionDetails.output.title')}</h3>
 
-            <OutputSection
-              title={t('executionDetails.output.stdout')}
-              content={execution.stdout}
-              icon={Terminal}
-              defaultOpen={true}
-              purgedNote={purgedNote}
-            />
-
-            <OutputSection
-              title={t('executionDetails.output.stderr')}
-              content={execution.stderr}
-              icon={AlertOctagon}
-              defaultOpen={!!execution.stderr}
-              variant="error"
-              purgedNote={purgedNote}
-            />
+            {outputNotice === 'loading' && (
+              <p role="status" className="flex items-center gap-2 rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-loading">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                {t('executionDetails.output.loading')}
+              </p>
+            )}
+            {outputNotice === 'waiting' && (
+              <p className="rounded-md border p-4 text-sm text-muted-foreground" data-testid="execution-output-waiting">
+                {t('executionDetails.output.waiting')}
+              </p>
+            )}
+            {outputNotice === 'error' && (
+              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive" data-testid="execution-output-error">
+                <span>{t('executionDetails.output.loadFailed')}</span>
+                {onRetryOutput && (
+                  <button type="button" onClick={onRetryOutput} className="rounded-md border border-current px-3 py-1 font-medium hover:bg-destructive/10">
+                    {t('common:actions.retry')}
+                  </button>
+                )}
+              </div>
+            )}
+            {(outputNotice === null || execution.stdout) && (
+              <OutputSection
+                title={t('executionDetails.output.stdout')}
+                content={execution.stdout}
+                icon={Terminal}
+                defaultOpen={true}
+                purgedNote={purgedNote}
+              />
+            )}
+            {(outputNotice === null || execution.stderr) && (
+              <OutputSection
+                title={t('executionDetails.output.stderr')}
+                content={execution.stderr}
+                icon={AlertOctagon}
+                defaultOpen={!!execution.stderr}
+                variant="error"
+                purgedNote={purgedNote}
+              />
+            )}
           </div>
 
           <CustomFieldWriteSummarySection result={execution.customFieldResult} />
@@ -458,7 +507,7 @@ export default function ExecutionDetails({
             {t('common:actions.close')}
           </button>
         </div>
-      </div>
+      </Dialog>
 
       {confirming && (
         <ConfirmDialog
@@ -466,7 +515,7 @@ export default function ExecutionDetails({
           onClose={() => setConfirming(false)}
           onConfirm={() => void handleConfirmCancel(DEFAULT_GRACE_SECONDS)}
           title={t('executionHistory.actions.confirmStopTitle')}
-          message={t('executionHistory.actions.confirmStopMessage', { script: execution.scriptName })}
+          message={t('executionHistory.actions.confirmStopOnDevice', { script: execution.scriptName, device: executionDeviceName(execution) })}
           variant="warning"
           confirmLabel={t('executionHistory.actions.stop')}
           confirmTestId="confirm-stop"
@@ -483,6 +532,6 @@ export default function ExecutionDetails({
           </button>
         </ConfirmDialog>
       )}
-    </div>
+    </>
   );
 }

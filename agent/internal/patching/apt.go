@@ -2,8 +2,10 @@ package patching
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +38,10 @@ const (
 	// not, a refresh that collides with unattended-upgrades fails at once and
 	// the scan is reported degraded, never clean.
 	aptUpdateLockWaitSeconds = 60
+
+	// aptSourceLookupTimeout bounds the lookup that follows the list. It
+	// reads the index that the list has just read.
+	aptSourceLookupTimeout = 45 * time.Second
 
 	// aptMutateLockWaitSeconds is the same wait for install and remove,
 	// which have a far larger budget (patchMutateTimeout).
@@ -124,6 +130,10 @@ func (a *AptProvider) Name() string {
 // scan coverage (so the server sweeps none of apt's rows on a list that may be
 // missing updates), and returns the error, so the scan is never a clean "up to
 // date" (#13263). A failed listing is a hard error, as before.
+//
+// A complete scan is the server's proof that an update it does not list is gone,
+// so the sources are tested once more (sourceProblem), also when there are updates:
+// Docker's source can have one.
 func (a *AptProvider) Scan() ([]AvailablePatch, error) {
 	refreshErr := a.refreshIndex()
 
@@ -177,7 +187,51 @@ func (a *AptProvider) Scan() ([]AvailablePatch, error) {
 	if refreshErr != nil {
 		return patches, &ScanDegradedError{Err: refreshErr}
 	}
+	if problem := a.sourceProblem(); problem != "" {
+		return patches, &ScanDegradedError{Err: errors.New(problem)}
+	}
 	return patches, nil
+}
+
+// aptSystemPackages are packages of which a source of the system has at least one:
+// the main source has them all, the security sources of Debian and Ubuntu one or
+// more, and a mirror that leaves some out has the others. The source that a derived
+// system adds to those of Debian or Ubuntu must have none: Linux Mint and KDE neon
+// have their own base-files there, Raspberry Pi OS its own libc6 and dpkg.
+var aptSystemPackages = []string{"bash", "coreutils", "perl-base", "util-linux"}
+
+// sourceProblem returns why a scan does not show that the machine is up to date,
+// or "" when it does: no source carries the operating system itself.
+// With no source at all, or only one like Docker's, `apt-get update` succeeds and
+// nothing of the system can be upgraded. The same question as for dnf
+// (YumProvider.sourceProblem); a mirror of the system answers it too.
+func (a *AptProvider) sourceProblem() string {
+	policy, err := a.run(aptExec{Timeout: aptSourceLookupTimeout, Env: aptParseEnv, Name: "apt-cache", Args: append([]string{"policy"}, aptSystemPackages...)})
+	if err != nil {
+		return fmt.Sprintf("could not tell whether a package source carries the operating system, updates may be missing: %v", err)
+	}
+	if !aptHasPackageIndex(policy) {
+		return "no package source carries the operating system, so its updates are not known: check /etc/apt/sources.list and /etc/apt/sources.list.d"
+	}
+	return ""
+}
+
+// aptHasPackageIndex reports whether the output of `apt-cache policy` for some
+// packages names an index of a source that has one, whatever the version. Each is a
+// line with its priority and address, such as
+// "500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages". The list of
+// the installed packages has a path only, and a line with a version two fields.
+func aptHasPackageIndex(policy []byte) bool {
+	for line := range strings.Lines(string(policy)) {
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+		if _, err := strconv.Atoi(fields[0]); err == nil && !strings.HasPrefix(fields[1], "/") {
+			return true
+		}
+	}
+	return false
 }
 
 // refreshIndex runs `apt-get update` unless the index was refreshed
@@ -201,12 +255,12 @@ func (a *AptProvider) refreshIndex() error {
 		Name:     "apt-get",
 		Args:     args,
 	})
-	problem := aptUpdateProblem(output)
+	problem := withoutURLCredentials(aptUpdateProblem(output))
 	if err != nil {
 		detail := problem
 		if detail == "" {
 			// The reason is at the end, after the Hit:/Get: lines.
-			detail = tailPatchOutput(output)
+			detail = withoutURLCredentials(string(output))
 		}
 		return fmt.Errorf("apt-get update failed, package index may be stale: %w: %s", err, tailPatchOutput([]byte(detail)))
 	}
@@ -234,11 +288,27 @@ func indexFresh(t, now time.Time) bool {
 // old lists. apt <= 1.4 prints "Err http://..." with no colon. Other warnings,
 // such as a source configured twice, do not affect freshness and are ignored.
 // The command runs with LC_ALL=C so these strings are not translated.
+//
+// An "Err:3" that is followed by a "Get:3" or "Hit:3" is not a problem: for a
+// mirror in a directory apt tries one compression of the index after the other,
+// and gives an error for each that is not there.
 func aptUpdateProblem(output []byte) string {
-	var problems []string
+	var lines []string
+	fetched := map[string]int{} // number of an index: the last line that fetched it
 	scanner := newPatchScanner(output)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
+		if word, number := aptIndexLine(line); word == "Get" || word == "Hit" {
+			fetched[number] = len(lines)
+		}
+		lines = append(lines, line)
+	}
+
+	var problems []string
+	for i, line := range lines {
+		if word, number := aptIndexLine(line); word == "Err" && fetched[number] > i {
+			continue
+		}
 		switch {
 		case strings.HasPrefix(line, "E:"),
 			strings.HasPrefix(line, "Err:"),
@@ -251,6 +321,14 @@ func aptUpdateProblem(output []byte) string {
 		}
 	}
 	return strings.Join(problems, "\n")
+}
+
+// aptIndexLine splits the start of a line such as "Get:3 http://..." of
+// `apt-get update` into the word and the number of the index.
+func aptIndexLine(line string) (word, number string) {
+	word, rest, _ := strings.Cut(line, ":")
+	number, _, _ = strings.Cut(rest, " ")
+	return word, number
 }
 
 // aptMutationArgs builds the apt-get argv for a package install or removal that

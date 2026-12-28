@@ -533,6 +533,17 @@ Ignored (4)  ▸
   already trusted to run scans; this design does not change that trust.
 - A fingerprint match is not proof of location. Shared virtual-router MACs and cloned router
   configurations can make two networks look the same (warning in 8.5).
+- **A change without any link event is seen only by the next proof.** Another VLAN on the same switch port
+  is one. A proof therefore has an age: no request with credentials is sent when the last one is older
+  than 5 seconds, and no other probe when it is older than 15 seconds; a new proof runs first, and
+  sending waits for it. What is left: for up to 5 seconds a request with credentials, and for up to 15
+  seconds another probe, can still go to the new network.
+- **A report stops the sending until the gateway has answered again.** A change that the system reports is
+  held to that moment and not to the age of the proof. What is left: a packet that the system already has
+  cannot be taken back, and a new link that is up before the system reports the old one lost is not seen
+  in time.
+- **An answer with the right MAC proves the gateway's address, not the place.** Another device that
+  answers with that address and that MAC passes every proof.
 - A host with no default route, or behind a virtual NAT switch whose MAC changes on reboot, cannot be a
   scan agent for a gated site.
 - A full-tunnel VPN makes the tunnel the primary route, so no WAN address is recorded while it is up.

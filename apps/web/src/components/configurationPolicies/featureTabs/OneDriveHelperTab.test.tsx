@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { applyLocale, i18n } from '@/lib/i18n';
 import OneDriveHelperTab from './OneDriveHelperTab';
 import { FeatureDirtyReporterContext } from './featureEditing';
 import type { FeatureLink } from './types';
@@ -393,5 +394,24 @@ describe('OneDriveHelperTab', () => {
     await waitFor(() => expect(screen.getByTestId('onedrive-picker-add-drive-1')).toBeTruthy());
     fireEvent.click(screen.getByTestId('onedrive-picker-add-drive-1'));
     expect(reporter).toHaveBeenCalledWith(true);
+  });
+
+  it('is in the language of the person', async () => {
+    await applyLocale('de-DE');
+    render(
+      <OneDriveHelperTab
+        {...baseProps}
+        existingLink={{
+          id: 'l1', featureType: 'onedrive_helper', featurePolicyId: null,
+          inlineSettings: { kfmSilentOptIn: true, libraries: [{ libraryId: 'tenantId=1', displayName: 'Marketing', targetingMode: 'local_ad_group' }] },
+        } as never}
+      />,
+    );
+    expect(await screen.findByText('Dateien bei Bedarf')).toBeInTheDocument();
+    expect(screen.getByText('Dokumente')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Lokale oder AD-Gruppe' })).toBeInTheDocument();
+    expect(screen.getByText(/ist ein Gruppenname erforderlich/)).toBeInTheDocument();
+    expect(screen.queryByText(/Files On-Demand|Known Folder Move|Group name|Add library|Tenant association/)).toBeNull();
+    await i18n.changeLanguage('en');
   });
 });

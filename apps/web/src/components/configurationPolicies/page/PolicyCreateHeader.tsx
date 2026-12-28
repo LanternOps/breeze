@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Info, Lock, Play } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
 import StartFrom, { eligibleParentsUrl } from '../ConfigPolicyCreatePage';
+import { PageHeader } from '../../shared/PageHeader';
 import { offersMspOwner, offersOrgChoice } from './policyOwner';
 import type { PolicyDraftApi } from './usePolicyDraft';
 
@@ -33,12 +34,16 @@ export default function PolicyCreateHeader({ draft, organizations, onActivate }:
 
   return (
     <div className="min-w-0 flex-1 space-y-4" data-testid="config-policy-create-header">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold tracking-tight">{i18n.t('policies:configurationPolicies.policyCreate.title')}</h1>
-        <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning">
-          {i18n.t('common:states.inactive')}
-        </span>
-        <button
+      <PageHeader
+        testId="config-policy-create-page-header"
+        title={i18n.t('policies:configurationPolicies.policyCreate.title')}
+        badge={
+          <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning">
+            {i18n.t('common:states.inactive')}
+          </span>
+        }
+        description={i18n.t('policies:configurationPolicies.policyCreate.startsInactive')}
+        actions={<button
           type="button"
           data-testid="config-policy-activate"
           onClick={onActivate}
@@ -47,9 +52,8 @@ export default function PolicyCreateHeader({ draft, organizations, onActivate }:
         >
           <Play className="h-3.5 w-3.5" aria-hidden="true" />
           {i18n.t('policies:configurationPolicies.policyStateActions.activateAction')}
-        </button>
-      </div>
-      <p className="text-sm text-muted-foreground">{i18n.t('policies:configurationPolicies.policyCreate.startsInactive')}</p>
+        </button>}
+      />
 
       <div className="grid max-w-2xl gap-4">
         <div>

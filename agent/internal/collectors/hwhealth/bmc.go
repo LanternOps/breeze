@@ -145,8 +145,7 @@ func newBMC(kind Kind, extra []string, run toolRunner) Source {
 		kind: kind,
 		tier: TierRAID,
 		detect: func(context.Context) Availability {
-			p, ok := lookupTool(bmcToolNames(kind), extra)
-			return Availability{Path: p, Available: ok}
+			return lookupTool(bmcToolNames(kind), extra)
 		},
 		collect: func(parent context.Context, a Availability) (Result, error) {
 			ctx, cancel := context.WithTimeout(parent, 20*time.Second)

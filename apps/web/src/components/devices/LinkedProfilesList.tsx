@@ -70,6 +70,7 @@ export function LinkedProfilesList({ rows, deviceId, isVmHost }: { rows: DeviceR
       extraColumns={extraColumns}
       defaultColumns={LINKED_PROFILES_COLUMNS}
       handlers={{}}
+      rowSelection={false}
       messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
       testId="linked-profiles-list"
     />

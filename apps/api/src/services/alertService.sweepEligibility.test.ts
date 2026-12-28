@@ -132,6 +132,8 @@ vi.mock('./alertCooldown', () => ({
   recordStateTransition: vi.fn(() => Promise.resolve()),
   isFlapping: vi.fn(async () => false),
 }));
+// Nothing preloaded: the rule lookup reads through this file's db mock (#14571).
+vi.mock('./alertEvaluationPolicySet', () => ({ loadAlertEvaluationPolicies: vi.fn(async () => undefined) }));
 vi.mock('./featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
@@ -212,7 +214,7 @@ describe('alert evaluation re-checks sweep eligibility', () => {
     await evaluateDeviceAlerts('device-1');
 
     expect(eligibilityMock).toHaveBeenCalledWith('device-1');
-    expect(resolveMaintenanceConfigForDevice).toHaveBeenCalledWith('device-1');
+    expect(resolveMaintenanceConfigForDevice).toHaveBeenCalledWith('device-1', undefined);
     expect(evaluateConditionsMock).toHaveBeenCalledTimes(1);
     expect(resultsQueue).toHaveLength(0);
   });
@@ -220,7 +222,7 @@ describe('alert evaluation re-checks sweep eligibility', () => {
   it('the network_check and disk_runway passes go through the same check', async () => {
     eligibilityMock.mockResolvedValue(false);
 
-    await expect(evaluateNetworkCheckAlertsForDevice('device-1', new Set(['monitor-net-1']))).resolves.toEqual([]);
+    await expect(evaluateNetworkCheckAlertsForDevice('device-1', new Set(['monitor-net-1']))).resolves.toEqual({ alertIds: [], failedMonitorIds: new Set() });
     await expect(evaluateDiskRunwayAlertsForDevice('device-1', '2027-03-01')).resolves.toEqual([]);
 
     expect(eligibilityMock).toHaveBeenCalledTimes(2);

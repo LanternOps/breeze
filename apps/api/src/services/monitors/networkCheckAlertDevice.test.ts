@@ -61,6 +61,8 @@ import {
   NETWORK_CHECK_ALERT_DEVICE_FALLBACK_SCAN,
   resolveNetworkCheckAlertDevice,
   resolveNetworkCheckAlertDeviceForMonitor,
+  runWithNetworkCheckAlertDevices,
+  sweepAlertDeviceFor,
 } from './networkCheckAlertDevice';
 
 const ORG = 'org-a';
@@ -181,5 +183,27 @@ describe('resolveNetworkCheckAlertDeviceForMonitor — constrained to the attach
   it('bounds the fallback scan', () => {
     expect(NETWORK_CHECK_ALERT_DEVICE_FALLBACK_SCAN).toBeGreaterThan(0);
     expect(NETWORK_CHECK_ALERT_DEVICE_FALLBACK_SCAN).toBeLessThanOrEqual(500);
+  });
+
+  it('uses the reader it is given instead of resolving for itself (#14572)', async () => {
+    selectResults.push({ rows: [{ id: 'device-a' }] });
+    selectResults.push({ rows: [{ id: 'device-a' }, { id: 'device-b' }] });
+    const read = vi.fn(async (deviceId: string) => (deviceId === 'device-b' ? resolved(MON) : resolved('other')) as never);
+
+    expect(await resolveNetworkCheckAlertDeviceForMonitor({ orgId: ORG, assetId: null, monitorId: MON }, read)).toBe('device-b');
+    expect(read.mock.calls).toEqual([['device-a'], ['device-b']]);
+    expect(resolveMonitorsMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the alert devices a sweep chose (#14572)', () => {
+  it('are visible inside the sweep only, for its organization and the monitors it chose for', async () => {
+    const byMonitor = new Map([[MON, 'device-a']]);
+    const inside = await runWithNetworkCheckAlertDevices({ orgId: ORG, byMonitor }, async () => {
+      await Promise.resolve();
+      return [sweepAlertDeviceFor(ORG, MON), sweepAlertDeviceFor('org-b', MON), sweepAlertDeviceFor(ORG, 'mon-2')];
+    });
+    expect(inside).toEqual(['device-a', undefined, undefined]);
+    expect(sweepAlertDeviceFor(ORG, MON)).toBeUndefined();
   });
 });

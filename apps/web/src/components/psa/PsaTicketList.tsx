@@ -3,6 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { providerMeta, type PsaConnection } from './PsaConnectionList';
 import { useTranslation } from 'react-i18next';
 import { FilterSelect } from '../shared/FilterSelect';
+import { LoadingState } from '../shared/states/LoadingState';
 import { secureExternalTicketUrl } from '../../lib/secureExternalTicketUrl';
 
 /**
@@ -18,6 +19,8 @@ export type PsaTicket = {
   connectionId?: string | null;
   alertId?: string | null;
   createState?: string | null;
+  /** A person chose "Create anyway": an earlier request may have made a ticket. */
+  createAnywayUsed?: boolean;
   externalTicketNumber?: string | null;
   externalTicketUrl?: string | null;
   syncedAt?: string | null;
@@ -29,6 +32,8 @@ type PsaTicketListProps = {
   /** Resolves each ticket's `connectionId` to its provider. */
   connections?: Pick<PsaConnection, 'id' | 'provider'>[];
   timezone?: string;
+  /** No answer yet: say nothing about how many there are. */
+  loading?: boolean;
 };
 
 const SUCCESS_CLASS = 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-400';
@@ -51,7 +56,28 @@ const createStateClass = (state: string | null | undefined): string => {
   }
 };
 
-export default function PsaTicketList({ tickets, connections = [], timezone }: PsaTicketListProps) {
+/**
+ * The words for a row with no ticket in the PSA. The API's `title` is then only
+ * our own row id. States whose outcome is open do not claim "not created".
+ */
+const missingTicketKey = ({ createState, createAnywayUsed }: PsaTicket): string => {
+  // A request before "Create anyway" may have made a ticket, whatever happened since.
+  if (createAnywayUsed) return 'noTicketNumber';
+  switch (createState) {
+    case 'failed':
+    case 'rejected':
+    case 'skipped_no_company':
+    case 'skipped_ambiguous_company':
+    case 'skipped_resolved_before_create':
+      return 'notCreated';
+    case 'never_attempted':
+      return 'notCreatedYet';
+    default:
+      return 'noTicketNumber';
+  }
+};
+
+export default function PsaTicketList({ tickets, connections = [], timezone, loading = false }: PsaTicketListProps) {
   const { t } = useTranslation('common');
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
@@ -64,6 +90,9 @@ export default function PsaTicketList({ tickets, connections = [], timezone }: P
 
   const createStateLabel = (state: string) =>
     t(/* i18n-dynamic */ `longTail.psa.PsaAlertTicketingActivity.states.${state}`, { defaultValue: state });
+
+  const missingTicketLabel = (ticket: PsaTicket) =>
+    t(/* i18n-dynamic */ `longTail.psa.PsaTicketList.${missingTicketKey(ticket)}`);
 
   const providerLabelByConnection = useMemo(
     () => new Map(connections.map(connection => [connection.id, providerMeta[connection.provider]?.label ?? connection.provider])),
@@ -82,7 +111,7 @@ export default function PsaTicketList({ tickets, connections = [], timezone }: P
       const searchable = [
         ticket.externalTicketNumber,
         ticket.raw?.externalTicketId,
-        ticket.title,
+        ticket.externalTicketNumber || ticket.raw?.externalTicketId ? ticket.title : missingTicketLabel(ticket),
         ticket.connectionId ? providerLabelByConnection.get(ticket.connectionId) : undefined
       ];
       const matchesQuery = normalizedQuery.length === 0
@@ -92,7 +121,16 @@ export default function PsaTicketList({ tickets, connections = [], timezone }: P
 
       return matchesQuery && matchesState;
     });
-  }, [tickets, query, stateFilter, providerLabelByConnection]);
+  }, [tickets, query, stateFilter, providerLabelByConnection, t]);
+
+  if (loading) {
+    return (
+      <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <h2 className="mb-4 text-lg font-semibold">{t('longTail.psa.PsaTicketList.title')}</h2>
+        <LoadingState layout="rows" columns={4} rows={3} testId="psa-tickets-loading" />
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -164,8 +202,7 @@ export default function PsaTicketList({ tickets, connections = [], timezone }: P
               </tr>
             ) : (
               filteredTickets.map(ticket => {
-                // A row whose create never reached the PSA has no external
-                // identity yet; its title is then the only name it has.
+                // A row whose create never reached the PSA has no external identity.
                 const ticketLabel = ticket.externalTicketNumber || ticket.raw?.externalTicketId;
                 const href = secureExternalTicketUrl(ticket.externalTicketUrl);
                 const providerLabel = ticket.connectionId ? providerLabelByConnection.get(ticket.connectionId) : undefined;
@@ -184,7 +221,7 @@ export default function PsaTicketList({ tickets, connections = [], timezone }: P
                             <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           </a>
                         ) : (
-                          <span className="break-all">{ticketLabel || ticket.title || t('common:states.unknown')}</span>
+                          <span className="break-all">{ticketLabel || missingTicketLabel(ticket)}</span>
                         )}
                         {ticketLabel && ticket.title && (
                           <span className="text-xs font-normal text-muted-foreground">{ticket.title}</span>

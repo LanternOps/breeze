@@ -144,7 +144,7 @@ vi.mock('../db', () => ({
   runAfterDbContextCommit: vi.fn(),
   // #8053 W1a-1: DeferredCacheFills consults these.
   hasDbAccessContext: () => false,
-  getCurrentDbAccessContext: () => ({ scope: 'system' }),
+  getCurrentDbAccessContext: vi.fn(() => ({ scope: 'system' })),
   runAfterDbContextExit: (_label: string, work: () => unknown) => { work(); },
   // #3530: the command-result route's CAS + persistence savepoint.
   withDbTransaction: vi.fn(async (fn: any) => fn()),
@@ -318,7 +318,7 @@ vi.mock('../services/commandDispatch', () => ({
   claimPendingCommandsForDevice: vi.fn().mockResolvedValue([]),
 }));
 
-import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   devices as devicesTable,
   automationPolicies as automationPoliciesTable,
@@ -1487,7 +1487,8 @@ describe('agent routes', () => {
       expect(sfPayload).toEqual(expect.any(Object));
     });
 
-    it('queues post-apply audit policy collection outside request transaction', async () => {
+    it('queues post-apply audit policy collection inside the request transaction', async () => {
+      vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'organization', orgId: 'org-123' } as any);
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -1496,7 +1497,8 @@ describe('agent routes', () => {
               type: 'apply_audit_policy_baseline',
               deviceId: 'device-123',
               createdAt: new Date()
-            }])
+            }]),
+            for: vi.fn().mockResolvedValue([]) // the device row's key lock
           })
         })
       } as any);
@@ -1536,23 +1538,23 @@ describe('agent routes', () => {
       });
 
       expect(res.status).toBe(200);
-      // runOutsideDbContext is called twice: the command lookup and the
-      // audit-policy re-collect enqueue. #3530 moved the terminal
+      // runOutsideDbContext is called once, by the command lookup. #3530 moved the terminal
       // device_commands compare-and-set off its own outside+system transaction
       // and into the request-context savepoint it shares with the per-type
       // persistence (withDbTransaction) — still an explicit context, so the
       // #1375 invariant (no contextless device_commands write) holds.
-      expect(vi.mocked(runOutsideDbContext)).toHaveBeenCalledTimes(2);
-      expect(vi.mocked(withDbTransaction)).toHaveBeenCalledTimes(1);
-      // The follow-up enqueue still escapes the request transaction into its
-      // own system context so the new row commits before the agent can answer.
-      expect(vi.mocked(withSystemDbAccessContext)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(runOutsideDbContext)).toHaveBeenCalledTimes(1);
+      // #14401: the follow-up row is written with the result, in a savepoint of
+      // its own and no other context, for the agent's organization.
+      expect(vi.mocked(withDbTransaction)).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(withSystemDbAccessContext)).not.toHaveBeenCalled();
       expect(vi.mocked(queueCommandForExecution)).toHaveBeenCalledWith(
         'device-123',
         'collect_audit_policy',
         {},
-        { preferHeartbeat: false }
+        { preferHeartbeat: false, expectedOrgId: 'org-123', deferDelivery: true }
       );
+      vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'system' } as any);
     });
   });
 

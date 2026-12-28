@@ -336,6 +336,25 @@ describe('manage_dr_plan groups stay in the plan org', () => {
     expect(groups).toHaveLength(0);
   });
 
+  runDb('add_group and update_group keep the rebuild host in the plan org', async () => {
+    const fx = await seedFixture();
+    const planId = await seedPlan(fx, fx.orgA);
+    const rebuild = (rebuildHostDeviceId: string) => ({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId });
+    const add = (host: string) => run(fx, 'manage_dr_plan', {
+      action: 'add_group', planId, name: 'g', devices: [fx.targetA1], restoreConfig: rebuild(host),
+    });
+
+    expect((await add(fx.targetB)).error).toBe('One or more devices do not belong to this organization');
+    const added = await add(fx.targetA1);
+    expect(added.success).toBe(true);
+    const updated = await run(fx, 'manage_dr_plan', {
+      action: 'update_group', planId, groupId: (added.group as { id: string }).id, restoreConfig: rebuild(fx.targetB),
+    });
+    expect(updated.error).toBe('One or more devices do not belong to this organization');
+    const groups = await getTestDb().select().from(drPlanGroups).where(eq(drPlanGroups.planId, planId));
+    expect(groups.map((group) => group.restoreConfig)).toEqual([expect.objectContaining(rebuild(fx.targetA1))]);
+  });
+
   runDb('update_group refuses a device from another org and a dependsOnGroupId from another plan', async () => {
     const fx = await seedFixture();
     const planId = await seedPlan(fx, fx.orgA);

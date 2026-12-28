@@ -189,7 +189,7 @@ func characterizeBackup(t *testing.T) {
 			// Hold the exclusive journal lock so the manager must degrade
 			// to a journal-less run, including on partial publication.
 			if name != "VSS" {
-				j, _, err := openSnapshotJournal(cfg.StagingDir, journalIdentity(cfg.Provider, cfg.Paths), journalMaxAge)
+				j, _, err := openSnapshotJournal(defaultTestJournal(t), journalIdentity(cfg.Provider, cfg.Paths), journalMaxAge)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -311,7 +311,7 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 			}
 		}
 		seedVerifiedJournal(t, stage, identity, id, "", entries...)
-		journal := filepath.Join(stage, journalFileName(identity))
+		journal := filepath.Join(defaultTestJournal(t), journalFileName(identity))
 		if mode == "cached" {
 			seedCachedRun(t, journal, identity, entries[0].SnapshotFile, p)
 		}
@@ -475,6 +475,10 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 
 var runIndex = flag.String("run-index", "", "write whole-run records for TestStreamingRunResult")
 
+// streamManyFailures is how many failed uploads TestStreamWholeRun/many puts
+// in one run.
+const streamManyFailures = 500
+
 func TestStreamWholeRun(t *testing.T) {
 	var output *json.Encoder
 	if name := *runIndex; name != "" {
@@ -521,7 +525,18 @@ func TestStreamWholeRun(t *testing.T) {
 	for _, mode := range []string{"legacy", "attested", "resume", "adopt"} {
 		check(mode, []string{one}, mode, 0, 1)
 	}
-	check("many", append(slices.Repeat([]string{bad}, streamManyFailures), one), "many", 4096, 4)
+	if raceEnabled {
+		// Every failed upload waits out a retry timer inside a synctest bubble.
+		// With many of them in one run the race runtime itself has stopped the
+		// test process on the macOS CI runners, with an internal
+		// ThreadSanitizer CHECK and no reported race, also at a count of 50
+		// (#14205). The build without the detector runs the case in full.
+		t.Run("many", func(t *testing.T) {
+			t.Skip("the race runtime can stop the process on many retry timers in one synctest bubble (#14205); runs without -race")
+		})
+	} else {
+		check("many", append(slices.Repeat([]string{bad}, streamManyFailures), one), "many", 4096, 4)
+	}
 	check("all", slices.Repeat([]string{bad}, 9), "all", 4096, 1)
 	t.Run("large-scan", func(t *testing.T) {
 		missing := make([]string, 100000)
@@ -586,7 +601,7 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 				identity := journalIdentity(p, paths)
 				seedVerifiedJournal(t, stage, identity, "fixed", "", journalEntryLine{SnapshotFile: entry})
 				if mode == "cached" {
-					seedCachedRun(t, filepath.Join(stage, journalFileName(identity)), identity, entry, p)
+					seedCachedRun(t, filepath.Join(defaultTestJournal(t), journalFileName(identity)), identity, entry, p)
 				}
 				if mode == "adopt" || mode == "legacy" {
 					id := "fixed"
@@ -666,7 +681,7 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 					if !fellBack || want == nil || oracle.Status != jobStatusFailed || job.Status != oracle.Status || fmt.Sprint(err) != want.Error() || command != want.Error() {
 						t.Fatalf("probe %d: fallback=%v, got %v, want %v", fail, fellBack, err, want)
 					}
-					if _, err := readJournal(filepath.Join(stage, journalFileName(identity))); err != nil {
+					if _, err := readJournal(filepath.Join(defaultTestJournal(t), journalFileName(identity))); err != nil {
 						t.Fatal(err)
 					}
 					for _, put := range p.puts {
@@ -693,7 +708,7 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 							t.Fatal("published on disk full")
 						}
 					}
-					if _, err := readJournal(filepath.Join(stage, journalFileName(identity))); err != nil {
+					if _, err := readJournal(filepath.Join(defaultTestJournal(t), journalFileName(identity))); err != nil {
 						t.Fatal(err)
 					}
 				case fail == -2:
@@ -1072,7 +1087,7 @@ func TestFilePassInteroperability(t *testing.T) {
 					if ctx.Err() == nil || err == nil || countManifestUploads(p.mockProvider) != 0 {
 						t.Fatalf("cancel: %+v %v", job, err)
 					}
-					j, e := readJournal(filepath.Join(stage, journalFileName(journalIdentity(p, cfg.Paths))))
+					j, e := readJournal(filepath.Join(defaultTestJournal(t), journalFileName(journalIdentity(p, cfg.Paths))))
 					if e != nil {
 						t.Fatal(e)
 					}

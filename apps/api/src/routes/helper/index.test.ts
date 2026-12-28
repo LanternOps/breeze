@@ -2170,3 +2170,41 @@ describe('assistant turned off by policy', () => {
     expect(res.status).not.toBe(403);
   });
 });
+
+describe('helper chat on an API process that is not the AI slot (#13656 W4d)', () => {
+  let app: Hono;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+    app = new Hono();
+    app.route('/helper', helperRoutes);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('refuses chat and tool results after the helper is authenticated, before any session work', async () => {
+    for (const [method, path] of [['POST', '/helper/chat/sessions'], ['POST', '/helper/chat/sessions/session-1/messages'],
+      ['POST', '/helper/chat/sessions/session-1/tool-results'], ['GET', '/helper/chat/sessions'],
+      ['GET', '/helper/chat/sessions/session-1/messages'], ['DELETE', '/helper/chat/sessions/session-1']] as const) {
+      mockHelperAuthDevice();
+      const res = await app.request(path, {
+        method,
+        headers: { Authorization: 'Bearer brz_agent_token', 'Content-Type': 'application/json' },
+        ...(method === 'POST' ? { body: JSON.stringify({ content: 'hi' }) } : {}),
+      });
+      expect({ path, status: res.status, code: ((await res.json()) as { code?: string }).code, retryAfter: res.headers.get('retry-after') })
+        .toEqual({ path, status: 503, code: 'AI_PROCESS_ELSEWHERE', retryAfter: '5' });
+    }
+    expect(matchAgentTokenHash).toHaveBeenCalled();
+    expect(streamingSessionManager.getOrCreate).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('answers a caller without a helper token as main does', async () => {
+    const pinned = await app.request('/helper/chat/sessions', { method: 'POST' });
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    const main = await app.request('/helper/chat/sessions', { method: 'POST' });
+    expect({ status: pinned.status, body: await pinned.text() }).toEqual({ status: main.status, body: await main.text() });
+    expect(pinned.status).toBe(401);
+  });
+});

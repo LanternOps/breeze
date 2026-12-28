@@ -8,9 +8,13 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 // (not fleet view); a test flips both to exercise the Organization column.
 let mockCurrentOrgId: string | null = 'org-1';
 let mockAllOrgs = false;
+const mockOrganizations = [{ id: 'org-2', name: 'Zenith Dental' }, { id: 'org-1', name: 'Acme Corp' }];
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null; allOrgs: boolean }) => unknown) =>
-    selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockAllOrgs }),
+  useOrgStore: Object.assign(
+    (selector: (s: unknown) => unknown) =>
+      selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockAllOrgs, organizations: mockOrganizations, organizationsLoaded: true, error: null }),
+    { getState: () => ({ currentOrgId: mockCurrentOrgId }) },
+  ),
 }));
 
 // #12951: the Stop control is offered only to a viewer with `ai_agents:write`.
@@ -25,9 +29,16 @@ vi.mock('../shared/Toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../shared/Toast')>()),
   showToast: vi.fn(),
 }));
+const applyOrgSwitchMock = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
+  applyOrgSwitch: applyOrgSwitchMock,
+}));
 
 import RunsListPage from './RunsListPage';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { fetchWithAuth } from '../../stores/auth';
+import germanSettings from '../../locales/de-DE/settings.json';
 import { showToast } from '../shared/Toast';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -48,6 +59,7 @@ const RUN_1 = {
   profile: 'full' as const,
   runVerdict: 'remediated' as const,
   queuedAt: '2026-08-20T10:00:00.000Z',
+  startedAt: '2026-08-20T10:01:00.000Z' as string | null,
   finishedAt: '2026-08-20T10:05:00.000Z',
   costCents: 42,
   findingsToReview: 0,
@@ -67,6 +79,7 @@ const RUN_2 = {
   profile: 'full' as const,
   runVerdict: null,
   queuedAt: '2026-08-19T10:00:00.000Z',
+  startedAt: '2026-08-19T10:00:30.000Z' as string | null,
   finishedAt: null,
   costCents: 0,
   findingsToReview: 0,
@@ -105,6 +118,8 @@ beforeEach(() => {
   mockCurrentOrgId = 'org-1';
   mockAllOrgs = false;
   localStorage.clear();
+  // The filters live in the address.
+  window.history.pushState({}, '', '/');
 });
 
 describe('RunsListPage', () => {
@@ -245,6 +260,21 @@ describe('RunsListPage', () => {
     // per viewport — see "RunsListPage mobile cards") also shows the org
     // name once per row, so an unscoped count would double.
     expect(within(screen.getByTestId('runs-list-table-wrapper')).getAllByText('Acme Corp')).toHaveLength(2);
+    // A long name is cut, not the last columns; the whole of it is the title.
+    expect(within(screen.getByTestId('runs-list-row-run-1')).getByText('Acme Corp').closest('td')).toHaveClass('max-w-48');
+    expect(within(screen.getByTestId('runs-list-row-run-1')).getByText('Acme Corp').closest('td')).toHaveAttribute('title', 'Acme Corp');
+  });
+
+  it('links the organization of a run, in the table and on the card, without opening the run', async () => {
+    mockEndpoints({ runs: [RUN_1, { ...RUN_1, id: 'run-8', orgName: null }] });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    for (const id of ['runs-list-row-run-1', 'runs-list-card-run-1']) {
+      expect(within(screen.getByTestId(id)).getByRole('link', { name: 'Acme Corp' }))
+        .toHaveAttribute('href', `/organizations/${RUN_1.orgId}`);
+    }
+    // No name in the answer: no link that says nothing.
+    expect(within(screen.getByTestId('runs-list-row-run-8')).queryByTestId('org-record-link')).toBeNull();
   });
 
   // Phase 2 wave P2-2 (#4189, Task 14) — a sweep-profile run is a fleet-wide
@@ -356,7 +386,7 @@ describe('RunsListPage columns', () => {
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     const time = screen.getByTestId('runs-list-row-run-1').querySelector('time');
     expect(time).not.toBeNull();
-    expect(time).toHaveAttribute('dateTime', RUN_1.queuedAt);
+    expect(time).toHaveAttribute('dateTime', RUN_1.startedAt);
     const title = time!.getAttribute('title');
     expect(title).toBeTruthy();
     // Review finding #4: `<time>` maps to the ARIA `generic` role, which
@@ -369,16 +399,30 @@ describe('RunsListPage columns', () => {
     expect(srOnly).not.toBeNull();
     expect(srOnly!.textContent).toContain(title);
     // The visible text is relative, not the raw ISO timestamp.
-    expect(time!.textContent).not.toBe(RUN_1.queuedAt);
+    expect(time!.textContent).not.toBe(RUN_1.startedAt);
   });
 
-  it('computes Duration from queuedAt to finishedAt for a finished run', async () => {
-    const run = { ...RUN_1, queuedAt: '2026-08-20T10:00:00.000Z', finishedAt: '2026-08-20T10:05:12.000Z' };
+  it('computes Duration from the start, not from the time in the queue', async () => {
+    const run = {
+      ...RUN_1,
+      queuedAt: '2026-08-20T09:00:00.000Z',
+      startedAt: '2026-08-20T10:00:00.000Z',
+      finishedAt: '2026-08-20T10:05:12.000Z',
+    };
     mockEndpoints({ runs: [run] });
     render(<RunsListPage />);
 
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     expect(screen.getByTestId('runs-list-row-run-1')).toHaveTextContent('5m 12s');
+  });
+
+  it('says that a queued run has not started, instead of showing when it was queued', async () => {
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'queued', startedAt: null, finishedAt: null }] });
+    render(<RunsListPage />);
+
+    const row = await screen.findByTestId('runs-list-row-run-1');
+    expect(row).toHaveTextContent('Not started');
+    expect(row.querySelector('time')).toBeNull();
   });
 
   it('shows a Duration column header even for a run that has not finished', async () => {
@@ -1217,5 +1261,304 @@ describe('RunsListPage stop control', () => {
     render(<RunsListPage />);
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     expect(within(screen.getByTestId('runs-list-verdict-run-1')).getByText('No action needed')).toBeInTheDocument();
+  });
+});
+
+describe('RunsListPage filters in the address', () => {
+  beforeEach(() => window.history.pushState({}, '', '/ai-agents/runs'));
+  afterEach(() => window.history.pushState({}, '', '/'));
+
+  it('writes the chosen agent and status to the address and takes them out on clear', async () => {
+    mockEndpoints();
+    render(<RunsListPage />);
+    await screen.findByRole('option', { name: 'Triage' });
+    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: 'a1' } });
+    expect(window.location.hash).toBe('#agent=a1');
+    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
+    expect(window.location.hash).toBe('#agent=a1&status=failed');
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      (url as string).includes('agentId=a1') && (url as string).includes('status=failed'))).toBe(true));
+    fireEvent.click(await screen.findByTestId('runs-list-clear-filters'));
+    expect(window.location.hash).toBe('');
+  });
+
+  it('opens with the status of the address and follows it', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#status=failed');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-filter-status')).toHaveValue('failed'));
+    const firstRuns = fetchMock.mock.calls.find(([url]) => (url as string).startsWith('/ai/agents/runs'));
+    expect(firstRuns?.[0]).toContain('status=failed');
+
+    window.history.pushState({}, '', '/ai-agents/runs#status=nonsense');
+    fireEvent(window, new Event('hashchange'));
+    await waitFor(() => expect(screen.getByTestId('runs-list-filter-status')).toHaveValue(''));
+  });
+
+  it('keeps the status when an unknown agent is dropped', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#agent=ghost&status=failed');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await waitFor(() => expect(window.location.hash).toBe('#status=failed'));
+    expect(screen.getByTestId('runs-list-filter-status')).toHaveValue('failed');
+  });
+
+  it('drops the old ?agentId= once the filter is changed here', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs?agentId=a1');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1'));
+    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: '' } });
+    expect(window.location.search).toBe('');
+  });
+});
+
+describe('RunsListPage failed reads', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    window.history.pushState({}, '', '/');
+  });
+  const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+
+  it('says that a live update failed, keeps the rows, and stops saying so after the next good one', async () => {
+    vi.useFakeTimers();
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'running' as const }] });
+    render(<RunsListPage />);
+    await settle();
+    expect(screen.queryByTestId('runs-list-refresh-failed')).not.toBeInTheDocument();
+
+    mockEndpoints({ runsOk: false, runsStatus: 500 });
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    await settle();
+    expect(screen.getByTestId('runs-list-refresh-failed')).toHaveTextContent('could not be updated');
+    expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument();
+
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'completed' as const }] });
+    fireEvent.click(screen.getByTestId('runs-list-refresh-retry'));
+    await settle();
+    expect(screen.queryByTestId('runs-list-refresh-failed')).not.toBeInTheDocument();
+    expect(screen.getByTestId('runs-list-row-run-1')).toHaveTextContent('Completed');
+  });
+
+  it('says beside the filter that the agents could not be read, and reads them again', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#agent=a1');
+    fetchMock.mockImplementation((url: string) => Promise.resolve(
+      url.startsWith('/ai/agents/runs')
+        ? json({ data: [{ ...RUN_1, agentId: 'a1', agentName: 'Triage' }], nextCursor: null })
+        : json({ error: 'nope' }, false, 500)));
+    render(<RunsListPage />);
+    expect(await screen.findByTestId('runs-list-agents-failed')).toHaveTextContent('agents could not be read');
+    // The filter in force is still shown, by the name its runs carry.
+    await waitFor(() => expect(screen.getByTestId('runs-list-filter-agent')).toHaveDisplayValue('Triage'));
+
+    mockEndpoints();
+    fireEvent.click(screen.getByTestId('runs-list-agents-retry'));
+    await waitFor(() => expect(screen.queryByTestId('runs-list-agents-failed')).not.toBeInTheDocument());
+    expect(screen.getByTestId('runs-list-filter-agent')).toHaveValue('a1');
+  });
+});
+
+describe('RunsListPage trigger', () => {
+  it('names and links the alert or ticket that started a run, in the table and on the card', async () => {
+    mockEndpoints({ runs: [
+      { ...RUN_1, triggerKind: 'alert', triggerRecord: { kind: 'alert', id: 'al-1', number: null, title: 'Disk almost full' } },
+      { ...RUN_2, triggerKind: 'ticket', triggerRecord: { kind: 'ticket', id: 'ti-1', number: 'T-1042', title: 'Printer is offline' } },
+    ] });
+    render(<RunsListPage />);
+    const row = await screen.findByTestId('runs-list-row-run-1');
+    const link = within(row).getByRole('link', { name: 'Disk almost full' });
+    expect(link).toHaveAttribute('href', '/alerts/al-1');
+    // A long title is cut, so that it leaves room for the other columns.
+    expect(link.closest('td')).toHaveClass('max-w-48');
+    expect(link.closest('td')).toHaveAttribute('title', 'Disk almost full');
+    expect(screen.getByTestId('runs-list-filter-agent')).toHaveClass('max-w-full');
+    const card = screen.getByTestId('runs-list-card-run-2');
+    expect(within(card).getByRole('link', { name: 'T-1042 Printer is offline' })).toHaveAttribute('href', '/tickets/ti-1');
+    expect(card).toHaveTextContent('Ticket');
+  });
+
+  it('shows the kind alone when the record is not named', async () => {
+    mockEndpoints({ runs: [{ ...RUN_1, triggerKind: 'alert', triggerRecord: null }] });
+    render(<RunsListPage />);
+    const row = await screen.findByTestId('runs-list-row-run-1');
+    expect(row).toHaveTextContent('Alert');
+    // The run and its organization; nothing for the alert.
+    expect(within(row).getAllByRole('link').map((link) => link.getAttribute('href')))
+      .toEqual(['/ai-agents/runs/run-1', '/organizations/org-1']);
+  });
+});
+
+describe('RunsListPage organization filter', () => {
+  const runsUrls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/ai/agents/runs'));
+  beforeEach(() => {
+    window.history.pushState({}, '', '/ai-agents/runs');
+    mockCurrentOrgId = null;
+    mockAllOrgs = true;
+  });
+  afterEach(() => window.history.pushState({}, '', '/'));
+
+  it('shows the runs of one organization, keeps the choice in the address and pages with it', async () => {
+    mockEndpoints({ nextCursor: 'CUR1' });
+    render(<RunsListPage />);
+    await screen.findByTestId('runs-list-row-run-1');
+    const select = screen.getByRole('combobox', { name: 'Organization' });
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All organizations', 'Acme Corp', 'Zenith Dental']);
+    expect(runsUrls()).toEqual(['/ai/agents/runs?limit=25']);
+
+    fireEvent.change(select, { target: { value: 'org-2' } });
+    expect(window.location.hash).toBe('#org=org-2');
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2'));
+    fireEvent.click(await screen.findByTestId('runs-list-load-more'));
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2&cursor=CUR1'));
+
+    fireEvent.change(screen.getByTestId('runs-list-filter-status'), { target: { value: 'failed' } });
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('org')).toBe('org-2');
+    fireEvent.click(await screen.findByTestId('runs-list-clear-filters'));
+    expect(window.location.hash).toBe('');
+    expect(select).toHaveValue('');
+  });
+
+  it('opens with the organization of the address', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
+    mockEndpoints({ runs: [] });
+    render(<RunsListPage />);
+    expect(await screen.findByTestId('runs-list-filter-org')).toHaveDisplayValue('Zenith Dental');
+    expect(runsUrls()[0]).toBe('/ai/agents/runs?limit=25&orgId=org-2');
+    expect(await screen.findByTestId('runs-list-empty')).toHaveTextContent('No runs match these filters. Change or clear the filters.');
+  });
+
+  it.each([
+    ['one the person may not see', 'org-9', 403, { error: 'Access to this organization denied' }],
+    ['a malformed one', 'x', 400, { success: false, error: { name: 'ZodError' } }],
+  ])('says that the organization of the address cannot be shown, and clears it: %s', async (_case, org, status, body) => {
+    window.history.pushState({}, '', `/ai-agents/runs#status=failed&org=${org}`);
+    fetchMock.mockImplementation(async (url) => {
+      if (!String(url).startsWith('/ai/agents/runs')) return json({ data: [{ id: 'a1', name: 'Triage', kind: 'triage' }] });
+      return String(url).includes('orgId=') ? json(body, false, status) : json({ data: [RUN_2], nextCursor: null });
+    });
+    render(<RunsListPage />);
+    const refused = await screen.findByTestId('runs-list-org-refused');
+    expect(refused).toHaveTextContent('This organization cannot be shown.');
+    expect(refused).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('runs-list-filter-org')).toHaveDisplayValue('Unknown organization');
+    expect(screen.queryByTestId('runs-list-error')).toBeNull();
+    fireEvent.click(within(refused).getByRole('button', { name: 'Show all organizations' }));
+    await screen.findByTestId('runs-list-row-run-2');
+    expect(window.location.hash).toBe('#status=failed');
+  });
+
+  it('a refusal that is not about the organization keeps its own message', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
+    mockEndpoints({ runsOk: false, runsStatus: 403 });
+    render(<RunsListPage />);
+    expect(await screen.findByTestId('runs-list-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('runs-list-org-refused')).toBeNull();
+  });
+
+  it('keeps the organization when the agent changes, and agent and status when the organization changes', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#status=failed&org=org-2');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await screen.findByRole('option', { name: 'Triage' });
+    fireEvent.change(screen.getByTestId('runs-list-filter-agent'), { target: { value: 'a1' } });
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&agentId=a1&status=failed&orgId=org-2'));
+    fireEvent.change(screen.getByTestId('runs-list-filter-org'), { target: { value: 'org-1' } });
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&agentId=a1&status=failed&orgId=org-1'));
+    expect(Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)))).toEqual({ agent: 'a1', status: 'failed', org: 'org-1' });
+  });
+
+  it('keeps the organization when an agent that is gone is dropped', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#agent=ghost&org=org-2');
+    mockEndpoints();
+    render(<RunsListPage />);
+    await waitFor(() => expect(window.location.hash).toBe('#org=org-2'));
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2'));
+  });
+
+  it('follows the organization of the address', async () => {
+    mockEndpoints();
+    render(<RunsListPage />);
+    await screen.findByTestId('runs-list-row-run-1');
+    window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
+    fireEvent(window, new Event('hashchange'));
+    await waitFor(() => expect(runsUrls().at(-1)).toBe('/ai/agents/runs?limit=25&orgId=org-2'));
+    expect(screen.getByTestId('runs-list-filter-org')).toHaveValue('org-2');
+  });
+
+  describe('a link for another organization than the one of the header', () => {
+    beforeEach(() => {
+      mockCurrentOrgId = 'org-1';
+      mockAllOrgs = false;
+      applyOrgSwitchMock.mockClear();
+      mockEndpoints();
+    });
+
+    it('says whose runs are shown, and switches to the organization of the link with its other filters', async () => {
+      window.history.pushState({}, '', '/ai-agents/runs#agent=ghost&status=failed&org=org-2');
+      render(<RunsListPage />);
+      await screen.findByTestId('runs-list-row-run-1');
+      // Also after the agent that is gone was dropped from the address.
+      await waitFor(() => expect(window.location.hash).toBe('#status=failed&org=org-2'));
+      const note = screen.getByTestId('runs-list-link-org');
+      expect(note).toHaveTextContent('This link is for Zenith Dental, but Acme Corp is selected in the header. You see Acme Corp.');
+      fireEvent.click(within(note).getByRole('button', { name: 'Switch to Zenith Dental' }));
+      expect(applyOrgSwitchMock).toHaveBeenCalledWith('org-2', 'Switched to Zenith Dental');
+      // Any other organization of the header drops the filters, as before.
+      expect(orgSwitchKeptHash()).toBeNull();
+      mockCurrentOrgId = 'org-2';
+      expect(orgSwitchKeptHash()).toBe('status=failed');
+    });
+
+    it('offers no switch to an organization that the person cannot see, and lets them stay', async () => {
+      window.history.pushState({}, '', '/ai-agents/runs#org=org-9');
+      render(<RunsListPage />);
+      const note = await screen.findByTestId('runs-list-link-org');
+      expect(note).toHaveTextContent('This link is for an organization that you cannot see. You see Acme Corp, which is selected in the header.');
+      expect(within(note).getAllByRole('button').map((b) => b.textContent)).toEqual(['Stay with Acme Corp']);
+      fireEvent.click(within(note).getByRole('button'));
+      expect(screen.queryByTestId('runs-list-link-org')).toBeNull();
+      expect(window.location.hash).toBe('');
+    });
+
+    it('says nothing when the link is for the organization of the header', async () => {
+      window.history.pushState({}, '', '/ai-agents/runs#org=org-1');
+      render(<RunsListPage />);
+      await screen.findByTestId('runs-list-row-run-1');
+      expect(screen.queryByTestId('runs-list-link-org')).toBeNull();
+    });
+  });
+
+  it('in German, the hint for an empty list names the clear button by its word', () => {
+    const { clearFilters, emptyFilteredDescription } = germanSettings.aiAgentsRuns.list;
+    expect(clearFilters).toBe('Filter zurücksetzen');
+    expect(emptyFilteredDescription).toContain('zurück');
+    expect(emptyFilteredDescription).not.toMatch(/lösch/i);
+  });
+
+  it('leaves the choice to the header while one organization is selected there', async () => {
+    window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
+    mockCurrentOrgId = 'org-1';
+    mockAllOrgs = false;
+    mockEndpoints();
+    render(<RunsListPage />);
+    await screen.findByTestId('runs-list-row-run-1');
+    expect(screen.queryByTestId('runs-list-filter-org')).toBeNull();
+    expect(screen.queryByTestId('runs-list-clear-filters')).toBeNull();
+    expect(runsUrls()).toEqual(['/ai/agents/runs?limit=25']);
+  });
+
+  it('a live update asks for the same organization', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      window.history.pushState({}, '', '/ai-agents/runs#org=org-2');
+      mockEndpoints();
+      render(<RunsListPage />);
+      await screen.findByTestId('runs-list-row-run-1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+      expect(runsUrls().length).toBeGreaterThan(1);
+      expect(new Set(runsUrls())).toEqual(new Set(['/ai/agents/runs?limit=25&orgId=org-2']));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

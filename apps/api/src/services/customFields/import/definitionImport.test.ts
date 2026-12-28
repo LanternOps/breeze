@@ -63,6 +63,7 @@ import {
   type DefinitionImportContext,
 } from './definitionImport';
 import type { CustomFieldDefinitionImportRow, CustomFieldType } from './types';
+import * as patternEngine from '../patternEngine';
 
 const PARTNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -257,6 +258,54 @@ describe('previewCustomFieldDefinitionImport', () => {
       ctx,
     );
     expect(r!.annotation).toBe('org-not-found');
+  });
+});
+
+describe('a row with options that cannot be saved', () => {
+  const bad = { fieldKey: 'bad', type: 'text', options: { pattern: '(?=x)y' } };
+
+  it.each([
+    ['a pattern that cannot be checked', { pattern: '(?=x)y' }, /RE2/],
+    ['a pattern that is too long', { pattern: 'a'.repeat(501) }, /500 characters/],
+    ['contradictory limits', { minLength: 5, maxLength: 2 }, /minimum cannot be larger/],
+  ])('says so at the row for %s, and the other rows go on', async (_name, options, reason) => {
+    seed([]);
+    const rows = [row({ ...bad, options }), row({ fieldKey: 'good' })];
+    const preview = await previewCustomFieldDefinitionImport(rows, ctx);
+    expect(preview.map((r) => r.annotation)).toEqual(['invalid-options', 'create']);
+    expect(preview[0]!.conflictReason).toMatch(reason);
+
+    seed([]);
+    const summary = await commitCustomFieldDefinitionImport(rows, ctx, actor);
+    expect(summary.errors).toMatchObject([{ index: 0, fieldKey: 'bad', code: 'invalid-options', error: expect.stringMatching(reason) }]);
+    expect(summary.created).toMatchObject([{ index: 1, fieldKey: 'good' }]);
+  });
+
+  it('does not matter for a field that exists already: nothing of the row is written', async () => {
+    seed([partnerDefinition('bad', 'text')]);
+    const [r] = await previewCustomFieldDefinitionImport([row(bad)], ctx);
+    expect(r).toMatchObject({ annotation: 'already-exists', existingId: DEF_A });
+  });
+
+  it('leaves its key free for a later row, on both axes', async () => {
+    seed([]);
+    const rows = await previewCustomFieldDefinitionImport(
+      [row(bad), row({ ...bad, options: null }), row({ ...bad, fieldKey: 'other', ownerScope: 'organization', organizationId: ORG }), row({ fieldKey: 'other' })],
+      ctx,
+    );
+    expect(rows.map((r) => r.annotation)).toEqual(['invalid-options', 'create', 'invalid-options', 'create']);
+  });
+
+  it('stops trying patterns after three that use up the memory', async () => {
+    seed([]);
+    const check = vi.spyOn(patternEngine, 'checkPattern').mockReturnValue('too_costly');
+    const rows = await previewCustomFieldDefinitionImport(
+      Array.from({ length: 6 }, (_, i) => row({ fieldKey: `f${i}`, type: 'text', options: { pattern: `a${i}` } })),
+      ctx,
+    );
+    expect(rows.every((r) => r.annotation === 'invalid-options')).toBe(true);
+    expect(check).toHaveBeenCalledTimes(3);
+    check.mockRestore();
   });
 });
 

@@ -27,8 +27,10 @@ import {
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { RouteAuditInput } from './auditEvents';
 import { resolveDeploymentTargets } from './deploymentTargetResolver';
+import { checkRequestTargetFilter } from './requestRule';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { createSoftwareDeployment } from './softwareDeployment';
+import { isMaintenanceScheduleType } from './softwareDeploymentScheduleTypes';
 import { activeCatalog } from './softwareCatalogOps';
 
 export * from './softwareDeploymentQueries';
@@ -304,8 +306,10 @@ export async function createManagerDeployments(params: {
   createdBy: string | null;
   deliveries: PendingInstallDeliveries;
   audit: (event: RouteAuditInput) => void;
+  /** #13183: stamped on every row this call creates (both halves of a split). */
+  requestId?: string | null;
 }): Promise<SoftwareOpResult> {
-  const { permissions, orgId, payload, createdBy, deliveries, audit } = params;
+  const { permissions, orgId, payload, createdBy, deliveries, audit, requestId } = params;
 
   const [catalogItem] = await db.select({
     id: softwareCatalog.id,
@@ -415,6 +419,7 @@ export async function createManagerDeployments(params: {
           ? { ...(payload.options ?? {}), targetFilter: payload.targetFilter ?? null }
           : payload.options ?? undefined,
       deferDelivery: true,
+      ...(requestId ? { requestId } : {}),
     });
     if (result.deliver) deliveries.push(result.deliver);
     results.push(result);
@@ -469,8 +474,23 @@ export async function createSoftwareDeploymentFromRequest(params: {
   createdBy: string | null;
   deliveries: PendingInstallDeliveries;
   audit: (event: RouteAuditInput) => void;
+  /**
+   * #13183: the fleet request this organization's rows belong to. Only
+   * `services/fleetDeploymentRequests.ts` passes it; stamped on every row.
+   */
+  requestId?: string | null;
 }): Promise<SoftwareOpResult> {
-  const { permissions, orgId, payload, createdBy, deliveries, audit } = params;
+  // A filter target is checked as sent, and the form the check returns is
+  // the one resolved and stored (#14387): the version and package-manager
+  // paths, the REST route and the AI tool all pass through here.
+  if (params.payload.targetType === 'filter') {
+    const checked = checkRequestTargetFilter(params.payload.targetFilter);
+    if (!checked.ok) {
+      return { status: 400, body: { error: 'Invalid filter conditions', details: checked.errors, ...(checked.code ? { code: checked.code } : {}) } };
+    }
+    params = { ...params, payload: { ...params.payload, targetFilter: checked.filter } };
+  }
+  const { permissions, orgId, payload, createdBy, deliveries, audit, requestId } = params;
 
   // The deployment waits for this window, and the scheduler reads its times:
   // it must be one of the deployment org's own windows. Checked here so the
@@ -478,12 +498,28 @@ export async function createSoftwareDeploymentFromRequest(params: {
   // pass through it.
   if (payload.maintenanceWindowId) {
     const [window] = await db
-      .select({ id: maintenanceWindows.id })
+      .select({ id: maintenanceWindows.id, status: maintenanceWindows.status, endTime: maintenanceWindows.endTime })
       .from(maintenanceWindows)
       .where(and(eq(maintenanceWindows.id, payload.maintenanceWindowId), eq(maintenanceWindows.orgId, orgId)))
       .limit(1);
     if (!window) {
       return { status: 400, body: { error: 'Maintenance window not found in this organization' } };
+    }
+    // A maintenance deployment is dispatched only while its window is 'scheduled'
+    // and has not ended (isMaintenanceWindowOpen in softwareDeploymentScheduler.ts).
+    if (isMaintenanceScheduleType(payload.scheduleType)) {
+      if (window.status !== 'scheduled') {
+        return {
+          status: 400,
+          body: { error: `Maintenance window is ${window.status}. Choose a window that is still scheduled.` },
+        };
+      }
+      if (window.endTime.getTime() < Date.now()) {
+        return {
+          status: 400,
+          body: { error: "Maintenance window has already ended. A deployment uses the window's own start and end time, not its later occurrences." },
+        };
+      }
     }
   }
 
@@ -537,6 +573,7 @@ export async function createSoftwareDeploymentFromRequest(params: {
         ? { ...(payload.options ?? {}), targetFilter: payload.targetFilter ?? null }
         : payload.options ?? undefined,
     deferDelivery: true,
+    ...(requestId ? { requestId } : {}),
   });
   if (result.deliver) deliveries.push(result.deliver);
 

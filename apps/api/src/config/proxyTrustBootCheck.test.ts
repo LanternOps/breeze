@@ -1,6 +1,6 @@
 import type { NetworkInterfaceInfo } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
-import { findTrustedProxyCidrMismatch, warnOnTrustedProxyCidrMismatch } from './proxyTrustBootCheck';
+import { findTrustedProxyCidrMismatch, refuseOnTrustedProxyCidrFault, warnOnTrustedProxyCidrMismatch } from './proxyTrustBootCheck';
 
 type Ifaces = NodeJS.Dict<NetworkInterfaceInfo[]>;
 
@@ -130,6 +130,95 @@ describe('warnOnTrustedProxyCidrMismatch', () => {
     const warn = vi.fn();
     warnOnTrustedProxyCidrMismatch({ TRUST_PROXY_HEADERS: '1', TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces, warn });
     warnOnTrustedProxyCidrMismatch({ TRUST_PROXY_HEADERS: 'no', TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces, warn });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #13656 W5b. With several API processes (BREEZE_API_SLOTS set) the proxy is on
+// the compose network, so a pin that matches no attached subnet, or no pin at
+// all, refuses to boot. Without slots the check above is unchanged.
+describe('refuseOnTrustedProxyCidrFault', () => {
+  const on = { TRUST_PROXY_HEADERS: 'true' };
+
+  it('throws, naming the list and the attached subnets, when the pin overlaps none', () => {
+    expect(() => refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces }))
+      .toThrow(/\[proxy-trust\].*198\.51\.100\.7\/32.*192\.0\.2\.0\/24/s);
+  });
+
+  it('says it is refusing to start, not that the warning may be ignored', () => {
+    let message = '';
+    try { refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces }); } catch (err) { message = (err as Error).message; }
+    expect(message).toContain('BREEZE_API_SLOTS');
+    expect(message).toContain('refus');
+    expect(message).not.toContain('Ignore this warning');
+  });
+
+  it('throws when headers are trusted and no pin is set, or only malformed ones', () => {
+    for (const cidrs of [undefined, '', ' , ', 'not-a-cidr,192.0.2.1/99']) {
+      expect(() => refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: cidrs }, { interfaces: ifaces }), String(cidrs))
+        .toThrow(/TRUSTED_PROXY_CIDRS.*(missing|no usable)/i);
+    }
+  });
+
+  it('counts unset TRUST_PROXY_HEADERS as on outside production, so a missing pin refuses there', () => {
+    expect(() => refuseOnTrustedProxyCidrFault({ NODE_ENV: 'development' }, { interfaces: ifaces })).toThrow(/TRUSTED_PROXY_CIDRS/);
+  });
+
+  it('passes when a pin sits inside an attached subnet, is wider, or any one entry overlaps', () => {
+    const warn = vi.fn();
+    for (const cidrs of ['192.0.2.10/32', '192.0.0.0/16', '198.51.100.7/32, 192.0.2.9', '2001:db8::10/128']) {
+      expect(() => refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: cidrs }, { interfaces: ifaces, warn }), cidrs).not.toThrow();
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('passes for a loopback proxy even when no non-loopback subnet is attached (host networking)', () => {
+    expect(() => refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '127.0.0.1/32' }, { interfaces: ifaces })).not.toThrow();
+    expect(() => refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '127.0.0.1/32' }, { interfaces: { lo: [v4('127.0.0.1/8', true)] } })).not.toThrow();
+  });
+
+  it('refuses when no non-loopback subnet is attached and the pin is not loopback: an unverified pin is not a passing one', () => {
+    for (const interfaces of [{ lo: [v4('127.0.0.1/8', true)] }, {}]) {
+      let message = '';
+      try { refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces }); } catch (err) { message = (err as Error).message; }
+      expect(message).toContain('[proxy-trust]');
+      expect(message).toContain('no attached subnets');
+    }
+  });
+
+  it('says plainly that a proxy on none of the API networks cannot run with slots, and the way out', () => {
+    let message = '';
+    try { refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces }); } catch (err) { message = (err as Error).message; }
+    expect(message).toContain('not on any network this API is attached to');
+    expect(message).toContain('TRUST_PROXY_HEADERS=false');
+  });
+
+  it('the one-process warning is unchanged when no subnet is attached (cannot judge)', () => {
+    const warn = vi.fn();
+    warnOnTrustedProxyCidrMismatch({ TRUST_PROXY_HEADERS: 'true', TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: {}, warn });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('checks nothing when proxy headers are not trusted (nothing reads the pin)', () => {
+    expect(() => refuseOnTrustedProxyCidrFault({ TRUST_PROXY_HEADERS: 'false', TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces })).not.toThrow();
+    expect(() => refuseOnTrustedProxyCidrFault({ TRUST_PROXY_HEADERS: 'false' }, { interfaces: ifaces })).not.toThrow();
+    expect(() => refuseOnTrustedProxyCidrFault({ NODE_ENV: 'production', TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces })).not.toThrow();
+  });
+
+  it('refuses when the attached subnets cannot be read: an unverified pin is not a passing one', () => {
+    expect(() => refuseOnTrustedProxyCidrFault(
+      { ...on, TRUSTED_PROXY_CIDRS: '192.0.2.10/32' },
+      { interfaces: () => { throw new Error('boom'); } },
+    )).toThrow(/boom/);
+  });
+});
+
+describe('the one-process check stays advisory', () => {
+  it('warns and does not throw for the same stale pin, and warns about nothing for a missing one', () => {
+    const warn = vi.fn();
+    expect(() => warnOnTrustedProxyCidrMismatch({ TRUST_PROXY_HEADERS: 'true', TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces, warn })).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(() => warnOnTrustedProxyCidrMismatch({ TRUST_PROXY_HEADERS: 'true' }, { interfaces: ifaces, warn })).not.toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,10 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
-import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { groupApiErrorMessage } from './partnerGroups';
 import { GroupEvaluationStatus, type GroupEvaluation } from './GroupEvaluationStatus';
-import { DeviceListView } from './list/DeviceListView';
+import { HostedDeviceList } from './DevicesPage';
 import { useDeviceListPreview } from './list/useDeviceListPreview';
 
 export type PartnerGroupEvaluation = GroupEvaluation;
@@ -37,10 +36,11 @@ export function partnerGroupMembersHashPrefix(groupId: string): string {
  * A partner group's members, behind a Show members toggle on its Device Groups
  * card. Nothing is read until the toggle opens it. The members are the shared
  * device list fixed to the group (`scope.groupIds`, so they are limited to the
- * caller's organizations and sites like any list read). The table below is
+ * caller's organizations and sites like any list read), with the row and bulk
+ * actions of the Devices page. The table below is
  * unreachable now and goes in W3b (#13852).
  */
-export function PartnerGroupMembers({ groupId }: { groupId: string }) {
+export function PartnerGroupMembers({ groupId, onDevicesChanged }: { groupId: string; onDevicesChanged?: () => void }) {
   const { t } = useTranslation('devices');
   const [expanded, setExpanded] = useState(false);
   const preview = useDeviceListPreview();
@@ -55,7 +55,7 @@ export function PartnerGroupMembers({ groupId }: { groupId: string }) {
         {!preview.settled ? (
           <p role="status" className="text-sm text-muted-foreground">{t('partnerGroups.loading')}</p>
         ) : preview.available ? (
-          <PartnerGroupMemberList groupId={groupId} />
+          <PartnerGroupMemberList groupId={groupId} onDevicesChanged={onDevicesChanged} />
         ) : (
           <LegacyPartnerGroupMembers groupId={groupId} />
         )}
@@ -64,21 +64,22 @@ export function PartnerGroupMembers({ groupId }: { groupId: string }) {
   );
 }
 
-function PartnerGroupMemberList({ groupId }: { groupId: string }) {
+function PartnerGroupMemberList({ groupId, onDevicesChanged }: { groupId: string; onDevicesChanged?: () => void }) {
   const { t } = useTranslation('devices');
   const scopeGroupIds = useMemo(() => [groupId], [groupId]);
   return (
-    <DeviceListView
-      listId={PARTNER_GROUP_MEMBERS_LIST_ID}
-      hashPrefix={partnerGroupMembersHashPrefix(groupId)}
-      label={t('partnerGroups.membersLabel')}
+    <HostedDeviceList
       context={ALL_ORGANIZATIONS}
-      scopeGroupIds={scopeGroupIds}
-      defaultColumns={MEMBER_DEFAULT_COLUMNS}
-      handlers={{}}
-      messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-      emptyState={<p className="p-6 text-sm text-muted-foreground">{t('partnerGroups.emptyMembers')}</p>}
-      testId={`partner-group-members-${groupId}`}
+      onDevicesChanged={onDevicesChanged}
+      list={{
+        listId: PARTNER_GROUP_MEMBERS_LIST_ID,
+        hashPrefix: partnerGroupMembersHashPrefix(groupId),
+        label: t('partnerGroups.membersLabel'),
+        scopeGroupIds,
+        defaultColumns: MEMBER_DEFAULT_COLUMNS,
+        emptyState: <p className="p-6 text-sm text-muted-foreground">{t('partnerGroups.emptyMembers')}</p>,
+        testId: `partner-group-members-${groupId}`,
+      }}
     />
   );
 }

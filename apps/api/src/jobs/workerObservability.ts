@@ -161,6 +161,21 @@ export interface WorkerObservabilityOptions {
     job: Job | undefined,
     err: Error,
   ) => WorkerFailureClassification | null;
+  /**
+   * True for a failure this worker has already recorded where the customer sees
+   * it and only the customer can fix, such as a rejected vendor credential on
+   * the integration row. It is logged and never sent to Sentry: it repeats on
+   * every scheduled run for as long as the credential stays wrong.
+   *
+   * A worker's own `failed` listener cannot do this. Listeners are additive, so
+   * returning early from one does not stop the report below (BREEZE-51).
+   */
+  isRecordedElsewhere?: (err: Error) => boolean;
+  /**
+   * The consumer's own supervisor started it again (#14533): replace its
+   * readiness attachment, a terminal initialization failure included.
+   */
+  replaceReadinessAttachment?: boolean;
 }
 
 /**
@@ -215,13 +230,29 @@ function safeClassify(
   }
 }
 
+/** Same trade as safeClassify: a predicate fault must never cost the report. */
+function safeIsRecordedElsewhere(
+  predicate: WorkerObservabilityOptions['isRecordedElsewhere'],
+  name: string,
+  err: Error,
+): boolean {
+  if (!predicate) return false;
+  try {
+    return predicate(err);
+  } catch (predicateError) {
+    console.error(`[${name}] isRecordedElsewhere threw; reporting the failure:`, predicateError);
+    return false;
+  }
+}
+
 export function attachWorkerObservability(
   worker: Worker,
   name: string,
   options?: WorkerObservabilityOptions,
 ): void {
   tagJobExecution(worker, name);
-  workerReadinessRegistry.attach(name, worker);
+  if (options?.replaceReadinessAttachment) workerReadinessRegistry.attach(name, worker, { replace: true });
+  else workerReadinessRegistry.attach(name, worker);
 
   worker.on('error', (e) => {
     console.error(`[${name}] worker error:`, e);
@@ -229,6 +260,11 @@ export function attachWorkerObservability(
   });
 
   worker.on('failed', (job, err) => {
+    if (safeIsRecordedElsewhere(options?.isRecordedElsewhere, name, err)) {
+      console.warn(`[${name}] job ${job?.id} failed; already recorded for the customer, not reported to Sentry:`, err.message);
+      return;
+    }
+
     const classification = safeClassify(options?.classifyFailure, name, job, err);
 
     if (classification?.reportOnlyWhenExhausted && !hasExhaustedAttempts(job)) {

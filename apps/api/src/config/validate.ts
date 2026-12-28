@@ -11,7 +11,7 @@ import { validateM365CustomerGraphActionsRuntimeConfigAtBoot } from '../services
 import { validateM365CommunicationsRuntimeConfigAtBoot } from '../services/m365ControlPlane/commsRuntimeConfig';
 import { getPortalEntraConfig } from './portalEntra';
 import { getPortalGoogleConfig } from './portalGoogle';
-import { warnOnTrustedProxyCidrMismatch } from './proxyTrustBootCheck';
+import { refuseOnTrustedProxyCidrFault, warnOnTrustedProxyCidrMismatch } from './proxyTrustBootCheck';
 import { parseEmailReplyTo } from '../services/emailReplyTo';
 import {
   OFFICIAL_RELEASE_REPOSITORY,
@@ -35,6 +35,11 @@ import {
   parseEventPermissionEpochMode,
   parseApproverAssuranceDefaultEnforceFrom,
   parseOAuthAuthEpochEnforceAfter,
+  isRoutableSlot,
+  isValidInstanceSlot,
+  ROUTED_SLOT_MAX_LENGTH,
+  splitApiSlots,
+  trimSlotValue,
 } from './env';
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -528,18 +533,14 @@ const envObjectSchema = z
         'Explicit unprivileged request DB connection. If unset, Breeze derives the breeze_app URL using BREEZE_APP_DB_PASSWORD or POSTGRES_PASSWORD; production refuses direct DATABASE_URL fallback.',
       ),
 
-    // -- TURN over TLS (#6163) ----------------------------------------------
-    // Declared so collectWarnings() may read them; all three are optional and
-    // unvalidated beyond being strings — the pairing warnings below do the work.
+    // -- TURN over TLS (#6163, #13326) --------------------------------------
+    // Declared so collectWarnings() may read them; both are optional and
+    // unvalidated beyond being strings. TURN_TLS_DIR is a host mount path
+    // consumed only by coturn, so it is not part of the API's env contract.
     TURN_HOST: z
       .string()
       .optional()
       .describe('Public IP of the TURN server. Without it the API advertises no TURN server at all.'),
-
-    TURN_TLS_DIR: z
-      .string()
-      .optional()
-      .describe('Host directory holding cert.pem + privkey.pem, mounted read-only into the bundled coturn at /etc/coturn/tls. Unset disables TURNS.'),
 
     TURN_TLS_HOST: z
       .string()
@@ -700,6 +701,54 @@ const envObjectSchema = z
     SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
     FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: z.string().optional(),
     USER_NOTIFICATION_READ_RETENTION_ENFORCE: z.string().optional(),
+    RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: z.string().optional(),
+    // Third-party install outcome retention (#14129, plan P11): read by
+    // jobs/historyRetention/patchAndPosture.ts, which clamps the window to
+    // 1..1095 and runs report-only unless the flag is true/1. Declared here
+    // for the env contract only; never boot-refused (both fail safe).
+    PATCH_INSTALL_OUTCOME_RETENTION_DAYS: z
+      .string()
+      .optional()
+      .describe('Days to keep third-party install outcome rows and closed missing-app records: 1-1095, default 180.'),
+    PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE: z
+      .string()
+      .optional()
+      .describe('Set to true to delete install outcome rows past PATCH_INSTALL_OUTCOME_RETENTION_DAYS; unset = report only.'),
+    // Instance patch advisories (#14129, wave #14135): read by
+    // jobs/patchAdvisoryAggregator; all fail safe, so never boot-refused.
+    PATCH_ADVISORY_AGGREGATION_ENABLED: z
+      .string()
+      .optional()
+      .describe('Kill switch for the patch advisory aggregator: unset, true, 1, yes or on = on; any other value turns it off.'),
+    PATCH_ADVISORY_AUTO_ACTIVATE: z
+      .string()
+      .optional()
+      .describe('Set to true or 1 to let the aggregator activate candidate advisories; unset = candidates only.'),
+    PATCH_ADVISORY_THRESHOLDS: z
+      .string()
+      .optional()
+      .describe('Optional JSON object overriding the advisory thresholds; invalid JSON falls back to defaults.'),
+    // Signed patch advisory feed (#14129, wave #14137): read by jobs/patchAdvisoryFeedSync. Off
+    // until both a URL and a key are set; a bad value only makes the sync reject, so never
+    // boot-refused.
+    PATCH_ADVISORY_FEED_ENABLED: z
+      .string()
+      .optional()
+      .describe('Kill switch for the patch advisory feed sync: unset, true, 1, yes or on = on; any other value turns it off.'),
+    PATCH_ADVISORY_FEED_URL: z
+      .string()
+      .optional()
+      .describe('https URL of the directory holding the feed manifest.json; unset = no feed, no request.'),
+    PATCH_ADVISORY_FEED_PUBLIC_KEYS: z
+      .string()
+      .optional()
+      .describe("Comma-separated Ed25519 public keys of the feed's signer (never the release-signing keys); unset = no feed, no request."),
+    // Feed publisher export (#14129, wave #14138): read by routes/internal/patchAdvisoryExport. A
+    // missing or short token only keeps the route off (404), so never boot-refused.
+    PATCH_ADVISORY_EXPORT_TOKEN: z
+      .string()
+      .optional()
+      .describe('Bearer token for GET /internal/patch-advisories/export (the feed publisher); unset or shorter than 32 characters = the route answers 404.'),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()
@@ -958,6 +1007,7 @@ const envObjectSchema = z
     // and wispActOrgIds() in env.ts. Boolean / UUID-list format checked below.
     BREEZE_WISP_ASSESSMENT_ACT_ENABLED: z.string().optional(),
     BREEZE_WISP_ACT_ORG_IDS: z.string().optional(),
+    BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     // Vendor updates (#11065): all dark by default. Read at runtime by
     // services/oemUpdates/flags.ts; checked in the superRefine below.
     BREEZE_OEM_UPDATES_ENABLED: z.string().optional(),
@@ -1047,6 +1097,19 @@ const envObjectSchema = z
     // 'all', and this is NOT required-in-production in this wave (that lands
     // with 3.5d once the split is actually exercised in prod topology).
     BREEZE_ROLE: z.string().optional(),
+
+    // Stable name of this API process among several, and the V3 viewer-ticket
+    // mint switch (#13656 W3a1). Read at runtime by breezeInstanceSlot() and
+    // remoteTicketV3Enabled() in env.ts; checked in the superRefine below.
+    BREEZE_INSTANCE_SLOT: z.string().optional(),
+    BREEZE_REMOTE_TICKET_V3: z.string().optional(),
+    // The slots the proxy routes (#13656 W3a2). Read by breezeApiSlots() in env.ts.
+    BREEZE_API_SLOTS: z.string().optional(),
+    // The slot that serves AI sessions (#13656 W4d). Read by breezeAiSlot() in env.ts.
+    BREEZE_AI_SLOT: z.string().optional(),
+    // The deployment secret of the operator drain routes (#14262,
+    // routes/apiProcessDrain.ts). Unset: those routes are not there.
+    BREEZE_API_DRAIN_TOKEN: z.string().optional(),
 
     // M365 Tier-3 write-action AI tools (the ten M365_HEADLESS_ACTIONS tools, e.g. m365_disable_user)
     // and the action-intents release worker's headless dispatch. Dark by
@@ -1339,6 +1402,13 @@ const envObjectSchema = z
       z.enum(['off', 'canary', 'on']).default('off'),
     ),
     ASSIST_REQUESTS_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
+    // #14621 — command reconcile rollout (services/commandReconcileRollout.ts).
+    // Off by default. Blank reads as off (compose passes ''); a typo boot-refuses.
+    COMMAND_RECONCILE: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.enum(['off', 'canary', 'on']).default('off'),
+    ),
+    COMMAND_RECONCILE_ORG_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated organization UUIDs').optional(),
     NETWORK_ISOLATION_ENABLED: z.enum(['true', 'false']).default('false'),
     NETWORK_ISOLATION_ENABLED_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     // Signed offline release token key (#10102): base64 of a 32-byte Ed25519 seed, used for nothing
@@ -2995,6 +3065,65 @@ const envSchema = envObjectSchema
         message: `BREEZE_ROLE must be one of all, api or worker (got "${breezeRoleRaw}"). In Docker Compose it is set from BREEZE_API_ROLE.`,
       });
     }
+    // #13656 W3a1. A slot that cannot be routed to, or a mistyped switch, would
+    // otherwise read as unset and show only as viewers that cannot connect.
+    const instanceSlotRaw = (data.BREEZE_INSTANCE_SLOT ?? '').trim();
+    if (instanceSlotRaw && !isValidInstanceSlot(instanceSlotRaw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_INSTANCE_SLOT'],
+        message: 'BREEZE_INSTANCE_SLOT must be 1 to 32 lowercase letters, digits or inner hyphens (for example api-1) when set.',
+      });
+    }
+    const remoteTicketV3Raw = (data.BREEZE_REMOTE_TICKET_V3 ?? '').trim().toLowerCase();
+    if (remoteTicketV3Raw && !boolValues.has(remoteTicketV3Raw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_REMOTE_TICKET_V3'],
+        message:
+          'BREEZE_REMOTE_TICKET_V3 must be a boolean (true/false, 1/0, yes/no, on/off) when set. ' +
+          'Defaults to false (viewer tickets are minted in the V2 format).',
+      });
+    }
+    // #14262: a token a deploy tool could guess is refused, not silently ignored.
+    // Read only with API slots configured (one process has no drain), so only checked then.
+    const drainToken = (data.BREEZE_API_DRAIN_TOKEN ?? '').trim();
+    if (drainToken && splitApiSlots(data.BREEZE_API_SLOTS).length > 0 && (drainToken.length < 32 || /\s/.test(drainToken))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_API_DRAIN_TOKEN'],
+        message: 'BREEZE_API_DRAIN_TOKEN must be at least 32 characters with no whitespace when set (for example `openssl rand -hex 32`).',
+      });
+    }
+    // #13656 W3a2. Slot URLs are followed by browsers and viewers, so a list
+    // this process cannot serve is refused here and not found out by them.
+    const apiSlots = splitApiSlots(data.BREEZE_API_SLOTS);
+    if (apiSlots.length > 0) {
+      const refuse = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['BREEZE_API_SLOTS'], message });
+      if (!apiSlots.every(isRoutableSlot) || new Set(apiSlots).size !== apiSlots.length) {
+        refuse(
+          'BREEZE_API_SLOTS must list different slot names, separated by commas or spaces, each 1 to '
+          + `${ROUTED_SLOT_MAX_LENGTH} lowercase letters, digits or inner hyphens (for example "api-1,api-2").`,
+        );
+      } else if (breezeRoleRaw !== 'worker') {
+        if (!apiSlots.includes(instanceSlotRaw)) {
+          refuse('BREEZE_API_SLOTS must include this process\'s own BREEZE_INSTANCE_SLOT: the proxy has no route to it otherwise.');
+        }
+        if (!['true', '1', 'yes', 'on'].includes(remoteTicketV3Raw)) {
+          refuse('BREEZE_API_SLOTS needs BREEZE_REMOTE_TICKET_V3=true: only a V3 viewer ticket names the slot to connect to.');
+        }
+      }
+      // #13656 W4d. The proxy renders its AI route from the same value: a name it
+      // has no route to would leave AI sessions on no process at all.
+      const aiSlotRaw = trimSlotValue(data.BREEZE_AI_SLOT);
+      if (aiSlotRaw && !apiSlots.includes(aiSlotRaw)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['BREEZE_AI_SLOT'],
+          message: 'BREEZE_AI_SLOT must be one of the slots in BREEZE_API_SLOTS when set (unset, it is the first of them).',
+        });
+      }
+    }
     if (
       (breezeRoleRaw === 'api' || breezeRoleRaw === 'worker')
       && !data.APP_ENCRYPTION_KEY_ID?.trim()
@@ -3113,6 +3242,8 @@ export const RETENTION_ENFORCE_BY_DEFAULT_FLAGS = [
   'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
   'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
   'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+  // #13202: receipts that only dedupe the agent's resent BitLocker events.
+  'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -3374,36 +3505,12 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
     });
   }
 
-  // #6163 — TURN over TLS needs BOTH halves: the bundled coturn only binds
-  // TURN_TLS_PORT (default 5349; 443 for 80/443-only sites, #11838) when
-  // TURN_TLS_DIR holds a readable certificate, and the API only advertises
-  // `turns:` when TURN_TLS_HOST is set. Setting one without the other is silent
-  // in production — either a listener nobody is told about, or a `turns:` URL
-  // pointing at a port that never came up. coturn cannot warn about the API's
-  // half and the API cannot see coturn's, so warn here, where both are visible.
+  // #6163 / #13326 — TURN_TLS_DIR is a host bind-mount path consumed only by
+  // coturn (never passed into the API container), and coturn's entrypoint
+  // wrapper already logs whether readable TLS certificates are mounted. The API
+  // can only observe its own TURN_HOST / TURN_TLS_HOST config: if TURN_TLS_HOST
+  // is set without TURN_HOST, getIceServers() advertises no TURN server at all.
   const turnTlsHost = (env.TURN_TLS_HOST ?? '').trim();
-  const turnTlsDir = (env.TURN_TLS_DIR ?? '').trim();
-  const turnTlsPort = String(env.TURN_TLS_PORT ?? '').trim() || '5349';
-  if (turnTlsHost && !turnTlsDir) {
-    warnings.push({
-      key: 'TURN_TLS_HOST',
-      message:
-        'TURN_TLS_HOST is set but TURN_TLS_DIR is not. The API will advertise a ' +
-        'turns: URL, but the bundled coturn has no certificate and will not bind ' +
-        `${turnTlsPort} — clients get a TURN candidate that never completes a TLS handshake. ` +
-        'Set TURN_TLS_DIR, or unset TURN_TLS_HOST. (Ignore this if TLS is ' +
-        'terminated by an EXTERNAL TURN server.)',
-    });
-  }
-  if (turnTlsDir && !turnTlsHost) {
-    warnings.push({
-      key: 'TURN_TLS_DIR',
-      message:
-        'TURN_TLS_DIR is set but TURN_TLS_HOST is not. coturn will serve TURNS on ' +
-        `${turnTlsPort}, but the API never advertises a turns: URL, so no client will ever ` +
-        'use it. Set TURN_TLS_HOST to the hostname on the certificate.',
-    });
-  }
   if (turnTlsHost && !(env.TURN_HOST ?? '').trim()) {
     warnings.push({
       key: 'TURN_TLS_HOST',
@@ -3645,11 +3752,18 @@ export function validateConfig(): AppConfig {
   // used to live here as a post-parse throw reading `env` directly. It now runs
   // in the schema superRefine on declared keys — see #3374.)
 
-  _config = result.data;
-
   // #2987: advisory only — warn when TRUSTED_PROXY_CIDRS overlaps none of the
   // subnets this process is attached to (stale pinned proxy address). Never throws.
-  warnOnTrustedProxyCidrMismatch(env);
+  // #13656 W5b: an API process that runs beside others (BREEZE_API_SLOTS) refuses
+  // to start instead: every process of the set would attribute clients to the proxy.
+  // A worker serves no client, so it keeps the advisory check.
+  if (splitApiSlots(env.BREEZE_API_SLOTS).length > 0 && (env.BREEZE_ROLE ?? '').trim().toLowerCase() !== 'worker') {
+    refuseOnTrustedProxyCidrFault(env);
+  } else {
+    warnOnTrustedProxyCidrMismatch(env);
+  }
+
+  _config = result.data;
 
   // #1412: surface an off-default AI route at boot so there is an audit trail
   // (and a self-hoster sees confirmation their backend is active). Reaching

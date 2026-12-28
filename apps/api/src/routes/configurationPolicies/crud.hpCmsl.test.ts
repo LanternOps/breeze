@@ -30,6 +30,7 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     readablePolicyIds: vi.fn(async (_auth: unknown, ids: readonly string[]) => [...ids]),
     // #11070's vendor updates door runs on the same create; crud.oemUpdates.test.ts covers it.
     parentPolicyArmsOemUpdates: vi.fn(async () => false),
+    parentPolicyArmsPatchBitLocker: vi.fn(async () => false),
     parentPolicyArmsSecurityAgents: vi.fn(async () => false),
     parentPolicyCarriesPamLink: vi.fn(async () => false),
     // The executable-rules door runs on the same create (crud.securityAgents.test.ts covers it).
@@ -56,6 +57,11 @@ vi.mock('../../middleware/auth', () => ({
     await next();
   }),
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
+}));
+
+vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
 }));
 
 import { crudRoutes } from './crud';

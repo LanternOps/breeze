@@ -3,12 +3,16 @@ package discovery
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/netguard"
 )
 
 // ScanConfig defines the parameters for a network discovery scan.
@@ -28,12 +32,23 @@ type ScanConfig struct {
 	DeepScan         bool
 	IdentifyOS       bool
 	ResolveHostnames bool
+	// WebCheck asks the open ports of webPorts whether a web server answers. It is
+	// only for a server that knows the answer (#15481): OpenPort.Web, OpenPortsPartial,
+	// and OpenPorts on every host.
+	WebCheck bool
+	// webExtras: the port list is the default one, and webExtraPorts are tried after it.
+	webExtras bool
+	// Bind holds a guarded scan to one proven interface. ScanContext and
+	// CredentialedPassContext need it, and Scan refuses it.
+	Bind *netguard.Binding
 }
 
 // OpenPort represents an open TCP port and the identified service.
 type OpenPort struct {
 	Port    int    `json:"port"`
 	Service string `json:"service"`
+	// Web is absent, null or an object; see WebCheck.
+	Web WebCheck `json:"web,omitzero"`
 }
 
 // SNMPInfo captures basic SNMP system identifiers.
@@ -45,25 +60,51 @@ type SNMPInfo struct {
 
 // DiscoveredHost represents a device found during discovery.
 type DiscoveredHost struct {
-	IP             string     `json:"ip"`
-	MAC            string     `json:"mac,omitempty"`
-	Hostname       string     `json:"hostname,omitempty"`
-	NetbiosName    string     `json:"netbiosName,omitempty"`
-	AssetType      string     `json:"assetType"`
-	Manufacturer   string     `json:"manufacturer,omitempty"`
-	Model          string     `json:"model,omitempty"`
-	OpenPorts      []OpenPort `json:"openPorts,omitempty"`
-	OSFingerprint  string     `json:"osFingerprint,omitempty"`
-	SNMPData       *SNMPInfo  `json:"snmpData,omitempty"`
-	ResponseTimeMs float64    `json:"responseTimeMs,omitempty"`
-	Methods        []string   `json:"methods"`
-	FirstSeen      time.Time  `json:"firstSeen"`
-	LastSeen       time.Time  `json:"lastSeen"`
+	IP           string `json:"ip"`
+	MAC          string `json:"mac,omitempty"`
+	Hostname     string `json:"hostname,omitempty"`
+	NetbiosName  string `json:"netbiosName,omitempty"`
+	AssetType    string `json:"assetType"`
+	Manufacturer string `json:"manufacturer,omitempty"`
+	Model        string `json:"model,omitempty"`
+	// OpenPorts is nil when none was found open. A scan with WebCheck gives an empty
+	// list instead when it tried every port, and otherwise says null in the JSON.
+	OpenPorts []OpenPort `json:"openPorts,omitzero"`
+	// OpenPortsPartial, only with WebCheck: OpenPorts has entries, but not every port of
+	// the scan's list was tried on this host, so a port that is missing may be open.
+	OpenPortsPartial bool      `json:"openPortsPartial,omitempty"`
+	OSFingerprint    string    `json:"osFingerprint,omitempty"`
+	SNMPData         *SNMPInfo `json:"snmpData,omitempty"`
+	ResponseTimeMs   float64   `json:"responseTimeMs,omitempty"`
+	Methods          []string  `json:"methods"`
+	FirstSeen        time.Time `json:"firstSeen"`
+	LastSeen         time.Time `json:"lastSeen"`
+	// webChecked: the scan had WebCheck, so the JSON always has openPorts.
+	webChecked bool
+}
+
+// MarshalJSON writes "openPorts": null where a scan with WebCheck does not know the
+// ports. By that the server tells this agent from one that leaves the key out.
+func (h DiscoveredHost) MarshalJSON() ([]byte, error) {
+	type host DiscoveredHost // without this method
+	if h.OpenPorts != nil || !h.webChecked {
+		return json.Marshal(host(h))
+	}
+	return json.Marshal(struct {
+		host
+		OpenPorts []OpenPort `json:"openPorts"` // instead of the one in host
+	}{host: host(h)})
 }
 
 // Scanner coordinates network discovery methods.
 type Scanner struct {
 	config ScanConfig
+	// began is when the scan started.
+	began time.Time
+	// guarded is what the guarded part resolved, once.
+	guarded *scanTargets
+	// scanned is set by a scan with WebCheck: the hosts whose ports were all tried.
+	scanned map[netip.Addr]struct{}
 }
 
 var (
@@ -102,6 +143,10 @@ func (s *Scanner) TargetCount() (int, error) {
 
 // Scan executes the configured discovery methods and returns discovered hosts.
 func (s *Scanner) Scan() ([]DiscoveredHost, error) {
+	if s.config.Bind != nil {
+		return nil, errBoundScan
+	}
+	s.began = time.Now()
 	slog.Info("Starting network discovery scan")
 
 	subnets, err := parseSubnets(s.config.Subnets)
@@ -159,11 +204,14 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 		if err != nil {
 			return nil, err
 		}
-		portResults := scanPorts(portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
+		portResults, missed := scanPorts(portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
 		for ip, openPorts := range portResults {
 			host := getOrCreateHost(hosts, ip, now)
 			host.OpenPorts = openPorts
 			host.Methods = addMethod(host.Methods, "port_scan")
+		}
+		if s.config.WebCheck {
+			s.checkWeb(context.Background(), hosts, portTargets, portResults, missed)
 		}
 	}
 
@@ -179,37 +227,31 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 	// Fill in missing MACs from the OS ARP cache.
 	// After port scanning, hosts are typically in the kernel ARP table
 	// even if pcap-based ARP scan failed (requires root).
-	arpCache := readARPCache()
-	for ip, mac := range arpCache {
-		if host, ok := hosts[ip]; ok && host.MAC == "" {
-			host.MAC = mac
-		}
-	}
+	s.fillMACs(context.Background(), hosts)
 
 	for _, host := range hosts {
 		if s.config.ResolveHostnames {
-			if hostname := resolveHostname(host.IP); hostname != "" {
+			if hostname := resolveHostname(context.Background(), nil, host.IP); hostname != "" {
 				host.Hostname = hostname
 			}
 		}
-		if s.config.IdentifyOS {
-			host.OSFingerprint = fingerprintOS(*host)
-		}
-		host.AssetType, host.Manufacturer, host.Model = ClassifyAsset(*host)
-		host.LastSeen = time.Now()
+		s.classifyHost(host)
 	}
 
+	result := sortedHosts(hosts)
+	slog.Info("Scan completed", "hostsDiscovered", len(result))
+	return result, nil
+}
+
+func sortedHosts(hosts map[string]*DiscoveredHost) []DiscoveredHost {
 	result := make([]DiscoveredHost, 0, len(hosts))
 	for _, host := range hosts {
 		result = append(result, *host)
 	}
-
 	sort.Slice(result, func(i, j int) bool {
 		return compareIPs(result[i].IP, result[j].IP)
 	})
-
-	slog.Info("Scan completed", "hostsDiscovered", len(result))
-	return result, nil
+	return result
 }
 
 func normalizeConfig(config ScanConfig) ScanConfig {
@@ -224,6 +266,7 @@ func normalizeConfig(config ScanConfig) ScanConfig {
 	}
 	if len(config.PortRanges) == 0 {
 		config.PortRanges = []string{"22,80,443,445,3389,161,139,135,5985,5986,9100"}
+		config.webExtras = config.WebCheck
 	}
 	// Issue #6234: never default to "public" when the profile configured v3.
 	config.SNMPCredentials = ResolveSNMPCredentials(config.SNMPCredentials, config.SNMPCommunities)
@@ -382,8 +425,8 @@ func addMethod(methods []string, method string) []string {
 	return append(methods, method)
 }
 
-func resolveHostname(ip string) string {
-	addrs, err := net.LookupAddr(ip)
+func resolveHostname(ctx context.Context, b *netguard.Binding, ip string) string {
+	addrs, err := openers.lookupAddr(ctx, b, ip)
 	if err != nil || len(addrs) == 0 {
 		return ""
 	}

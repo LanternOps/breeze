@@ -26,9 +26,11 @@ import { softwarePolicies } from './softwarePolicies';
 export const softwareCatalog = pgTable('software_catalog', {
   id: uuid('id').primaryKey().defaultRandom(),
   // Dual-axis ownership: exactly one of org_id / partner_id is set
-  // (CHECK software_catalog_one_owner_chk). Partner-scoped rows are built-in
+  // (CHECK software_catalog_one_owner_chk). Partner-owned rows are built-in
   // integration packages, marked by integrationProvider (the legacy providers or
-  // an EDR provider key, CHECK software_catalog_integration_provider_chk).
+  // an EDR provider key, CHECK software_catalog_integration_provider_chk), and
+  // partner-wide custom packages created with ownerScope 'partner' (#11413,
+  // #11414), which carry no integrationProvider.
   orgId: uuid('org_id').references(() => organizations.id),
   partnerId: uuid('partner_id').references(() => partners.id),
   integrationProvider: varchar('integration_provider', { length: 20 }),
@@ -121,6 +123,9 @@ export const softwareDeployments = pgTable('software_deployments', {
   deploymentType: varchar('deployment_type', { length: 20 }).notNull(),
   targetType: varchar('target_type', { length: 50 }).notNull(),
   targetIds: jsonb('target_ids'),
+  // 'policy_window': each device waits for the maintenance window of its own
+  // Configuration Policy (the window_* columns of deployment_results), and
+  // maintenanceWindowId stays empty. See services/softwareDeploymentScheduleTypes.ts.
   scheduleType: varchar('schedule_type', { length: 30 }).notNull(),
   scheduledAt: timestamp('scheduled_at'),
   maintenanceWindowId: uuid('maintenance_window_id').references(() => maintenanceWindows.id),
@@ -141,9 +146,17 @@ export const softwareDeployments = pgTable('software_deployments', {
   // an org or partner erasure with 23503. The remediation worker dedupes
   // in-flight policy-owned work on this column.
   softwarePolicyId: uuid('software_policy_id').references(() => softwarePolicies.id, { onDelete: 'set null' }),
+  // #13183: the fleet request (POST /software/deployment-requests) that created
+  // this row; NULL for every other deployment. One request makes one or more
+  // rows per organization (platform split), and org merge can bring two orgs'
+  // rows into one, so the index is deliberately not unique.
+  requestId: uuid('request_id'),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   orgIdx: index('software_deployments_org_id_idx').on(table.orgId),
+  requestIdx: index('software_deployments_request_id_idx')
+    .on(table.requestId)
+    .where(sql`${table.requestId} IS NOT NULL`),
   versionIdx: index('software_deployments_version_id_idx').on(table.softwareVersionId),
   installMethodIdx: index('software_deployments_install_method_idx').on(table.installMethodId),
   softwarePolicyIdx: index('software_deployments_software_policy_idx').on(table.softwarePolicyId),
@@ -163,8 +176,26 @@ export const deploymentResults = pgTable('deployment_results', {
   retryCount: integer('retry_count').notNull().default(0),
   // Links to the device_commands row created by the offline-queue fallback.
   // Intentionally no FK: device_commands is the agent hot path and stays unconstrained.
-  deviceCommandId: uuid('device_command_id')
+  deviceCommandId: uuid('device_command_id'),
+  // The next six belong to 'policy_window' deployments. With a zone, because
+  // they are compared with clock_timestamp().
+  // A row waits when it is 'pending' and this is set: when to look at it next.
+  windowNextCheckAt: timestamp('window_next_check_at', { withTimezone: true }),
+  // The window found at the last check; no opening = no window reaches the device.
+  windowOpensAt: timestamp('window_opens_at', { withTimezone: true }),
+  windowClosesAt: timestamp('window_closes_at', { withTimezone: true }),
+  // When the device stops waiting. Set when the row is made and never emptied,
+  // so it also tells that the row belongs to a 'policy_window' deployment.
+  windowWaitUntil: timestamp('window_wait_until', { withTimezone: true }),
+  // When an install was last queued for this device; a retry empties it.
+  dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+  // A person cancelled while the install was already handed over.
+  cancelRequestedAt: timestamp('cancel_requested_at', { withTimezone: true })
 }, (table) => ({
+  // The waiting rows only.
+  windowNextCheckIdx: index('deployment_results_window_next_check_idx')
+    .on(table.windowNextCheckAt)
+    .where(sql`${table.status} = 'pending' AND ${table.windowNextCheckAt} IS NOT NULL`),
   deploymentIdx: index('deployment_results_deployment_id_idx').on(table.deploymentId),
   deviceIdx: index('deployment_results_device_id_idx').on(table.deviceId),
   statusIdx: index('deployment_results_status_idx').on(table.status),

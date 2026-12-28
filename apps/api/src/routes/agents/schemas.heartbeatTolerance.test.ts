@@ -675,6 +675,76 @@ describe('heartbeatSchema — onedriveDeviceState signedInUpns bounds', () => {
   });
 });
 
+// Each list, map and string of onedriveDeviceState is bounded: a field over its
+// bound degrades alone (a map or list to null, stored as unknown; the version to
+// none), and the rest of the state block is kept. A report at every bound keeps everything.
+describe('heartbeatSchema — onedriveDeviceState field bounds', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const folders = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`F${i}`, 'redirected']));
+  const strings = (n: number, length = 8) => Array.from({ length: n }, (_, i) => `${i}`.padStart(length, 'x'));
+  const drift = (n: number) => Array.from({ length: n }, (_, i) => ({ libraryId: `lib-${i}`, displayName: `Library ${i}`, reason: 'not_mounted' }));
+  const report = {
+    signedIn: true,
+    filesOnDemandOn: true,
+    oneDriveVersion: '24.1.0.1',
+    kfmFolderStates: { Desktop: 'redirected', Documents: 'not_redirected', Pictures: 'unknown' },
+    mountedLibraries: ['C:\\Users\\u\\Contoso\\Finance'],
+    entitledLibraries: ['lib-1'],
+    driftEntries: [{ libraryId: 'lib-2', displayName: 'HR', reason: 'not_mounted' }],
+    signedInUpns: ['u@contoso.com'],
+  };
+  type State = typeof report;
+  const parse = (overrides: Record<string, unknown>): State => {
+    const result = heartbeatSchema.safeParse({ ...minimal, onedriveDeviceState: { ...report, ...overrides } });
+    expect(result.success).toBe(true);
+    const state = (result as { success: true; data: { onedriveDeviceState?: State } }).data.onedriveDeviceState;
+    expect(state, 'the state block is kept').toBeDefined();
+    return state!;
+  };
+  const rest = (state: State, field: keyof State) => {
+    const { [field]: _dropped, ...kept } = state;
+    const { [field]: _reported, ...expected } = report;
+    return { kept, expected };
+  };
+
+  it('keeps a report at every bound', () => {
+    const atBound = {
+      oneDriveVersion: 'v'.repeat(64),
+      kfmFolderStates: { ...folders(63), ['n'.repeat(256)]: 's'.repeat(64) },
+      mountedLibraries: [...strings(19_999), 'm'.repeat(1024)],
+      entitledLibraries: [...strings(999), 'e'.repeat(1024)],
+      driftEntries: [
+        ...drift(999),
+        Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`${i}`.padStart(64, 'k'), 'd'.repeat(1024)])),
+      ],
+    };
+    expect(parse(atBound)).toEqual({ ...report, ...atBound });
+  });
+
+  const oversized: Array<[keyof State, unknown, unknown]> = [
+    ['oneDriveVersion', 'v'.repeat(65), undefined],
+    ['kfmFolderStates', folders(65), null],
+    ['kfmFolderStates', { Desktop: 's'.repeat(65) }, null],
+    ['kfmFolderStates', { ['n'.repeat(257)]: 'redirected' }, null],
+    ['kfmFolderStates', ['Desktop'], null],
+    ['mountedLibraries', strings(20_001), null],
+    ['mountedLibraries', ['m'.repeat(1025)], null],
+    ['entitledLibraries', strings(1001), null],
+    ['entitledLibraries', ['e'.repeat(1025)], null],
+    ['driftEntries', drift(1001), null],
+    ['driftEntries', [{ libraryId: 'l'.repeat(1025) }], null],
+    ['driftEntries', [{ ['k'.repeat(65)]: 'x' }], null],
+    ['driftEntries', [Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, 'x']))], null],
+    ['driftEntries', [{ libraryId: { nested: 'x'.repeat(10_000) } }], null],
+  ];
+  it.each(oversized)('%s over its bound is dropped alone (a map or list as null: unknown); the rest of the report is kept', (field, value, dropped) => {
+    const state = parse({ [field]: value });
+    expect(state[field]).toEqual(dropped);
+    const { kept, expected } = rest(state, field);
+    expect(kept).toEqual(expected);
+  });
+});
+
 // uint64Counter guards the cumulative byte/packet counters against v4's new
 // z.number().int() 2^53 cap. The agent emits Go uint64 counters (bigint columns)
 // that exceed 2^53 on busy/long-uptime hosts; a revert to .int() would, via the

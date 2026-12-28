@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { groupLinkedDevices } from './linkedDevices';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 function mk(id: string, over: Partial<Device> = {}): Device {
   return {

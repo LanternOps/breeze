@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { i18n } from '../../lib/i18n';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { PARTNER_WIDE, readImport, RUN_ISSUE_KINDS, type ImportRun, type RunIssue, type RunIssueKind } from './ticketImportApi';
-import { Notice, buttonSecondary, formatBytes, formatCount, inputClass, type TFunction } from './importUi';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { formatNumber } from '../../lib/i18n/format';
+import { formatBytes } from '../../lib/utils';
+import { ImportReadFailed, Notice, OrgName, buttonSecondary, inputClass, type TFunction } from './importUi';
 
 /**
  * A run's report (#8313 W6; spec 2026-10-19 §5.10): the typed counters, a dry
@@ -101,7 +105,7 @@ export default function RunReport({ run, nameOfOrg, focusKinds = [] }: Props) {
           <div key={key} className="contents">
             <dt className="text-muted-foreground">{t(/* i18n-dynamic */ key)}</dt>
             <dd className="tabular-nums" data-testid={`ticket-import-report-${key.replace(/^report\./, '').replace(/\./g, '-')}`}>
-              {typeof value === 'number' ? formatCount(value) : value}
+              {typeof value === 'number' ? formatNumber(value) : value}
             </dd>
           </div>
         ))}
@@ -115,7 +119,9 @@ export default function RunReport({ run, nameOfOrg, focusKinds = [] }: Props) {
             : (
               <ul className="space-y-0.5 text-sm">
                 {contactsByOrg.map(([orgId, n]) => (
-                  <li key={orgId} data-testid={`ticket-import-report-contacts-org-${orgId}`}>{t('report.contactsToCreateOrg', { org: nameOfOrg(orgId), count: n })}</li>
+                  <li key={orgId} data-testid={`ticket-import-report-contacts-org-${orgId}`}>
+                    <Trans t={t} defaults={t('report.contactsToCreateOrg', { count: n })} components={{ org: <OrgName orgId={orgId} nameOf={nameOfOrg} /> }} />
+                  </li>
                 ))}
               </ul>
             )}
@@ -133,7 +139,7 @@ export default function RunReport({ run, nameOfOrg, focusKinds = [] }: Props) {
         <div data-testid="ticket-import-report-attributes">
           <h4 className="mb-1 text-sm font-medium">{t('report.customAttributes')}</h4>
           <p className="text-sm">
-            {Object.entries(c.customAttributes).map(([name, n]) => `${name} (${formatCount(n)})`).join(', ')}
+            {Object.entries(c.customAttributes).map(([name, n]) => `${name} (${formatNumber(n)})`).join(', ')}
           </p>
         </div>
       )}
@@ -156,22 +162,37 @@ function IssueList({ runId, sourceId, focusKinds, refreshKey }: { runId: string;
   const [issues, setIssues] = useState<RunIssue[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // What could not be read, and from where: Retry reads that page again.
+  const [failure, setFailure] = useState<{ after: string | null; replace: boolean; error: LoadError } | null>(null);
+  const loadSeq = useRef(0);
+  const shownFor = useRef('');
 
   const load = useCallback(async (after: string | null, replace: boolean) => {
+    const seq = ++loadSeq.current;
+    const question = `${runId}:${kind}`;
+    if (shownFor.current !== question) {
+      // Rows and a failure of another run or kind say nothing about this one.
+      shownFor.current = question;
+      setIssues([]);
+      setNext(null);
+      setFailure(null);
+    }
     setLoading(true);
-    setFailed(false);
     const params = new URLSearchParams({ limit: String(PAGE) });
     if (kind) params.set('kind', kind);
     if (after) params.set('after', after);
     try {
       const page = await readImport<RunIssue[]>(`/ticket-imports/runs/${runId}/issues?${params}`);
+      if (seq !== loadSeq.current) return;
       setIssues((prev) => (replace ? page.data : [...prev, ...page.data]));
       setNext(page.next);
-    } catch {
-      setFailed(true);
+      setFailure(null);
+    } catch (err) {
+      if (seq !== loadSeq.current) return;
+      const error = loadErrorFromThrown(err);
+      setFailure(error && { after, replace, error });
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [runId, kind]);
 
@@ -191,8 +212,9 @@ function IssueList({ runId, sourceId, focusKinds, refreshKey }: { runId: string;
           {kinds.map((k) => <option key={k} value={k}>{t(/* i18n-dynamic */ `issues.kind.${k}`)}</option>)}
         </select>
       </div>
-      {failed && <Notice tone="error" testId="ticket-import-issues-failed">{t('issues.loadFailed')}</Notice>}
-      {!failed && issues.length === 0 && !loading && (
+      <StateRegion label={t('issues.title')} className="space-y-2">
+      {failure && <ImportReadFailed error={failure.error} message={t('issues.loadFailed')} onRetry={() => load(failure.after, failure.replace)} testId="ticket-import-issues-failed" />}
+      {!failure && issues.length === 0 && !loading && (
         <p className="text-sm text-muted-foreground" data-testid="ticket-import-issues-empty">{t('issues.empty')}</p>
       )}
       {issues.length > 0 && (
@@ -216,13 +238,14 @@ function IssueList({ runId, sourceId, focusKinds, refreshKey }: { runId: string;
                       ? personLabel(people.get(issue.code), issue.code)
                       : issue.code ? issueCodeLabel(t, issue.code) : '—'}
                   </td>
-                  <td className="px-2 py-1 text-right tabular-nums">{formatCount(issue.count)}</td>
+                  <td className="px-2 py-1 text-right tabular-nums">{formatNumber(issue.count)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      </StateRegion>
       {next && (
         <button type="button" className={`${buttonSecondary} mt-2`} onClick={() => void load(next, false)} disabled={loading}
           data-testid="ticket-import-issues-more">{t('issues.more')}</button>

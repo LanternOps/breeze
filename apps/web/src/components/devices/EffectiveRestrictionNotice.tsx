@@ -175,12 +175,6 @@ export default function EffectiveRestrictionNotice({
         </span>
       </p>
       <p className="mt-1 text-muted-foreground">{explain}</p>
-      {restriction.appliesAfterAdmission && (
-        <p data-testid={`${testId}-after-admission`} className="mt-1 text-muted-foreground">
-          {t("deviceEffectiveConfigTab.restriction.afterAdmission")}
-        </p>
-      )}
-      {unreadable.length > 0 && <p data-testid={`${testId}-unreadable`} className="mt-1 text-destructive">{unreadable.join(" ")}</p>}
       {lines.length > 0 && (
         <ul className="mt-1 space-y-0.5 text-muted-foreground">
           {lines.map((line) => (
@@ -191,6 +185,12 @@ export default function EffectiveRestrictionNotice({
           ))}
         </ul>
       )}
+      {restriction.appliesAfterAdmission && (
+        <p data-testid={`${testId}-after-admission`} className="mt-1 text-muted-foreground">
+          {t("deviceEffectiveConfigTab.restriction.afterAdmission")}
+        </p>
+      )}
+      {unreadable.length > 0 && <p data-testid={`${testId}-unreadable`} className="mt-1 text-destructive">{unreadable.join(" ")}</p>}
       {isPeripheral && restriction.peripheralClasses?.length === 0 && (
         <p data-testid={`${testId}-none`} className="mt-1 text-muted-foreground">
           {t("deviceEffectiveConfigTab.restriction.peripheralNoRule")}

@@ -72,6 +72,13 @@ export default function EdrTenantMapping({
       await mapEdrTenant(tenantId, orgId, {
         errorFallback: t("edrProviders.errorMap"),
         successMessage: t("edrProviders.mappedToast"),
+        // Another connection of this partner already maps the same vendor tenant (409).
+        friendly: (code, _message, body) => {
+          const connection = (body as { connectionName?: unknown } | null)?.connectionName;
+          return code === "tenant_mapped_elsewhere" && typeof connection === "string"
+            ? t("edrProviders.errorMappedElsewhere", { connection })
+            : undefined;
+        },
       });
       onChanged();
       await load();

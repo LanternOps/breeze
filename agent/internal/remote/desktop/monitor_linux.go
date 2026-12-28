@@ -12,8 +12,7 @@ import (
 // Falls back to a single default monitor if RandR itself reports none (see
 // x11.Monitors), but returns an error when no X display is attachable at
 // all — mirroring the Windows ListMonitors contract that existing callers
-// (applyDisplayOffset, the list_monitors control command, GetScreenResolution)
-// already handle.
+// (applyDisplayOffset, the list_monitors control command) already handle.
 func ListMonitors() ([]MonitorInfo, error) {
 	target, err := x11.SelectX11Target()
 	if err != nil {

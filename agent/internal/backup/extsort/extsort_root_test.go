@@ -31,6 +31,13 @@ func moveAway(t *testing.T, dir string) (moved string) {
 	t.Helper()
 	moved = dir + ".moved"
 	if err := os.Rename(dir, moved); err != nil {
+		// Windows refuses to rename a directory that is open: the swap this
+		// helper stages cannot happen there. The rest of the test then runs
+		// against the directory where it is (moved == dir, no decoy).
+		if runtime.GOOS == "windows" {
+			t.Logf("directory not movable while open: %v", err)
+			return dir
+		}
 		t.Fatal(err)
 	}
 	if err := securefs.EnsurePrivateDir(dir); err != nil {
@@ -39,8 +46,13 @@ func moveAway(t *testing.T, dir string) (moved string) {
 	return moved
 }
 
-func assertEmptyDir(t *testing.T, dir string) {
+// assertDecoyEmpty checks that the sort never touched the decoy. Where the
+// directory could not be moved (moved == dir) there is no decoy to check.
+func assertDecoyEmpty(t *testing.T, dir, moved string) {
 	t.Helper()
+	if moved == dir {
+		return
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("%s: %v %v", dir, entries, err)
@@ -81,7 +93,7 @@ func TestRootSortCompactionAndCleanup(t *testing.T) {
 	if !slices.ContainsFunc(s.runs, func(r run) bool { return r.count > fanIn*perRun }) {
 		t.Fatal("expected nested compaction")
 	}
-	assertEmptyDir(t, dir)
+	assertDecoyEmpty(t, dir, moved)
 	if got := runFiles(t, moved); len(got) != len(s.runs) {
 		t.Fatalf("%d run files for %d runs", len(got), len(s.runs))
 	}
@@ -105,7 +117,7 @@ func TestRootSortCompactionAndCleanup(t *testing.T) {
 	if got := runFiles(t, moved); len(got) != 0 {
 		t.Fatalf("runs left after close: %v", got)
 	}
-	assertEmptyDir(t, dir)
+	assertDecoyEmpty(t, dir, moved)
 }
 
 // Records larger than the merge buffer force a reopen on every refill.
@@ -143,7 +155,7 @@ func TestRootMergeReopensThroughHandle(t *testing.T) {
 	if got := runFiles(t, moved); len(got) != 0 {
 		t.Fatalf("runs left after close: %v", got)
 	}
-	assertEmptyDir(t, dir)
+	assertDecoyEmpty(t, dir, moved)
 }
 
 func TestRootRecovery(t *testing.T) {

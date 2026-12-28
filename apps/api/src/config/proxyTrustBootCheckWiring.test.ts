@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const warnSpy = vi.hoisted(() => vi.fn());
-vi.mock('./proxyTrustBootCheck', () => ({ warnOnTrustedProxyCidrMismatch: warnSpy }));
+const refuseSpy = vi.hoisted(() => vi.fn());
+vi.mock('./proxyTrustBootCheck', () => ({ warnOnTrustedProxyCidrMismatch: warnSpy, refuseOnTrustedProxyCidrFault: refuseSpy }));
 
 import { validateConfig } from './validate';
 
@@ -20,6 +21,7 @@ describe('validateConfig → proxy-trust boot check wiring (#2987)', () => {
   afterEach(() => {
     process.env = { ...saved };
     warnSpy.mockClear();
+    refuseSpy.mockClear();
   });
 
   it('runs the check once, with the process env, after a successful validation', () => {
@@ -27,6 +29,52 @@ describe('validateConfig → proxy-trust boot check wiring (#2987)', () => {
     validateConfig();
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0]![0]).toMatchObject({ TRUSTED_PROXY_CIDRS: '198.51.100.7/32' });
+    expect(refuseSpy).not.toHaveBeenCalled();
+  });
+
+  // #13656 W5b: slots configured → the refusing check, and only it.
+  const slotEnv = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_API_SLOTS: 'api-1,api-2', BREEZE_REMOTE_TICKET_V3: 'true' };
+
+  it('runs the refusing check, not the advisory one, when BREEZE_API_SLOTS lists slots', () => {
+    process.env = { ...saved, ...baseEnv, ...slotEnv };
+    validateConfig();
+    expect(refuseSpy).toHaveBeenCalledTimes(1);
+    expect(refuseSpy.mock.calls[0]![0]).toMatchObject({ BREEZE_API_SLOTS: 'api-1,api-2', TRUSTED_PROXY_CIDRS: '198.51.100.7/32' });
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('lets the refusal out of validateConfig', () => {
+    refuseSpy.mockImplementationOnce(() => { throw new Error('[proxy-trust] stale'); });
+    process.env = { ...saved, ...baseEnv, ...slotEnv };
+    expect(() => validateConfig()).toThrow('[proxy-trust] stale');
+  });
+
+  it('does not run the refusing check when validation fails', () => {
+    process.env = { ...saved, ...baseEnv, ...slotEnv, JWT_SECRET: '' };
+    expect(() => validateConfig()).toThrow();
+    expect(refuseSpy).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('reads the role the way the schema does: " Worker " is a worker', () => {
+    process.env = { ...saved, ...baseEnv, ...slotEnv, BREEZE_ROLE: ' Worker ', APP_ENCRYPTION_KEY_ID: 'k1' };
+    validateConfig();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(refuseSpy).not.toHaveBeenCalled();
+  });
+
+  it('a worker never serves a client, so it keeps the advisory check', () => {
+    process.env = { ...saved, ...baseEnv, ...slotEnv, BREEZE_ROLE: 'worker', APP_ENCRYPTION_KEY_ID: 'k1' };
+    validateConfig();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(refuseSpy).not.toHaveBeenCalled();
+  });
+
+  it('a blank BREEZE_API_SLOTS is the one-process path', () => {
+    process.env = { ...saved, ...baseEnv, BREEZE_API_SLOTS: '  ' };
+    validateConfig();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(refuseSpy).not.toHaveBeenCalled();
   });
 
   it('does not run when validation fails', () => {

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,7 +46,7 @@ describe('OrgDefaultsEditor — default device group picker (#9617)', () => {
     expect(onSave.mock.calls[0][0].deviceGroup).toBe(G2);
   });
 
-  it('treats a legacy display-string value as unset and saves no deviceGroup', async () => {
+  it('treats a legacy display-string value as unset and removes it on save', async () => {
     fetchWithAuthMock.mockResolvedValue(groupsResponse);
     const user = userEvent.setup();
     const onSave = vi.fn();
@@ -61,10 +61,10 @@ describe('OrgDefaultsEditor — default device group picker (#9617)', () => {
     await screen.findByRole('option', { name: 'Servers' });
     expect((screen.getByTestId('default-device-group') as HTMLSelectElement).value).toBe('');
     await user.click(screen.getByTestId('save-defaults'));
-    expect(onSave.mock.calls[0][0].deviceGroup).toBeUndefined();
+    expect(onSave.mock.calls[0][0]).toEqual({ deviceGroup: null });
   });
 
-  it('shows a stored id missing from the list as unavailable, not as None, and keeps it on save', async () => {
+  it('shows a stored id missing from the list as unavailable, not as None, and does not touch it on save', async () => {
     fetchWithAuthMock.mockResolvedValue(groupsResponse);
     const user = userEvent.setup();
     const onSave = vi.fn();
@@ -72,8 +72,9 @@ describe('OrgDefaultsEditor — default device group picker (#9617)', () => {
     render(<OrgDefaultsEditor organizationName={ORG} organizationId="org-1" defaults={{ deviceGroup: GONE }} onSave={onSave} />);
     await screen.findByRole('option', { name: 'Servers' });
     expect((screen.getByTestId('default-device-group') as HTMLSelectElement).value).toBe(GONE);
+    await user.click(screen.getByTestId('auto-enrollment-enabled'));
     await user.click(screen.getByTestId('save-defaults'));
-    expect(onSave.mock.calls[0][0].deviceGroup).toBe(GONE);
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('deviceGroup');
   });
 
   it('pre-selects a stored group id and no longer renders alert-threshold or send-welcome controls', async () => {
@@ -108,6 +109,7 @@ describe('OrgDefaultsEditor — maintenance window', () => {
 
     // No stored window already means "update anytime" to the resolver, so an
     // untouched control writes nothing (#9945).
+    await user.click(screen.getByTestId('auto-enrollment-enabled'));
     await user.click(screen.getByTestId('save-defaults'));
     expect(onSave).toHaveBeenCalledTimes(1);
     expect('maintenanceWindow' in onSave.mock.calls[0][0]).toBe(false);
@@ -202,7 +204,7 @@ describe('OrgDefaultsEditor — maintenance window', () => {
     // reads a missing window as "anytime") rather than becoming a 24/7
     // override the admin never chose (#9945).
     await user.click(screen.getByTestId('save-defaults'));
-    expect('maintenanceWindow' in onSave.mock.calls[0][0]).toBe(false);
+    expect(onSave.mock.calls[0][0]).toEqual({ maintenanceWindow: null });
   });
 
   it('does not show the invalid-stored notice for a clean window', () => {
@@ -244,11 +246,34 @@ describe('OrgDefaultsEditor — enrollment defaults (#2776)', () => {
     expect((screen.getByTestId('org-default-enrollment-device-count') as HTMLInputElement).value).toBe('7');
   });
 
+  it('says which lifetime and number of devices are inherited, and from where', () => {
+    const { rerender } = render(<OrgDefaultsEditor organizationName="Acme" inheritedEnrollment={{
+      ttlMinutes: 10080, ttlConfigured: true, deviceCount: 25, deviceCountConfigured: true, maxTtlMinutes: 525600,
+    }} />);
+    const inherit = () => (screen.getByTestId('org-default-enrollment-ttl') as HTMLSelectElement).options[0]!.textContent;
+    const count = () => screen.getByTestId('org-default-enrollment-device-count');
+    expect(inherit()).toBe('Inherit from partner: 7 days');
+    expect(count()).toHaveAttribute('placeholder', 'Inherit from partner: 25');
+    rerender(<OrgDefaultsEditor organizationName="Acme" inheritedEnrollment={{
+      ttlMinutes: 43200, ttlConfigured: false, deviceCount: 50, deviceCountConfigured: false, maxTtlMinutes: 525600,
+    }} />);
+    expect(inherit()).toBe('Breeze default: 30 days');
+    expect(count()).toHaveAttribute('placeholder', 'Breeze default: 50');
+    // Only the partner's maximum makes it 7 days; the Breeze default is 30.
+    rerender(<OrgDefaultsEditor organizationName="Acme" inheritedEnrollment={{
+      ttlMinutes: 10080, ttlConfigured: false, deviceCount: 50, deviceCountConfigured: false, maxTtlMinutes: 10080,
+    }} />);
+    expect(inherit()).toBe('Limited by partner: 7 days');
+    rerender(<OrgDefaultsEditor organizationName="Acme" />);
+    expect(inherit()).toBe('Inherit from partner');
+  });
+
   it('omits an unset enrollment default from the payload so the partner value is inherited', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     render(<OrgDefaultsEditor organizationName={ORG} onSave={onSave} />);
 
+    await user.click(screen.getByTestId('auto-enrollment-enabled'));
     await user.click(screen.getByTestId('save-defaults'));
 
     const payload = onSave.mock.calls[0][0];
@@ -287,6 +312,7 @@ describe('OrgDefaultsEditor — enrollment defaults (#2776)', () => {
       />,
     );
 
+    await user.click(screen.getByTestId('auto-enrollment-enabled'));
     await user.click(screen.getByTestId('save-defaults'));
     // Sending it back would 403 against the partner lock (assertNotLocked).
     expect('maxEnrollmentLinkTtlMinutes' in onSave.mock.calls[0][0]).toBe(false);
@@ -340,14 +366,12 @@ describe('OrgDefaultsEditor — enrollment defaults (#2776)', () => {
       />,
     );
 
-    // This editor rebuilds the WHOLE defaults blob on save, so clamping here
-    // would let someone editing their maintenance window silently destroy an
-    // enrollment preference they never touched — irreversibly, if the partner
-    // later raises the cap. resolveEnrollmentDefaults clamps at read time.
+    // resolveEnrollmentDefaults clamps at read time; the stored preference
+    // stays, for when the partner later raises the cap.
     await user.click(screen.getByTestId('maintenance-mode-window'));
     await user.click(screen.getByTestId('save-defaults'));
 
-    expect(onSave.mock.calls[0][0].defaultEnrollmentTtlMinutes).toBe(525600);
+    expect(onSave.mock.calls[0][0]).toEqual({ maintenanceWindow: '02:00-04:00' });
   });
 
   it('leaves the full option set when the partner has set no cap', () => {
@@ -395,25 +419,25 @@ describe('OrgDefaultsEditor — partner locks', () => {
     expect(screen.getByTestId('auto-enrollment-enabled')).not.toBeChecked();
   });
 
-  it('echoes the partner value back verbatim on save so the write is a permitted no-op', async () => {
+  it('leaves a locked field out of the save', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     render(
       <OrgDefaultsEditor
         organizationName={ORG}
         onSave={onSave}
-        // The org's own stored value diverges from the partner's — it is inert
-        // while the lock holds, and must not be what we post.
+        // The org's own stored value is inert while the lock holds.
         defaults={{ autoEnrollment: { enabled: true, requireApproval: true } }}
         locked={['defaults.autoEnrollment']}
         effectiveDefaults={{ autoEnrollment: ENFORCED }}
       />,
     );
 
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Agent update policy' }), 'manual');
     await user.click(screen.getByTestId('save-defaults'));
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.calls[0][0].autoEnrollment).toEqual(ENFORCED);
+    expect(onSave.mock.calls[0][0]).toEqual({ agentUpdatePolicy: 'manual' });
   });
 
   it('leaves unlocked fields editable and org-owned', async () => {
@@ -459,18 +483,24 @@ describe('OrgDefaultsEditor — partner locks', () => {
       />,
     );
 
+    const agentPin = screen.getAllByRole('combobox').find((el) => (el as HTMLSelectElement).value === '0.88.0')!;
+    expect(agentPin).toBeEnabled();
+    await user.selectOptions(agentPin, 'latest');
     await user.click(screen.getByTestId('save-defaults'));
-    expect(onSave.mock.calls[0][0].agentVersionPins).toEqual({ agent: '0.88.0' });
+    expect(onSave.mock.calls[0][0]).toEqual({ agentVersionPins: { agent: 'latest' } });
+    await user.selectOptions(agentPin, '');
+    await user.click(screen.getByTestId('save-defaults'));
+    expect(onSave).toHaveBeenLastCalledWith({ agentVersionPins: { agent: null } });
   });
 
-  it('locks the maintenance-window controls and preserves the partner string exactly', async () => {
+  it('locks the maintenance-window controls on the partner value', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     render(
       <OrgDefaultsEditor
         organizationName={ORG}
         onSave={onSave}
-        // An inert org value from before the lock; re-posting it would 403.
+        // An inert org value from before the lock.
         defaults={{ maintenanceWindow: 'Mon 01:00-02:00' }}
         locked={['defaults.maintenanceWindow']}
         effectiveDefaults={{ maintenanceWindow: 'Sun 02:00-04:00' }}
@@ -481,8 +511,9 @@ describe('OrgDefaultsEditor — partner locks', () => {
     expect(screen.getByTestId('maintenance-mode-window')).toBeChecked();
     expect(screen.getByTestId('maintenance-day')).toBeDisabled();
 
+    await user.click(screen.getByTestId('auto-enrollment-enabled'));
     await user.click(screen.getByTestId('save-defaults'));
-    expect(onSave.mock.calls[0][0].maintenanceWindow).toBe('Sun 02:00-04:00');
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('maintenanceWindow');
   });
 
   it('is unaffected when nothing is locked', async () => {
@@ -492,16 +523,13 @@ describe('OrgDefaultsEditor — partner locks', () => {
 
     expect(screen.getByTestId('auto-enrollment-enabled')).toBeEnabled();
     expect(screen.queryByTestId('auto-enrollment-locked')).not.toBeInTheDocument();
-    await user.click(screen.getByTestId('save-defaults'));
-    // Untouched and never stored: nothing is written (#9945).
-    expect('autoEnrollment' in onSave.mock.calls[0][0]).toBe(false);
+    // Untouched and never stored: there is nothing to save (#9945).
+    expect(screen.getByTestId('save-defaults')).toBeDisabled();
   });
 });
 
-// Issue #9945: the editor used to rebuild the whole `defaults` blob from its
-// controls on every save, so changing one field wrote every displayed default
-// as an explicit org override (`{}` became six keys). The save payload must
-// carry only what the org already stored plus what the admin actually changed.
+// Issue #9945: the save carries only what the admin actually changed, `null`
+// for an override that goes; the route merges it into what the org stored.
 describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', () => {
   it('saves exactly the one field the admin changed on an org with no overrides', async () => {
     fetchWithAuthMock.mockResolvedValue({
@@ -519,16 +547,32 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     expect(onSave.mock.calls[0][0]).toEqual({ deviceGroup: G1 });
   });
 
-  it('writes nothing when Save is clicked without changes', async () => {
+  it('has nothing to save without changes, and again after a save', async () => {
     const user = userEvent.setup();
-    const onSave = vi.fn();
+    const onSave = vi.fn(async () => true);
     render(<OrgDefaultsEditor organizationName={ORG} onSave={onSave} />);
 
+    expect(screen.getByTestId('save-defaults')).toBeDisabled();
+    await user.click(screen.getByTestId('maintenance-mode-window'));
     await user.click(screen.getByTestId('save-defaults'));
-    expect(onSave.mock.calls[0][0]).toEqual({});
+    await waitFor(() => expect(screen.getByTestId('save-defaults')).toBeDisabled());
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps untouched stored overrides verbatim and adds only the edited field', async () => {
+  it('shows what another person stored meanwhile in every field that is not edited', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const props = { organizationName: ORG, onSave };
+    const { rerender } = render(<OrgDefaultsEditor {...props} defaults={{ defaultEnrollmentDeviceCount: 5, maintenanceWindow: 'Sun 02:00-04:00' }} />);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Agent update policy' }), 'manual');
+    rerender(<OrgDefaultsEditor {...props} defaults={{ defaultEnrollmentDeviceCount: 9, maintenanceWindow: 'Wed 01:00-03:00' }} />);
+    expect(screen.getByTestId('org-default-enrollment-device-count')).toHaveValue(9);
+    expect(screen.getByTestId('maintenance-day')).toHaveValue('Wed');
+    await user.click(screen.getByTestId('save-defaults'));
+    expect(onSave.mock.calls[0][0]).toEqual({ agentUpdatePolicy: 'manual' });
+  });
+
+  it('leaves untouched stored overrides out and sends only the edited field', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const stored = {
@@ -543,7 +587,7 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     await user.selectOptions(screen.getByTestId('org-default-enrollment-ttl'), '1440');
     await user.click(screen.getByTestId('save-defaults'));
 
-    expect(onSave.mock.calls[0][0]).toEqual({ ...stored, defaultEnrollmentTtlMinutes: 1440 });
+    expect(onSave.mock.calls[0][0]).toEqual({ defaultEnrollmentTtlMinutes: 1440 });
   });
 
   it('does not write an empty agentVersionPins object for an org that never pinned', async () => {
@@ -554,7 +598,7 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     await user.click(screen.getByTestId('auto-enrollment-require-approval'));
     await user.click(screen.getByTestId('save-defaults'));
 
-    expect(onSave.mock.calls[0][0]).toEqual({ autoEnrollment: { enabled: true, requireApproval: true } });
+    expect(onSave.mock.calls[0][0]).toEqual({ autoEnrollment: { requireApproval: true } });
   });
 
   it('does not materialise a locked partner value the org never stored', async () => {
@@ -570,6 +614,7 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
       />,
     );
 
+    await user.click(screen.getByTestId('maintenance-mode-window'));
     await user.click(screen.getByTestId('save-defaults'));
     expect('autoEnrollment' in onSave.mock.calls[0][0]).toBe(false);
   });
@@ -610,7 +655,9 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     expect(screen.getByTestId('defaults-source-agentUpdatePolicy')).toHaveTextContent('Inherited default');
 
     await user.click(screen.getByTestId('save-defaults'));
-    expect(onSave.mock.calls[0][0]).toEqual({ deviceGroup: G1 });
+    expect(onSave.mock.calls[0][0]).toEqual({
+      agentUpdatePolicy: null, maintenanceWindow: null, policyDefaults: null, autoEnrollment: null,
+    });
   });
 
   it('turns a field back into an override when it is edited after a reset', async () => {
@@ -624,9 +671,8 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     expect(screen.getByTestId('defaults-source-agentUpdatePolicy')).toHaveTextContent('Inherited default');
     await user.selectOptions(select, 'manual');
     expect(screen.getByTestId('defaults-source-agentUpdatePolicy')).toHaveTextContent('Set for this organization');
-    await user.click(screen.getByTestId('save-defaults'));
-
-    expect(onSave.mock.calls[0][0]).toEqual({ agentUpdatePolicy: 'manual' });
+    // That is what is stored, so there is nothing to save.
+    expect(screen.getByTestId('save-defaults')).toBeDisabled();
   });
 
   it('drops a field that was edited and then reset on an org that never set it', async () => {
@@ -635,10 +681,9 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     render(<OrgDefaultsEditor organizationName={ORG} defaults={{}} onSave={onSave} />);
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Agent update policy' }), 'manual');
+    expect(screen.getByTestId('save-defaults')).toBeEnabled();
     await user.click(screen.getByTestId('defaults-reset-agentUpdatePolicy'));
-    await user.click(screen.getByTestId('save-defaults'));
-
-    expect(onSave.mock.calls[0][0]).toEqual({});
+    expect(screen.getByTestId('save-defaults')).toBeDisabled();
   });
 
   it('removes the enrollment overrides when they are set back to inherit', async () => {
@@ -656,10 +701,10 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     await user.clear(screen.getByTestId('org-default-enrollment-device-count'));
     await user.click(screen.getByTestId('save-defaults'));
 
-    expect(onSave.mock.calls[0][0]).toEqual({});
+    expect(onSave.mock.calls[0][0]).toEqual({ defaultEnrollmentTtlMinutes: null, defaultEnrollmentDeviceCount: null });
   });
 
-  it('keeps stored pins and keys this form does not edit, and still strips a stale cap', async () => {
+  it('sends no stored pins, no stale cap and no keys this form does not edit', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     render(
@@ -678,11 +723,7 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     await user.selectOptions(screen.getByRole('combobox', { name: 'Agent update policy' }), 'manual');
     await user.click(screen.getByTestId('save-defaults'));
 
-    expect(onSave.mock.calls[0][0]).toEqual({
-      agentVersionPins: { agent: '0.88.0' },
-      futureKey: { a: 1 },
-      agentUpdatePolicy: 'manual',
-    });
+    expect(onSave.mock.calls[0][0]).toEqual({ agentUpdatePolicy: 'manual' });
   });
 
   it('saves a valid window picked over an invalid stored one', async () => {
@@ -697,26 +738,6 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     expect(onSave.mock.calls[0][0]).toEqual({ maintenanceWindow: 'Wed 02:00-04:00' });
   });
 
-  it.each([
-    ['policyDefaults', { deviceCompliance: 'lenient' }, { deviceCompliance: 'strict', dataProtection: 'strict', accessControl: 'strict' }],
-    ['agentUpdatePolicy', 'manual', 'auto'],
-  ] as const)('replaces an inert stored %s with the partner value when the partner locks it', async (field, orgValue, partnerValue) => {
-    const user = userEvent.setup();
-    const onSave = vi.fn();
-    render(
-      <OrgDefaultsEditor
-        organizationName={ORG}
-        onSave={onSave}
-        defaults={{ [field]: orgValue }}
-        locked={[`defaults.${field}`]}
-        effectiveDefaults={{ [field]: partnerValue }}
-      />,
-    );
-
-    await user.click(screen.getByTestId('save-defaults'));
-    expect(onSave.mock.calls[0][0]).toEqual({ [field]: partnerValue });
-  });
-
   it('shows no inheritance control on a partner-locked field', () => {
     render(
       <OrgDefaultsEditor
@@ -728,5 +749,35 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     );
     expect(screen.queryByTestId('defaults-source-agentUpdatePolicy')).toBeNull();
     expect(screen.queryByTestId('defaults-reset-agentUpdatePolicy')).toBeNull();
+  });
+});
+
+describe('OrgDefaultsEditor: tells the page what is unsaved', () => {
+  it('a value that is put back leaves nothing unsaved', async () => {
+    const user = userEvent.setup();
+    const onDirty = vi.fn();
+    render(<OrgDefaultsEditor organizationName={ORG} defaults={{ maintenanceWindow: '02:00-04:00' }} onDirty={onDirty} />);
+    expect(onDirty).not.toHaveBeenCalled();
+    const policy = screen.getByRole('combobox', { name: 'Agent update policy' });
+    await user.selectOptions(policy, 'manual');
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    await user.selectOptions(policy, 'auto');
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a window that cannot be saved is unsaved too', () => {
+    const onDirty = vi.fn();
+    render(<OrgDefaultsEditor organizationName={ORG} defaults={{ maintenanceWindow: '02:00-04:00' }} onDirty={onDirty} />);
+    const end = screen.getByTestId('maintenance-end');
+    fireEvent.change(end, { target: { value: '02:00' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(end, { target: { value: '04:00' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a device group that it drops by itself is not the user\'s edit', () => {
+    const onDirty = vi.fn();
+    render(<OrgDefaultsEditor organizationName={ORG} defaults={{ deviceGroup: 'Contractors' }} onDirty={onDirty} />);
+    expect(onDirty).not.toHaveBeenCalled();
   });
 });

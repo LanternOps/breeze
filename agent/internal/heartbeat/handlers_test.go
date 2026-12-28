@@ -62,12 +62,15 @@ var allCommandTypes = []string{
 	tools.CmdPatchScan, tools.CmdInstallPatches, tools.CmdRollbackPatches,
 	tools.CmdDownloadPatches,
 	tools.CmdScheduleReboot, tools.CmdCancelReboot, tools.CmdGetRebootStatus,
+	tools.CmdVerifyPackages, tools.CmdRepairPackage,
 
 	// handlers_network.go init()
-	tools.CmdNetworkDiscovery, tools.CmdSnmpPoll, tools.CmdTopologyInterfacePoll,
+	tools.CmdNetworkDiscovery, tools.CmdNetworkDiscoveryGuarded, tools.CmdSnmpPoll, tools.CmdTopologyInterfacePoll,
 	tools.CmdNetworkDiagnostic, tools.CmdNetworkDiagnosticCancel,
 	tools.CmdNetworkPing, tools.CmdNetworkTcpCheck,
 	tools.CmdNetworkHttpCheck, tools.CmdNetworkDnsCheck,
+	tools.CmdSnmpPollGuarded, tools.CmdNetworkPingGuarded, tools.CmdNetworkTcpCheckGuarded,
+	tools.CmdNetworkHttpCheckGuarded, tools.CmdNetworkDnsCheckGuarded,
 
 	// handlers_security.go init()
 	tools.CmdSecurityCollectStatus, tools.CmdSecurityScan,

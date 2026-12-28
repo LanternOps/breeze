@@ -1,7 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { groupReference } from '../devices/deviceGroupMenuData';
+import { devicesListHref } from '../devices/list/devicesHref';
 import ConfigPolicyList, { type ConfigPolicy } from './ConfigPolicyList';
 
 const partnerWide: ConfigPolicy = {
@@ -144,11 +146,30 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
     expect(screen.queryByTestId('config-policy-in-use-badge')).toBeNull();
   });
 
-  it('shows Managed by <org> only on org-managed rows', () => {
+  it('has a column for who manages the policy, with a link to the organization', () => {
     render(<ConfigPolicyList policies={[partnerWide, orgOwned]} />);
-    const managed = screen.getAllByTestId('config-policy-managed-by');
-    expect(managed).toHaveLength(1);
-    expect(managed[0]).toHaveTextContent('Managed by Fabrikam MSP');
+    expect(screen.getByRole('columnheader', { name: 'Managed by' })).toBeInTheDocument();
+    const [msp, org] = screen.getAllByTestId('config-policy-managed-by');
+    expect(msp).toHaveTextContent('Your MSP');
+    expect(within(org!).getByRole('link', { name: 'Fabrikam MSP' })).toHaveAttribute('href', `/organizations/${orgOwned.orgId}`);
+  });
+
+  it('a target opens its own page, a group its devices; All organizations opens nothing', () => {
+    const target = (level: string, targetId: string, name: string | null) => ({ assignmentId: targetId, level, targetId, name, roleFilter: null, osFilter: null });
+    const withTargets = (targets: unknown[]): ConfigPolicy => ({
+      ...orgOwned, appliesTo: { assignmentCount: 3, allOrganizations: false, childPolicyCount: 0, targets },
+    });
+    const { rerender } = render(<ConfigPolicyList policies={[withTargets([target('organization', 'o1', 'Acme'), target('site', 's1', 'HQ'), target('device', 'd1', 'PC-1')])]} />);
+    const cell = () => within(screen.getByTestId('config-policy-applies-to-cell'));
+    expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Acme', '/organizations/o1'], ['HQ', '/settings/sites/s1'], ['PC-1', '/devices/d1'],
+    ]);
+    rerender(<ConfigPolicyList policies={[withTargets([target('partner', 'p1', null), target('device_group', 'g1', 'Laptops')])]} />);
+    expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Laptops', devicesListHref({ orgId: orgOwned.orgId, cls: 'agent', filter: groupReference('g1') })]]);
+    // The answer does not say whose group a policy of the MSP applies to: the name alone, not a list that can be empty.
+    rerender(<ConfigPolicyList policies={[{ ...withTargets([target('device_group', 'g1', 'Laptops')]), orgId: null }]} />);
+    expect(cell().queryByRole('link')).toBeNull();
+    expect(cell().getByText('Laptops')).toBeInTheDocument();
   });
 
   it('no longer renders the Partner-wide or Partner policy badges', () => {
@@ -158,11 +179,10 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
     expect(screen.queryByTestId('org-badge')).toBeNull();
   });
 
-  it('keeps the empty-state row spanning every column', () => {
+  it('draws the empty state in place of the table', () => {
     render(<ConfigPolicyList policies={[]} />);
-    const columns = screen.getAllByRole('columnheader').length;
-    const cell = screen.getByText(/No configuration policies yet/i).closest('td');
-    expect(cell).toHaveAttribute('colspan', String(columns));
+    expect(screen.getByTestId('config-policies-empty')).toHaveTextContent(/No configuration policies yet/i);
+    expect(screen.queryByRole('columnheader')).toBeNull();
   });
 });
 
@@ -258,7 +278,7 @@ describe('ConfigPolicyList Features column (#2950)', () => {
 
 describe('ConfigPolicyList action buttons (#2950)', () => {
   it('gives each row action an accessible name that names the policy', () => {
-    render(<ConfigPolicyList policies={[orgOwned]} />);
+    render(<ConfigPolicyList policies={[orgOwned]} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
     expect(screen.getByTestId('config-policy-edit-button')).toHaveAccessibleName(
       'Edit: Default Workstation Policy',
@@ -269,7 +289,7 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
   });
 
   it('addresses one row per policy so E2E can target a specific row by testid', () => {
-    render(<ConfigPolicyList policies={[partnerWide, orgOwned]} />);
+    render(<ConfigPolicyList policies={[partnerWide, orgOwned]} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
     const rows = screen.getAllByTestId('config-policy-row');
     expect(rows).toHaveLength(2);
@@ -298,12 +318,12 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
       id: `policy-${i}`,
       name: `Policy ${i}`,
     }));
-    render(<ConfigPolicyList policies={many} total={3} pageSize={2} />);
+    render(<ConfigPolicyList policies={many} total={30} pageSize={25} />);
 
     // Pager controls, not navigation verbs — "Back" would be the wrong thing
     // to announce here.
-    expect(screen.getByTestId('config-policy-prev-page')).toHaveAccessibleName('Previous page');
-    expect(screen.getByTestId('config-policy-next-page')).toHaveAccessibleName('Next page');
+    expect(screen.getByTestId('config-policy-pager-prev')).toHaveAccessibleName('Previous page');
+    expect(screen.getByTestId('config-policy-pager-next')).toHaveAccessibleName('Next page');
   });
 
   it('disables the pager controls at both boundaries of the server total', () => {
@@ -313,13 +333,13 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
       name: `Policy ${i}`,
     }));
     const { rerender } = render(
-      <ConfigPolicyList policies={rowsOnPage} total={3} page={1} pageSize={2} />,
+      <ConfigPolicyList policies={rowsOnPage} total={30} page={1} pageSize={25} />,
     );
-    expect(screen.getByTestId('config-policy-prev-page')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-next-page')).toBeEnabled();
+    expect(screen.getByTestId('config-policy-pager-prev')).toBeDisabled();
+    expect(screen.getByTestId('config-policy-pager-next')).toBeEnabled();
 
-    rerender(<ConfigPolicyList policies={[rowsOnPage[0]!]} total={3} page={2} pageSize={2} />);
-    expect(screen.getByTestId('config-policy-next-page')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-prev-page')).toBeEnabled();
+    rerender(<ConfigPolicyList policies={[rowsOnPage[0]!]} total={30} page={2} pageSize={25} />);
+    expect(screen.getByTestId('config-policy-pager-next')).toBeDisabled();
+    expect(screen.getByTestId('config-policy-pager-prev')).toBeEnabled();
   });
 });

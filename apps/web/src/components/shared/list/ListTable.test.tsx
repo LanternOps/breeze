@@ -139,6 +139,18 @@ describe('ListTable', () => {
     expect(screen.queryByTestId('lt-sort-note')).toBeNull();
   });
 
+  // A sort button does not take the row's text-transform or letter-spacing (the
+  // browser resets both on a button), so sortable headers read in mixed case. A
+  // plain header must read the same: nothing in the header row sets either (#14388).
+  it('sets a plain header in the same case and spacing as a sortable one', () => {
+    const cols = COLS.map((c) => (c.id === 'size' ? { ...c, sortDisabledReason: 'Not for every class' } : c));
+    const { container } = setup({ columns: cols });
+    const head = container.querySelector('thead')!;
+    for (const el of [head, ...Array.from(head.querySelectorAll('*'))]) {
+      expect(el.getAttribute('class') ?? '', el.outerHTML.slice(0, 80)).not.toMatch(/\b(uppercase|tracking-wide)\b/);
+    }
+  });
+
   it('draws a column with sortDisabledReason as a header without a sort button that says why', () => {
     const cols = COLS.map((c) => (c.id === 'note' ? { ...c, sortDisabledReason: 'Not for every class' } : c));
     setup({ columns: cols });
@@ -261,5 +273,58 @@ describe('ListTable', () => {
     expect(onBodyKeyDown).toHaveBeenCalled();
     fireEvent.focus(screen.getByTestId('lt-row-a'));
     expect(onBodyFocus).toHaveBeenCalled();
+  });
+});
+
+describe('ListTable: row layout (#14460)', () => {
+  it('draws exactly as before when no row layout is given', () => {
+    setup({ selection: selection(), renderRowActions: () => <button type="button">menu</button>, offset: 50, total: 60 });
+    const body = screen.getByTestId('lt').querySelector('tbody')!;
+    const trs = Array.from(body.querySelectorAll('tr'));
+    expect(trs.map((tr) => tr.getAttribute('aria-rowindex'))).toEqual(['52', '53']);
+    expect(trs.map((tr) => tr.getAttribute('data-row-index'))).toEqual(['0', '1']);
+    expect(trs.map((tr) => tr.className)).toEqual(['hover:bg-muted/40', 'hover:bg-muted/40']);
+    // The name cell holds the cell's content as it is: no wrapper, no lead.
+    const nameCell = trs[0]!.querySelector('[data-name-cell]')!;
+    expect(nameCell.innerHTML).toBe('Alpha');
+    expect(body.querySelector('[data-row-lead]')).toBeNull();
+  });
+
+  it('a layout that returns nothing for every row changes nothing', () => {
+    const plain = setup({ selection: selection(), offset: 50, total: 60 });
+    const before = plain.container.innerHTML;
+    plain.unmount();
+    const laidOut = setup({ selection: selection(), offset: 50, total: 60, rowLayout: () => undefined });
+    expect(laidOut.container.innerHTML).toBe(before);
+  });
+
+  it('draws the lead in the name cell, the group edge and a full-width line after a row', () => {
+    setup({
+      selection: selection(),
+      renderRowActions: () => <button type="button">menu</button>,
+      offset: 50,
+      total: 60,
+      rowLayout: (r) =>
+        r.id === 'a'
+          ? { grouped: true, lead: <button type="button">toggle</button>, after: <button type="button">2 hidden</button> }
+          : { grouped: true },
+    });
+    const body = screen.getByTestId('lt').querySelector('tbody')!;
+    const trs = Array.from(body.querySelectorAll('tr'));
+    expect(trs).toHaveLength(3);
+    // Every drawn row takes the next row index, the line included.
+    expect(trs.map((tr) => tr.getAttribute('aria-rowindex'))).toEqual(['52', '53', '54']);
+    // Only data rows take part in keyboard navigation.
+    expect(trs.map((tr) => tr.getAttribute('data-row-index'))).toEqual(['0', null, '1']);
+    const lead = within(trs[0]!.querySelector('[data-name-cell]') as HTMLElement).getByRole('button', { name: 'toggle' });
+    expect(lead.closest('[data-row-lead]')).not.toBeNull();
+    expect(trs[0]!.querySelector('[data-name-cell]')).toHaveTextContent('toggleAlpha');
+    const line = trs[1]!;
+    expect(line).toHaveAttribute('data-testid', 'lt-after-a');
+    const cell = line.querySelector('td')!;
+    // checkbox + three columns + actions
+    expect(cell).toHaveAttribute('colspan', '5');
+    expect(within(cell).getByRole('button', { name: '2 hidden' })).toBeInTheDocument();
+    for (const tr of trs) expect(tr.className).toContain('border-l-primary/40');
   });
 });

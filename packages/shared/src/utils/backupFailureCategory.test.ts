@@ -91,6 +91,8 @@ const WRITER_CORPUS: Row[] = [
   ['failed', 'Update the Breeze agent on this device, then try again. Backups now require secure storage access, and the backup component on this device has not reported support for it.', 'agent'],
   ['failed', 'The backup was not started: it could not be queued again while waiting for the device to report its backup features. Run the backup again.', 'agent'],
   ['failed', 'Malformed backup result payload: status: Invalid input', 'agent'],
+  ['failed', 'The device reported success but sent no backup details, so there is no restore point', 'agent'],
+  ['failed', 'The device reported success but sent no backup details, so there is no restore point; VSS shadow copy could not be created', 'agent'],
 
   // Worker: configuration and scope.
   ['failed', 'Backup config not found', 'configuration'],

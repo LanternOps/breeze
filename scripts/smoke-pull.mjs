@@ -11,10 +11,15 @@ const docker = promisify(execFile);
 // all the apps). Read the exact service refs from the rendered config instead.
 export function dependencies({ services }, guided) {
   const names = ['postgres', 'redis', 'binaries-init'];
-  if (guided) names.push('caddy');
+  // Only the Multi-API stack has a second API service. It starts Caddy
+  // and, when present, the model stub. The two APIs and worker are local.
+  const multiApi = !guided && Object.hasOwn(services ?? {}, 'api-2');
+  if (guided || multiApi) names.push('caddy');
+  if (multiApi && Object.hasOwn(services, 'llm-stub')) names.push('llm-stub');
   const refs = names.map((name) => {
     const ref = services?.[name]?.image;
     if (typeof ref !== 'string' || !/^[a-z0-9][^\s]*$/i.test(ref)
+        || (multiApi && ['api', 'api-2', 'worker'].some((app) => services[app]?.image === ref))
         || /(?:^|\/)(?:api|web|portal)(?:$|[:@])|ci-smoke-/i.test(ref)) {
       throw new Error(`Invalid smoke dependency for ${name}`);
     }

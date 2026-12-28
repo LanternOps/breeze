@@ -17,6 +17,7 @@ const showToast = vi.hoisted(() => vi.fn());
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) =>
       selector({ user: { permissions: [{ resource: 'contracts', action: 'write' }] } }),

@@ -221,33 +221,6 @@ func Shutdown(payload map[string]any) CommandResult {
 	return NewSuccessResult(result, time.Since(startTime).Milliseconds())
 }
 
-// Lock locks the current session.
-func Lock(payload map[string]any) CommandResult {
-	startTime := time.Now()
-
-	var err error
-	switch runtime.GOOS {
-	case "windows":
-		err = procspawn.Command("rundll32.exe", "user32.dll,LockWorkStation").Run()
-	case "darwin":
-		err = procspawn.Command("/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession", "-suspend").Run()
-	case "linux":
-		err = lockLinuxSession()
-	default:
-		err = fmt.Errorf("unsupported OS: %s", runtime.GOOS)
-	}
-
-	if err != nil {
-		return NewErrorResult(err, time.Since(startTime).Milliseconds())
-	}
-
-	result := map[string]any{
-		"command": CmdLock,
-	}
-
-	return NewSuccessResult(result, time.Since(startTime).Milliseconds())
-}
-
 // shutdownArgs returns the argv for the platform's shutdown binary.
 //
 // delayMinutes is the wire contract shared by every platform (MINUTES). The
@@ -302,28 +275,4 @@ func buildShutdownCommand(isReboot bool, delayMinutes int) (*exec.Cmd, error) {
 		return nil, err
 	}
 	return procspawn.Command(name, args...), nil
-}
-
-func lockLinuxSession() error {
-	var loginErr error
-	if path, err := exec.LookPath("loginctl"); err == nil {
-		loginErr = procspawn.Command(path, "lock-session").Run()
-		if loginErr == nil {
-			return nil
-		}
-	} else {
-		loginErr = err
-	}
-
-	var dmErr error
-	if path, err := exec.LookPath("dm-tool"); err == nil {
-		dmErr = procspawn.Command(path, "lock").Run()
-		if dmErr == nil {
-			return nil
-		}
-	} else {
-		dmErr = err
-	}
-
-	return fmt.Errorf("failed to lock session with loginctl or dm-tool: loginctl=%v, dm-tool=%v", loginErr, dmErr)
 }

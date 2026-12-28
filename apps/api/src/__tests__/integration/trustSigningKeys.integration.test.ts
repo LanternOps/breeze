@@ -1,5 +1,5 @@
 import './setup';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { trustSigningKeys } from '../../db/schema';
@@ -18,13 +18,15 @@ import { __resetHotPathCachesForTests } from '../../services/hotPathCache';
 
 // Trust Center W3b (#8771): trust_signing_keys is per-deployment infrastructure
 // with forced RLS and a single system-only policy. cleanupDatabase() does not
-// truncate it, so each test starts from an empty table itself.
+// truncate it, so each test starts from an empty table itself, and the last one leaves none.
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 async function emptyKeyset(): Promise<void> {
   await withSystemDbAccessContext(() => db.execute(sql`DELETE FROM trust_signing_keys`));
   __resetHotPathCachesForTests();
 }
+
+afterAll(emptyKeyset);
 
 async function orgContext(): Promise<DbAccessContext> {
   return withSystemDbAccessContext(async () => {

@@ -1,14 +1,21 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { useOrgScope } from '@/hooks/useOrgScope';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { Dialog } from '../shared/Dialog';
+import { ChevronRight } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useJwtClaims } from '@/lib/authScope';
 import { useFleetOrgOwner } from '@/hooks/useFleetOrgOwner';
+import { ErrorState, StateRegion, type LoadError } from '../shared/states';
 import RoleOwnerScopeField from './RoleOwnerScopeField';
+import { STATUS_CHIP, userStatusChip, userStatusLabel } from './statusChip';
+import { useDiscardGuard } from './useDiscardGuard';
 
 export type Permission = {
   resource: string;
@@ -50,7 +57,7 @@ export type PermissionCatalog = {
 
 type RoleManagerProps = {
   roles: Role[];
-  availableParentRoles?: Role[];
+  /** An action without its handler is not offered. */
   onCreateRole?: () => void;
   onEditRole?: (role: Role) => void;
   onDeleteRole?: (role: Role) => void;
@@ -60,7 +67,6 @@ type RoleManagerProps = {
 
 export default function RoleManager({
   roles,
-  availableParentRoles,
   onCreateRole,
   onEditRole,
   onDeleteRole,
@@ -71,7 +77,10 @@ export default function RoleManager({
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'system' | 'custom'>('all');
   const [expandedRoleId, setExpandedRoleId] = useState<string | null>(null);
-  const [rolePermissions, setRolePermissions] = useState<Record<string, Permission[]>>({});
+  // As the server sent them: wildcards are expanded when they are drawn, since
+  // the catalog can arrive after them.
+  const [rolePermissions, setRolePermissions] = useState<Record<string, EffectivePermission[]>>({});
+  const orgScope = useOrgScope();
   // Per-role error state for the expansion-row fetch. Distinct from
   // catalogError so a transient /roles/:id failure doesn't get blamed on
   // the catalog (which may still be perfectly loaded) and doesn't render
@@ -147,6 +156,8 @@ export default function RoleManager({
     [catalog]
   );
 
+  // An older answer for a row never replaces a newer one.
+  const rowReads = useRef<Record<string, number>>({});
   const loadRolePermissions = useCallback(async (role: Role) => {
     // Clear any prior error from a previous failed attempt before retry.
     setRolePermissionsError(prev => {
@@ -155,13 +166,19 @@ export default function RoleManager({
       delete next[role.id];
       return next;
     });
+    const read = (rowReads.current[role.id] ?? 0) + 1;
+    rowReads.current[role.id] = read;
+    const isOld = () => rowReads.current[role.id] !== read;
     try {
-      const res = await fetchWithAuth(`/roles/${role.id}`);
+      // What a role inherits is in its effective permissions only.
+      const res = await fetchWithAuth(role.parentRoleId ? `/roles/${role.id}/effective-permissions` : `/roles/${role.id}`);
       if (res.ok) {
         const data = await res.json();
-        setRolePermissions(prev => ({ ...prev, [role.id]: normalizePermissions(data.permissions || []) }));
+        if (isOld()) return;
+        setRolePermissions(prev => ({ ...prev, [role.id]: data.permissions || [] }));
         return;
       }
+      if (isOld()) return;
       // Match the catalog-fetch pattern: 401 → login redirect, other errors
       // surface as an inline error block with a Retry button instead of
       // rendering a misleading zero-permissions matrix (#832).
@@ -176,11 +193,22 @@ export default function RoleManager({
       console.error(`Role ${role.id}: ${message}`);
       setRolePermissionsError(prev => ({ ...prev, [role.id]: message }));
     } catch (err) {
+      if (isOld()) return;
       console.error(`Error fetching permissions for role ${role.id}:`, err);
       const message = err instanceof Error ? err.message : t('roleManager.networkErrorLoadingPermissions');
       setRolePermissionsError(prev => ({ ...prev, [role.id]: message }));
     }
-  }, [normalizePermissions]);
+  }, []);
+
+  // The list was read again: what an open row shows may have changed with it.
+  const drawnRoles = useRef(roles);
+  useEffect(() => {
+    if (drawnRoles.current === roles) return;
+    drawnRoles.current = roles;
+    const open = roles.find((role) => role.id === expandedRoleId);
+    setRolePermissions((prev) => (open && prev[open.id] ? { [open.id]: prev[open.id] } : {}));
+    if (open) void loadRolePermissions(open);
+  }, [roles, expandedRoleId, loadRolePermissions]);
 
   const toggleExpand = useCallback(async (role: Role) => {
     if (expandedRoleId === role.id) {
@@ -213,9 +241,12 @@ export default function RoleManager({
     });
   }, [roles, query, typeFilter]);
 
-  const formatDate = (value: string) => {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  // The list holds the built-in roles and those of the partner or of the
+  // organization in view; the row says which.
+  const scopeLabel = (role: Role): string => {
+    if (role.scope === 'partner') return t('roleManager.ownerScopePartner');
+    if (role.scope === 'system') return t('roleManager.system');
+    return (!role.isSystem && orgScope.org?.name) || t('roleManager.ownerScopeOrganization');
   };
 
   return (
@@ -244,12 +275,14 @@ export default function RoleManager({
             <option value="system">{t('roleManager.systemRoles')}</option>
             <option value="custom">{t('roleManager.customRoles')}</option>
           </FilterSelect>
-          <button
-            type="button"
-            onClick={() => onCreateRole?.()}
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-          >
-            {t('roleManager.createRole')}</button>
+          {onCreateRole && (
+            <button
+              type="button"
+              onClick={() => onCreateRole()}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+            >
+              {t('roleManager.createRole')}</button>
+          )}
         </div>
       </div>
 
@@ -259,6 +292,7 @@ export default function RoleManager({
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">{t('roleManager.name')}</th>
               <th className="px-4 py-3">{t('roleManager.type')}</th>
+              <th className="px-4 py-3">{t('roleManager.ownerScope')}</th>
               <th className="px-4 py-3">{t('roleManager.inheritsFrom')}</th>
               <th className="px-4 py-3">{t('roleManager.users')}</th>
               <th className="px-4 py-3">{t('roleManager.created')}</th>
@@ -268,44 +302,28 @@ export default function RoleManager({
           <tbody className="divide-y">
             {filteredRoles.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                <td colSpan={7} className="px-4 py-6 text-center text-sm text-muted-foreground">
                   {t('roleManager.noRolesFoundTryAdjustingYourSearchOrFilters')}</td>
               </tr>
             ) : (
               filteredRoles.map((role) => (
                 <React.Fragment key={role.id}>
                 <tr
-                  className={cn(
-                    'transition hover:bg-muted/40',
-                    role.isSystem && 'cursor-pointer',
-                    expandedRoleId === role.id && 'bg-muted/40'
-                  )}
-                  onClick={() => {
-                    if (role.isSystem) void toggleExpand(role);
-                  }}
+                  data-testid={`role-row-${role.id}`}
+                  className={cn('cursor-pointer transition hover:bg-muted/40', expandedRoleId === role.id && 'bg-muted/40')}
+                  onClick={() => void toggleExpand(role)}
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      {role.isSystem && (
-                        <svg
-                          className={cn(
-                            'h-4 w-4 text-muted-foreground transition-transform',
-                            expandedRoleId === role.id && 'rotate-90'
-                          )}
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M9 5l7 7-7 7"
-                          />
-                        </svg>
-                      )}
+                      <ChevronRight
+                        aria-hidden="true"
+                        className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', expandedRoleId === role.id && 'rotate-90')}
+                      />
                       <div>
-                        <div className="text-sm font-medium">{role.name}</div>
+                        {/* The click goes on to the row, which opens it. */}
+                        <button type="button" aria-expanded={expandedRoleId === role.id} className="text-left text-sm font-medium">
+                          {role.name}
+                        </button>
                         {role.description && (
                           <div className="text-xs text-muted-foreground">
                             {role.description}
@@ -318,9 +336,7 @@ export default function RoleManager({
                     <span
                       className={cn(
                         'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium',
-                        role.isSystem
-                          ? 'bg-blue-500/10 text-blue-700'
-                          : 'bg-emerald-500/10 text-emerald-700'
+                        role.isSystem ? STATUS_CHIP.neutral : STATUS_CHIP.outline
                       )}
                     >
                       {role.isSystem ? t('roleManager.system') : t('roleManager.custom')}
@@ -329,11 +345,14 @@ export default function RoleManager({
                       <span
                         data-testid="role-mfa-required-badge"
                         title={t('roleManager.mfaRequiredTooltip')}
-                        className="ml-2 inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700"
+                        className={cn('ml-2 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium', STATUS_CHIP.neutral)}
                       >
                         {t('roleManager.mfaRequired')}
                       </span>
                     )}
+                  </td>
+                  <td className="px-4 py-3 text-sm" data-testid={`role-scope-${role.id}`}>
+                    {scopeLabel(role)}
                   </td>
                   <td className="px-4 py-3 text-sm">
                     {role.parentRoleName ? (
@@ -360,7 +379,10 @@ export default function RoleManager({
                   <td className="px-4 py-3 text-sm">
                     <button
                       type="button"
-                      onClick={() => onViewUsers?.(role)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onViewUsers?.(role);
+                      }}
                       className="text-primary hover:underline"
                     >
                       {t('roleManager.userCount', { count: role.userCount })}
@@ -369,46 +391,48 @@ export default function RoleManager({
                   <td className="px-4 py-3 text-sm text-muted-foreground">
                     {formatDate(role.createdAt)}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-right" onClick={(event) => event.stopPropagation()}>
                     <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onCloneRole?.(role)}
-                        className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
-                        title={t('roleManager.cloneRole', { name: role.name })}
-                      >
-                        {t('roleManager.clone')}</button>
-                      {!role.isSystem && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onEditRole?.(role)}
-                            className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
-                          >
-                            {t('roleManager.edit')}</button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteRole?.(role)}
-                            disabled={role.userCount > 0}
-                            className={cn(
-                              'rounded-md border px-3 py-1 text-xs font-medium',
-                              role.userCount > 0
-                                ? 'cursor-not-allowed opacity-50'
-                                : 'border-destructive/40 text-destructive hover:bg-destructive/10'
-                            )}
-                            title={role.userCount > 0
-                              ? t('roleManager.cannotDeleteAssignedRole')
-                              : t('roleManager.deleteRole')}
-                          >
-                            {t('roleManager.delete')}</button>
-                        </>
+                      {onCloneRole && (
+                        <button
+                          type="button"
+                          onClick={() => onCloneRole(role)}
+                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
+                          title={t('roleManager.cloneRole', { name: role.name })}
+                        >
+                          {t('roleManager.clone')}</button>
+                      )}
+                      {!role.isSystem && onEditRole && (
+                        <button
+                          type="button"
+                          onClick={() => onEditRole(role)}
+                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
+                        >
+                          {t('roleManager.edit')}</button>
+                      )}
+                      {!role.isSystem && onDeleteRole && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteRole(role)}
+                          disabled={role.userCount > 0}
+                          className={cn(
+                            'rounded-md border px-3 py-1 text-xs font-medium',
+                            role.userCount > 0
+                              ? 'cursor-not-allowed opacity-50'
+                              : 'border-destructive/40 text-destructive hover:bg-destructive/10'
+                          )}
+                          title={role.userCount > 0
+                            ? t('roleManager.cannotDeleteAssignedRole')
+                            : t('roleManager.deleteRole')}
+                        >
+                          {t('roleManager.delete')}</button>
                       )}
                     </div>
                   </td>
                 </tr>
-                {expandedRoleId === role.id && role.isSystem && (
+                {expandedRoleId === role.id && (
                   <tr>
-                    <td colSpan={6} className="border-b bg-muted/20 px-6 py-4">
+                    <td colSpan={7} data-testid="role-permissions" className="border-b bg-muted/20 px-6 py-4">
                       <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         {t('roleManager.permissionsForRole', { role: role.name })}
                       </div>
@@ -431,7 +455,8 @@ export default function RoleManager({
                       ) : rolePermissions[role.id] && catalog ? (
                         <PermissionMatrix
                           catalog={catalog}
-                          permissions={rolePermissions[role.id]}
+                          permissions={normalizePermissions(rolePermissions[role.id].filter((p) => !p.inherited))}
+                          inheritedPermissions={normalizePermissions(rolePermissions[role.id].filter((p) => p.inherited))}
                           onChange={() => {}}
                           disabled
                         />
@@ -476,7 +501,7 @@ function CatalogLoadError({ message, onRetry }: { message: string; onRetry: () =
 type PermissionMatrixProps = {
   catalog: PermissionCatalog;
   permissions: Permission[];
-  inheritedPermissions?: EffectivePermission[];
+  inheritedPermissions?: Permission[];
   onChange: (permissions: Permission[]) => void;
   disabled?: boolean;
 };
@@ -662,17 +687,16 @@ export function PermissionMatrix({ catalog, permissions, inheritedPermissions = 
                         checked={isChecked}
                         onChange={() => togglePermission(resource, action)}
                         disabled={disabled || isInherited}
+                        aria-label={`${catalog.resourceLabels[resource] ?? resource}: ${catalog.actionLabels[action] ?? action}`}
                         title={isInherited ? i18n.t('settings:roleManager.inheritedFromParentRole') : undefined}
                         className={cn(
                           'h-4 w-4 rounded border-border focus:ring-primary',
-                          isInherited
-                            ? 'text-amber-500 cursor-not-allowed'
-                            : 'text-primary',
+                          isInherited ? 'cursor-not-allowed' : 'text-primary',
                           disabled && 'cursor-not-allowed opacity-50'
                         )}
                       />
                       {isInherited && (
-                        <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-400" title={i18n.t('settings:roleManager.inherited')} />
+                        <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-warning" title={i18n.t('settings:roleManager.inherited')} />
                       )}
                     </div>
                   </td>
@@ -685,6 +709,9 @@ export function PermissionMatrix({ catalog, permissions, inheritedPermissions = 
     </div>
   );
 }
+
+const permissionKeys = (permissions: Permission[]) =>
+  [...new Set(permissions.map((p) => `${p.resource}:${p.action}`))].sort().join();
 
 // Role Form Modal Component
 export type RoleFormData = {
@@ -705,6 +732,10 @@ type RoleFormModalProps = {
   role?: Role | null;
   availableParentRoles?: Role[];
   inheritedPermissions?: EffectivePermission[];
+  /** `inheritedPermissions` is on its way or could not be read: nothing is submitted until it was. */
+  inheritedLoading?: boolean;
+  inheritedError?: LoadError | null;
+  onInheritedRetry?: () => void;
   /** Called when the user picks a different parent, so the page can load that parent's permissions (#9603). */
   onParentChange?: (parentRoleId: string | null) => void;
   onSubmit: (data: RoleFormData) => void;
@@ -718,6 +749,9 @@ export function RoleFormModal({
   role,
   availableParentRoles = [],
   inheritedPermissions = [],
+  inheritedLoading = false,
+  inheritedError = null,
+  onInheritedRetry,
   onParentChange,
   onSubmit,
   onCancel,
@@ -798,10 +832,11 @@ export function RoleFormModal({
   // Reset form whenever the modal opens or the target role changes. Previously
   // this used useState(() => {...}), whose initializer runs only on first mount,
   // so opening Edit for a role after the page mounted left every field blank
-  // (issue #801 regression report). useEffect with [isOpen, role, mode] re-runs
+  // (issue #801 regression report). The effect with [isOpen, role, mode] re-runs
   // on each open, repopulating name/description/permissions/parentRoleId from
-  // the freshly fetched role.
-  useEffect(() => {
+  // the freshly fetched role. A layout effect: it is done before the window can
+  // be typed in, so it never overwrites what a person typed.
+  useLayoutEffect(() => {
     if (!isOpen) return;
     setName(mode === 'clone' ? '' : role?.name || '');
     setDescription(initialDescription());
@@ -828,6 +863,18 @@ export function RoleFormModal({
     // at render time.
   }, [ownerOrgId]);
 
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty:
+      name !== (mode === 'clone' ? '' : role?.name || '') ||
+      description !== initialDescription() ||
+      permissionKeys(permissions) !== permissionKeys(role?.permissions || []) ||
+      parentRoleId !== (role?.parentRoleId || null) ||
+      forceMfa !== (role?.forceMfa === true) ||
+      (showOwnerScope && ownerScope !== 'partner'),
+    busy: loading,
+    onClose: onCancel,
+  });
+
   if (!isOpen) return null;
 
   const title = mode === 'create'
@@ -836,8 +883,12 @@ export function RoleFormModal({
       ? i18n.t('settings:roleManager.editRole')
       : i18n.t('settings:roleManager.cloneRole', { name: role?.name });
 
+  // Without them the window would show permissions the role has as not granted.
+  const inheritedUnread = inheritedLoading || inheritedError !== null;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (inheritedUnread) return;
     if (!showOwnerScope) {
       onSubmit({ name, description, permissions, parentRoleId, forceMfa });
       return;
@@ -855,12 +906,17 @@ export function RoleFormModal({
     onSubmit({ name, description, permissions, parentRoleId, forceMfa, ownerScope, orgId: fleet.bodyOrgId });
   };
 
-  // Filter out the current role from available parent roles (cannot be own
-  // parent). On create with an explicit owner axis, offer only roles on that
-  // axis: the API rejects a parent from the other one.
+  // Offer only parents the API accepts: a role never inherits from itself or
+  // from the other axis. The list itself holds only the built-in roles and those
+  // of the partner or organization in view, so the owner is right as well.
+  const roleScope = showOwnerScope ? ownerScope : role?.scope;
   const filteredParentRoles = availableParentRoles.filter(
-    (r) => r.id !== role?.id && (!showOwnerScope || r.scope === ownerScope)
+    (r) => r.id !== role?.id && (!roleScope || r.scope === roleScope)
   );
+  // The parent a role has now is named even when it is not one to pick: the
+  // field must not read "no parent" for it.
+  const currentParentId = role?.parentRoleId;
+  const unofferedParentId = currentParentId && !filteredParentRoles.some((r) => r.id === currentParentId) ? currentParentId : null;
 
   const handleOwnerScopeChange = (next: OwnerScope) => {
     setOwnerScope(next);
@@ -873,10 +929,18 @@ export function RoleFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-lg border bg-card p-6 shadow-xs">
+    <>
+      <Dialog
+        open
+        onClose={requestClose}
+        title={title}
+        labelledBy="role-form-title"
+        maxWidth="4xl"
+        dismissOnBackdrop={false}
+        className="max-h-[90vh] overflow-y-auto p-6"
+      >
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 id="role-form-title" className="text-lg font-semibold">{title}</h2>
           <p className="text-sm text-muted-foreground">
             {mode === 'create'
               ? i18n.t('settings:roleManager.createANewCustomRoleWithSpecificPermissions')
@@ -947,10 +1011,11 @@ export function RoleFormModal({
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
             >
               <option value="">{i18n.t('settings:roleManager.noParentBaseRole')}</option>
+              {unofferedParentId && <option value={unofferedParentId}>{role?.parentRoleName ?? unofferedParentId}</option>}
               {filteredParentRoles.map((parentRole) => (
                 <option key={parentRole.id} value={parentRole.id}>
                   {parentRole.name}
-                  {parentRole.isSystem ? ' (System)' : ''}
+                  {parentRole.isSystem ? ` (${i18n.t('settings:roleManager.system')})` : ''}
                 </option>
               ))}
             </select>
@@ -982,15 +1047,24 @@ export function RoleFormModal({
             <p className="text-xs text-muted-foreground">
               {i18n.t('settings:roleManager.clickOnAResourceNameToToggleAllActionsOrClickAnActionHea')}{' '}{inheritedPermissions.length > 0 && (
                 <span className="ml-1">
-                  {i18n.t('settings:roleManager.checkboxesWith')}<span className="inline-block h-2 w-2 rounded-full bg-amber-400 align-middle" /> {i18n.t('settings:roleManager.areInheritedFromTheParentRole')}</span>
+                  {i18n.t('settings:roleManager.checkboxesWith')}<span className="inline-block h-2 w-2 rounded-full bg-warning align-middle" /> {i18n.t('settings:roleManager.areInheritedFromTheParentRole')}</span>
               )}
             </p>
-            <div className="rounded-md border">
+            <StateRegion label={i18n.t('settings:roleManager.permissions')} className="rounded-md border">
               {catalogError ? (
                 <div className="px-3 py-4">
                   <CatalogLoadError message={catalogError} onRetry={reloadCatalog} />
                 </div>
-              ) : catalog ? (
+              ) : inheritedError ? (
+                <div className="px-3 py-4">
+                  <ErrorState
+                    title={i18n.t('settings:roleManager.inheritedPermissionsNotLoaded')}
+                    message={inheritedError.message}
+                    onRetry={inheritedError.retryable ? onInheritedRetry : undefined}
+                    testId="role-inherited-error"
+                  />
+                </div>
+              ) : catalog && !inheritedLoading ? (
                 <PermissionMatrix
                   catalog={catalog}
                   permissions={permissions}
@@ -1003,7 +1077,7 @@ export function RoleFormModal({
                   <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
                   {i18n.t('settings:roleManager.loadingPermissions')}</div>
               )}
-            </div>
+            </StateRegion>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t">
@@ -1016,7 +1090,7 @@ export function RoleFormModal({
               {i18n.t('settings:roleManager.cancel')}</button>
             <button
               type="submit"
-              disabled={loading || !name.trim() || !catalog || needsOwnerOrg || claimsPending}
+              disabled={loading || !name.trim() || !catalog || needsOwnerOrg || claimsPending || inheritedUnread}
               title={!catalog ? i18n.t('settings:roleManager.waitingForPermissionCatalog') : undefined}
               className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -1030,8 +1104,9 @@ export function RoleFormModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }
 
@@ -1054,9 +1129,15 @@ export function DeleteRoleModal({
   if (!isOpen || !role) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-        <h2 className="text-lg font-semibold">{i18n.t('settings:roleManager.deleteRole')}</h2>
+    <Dialog
+      open
+      onClose={() => { if (!loading) onCancel(); }}
+      title={i18n.t('settings:roleManager.deleteRole')}
+      labelledBy="role-delete-title"
+      maxWidth="md"
+      className="p-6"
+    >
+        <h2 id="role-delete-title" className="text-lg font-semibold">{i18n.t('settings:roleManager.deleteRole')}</h2>
         <p className="mt-2 text-sm text-muted-foreground">
           {i18n.t('settings:roleManager.deleteConfirmation', { name: role.name })}
         </p>
@@ -1082,8 +1163,7 @@ export function DeleteRoleModal({
             {loading ? i18n.t('settings:roleManager.deleting') : i18n.t('settings:roleManager.delete')}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -1094,6 +1174,9 @@ type RoleUsersModalProps = {
   users: { id: string; name: string; email: string; status: string }[];
   onClose: () => void;
   loading?: boolean;
+  /** The users could not be read: nothing is said about who has the role. */
+  error?: LoadError | null;
+  onRetry?: () => void;
 };
 
 export function RoleUsersModal({
@@ -1101,22 +1184,33 @@ export function RoleUsersModal({
   role,
   users,
   onClose,
-  loading = false
+  loading = false,
+  error = null,
+  onRetry
 }: RoleUsersModalProps) {
   if (!isOpen || !role) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border bg-card p-6 shadow-xs">
+    <Dialog
+      open
+      onClose={onClose}
+      title={i18n.t('settings:roleManager.usersWithRoleName', { role: role.name })}
+      labelledBy="role-users-title"
+      maxWidth="2xl"
+      className="max-h-[90vh] overflow-y-auto p-6"
+    >
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{i18n.t('settings:roleManager.usersWithRoleName', { role: role.name })}</h2>
-            <p className="text-sm text-muted-foreground">
-              {i18n.t('settings:roleManager.assignedUserCount', { count: users.length })}</p>
+            <h2 id="role-users-title" className="text-lg font-semibold">{i18n.t('settings:roleManager.usersWithRoleName', { role: role.name })}</h2>
+            {!loading && !error && (
+              <p className="text-sm text-muted-foreground">
+                {i18n.t('settings:roleManager.assignedUserCount', { count: users.length })}</p>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={i18n.t('common:actions.close')}
             className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1125,7 +1219,16 @@ export function RoleUsersModal({
           </button>
         </div>
 
-        {loading ? (
+        {error ? (
+          <ErrorState
+            size="sm"
+            title={i18n.t('settings:rolesPage.failedToFetchRoleUsers')}
+            message={error.message}
+            onRetry={error.retryable ? onRetry : undefined}
+            busy={loading}
+            testId="role-users-error"
+          />
+        ) : loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="text-center">
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
@@ -1153,15 +1256,11 @@ export function RoleUsersModal({
                     <td className="px-4 py-3 text-sm">
                       <span
                         className={cn(
-                          'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium capitalize',
-                          user.status === 'active'
-                            ? 'bg-emerald-500/10 text-emerald-700'
-                            : user.status === 'invited'
-                            ? 'bg-amber-500/10 text-amber-700'
-                            : 'bg-muted text-muted-foreground'
+                          'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium',
+                          userStatusChip(user.status)
                         )}
                       >
-                        {user.status}
+                        {userStatusLabel((key) => i18n.t(/* i18n-dynamic */ `settings:${key}`), user.status)}
                       </span>
                     </td>
                   </tr>
@@ -1170,7 +1269,6 @@ export function RoleUsersModal({
             </table>
           </div>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

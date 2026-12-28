@@ -132,6 +132,10 @@ export const aiSessions = pgTable('ai_sessions', {
   // by createSession, never from a request body.
   wispGrantId: uuid('wisp_grant_id'),
   wispGrantRevisionId: uuid('wisp_grant_revision_id'),
+  // #11990 W01: set while a person has paused card-free approvals in this
+  // chat; null when it is not paused. Read and written only by
+  // services/aiSessionPause.ts.
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
 }, (table) => ({
   orgIdIdx: index('ai_sessions_org_id_idx').on(table.orgId),
   topologySiteIdx: index('ai_sessions_topology_site_idx').on(table.topologySiteId, table.orgId).where(sql`${table.topologySiteId} IS NOT NULL`),

@@ -169,6 +169,72 @@ export function resolvePoolLaneConfig(
   return { interactiveReserve: value, warnings: [] };
 }
 
+/** A console-serving process needs this pool size and reserve (#13656 W5p). */
+export const MIN_CONSOLE_POOL_MAX = 10;
+export const MIN_CONSOLE_INTERACTIVE_RESERVE = 2;
+
+/**
+ * Startup warnings about the request pool's reserves, printed once by
+ * `db/index.ts`. Never refuses boot: the budget script
+ * (`scripts/check-db-connection-budget.mjs`) is what fails a compose project
+ * whose console-serving service is under the minimum.
+ *
+ * - R = 0 on a non-worker process: the kill switch, or a pool below 5.
+ * - #13656 W5p: a non-worker process with DB_POOL_MAX below 10, or a reserve
+ *   below 2. Splitting one pool across several API processes shrinks each
+ *   reserve (P 30 → 15 cuts the pre-auth cap from 3 to 1), and below 10 a
+ *   sign-in and a page load can no longer both be admitted under agent load.
+ *   Not said when R = 0, whose own warning applies (and R = 0 has no cap).
+ * - N = 0: a pool below 3 has no nested-escalation reserve.
+ */
+export function requestPoolReserveWarnings({
+  env,
+  permits,
+  nestedReserve,
+  interactiveReserve,
+}: {
+  env: NodeJS.ProcessEnv;
+  permits: number;
+  nestedReserve: number;
+  interactiveReserve: number;
+}): string[] {
+  const warnings: string[] = [];
+  const role = (env.BREEZE_ROLE ?? '').trim().toLowerCase();
+  if (role !== 'worker') {
+    if (interactiveReserve === 0) {
+      warnings.push(
+        ((env[DB_POOL_INTERACTIVE_RESERVE_ENV] ?? '').trim() === '0'
+          ? `[database] ${DB_POOL_INTERACTIVE_RESERVE_ENV}=0: the interactive reserve is disabled (kill switch). `
+          : `[database] DB_POOL_MAX=${permits} leaves no interactive reserve (needs DB_POOL_MAX >= 5). `)
+          + 'Console and API requests queue in arrival order behind agent traffic for the same permits, '
+          + 'so a saturated agent load can starve the web console (#8840).',
+      );
+    } else if (permits < MIN_CONSOLE_POOL_MAX || interactiveReserve < MIN_CONSOLE_INTERACTIVE_RESERVE) {
+      const reasons: string[] = [];
+      if (permits < MIN_CONSOLE_POOL_MAX) reasons.push(`DB_POOL_MAX is below ${MIN_CONSOLE_POOL_MAX}`);
+      if (interactiveReserve < MIN_CONSOLE_INTERACTIVE_RESERVE) {
+        reasons.push(`the interactive reserve is below ${MIN_CONSOLE_INTERACTIVE_RESERVE}`);
+      }
+      warnings.push(
+        `[database] DB_POOL_MAX=${permits}, interactive reserve ${interactiveReserve}, pre-auth cap `
+          + `${unauthenticatedInteractiveCap(interactiveReserve)}: ${reasons.join(' and ')} on a console-serving `
+          + `process (BREEZE_ROLE=${role || 'all'}), so a sign-in and a page load cannot both be admitted while `
+          + `agent traffic holds the shared permits. Keep DB_POOL_MAX >= ${MIN_CONSOLE_POOL_MAX} and the reserve `
+          + `>= ${MIN_CONSOLE_INTERACTIVE_RESERVE} on every console-serving process (#13656).`,
+      );
+    }
+  }
+  if (nestedReserve === 0) {
+    warnings.push(
+      `[database] DB_POOL_MAX=${permits} leaves no nested-escalation reserve (needs >= 3): `
+        + 'a nested withResolvedDbAccessContext / runOutsideDbContext transaction competes with '
+        + 'top-level requests for the same permits, so it can wait out its acquire budget while its '
+        + 'own parent holds the last one (#8143).',
+    );
+  }
+  return warnings;
+}
+
 /**
  * A waiter left the queue because its acquire budget expired. Never reaches the
  * caller: #8229's race has already settled with DbPoolAcquireTimeoutError.

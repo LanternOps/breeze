@@ -16,6 +16,7 @@ import {
   alertNotifications,
   devices,
   organizations,
+  sites,
   tickets,
   ticketAlertLinks,
 } from '../../db/schema';
@@ -36,14 +37,16 @@ import {
   buildUnsuppressAlertCas,
 } from '../../services/alertService';
 import { acknowledgeAlert } from '../../services/alertActions';
+import { isAlertStale, staleAlertColumn, staleAlertCondition, staleAlertFields, staleAlertFilter } from '../../services/alertStaleness';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { publishEvent } from '../../services/eventBus';
 import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
 import { latestVerdictsForAlerts, projectAlertAiVerdictSummary } from '../../services/aiAgents/alertVerdicts';
-import { listAlertsSchema, resolveAlertSchema, suppressAlertSchema, unsuppressAlertSchema, bulkAlertActionSchema, type AlertSeverityValue, type AlertStatusValue } from './schemas';
-import { escapeLikePattern, evaluateFilterInOrgs, FilterQueryTimeoutError, validateFilter, type FilterConditionGroup } from '../../services/filterEngine';
+import { alertSummaryQuerySchema, listAlertsSchema, resolveAlertSchema, suppressAlertSchema, unsuppressAlertSchema, bulkAlertActionSchema, type AlertSeverityValue, type AlertStatusValue } from './schemas';
+import { escapeLikePattern, evaluateFilterInOrgs, FilterQueryTimeoutError, type FilterConditionGroup } from '../../services/filterEngine';
+import { checkRequestRule } from '../../services/requestRule';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../../services/filterPreviewTimeout';
-import { getPagination, ensureOrgAccess, getAlertWithOrgCheck, alertSiteScopeCondition } from './helpers';
+import { getPagination, ensureOrgAccess, getAlertWithOrgCheck, alertSiteScopeCondition, alertDevicesJoinOn, alertOwnedBySiteCondition } from './helpers';
 import { fillStoredAlertCopy } from './alertCopy';
 import { enrichAlertSubjects } from '../../services/alertSubject';
 import { withAlertActorNames } from './actorNames';
@@ -287,6 +290,35 @@ function deviceFilterOrgIds(
   return [];
 }
 
+type AlertSiteFilter = { id: string; orgId: string };
+
+/**
+ * #14520 — resolves the `siteId` filter of the list and the summary. Site
+ * isolation is enforced here, not by RLS: a caller whose site allowlist does
+ * not name the site (an empty allowlist included) gets 403 before any read.
+ * The site is then read in the request's DB context, so a site outside the
+ * caller's tenancy, or in an organization the caller cannot access, is 404.
+ * The returned organization constrains every query alongside the site.
+ */
+async function resolveAlertSiteFilter(
+  siteId: string,
+  auth: { canAccessOrg: (orgId: string) => boolean },
+  perms: Pick<UserPermissions, 'allowedSiteIds'> | undefined,
+): Promise<{ site: AlertSiteFilter } | { error: string; status: 403 | 404 }> {
+  if (!perms || !canAccessSite(perms, siteId)) {
+    return { error: 'Access to this site denied', status: 403 };
+  }
+  const [site] = await db
+    .select({ id: sites.id, orgId: sites.orgId })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .limit(1);
+  if (!site || !ensureOrgAccess(site.orgId, auth)) {
+    return { error: 'Site not found', status: 404 };
+  }
+  return { site };
+}
+
 // GET /alerts - List alerts with filters
 alertsRoutes.get(
   '/',
@@ -305,6 +337,14 @@ alertsRoutes.get(
 
     // Build conditions array
     const conditions: SQL[] = [];
+
+    let siteFilter: AlertSiteFilter | undefined;
+    if (query.siteId) {
+      const resolved = await resolveAlertSiteFilter(query.siteId, auth, perms);
+      if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+      siteFilter = resolved.site;
+      conditions.push(alertOwnedBySiteCondition(siteFilter));
+    }
 
     // Filter by org access based on scope
     if (auth.scope === 'organization') {
@@ -368,11 +408,12 @@ alertsRoutes.get(
       if (!perms || !hasPermission(perms, PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action)) {
         return c.json({ error: 'Permission denied' }, 403);
       }
-      const filter = query.deviceFilter as unknown as FilterConditionGroup;
-      const validation = validateFilter(filter);
-      if (!validation.valid) {
-        return c.json({ error: 'Invalid filter', details: validation.errors }, 400);
+      // Checked as sent; the form returned is what runs (#14387).
+      const checked = checkRequestRule(query.deviceFilter as unknown as FilterConditionGroup);
+      if (!checked.ok) {
+        return c.json({ error: 'Invalid filter', details: checked.errors }, 400);
       }
+      const filter = checked.filter;
       // One statement across every org in scope: this runs on each page fetch,
       // not once per filter change. Its own savepoint keeps a timeout from
       // poisoning the request transaction.
@@ -425,15 +466,22 @@ alertsRoutes.get(
       conditions.push(hideAiNoiseCondition(perms?.allowedSiteIds === undefined));
     }
 
+    if (query.stale) {
+      conditions.push(staleAlertFilter(query.stale === 'true'));
+    }
+
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
-    // Get total count
+    // Get total count. A site filter joins devices exactly as the rows do, so
+    // the total always equals the rows (#14520).
     const countQuery = db
       .select({ count: sql<number>`count(*)` })
       .from(alerts);
-    const countResult = await (perms?.allowedSiteIds
-      ? countQuery.leftJoin(devices, eq(alerts.deviceId, devices.id)).where(whereCondition)
-      : countQuery.where(whereCondition));
+    const countResult = await (siteFilter
+      ? countQuery.leftJoin(devices, alertDevicesJoinOn()).where(whereCondition)
+      : perms?.allowedSiteIds
+        ? countQuery.leftJoin(devices, eq(alerts.deviceId, devices.id)).where(whereCondition)
+        : countQuery.where(whereCondition));
     const total = Number(countResult[0]?.count ?? 0);
 
     // Get alerts with device and rule info
@@ -467,13 +515,16 @@ alertsRoutes.get(
         createdAt: alerts.createdAt,
         deviceHostname: devices.hostname,
         deviceDisplayName: devices.displayName,
+        // #13532 — read together, so the flag and its time agree.
+        deviceLastSeenAt: devices.lastSeenAt,
+        stale: staleAlertColumn(),
         ruleName: alertRules.name,
         // Org name for the fleet (All-organizations) view, where the web list
         // shows an Organization column so cross-org rows stay legible.
         orgName: organizations.name
       })
       .from(alerts)
-      .leftJoin(devices, and(eq(alerts.deviceId, devices.id), eq(alerts.orgId, devices.orgId)))
+      .leftJoin(devices, alertDevicesJoinOn())
       .leftJoin(alertRules, eq(alerts.ruleId, alertRules.id))
       .leftJoin(organizations, eq(alerts.orgId, organizations.id))
       .where(whereCondition)
@@ -541,9 +592,10 @@ alertsRoutes.get(
     const correlatedAlerts = attachAlertCorrelationSummaries(alertsWithSubjects, correlationRows);
     const data = correlatedAlerts.map((alert) => {
       const verdict = verdictMap.get(alert.id);
-      const { deviceDisplayName, ...rest } = alert;
+      const { deviceDisplayName, deviceLastSeenAt, ...rest } = alert;
       return fillStoredAlertCopy({
         ...rest,
+        ...staleAlertFields(alert.stale, deviceLastSeenAt),
         aiVerdict: verdict
           ? {
             ...projectAlertAiVerdictSummary(verdict),
@@ -565,9 +617,18 @@ alertsRoutes.get(
   '/summary',
   requireScope('organization', 'partner', 'system'),
   requireAlertRead,
+  zValidator('query', alertSummaryQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const { orgId } = c.req.query();
+    const perms = c.get('permissions');
+    const { orgId, siteId } = c.req.valid('query');
+
+    let siteFilter: AlertSiteFilter | undefined;
+    if (siteId) {
+      const resolved = await resolveAlertSiteFilter(siteId, auth, perms);
+      if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+      siteFilter = resolved.site;
+    }
 
     // Build org filter based on scope
     let orgFilter: ReturnType<typeof eq> | undefined;
@@ -591,7 +652,8 @@ alertsRoutes.get(
             bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
             openBySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
             byStatus: { active: 0, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
-            total: 0
+            total: 0,
+            stale: 0
           });
         }
         orgFilter = inArray(alerts.orgId, orgIds) as ReturnType<typeof eq>;
@@ -600,7 +662,14 @@ alertsRoutes.get(
       orgFilter = eq(alerts.orgId, orgId);
     }
 
-    const visibleFilter = and(orgFilter, alertSiteScopeCondition(c.get('permissions').allowedSiteIds));
+    const visibleFilter = and(
+      orgFilter,
+      alertSiteScopeCondition(perms.allowedSiteIds),
+      siteFilter ? alertOwnedBySiteCondition(siteFilter) : undefined,
+    );
+    // Same devices join as the list's rows when a site is named, so these
+    // counts equal the list's total for the same filter (#14520).
+    const devicesJoin = siteFilter ? alertDevicesJoinOn() : eq(alerts.deviceId, devices.id);
 
     // Get counts by severity (only active alerts)
     const severityCounts = await db
@@ -609,7 +678,7 @@ alertsRoutes.get(
         count: sql<number>`count(*)`
       })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, devicesJoin)
       .where(and(visibleFilter, eq(alerts.status, 'active')))
       .groupBy(alerts.severity);
 
@@ -620,7 +689,7 @@ alertsRoutes.get(
         count: sql<number>`count(*)`
       })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, devicesJoin)
       .where(visibleFilter)
       .groupBy(alerts.status);
 
@@ -628,7 +697,7 @@ alertsRoutes.get(
     const totalResult = await db
       .select({ count: sql<number>`count(*)` })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, devicesJoin)
       .where(visibleFilter);
 
     // Open (active + acknowledged) counts by severity: the Alerts page's
@@ -640,9 +709,17 @@ alertsRoutes.get(
         count: sql<number>`count(*)`
       })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, devicesJoin)
       .where(and(visibleFilter, inArray(alerts.status, ['active', 'acknowledged'])))
       .groupBy(alerts.severity);
+
+    // #13532 — open alerts on offline devices, a subset of the open counts
+    // above (which still include them). Equals `GET /alerts?stale=true`.
+    const staleResult = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(alerts)
+      .leftJoin(devices, devicesJoin)
+      .where(and(visibleFilter, staleAlertCondition()));
 
     // Format response
     const bySeverity = {
@@ -678,7 +755,8 @@ alertsRoutes.get(
       bySeverity,
       openBySeverity,
       byStatus,
-      total: Number(totalResult[0]?.count ?? 0)
+      total: Number(totalResult[0]?.count ?? 0),
+      stale: Number(staleResult[0]?.count ?? 0)
     });
   }
 );
@@ -790,7 +868,7 @@ alertsRoutes.post(
 
     // Action-specific. `acknowledge` accepts ALERTS_ACKNOWLEDGE or
     // ALERTS_WRITE; every other action still demands ALERTS_WRITE.
-    const { action, alertIds, until } = parsed.data;
+    const { action, alertIds, until, onlyIfStale } = parsed.data;
     if (!(action === 'acknowledge' ? canWrite || canAck : canWrite)) {
       throw new HTTPException(403, { message: 'Permission denied' });
     }
@@ -843,6 +921,9 @@ alertsRoutes.post(
     const updatedIds: string[] = [];
     const skippedIds: string[] = [];
     const failedIds: string[] = [];
+    // #13532 — the part of `skippedIds` an `onlyIfStale` resolve left open
+    // because the alert is no longer stale.
+    const notStaleIds: string[] = [];
 
     for (const alert of accessible) {
       try {
@@ -914,8 +995,24 @@ alertsRoutes.post(
               resolvedBy: auth.user.id,
               resolutionReason: 'manual',
             })
-            .where(and(eq(alerts.id, alert.id), eq(alerts.status, alert.status)))
+            // #13532 — `onlyIfStale` is re-checked by this statement, so a
+            // device that came back since the caller listed the alert keeps it.
+            .where(and(
+              eq(alerts.id, alert.id),
+              eq(alerts.status, alert.status),
+              onlyIfStale ? staleAlertCondition() : undefined,
+            ))
             .returning({ id: alerts.id }));
+          if (onlyIfStale && written.length === 0) {
+            // Nothing written: say which precondition failed. An alert still in
+            // the status we read was refused for not being stale.
+            const unchanged = await withDbTransaction(async () => db
+              .select({ id: alerts.id })
+              .from(alerts)
+              .where(and(eq(alerts.id, alert.id), eq(alerts.status, alert.status)))
+              .limit(1));
+            if (unchanged.length > 0) notStaleIds.push(alert.id);
+          }
         }
         if (written.length === 0) {
           // Status changed between our snapshot and the write — don't emit
@@ -1034,11 +1131,15 @@ alertsRoutes.post(
           updated: b.updated.length,
           skipped: b.skipped.length,
           failed: b.failed.length,
+          ...(onlyIfStale ? { onlyIfStale: true } : {}),
         },
       });
     }
 
-    return c.json({ ...results, updatedIds, skippedIds, failedIds });
+    return c.json({
+      ...results, updatedIds, skippedIds, failedIds,
+      ...(onlyIfStale ? { notStaleIds } : {}),
+    });
   }
 );
 
@@ -1520,9 +1621,30 @@ alertsRoutes.get(
       ...alertWithActorNames, deviceName: device?.displayName || device?.hostname,
     }]);
 
+    // Whose alert it is. Only after getAlertWithOrgCheck let the caller read
+    // this alert, and by the site it checked: the alert's own site first, else
+    // the site its device is in.
+    const siteId = alert.topologySiteId ?? device?.siteId ?? null;
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, alert.orgId))
+      .limit(1);
+    const [site] = siteId === null ? [] : await db
+      .select({ name: sites.name })
+      .from(sites)
+      .where(and(eq(sites.id, siteId), eq(sites.orgId, alert.orgId)))
+      .limit(1);
+
+    const stale = await isAlertStale(alert.id);
+
     return c.json(withMlAlertContext(fillStoredAlertCopy({
+      ...staleAlertFields(stale, device?.lastSeenAt),
       ...alertWithActorNames,
       ...alertWithSubject,
+      orgName: org?.name ?? null,
+      siteId,
+      siteName: site?.name ?? null,
       device: device ? {
         id: device.id,
         hostname: device.hostname,

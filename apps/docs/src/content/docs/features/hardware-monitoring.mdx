@@ -46,6 +46,8 @@ The device list has an optional **Hardware** column. Enable it in the column pic
 
 The Broadcom-family preference is **storcli → perccli → MegaCli**. Dell OMSA storage is used only when none of those is installed. HPE ssacli and Microchip arcconf run independently when present. The footer identifies superseded tools so installed-but-unused does not look like a failure.
 
+On Windows, agent 0.133.0 and later read `omreport`, `megacli`, `ssacli` and `arcconf` output correctly. Earlier agents could drop whole sections of it (for example, every virtual disk and battery from `omreport` on a server with more than one controller) and report the source as unrecognized or incomplete output.
+
 Management-controller address/firmware collection is available through installed `ipmitool`, `racadm` or `hponcfg` tools. The Hardware tab’s **Management controller** card shows the in-band address, MAC, vendor and firmware, collected at most daily, and links to the matching discovered asset when there is one. Chassis sensors, SEL ingestion and out-of-band Redfish/SNMP monitoring remain outside this feature.
 
 ## Install the tools
@@ -53,7 +55,7 @@ Management-controller address/firmware collection is available through installed
 Use the controller or server vendor's supported package for the machine's model and operating system:
 
 - **Lenovo/Broadcom:** obtain StorCLI from the [Lenovo server guidance](https://datacentersupport.lenovo.com/us/en/products/servers/thinksystem/da240-enclosure/solutions/ht512617-how-to-collect-log-files-for-lenovo-servers-using-storcli) or the controller's [Broadcom support downloads](https://www.broadcom.com/products/storage/raid-controllers/megaraid-9580-8i8e). Use the legacy MegaCli package only for hardware requiring it.
-- **Dell:** use [PERCCLI](https://www.dell.com/support/home/en-us/drivers/driversdetails?driverid=1p7r9) matched to your PERC and OS, or install OpenManage Server Administrator for `omreport`. Dell provides [OpenManage Linux installation guidance](https://linux.dell.com/repo/community/openmanage/). Breeze does not install either package.
+- **Dell:** use [PERCCLI](https://www.dell.com/support/home/en-us/drivers/driversdetails?driverid=1p7r9) matched to your PERC and OS, or install OpenManage Server Administrator for `omreport`. Dell provides [OpenManage Linux installation guidance](https://linux.dell.com/repo/community/openmanage/). Breeze does not install either package. On Windows, unpack PERCCLI into a folder under Program Files, not into `C:\PERCCLI`: see the note on `tool_dirs` below.
 - **HPE:** install the **SSA CLI** package containing `ssacli`, not only the graphical SSA application. Consult [HPE's SSA CLI guidance](https://www.hpe.com/jp/ja/collaterals/collateral.a50013828jpn.html) and select the appropriate OS package for your server.
 - **Adaptec/Microchip:** use the [maxView / ARCCONF installation instructions](https://onlinedocs.microchip.com/oxy/GUID-A735A5E3-4456-4763-9EA6-B7AE0E5FE7E8-en-US-19/GUID-486273E7-5D76-4507-9B57-6E71242D83D8.html) for the controller family.
 - **SMART:** install `smartmontools` from the OS package repository or the [upstream releases](https://github.com/smartmontools/smartmontools/releases). The executable Breeze detects is `smartctl`.
@@ -103,9 +105,9 @@ The editor also offers the `hardware_health` kind for custom monitors. A rebuild
 
 Alerts are **per component**: two failing disk slots produce two alerts and notifications. Recovery resolves each subject independently when auto-resolve is enabled and enough recovery snapshots have arrived. Device automation responses run at most once for the shared monitor/device incident.
 
-A degraded virtual disk is critical; **rebuilding is warning**. A critical array alert may therefore recover after enough rebuilding observations rather than waiting for optimal. Unknown, stale, disabled or unavailable evidence is not recovery: **unknown does not resolve** an existing alert. Brief one-poll failures or recoveries do not satisfy the consecutive-snapshot threshold.
+A degraded virtual disk is critical; **rebuilding is warning**. A **missing** cache battery is a warning (v0.133.0; earlier releases rated it critical), and a failed one stays critical. A critical array alert may therefore recover after enough rebuilding observations rather than waiting for optimal. Unknown, stale, disabled or unavailable evidence is not recovery: **unknown does not resolve** an existing alert. Brief one-poll failures or recoveries do not satisfy the consecutive-snapshot threshold.
 
-Rows absent from a complete successful source report turn stale. Rows older than three times their source tier's interval also show “not seen since”, even when the source never produced a complete report proving removal. Both are greyed in the Hardware tab. Stale component rows remain for seven days; event history is retained for 180 days, with the latest 50 shown on the tab.
+Rows absent from a complete successful source report turn stale. When another Broadcom-family tool takes over a controller, for example perccli after storcli, the rows of the earlier tool turn stale with the first complete report of the new one, and only the new rows count. A controller is recognized by its serial number. When one of the tools names none, the earlier rows turn stale only if the new tool reports at least as many controllers; otherwise they stay, because nothing says which controller is gone. Rows older than three times their source tier's interval also show “not seen since”, even when the source never produced a complete report proving removal. Both are greyed in the Hardware tab. Stale component rows remain for seven days; event history is retained for 180 days, with the latest 50 shown on the tab.
 
 SMART counters are observations, not a prediction model. Alerts use the controller's predictive-failure flag or the drive's own failed self-assessment. Breeze does not calculate “days until failure”.
 
@@ -116,8 +118,10 @@ For tools unpacked outside standard directories, add directories to the agent co
 ```yaml
 hardware:
   tool_dirs:
-    - 'D:\tools'
+    - 'C:\Program Files\VendorTools'
 ```
+
+On Windows, the agent uses a tool only if administrators alone can change it, its folder and the folders above. Program Files meets this. A folder created directly on a drive, such as `C:\storcli`, `D:\tools` or the `C:\PERCCLI` of Dell's guide, usually lets other users add or change files, so a tool there is skipped and its source shows as failed with the reason. To fix it, install the tool from the vendor's package into a folder under Program Files and list that folder here. Tools must be `.exe` files on a local drive.
 
 On Linux, a directory such as `/opt/vendor-tools` can be listed instead. Provide directories, not executable command strings. Keep the vendor package maintained using your normal software-management process.
 

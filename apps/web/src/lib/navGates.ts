@@ -28,6 +28,10 @@ export interface NavGate {
   requiresFlows?: boolean;
   /** Gated on the SERVER's PRE_ASSIGNMENT_ENROLLMENT_ENABLED via /config. */
   requiresPreAssignment?: boolean;
+  /** The Patches page's Vendor updates tab: gated on the SERVER's `features.vendorUpdates` via /config. */
+  requiresVendorUpdates?: boolean;
+  /** The Correlations page: off while the header's organization has alert correlation switched off. */
+  requiresAlertCorrelation?: boolean;
   /** Hidden unless the user holds this permission (hidden while loading). */
   requiredPermission?: PermissionGrant;
   /** Additional permissions the user must ALL hold (hidden while loading). */
@@ -40,6 +44,19 @@ export interface NavGate {
    * Unknown counts as not capable: these are full-partner-admin surfaces.
    */
   requiresPartnerWideAdmin?: boolean;
+  /**
+   * The page refuses a partner user who is limited to some organizations, so
+   * the entry is hidden from one (`canManagePartnerWide` false). A user of an
+   * organization opens it; unknown counts as shown, the server's answer decides.
+   */
+  refusesLimitedPartnerUser?: boolean;
+  /**
+   * The holding area (#8318 §9): shown to a full partner admin with
+   * `organizations:write` (the pre-assignment gates), or to a technician
+   * while the partner's technician triage is on (`holdingAreaTriage`, from
+   * `GET /pre-assignment/access`). Unknown counts as hidden.
+   */
+  requiresHoldingArea?: boolean;
   /**
    * Shown only when the named runtime extension is loaded for this user, i.e.
    * its registry entry contributes navigation under `/extensions/<name>/`
@@ -63,14 +80,22 @@ export interface NavGateContext {
   toolSourcesEnabled: boolean;
   /** Only consulted for `requiresFlows` entries; unknown ⇒ hidden. */
   flowsEnabled?: boolean;
+  /** Only consulted by the header search for the AI tasks page; unknown ⇒ hidden. */
+  aiOperatorTasksEnabled?: boolean;
   /** Only consulted for `requiresPreAssignment` entries; unknown ⇒ hidden. */
   preAssignmentEnabled?: boolean;
+  /** Only consulted for `requiresVendorUpdates` entries; unknown ⇒ hidden. */
+  vendorUpdatesEnabled?: boolean;
+  /** Only consulted for `requiresAlertCorrelation` entries; unknown ⇒ hidden. */
+  alertCorrelationEnabled?: boolean;
   aiForOfficeEnabled: boolean;
   /** Only consulted for `requiresWisp` entries; unknown ⇒ hidden. */
   wispEnabled?: boolean;
   serviceManagementMode: string | null | undefined;
-  /** From the auth store; only consulted for `requiresPartnerWideAdmin` entries. */
+  /** From the auth store; only consulted for `requiresPartnerWideAdmin` and `refusesLimitedPartnerUser` entries. */
   canManagePartnerWide?: boolean;
+  /** Only consulted for `requiresHoldingArea` entries; unknown ⇒ hidden for a technician. */
+  holdingAreaTriage?: boolean;
   /** Extension names with loaded navigation; only consulted for `requiresExtension` entries; unknown ⇒ hidden. */
   loadedExtensions?: readonly string[];
   /** `previewFeatures` from /config (featuresStore). Absent counts as [], so every hidden feature stays hidden. */
@@ -99,9 +124,16 @@ export function isNavGateVisible(gate: NavGate, ctx: NavGateContext): boolean {
   if (gate.requiresToolSources && !ctx.toolSourcesEnabled) return false;
   if (gate.requiresFlows && ctx.flowsEnabled !== true) return false;
   if (gate.requiresPreAssignment && ctx.preAssignmentEnabled !== true) return false;
+  if (gate.requiresVendorUpdates && ctx.vendorUpdatesEnabled !== true) return false;
+  if (gate.requiresAlertCorrelation && ctx.alertCorrelationEnabled !== true) return false;
   if (gate.requiresExtension && !ctx.loadedExtensions?.includes(gate.requiresExtension)) return false;
   if (gate.platformAdminOnly && !ctx.isPlatformAdmin) return false;
   if (gate.requiresPartnerWideAdmin && ctx.canManagePartnerWide !== true) return false;
+  if (gate.refusesLimitedPartnerUser && ctx.canManagePartnerWide === false && ctx.getScope() === 'partner') return false;
+  if (gate.requiresHoldingArea) {
+    const fullAdmin = ctx.canManagePartnerWide === true && hasPermission(ctx.permissions, 'organizations', 'write');
+    if (!fullAdmin && ctx.holdingAreaTriage !== true) return false;
+  }
   if (gate.partnerScopeOnly) {
     const scope = ctx.getScope();
     if (scope !== null && scope !== 'partner') return false;

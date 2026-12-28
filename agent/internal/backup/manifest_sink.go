@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
@@ -152,25 +151,11 @@ func (s *manifestSink) restart() error {
 // Rebuild the command's typed JSON array while decoding a published
 // manifest. The snapshot ID can follow files, so count references only
 // after the metadata has been decoded.
-func (r *streamRun) adopt(ctx context.Context, p providers.BackupProvider, prefix string) (snap *Snapshot, digest providers.UploadDigest, err error) {
-	if err = ctx.Err(); err != nil {
-		return
-	}
-	key := path.Join(prefix, snapshotManifestKey)
-	src, err := manifestsource.OpenManifest(p, path.Base(prefix), manifestsource.Options{Key: key})
-	if err != nil {
-		if diskErr := resumeStagingError(err); diskErr != nil {
-			return nil, digest, diskErr
-		}
-		if manifestsource.Kind(err) == "not_found" {
-			return nil, digest, nil
-		}
-		return nil, digest, fmt.Errorf("failed to check for an already-published manifest at %s: %w", key, err)
-	}
-	defer src.Close()
+func (r *streamRun) adopt(ctx context.Context, src *manifestsource.ManifestSource) (snap *Snapshot, digest providers.UploadDigest, err error) {
+	key := src.RootKey
 	_, err = src.File()
 	if err != nil {
-		if diskErr := resumeStagingError(err); diskErr != nil {
+		if diskErr := resumeStagingError(ctx, err); diskErr != nil {
 			return nil, digest, diskErr
 		}
 		return nil, digest, fmt.Errorf("failed to decode resume manifest %s: %w", key, err)
@@ -251,12 +236,16 @@ func (r *streamRun) adopt(ctx context.Context, p providers.BackupProvider, prefi
 
 // ManifestSource may stage the root or v4 parts on a different volume.
 // Preserve that directory in the diagnostic, never the sort workspace.
-func resumeStagingError(err error) error {
+func resumeStagingError(ctx context.Context, err error) error {
 	if detail, ok := strings.CutPrefix(err.Error(), "disk_full: "); ok {
 		return fmt.Errorf("%w: %s; nothing was published and the next run resumes", extsort.ErrDiskFull, detail)
 	}
 	if extsort.IsFull(err) {
-		return extsort.WriteError(os.TempDir(), 1, err)
+		dir := backupScratch(ctx)
+		if dir == "" {
+			dir = os.TempDir()
+		}
+		return extsort.WriteError(dir, 1, err)
 	}
 	return nil
 }

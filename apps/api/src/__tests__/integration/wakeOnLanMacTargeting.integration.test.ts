@@ -7,7 +7,12 @@ import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { insertDevice } from './unassignedPoolFixtures';
 
-vi.mock('../../routes/agentWs', () => ({ isAgentConnected: vi.fn(() => true), sendCommandToAgent: vi.fn(() => true) }));
+vi.mock('../../services/agentRouting', () => ({
+  isOnline: vi.fn(async () => true),
+  isConnectedHere: vi.fn(() => true),
+  otherSocketOwnersKnown: vi.fn(() => false),
+  sendIfConnected: vi.fn(async () => 'delivered'),
+}));
 vi.mock('../../services/commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(async () => ({ status: 'claimed', agentId: 'relay-agent' })),
   releaseClaimedCommandDelivery: vi.fn(),

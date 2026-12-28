@@ -27,6 +27,10 @@ vi.mock('../services/auditEvents', () => ({
 }));
 
 vi.mock('../services/filterEngine', () => ({
+  // Read by the request-rule check (requestRule.ts): no column kind here, so
+  // every value is kept as sent.
+  columnValueKind: vi.fn(() => null),
+  COLUMN_VALUE_PATTERNS: {},
   FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {},
   validateFilter: vi.fn(() => ({ valid: true, errors: [] })),
   evaluateFilter: vi.fn().mockResolvedValue({ deviceIds: [], totalCount: 0, evaluatedAt: new Date('2026-01-01') }),

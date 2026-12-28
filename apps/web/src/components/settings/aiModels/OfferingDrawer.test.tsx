@@ -10,6 +10,7 @@ const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { UnsavedFormsContext } from '../unsavedForms';
 import OfferingDrawer from './OfferingDrawer';
 
 const SUPPORT_FAST: AiOfferingDto['optionSupport'] = { effort: [], thinkingDisplay: [], speed: ['standard', 'fast'], inferenceGeo: [] };
@@ -18,6 +19,35 @@ const body = () => JSON.parse(fetchWithAuth.mock.calls[0][1].body);
 beforeEach(() => { fetchWithAuth.mockReset(); showToast.mockReset(); });
 
 describe('OfferingDrawer', () => {
+  describe('failed verification reason (#14453)', () => {
+    const failed = (summary: string) => row({ id: OFF, connectionId: CONN, funding: 'partner_key',
+      verification: { state: 'failed', at: '2026-10-01T00:00:00.000Z', harnessVersion: '1', summary, surfaces: NO_SURFACE_TURNS } });
+
+    it('shows a long upstream reason in full, wrapped and not truncated', () => {
+      const reason = `direct_tool_use: request failed: ${'Function tools with reasoning_effort are not supported. '.repeat(20)}END_OF_REASON`;
+      expect(reason.length).toBeGreaterThan(900);
+      render(<OfferingDrawer offering={failed(reason)} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+      const el = screen.getByTestId('ai-offering-verify-reason');
+      expect(el.textContent).toBe(reason);
+      expect(el.className).not.toMatch(/truncate|line-clamp/);
+      expect(el.className).toMatch(/break-words|whitespace-pre-wrap/);
+      expect(screen.queryByTestId('ai-offering-verify-responses-hint')).toBeNull();
+    });
+
+    it('turns the Responses API marker into a translated hint', () => {
+      render(<OfferingDrawer offering={failed('direct_tool_use: [responses_api_required] The endpoint returned HTTP 400: nope')} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+      expect(screen.getByTestId('ai-offering-verify-responses-hint').textContent).toMatch(/Responses API/);
+      expect(screen.getByTestId('ai-offering-verify-reason').textContent).not.toContain('[responses_api_required]');
+      expect(screen.getByTestId('ai-offering-verify-reason').textContent).toContain('The endpoint returned HTTP 400: nope');
+    });
+
+    it('shows nothing for a verified or unverified model', () => {
+      render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key',
+        verification: { state: 'verified', at: null, harnessVersion: '1', summary: null, surfaces: NO_SURFACE_TURNS } })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+      expect(screen.queryByTestId('ai-offering-verify-reason')).toBeNull();
+    });
+  });
+
   it('sends only changed fields with expectedUpdatedAt', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: '2026-10-02T00:00:00.000Z' }));
     render(<OfferingDrawer offering={row({ id: OFF, updatedAt: '2026-10-01T00:00:00.000Z' })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
@@ -51,9 +81,112 @@ describe('OfferingDrawer', () => {
   it('edits prices on an own-priced offering and sends all four', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
     render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key', pricesEditable: true, priceSource: 'offering', rates: RATES, ownPrices: RATES })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
-    fireEvent.change(screen.getByTestId('ai-offering-price-input'), { target: { value: '400' } });
+    fireEvent.change(screen.getByTestId('ai-offering-price-input'), { target: { value: '4' } });
     fireEvent.click(screen.getByTestId('ai-offering-save'));
     await waitFor(() => expect(body().prices).toEqual({ ...RATES, inputCentsPerM: 400 }));
+  });
+
+  it('shows and takes prices in dollars, as the list does, and saves the exact cents', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
+    const stored = { inputCentsPerM: 300, outputCentsPerM: 1500, cacheReadCentsPerM: 1.4425, cacheWriteCentsPerM: 375 };
+    render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key', pricesEditable: true, priceSource: 'offering', rates: stored, ownPrices: stored })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText('Input')).toHaveValue('3');
+    expect(screen.getByLabelText('Cache read')).toHaveValue('0.014425');
+    expect(screen.getByTestId('ai-offering-drawer')).toHaveTextContent('US dollars per 1M tokens');
+    fireEvent.change(screen.getByTestId('ai-offering-price-output'), { target: { value: '1.15' } });
+    fireEvent.click(screen.getByTestId('ai-offering-save'));
+    await waitFor(() => expect(body().prices).toEqual({ ...stored, outputCentsPerM: 115 }));
+  });
+
+  it('refuses a price above what the server takes, before it is sent', () => {
+    render(<OfferingDrawer offering={row({ id: OFF, pricesEditable: true, ownPrices: RATES, priceSource: 'offering' })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('ai-offering-price-output'), { target: { value: '10001' } });
+    fireEvent.click(screen.getByTestId('ai-offering-save'));
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it.each(['ai-offering-cancel', 'ai-offering-drawer-close'])('asks before typed changes are dropped (%s)', (control) => {
+    const onClose = vi.fn();
+    const register = vi.fn();
+    render(<UnsavedFormsContext.Provider value={register}><OfferingDrawer offering={row({ id: OFF })} offerings={[]} onClose={onClose} onSaved={vi.fn()} /></UnsavedFormsContext.Provider>);
+    fireEvent.change(screen.getByTestId('ai-offering-display-name'), { target: { value: 'My name' } });
+    // The page asks too, when the section is left while the drawer is open.
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), true);
+    fireEvent.click(screen.getByTestId(control));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('settings-discard-dialog')).toHaveTextContent('Discard unsaved changes?');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes at once when nothing was changed', () => {
+    const onClose = vi.fn();
+    render(<OfferingDrawer offering={row({ id: OFF })} offerings={[]} onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('ai-offering-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('stored defaults', () => {
+    const support = { effort: ['low', 'medium', 'high'], thinkingDisplay: ['omitted', 'summarized'], speed: ['standard', 'fast'], inferenceGeo: [] } as AiOfferingDto['optionSupport'];
+
+    it.each<[string, AiOfferingDto['defaultOptions']]>([
+      ['with the keys in another order', { speed: 'standard', effort: 'high' }],
+      ['with an option this drawer does not show', { budgetThinking: 'on', effort: 'high' }],
+    ])('%s are not a change: Escape closes at once', (_case, defaultOptions) => {
+      const onClose = vi.fn();
+      render(<OfferingDrawer offering={row({ id: OFF, optionSupport: support, defaultOptions })} offerings={[]} onClose={onClose} onSaved={vi.fn()} />);
+      expect(screen.getByTestId('ai-offering-save')).toBeDisabled();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('an option this drawer does not show goes along when another default is saved', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
+      render(<OfferingDrawer offering={row({ id: OFF, optionSupport: support, defaultOptions: { budgetThinking: 'on', effort: 'high' } })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+      fireEvent.change(screen.getByTestId('ai-offering-default-effort'), { target: { value: 'low' } });
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      await waitFor(() => expect(body().defaultOptions).toEqual({ budgetThinking: 'on', effort: 'low' }));
+    });
+  });
+
+  describe('exact prices', () => {
+    const exact = { inputCentsPerM: 1.234567, outputCentsPerM: 0.000001, cacheReadCentsPerM: 0, cacheWriteCentsPerM: 375 };
+    const open = () => render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key', pricesEditable: true, priceSource: 'offering', rates: exact, ownPrices: exact })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const price = (field: string, value: string) => fireEvent.change(screen.getByTestId(`ai-offering-price-${field}`), { target: { value } });
+
+    it('a rename does not send prices that nobody touched', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
+      open();
+      expect(screen.getByTestId('ai-offering-save')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('ai-offering-display-name'), { target: { value: 'Renamed' } });
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      await waitFor(() => expect(body()).toEqual({ expectedUpdatedAt: '2026-10-01T00:00:00.000Z', displayName: 'Renamed' }));
+    });
+
+    it('one changed price leaves the other three exactly as stored', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
+      open();
+      price('cacheWrite', '2,50');
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      await waitFor(() => expect(body().prices).toEqual({ ...exact, cacheWriteCentsPerM: 250 }));
+    });
+
+    it('says how to type a price beside the prices when a thousands separator is typed', () => {
+      open();
+      price('input', '10,000');
+      expect(screen.getByRole('alert')).toHaveTextContent('type 10000 for ten thousand');
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+
+    it('refuses a price above 0 that would be stored as free', () => {
+      open();
+      price('input', '0.000000001');
+      expect(screen.getByRole('alert')).toHaveTextContent('at least 0.00000001');
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
   });
 
   it('blocks a partly filled price set', () => {

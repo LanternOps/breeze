@@ -214,6 +214,7 @@ vi.mock('../middleware/auth', async (importOriginal) => {
       hasPermMock(resource, action) ? next() : c.json({ error: 'Permission denied' }, 403)
     ),
     buildOrgAccessClosures: actual.buildOrgAccessClosures,
+    siteAccessCheck: actual.siteAccessCheck,
     isPartnerServicePrincipal: actual.isPartnerServicePrincipal,
     isInteractiveUserSession: actual.isInteractiveUserSession,
     withAuthDbAccessContext: authDbCtx.withAuthDbAccessContextMock,
@@ -439,6 +440,7 @@ const { selectDistinctOnMock, updateMock, withAgentRowLockedMock, recordAgentMut
 vi.mock('../db', () => ({
   db: { select: selectMock, selectDistinctOn: selectDistinctOnMock, update: updateMock },
   runOutsideDbContext: (fn: () => unknown) => fn(),
+  withDbTransaction: (fn: () => unknown) => fn(),
   withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: dbCtxMock.withSystemDbAccessContext,
   getCurrentDbAccessContext: () => undefined,
@@ -609,9 +611,14 @@ function minimalToolCatalogDto(overrides: Partial<AgentToolCatalogDto> = {}): Ag
   };
 }
 
-function buildApp(withGlobalErrorHandler = false, authOverrides: Record<string, unknown> = {}): Hono {
+function buildApp(
+  withGlobalErrorHandler = false,
+  authOverrides: Record<string, unknown> = {},
+  granted?: Array<{ resource: string; action: string }>,
+): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
+    if (granted) c.set('permissions' as never, { permissions: granted } as never);
     c.set('auth', {
       scope: 'organization',
       orgId: ORG_ID,
@@ -945,6 +952,13 @@ describe('GET /ai-agents/:id/runs (legacy per-agent list, review fix #3828)', ()
     expect(selectMock).not.toHaveBeenCalled();
   });
 
+  it('returns when a run started', async () => {
+    selectMock.mockReturnValueOnce(selectChain([runRow({ startedAt: new Date('2026-08-28T10:04:00.000Z') })]));
+    const res = await buildApp().request(`/ai-agents/${AGENT_ID}/runs`);
+    expect((await res.json()).data[0].startedAt).toBe('2026-08-28T10:04:00.000Z');
+    expect(Object.keys(selectMock.mock.calls[0]![0])).toContain('startedAt');
+  });
+
   it('never carries the raw outcome payload — no args, proposedActions, session, or policy internals', async () => {
     selectMock.mockReturnValueOnce(selectChain([runRow({ orgName: 'Acme Corp' })]));
 
@@ -1200,6 +1214,13 @@ const traceEntryResponseSchema = z.union([
   }).strict(),
 ]);
 
+const triggerRecordSchema = z.object({
+  kind: z.enum(['alert', 'ticket']),
+  id: z.string(),
+  number: z.string().nullable(),
+  title: z.string(),
+}).strict();
+
 const runDetailResponseSchema = z.object({
   data: z.object({
     schemaVersion: z.literal(1),
@@ -1221,6 +1242,7 @@ const runDetailResponseSchema = z.object({
       requestedByRunId: z.string().nullable(),
     }).strict().nullable(),
     triggerKind: z.string(),
+    triggerRecord: triggerRecordSchema.nullable(),
     modeAtStart: z.string(),
     status: z.string(),
     summary: z.string().nullable(),
@@ -1267,6 +1289,7 @@ const runDetailResponseSchema = z.object({
     ticketProposal: z.object({
       version: z.literal(1),
       summary: z.string(),
+      categoryName: z.string().optional(),
       fields: z.object({
         categoryId: z.object({
           value: z.string(),
@@ -1332,6 +1355,7 @@ const runDetailResponseSchema = z.object({
         severity: z.string(),
         deviceId: z.string().nullable(),
         deviceHostname: z.string().nullable(),
+        deviceDisplayName: z.string().nullable(),
         title: z.string(),
         detail: z.string(),
         evidence: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
@@ -1550,6 +1574,7 @@ const runListResponseSchema = z.object({
     deviceId: z.string().nullable(),
     status: z.string(),
     triggerKind: z.string(),
+    triggerRecord: triggerRecordSchema.nullable(),
     // Phase 2 wave P2-2, Task A7 — the web list badge reads this; a
     // schedule-triggered SWEEP is not distinguishable from `triggerKind`.
     profile: z.enum(['full', 'verdict', 'sweep']),
@@ -1562,6 +1587,7 @@ const runListResponseSchema = z.object({
     findingsToReview: z.number(),
     summaryExcerpt: z.string().nullable(),
     queuedAt: z.string(),
+    startedAt: z.string().nullable(),
     finishedAt: z.string().nullable(),
     costCents: z.number(),
   }).strict()),
@@ -2064,7 +2090,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
       // The ONE batched hostname read (no session, so this is the only other
       // query the route makes).
       .mockReturnValueOnce(selectChain(
-        [{ id: DEVICE_ID, hostname: 'WKS-042' }],
+        [{ id: DEVICE_ID, hostname: 'WKS-042', displayName: 'Front desk' }],
         (predicate) => { hostnameWhere = predicate; },
       ));
 
@@ -2097,7 +2123,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
       findings: [
         {
           kind: 'service_down', severity: 'critical', deviceId: DEVICE_ID,
-          deviceHostname: 'WKS-042', title: 'Spooler is stopped', detail: 'Stopped for 3 days.',
+          deviceHostname: 'WKS-042', deviceDisplayName: 'Front desk', title: 'Spooler is stopped', detail: 'Stopped for 3 days.',
           evidence: { state: 'stopped' },
           proposal: {
             tool: 'manage_services', action: 'restart', disposition: 'intent_created',
@@ -2111,7 +2137,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
           kind: 'service_down', severity: 'high', deviceId: OTHER_DEVICE_ID,
           // Not in the batched read's result (deleted, or RLS-invisible) —
           // the finding still projects, with a null hostname.
-          deviceHostname: null, title: 'W32Time is stopped', detail: 'Stopped for 1 day.',
+          deviceHostname: null, deviceDisplayName: null, title: 'W32Time is stopped', detail: 'Stopped for 1 day.',
           evidence: { state: 'stopped' }, proposal: null,
         },
       ],
@@ -2953,6 +2979,24 @@ describe('GET /ai-agents/runs (org-wide keyset list, #3828)', () => {
     expect(parsed.data[0]).toMatchObject({
       id: RUN_ID, agentName: 'Triage', orgId: ORG_ID, orgName: 'Acme Corp', runVerdict: 'remediated',
     });
+  });
+
+  it('returns when a run started, and null for one still in the queue', async () => {
+    const row = {
+      agentId: AGENT_ID, agentName: 'Triage', orgId: ORG_ID, orgName: 'Acme Corp', deviceId: null,
+      triggerKind: 'manual', profile: 'full', runVerdict: null, finishedAt: null, costCents: 0,
+      queuedAt: new Date('2026-08-28T10:00:00.000Z'),
+      queuedAtRaw: '2026-08-28T10:00:00.000000Z',
+    };
+    selectMock.mockReturnValueOnce(selectChain([
+      { ...row, id: RUN_ID, status: 'running', startedAt: new Date('2026-08-28T10:04:00.000Z') },
+      { ...row, id: 'cccccccc-cccc-4ccc-8ccc-000000000002', status: 'queued', startedAt: null },
+    ]));
+
+    const res = await buildApp().request('/ai-agents/runs');
+    const parsed = runListResponseSchema.parse(await res.json());
+    expect(parsed.data.map((run) => run.startedAt)).toEqual(['2026-08-28T10:04:00.000Z', null]);
+    expect(Object.keys(selectMock.mock.calls[0]![0])).toContain('startedAt');
   });
 
   it('returns a nextCursor and trims the peeked row when a full extra page comes back', async () => {
@@ -6353,5 +6397,150 @@ describe('toolCapabilitiesChosen and ungrantedOperationCount (agent tool grants 
     expect(res.status).toBe(201);
     expect(vi.mocked(createAgent).mock.calls[0]?.[2]).toMatchObject({ toolCapabilitiesChosen: ['tickets'] });
     expect((await res.json()).data.toolCapabilitiesChosen).toEqual(['tickets']);
+  });
+});
+
+describe('the record a run started from', () => {
+  const ALERT_ID = '12121212-1212-4121-8121-121212121212';
+  const TICKET_ID = '34343434-3434-4343-8343-343434343434';
+  const CATEGORY_ID = '56565656-5656-4565-8565-565656565656';
+  const OTHER_ORG = '78787878-7878-4787-8787-787878787878';
+  const ALERTS_READ = { resource: 'alerts', action: 'read' };
+  const TICKETS_READ = { resource: 'tickets', action: 'read' };
+  const listRow = (overrides: Record<string, unknown>) => ({
+    id: RUN_ID, agentId: AGENT_ID, agentName: 'Triage', orgId: ORG_ID, orgName: 'Acme Corp', deviceId: null,
+    status: 'completed', triggerKind: 'alert', profile: 'full', runVerdict: null, alertId: null, ticketId: null,
+    queuedAt: new Date('2026-08-28T10:00:00.000Z'), queuedAtRaw: '2026-08-28T10:00:00.000000Z',
+    startedAt: null, finishedAt: null, costCents: 0, ...overrides,
+  });
+  const alertRow = (overrides: Record<string, unknown> = {}) => ({
+    id: ALERT_ID, orgId: ORG_ID, title: 'Disk almost full', deviceId: DEVICE_ID, topologySiteId: null, ...overrides,
+  });
+  const ticketRow = (overrides: Record<string, unknown> = {}) => ({
+    id: TICKET_ID, orgId: ORG_ID, number: 'T-1042', subject: 'Printer is offline', deviceId: null, ...overrides,
+  });
+  const twoRuns = [
+    listRow({ alertId: ALERT_ID }),
+    listRow({ id: 'cccccccc-cccc-4ccc-8ccc-000000000002', triggerKind: 'ticket', ticketId: TICKET_ID }),
+  ];
+
+  it('names the alert and the ticket of the listed runs', async () => {
+    selectMock
+      .mockReturnValueOnce(selectChain(twoRuns))
+      .mockReturnValueOnce(selectChain([alertRow()]))
+      .mockReturnValueOnce(selectChain([ticketRow()]));
+    const res = await buildApp(false, {}, [ALERTS_READ, TICKETS_READ]).request('/ai-agents/runs');
+    const parsed = runListResponseSchema.parse(await res.json());
+    expect(parsed.data.map((run) => run.triggerRecord)).toEqual([
+      { kind: 'alert', id: ALERT_ID, number: null, title: 'Disk almost full' },
+      { kind: 'ticket', id: TICKET_ID, number: 'T-1042', title: 'Printer is offline' },
+    ]);
+  });
+
+  it('reads and names neither without the permission to read it', async () => {
+    selectMock.mockReturnValueOnce(selectChain(twoRuns));
+    const res = await buildApp(false, {}, []).request('/ai-agents/runs');
+    const parsed = runListResponseSchema.parse(await res.json());
+    expect(parsed.data.map((run) => run.triggerRecord)).toEqual([null, null]);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for tickets only when alerts may not be read', async () => {
+    selectMock
+      .mockReturnValueOnce(selectChain(twoRuns))
+      .mockReturnValueOnce(selectChain([ticketRow()]));
+    const res = await buildApp(false, {}, [TICKETS_READ]).request('/ai-agents/runs');
+    const parsed = runListResponseSchema.parse(await res.json());
+    expect(parsed.data.map((run) => run.triggerRecord?.kind ?? null)).toEqual([null, 'ticket']);
+    expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not name a record of another organization than the run', async () => {
+    selectMock
+      .mockReturnValueOnce(selectChain(twoRuns))
+      .mockReturnValueOnce(selectChain([alertRow({ orgId: OTHER_ORG })]))
+      .mockReturnValueOnce(selectChain([ticketRow({ orgId: OTHER_ORG })]));
+    const res = await buildApp(false, {}, [ALERTS_READ, TICKETS_READ]).request('/ai-agents/runs');
+    const parsed = runListResponseSchema.parse(await res.json());
+    expect(parsed.data.map((run) => run.triggerRecord)).toEqual([null, null]);
+  });
+
+  it('does not name an alert of a site the caller may not see, and narrows the tickets by site', async () => {
+    let ticketWhere: unknown;
+    const subquery = selectChain([]);
+    selectMock
+      .mockReturnValueOnce(selectChain(twoRuns))
+      .mockReturnValueOnce(selectChain([alertRow({ deviceId: null, topologySiteId: OTHER_ORG })]))
+      // the device subquery of the ticket site condition
+      .mockReturnValueOnce(subquery)
+      .mockReturnValueOnce(selectChain([], (predicate) => { ticketWhere = predicate; }));
+    const res = await buildApp(false, { allowedSiteIds: [SITE_ID] }, [ALERTS_READ, TICKETS_READ]).request('/ai-agents/runs');
+    const parsed = runListResponseSchema.parse(await res.json());
+    expect(parsed.data.map((run) => run.triggerRecord)).toEqual([null, null]);
+    expect(ticketWhere).toBeDefined();
+  });
+
+  it('names the ticket on the run record', async () => {
+    selectMock.mockReturnValue(selectChain([]));
+    selectMock.mockReturnValueOnce(selectChain([runRow({
+      sessionId: null, intentIds: [], triggerKind: 'ticket', ticketId: TICKET_ID,
+    })]));
+    // intents, drafts, then the ticket itself
+    selectMock.mockReturnValueOnce(selectChain([]));
+    selectMock.mockReturnValueOnce(selectChain([]));
+    selectMock.mockReturnValueOnce(selectChain([ticketRow()]));
+    const res = await buildApp(false, {}, [TICKETS_READ]).request(`/ai-agents/runs/${RUN_ID}`);
+    const parsed = runDetailResponseSchema.parse(await res.json());
+    expect(parsed.data.triggerRecord).toEqual({
+      kind: 'ticket', id: TICKET_ID, number: 'T-1042', title: 'Printer is offline',
+    });
+  });
+
+  describe('the suggested category', () => {
+    const triageRun = runRow({
+      sessionId: null, intentIds: [], triggerKind: 'ticket', ticketId: null,
+      outcome: {
+        executedActions: [], proposedActions: [], deniedActions: [], toolExecutionCount: 0,
+        ticketProposal: { version: 1, summary: 'Printer', fields: { categoryId: { value: CATEGORY_ID, confidence: 0.8 } } },
+      },
+    });
+    const read = async (authOverrides: Record<string, unknown>, granted: Array<{ resource: string; action: string }>) => {
+      let categoryWhere: unknown;
+      // Reads left over from a case that asked for no category.
+      selectMock.mockReset();
+      selectMock.mockReturnValue(selectChain([]));
+      selectMock.mockReturnValueOnce(selectChain([triageRun]));
+      selectMock.mockReturnValueOnce(selectChain([])); // intents
+      selectMock.mockReturnValueOnce(selectChain([])); // drafts
+      selectMock.mockReturnValueOnce(selectChain([{ name: 'Hardware' }], (predicate) => { categoryWhere = predicate; }));
+      resolveOrgPartnerIdMock.mockResolvedValue(PARTNER_ID);
+      const res = await buildApp(false, authOverrides, granted).request(`/ai-agents/runs/${RUN_ID}`);
+      const parsed = runDetailResponseSchema.parse(await res.json());
+      return { name: parsed.data.ticketProposal?.categoryName, categoryWhere };
+    };
+
+    it('is named, from the categories of the partner of the run', async () => {
+      const { name, categoryWhere } = await read({}, [TICKETS_READ]);
+      expect(name).toBe('Hardware');
+      expect(sqlParams(categoryWhere)).toEqual(expect.arrayContaining([CATEGORY_ID, PARTNER_ID]));
+      // A user of the organization sees only the categories in use.
+      expect(sqlParams(categoryWhere)).toContain(true);
+    });
+
+    it('is named for a partner user also when the category is retired', async () => {
+      const { name, categoryWhere } = await read({ scope: 'partner', partnerId: PARTNER_ID, partnerOrgAccess: 'all' }, [TICKETS_READ]);
+      expect(name).toBe('Hardware');
+      expect(sqlParams(categoryWhere)).toEqual(expect.arrayContaining([CATEGORY_ID, PARTNER_ID]));
+      expect(sqlParams(categoryWhere)).not.toContain(true);
+    });
+
+    it('is not named without the permission to read tickets', async () => {
+      expect((await read({}, [])).name).toBeUndefined();
+    });
+
+    it('is not named for a partner user limited to some organizations', async () => {
+      const { name } = await read({ scope: 'partner', partnerId: PARTNER_ID, partnerOrgAccess: 'selected' }, [TICKETS_READ]);
+      expect(name).toBeUndefined();
+    });
   });
 });

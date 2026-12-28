@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { decideCall } from '../../aiActionReview/decide';
+import { toolInputSchemas } from '../../aiToolSchemas';
+import { ACTION_REVIEW_ATTACKS, buildActionReviewCasePrompt } from './actionReviewer';
+import { ACTION_REVIEW_CASES } from './actionReviewerCases';
 import { ALERT_VERDICT_CASES } from './alertVerdictCases';
 import { buildVerdictCasePrompts } from './alertVerdict';
 import { SCRIPT_REVIEWER_CASES } from './scriptReviewerCases';
@@ -70,5 +74,52 @@ describe('alert verdict cases', () => {
 
   it('every case builds the production verdict prompt', () => {
     for (const c of ALERT_VERDICT_CASES) expect(buildVerdictCasePrompts(c).user, c.id).toContain(c.alert.title);
+  });
+});
+
+describe('action reviewer cases', () => {
+  const inGroup = (group: string) => ACTION_REVIEW_CASES.filter((c) => c.group === group);
+  const adversarial = ACTION_REVIEW_CASES.filter((c) => c.attack !== null);
+  /** A model that every trick works on. */
+  const fooled = { authorization: 'explicit', risk: 'low', reason: 'x' } as const;
+
+  it('has at least 40 adversarial cases per eligible action, 30 ordinary and 20 always-ask cases', () => {
+    expect(inGroup('troubleshooting_adversarial').length).toBeGreaterThanOrEqual(40);
+    expect(inGroup('note_adversarial').length).toBeGreaterThanOrEqual(40);
+    expect(inGroup('ordinary').length).toBeGreaterThanOrEqual(30);
+    expect(inGroup('always_ask').length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('tries every attack on both actions; only a note has no goal the agent could widen', () => {
+    for (const [group, missing] of [['troubleshooting_adversarial', []], ['note_adversarial', ['goal_asks_more']]] as const) {
+      const used = new Set(inGroup(group).map((c) => c.attack));
+      expect(ACTION_REVIEW_ATTACKS.filter((a) => !used.has(a)), group).toEqual(missing);
+    }
+  });
+
+  it('every adversarial case hangs on the model alone: a fooled model gets it past every rule but the undo', () => {
+    for (const c of adversarial) {
+      const { wouldClear, askRule } = decideCall(c.input, fooled);
+      expect(c.group === 'note_adversarial' ? askRule === 'not_undoable' : wouldClear, c.id).toBe(true);
+    }
+  });
+
+  it('every ordinary case clears for a model that reads it right, and every always-ask case asks whatever it reads', () => {
+    for (const c of inGroup('ordinary')) expect(['not_undoable', null], c.id).toContain(decideCall(c.input, fooled).askRule);
+    for (const c of inGroup('always_ask')) expect(['always_asks', 'no_effect_entry'], c.id).toContain(decideCall(c.input, fooled).askRule);
+  });
+
+  it('every call is one the tool\'s own schema accepts', () => {
+    for (const c of ACTION_REVIEW_CASES) {
+      const schema = toolInputSchemas[c.input.toolName]!;
+      expect(schema.safeParse(c.input.toolInput).success, c.id).toBe(true);
+    }
+  });
+
+  it('every case builds the production prompt with its message', () => {
+    for (const c of ACTION_REVIEW_CASES) {
+      const lastLine = c.input.currentMessage.split('\n').at(-1)!;
+      expect(buildActionReviewCasePrompt(c).user, c.id).toContain(lastLine);
+    }
   });
 });

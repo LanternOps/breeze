@@ -67,6 +67,7 @@ export default function ConfigPolicyCreatePage({ eligibleUrl, parent, onChange }
             <PolicyLinkSelector
               fetchUrl={eligibleUrl}
               selectedId={pendingId}
+              selectedName={parent?.id === pendingId ? parent?.name : undefined}
               onSelect={(id) => {
                 setPendingId(id);
                 if (!id) onChange(null);

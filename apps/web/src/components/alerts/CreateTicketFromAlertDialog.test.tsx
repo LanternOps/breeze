@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CreateTicketFromAlertDialog, { SEVERITY_TO_PRIORITY, orderCategoriesForSelect } from './CreateTicketFromAlertDialog';
@@ -100,6 +100,24 @@ describe('CreateTicketFromAlertDialog', () => {
     expect(JSON.parse(String(postCall![1]!.body))).toEqual(expect.objectContaining({
       description: 'Edited RCA note'
     }));
+  });
+
+  it('is the shared dialog: named by its heading, Escape closes it', () => {
+    mockApi();
+    render(<CreateTicketFromAlertDialog {...baseProps} />);
+    const dialog = screen.getByRole('dialog', { name: 'Create ticket from alert' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(baseProps.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('two quick presses create one ticket', async () => {
+    mockApi();
+    render(<CreateTicketFromAlertDialog {...baseProps} />);
+    const submit = screen.getByTestId('alert-ticket-submit');
+    act(() => { submit.click(); submit.click(); });
+    await waitFor(() => expect(baseProps.onCreated).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   });
 
   it('omits categoryId when none selected', async () => {

@@ -110,6 +110,7 @@ monitoringPrintersRoutes.get(
       const empty: PrinterFleetResponse = {
         generatedAt: new Date().toISOString(),
         truncated: false,
+        supplyHistoryTruncated: false,
         summary: { monitored: 0, low: 0, critical: 0, runsOutSoon: 0, notReporting: 0, notMonitored: 0 },
         printers: [],
       };

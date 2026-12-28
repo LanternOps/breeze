@@ -76,6 +76,10 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -118,9 +122,12 @@ const AUTOMATION = {
   timezone: 'UTC',
 };
 
+const TRIGGER_KEY = '11111111-1111-4111-8111-111111111111';
+
 function candidate(policyId: string, targetId: string) {
   return {
     automation: AUTOMATION as any,
+    trigger: { key: TRIGGER_KEY, cron: AUTOMATION.cronExpression, timezone: AUTOMATION.timezone },
     assignmentLevel: 'organization',
     assignmentTargetId: targetId,
     policyId,
@@ -241,7 +248,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
       .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
-    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'converted-child', automations: [] });
+    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'converted-child', deviceOrgId: 'org-1', automations: [] });
     expect(await processTriggerConfigPolicySchedule({ ...jobData, configPolicyId: 'parent', policyId: 'parent' }))
       .toEqual({ skipped: 'no_winning_devices' });
     expect(queueAdd).not.toHaveBeenCalled();
@@ -339,8 +346,8 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     // assignment of a different policy carrying the same inherited automation.
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockImplementation(async (deviceId: string) =>
       deviceId === 'dev-1'
-        ? { configPolicyId: 'child-a', automations: [{ id: 'cp-auto-1' } as any] }
-        : { configPolicyId: 'other-policy', automations: [{ id: 'cp-auto-1' } as any] },
+        ? { configPolicyId: 'child-a', deviceOrgId: 'org-1', automations: [{ id: 'cp-auto-1' } as any] }
+        : { configPolicyId: 'other-policy', deviceOrgId: 'org-1', automations: [{ id: 'cp-auto-1' } as any] },
     );
 
     const result = await processTriggerConfigPolicySchedule(jobData);
@@ -519,7 +526,7 @@ describe('processScanSchedules — schedule-stage job identity', () => {
     vi.mocked(db.select).mockReturnValueOnce(chain([]) as any);
   });
 
-  it('keys the schedule job on (automation, assigned policy, slot)', async () => {
+  it('keys the schedule job on (automation, trigger, assigned policy, slot)', async () => {
     vi.mocked(scanScheduledAutomations).mockResolvedValue([
       candidate('child-a', 'org-a'),
       candidate('child-b', 'org-b'),
@@ -537,7 +544,8 @@ describe('processScanSchedules — schedule-stage job identity', () => {
     for (const [, payload, opts] of scheduleJobs) {
       const policyId = (payload as any).configPolicyId as string;
       expect(['child-a', 'child-b']).toContain(policyId);
-      expect(opts!.jobId).toBe(`cp-automation-schedule-cp-auto-1-${policyId}-${(payload as any).slotKey}`);
+      expect((payload as any).triggerKey).toBe(TRIGGER_KEY);
+      expect(opts!.jobId).toBe(`cp-automation-schedule-cp-auto-1-${TRIGGER_KEY}-${policyId}-${(payload as any).slotKey}`);
     }
   });
 });

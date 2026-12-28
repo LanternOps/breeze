@@ -399,7 +399,11 @@ func sendBackupResultWithBuild(conn *ipc.Conn, envelopeID, commandType string, r
 		)
 	}
 	if err := conn.SendTyped(envelopeID, backupipc.TypeBackupResult, fitted); err != nil {
-		log.Error("failed to send backup result — the job will have no terminal status server-side",
+		message := "The backup helper could not send the result to the agent. Check the command status before retrying."
+		if isBackupWorkload(commandType) || commandType == "backup_restore" || commandType == "backup_verify" || commandType == "backup_test_restore" {
+			message = "The backup helper could not send the result to the agent. The server marks the job failed when the agent restarts and reports it missing, or when the job times out. Check the job status before retrying."
+		}
+		log.Error(message,
 			"commandId", result.CommandID,
 			"envelopeId", envelopeID,
 			"sentBytes", marshalledSize(fitted),
@@ -811,9 +815,39 @@ func oversizeFailureResult(result backupipc.BackupCommandResult, limit deliveryL
 // large run is what reaches this tier at all. The tier may truncate the warning
 // and must append its own note to it; it must never substitute for it.
 func lastResortStdout(stdout string, limit deliveryLimit) string {
-	minimal := map[string]string{}
+	minimal := map[string]any{}
 	var existingWarning json.RawMessage
 	if obj, ok := decodeStdoutObject(stdout); ok {
+		// A checkpoint remains a checkpoint even here. Preserve entry
+		// counts too: the next slice must account for this entire base.
+		// Bound both key count and encoded value length, including for
+		// malformed inputs (a prefix match alone permits unbounded keys).
+		if raw := obj["seedSeriesId"]; len(raw) > 0 && len(raw) <= 38 && (raw[0] == '"' || string(raw) == "null") {
+			minimal["seedSeriesId"] = raw
+		}
+		for _, reason := range []string{backup.SeedDeclineUnsupportedDestination, backup.SeedDeclineOrdinaryRun} {
+			if string(obj["seedDeclinedReason"]) == `"`+reason+`"` {
+				minimal["seedDeclinedReason"] = reason
+			}
+		}
+		for _, key := range []string{
+			"seedFit", "seedCoverageKind", "seedOrdinal", "seedBaseEpoch", "seedStopReason",
+			"seedCaptureStartedAt", "seedCaptureEndedAt", "seedCutoffAt",
+			"seedFilesCovered", "seedFilesCoveredOnly", "seedBytesCovered", "seedBytesCoveredCumulative", "seedFilesInventoried", "seedBytesInventoried",
+			"seedFilesCarried", "seedFilesReplaced", "seedFilesDroppedByFilter", "seedFilesDroppedDeleted",
+			"seedBytesRemaining", "seedInventoryComplete", "seedUnknownSubtrees", "seedOutstandingFiles", "seedLiveRoots",
+		} {
+			if raw := obj[key]; len(raw) > 0 && len(raw) <= 64 && !isJSONContainer(raw) {
+				minimal[key] = raw
+			}
+		}
+		if kind := string(obj["seedCoverageKind"]); kind == `"seed_checkpoint"` || kind == `"selection_complete"` {
+			for _, key := range []string{"filesBackedUp", "bytesBackedUp", "uploadedBytes", "errorCount"} {
+				if raw := obj[key]; len(raw) > 0 && len(raw) <= 20 && !isJSONContainer(raw) {
+					minimal[key] = raw
+				}
+			}
+		}
 		for _, key := range []string{"id", "jobId", "status", "snapshotId"} {
 			var s string
 			if raw, exists := obj[key]; exists && json.Unmarshal(raw, &s) == nil {

@@ -3,7 +3,10 @@
  * `POST /devices/query` body and maps the response (or failure) back for the list.
  */
 import { isDeviceListSortKey } from '@breeze/shared';
-import type { DeviceListClass, FilterConditionGroup } from '@breeze/shared';
+import type { DeviceListClass, DeviceListCountsRequest, FilterConditionGroup } from '@breeze/shared';
+import { withoutIncompleteConditions } from '@/lib/filterConditionCompleteness';
+import { throwIfNotOk } from '@/lib/httpError';
+import { supportsAnyFilter } from '@/components/shared/filter/types';
 import type { ListLoadError, ListQueryState, ListSource, Page } from '@/components/shared/list/types';
 import { i18n } from '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
@@ -14,6 +17,7 @@ export type DeviceListContext = { scope: 'all'; orgId?: null } | { scope: 'org';
 
 export interface DeviceListQueryOptions {
   preset?: FilterConditionGroup | null;
+  /** Add removed devices. A filter that names their status asks for them without it. */
   includeDecommissioned?: boolean;
   siteIds?: string[];
   /**
@@ -53,6 +57,18 @@ export function combinePresetFilter(
   return undefined;
 }
 
+/** Whether a condition asks for the removed status (is, in), at any depth. An exclusion does not. */
+function namesRemovedStatus(group: FilterConditionGroup): boolean {
+  return group.conditions.some((condition) => {
+    if ('conditions' in condition) return namesRemovedStatus(condition);
+    if (condition.field !== 'status') return false;
+    if (condition.operator !== 'equals' && condition.operator !== 'in') return false;
+    // The API reads a one-item list where one value is expected as that value.
+    const values: unknown[] = Array.isArray(condition.value) ? condition.value : [condition.value];
+    return values.includes('decommissioned');
+  });
+}
+
 export function toDeviceListQuery(
   state: ListQueryState,
   ctx: DeviceListContext,
@@ -71,7 +87,7 @@ export function toDeviceListQuery(
     pageSize: state.pageSize,
   };
 
-  const filter = combinePresetFilter(opts.preset, state.filter);
+  const filter = combinePresetFilter(opts.preset, state.filter && withoutIncompleteConditions(state.filter));
   if (filter) query.filter = filter;
 
   const search = state.search.trim();
@@ -81,12 +97,13 @@ export function toDeviceListQuery(
     query.sort = { key: state.sort.key, dir: state.sort.dir };
   }
   if (state.includeTotal === false) query.includeTotal = false;
-  if (opts.includeDecommissioned) query.includeDecommissioned = true;
+  if (opts.includeDecommissioned || (filter && namesRemovedStatus(filter))) query.includeDecommissioned = true;
   if (opts.include?.length) query.include = opts.include;
 
   const fields: NonNullable<DeviceListQuery['fields']> = [];
   if (state.columns?.includes('diskUsage')) fields.push('disks');
   if (state.columns?.includes('warranty')) fields.push('warranty');
+  if (state.columns?.some((id) => id.startsWith('custom.'))) fields.push('customFields');
   if (fields.length) query.fields = fields;
 
   return query;
@@ -196,11 +213,39 @@ export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal
   return page;
 }
 
+/**
+ * `POST /devices/query/counts`: each count over the list's matching set for
+ * `request.query`, by key. Throws an `HttpError` for a refused answer (a 403
+ * stays a 403) and an Error for an answer without every count.
+ */
+export async function loadDeviceListCounts(
+  request: DeviceListCountsRequest,
+  signal: AbortSignal,
+): Promise<Record<string, number>> {
+  const res = await fetchWithAuth('/devices/query/counts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+    skipOrgIdInjection: true, // the org scope is in the body
+  });
+  throwIfNotOk(res);
+  const counts = ((await readJson(res)) as { counts?: Record<string, unknown> } | null)?.counts;
+  const out: Record<string, number> = {};
+  for (const { key } of request.counts) {
+    const value = counts?.[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`The device counts answer has no count for ${key}`);
+    out[key] = value;
+  }
+  return out;
+}
+
 export function createDeviceListSource(
   opts: { context: DeviceListContext } & DeviceListQueryOptions,
 ): ListSource<DeviceRow, DeviceListQuery> {
   return {
     kind: 'server',
+    supports: supportsAnyFilter,
     toServerQuery: (s) => toDeviceListQuery(s, opts.context, opts),
     load: loadDevicePage,
   };

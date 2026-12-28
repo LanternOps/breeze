@@ -1,7 +1,8 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makePolicyView } from './portalAccess/viewFixture';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
 
 import OrgSettingsPage, { runOrgNameSave } from './OrgSettingsPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -42,6 +43,30 @@ vi.mock('./OrgDefaultsEditor', () => ({ default: (props: Record<string, unknown>
   return <div data-testid="defaults-editor" />;
 } }));
 vi.mock('./OrgNotificationSettings', () => ({ default: () => <div data-testid="notifications" /> }));
+// Keeps a draft of its own, as the real cards do, so a remount is visible.
+vi.mock('./OrgAiProcessingToggle', async () => {
+  const { useState } = await import('react');
+  return {
+    default: ({ onSaved }: { onSaved: () => void }) => {
+      const [draft, setDraft] = useState('');
+      return (
+        <>
+          <input data-testid="card-draft" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <button data-testid="toggle-saved" onClick={onSaved}>saved</button>
+        </>
+      );
+    },
+  };
+});
+vi.mock('../../stores/authenticatorPolicy', () => ({
+  getAuthenticatorPolicyState: vi.fn(async () => ({
+    policy: { floorOverrides: {}, requireEnrollment: false, enforceFrom: null },
+    effective: { source: 'explicit', mode: 'off', requireEnrollment: false, enforceFrom: null, enforcedTiers: [], defaultNotice: null },
+    platformDefault: { enforceFrom: null, enforcedTiers: [] },
+  })),
+  putAuthenticatorPolicy: vi.fn(),
+}));
+vi.mock('./CallerVerificationPolicyForm', () => ({ default: () => null }));
 // Capture the props the Security and Event Logs tabs get: both issue their own
 // org-scoped requests, so each must be handed the PAGE's org rather than fall
 // back to the header switcher's (pre-release sweep, v0.118.2 → main).
@@ -125,6 +150,21 @@ vi.mock('@/lib/authScope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/authScope')>()),
   useJwtClaims: () => jwtState.current,
 }));
+// The real cards, with buttons that report an edit and a save.
+const withReports = vi.hoisted(() => (id: string) => async (importOriginal: () => Promise<unknown>) => {
+  const { default: Card } = (await importOriginal()) as { default: React.ComponentType<Record<string, unknown>> };
+  return {
+    default: (props: { onDirty: () => void; onSave: () => void }) => (
+      <>
+        <button data-testid={`${id}-dirty`} onClick={props.onDirty}>edit</button>
+        <button data-testid={`${id}-save`} onClick={props.onSave}>save</button>
+        <Card {...props} />
+      </>
+    ),
+  };
+});
+vi.mock('./OrgPortalSettingsEditor', (original) => withReports('portal')(original));
+vi.mock('./portalAccess/OrgSignInRegistrationCard', (original) => withReports('sign-in')(original));
 vi.mock('./orgDomains/OrgDomainsTab', () => ({
   default: ({ orgId }: { orgId: string }) => <div data-testid="org-domains-tab-stub">{orgId}</div>,
 }));
@@ -462,8 +502,8 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(screen.queryByText(/saved at/i)).toBeNull();
     expect(screen.getByText(/^unsaved changes$/i)).not.toBeNull();
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/orgs/organizations/org-1', expect.objectContaining({
-      method: 'PATCH', body: JSON.stringify({ settings: { security: { allowedMethods: { totp: false, sms: false } } } }),
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/orgs/organizations/org-1/settings/security', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ allowedMethods: { totp: false, sms: false } }),
     }));
   });
 
@@ -480,10 +520,10 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
 
     await screen.findByTestId('org-name-input');
     const heading = screen.getByRole('heading', { name: /Organization Settings/i });
-    const root = heading.closest('header')!.parentElement!;
+    const root = screen.getByTestId('org-settings-header').parentElement!;
+    expect(root).toContainElement(heading);
     expect(root.className).not.toMatch(/\bmax-w-/);
     expect(root.className).not.toMatch(/\bmx-auto\b/);
-    expect(heading.className).toMatch(/\btext-2xl\b/);
     expect(screen.getByTestId('org-settings-tab-general')).not.toBeNull();
   });
 
@@ -528,7 +568,7 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
       expect(brandingProps.at(-1)!.legacyLogoUrl).toBe(LEGACY_LOGO);
     });
 
-    it('clears the blob when one exists, keeping the other settings categories', async () => {
+    it('clears the blob when one exists, by naming its fields', async () => {
       window.location.hash = '#branding';
       mockOrg(withLegacy);
       render(<OrgSettingsPage orgId="org-1" />);
@@ -538,9 +578,8 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
       expect(result).toBe(true);
       const patches = orgPatches();
       expect(patches).toHaveLength(1);
-      const body = JSON.parse(String(patches[0]![1]!.body));
-      expect(body.settings.branding).toEqual({});
-      expect(Object.keys(body.settings).sort()).toEqual(Object.keys(withLegacy.settings).sort());
+      expect(patches[0]![0]).toBe('/orgs/organizations/org-1/settings/branding');
+      expect(JSON.parse(String(patches[0]![1]!.body))).toEqual({ logoUrl: null, theme: null, portalSubdomain: null });
       expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     });
 
@@ -641,15 +680,12 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
   );
 
   // The mTLS card and the Event Logs tab write organizations.settings.<key>
-  // through their own routes, while every page-level section save re-posts the
-  // WHOLE settings blob from the page's loaded copy (the org PATCH replaces
-  // `settings` wholesale). Without a refresh after those writes, the next
-  // section save silently reverted them.
+  // through their own routes, so a section save never carries their values.
   it.each([
     ['#security', 'mtls', 'onMtlsSaved', securityProps, { certLifetimeDays: 90 }, { certLifetimeDays: 30 }],
     ['#event-logs', 'logForwarding', 'onSaved', eventLogProps, { enabled: false }, { enabled: true, elasticsearchUrl: 'https://es.new:9200' }],
   ] as const)(
-    'after a %s self-save, the next section save carries the fresh %s value, not the stale one',
+    'after a %s self-save, the next section save does not touch the %s value',
     async (hash, key, callback, captured, before, after) => {
       captured.length = 0;
       window.location.hash = hash;
@@ -667,6 +703,7 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
       current = after;
       const onSelfSaved = captured.at(-1)![callback] as (() => void) | undefined;
       await act(async () => { onSelfSaved?.(); });
+      if (key === 'mtls') await waitFor(() => expect(securityProps.at(-1)!.mtls).toEqual(after));
 
       if (hash !== '#security') await userEvent.click(screen.getByRole('link', { name: /^security$/i }));
       await userEvent.click(await screen.findByTestId('security'));
@@ -675,8 +712,8 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
         expect(fetchWithAuthMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(true),
       );
       const patch = fetchWithAuthMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')!;
-      const sent = JSON.parse(String((patch[1] as RequestInit).body)) as { settings: Record<string, unknown> };
-      expect(sent.settings[key]).toEqual(after);
+      expect(patch[0]).toBe('/orgs/organizations/org-1/settings/security');
+      expect(JSON.parse(String((patch[1] as RequestInit).body))).toEqual({ allowedMethods: { totp: false, sms: false } });
     },
   );
 
@@ -749,23 +786,12 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     window.location.hash = '#contacts';
     render(<OrgSettingsPage orgId="org-1" />);
 
-    // The nav entry is still there and still marks itself active...
-    const link = await screen.findByRole('link', { name: /^contacts$/i });
-    expect(link.getAttribute('aria-current')).toBe('page');
-    // ...but activating it hands off to the record for the org whose
+    // The nav entry is still there...
+    expect(await screen.findByRole('link', { name: /^contacts,/i })).toBeInTheDocument();
+    // ...but the old address hands off to the record for the org whose
     // settings are open, NOT the globally selected one — the two differ
     // whenever an admin opens one tenant while another is selected in the
     // header — and ContactsCard never mounts on this page anymore.
-    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/organizations/org-1#contacts', { replace: true }));
-    expect(screen.queryByTestId('contacts-card')).not.toBeInTheDocument();
-  });
-
-  it('redirects a Contacts nav click the same way as the #contacts deep link (#5075 W02)', async () => {
-    render(<OrgSettingsPage orgId="org-1" />);
-
-    await screen.findByTestId('org-name-input');
-    await userEvent.click(screen.getByRole('link', { name: /^contacts$/i }));
-
     await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/organizations/org-1#contacts', { replace: true }));
     expect(screen.queryByTestId('contacts-card')).not.toBeInTheDocument();
   });
@@ -779,6 +805,52 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/integrations#cloud-tenants', { replace: true }));
     expect(storeSelectOrganization).toHaveBeenCalledWith('org-9');
     expect(storeSelectOrganization.mock.invocationCallOrder[0]).toBeLessThan(navigateToMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('the phone picker asks once before Contacts drops an edit; Cancel keeps it, Discard leaves', async () => {
+    const browserQuestion = vi.spyOn(window, 'confirm');
+    window.location.hash = '#approval-security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    const picker = screen.getByLabelText('Settings section');
+    fireEvent.change(picker, { target: { value: 'contacts' } });
+    await screen.findByTestId('org-settings-leave-tab-dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
+    expect(navigateToMock).not.toHaveBeenCalled();
+
+    // The site's own guard must be satisfied when the page leaves: no second question.
+    let asksAgain: boolean | null = null;
+    navigateToMock.mockImplementation(async () => { asksAgain = asksBeforeLeaving(); return 'soft'; });
+    fireEvent.change(picker, { target: { value: 'contacts' } });
+    await userEvent.click(await screen.findByTestId('org-settings-leave-tab-confirm'));
+    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/organizations/org-1#contacts', { replace: true }));
+    expect(asksAgain).toBe(false);
+    browserQuestion.mockRestore();
+  });
+
+  it('says that Contacts and Cloud tenants leave this page, and that Cloud tenants switches the header', async () => {
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('org-name-input');
+    const contacts = screen.getByTestId('org-settings-tab-contacts');
+    expect(contacts).toHaveAttribute('href', '/organizations/org-1#contacts');
+    expect(contacts).toHaveTextContent('Opens the contacts of this organization');
+    expect(contacts.querySelectorAll('svg')).toHaveLength(2); // its own icon and the "leaves this page" one
+    const cloud = screen.getByTestId('org-settings-tab-cloud-tenants');
+    expect(cloud).toHaveAccessibleName('Cloud tenants, Opens Integrations and switches the header to this organization');
+    expect(cloud.querySelectorAll('svg')).toHaveLength(2);
+    expect(screen.getByTestId('org-settings-tab-general').querySelectorAll('svg')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: /Cloud tenants.*switches the header/ })).toBeInTheDocument();
+  });
+
+  it('the contract dates card says whose dates they are and links the contracts', async () => {
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('org-name-input');
+    const card = screen.getByTestId('org-contract-dates');
+    expect(card).toHaveTextContent('Contract dates in the profile');
+    expect(card).toHaveTextContent('None entered');
+    expect(card).not.toHaveTextContent('No contract dates set');
+    expect(within(card).getByRole('link', { name: 'Open contracts and billing' })).toHaveAttribute('href', '/organizations/org-1#billing');
   });
 
   it('offers the compact section select for narrow viewports', async () => {
@@ -830,6 +902,20 @@ describe('OrgSettingsPage — partner agent version pins (#9762)', () => {
     await waitFor(() => expect(defaultsEditorProps.at(-1)?.partnerPins).toEqual({ agent: '0.120.0' }));
   });
 
+  it('passes the inherited enrollment values: the partner value, or the Breeze default under the cap', async () => {
+    serveEffective({
+      locked: ['defaults.maxEnrollmentLinkTtlMinutes'],
+      partnerDefaults: ['defaults.defaultEnrollmentDeviceCount'],
+      effective: { defaults: { maxEnrollmentLinkTtlMinutes: 10080, defaultEnrollmentDeviceCount: 25, defaultEnrollmentTtlMinutes: 60 } },
+    });
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('defaults-editor');
+    // 60 minutes is this organization's own value, so it is not the inherited one.
+    await waitFor(() => expect(defaultsEditorProps.at(-1)?.inheritedEnrollment).toMatchObject({
+      ttlMinutes: 10080, ttlConfigured: false, deviceCount: 25, deviceCountConfigured: true,
+    }));
+  });
+
   it("does not present the org's own pins as inherited when the partner has none", async () => {
     serveEffective({
       locked: [],
@@ -846,10 +932,8 @@ describe('OrgSettingsPage — partner agent version pins (#9762)', () => {
   });
 });
 
-// #6475: the interactive AI-approval timeout card saves through the same
-// wholesale settings PATCH every other 'ai' tab uses — so a save that only
-// touches aiApprovals must preserve whatever else is already in
-// orgDetails.settings, and a failed save must surface an error the same way
+// #6475: the interactive AI-approval timeout card saves through the page's
+// shared section save, and a failed save must surface an error the same way
 // the security tab's does above.
 describe('OrgSettingsPage — AI approval timeout (#6475)', () => {
   const orgDetails = {
@@ -891,7 +975,7 @@ describe('OrgSettingsPage — AI approval timeout (#6475)', () => {
     });
   });
 
-  it('saving 30 minutes PATCHes the full settings object with aiApprovals set and notifications preserved', async () => {
+  it('saving 30 minutes PATCHes the aiApprovals section alone', async () => {
     fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
       if (url.endsWith('/effective-settings')) return Promise.resolve(makeJsonResponse({ locked: [] }));
       if (init?.method === 'PATCH') return Promise.resolve(makeJsonResponse(orgDetails));
@@ -902,16 +986,8 @@ describe('OrgSettingsPage — AI approval timeout (#6475)', () => {
     await userEvent.click(await screen.findByTestId('ai-approval-timeout'));
 
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(
-      '/orgs/organizations/org-1',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({
-          settings: {
-            notifications: { fromAddress: 'alerts@acme.example' },
-            aiApprovals: { interactiveTimeoutMinutes: 30 },
-          },
-        }),
-      }),
+      '/orgs/organizations/org-1/settings/aiApprovals',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ interactiveTimeoutMinutes: 30 }) }),
     ));
   });
 
@@ -975,6 +1051,18 @@ describe('OrgSettingsPage — archived organization (2026-08-28 pre-release swee
     render(<OrgSettingsPage orgId="org-1" />);
     await screen.findByTestId('branding-editor');
     expect(brandingProps.at(-1)!.saveBlockedMessage).toMatch(/archived/i);
+  });
+
+  it('asks before unsaved Approval Security edits are lost: that rule counts for the whole partner', async () => {
+    window.location.hash = '#approval-security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('org-archived-banner');
+    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    await userEvent.click(screen.getByTestId('org-settings-tab-general'));
+    await screen.findByTestId('org-settings-leave-tab-dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
   });
 
   it('disables the name and type Save controls so the page cannot 404 on save', async () => {
@@ -1066,6 +1154,17 @@ describe('OrgSettingsPage portal tab layout', () => {
 
   afterEach(() => { window.location.hash = ''; });
 
+  it('still says unsaved while another card of the tab holds a draft', async () => {
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await user.click(await screen.findByTestId('portal-dirty'));
+    await user.click(await screen.findByTestId('sign-in-dirty'));
+    await user.click(screen.getByTestId('sign-in-save'));
+    expect(screen.getAllByText('Unsaved changes').length).toBeGreaterThan(0);
+    await user.click(screen.getByTestId('portal-save'));
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+
   it('renders the Sign-in & registration card between the portal settings and the portal users list', async () => {
     render(<OrgSettingsPage orgId="org-1" />);
     const settings = await screen.findByTestId('org-portal-settings');
@@ -1133,5 +1232,290 @@ describe('OrgSettingsPage — Domains tab (portal registration W5)', () => {
     expect(await screen.findByTestId('org-domains-pending')).toBeInTheDocument();
     expect(screen.queryByTestId('org-domains-tab-stub')).toBeNull();
     expect(screen.queryByTestId('org-settings-tab-domains')).toBeNull();
+  });
+});
+
+describe('OrgSettingsPage: saving one card keeps the drafts of the others', () => {
+  let settings: Record<string, unknown>;
+  let refreshFails: boolean;
+  const patches = () => fetchWithAuthMock.mock.calls
+    .filter(([, init]) => init?.method === 'PATCH')
+    .map(([, init]) => JSON.parse(String(init!.body)));
+  const reads = () => fetchWithAuthMock.mock.calls
+    .filter(([url, init]) => url === '/orgs/organizations/org-1' && !init?.method).length;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    settings = { notifications: { slackWebhookUrl: 'keep' } };
+    refreshFails = false;
+    useOrgStoreMock.mockReturnValue({ currentOrgId: 'org-1', organizations: [] } as never);
+    fetchWithAuthMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') {
+        // The route merges the fields into the one section it names.
+        const section = /\/settings\/(\w+)$/.exec(url)?.[1];
+        if (section) settings = { ...settings, [section]: { ...(settings[section] as object), ...JSON.parse(String(init.body)) } };
+        return makeJsonResponse({ id: 'org-1', settings });
+      }
+      if (url === '/orgs/organizations/org-1') {
+        if (refreshFails && reads() > 1) return makeJsonResponse({ error: 'x' }, false, 500);
+        return makeJsonResponse({ id: 'org-1', name: 'Acme', type: 'customer', status: 'active', settings, createdAt: '2026-01-01' });
+      }
+      return makeJsonResponse({ locked: [], effective: {} });
+    });
+  });
+  afterEach(() => { window.location.hash = ''; });
+  // Long enough for a loading screen, had there been one, to come and go.
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+  it.each([
+    ['a section save', 'security', 2],
+    ['a card that saves itself', 'toggle-saved', 2],
+  ])('%s refreshes the page without a remount', async (_name, button, expectedReads) => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await user.type(await screen.findByTestId('card-draft'), 'typed');
+    await user.click(screen.getByTestId(button));
+    await waitFor(() => expect(reads()).toBe(expectedReads));
+    await settle();
+    expect(screen.getByTestId('card-draft')).toHaveValue('typed');
+  });
+
+  it('an edit of the defaults says unsaved until they are saved', async () => {
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByDisplayValue('Acme');
+    const card = () => defaultsEditorProps.at(-1) as unknown as { onDirty: () => void; onSave: (data: Record<string, unknown>) => void };
+    act(() => card().onDirty());
+    expect(screen.getAllByText('Unsaved changes').length).toBeGreaterThan(0);
+    await act(async () => { card().onSave({ policyDefaults: {} }); });
+    await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
+    expect(patches()[0]).toEqual({ policyDefaults: {} });
+  });
+
+  it('saving the name keeps the chosen, unsaved type, and the other way round', async () => {
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    const name = await screen.findByDisplayValue('Acme');
+    const type = screen.getAllByRole('combobox').find((el) => (el as HTMLSelectElement).value === 'customer')! as HTMLSelectElement;
+    const other = [...type.options].find((o) => o.value !== 'customer')!.value;
+    await user.selectOptions(type, other);
+    await user.clear(name);
+    await user.type(name, 'Acme Two{Enter}');
+    await waitFor(() => expect(reads()).toBe(2));
+    await settle();
+    expect(screen.getAllByRole('combobox').some((el) => (el as HTMLSelectElement).value === other)).toBe(true);
+  });
+
+  const openTab = (tab: string) => act(async () => {
+    window.location.hash = `#${tab}`;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  const SECURITY = { allowedMethods: { totp: false, sms: false } };
+
+  const sectionUrls = () => fetchWithAuthMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url]) => url);
+  /** Holds the next PATCH until the returned function is called. */
+  const holdPatch = () => {
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchWithAuthMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH' && patches().length === 1) await held;
+      return base(url, init);
+    });
+    return () => release();
+  };
+  const unsaved = () => screen.queryAllByText('Unsaved changes').length > 0;
+
+  it('shows the stored section after a save, also when the refresh after it failed', async () => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    // Stored by another person since the page was opened.
+    settings = { ...settings, security: { minLength: 20 } };
+    refreshFails = true;
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(securityProps.at(-1)!.security).toEqual({ minLength: 20, ...SECURITY }));
+    expect(patches()).toEqual([SECURITY]);
+  });
+
+  it('a second section save waits for the first, and each sends its own section', async () => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    const release = holdPatch();
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    await openTab('ai');
+    await user.click(screen.getByTestId('org-settings-leave-tab-confirm'));
+    await user.click(await screen.findByTestId('ai-approval-timeout'));
+    await settle();
+    expect(patches()).toHaveLength(1);
+    release();
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(sectionUrls()).toEqual(['/orgs/organizations/org-1/settings/security', '/orgs/organizations/org-1/settings/aiApprovals']);
+    expect(patches()).toEqual([SECURITY, { interactiveTimeoutMinutes: 30 }]);
+  });
+
+  it('the AI feature switches go through the same save', async () => {
+    window.location.hash = '#ai';
+    settings = { ml: { anomalies: { enabled: false, create_alerts: true } } };
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await user.selectOptions(await screen.findByTestId('org-ml-anomalies-enabled'), 'on');
+    await waitFor(() => expect(patches()).toEqual([{ anomalies: { enabled: true } }]));
+    expect(sectionUrls()).toEqual(['/orgs/organizations/org-1/settings/ml']);
+  });
+
+  it('an edit typed while a section save runs stays unsaved', async () => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    const release = holdPatch();
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    act(() => (securityProps.at(-1)!.onDirty as () => void)());
+    release();
+    await waitFor(() => expect(reads()).toBe(2));
+    await settle();
+    expect(unsaved()).toBe(true);
+
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(unsaved()).toBe(false));
+  });
+
+  it('an edit typed while a card saves itself stays unsaved', async () => {
+    window.location.hash = '#event-logs';
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('event-logs');
+    const card = () => eventLogProps.at(-1) as unknown as Record<'onDirty' | 'onSaving' | 'onSaved', () => void>;
+    act(() => { card().onDirty(); card().onSaving(); card().onDirty(); });
+    await act(async () => { card().onSaved(); });
+    await settle();
+    expect(unsaved()).toBe(true);
+    act(() => card().onSaving());
+    await act(async () => { card().onSaved(); });
+    await waitFor(() => expect(unsaved()).toBe(false));
+  });
+
+  it('the certificate policy and the rest of the security tab are unsaved each by itself', async () => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    const card = () => securityProps.at(-1) as unknown as Record<'onMtlsDirty' | 'onMtlsSaving' | 'onMtlsSaved', () => void>;
+    act(() => card().onMtlsDirty());
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(reads()).toBe(2));
+    await settle();
+    expect(unsaved()).toBe(true);
+    act(() => card().onMtlsSaving());
+    await act(async () => { card().onMtlsSaved(); });
+    await waitFor(() => expect(unsaved()).toBe(false));
+  });
+
+  it('a save in which nothing is left to send makes no request and leaves nothing unsaved', async () => {
+    window.location.hash = '#security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    const card = () => securityProps.at(-1) as unknown as { onDirty: () => void; onSave: (changes: object) => Promise<boolean> };
+    act(() => card().onDirty());
+    expect(unsaved()).toBe(true);
+    let stored: boolean | undefined;
+    await act(async () => { stored = await card().onSave({}); });
+    expect(stored).toBe(true);
+    expect(patches()).toEqual([]);
+    expect(unsaved()).toBe(false);
+  });
+
+  describe('leaving with unsaved edits', () => {
+    const confirm = vi.fn(() => false);
+    beforeEach(() => {
+      confirm.mockReset().mockReturnValue(false);
+      vi.spyOn(window, 'confirm').mockImplementation(confirm);
+    });
+    afterEach(() => { vi.mocked(window.confirm).mockRestore(); });
+    const leave = () => {
+      const nav = new Event('astro:before-preparation', { cancelable: true });
+      act(() => { document.dispatchEvent(nav); });
+      return nav;
+    };
+    const security = () => securityProps.at(-1) as unknown as { onDirty: (dirty?: boolean) => void; onSave: (changes: object) => Promise<boolean> };
+    const openSecurity = async () => {
+      window.location.hash = '#security';
+      render(<OrgSettingsPage orgId="org-1" />);
+      await screen.findByTestId('security');
+    };
+
+    it('asks before another page while a card is unsaved, and stays when refused', async () => {
+      await openSecurity();
+      leave();
+      expect(confirm).not.toHaveBeenCalled();
+      act(() => security().onDirty());
+      expect(leave().defaultPrevented).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask once the card reports that its values are the stored ones again', async () => {
+      await openSecurity();
+      act(() => { security().onDirty(); security().onDirty(true); });
+      expect(unsaved()).toBe(true);
+      act(() => { security().onDirty(); security().onDirty(false); });
+      expect(unsaved()).toBe(false);
+      expect(leave().defaultPrevented).toBe(false);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('a save does not clear a card that still reports unsaved values', async () => {
+      await openSecurity();
+      act(() => security().onDirty(true));
+      await act(async () => { await security().onSave({ minLength: 16 }); });
+      expect(unsaved()).toBe(true);
+      act(() => security().onDirty(false));
+      expect(unsaved()).toBe(false);
+    });
+
+    it('asks for a typed name, not for one that was put back', async () => {
+      render(<OrgSettingsPage orgId="org-1" />);
+      const name = await screen.findByDisplayValue('Acme');
+      fireEvent.change(name, { target: { value: 'Acme Two' } });
+      expect(leave().defaultPrevented).toBe(true);
+      fireEvent.change(name, { target: { value: 'Acme' } });
+      expect(leave().defaultPrevented).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks in the page when the hash changes the tab, and keeps tab and address until confirmed', async () => {
+      const user = userEvent.setup();
+      await openSecurity();
+      act(() => security().onDirty(true));
+      await openTab('ai');
+      expect(confirm).not.toHaveBeenCalled();
+      expect(screen.getByTestId('org-settings-leave-tab-dialog')).toHaveTextContent('unsaved changes');
+      expect(window.location.hash).toBe('#security');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByTestId('security')).toBeInTheDocument();
+      expect(unsaved()).toBe(true);
+      await openTab('ai');
+      await user.click(screen.getByTestId('org-settings-leave-tab-confirm'));
+      expect(await screen.findByTestId('ai-approval-timeout')).toBeInTheDocument();
+      await settle();
+      expect(window.location.hash).toBe('#ai');
+      expect(unsaved()).toBe(false);
+      expect(screen.queryByTestId('org-settings-leave-tab-dialog')).not.toBeInTheDocument();
+    });
+
+    it('asks before edits on Approval Security are lost to another tab', async () => {
+      const user = userEvent.setup();
+      window.location.hash = '#approval-security';
+      render(<OrgSettingsPage orgId="org-1" />);
+      await user.selectOptions(await screen.findByTestId('level-low'), '2');
+      expect(unsaved()).toBe(true);
+      await openTab('ai');
+      expect(screen.getByTestId('org-settings-leave-tab-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('level-low')).toHaveValue('2');
+    });
   });
 });

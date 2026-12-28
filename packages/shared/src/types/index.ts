@@ -11,9 +11,13 @@ export * from './deviceOptions';
 export * from './agentHealth';
 export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
+export * from './softwareRemoval';
 export * from './scriptProposals';
+export * from './scriptRunGroupPreview';
+export * from './accountingPushQuestion';
 export * from './backupHealth';
 export * from './backupActiveJob';
+export * from './mssqlBackupChains';
 export * from './edr';
 export * from './aiModelRegistry';
 export * from './aiModelQuality';
@@ -688,6 +692,8 @@ export interface InheritableSecuritySettings {
   complexity?: 'standard' | 'strict' | 'passphrase';
   expirationDays?: number;
   requireMfa?: boolean;
+  /** Partner-only opt-in for fresh IdP proof of sensitive device moves. */
+  allowIdpStepUp?: boolean;
   allowedMethods?: { totp?: boolean; sms?: boolean };
   sessionTimeout?: number;
   maxSessions?: number;
@@ -1104,3 +1110,31 @@ export * from './networkPrinters';
 export * from './deviceList';
 export * from './deviceListManagementPosture';
 export * from './deviceListSecurityStatus';
+
+// Device groups on the dashboard (#13139 W1)
+export * from './dashboardGroups';
+
+// Site record Overview counts (#14514 W08)
+export * from './siteSummary';
+export * from './siteAppliedPolicies';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcome';
+
+// Multi-select bulk actions (#7947)
+export type {
+  BulkItemOutcome,
+  BulkItemsResult,
+  SoftwareTitleKey,
+  SoftwareTitleBulkAction,
+  SoftwareTitleBulkCode,
+  SoftwareTitleApproval,
+  SoftwareTitleApprovalCounts,
+  SoftwareTitleCoveringRule,
+  SoftwareTitleStillCovered,
+  ScriptBulkCode,
+  FlowBulkCode,
+  MonitorBulkCode,
+  BackupJobBulkCode,
+  SoftwareTitleSkipReason,
+} from './bulkActions';

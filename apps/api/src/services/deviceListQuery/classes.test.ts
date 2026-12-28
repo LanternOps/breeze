@@ -23,6 +23,22 @@ describe('buildGroupSQLForClass', () => {
     }
   });
 
+  // #14329: ILIKE on the text[] tags column is refused by Postgres (42883).
+  it('tags contains is an EXISTS over the unnested tags of each class, wildcards escaped', () => {
+    const group = (value: unknown): FilterConditionGroup =>
+      ({ operator: 'AND', conditions: [{ field: 'tags', operator: 'contains', value }] } as FilterConditionGroup);
+    const network = render(buildGroupSQLForClass(group('50%'), 'network'));
+    expect(network.sql).toBe(`(EXISTS (SELECT 1 FROM unnest(coalesce("discovered_assets"."tags", '{}'::text[])) AS tag(value) WHERE tag.value ILIKE $1))`);
+    expect(network.params).toEqual(['%50\\%%']);
+    const manual = render(buildGroupSQLForClass(group(['Pos']), 'manual'));
+    expect(manual.sql).toBe('(EXISTS (SELECT 1 FROM unnest("manual_assets"."tags") AS tag(value) WHERE tag.value ILIKE $1))');
+    expect(manual.params).toEqual(['%Pos%']);
+    expect(() => buildGroupSQLForClass(group(['a', 'b']), 'manual')).toThrow('tags contains takes one text value');
+    // Other tags operators keep the shared operator semantics.
+    expect(render(buildGroupSQLForClass({ operator: 'AND', conditions: [{ field: 'tags', operator: 'isEmpty', value: [] }] } as FilterConditionGroup, 'manual')).sql)
+      .toBe(`(coalesce("manual_assets"."tags" = '{}'::text[], false))`);
+  });
+
   it("an OR keeps the other side, compared on the class's own column", () => {
     const group: FilterConditionGroup = {
       operator: 'OR',
@@ -44,6 +60,22 @@ describe('buildGroupSQLForClass', () => {
       conditions: [{ field: 'groupId', operator: 'notIn', value: ['22222222-2222-4222-8222-222222222222'] }],
     };
     expect(render(buildGroupSQLForClass(group, 'manual')).sql).toBe('(FALSE)');
+  });
+
+  // #8957: site exclusion reaches network and manual assets on their own site column.
+  it('network and manual asset branches compile siteId notEquals and notIn', () => {
+    const A = '33333333-3333-4333-8333-333333333333';
+    const B = '44444444-4444-4444-8444-444444444444';
+    const notEquals: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'siteId', operator: 'notEquals', value: A }] };
+    const notIn: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'siteId', operator: 'notIn', value: [A, B] }] };
+    for (const [cls, table] of [['network', 'discovered_assets'], ['manual', 'manual_assets']] as const) {
+      const ne = render(buildGroupSQLForClass(notEquals, cls));
+      expect(ne.sql, cls).toBe(`(coalesce("${table}"."site_id" != $1, false))`);
+      expect(ne.params).toEqual([A]);
+      const ni = render(buildGroupSQLForClass(notIn, cls));
+      expect(ni.sql, cls).toBe(`(coalesce("${table}"."site_id" NOT IN ($1, $2), false))`);
+      expect(ni.params).toEqual([A, B]);
+    }
   });
 
   it('nested groups compile per class and an empty group is TRUE', () => {

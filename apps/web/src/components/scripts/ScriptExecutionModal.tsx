@@ -3,25 +3,31 @@ import { admissionReasonMessage } from './admissionReason';
 import { useTranslation } from 'react-i18next';
 import { X, Play, Loader2, Clock, AlertCircle, Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
+import ReadFailed from '../shared/ReadFailed';
 import type { Script } from './ScriptList';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from './ScriptFormSchema';
-import type { FilterConditionGroup } from '@breeze/shared';
+import type { DeviceOption, FilterConditionGroup } from '@breeze/shared';
 import { FilterBuilder, DEFAULT_FILTER_FIELDS } from '../filters/FilterBuilder';
-import { useFilterPreview } from '../../hooks/useFilterPreview';
+import { firstIncompleteRuleEntry } from '@/lib/filterConditionCompleteness';
+import { useFilteredDeviceOptions } from '../../hooks/useFilteredDeviceOptions';
 import ScriptParametersForm, { validateParameters as validateParamsHelper } from './ScriptParametersForm';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
-import { launchRunContextFor } from '../common/RunContext';
+import { launchRunContextFor, RunContextPermissionHint, useMayChooseRunContext } from '../common/RunContext';
 import {
   MAX_SCRIPT_RUN_TARGETS,
   describeScriptExecuteError,
   type ScriptExecuteResult,
   type ScriptRunTarget,
 } from '../../lib/scriptExecute';
+import { ActionError } from '../../lib/runAction';
+import { isUnknownOutcome } from '../../lib/unknownOutcome';
+import { toastUnknownScriptOutcome } from '../devices/scriptOutcomeToast';
 
 export type Device = {
   id: string;
@@ -41,6 +47,12 @@ type ScriptExecutionModalProps = {
   script: Script & { parameters?: ScriptParameter[]; content?: string };
   devices?: Device[];
   sites?: Site[];
+  /** Set when the sites could not be read: without them there is no choice of sites. */
+  onRetrySites?: () => Promise<void>;
+  /** Set when the person may not read the sites. */
+  sitesForbidden?: boolean;
+  /** Whether something was chosen or typed here, or a run was started: closing would lose it. */
+  onTouchedChange?: (touched: boolean) => void;
   isOpen: boolean;
   onClose: () => void;
   onExecute: (
@@ -64,10 +76,25 @@ type ScriptExecutionModalProps = {
 
 type ExecutionState = 'idle' | 'submitting' | 'admitted' | 'partially_admitted' | 'rejected' | 'transport_error';
 
+/**
+ * True when the server said why it did not start the run. "Internal Server
+ * Error" is what the API answers for any failure, also one after the runs were
+ * stored, and a 503 can come from there too: neither says that nothing runs.
+ */
+function isClearRefusal({ status, code, body }: ActionError): boolean {
+  if (status === 408 || isUnknownOutcome(status, code, body)) return false;
+  if (status < 500) return true;
+  const reason = (body as { error?: unknown } | null)?.error;
+  return status === 500 && typeof reason === 'string' && reason !== 'Internal Server Error';
+}
+
 export default function ScriptExecutionModal({
   script,
   devices,
   sites = [],
+  onRetrySites,
+  sitesForbidden,
+  onTouchedChange,
   isOpen,
   onClose,
   onExecute,
@@ -89,7 +116,9 @@ export default function ScriptExecutionModal({
     () => new Set(initialDeviceIds ?? [])
   );
   const [parameters, setParameters] = useState<Record<string, string | number | boolean>>({});
+  const [parametersEdited, setParametersEdited] = useState(false);
   const [runAs, setRunAs] = useState<'system' | 'user'>('system');
+  const mayChooseRunAs = useMayChooseRunContext();
   const [executionState, setExecutionState] = useState<ExecutionState>('idle');
   const [admissionResult, setAdmissionResult] = useState<ScriptExecuteResult | null>(null);
   // #8599 — what the operator is targeting. Component state, not the URL hash:
@@ -107,24 +136,41 @@ export default function ScriptExecutionModal({
     conditions: [{ field: 'hostname', operator: 'contains', value: '' }]
   });
 
-  const { preview: filterPreview } = useFilterPreview(
-    showAdvancedFilter ? advancedFilter : null,
-    { enabled: showAdvancedFilter, orgId }
-  );
-  const advancedFilterIds = useMemo(() => {
-    if (!showAdvancedFilter || !filterPreview) return null;
-    return new Set(filterPreview.devices.map(d => d.id));
-  }, [showAdvancedFilter, filterPreview]);
+  const touched = executionState !== 'idle' || parametersEdited || query !== '' || showAdvancedFilter
+    || selectedGroupIds.length > 0 || runAs !== launchRunContextFor(script.runAs)
+    || selectedDeviceIds.size !== (initialDeviceIds?.length ?? 0) || (initialDeviceIds ?? []).some((id) => !selectedDeviceIds.has(id));
+  useEffect(() => {
+    onTouchedChange?.(touched);
+    return () => onTouchedChange?.(false);
+  }, [touched, onTouchedChange]);
 
-  const fetchedDeviceOptions = useDeviceOptions({
+  // An unfinished condition is never sent: the dialog says so, and offers no
+  // device until the filter is complete or closed.
+  const filterIncomplete = showAdvancedFilter
+    && firstIncompleteRuleEntry(advancedFilter, DEFAULT_FILTER_FIELDS) !== null;
+  // The label of every device ticked here, kept for when a later list lacks it.
+  const [pickedOptions, setPickedOptions] = useState<ReadonlyMap<string, DeviceOption>>(() => new Map());
+
+  const filteredDeviceOptions = useFilteredDeviceOptions({
+    filter: isOpen && showAdvancedFilter && !filterIncomplete ? advancedFilter : null,
     search: query,
     status: statusFilter === 'all' ? undefined : statusFilter,
     siteId: siteFilter === 'all' ? undefined : siteFilter,
+    osTypes: script.osTypes,
+    orgId,
+  });
+
+  // Behind an advanced filter this list is not shown: it only resolves a
+  // selected device that was never ticked here ("Run again").
+  const fetchedDeviceOptions = useDeviceOptions({
+    search: query,
+    status: showAdvancedFilter || statusFilter === 'all' ? undefined : statusFilter,
+    siteId: showAdvancedFilter || siteFilter === 'all' ? undefined : siteFilter,
     osType: script.osTypes.length === 1 ? script.osTypes[0] : undefined,
     orgId,
-    includeIds: [...selectedDeviceIds],
+    includeIds: [...selectedDeviceIds].filter((id) => !showAdvancedFilter || !pickedOptions.has(id)),
     enabled: devices === undefined && isOpen,
-    limit: 100,
+    limit: showAdvancedFilter ? 1 : 100,
   });
 
   const providedDeviceOptions = useMemo<UseDeviceOptionsResult | null>(() => {
@@ -132,7 +178,6 @@ export default function ScriptExecutionModal({
     const normalizedQuery = query.trim().toLowerCase();
     const options = devices
       .filter((device) => script.osTypes.includes(device.os))
-      .filter((device) => advancedFilterIds === null || advancedFilterIds.has(device.id) || selectedDeviceIds.has(device.id))
       .filter((device) => !normalizedQuery || device.hostname.toLowerCase().includes(normalizedQuery) || selectedDeviceIds.has(device.id))
       .filter((device) => siteFilter === 'all' || device.siteId === siteFilter || selectedDeviceIds.has(device.id))
       .filter((device) => statusFilter === 'all' || device.status === statusFilter || selectedDeviceIds.has(device.id))
@@ -156,9 +201,9 @@ export default function ScriptExecutionModal({
       loadMore: async () => {},
       retry: () => {},
     };
-  }, [advancedFilterIds, devices, query, script.osTypes, selectedDeviceIds, siteFilter, statusFilter]);
+  }, [devices, query, script.osTypes, selectedDeviceIds, siteFilter, statusFilter]);
 
-  const deviceOptions = useMemo<UseDeviceOptionsResult>(() => {
+  const unfilteredDeviceOptions = useMemo<UseDeviceOptionsResult>(() => {
     const source = providedDeviceOptions ?? fetchedDeviceOptions;
     if (providedDeviceOptions || script.osTypes.length === 1) return source;
     const allowed = new Set(script.osTypes);
@@ -168,6 +213,79 @@ export default function ScriptExecutionModal({
     };
   }, [fetchedDeviceOptions, providedDeviceOptions, script.osTypes, selectedDeviceIds]);
 
+  // The list the picker offers. While an advanced filter is on, only its matches
+  // are offered; a selected device that is not among them comes first and is
+  // listed in `selectedOutside`.
+  const { deviceOptions, selectedOutside } = useMemo<{ deviceOptions: UseDeviceOptionsResult; selectedOutside: DeviceOption[] }>(() => {
+    const base = unfilteredDeviceOptions;
+    if (!showAdvancedFilter) return { deviceOptions: base, selectedOutside: [] };
+    let source: UseDeviceOptionsResult = filteredDeviceOptions
+      ?? { ...base, options: [], page: null, state: 'ready', error: null, canSubmit: true };
+    if (filteredDeviceOptions && devices) {
+      // The caller's own list is the bound; its matches are counted once all are read.
+      const provided = new Set(devices.map((device) => device.id));
+      const options = source.options.filter((option) => provided.has(option.id));
+      source = {
+        ...source,
+        options,
+        page: source.page && { ...source.page, total: source.page.hasMore ? source.page.total : options.length },
+        state: source.state === 'ready' && options.length === 0 ? 'empty' : source.state,
+      };
+    }
+
+    const offered = new Set(source.options.map((option) => option.id));
+    const missing = [...selectedDeviceIds].filter((id) => !offered.has(id));
+    const resolved = new Map(base.options.map((option) => [option.id, option]));
+    const outside = missing.flatMap((id) => resolved.get(id) ?? pickedOptions.get(id) ?? []);
+
+    let { state, error, retry } = source;
+    if (outside.length < missing.length && source.canSubmit) {
+      if (base.state === 'loading' || base.state === 'stale') state = 'stale';
+      else if (base.state === 'error') ({ state, error, retry } = base);
+      else state = 'truncated';
+    }
+    return {
+      deviceOptions: {
+        ...source,
+        options: [...outside, ...source.options],
+        state,
+        error,
+        retry,
+        canSubmit: !filterIncomplete && (state === 'ready' || state === 'empty'),
+      },
+      selectedOutside: outside,
+    };
+  }, [devices, filterIncomplete, filteredDeviceOptions, pickedOptions, selectedDeviceIds, showAdvancedFilter, unfilteredDeviceOptions]);
+
+  // Said only of a settled filtered list; "outside" only once all of it is loaded.
+  const filterSettled = filteredDeviceOptions?.canSubmit === true;
+  const allMatchesLoaded = filterSettled && deviceOptions.page?.hasMore === false;
+  const outsideFilterIds = useMemo(
+    () => (filterSettled ? new Set(selectedOutside.map((option) => option.id)) : undefined),
+    [filterSettled, selectedOutside]
+  );
+
+  // Ticked devices outside the filters that the last Select all took out of the selection.
+  const [removedOutside, setRemovedOutside] = useState(0);
+  useEffect(() => setRemovedOutside(0), [advancedFilter, showAdvancedFilter, query, statusFilter, siteFilter, isOpen]);
+
+  const handleSelectedIdsChange = (ids: string[]) => {
+    setRemovedOutside(0);
+    const listed = new Map(deviceOptions.options.map((option) => [option.id, option]));
+    setPickedOptions(new Map(ids.flatMap((id) => {
+      const option = listed.get(id) ?? pickedOptions.get(id);
+      return option ? [[id, option] as const] : [];
+    })));
+    setSelectedDeviceIds(new Set(ids));
+    setShowConfirm(false);
+  };
+
+  const handleSelectAll = (ids: string[]) => {
+    const kept = new Set(ids);
+    handleSelectedIdsChange(ids);
+    setRemovedOutside([...selectedDeviceIds].filter((id) => !kept.has(id)).length);
+  };
+
   // #4172 re-port (spec D4): the status filter defaults to 'online', so a fleet
   // of OS-compatible-but-offline devices renders an empty picker. Saying "no
   // compatible devices — this script requires Windows" there sends the tech off
@@ -175,7 +293,7 @@ export default function ScriptExecutionModal({
   // because the status filter hid compatible devices, blame the filter and
   // offer the reset instead.
   const statusFilterActive = statusFilter !== 'all';
-  const pickerEmpty = deviceOptions.state === 'empty';
+  const pickerEmpty = !showAdvancedFilter && deviceOptions.state === 'empty';
 
   // Legacy `devices`-prop path: main's exact computation — the OS-compatible
   // devices, and how many of them survive the status filter alone (ignoring the
@@ -190,20 +308,19 @@ export default function ScriptExecutionModal({
   }, [devices, script.osTypes, statusFilter]);
 
   // Server-options path: an exact count from a one-row probe with the status
-  // filter lifted. `page.total` is the full match count, so limit 1 is enough,
-  // and `enabled` keeps this to a single extra request on the empty+filtered
-  // path only.
+  // filter lifted. `page.total` is the full match count, so limit 1 is enough.
   //
   // The endpoint takes one `osType`, so a MULTI-OS script cannot narrow the
   // probe (neither can the primary query above, which filters OS client-side
   // after fetching). An un-narrowed total would let us claim N hidden
   // "compatible" devices when none of them can run this script, and the reset
   // would then land the operator on a blank pane. Over-fetching is survivable;
-  // over-asserting is not — so a multi-OS script does not probe at all and
-  // says nothing, leaving the picker's own neutral empty text.
+  // over-asserting is not — so a multi-OS script does not probe at all, and
+  // only the filter itself is named above its list.
   const probeEnabled = devices === undefined
     && isOpen
-    && pickerEmpty
+    && !groupMode
+    && !showAdvancedFilter
     && statusFilterActive
     && script.osTypes.length === 1;
   const unfilteredProbe = useDeviceOptions({
@@ -237,6 +354,22 @@ export default function ScriptExecutionModal({
         ? null
         : probeTotal > 0 ? 'statusFilter' : 'osMismatch';
   const hiddenCompatibleCount = legacyCompatible ? legacyCompatible.count : probeTotal ?? 0;
+
+  // Above a list that is not empty: how many more devices could take the script
+  // but for the status filter. Null: it is on, and the number is not known.
+  const listedCount = deviceOptions.page?.total ?? null;
+  // A chosen device is listed whatever its status, and `total` does not count it.
+  const listedAnyway = deviceOptions.options.filter((device) => device.status !== statusFilter).length;
+  // Behind a search it need not be one that `probeTotal` counts, so there is no number then.
+  const leftOut = devices !== undefined || (query.trim() !== '' && listedAnyway > 0) || probeTotal === null || listedCount === null || showAdvancedFilter
+    ? null
+    : Math.max(0, probeTotal - listedCount - listedAnyway);
+  const probePending = probeEnabled && (unfilteredProbe.state === 'loading' || unfilteredProbe.state === 'stale');
+  const saysLeftOut = statusFilterActive && !pickerEmpty && deviceOptions.options.length > 0
+    && deviceOptions.state !== 'loading' && deviceOptions.state !== 'stale' && !probePending && leftOut !== 0;
+  const statusFilterLabel = statusFilter === 'maintenance'
+    ? t('scriptExecutionModal.status.maintenance')
+    : t(/* i18n-dynamic */ `common:states.${statusFilter}`);
 
   // Initialize parameters with defaults. Runtime parameters only (#3409 PR3):
   // a bound parameter is resolved per target device by the server, so it is
@@ -297,7 +430,7 @@ export default function ScriptExecutionModal({
 
   const handleClearSelection = () => {
     if (groupMode) setSelectedGroupIds([]);
-    else setSelectedDeviceIds(new Set());
+    else handleSelectedIdsChange([]);
   };
 
   const selectedTargetCount = groupMode ? selectedGroupIds.length : selectedDeviceIds.size;
@@ -312,10 +445,17 @@ export default function ScriptExecutionModal({
     [deviceOptions.options, selectedDeviceIds]
   );
   const overGroupCap = groupDeviceCount !== null && groupDeviceCount > MAX_SCRIPT_RUN_TARGETS;
+  const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
+    setParametersEdited(true);
+    // The values were checked when the question was asked; another value is checked and asked about again.
+    setShowConfirm(false);
+    // What was said about the value before is not about this one. While Execute
+    // stays locked, the text is the reason for that and stays too.
+    if (executionState === 'idle') setErrorMessage(undefined);
   };
 
   const validateParameters = (): boolean => {
@@ -329,6 +469,7 @@ export default function ScriptExecutionModal({
   };
 
   const handleExecute = async () => {
+    if (overDeviceCap) return;
     if (!showConfirm) {
       if (!validateParameters()) return;
       if (selectedTargetCount === 0) {
@@ -336,6 +477,7 @@ export default function ScriptExecutionModal({
         return;
       }
       if (overGroupCap) return;
+      setErrorMessage(undefined);
       setShowConfirm(true);
       return;
     }
@@ -363,8 +505,17 @@ export default function ScriptExecutionModal({
       // and the inline admission panel alone doesn't say so. `deliverBy` isn't
       // on the admission contract yet, so this is always the no-expiry copy
       // for now.
-      if (result.targets.some(target => target.delivery === 'queued_offline')) {
-        showToast({ type: 'success', message: t('scriptExecutionModal.toasts.runsWhenOnline') });
+      const waiting = result.targets.filter(target => target.delivery === 'queued_offline').length;
+      if (waiting > 0) {
+        showToast({
+          type: 'success',
+          // For some of them only: the others start at once.
+          message: result.targets.length > 1
+            ? t('scriptExecutionModal.toasts.someRunWhenOnline', {
+              count: waiting, formatted: formatNumber(waiting), total: formatNumber(result.targets.length),
+            })
+            : t('scriptExecutionModal.toasts.runsWhenOnline'),
+        });
       }
       // Keep the modal open when the server attached notes (a refused group,
       // devices dropped for site access): a fully admitted run that silently
@@ -381,7 +532,18 @@ export default function ScriptExecutionModal({
         }, 1500);
       }
     } catch (err) {
-      setExecutionState('transport_error');
+      if (toastUnknownScriptOutcome(err, script.id, t)) {
+        // It may be running. The toast stays and links to the runs; an open
+        // form with the same devices would only invite a second run.
+        setExecutionState('idle');
+        setShowConfirm(false);
+        onClose();
+        return;
+      }
+      // A clear refusal started nothing: the person can correct the form and try
+      // again, through the confirmation. Anything less clear stays final here.
+      const refused = err instanceof ActionError && isClearRefusal(err);
+      setExecutionState(refused ? 'idle' : 'transport_error');
       setErrorMessage(describeScriptExecuteError(err, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
       setShowConfirm(false);
     }
@@ -443,12 +605,14 @@ export default function ScriptExecutionModal({
             <h3 className="text-sm font-semibold">{t('scriptExecutionModal.fields.runAs')}</h3>
             <select
               value={runAs}
+              aria-describedby={mayChooseRunAs ? undefined : 'script-run-as-hint'}
               onChange={e => setRunAs(e.target.value as 'system' | 'user')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-80"
             >
-              <option value="system">{t('scriptExecutionModal.runAs.system')}</option>
-              <option value="user">{t('scriptExecutionModal.runAs.user')}</option>
+              <option value="system" disabled={!mayChooseRunAs && runAs !== 'system'}>{t('scriptExecutionModal.runAs.system')}</option>
+              <option value="user" disabled={!mayChooseRunAs && runAs !== 'user'}>{t('scriptExecutionModal.runAs.user')}</option>
             </select>
+            <RunContextPermissionHint id="script-run-as-hint" />
             <p className="text-xs text-muted-foreground">
               {runAs === 'system'
                 ? t('scriptExecutionModal.runAs.systemDescription')
@@ -577,11 +741,30 @@ export default function ScriptExecutionModal({
               </select>
             </div>
 
+            {sitesForbidden && (
+              <p data-testid="script-run-sites-unread" className="text-xs text-muted-foreground">{t('scriptExecutionModal.errors.sitesForbidden')}</p>
+            )}
+            {onRetrySites && (
+              <ReadFailed message={t('scriptExecutionModal.errors.sitesUnread')} onRetry={onRetrySites} testId="script-run-sites-unread" />
+            )}
+
+            {saysLeftOut && (
+              <p role="status" data-testid="script-run-left-out" className="text-xs text-muted-foreground">
+                {leftOut === null
+                  ? t('scriptExecutionModal.leftOut.some', { status: statusFilterLabel })
+                  : t('scriptExecutionModal.leftOut.counted', { count: leftOut, formatted: formatNumber(leftOut), status: statusFilterLabel })}
+                {' '}
+                <button type="button" onClick={() => setStatusFilter('all')} className="font-medium text-primary hover:underline">
+                  {t('scriptExecutionModal.empty.showAllDevices')}
+                </button>
+              </p>
+            )}
+
             {/* Advanced Filter Toggle */}
             <div>
               <button
                 type="button"
-                onClick={() => setShowAdvancedFilter(!showAdvancedFilter)}
+                onClick={() => { setShowAdvancedFilter(!showAdvancedFilter); setShowConfirm(false); }}
                 className={cn(
                   'inline-flex h-8 items-center gap-2 rounded-md border px-3 text-xs font-medium transition',
                   showAdvancedFilter ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-muted'
@@ -589,32 +772,72 @@ export default function ScriptExecutionModal({
               >
                 <Filter className="h-3 w-3" />
                 {t('scriptExecutionModal.actions.advancedFilters')}
-                {showAdvancedFilter && advancedFilterIds && (
+                {filterSettled && deviceOptions.page && (
                   <span className="rounded-full bg-primary/20 px-1.5 py-0.5 text-[10px]">
-                    {t('scriptExecutionModal.matchCount', { count: advancedFilterIds.size })}
+                    {t('scriptExecutionModal.matchCount', { count: deviceOptions.page.total })}
                   </span>
                 )}
               </button>
               {showAdvancedFilter && (
-                <div className="mt-3">
+                <div className="mt-3" data-testid="script-advanced-filter">
                   <FilterBuilder
                     value={advancedFilter}
-                    onChange={setAdvancedFilter}
+                    onChange={(filter) => { setAdvancedFilter(filter); setShowConfirm(false); }}
                     filterFields={DEFAULT_FILTER_FIELDS}
                     showPreview={false}
                   />
                 </div>
               )}
+              {filterIncomplete && (
+                <p role="status" data-testid="script-advanced-filter-incomplete" className="mt-2 text-xs text-muted-foreground">
+                  {t('scriptExecutionModal.advancedFilter.incomplete')}
+                </p>
+              )}
             </div>
+
+            {allMatchesLoaded && selectedOutside.length > 0 && (
+              <p
+                role="status"
+                data-testid="script-selection-outside-filter"
+                className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+              >
+                {t('scriptExecutionModal.advancedFilter.selectedOutside', { count: selectedOutside.length })}
+              </p>
+            )}
 
             <DeviceOptionPicker
               result={deviceOptions}
               selectedIds={[...selectedDeviceIds]}
-              onSelectedIdsChange={(ids) => setSelectedDeviceIds(new Set(ids))}
+              onSelectedIdsChange={handleSelectedIdsChange}
+              onSelectAll={handleSelectAll}
               search={query}
               onSearchChange={setQuery}
               showSelectAll
+              outsideIds={outsideFilterIds}
+              outsideLabel={allMatchesLoaded
+                ? t('scriptExecutionModal.advancedFilter.outside')
+                : t('scriptExecutionModal.advancedFilter.notLoaded')}
+              errorText={showAdvancedFilter ? deviceOptions.error?.message : undefined}
             />
+
+            {removedOutside > 0 && (
+              <p
+                role="status"
+                data-testid="script-selection-removed"
+                className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+              >
+                {t('scriptExecutionModal.advancedFilter.removedOutside', { count: removedOutside })}
+              </p>
+            )}
+            {overDeviceCap && (
+              <div
+                role="alert"
+                data-testid="device-over-cap"
+                className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {t('scriptExecutionModal.overDeviceCap', { count: selectedDeviceIds.size, max: MAX_SCRIPT_RUN_TARGETS })}
+              </div>
+            )}
 
             {/* #4172: offline-vs-OS disambiguation for the empty picker, shown
                 only where the evidence supports it (`emptyBlame`). The picker
@@ -626,9 +849,7 @@ export default function ScriptExecutionModal({
                 <p>
                   {t('scriptExecutionModal.empty.offlineFiltered', {
                     count: hiddenCompatibleCount,
-                    status: statusFilter === 'maintenance'
-                      ? t('scriptExecutionModal.status.maintenance')
-                      : t(/* i18n-dynamic */ `common:states.${statusFilter}`)
+                    status: statusFilterLabel
                   })}
                 </p>
                 <button
@@ -802,7 +1023,7 @@ export default function ScriptExecutionModal({
               disabled={
                 executionState !== 'idle'
                 || selectedTargetCount === 0
-                || (groupMode ? overGroupCap || groupSummary?.allSkipped === true : !deviceOptions.canSubmit)
+                || (groupMode ? overGroupCap || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit)
               }
               className={cn(
                 'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60',

@@ -1,7 +1,10 @@
-import type { ReactNode } from 'react';
-import type { useTranslation } from 'react-i18next';
+import { Fragment, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { i18n } from '../../lib/i18n';
 import { cn } from '@/lib/utils';
+import { EntityLink } from '../shared/EntityLink';
+import ReadFailed from '../shared/ReadFailed';
+import type { LoadError } from '../shared/states';
 
 /**
  * Small pieces the wizard's steps share (#8313 W6).
@@ -64,17 +67,39 @@ export function Notice({ tone = 'info', testId, children }: { tone?: 'info' | 'w
   );
 }
 
-export function formatCount(value: number): string {
-  return new Intl.NumberFormat(i18n.language || undefined).format(value);
+/** A failed read of the wizard: Retry on a fault, the missing access without one on a refusal. */
+export function ImportReadFailed({ error, message, onRetry, testId, retryTestId = `${testId}-retry`, variant = 'warning' }: {
+  error: LoadError;
+  message: string;
+  onRetry: () => unknown;
+  testId: string;
+  retryTestId?: string;
+  variant?: 'inline' | 'warning';
+}) {
+  const { t } = useTranslation('common');
+  if (error.kind === 'forbidden') {
+    return (
+      <div role="alert" data-testid={testId}
+        className={variant === 'inline' ? 'text-xs text-muted-foreground' : 'rounded-md border border-border bg-muted/50 px-3 py-2 text-sm'}>
+        {message} {t('shared.accessDenied.message')}
+      </div>
+    );
+  }
+  return <ReadFailed variant={variant} message={message} onRetry={onRetry} testId={testId} retryTestId={retryTestId} />;
 }
 
-export function formatBytes(value: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let size = value;
-  let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024;
-    unit += 1;
-  }
-  return `${new Intl.NumberFormat(i18n.language || undefined, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(size)} ${units[unit]}`;
+/** An organization as a link to its record; an id without a known name stays text. */
+export function OrgName({ orgId, nameOf }: { orgId: string; nameOf: (orgId: string) => string }) {
+  const name = nameOf(orgId);
+  return name === orgId ? <>{name}</> : <EntityLink kind="org" id={orgId} name={name} />;
+}
+
+export function OrgNames({ orgIds, nameOf }: { orgIds: string[]; nameOf: (orgId: string) => string }) {
+  return (
+    <>
+      {orgIds.map((orgId, i) => (
+        <Fragment key={orgId}>{i > 0 && ', '}<OrgName orgId={orgId} nameOf={nameOf} /></Fragment>
+      ))}
+    </>
+  );
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,6 +105,21 @@ func (c *dirChain) close() {
 	c.handles = nil
 }
 
+// absentError marks a not-found status as fs.ErrNotExist while keeping the
+// status itself. The walk opens through NtCreateFile, and windows.NTStatus has
+// no Is method, so without this a missing file satisfies errors.Is only on the
+// Unix walk, where the same miss is an ENOENT.
+type absentError struct{ error }
+
+func (e absentError) Unwrap() []error { return []error{e.error, fs.ErrNotExist} }
+
+func reportAbsence(err error) error {
+	if isNotFound(err) {
+		return absentError{err}
+	}
+	return err
+}
+
 // openRelativeComponent is the openat equivalent: name is resolved relative to
 // parent, never from the volume root.
 //
@@ -130,7 +146,7 @@ func openRelativeComponent(parent windows.Handle, name string, access uint32, sh
 	var iosb windows.IO_STATUS_BLOCK
 	if err := windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, oa, &iosb, nil,
 		windows.FILE_ATTRIBUTE_NORMAL, share, disposition, options, 0, 0); err != nil {
-		return windows.InvalidHandle, err
+		return windows.InvalidHandle, reportAbsence(err)
 	}
 	return handle, nil
 }
@@ -583,7 +599,7 @@ var (
 	publishTemporary = renameRelative
 )
 
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader, at *Placement) ([]error, error) {
 	parent := base
 	if dir := filepath.Dir(relative); dir != "." {
 		parent = filepath.Join(base, dir)
@@ -596,6 +612,9 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	}
 	defer chain.close()
 	parentHandle := chain.leaf()
+	if err := at.check(itemAt(parentHandle, filepath.Base(relative))); err != nil {
+		return nil, err
+	}
 
 	var random [12]byte
 	if _, err := rand.Read(random[:]); err != nil {
@@ -618,7 +637,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		// ACCESS_SYSTEM_SECURITY without SeSecurityPrivilege), so retry the
 		// exclusive create once with the base mask, skip Apply (the handle
 		// could not honour it) and report the file as restored with a warning.
-		secWarn = fmt.Errorf("could not reapply security descriptor: %w", err)
+		if sec.Failure != nil {
+			*sec.Failure = err
+		} else {
+			secWarn = fmt.Errorf("could not reapply security descriptor: %w", err)
+		}
 		sec = nil
 		tempHandle, err = createTemporary(parentHandle, tempName, baseTempAccess)
 	}
@@ -657,13 +680,17 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	if err != nil {
 		return nil, fmt.Errorf("open staging file: %w", err)
 	}
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
 	var holeWarn, copyErr error
 	if winAttrs&windows.FILE_ATTRIBUTE_SPARSE_FILE != 0 && sparseWarn == nil {
 		// #6446: the temporary really is sparse now, so recreate the holes
 		// instead of allocating every zero run the source left unallocated.
-		holeWarn, copyErr = copySparse(temp, tempHandle, src)
+		holeWarn, copyErr = copySparse(temp, tempHandle, content)
 	} else {
-		_, copyErr = io.Copy(temp, src)
+		_, copyErr = io.Copy(temp, content)
 	}
 	closeErr := src.Close()
 	if copyErr != nil {
@@ -750,6 +777,8 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		}
 	}
 	committed = true
+	// Only now: a rename can change the identity on FAT volumes.
+	at.placed(itemOf(tempHandle))
 	if removeSource {
 		if err := os.Remove(source); err != nil && !os.IsNotExist(err) {
 			warnings = append(warnings, fmt.Errorf("remove staging file: %w", err))
@@ -864,7 +893,7 @@ func setRenameInformation(handle, parent windows.Handle, name string, class uint
 	copy((*[windows.MAX_LONG_PATH]uint16)(unsafe.Pointer(&info.FileName[0]))[:nameLen/2:nameLen/2], nameUTF16)
 
 	var iosb windows.IO_STATUS_BLOCK
-	return ntSetRenameInformation(handle, &iosb, &buf[0], uint32(len(buf)), class)
+	return reportAbsence(ntSetRenameInformation(handle, &iosb, &buf[0], uint32(len(buf)), class))
 }
 
 // ntSetRenameInformation is the rename syscall itself. It is a variable only so
@@ -917,15 +946,17 @@ func statFile(base, relative string) (os.FileInfo, error) {
 	}
 	chain, err := openVerifiedDir(parent, false, nil, 0)
 	if err != nil {
-		return nil, reportAbsence(err)
+		return nil, err
 	}
 	defer chain.close()
 
 	name := filepath.Base(relative)
+	// Either a file or a directory, as on other platforms: the restore asks
+	// whether an excluded folder already exists. Links are refused below.
 	handle, err := openRelativeComponent(chain.leaf(), name, windows.FILE_READ_ATTRIBUTES,
-		shareFile, windows.FILE_OPEN, ntFileOptions, nil)
+		shareFile, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, nil)
 	if err != nil {
-		return nil, reportAbsence(err)
+		return nil, err
 	}
 	f := os.NewFile(uintptr(handle), filepath.Join(parent, name))
 	defer func() { _ = f.Close() }()
@@ -973,7 +1004,7 @@ type symlinkReparsePayload struct {
 // is created as a directory when the target resolves to one — matching what
 // os.Symlink does, and defaulting to a file link when the target does not exist
 // yet (a dangling link, or one whose target a later pass writes).
-func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, error) {
+func installSymlink(base, relative, linkTarget string, owner *Owner, at *Placement) ([]error, error) {
 	if owner != nil {
 		return nil, errors.New("unix ownership is not applied on Windows")
 	}
@@ -988,6 +1019,9 @@ func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, e
 	defer chain.close()
 	parentHandle := chain.leaf()
 	name := filepath.Base(relative)
+	if err := at.check(itemAt(parentHandle, name)); err != nil {
+		return nil, err
+	}
 
 	// Resume semantics, matching the unix path: an identical link is left
 	// alone, a stale link is replaced, and anything that is NOT a symlink is
@@ -1032,6 +1066,7 @@ func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, e
 		_ = deleteRelativeAny(parentHandle, name)
 		return nil, fmt.Errorf("set link target: %w", err)
 	}
+	at.placed(itemAt(parentHandle, name)) // handle has no right to read attributes
 	return warnings, nil
 }
 
@@ -1306,7 +1341,7 @@ func deleteRelativeAny(parent windows.Handle, name string) error {
 	return fmt.Errorf("could not remove %q", name)
 }
 
-func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *Owner, modTime time.Time) error {
+func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *Owner, modTime time.Time, at *Placement) error {
 	// openVerifiedDir creates each missing component relative to the previous
 	// component's pinned handle and rejects a reparse point at every one, so a
 	// directory entry can never be created through an ancestor an earlier pass
@@ -1319,6 +1354,9 @@ func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 
 	if owner != nil {
 		return errors.New("unix ownership is not applied on Windows")
+	}
+	if err := at.check(itemOf(chain.leaf())); err != nil {
+		return err
 	}
 	// Windows has no Unix directory mode; the DACL is the equivalent and a
 	// restored tree inherits the destination's, which is what an operator
@@ -1334,6 +1372,7 @@ func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 			return fmt.Errorf("apply directory modification time: %w", err)
 		}
 	}
+	at.placed(itemOf(chain.leaf()))
 	return nil
 }
 
@@ -1380,4 +1419,25 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	}
 	defer chain.close()
 	return sec.Apply(uintptr(chain.leaf()))
+}
+
+func openRegularAt(base *os.File, name string, writable bool) (*os.File, error) {
+	access := uint32(windows.GENERIC_READ)
+	if writable {
+		access |= windows.GENERIC_WRITE
+	}
+	h, err := openRelativeComponent(windows.Handle(base.Fd()), name, access, shareFile, windows.FILE_OPEN, ntFileOptions, nil)
+	if err != nil {
+		return nil, err
+	}
+	var info windows.ByHandleFileInformation
+	err = windows.GetFileInformationByHandle(h, &info)
+	if err == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		err = fmt.Errorf("%q is a reparse point", name)
+	}
+	if err != nil {
+		_ = windows.CloseHandle(h)
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), filepath.Join(base.Name(), name)), nil
 }

@@ -42,6 +42,19 @@ export function validateVendorUrl(
   return { ok: true, url };
 }
 
+/**
+ * A per-tenant API host as the vendor listed it, checked before it is stored or
+ * called. `null` = the vendor sent none (a single-host vendor).
+ */
+export function checkTenantHost(
+  apiHost: string | null,
+  allowlist: readonly string[],
+): { ok: true; apiHost: string | null } | { ok: false; error: string } {
+  if (!apiHost) return { ok: true, apiHost: null };
+  const checked = validateVendorUrl(apiHost, allowlist);
+  return checked.ok ? { ok: true, apiHost } : { ok: false, error: `api_host rejected: ${checked.reason}` };
+}
+
 export function createGuardedFetch(
   allowlist: readonly string[],
   opts: { maxBytes?: number; timeoutMs?: number; fetchImpl?: typeof safeFetch } = {},

@@ -15,7 +15,7 @@ The Security module provides continuous visibility into the security posture of 
 
 ## Admin IP Allowlist
 
-Partner admins can restrict dashboard access to specific source IP addresses or CIDR ranges from **Settings -> Security -> IP Allowlist**. The allowlist is partner-level: once configured, authenticated dashboard requests and password login attempts for that partner are checked before access continues. Agent endpoints use separate agent authentication and are not affected.
+Partner admins can restrict dashboard access to specific source IP addresses or CIDR ranges from **Settings → Partner → Security → IP Allowlist**. The allowlist is partner-level: once configured, authenticated dashboard requests and password login attempts for that partner are checked before access continues. Agent endpoints use separate agent authentication and are not affected.
 
 The allowlist requires working proxy trust. In production, set `TRUST_PROXY_HEADERS=true` and configure `TRUSTED_PROXY_CIDRS` so the API trusts only your reverse proxy hop, such as Caddy behind [Cloudflare Tunnel](/deploy/cloudflare-tunnel/). If Breeze cannot determine a trusted client IP, the allowlist fails open and reports inactive status instead of creating a false lockout guarantee. See [Environment Variables](/deploy/environment/) for the proxy trust and `IP_ALLOWLIST_ENFORCEMENT_MODE` settings.
 
@@ -34,7 +34,7 @@ The agent reports a `SecurityStatus` payload on each heartbeat. The payload incl
 | **`provider`** | Normalized security provider identifier (e.g. `windows_defender`, `bitdefender`) |
 | **`providerVersion`** | Version string of the installed AV product |
 | **`definitionsVersion`** | Virus definition / signature version |
-| **`definitionsDate`** | Timestamp of the most recent definitions update |
+| **`definitionsDate`** | Timestamp of the most recent definitions update. On Windows with Microsoft Defender as the provider, this is the date of Defender's own signature update (agent 0.133.0+). Older agents reported a Windows Security Center product timestamp instead, which could make current definitions look stale |
 | **`realTimeProtection`** | Whether real-time scanning is active. `null` when the agent could not read it (collection failed or never reported); the UI shows **Unknown** and the device is not counted as protected or unprotected |
 | **`lastScan`** | Timestamp of the most recent completed scan |
 | **`lastScanType`** | Type of last scan: `quick`, `full`, or `custom` |
@@ -42,7 +42,7 @@ The agent reports a `SecurityStatus` payload on each heartbeat. The payload incl
 | **`firewallEnabled`** | Whether the host firewall is active. `null` when the agent could not read it; shown as **Unknown** |
 | **`firewallStatus`** | `enabled`, `disabled` or `unsupported`, as the agent reports it. Omitted when the read failed. The API does not store this field yet, so an `unsupported` host shows as **Unknown** |
 | **`firewallStatusReason`** | Why a host is `unsupported`: `no_firewall_tool` (ufw, firewalld, nftables and iptables are all absent) or `permission` (the agent may not read the ruleset) |
-| **`encryptionStatus`** | Disk encryption state: `encrypted`, `partial`, or `unencrypted` |
+| **`encryptionStatus`** | Disk encryption state: `encrypted`, `partial`, or `unencrypted`; `unknown` when the agent could not read it, shown as **Unknown** and never as Unencrypted. On Windows the state and the volumes are read apart: when only the state failed, the BitLocker volumes decide (none protected is Unencrypted, some is Partial, all is Encrypted) |
 | **`encryptionDetails`** | Per-volume encryption breakdown (method, mount point, protection status) |
 | **`localAdminSummary`** | Local administrator account inventory with issue flags |
 | **`passwordPolicySummary`** | Password policy settings (min length, complexity, lockout, history) |
@@ -64,13 +64,13 @@ The agent reports a `SecurityStatus` payload on each heartbeat. The payload incl
     - **Firewall**: `socketfilterfw --getglobalstate`. Before macOS 15, `defaults read com.apple.alf globalstate` runs first
     - **Encryption**: `fdesetup status` detects FileVault state
     - **Local admins**: `dscl . -read /Groups/admin GroupMembership` lists admin group members
-    - **Password policy**: `pwpolicy -getglobalpolicy` parses min chars, complexity, lockout, and history
+    - **Password policy**: `pwpolicy -getglobalpolicy` parses min chars, complexity, max age, lockout, and history. The agent sends no max age when passwords never expire, so a missing one fails the 90-day check
   </TabItem>
   <TabItem label="Linux">
     - **Firewall**: Checks `ufw status`, then `firewall-cmd --state` and `systemctl is-active firewalld`, then reads the kernel ruleset with `nft list ruleset` and `iptables -S INPUT`. The full `iptables -S` is read only when INPUT jumps to other chains. A ruleset counts as enabled when it has a drop policy on input, or a drop or reject rule on input or in a chain input jumps to. Both rulesets are read, because iptables-legacy rules do not appear in `nft list ruleset`
     - **Encryption**: `lsblk -J` walks the block device tree looking for `crypt` type entries (LUKS)
     - **Local admins**: `getent group sudo` or `getent group wheel` enumerates privileged group members
-    - **Password policy**: Parses `/etc/login.defs` for min length and max age, checks PAM modules for complexity, and reads `/etc/security/faillock.conf` for lockout threshold
+    - **Password policy**: Parses `/etc/login.defs` for min length and max age, checks PAM modules for complexity, and reads `/etc/security/faillock.conf` for lockout threshold. The agent sends complexity only when a PAM file names `pam_pwquality` or `pam_cracklib`, so a missing one fails the check. Password history is not read and shows as Unknown
   </TabItem>
 </Tabs>
 
@@ -110,15 +110,15 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 **Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and working detected threats without leaving the browser. It has three tabs:
 
-- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Below that, **Active Scans** shows what's currently queued or running, and **Scan History** lists the most recent completed and failed runs with their result and duration.
-- **Threats** — a filterable list of detected threats (by status, severity, device) across the fleet. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
+- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
+- **Threats** — a list of detected threats across the fleet. Filter it by severity, status, category, device and the day of detection, or search it; the filters and the page are in the address, so you can share it. The **Threats** page (`/security/vulnerabilities`) has the same filters. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
 - **Sweeps** — run a detection rule set across many devices at once and follow the progress, cancel it, or open a group of sweeps by its link. See [IOC sweeps](#ioc-sweeps).
 
 <Aside type="note">
   Before v0.116.0, quarantine and restore were reachable only through the API (see [Threat Actions](#threat-actions) below) — a quarantined threat had no UI path to restore it. The Threats tab closes that gap.
 </Aside>
 
-Quarantine, Remove and Restore send a command to the device; they do not change the threat on their own. Since v0.117.0 the threat keeps its current status until the agent reports the result, and only then shows **quarantined**, **removed** or **allowed**. If the device is offline, the threat keeps its previous status until the device comes back and runs the command. Earlier versions changed the status as soon as the action was queued, so a threat on an offline device could show as quarantined when nothing had happened on the device.
+Quarantine, Remove and Restore send a command to the device; they do not change the threat on their own. Since v0.117.0 the threat keeps its current status until the agent reports the result, and only then shows **Quarantined**, **Removed** or **Restored**. If the device is offline, the threat keeps its previous status until the device comes back and runs the command. Earlier versions changed the status as soon as the action was queued, so a threat on an offline device could show as quarantined when nothing had happened on the device.
 
 ### Auto-quarantine runs under an approving user
 
@@ -243,7 +243,7 @@ A scan counts as degraded when it completed or timed out on the legacy engine, o
 
 ### AI assistant and MCP
 
-The AI assistant and MCP clients use the `ioc_hunt` tool: listing rule sets, previewing, listing and checking sweeps are Tier 1 and need no approval; cancelling a sweep is Tier 2; starting a sweep and importing IOCs are Tier 3 and need an approved action (see [AI features](/features/ai/) and [MCP server](/features/mcp-server/)). A sweep started by the assistant is supervised up to 25 expected devices, and above 25 it needs a second approver. An assistant sweep covers one organization at a time. Importing IOCs adds them to a rule set and publishes it; importing into a set that has auto-quarantine turned on is refused. `ioc_hunt` is not part of any AI agent's tool catalog.
+The AI assistant and MCP clients use the `ioc_hunt` tool: listing rule sets, previewing, listing and checking sweeps are Tier 1 and need no approval; cancelling a sweep is Tier 2; starting a sweep and importing IOCs are Tier 3 and need an approved action (see [AI features](/features/ai/) and [MCP server](/features/mcp-server/)). As in the dashboard, previewing, starting and cancelling a sweep need the `devices:execute` permission. A sweep started by the assistant is supervised up to 25 expected devices, and above 25 it needs a second approver. An assistant sweep covers one organization at a time. Importing IOCs adds them to a rule set and publishes it; importing into a set that has auto-quarantine turned on is refused. `ioc_hunt` is not part of any AI agent's tool catalog.
 
 ### Audit events
 
@@ -284,9 +284,12 @@ Each threat progresses through a status lifecycle:
 |--------|-----------|-------------|
 | **Active** | `detected`, `failed` | Threat is present and unresolved |
 | **Quarantined** | `quarantined` | Threat file moved to an isolated quarantine directory |
-| **Removed** | `removed`, `allowed` | Threat file deleted or explicitly allowed |
+| **Removed** | `removed` | Threat file deleted |
+| **Restored** | `allowed` | Threat file moved from quarantine back to where the threat was found |
 
 ### Threat Actions
+
+Quarantine, Remove and Restore need the `devices:execute` permission, and a session signed in with multi-factor authentication when your MFA policy requires it. Without it the API answers `403` with the code `MFA_REQUIRED` and sends nothing to the device.
 
 You can take action on detected threats directly from the API:
 
@@ -297,11 +300,42 @@ POST /security/threats/{threatId}/quarantine
 # Permanently remove a threat
 POST /security/threats/{threatId}/remove
 
-# Restore a quarantined threat (mark as allowed)
+# Restore a quarantined threat (moves the file back, then the threat is restored)
 POST /security/threats/{threatId}/restore
 ```
 
-Each action queues a command to the agent and updates the threat status in the database. The quarantine directory defaults to:
+Each action queues a command to the agent. The threat status changes when the agent has reported the result.
+
+Quarantine and Remove are for active threats. For a threat that is already quarantined, removed or restored, the API answers `409` with the code `THREAT_NOT_ACTIVE` and queues nothing.
+
+Restore moves the file from the place the device reported when it quarantined the file back to the place the threat was found at. It needs agent v0.134.0 or later. It answers `409` and queues nothing in these cases:
+
+| Code | Meaning |
+|------|---------|
+| `THREAT_NOT_QUARANTINED` | The threat is not in quarantine, so there is no file to restore |
+| `RESTORE_AGENT_UPDATE_REQUIRED` | The agent on the device is older than v0.134.0. Update the agent, then restore the file. `minAgentVersion` in the answer names the version |
+| `QUARANTINED_FILE_LOCATION_UNKNOWN` | Breeze has no record of where the device keeps the file. The file stays in quarantine on the device |
+
+When the agent restores a file:
+
+- It never overwrites. If something else exists at the original place, the file stays in quarantine.
+- It writes only to the folder the file came from. If a folder on that path is now a symbolic link, or on Windows a junction or another reparse point (this includes OneDrive folders), the file stays in quarantine.
+- On macOS and Linux the file gets back the owner and mode it had. On Windows it gets the access list of its folder. A file that was quarantined by an agent before v0.134.0, or to another folder than the default quarantine directory, comes back readable only by the agent's own account.
+- The file appears under its name only when it is complete, and the copy in quarantine is removed only after that. When a restore was interrupted, for example by a restart, choose **Restore** again. If the file is in its place by then, with the content the agent recorded, the agent leaves it as it is and finishes the restore.
+- On a volume without hard links, such as FAT or exFAT, the file has its name from the start, so an interrupted restore can leave an incomplete file there. The agent does not replace it. Move or delete it, then choose **Restore** again.
+- The agent keeps a record (`.bqz.json`) beside each quarantined copy. When only the record is missing, the copy stays in quarantine and the file is not restored. When the copy and the record are both gone, the agent says so and the threat keeps its status: an earlier restore may have finished without its result reaching Breeze, so look for the file at its original place.
+
+One file can match several rules and appear as several threats. When the file is restored, all of them change to **Restored**.
+
+Quarantine and Remove also refuse a path that leads through a symbolic link or a junction. All three accept a link that is the system's own on macOS and Linux: one directly in `/` that belongs to root, such as `/home` leading to `/var/home`.
+
+A restore that waits for an offline device is checked again when the device takes it. When the agent there is older than v0.134.0 by then, the restore is cancelled, the file stays in quarantine and the threat's page says so.
+
+When the device could not carry out an action, the threat keeps its status and its page shows the reason the device gave. `GET /security/threats/{threatId}/details` returns it as `lastActionFailure`. When automatic quarantine left a file in place, the threat stays **detected** and the page shows the reason under **Auto-quarantine failed** (`rule.quarantineError`, agent v0.134.0 or later).
+
+On Windows and macOS, quarantining a threat by hand to the default directory needs agent v0.129.0 or later. An earlier agent refuses the request and the threat keeps its status.
+
+The quarantine directory defaults to:
 
 | Platform | Path |
 |----------|------|
@@ -335,7 +369,7 @@ POST /security/scan/{deviceId}
 | **`full`** | Comprehensive scan of all major system locations (entire drives on Windows, `/Applications`, `/Library`, `/Users` on macOS, `/` tree on Linux) |
 | **`custom`** | Scans only the paths specified in the `paths` array |
 
-Custom scan paths, here and in IOC sweeps, must be absolute paths such as `/var/log` or `C:\Logs`, naming a folder or a file; UNC paths, device-namespace paths, relative paths, and devices or pipes are refused, by the API and by the agent. On Windows, a folder at which another volume is mounted (for example a disk mounted at `C:\Data\Archive`) is scanned as that volume, and the protected locations are judged from that volume's root, as they would be at its drive letter; junctions and links to other folders are refused. Every scan, including quick and full scans, leaves alone the agent's own folders (configuration, and on Linux the data folder `/var/lib/breeze`) and the system credential stores (for example `/etc/shadow`, `/etc/sudoers.d`, `/Library/Keychains` and each user's `Library/Keychains` on macOS, the registry credential hives on Windows), matched at the top of the system volume and at the top of any other mounted volume (for example a mounted backup disk or a container's root filesystem), and files whose names mark them as credential stores (`.env`, browser password and cookie databases, SSH private keys, cloud CLI credentials, keychain files). A custom path inside one of those locations is refused. Folders elsewhere on a volume that merely share such a name are scanned. A second name (hard link) of one of the fixed protected files, meaning the system credential stores and the agent's configuration and key files, on the system volume or at the root of a mounted volume, is not read; the file-name rules apply to the name a file is reached by. Protected files are never quarantined automatically; a match on one is reported as not quarantined. A file the system will not let the scan open (access denied, a lock, or another antivirus product blocking it) is counted as a failed file and the scan continues; files over the size limit are not opened.
+Custom scan paths, here and in IOC sweeps, must be absolute paths such as `/var/log` or `C:\Logs`, naming a folder or a file; UNC paths, device-namespace paths, relative paths, and devices or pipes are refused, by the API and by the agent. On Windows, a folder at which another volume is mounted (for example a disk mounted at `C:\Data\Archive`) is scanned as that volume, and the protected locations are judged from that volume's root, as they would be at its drive letter; junctions and links to other folders are refused. Quarantine, Remove and Restore do not work on a file on such a mounted volume, and automatic quarantine reports the threat as not quarantined, with this reason; handle the file on the computer itself. Every scan, including quick and full scans, leaves alone the agent's own folders (configuration, and on Linux the data folder `/var/lib/breeze`) and the system credential stores (for example `/etc/shadow`, `/etc/sudoers.d`, `/Library/Keychains` and each user's `Library/Keychains` on macOS, the registry credential hives on Windows), matched at the top of the system volume and at the top of any other mounted volume (for example a mounted backup disk or a container's root filesystem), and files whose names mark them as credential stores (`.env`, browser password and cookie databases, SSH private keys, cloud CLI credentials, keychain files). A custom path inside one of those locations is refused. Folders elsewhere on a volume that merely share such a name are scanned. A second name (hard link) of one of the fixed protected files, meaning the system credential stores and the agent's configuration and key files, on the system volume or at the root of a mounted volume, is not read; the file-name rules apply to the name a file is reached by. Protected files are never quarantined automatically; a match on one is reported as not quarantined. A file the system will not let the scan open (access denied, a lock, or another antivirus product blocking it) is counted as a failed file and the scan continues; files over the size limit are not opened.
 
 The scan is queued as a `SECURITY_SCAN` command to the agent. The response returns a scan record with status `queued` and a `202 Accepted` status code.
 
@@ -344,7 +378,7 @@ The scan is queued as a `SECURITY_SCAN` command to the agent. The response retur
 | Status | Description |
 |--------|-------------|
 | **`queued`** | Scan command sent to the agent, waiting for execution |
-| **`running`** | Agent is actively scanning |
+| **`running`** | The scan was handed to the device. While the device has not picked it up, `waitingForDevice` is `true` in `GET /security/scans/:deviceId` |
 | **`completed`** | Scan finished; results include `threatsFound` count and `durationSeconds` |
 | **`failed`** | Scan encountered an error |
 | **`cancelled`** | The scan was stopped before it ran, for example when its sweep was cancelled |
@@ -357,6 +391,12 @@ GET /security/scans/{deviceId}?scanType=quick&status=completed&startDate=2026-02
 ```
 
 Returns paginated scan history for the device, filterable by `scanType`, `status`, and date range.
+
+```bash
+GET /security/scans?state=ended&orgId={orgId}&page=1&limit=25
+```
+
+Returns the scans of all devices you can see, newest first, with the name of each device and its organization (`orgName`). Filter by `state` (`active` for queued or running, `ended` for the rest), `deviceId` and `orgId`. The answer has the same `pagination` as the other lists, and `asOf`, the moment it was read: send it back as `asOf` with the next pages, and scans that start or end meanwhile neither repeat a row nor leave one out of the `ended` list. The devices are those of the device list: decommissioned devices, Quick Support sessions and devices waiting in an unassigned holding organization are left out, and the scans of a device that moved to another organization are listed under its present one.
 
 <Aside>
   On Windows, the scan also triggers a Microsoft Defender scan (`Start-MpScan`) alongside the Breeze agent's own signature scan, giving you dual-layer detection.
@@ -432,8 +472,10 @@ The admin audit identifies three categories of risk in local administrator accou
 | Issue Type | Description |
 |------------|-------------|
 | **`default_account`** | Built-in administrator accounts that are still enabled |
-| **`weak_password`** | Admin accounts with passwords older than 180 days |
+| **`weak_password`** | Admin accounts with passwords older than 180 days. While no device sends the age of a password, the page shows **Not reported** |
 | **`stale_account`** | Admin accounts with no login activity in 90+ days |
+
+A device that never sent its administrator list is **Not reported**, in the row, the summary and the filter (`issue=not_reported`). It is not counted as a device without issues.
 
 ### Compliance Trend Tracking
 
@@ -453,10 +495,12 @@ The recommendations engine analyzes posture data across the fleet and generates 
 
 <Steps>
 1. The engine loads the latest posture snapshots for all devices in the organization.
-2. For each security factor, it counts devices scoring below the target threshold (e.g. AV health below 80, firewall below 90).
+2. For each security factor, it counts devices scoring below the target threshold (e.g. AV health below 80, firewall below 90). A device that did not send the value a factor needs is not affected: it is counted as **No data** for that category. A device with an open threat is always affected for antivirus, and one whose agent left a failing password setting out is affected for the password policy.
 3. If any devices are affected, a recommendation is generated with priority scaled to the percentage of the fleet impacted.
 4. Recommendations are sorted by priority (critical first), then by affected device count.
 </Steps>
+
+The page shows how many devices have no data for at least one category, how many per category, and on each recommendation the number beside the affected devices. The posture score itself still uses a neutral stand-in for a missing value.
 
 ### Recommendation Categories
 
@@ -492,6 +536,8 @@ Each recommendation can be in one of three states:
 | **`open`** | Active recommendation requiring attention |
 | **`completed`** | Marked as resolved by an administrator |
 | **`dismissed`** | Acknowledged but not acted upon |
+
+A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.
 
 Completing or dismissing a recommendation creates an audit log entry. To mark a recommendation:
 
@@ -530,15 +576,17 @@ GET /security/dashboard?orgId={orgId}
 | `activeThreats` | Threats in `active` status |
 | `quarantinedThreats` | Threats currently quarantined |
 | `removedThreats` | Threats that have been removed |
-| `securityScore` | Fleet-wide average posture score (0-100) |
+| `restoredThreats` | Threats whose file was restored from quarantine |
+| `securityScore` | Fleet-wide average posture score (0-100); `null` when no device was measured yet |
 | `providers` | AV provider distribution with device counts and coverage percentages |
 | `antivirus` | Real-time protection counts: `protected`, `unprotected`, and `unknown` (state could not be read) |
 | `firewall` | Firewall counts: `enabled`, `disabled`, and `unknown` |
 | `firewallEnabled` / `firewallDisabled` | Firewall state counts (devices with an unknown state are in neither) |
 | `encryption` | BitLocker and FileVault enabled counts |
-| `passwordPolicyCompliance` | Average password policy factor score |
+| `passwordPolicyCompliance` | Percentage of compliant devices among the measured ones (compliant or non-compliant), as on the **Password Policy** page; `null` when none was measured |
+| `passwordPolicy` | The device counts behind it: `total`, `compliant`, `nonCompliant`, `unknown`, `notReported`, and `compliancePercent` |
 | `adminAudit` | Summary of default/weak/stale admin account issues with top affected devices |
-| `recommendations` | Top security recommendations with priority and category |
+| `recommendations` | Top open security recommendations with priority and category; completed and dismissed ones are left out |
 | `trend` | 30-day score trend as timestamp/score data points |
 
 `protectedDevices`, `atRiskDevices` and `unprotectedDevices` measure overall posture risk (falling back to per-device status when no posture snapshot exists), not antivirus coverage: a device with real-time protection on still counts as at risk when its posture score is below 85. For antivirus coverage, read the `antivirus` block. The **Antivirus** page tiles and the **Security** overview card both use it: the total is `protected + unprotected + unknown`, and coverage is `protected` divided by that total.
@@ -551,7 +599,7 @@ For a detailed per-factor breakdown, use the score breakdown endpoint:
 GET /security/score-breakdown
 ```
 
-Returns each posture component with its score, weight, status (`good`/`warning`/`critical`), and the count of affected devices below the threshold.
+Returns each posture component with its score, weight, status (`good`/`warning`/`critical`), and the count of affected devices below the threshold (`affectedDevices`). A device that sent no data for a component is not affected: `noDataDevices` counts those. A component that no device sent data for has the score `null`, and so has `overallScore` when no device was measured.
 
 ---
 
@@ -561,7 +609,9 @@ Breeze tracks disk-encryption status across your fleet and can **escrow** each d
 
 ### Encryption overview
 
-The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail), status (Encrypted, Partial, Unencrypted), and whether a recovery key has been escrowed. An **Unknown** tile counts those devices. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
+The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail, or the state itself could not be read), status (Encrypted, Partial, Unencrypted, Unknown), and whether a recovery key has been escrowed. **Unknown** is a device that sent a security report without an encryption reading; a device that never sent a report is **Not reported**. Neither counts as Unencrypted: each has its own tile and one-click filter, and the CSV export uses the same words. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
+
+On the **Password Policy** page a device is **Non-compliant** only when a setting was read and failed. A device with no failed setting whose report has no reading for one is **Unknown**, and **Details** marks each such setting **Unknown** rather than **Fail**. A setting the agent leaves out because it is zero or off (the maximum age on macOS, complexity on Linux) was read, and fails. A device that never sent a report is **Not reported**. The compliance percentage is of the devices that are compliant or non-compliant; with none, the page shows a dash and the API answers `compliancePercent: null`. The password card on the **Security** overview shows the same percentage, and how many devices sent no data.
 
 ### Recovery keys on a device
 
@@ -662,10 +712,11 @@ All security endpoints require authentication and are scoped to `organization`, 
 | `GET` | `/security/status/:deviceId` | Get security status for a specific device |
 | `GET` | `/security/threats` | List all detected threats (filterable by severity, status, category, provider, date range) |
 | `GET` | `/security/threats/:deviceId` | List threats for a specific device |
-| `POST` | `/security/threats/:id/quarantine` | Quarantine a detected threat |
-| `POST` | `/security/threats/:id/remove` | Remove a detected threat |
-| `POST` | `/security/threats/:id/restore` | Restore a quarantined threat |
+| `POST` | `/security/threats/:id/quarantine` | Quarantine a detected threat. Needs `devices:execute`, and MFA when your MFA policy requires it |
+| `POST` | `/security/threats/:id/remove` | Remove a detected threat. Needs `devices:execute`, and MFA when your MFA policy requires it |
+| `POST` | `/security/threats/:id/restore` | Restore the file of a quarantined threat; `409` when the threat is not in quarantine, the agent is older than v0.134.0, or the place of the file is not known. Needs `devices:execute`, and MFA when your MFA policy requires it |
 | `POST` | `/security/scan/:deviceId` | Trigger an on-demand security scan |
+| `GET` | `/security/scans` | List the scans of all devices, newest first (filterable by `state`, `deviceId` and `orgId`, paginated). Needs `devices:read` |
 | `GET` | `/security/scans/:deviceId` | List scan history for a device |
 | `POST` | `/security/sweeps/preview` | Preview an IOC sweep: device count per organization, rule-set versions, skipped devices and a `previewDigest`. Writes nothing. Needs `devices:execute` |
 | `POST` | `/security/sweeps` | Start an IOC sweep; the body is the preview request plus the `previewDigest`. Needs `devices:execute`. Errors: `SWEEP_SCOPE_CHANGED`, `SWEEP_ALREADY_RUNNING`, `TOO_MANY_ACTIVE_SWEEPS`, `MFA_REQUIRED`, `RATE_LIMITED`, `SWEEP_TOO_LARGE`, `NO_ELIGIBLE_DEVICES`, `RULE_SET_NOT_FOUND`, `RULE_SET_NOT_PUBLISHED`, `ORG_OUT_OF_SCOPE`, `SITE_OUT_OF_SCOPE`, `DEVICE_OUT_OF_SCOPE` |
@@ -704,7 +755,7 @@ The agent could not detect a known AV provider. Common causes:
 
 ### Encryption status shows `unknown`
 
-The agent failed to query the encryption subsystem. Check:
+The agent failed to query the encryption subsystem, and on Windows the volumes did not settle it. Check:
 
 - **Windows**: Ensure the device has BitLocker support and the `Get-BitLockerVolume` cmdlet is available. Requires admin privileges.
 - **macOS**: Ensure `fdesetup` is accessible. The agent runs `fdesetup status` which requires appropriate permissions.

@@ -535,6 +535,8 @@ describe('partner desired-configuration material watermarks', () => {
       rebootAllowDeferral: false, rebootMaxDeferrals: 3, rebootDeferralMinutes: 60,
       // #8030: unset restart-prompt text exports as null.
       rebootPromptTitle: null, rebootPromptBody: null, rebootPromptButton: null,
+      // #12321: off by default.
+      rebootSuspendBitLocker: false,
       exclusiveWindowsUpdate: false,
     });
     expect(settings.maintenance).toEqual({

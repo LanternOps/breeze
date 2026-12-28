@@ -21,7 +21,7 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { db } from '../db';
 import { createExecutionTargetScan } from './executionTargetGating';
-import { judgePartnerGroupTargets, readPartnerGroupMembers } from './partnerGroupTargets';
+import { judgePartnerGroupTargets, readPartnerGroupMembers, readPartnerOwnerOrgIds } from './partnerGroupTargets';
 
 const dialect = new PgDialect();
 
@@ -200,5 +200,27 @@ describe('readPartnerGroupMembers', () => {
     expect(params).toContainEqual([D1]);
     expect(params).not.toContainEqual([D1, D2]);
     expect(params).not.toContainEqual([D2]);
+  });
+});
+
+describe('readPartnerOwnerOrgIds (#14682)', () => {
+  const ORG_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  function queueOrgs(ids: string[]) {
+    const where = vi.fn((condition: unknown) => { ownerWheres.push(condition); return Promise.resolve(ids.map((id) => ({ id }))); });
+    vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where }) } as never);
+  }
+
+  it('onlyOrgId adds that organization to the predicate; without it the predicate is unchanged', async () => {
+    queueOrgs([ORG_A]);
+    expect(await readPartnerOwnerOrgIds(P1, { onlyOrgId: ORG_A })).toEqual([ORG_A]);
+    const narrowed = dialect.sqlToQuery(ownerWheres[0] as SQL);
+    expect(narrowed.params).toEqual(expect.arrayContaining([P1, ORG_A]));
+    expect(narrowed.sql).toMatch(/"organizations"\."id" = \$\d/);
+
+    queueOrgs([ORG_A]);
+    await readPartnerOwnerOrgIds(P1);
+    const whole = dialect.sqlToQuery(ownerWheres[1] as SQL);
+    expect(whole.params).not.toContain(ORG_A);
+    expect(whole.sql).not.toMatch(/"organizations"\."id" = /);
   });
 });

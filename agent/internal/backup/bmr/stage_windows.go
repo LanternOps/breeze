@@ -8,9 +8,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+)
+
+// Windows has no such flags: openNoLink looks at the file after opening it.
+const noFollow, noBlock = 0, 0
+
+// Setters for a restored file that pinRestored holds open: nothing can take
+// its name meanwhile, because the handle does not share deletion. Vars for
+// tests.
+var (
+	chmodRestored   = func(_ *os.File, path string, mode os.FileMode) error { return chmodFile(path, mode) }
+	chtimesRestored = func(_ *os.File, path string, t time.Time) error { return chtimesFile(path, t, t) }
 )
 
 // stagingSDDL is the staging file's descriptor: a protected DACL granting
@@ -264,6 +276,14 @@ func stagingLeftoverOwned(path string, _ os.FileInfo) bool {
 // recorded mode (on Windows only the read-only bit) and then the Windows
 // attributes, last, since ReadOnly would block the steps before it.
 func applyPublishedAttributes(targetPath string, file manifestFile) []string {
+	if file.Mode == 0 && file.WinAttrs == 0 {
+		return nil
+	}
+	f, err := pinRestored(targetPath, nil)
+	if err != nil {
+		return []string{fmt.Sprintf("could not reapply mode and attributes: %s", err.Error())}
+	}
+	defer func() { _ = f.Close() }() // Read-only.
 	var out []string
 	if file.Mode != 0 {
 		if err := chmodFile(targetPath, os.FileMode(file.Mode).Perm()); err != nil {

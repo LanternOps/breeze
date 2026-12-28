@@ -273,7 +273,7 @@ const BUCKET_MATCHERS = {
     s.includes('from "config_policy_assignments"') && s.includes('left join "config_policy_effective_feature_links"'),
   perFeatureAssignmentRead: (s: string) =>
     s.includes('"config_policy_assignments"') && !s.includes('left join "config_policy_effective_feature_links"'),
-  // Monitoring's raw-link secondaries (intervals, attachments, replace links) and definitions.
+  // Monitoring's raw-link secondaries (intervals, attachments) and definitions.
   monitoringSecondary: (s: string) =>
     s.includes('from "config_policy_feature_links"') || s.includes('from "monitor_definitions"'),
   onedriveRead: (s: string) =>
@@ -593,7 +593,10 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   'POST /agents/:id/process-sample': { transactions: 2, statements: 8 },
   'PUT /agents/:id/security/status': { transactions: 2, statements: 10 },
   'PUT /agents/:id/sessions': { transactions: 2, statements: 11 },
-  'PUT /agents/:id/software': { transactions: 3, statements: 23 },
+  // #8959 W3b: 23 -> 25. An accepted complete report adds the savepoint and
+  // one indexed read of the device's uninstalled removal targets (none in a
+  // steady state), and writes nothing.
+  'PUT /agents/:id/software': { transactions: 3, statements: 25 },
   // #13090 W01b: 12 -> 14 for per-volume disk history. A steady-state report
   // (its UTC day already recorded) adds the recording savepoint and one
   // indexed catalog read, and writes nothing.
@@ -1312,7 +1315,7 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     const device = await enrollDevice(org, 'collector');
     const raw = getTestDb();
     const [integration] = await raw.insert(unifiIntegrations)
-      .values({ partnerId: org.partnerId, apiKeyEncrypted: 'test-cloud-key' })
+      .values({ partnerId: org.partnerId })
       .returning({ id: unifiIntegrations.id });
     await raw.insert(unifiCollectors).values({
       integrationId: integration!.id, orgId: org.orgId, siteId: org.siteId,

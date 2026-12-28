@@ -10,6 +10,8 @@ afterEach(() => __setReviewedGroupsExecuteForTest(null));
 // IDENTITY. Asserting against the real `configPolicyEffectiveFeatureLinks`
 // object means a stubbed lookalike cannot make it pass, and a resolver left on
 // the base table cannot either.
+vi.mock('./configPolicyAutomationTriggerReads', async () =>
+  (await import('./__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
 vi.mock('../db', () => ({
   db: { select: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -134,8 +136,8 @@ describe('featureConfigResolver reads effective feature links', () => {
     // its execution identity on this id, so it has to be the child's, not the
     // authoring parent's.
     queue([
-      { automation: { id: 'auto-1' }, assignmentLevel: 'organization', assignmentTargetId: 'org-1', policyId: 'child-a', policyName: 'A' },
-      { automation: { id: 'auto-1' }, assignmentLevel: 'organization', assignmentTargetId: 'org-2', policyId: 'child-b', policyName: 'B' },
+      { automation: { id: 'auto-1', itemKey: 'item-1', triggerType: 'schedule', cronExpression: '0 * * * *', timezone: 'UTC' }, assignmentLevel: 'organization', assignmentTargetId: 'org-1', policyId: 'child-a', policyName: 'A' },
+      { automation: { id: 'auto-1', itemKey: 'item-1', triggerType: 'schedule', cronExpression: '0 * * * *', timezone: 'UTC' }, assignmentLevel: 'organization', assignmentTargetId: 'org-2', policyId: 'child-b', policyName: 'B' },
     ]);
     const rows = await scanScheduledAutomations();
     expect(rows.map((r) => r.policyId)).toEqual(['child-a', 'child-b']);
@@ -222,6 +224,8 @@ describe('resolveAutomationsForDeviceWithPolicy', () => {
     const resolved = await resolveAutomationsForDeviceWithPolicy('dev-1');
     expect(resolved).not.toBeNull();
     expect(resolved!.configPolicyId).toBe('policy-device');
+    // The organization of the device row this resolution read.
+    expect(resolved!.deviceOrgId).toBe('org-1');
     expect(resolved!.automations.map((a) => a.id)).toEqual(['auto-device']);
   });
 
@@ -239,7 +243,7 @@ describe('resolveAutomationsForDeviceWithPolicy', () => {
 describe('an empty closer list overrides a broader one (#12488)', () => {
   it('automations: the candidate query does not join the automation rows, so an empty link can win', async () => {
     queueHierarchy([candidate(ORG), candidate(SITE)], []); // the site link has no automations
-    expect(await resolveAutomationAssignmentForDevice('dev-1')).toEqual({ configPolicyId: 'policy-site', automations: [] });
+    expect(await resolveAutomationAssignmentForDevice('dev-1')).toEqual({ configPolicyId: 'policy-site', deviceOrgId: 'org-1', automations: [] });
     // perQuery[3] is the candidate query (after loadDeviceHierarchy's three).
     expect(perQuery[3]).toContain(configPolicyEffectiveFeatureLinks);
     expect(perQuery[3]).not.toContain(configPolicyAutomations);
@@ -278,9 +282,9 @@ describe('an empty closer list overrides a broader one (#12488)', () => {
 it('a converted child still wins; only its legacy executable rows disappear', async () => {
   const converted = { id: 'child-auto', featureLinkId: 'fl-site', retiredAt: new Date(0) };
   queueHierarchy([candidate(ORG), candidate(SITE)], [converted]);
-  expect(await resolveAutomationAssignmentForDevice('dev-1')).toEqual({ configPolicyId: 'policy-site', automations: [converted] });
+  expect(await resolveAutomationAssignmentForDevice('dev-1')).toEqual({ configPolicyId: 'policy-site', deviceOrgId: 'org-1', automations: [converted] });
   queueHierarchy([candidate(ORG), candidate(SITE)], [converted]);
-  expect(await resolveAutomationsForDeviceWithPolicy('dev-1')).toEqual({ configPolicyId: 'policy-site', automations: [] });
+  expect(await resolveAutomationsForDeviceWithPolicy('dev-1')).toEqual({ configPolicyId: 'policy-site', deviceOrgId: 'org-1', automations: [] });
   // A link whose rows are ALL retired with no live conversion is not a
   // candidate (it falls through to the broader policy). That is decided in the
   // candidate query's SQL, so the mocked suite cannot show it: the real-DB

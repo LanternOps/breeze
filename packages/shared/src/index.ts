@@ -12,6 +12,9 @@ export * from './validators';
 export * from './utils';
 export * from './m365';
 export * from './reportTypes';
+export * from './reportLimits';
+// A report's own filter and columns (`config.selection`), #15370.
+export * from './reportSelection';
 export * from './types/remediationTrigger';
 export * from './validators/remediationTrigger';
 export * from './trustCenter';

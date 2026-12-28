@@ -4,6 +4,10 @@
  * statement at confirm time, so the counts are the ones the ids came from.
  *
  * - Included: the eligible count. Skipped: one line per reason the server gave.
+ * - Lock also says an offline device is locked only if it reconnects within
+ *   the wait, as the per-page Lock confirm does (#14375). Reboot says that it
+ *   waits for a device that is not online (#14905); the server does not say how
+ *   many of them there are.
  * - Over the action's cap, blocked (`mixedOrg`, `belowMin`) or with nothing
  *   eligible, the dialog says why and Confirm stays disabled (no ids came back).
  * - When fields devices report about themselves chose the set, it says which
@@ -14,8 +18,9 @@
  *   proposal by, since the device reports none of them) and the start of its
  *   id, which tells apart devices that look the same (#14079).
  */
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LOCK_MIN_AGENT_VERSION, LOCK_OFFLINE_WAIT_MINUTES } from '@breeze/shared';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
@@ -30,10 +35,15 @@ export const GROUP_HIDDEN_FIELD = 'group:hidden';
 /** Fields only a projection adds, which the filter catalog has no label for. */
 const PROJECTION_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
   'software.app.installed': 'deviceListV2.matching.projectionFields.softwareInstalled',
+  'patch.missing': 'deviceListV2.matching.projectionFields.patchMissing',
   'software.app.version': 'deviceListV2.matching.projectionFields.softwareVersion',
 };
 
-const SKIP_ORDER: readonly MatchingSkipReason[] = ['excluded', 'notAgent', 'notManual', 'decommissioned', 'status', 'admissionState'];
+const SKIP_ORDER: readonly MatchingSkipReason[] = [
+  'excluded', 'notAgent', 'notManual', 'decommissioned', 'status', 'admissionState',
+  'lockMacos', 'lockOsNotSupported', 'lockAgentUpgrade',
+  'noApprovedPatches',
+];
 
 export interface MatchingConfirmDialogProps {
   action: DeviceAction;
@@ -45,6 +55,8 @@ export interface MatchingConfirmDialogProps {
   onClose(): void;
   onConfirm(): void;
   testId: string;
+  /** A question the action asks before it runs, e.g. a restart's BitLocker box (#13204). */
+  children?: ReactNode;
 }
 
 /** Why the resolved selection cannot run, or null when it can. */
@@ -68,7 +80,7 @@ function blockedReason(
   return null;
 }
 
-export function MatchingConfirmDialog({ action, resolution, title, effect, onClose, onConfirm, testId }: MatchingConfirmDialogProps): JSX.Element {
+export function MatchingConfirmDialog({ action, resolution, title, effect, onClose, onConfirm, testId, children }: MatchingConfirmDialogProps): JSX.Element {
   const { t } = useTranslation('devices');
   const fieldLookup = useFilterFieldLookup();
   const blocked = blockedReason(action, resolution, t);
@@ -87,6 +99,16 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
     <span data-testid={`${testId}-eligible`}>
       {t('deviceListV2.matching.included', { formatted: formatNumber(resolution.eligibleCount) })}
     </span>
+    {action.id === 'lock' && (
+      <span className="mt-1 block" data-testid={`${testId}-lock-offline`}>
+        {t('deviceListV2.matching.lockOfflineExpiry', { minutes: LOCK_OFFLINE_WAIT_MINUTES })}
+      </span>
+    )}
+    {action.id === 'reboot' && (
+      <span className="mt-1 block" data-testid={`${testId}-reboot-offline`}>
+        {t('deviceListV2.matching.rebootOffline')}
+      </span>
+    )}
     </>
   );
 
@@ -126,6 +148,7 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
               <li key={reason} data-testid={`${testId}-skipped-${reason}`}>
                 {t(/* i18n-dynamic */ `deviceListV2.matching.skipped.${reason}`, {
                   formatted: formatNumber(resolution.skipped[reason] ?? 0),
+                  version: LOCK_MIN_AGENT_VERSION,
                 })}
               </li>
             ))}
@@ -139,6 +162,7 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
           {groupHidden && t('deviceListV2.matching.groupHidden')}
         </p>
       )}
+      {children}
       {blocked && (
         <p className="font-medium text-destructive" role="alert" data-testid={`${testId}-blocked`}>
           {blocked}

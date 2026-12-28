@@ -7,6 +7,7 @@ vi.mock('../db', () => ({ db: { select: vi.fn() } }));
 vi.mock('./aiDispatch', () => ({ aiExecuteCommand: vi.fn() }));
 
 import { db } from '../db';
+import { aiExecuteCommand } from './aiDispatch';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { registerPerformanceTools } from './aiToolsPerformance';
@@ -178,7 +179,81 @@ describe('analyze_boot_performance output shape (#6745)', () => {
     selectOnce([DEVICE]);
     selectOnce([bootRecord(0, items)]);
     const out = JSON.parse(await tool.handler({ deviceId: DEVICE_ID, includePaths: true }, auth())) as Record<string, any>;
-    expect(out.latestBoot.topImpactItems[0].path).toContain('updater-helper.exe');
+    expect(out.latestBoot.topImpactItems[0].path).toBe('C:\\Program Files (x86)\\Some Very Long Vendor Name\\Updater Suite 0\\bin\\updater-helper.exe');
     expect(out.latestBoot.startupItemsNotShown).toBe(0);
+  });
+});
+
+describe('startup items in AI output name the program, not its arguments', () => {
+  const analyze = tools().get('analyze_boot_performance')!;
+  const manage = tools().get('manage_startup_items')!;
+  const stored = (name: string, args: string, over: Record<string, unknown> = {}) => ({
+    itemId: `service|c:/app/sync.exe ${args}`, name, type: 'service', path: `C:\\App\\sync.exe ${args}`,
+    enabled: true, cpuTimeMs: 1, diskIoBytes: 1, impactScore: 9, ...over,
+  });
+  const ITEMS = [stored('Sync', '-name svc -m example-one'), stored('Sync', '--mode example-two', { impactScore: 8 }), stored('Mail', '--mode example-three', { impactScore: 7 })];
+  const run = async (tool: AiTool, input: Record<string, unknown>) => {
+    selectOnce([DEVICE]);
+    selectOnce([bootRecord(0, ITEMS)]);
+    return tool.handler({ deviceId: DEVICE_ID, ...input }, auth());
+  };
+  const idOf = async (name: string) => {
+    const out = JSON.parse(await run(analyze, {})) as Record<string, any>;
+    return out.latestBoot.topImpactItems.find((i: { name: string }) => i.name === name).itemId as string;
+  };
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it.each([{}, { includePaths: true }])('analyze_boot_performance %j', async (input) => {
+    const raw = await run(analyze, input);
+    expect(raw).not.toContain('example-');
+    expect(JSON.parse(raw).latestBoot.topImpactItems[0].itemId).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it('manage_startup_items finds the item by the id it was shown, and sends the agent the stored item', async () => {
+    const itemId = await idOf('Mail');
+    vi.mocked(aiExecuteCommand).mockResolvedValue({ status: 'completed' } as never);
+    const raw = await run(manage, { itemId, itemName: 'Mail', action: 'disable' });
+    expect(JSON.parse(raw)).toMatchObject({ success: true, item: { itemId, name: 'Mail', path: 'C:\\App\\sync.exe', newState: false } });
+    expect(raw).not.toContain('example-');
+    expect(vi.mocked(aiExecuteCommand).mock.calls[0]![4]).toEqual({
+      itemName: 'Mail', itemType: 'service', itemPath: 'C:\\App\\sync.exe --mode example-three',
+      itemId: 'service|c:/app/sync.exe --mode example-three', action: 'disable', reason: 'No reason provided',
+    });
+  });
+
+  it.each([
+    ['not found', { itemName: 'Nope' }, /not found/],
+    ['ambiguous', { itemName: 'Sync' }, /More than one/],
+  ])('manage_startup_items lists the items the same way when %s', async (_label, input, error) => {
+    const raw = await run(manage, { ...input, action: 'disable' });
+    expect(JSON.parse(raw).error).toMatch(error);
+    expect(raw).toContain('sync.exe');
+    expect(raw).not.toContain('example-');
+    expect(aiExecuteCommand).not.toHaveBeenCalled();
+  });
+
+  it('manage_startup_items does not take the look-alike that happens to be off for the one just turned off', async () => {
+    selectOnce([DEVICE]);
+    selectOnce([bootRecord(0, [...ITEMS, stored('Mail', '--mode example-four', { enabled: false })])]);
+    const raw = await manage.handler({ deviceId: DEVICE_ID, itemName: 'Mail', action: 'enable' }, auth());
+    expect(JSON.parse(raw).error).toMatch(/cannot be told apart/);
+    expect(aiExecuteCommand).not.toHaveBeenCalled();
+  });
+
+  it('manage_startup_items refuses an id that belongs to another item', async () => {
+    const itemId = await idOf('Mail');
+    const raw = await run(manage, { itemId, itemName: 'Sync', action: 'disable' });
+    expect(JSON.parse(raw).error).toMatch(/belongs to another/);
+    expect(aiExecuteCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['access denied', 'Failed to disable startup item "Mail": access denied'],
+    ['entry for command "C:\\\\App\\\\sync.exe --mode example-three" not found', 'Failed to disable startup item "Mail". The device\'s message repeats the item\'s command, so it is left out.'],
+  ])('manage_startup_items passes on the agent error %j unless it repeats the command', async (error, shown) => {
+    vi.mocked(aiExecuteCommand).mockResolvedValue({ status: 'failed', error } as never);
+    const raw = await run(manage, { itemName: 'Mail', action: 'disable' });
+    expect(JSON.parse(raw).error).toBe(shown);
+    expect(raw).not.toContain('example-');
   });
 });

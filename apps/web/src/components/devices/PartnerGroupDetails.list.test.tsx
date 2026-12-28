@@ -61,6 +61,19 @@ describe('partner group members on the shared device list', () => {
     expect(server.calls.map((c) => c.url).filter((u) => u.includes('/device-groups/'))).toEqual([]);
   });
 
+  it('offers the row and bulk actions of the Devices page (#14905)', async () => {
+    serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    const testId = `partner-group-members-${GROUP}`;
+    const list = await screen.findByTestId(testId);
+    await within(list).findAllByText('branch-pc');
+    fireEvent.click(screen.getByTestId(`${testId}-table-select-page`));
+    expect(await screen.findByTestId(`${testId}-bulk`)).toBeInTheDocument();
+    fireEvent.click(within(list).getAllByRole('button', { name: /Actions for branch-pc/ })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'Reboot' })).toBeInTheDocument();
+  });
+
   it('draws the old columns by default: device, organization and status', async () => {
     serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
     render(<PartnerGroupMembers groupId={GROUP} />);
@@ -111,6 +124,23 @@ describe('partner group members on the shared device list', () => {
     for (const query of server.queries) expect(query.scope).toEqual({ groupIds: [GROUP] });
   });
 
+  it('keeps the Organization column while the switcher names one organization: the members span organizations (#14316)', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never);
+    serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    const list = await screen.findByTestId(`partner-group-members-${GROUP}`);
+    await within(list).findAllByText('branch-pc');
+    const testId = `partner-group-members-${GROUP}`;
+    expect(screen.getByTestId(`${testId}-table-sort-organization`)).toBeInTheDocument();
+    expect(within(list).getAllByText('Northwind').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId(`${testId}-columns-trigger`));
+    const option = screen.getByTestId(`${testId}-columns-option-organization`);
+    expect(within(option).getByRole('checkbox')).toBeEnabled();
+    expect(within(option).getByRole('checkbox')).toBeChecked();
+    expect(option.textContent).not.toContain('Hidden because one organization is selected');
+  });
+
   it('applies the filter in its own hash keys and writes no Devices page keys', async () => {
     const prefix = partnerGroupMembersHashPrefix(GROUP);
     window.history.replaceState(null, '', `/devices/groups#review=needs&${prefix}.filters=${encodeListFilter(ONLINE)}`);
@@ -159,6 +189,20 @@ describe('partner group members on the shared device list', () => {
     await waitFor(() =>
       expect(window.localStorage.getItem(`breeze.list.u1.${PARTNER_GROUP_MEMBERS_LIST_ID}`)).not.toBeNull(),
     );
+  });
+
+  it.each([
+    ['one customer', { currentOrgId: 'org-1', allOrgs: false }, false],
+    ['all customers', { currentOrgId: null, allOrgs: true }, true],
+  ])('with %s in the switcher, Deploy software is offered: %s', async (_name, scope, offered) => {
+    useOrgStore.setState(scope as never);
+    serveDeviceList(listFetch, () => ({ rows: [summary(1)], total: 1 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    await screen.findAllByText('host-1');
+    fireEvent.click(screen.getAllByRole('button', { name: /Actions for host-1/ })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'Reboot' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /Deploy software/ }) !== null).toBe(offered);
   });
 
   it('says the group has no devices when it has none', async () => {

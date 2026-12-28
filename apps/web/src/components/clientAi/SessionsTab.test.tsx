@@ -1,10 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SessionsTab from './SessionsTab';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+
+const org = vi.hoisted(() => ({ currentOrgId: null as string | null, organizations: [] as { id: string; name: string }[] }));
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (selector: (s: typeof org) => unknown) => selector(org),
+}));
 
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -109,6 +114,9 @@ function mockApi(listRow: Record<string, unknown> = LIST_ROW, detail: unknown = 
 describe('SessionsTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    org.currentOrgId = null;
+    org.organizations = [];
+    window.history.replaceState(null, '', '/ai-for-office#sessions');
   });
 
   it('lists sessions and shows the transcript with redaction badges + tool trail', async () => {
@@ -266,5 +274,186 @@ describe('SessionsTab', () => {
       await screen.findByTestId('ai-office-redaction-creditCard');
       expect(screen.queryByTestId('ai-office-session-transcript-purged')).toBeNull();
     });
+  });
+
+  it('a session is a link that opens it, by keyboard and in a new tab too', async () => {
+    mockApi();
+    render(<SessionsTab />);
+    const link = await screen.findByRole('link', { name: 'Q3 budget review' });
+    expect(link.getAttribute('href')).toBe(`#sessions/${SESSION_ID}`);
+    fireEvent.click(link);
+    expect(await screen.findByTestId('ai-office-redaction-creditCard')).toBeInTheDocument();
+    expect(window.location.hash).toBe(`#sessions/${SESSION_ID}`);
+    expect(fetchMock.mock.calls.filter(([u]) => u === `/client-ai/admin/sessions/${SESSION_ID}`)).toHaveLength(1);
+  });
+
+  it('a link to a session opens it, and closing it leaves the list in the address', async () => {
+    window.history.replaceState(null, '', `/ai-for-office#sessions/${SESSION_ID}`);
+    mockApi();
+    render(<SessionsTab />);
+    expect(await screen.findByTestId('ai-office-redaction-creditCard')).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('ai-office-redaction-creditCard')).toBeNull());
+    expect(window.location.hash).toBe('#sessions');
+  });
+
+  it('Back from an open session shows the list again', async () => {
+    window.history.replaceState(null, '', `/ai-for-office#sessions/${SESSION_ID}`);
+    mockApi();
+    render(<SessionsTab />);
+    await screen.findByTestId('ai-office-redaction-creditCard');
+    window.history.replaceState(null, '', '/ai-for-office#sessions');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(screen.queryByTestId('ai-office-redaction-creditCard')).toBeNull();
+  });
+
+  it('never shows the transcript of the session opened before', async () => {
+    const OTHER = '6f6f6f6f-1111-4222-8333-444455556666';
+    mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    let releaseFirst = () => {};
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === `/client-ai/admin/sessions/${SESSION_ID}`) {
+        await new Promise<void>((resolve) => { releaseFirst = resolve; });
+        return makeJsonResponse(DETAIL);
+      }
+      if (String(input) === `/client-ai/admin/sessions/${OTHER}`) {
+        return makeJsonResponse({ session: { ...DETAIL.session, id: OTHER, title: 'Payroll' }, messages: [], toolExecutions: [] });
+      }
+      return answer(input, init);
+    });
+    window.history.replaceState(null, '', `/ai-for-office#sessions/${SESSION_ID}`);
+    render(<SessionsTab />);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => u === `/client-ai/admin/sessions/${SESSION_ID}`)).toBe(true));
+    window.history.replaceState(null, '', `/ai-for-office#sessions/${OTHER}`);
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(await screen.findByRole('heading', { name: 'Payroll' })).toBeInTheDocument();
+    await act(async () => { releaseFirst(); });
+    expect(screen.getByRole('heading', { name: 'Payroll' })).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-office-redaction-creditCard')).toBeNull();
+  });
+
+  it.each([
+    ['flag', 'POST', null],
+    ['unflag', 'DELETE', '2026-06-11T00:00:00Z'],
+  ])('a late %s leaves the question about the session opened meanwhile open, and reads the list again', async (action, method, flaggedAt) => {
+    const OTHER = '6f6f6f6f-1111-4222-8333-444455556666';
+    mockApi(LIST_ROW, { ...DETAIL, session: { ...DETAIL.session, flaggedAt } });
+    const answer = fetchMock.getMockImplementation()!;
+    let release = () => {};
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === `/client-ai/admin/sessions/${SESSION_ID}/flag` && init?.method === method) await new Promise<void>((resolve) => { release = resolve; });
+      if (String(input) === `/client-ai/admin/sessions/${OTHER}`) {
+        return makeJsonResponse({ session: { ...DETAIL.session, id: OTHER, title: 'Payroll', flaggedAt }, messages: [], toolExecutions: [] });
+      }
+      return answer(input, init);
+    });
+    const lists = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/client-ai/admin/sessions?')).length;
+    const open = (id: string) => {
+      window.history.replaceState(null, '', `/ai-for-office#sessions/${id}`);
+      act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    };
+    render(<SessionsTab />);
+    open(SESSION_ID);
+    fireEvent.click(await screen.findByTestId(`ai-office-session-${action}`));
+    fireEvent.click(screen.getByTestId(`ai-office-${action}-confirm`));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/flag'))).toBe(true));
+    open(OTHER);
+    await screen.findByRole('heading', { name: 'Payroll' });
+    fireEvent.click(screen.getByTestId(`ai-office-session-${action}`));
+    if (action === 'flag') fireEvent.change(screen.getByTestId('ai-office-flag-reason'), { target: { value: 'Card number' } });
+    const before = lists();
+    await act(async () => { release(); });
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    expect(screen.getByTestId(`ai-office-${action}-confirm`)).toBeInTheDocument();
+    if (action === 'flag') expect(screen.getByTestId('ai-office-flag-reason')).toHaveValue('Card number');
+    expect(screen.getByRole('heading', { name: 'Payroll' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([u]) => u === `/client-ai/admin/sessions/${SESSION_ID}`)).toHaveLength(1);
+  });
+
+  it.each(['..%2Forgs', 'not-a-session', `${SESSION_ID}0`])('shows the list for an address without a session id (%s)', async (id) => {
+    window.history.replaceState(null, '', `/ai-for-office#sessions/${id}`);
+    mockApi();
+    render(<SessionsTab />);
+    await screen.findByTestId(`ai-office-session-row-${SESSION_ID}`);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/client-ai/admin/sessions/'))).toEqual([]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says that the organizations could not be read, and reads them again', async () => {
+    mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/client-ai/admin/orgs' && broken ? makeJsonResponse({}, false, 500) : answer(input, init));
+    render(<SessionsTab />);
+    const notice = await screen.findByTestId('ai-office-sessions-orgs-failed');
+    expect(notice).toHaveTextContent('The organizations could not be loaded');
+    broken = false;
+    fireEvent.click(screen.getByTestId('ai-office-sessions-orgs-retry'));
+    await waitFor(() => expect(screen.queryByTestId('ai-office-sessions-orgs-failed')).toBeNull());
+    expect(screen.getByRole('option', { name: 'Contoso Accounting' })).toBeInTheDocument();
+  });
+
+  it('says that the users of the organization could not be read', async () => {
+    mockApi(); // answers 500 for the users of an organization
+    org.currentOrgId = ORG_ID;
+    render(<SessionsTab />);
+    expect(await screen.findByTestId('ai-office-sessions-users-failed')).toHaveTextContent('The users could not be loaded');
+  });
+
+  describe('the day filter', () => {
+    const tz = process.env.TZ;
+    beforeEach(() => { process.env.TZ = 'America/New_York'; });
+    afterEach(() => { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; });
+
+    it('covers the days as the person sees them, like the times in the table', async () => {
+      mockApi();
+      render(<SessionsTab />);
+      fireEvent.change(screen.getByTestId('ai-office-sessions-from'), { target: { value: '2026-06-10' } });
+      fireEvent.change(screen.getByTestId('ai-office-sessions-to'), { target: { value: '2026-06-11' } });
+      await waitFor(() => {
+        const query = new URL(String(reads('sessions').at(-1)![0]), 'http://x').searchParams;
+        expect([query.get('from'), query.get('to')]).toEqual(['2026-06-10T04:00:00.000Z', '2026-06-12T03:59:59.999Z']);
+      });
+    });
+  });
+
+  const reads = (path: string) => fetchMock.mock.calls.filter(([u]) => String(u).startsWith(`/client-ai/admin/${path}?`));
+
+  it('starts from the organization in the header, and "All organizations" reads them all', async () => {
+    mockApi();
+    org.currentOrgId = ORG_ID;
+    org.organizations = [{ id: ORG_ID, name: 'Contoso Accounting' }];
+    render(<SessionsTab />);
+    await waitFor(() => expect(reads('sessions')).not.toHaveLength(0));
+    expect(screen.getByTestId('ai-office-sessions-org')).toHaveValue(ORG_ID);
+    expect(String(reads('sessions')[0]![0])).toContain(`orgId=${ORG_ID}`);
+
+    fireEvent.change(screen.getByTestId('ai-office-sessions-org'), { target: { value: '' } });
+    await waitFor(() => expect(String(reads('sessions').at(-1)![0])).not.toContain('orgId='));
+    expect(reads('sessions').at(-1)![1]).toMatchObject({ skipOrgIdInjection: true });
+  });
+
+  it('follows the header to another organization and ignores the late answer of the one before', async () => {
+    mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    let releaseLate = () => {};
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).startsWith('/client-ai/admin/sessions?') && String(input).includes(`orgId=${ORG_ID}`)) {
+        const held = new Promise<void>((resolve) => { releaseLate = resolve; });
+        return { ...makeJsonResponse({}), json: async () => { await held; return { rows: [], data: [] }; } } as Response;
+      }
+      return answer(input, init);
+    });
+    org.currentOrgId = ORG_ID;
+    const { rerender } = render(<SessionsTab />);
+    await waitFor(() => expect(reads('sessions')).not.toHaveLength(0));
+    org.currentOrgId = 'org-b';
+    rerender(<SessionsTab />);
+    await waitFor(() => expect(String(reads('sessions').at(-1)![0])).toContain('orgId=org-b'));
+    expect(await screen.findByText('Contoso Accounting', { selector: 'td, td *' })).toBeInTheDocument();
+    await act(async () => { releaseLate(); });
+    expect(screen.getByText('Contoso Accounting', { selector: 'td, td *' })).toBeInTheDocument();
   });
 });

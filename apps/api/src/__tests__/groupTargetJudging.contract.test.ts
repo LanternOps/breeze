@@ -72,13 +72,17 @@ describe('device group target judging', () => {
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
+      // The device record's groups (#14588): one device, judged as a job aimed at each group is.
+      'apps/api/src/services/deviceGroupStanding.ts': ['group'],
       // Capability ('exclude') and protective ('resolve') expansion of one assignment.
       'apps/api/src/services/configPolicyAssignmentDevices.ts': ['group+scan', 'group+scan'],
       // Whole groups, for an action on all their members; then (#14069) the reached devices'
       // standing in the groups a peripheral_control row comes through, judged whole, one scan.
       'apps/api/src/services/configPolicyPrecedence.ts': ['group', 'group+scan'],
       'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
-      'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
+      // The groups an inline filter names; then a groups target, with the scan of a caller that
+      // also words the verdicts (a script run's preview).
+      'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group+scan'],
       // The save-time rule for a standalone automation's or a deployment's groups target.
       'apps/api/src/services/groupTargetSaveRule.ts': ['group'],
       // The groups an automation's or a flow step's condition array names.
@@ -88,10 +92,13 @@ describe('device group target judging', () => {
       'apps/api/src/services/partnerGroupTargets.ts': ['group+scan'],
       // A security-scan sweep's groups scope: protective (every stored member and a reviewed group's admitted devices).
       'apps/api/src/services/securityScanSweepTargets.ts': ['group'],
+      // The number of the target picker: a filter's groups, judged as its run does, one scan for all organizations.
+      'apps/api/src/services/targetCount.ts': ['group+scan'],
       // A message sent to groups: each group's execution members (#13950).
       'apps/api/src/routes/endpointMessages/resolveTargets.ts': ['group'],
       // The heartbeat's execution-gated features and acting monitors: one device's own rows (#13950).
-      'apps/api/src/services/executionGatedAssignments.ts': ['device'],
+      // Then (#14841) the maintenance windows of many devices: each judged on its own rows, read together.
+      'apps/api/src/services/executionGatedAssignments.ts': ['device', 'device'],
       // One device's own rows (#14050): the groups that carry a peripheral rule for it, and the
       // group an alert's rule reached it through.
       'apps/api/src/services/peripheralEffectivePolicy.ts': ['device'],

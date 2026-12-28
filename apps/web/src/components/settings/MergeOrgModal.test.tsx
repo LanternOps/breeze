@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import MergeOrgModal, { MERGE_POLL_INTERVAL_MS } from './MergeOrgModal';
+import MergeOrgModal, { MERGE_POLL_INTERVAL_MS, MERGE_POLL_MAX_FAILURES } from './MergeOrgModal';
 import type { Organization } from './organizationTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));
@@ -162,6 +163,59 @@ describe('MergeOrgModal — survivor picker', () => {
 });
 
 describe('MergeOrgModal — preview', () => {
+  it('names kinds of records, never the tables of the database', async () => {
+    routeFetch({
+      preview: () => ({
+        ...PREVIEW_OK,
+        tables: [
+          { table: 'device_disks', policy: 'repoint', loserRows: 1200, wouldDrop: 0 },
+          { table: 'devices', policy: 'repoint', loserRows: 5, wouldDrop: 2 },
+          { table: 'zz_new_thing', policy: 'repoint', loserRows: 3, wouldDrop: 0 },
+        ],
+      }),
+    });
+    render(<MergeOrgModal loserOrg={LOSER} orgs={ALL_ORGS} onClose={vi.fn()} onMerged={vi.fn()} onDoneClose={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
+    const list = await screen.findByTestId('org-merge-tables-list');
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Devices: 1,205 will move, 2 of them will not be kept',
+      'Other records: 3 will move',
+    ]);
+    expect(list.innerHTML).not.toMatch(/device_disks|zz_new_thing/);
+    expect(screen.getByText('Records of this organization')).toBeInTheDocument();
+    expect(screen.queryByText('What moves')).toBeNull();
+    expect(screen.queryByText(/tables|rows/i)).not.toBeInTheDocument();
+  });
+
+  it('says what stays and what is deleted, and the moving parts add up to the total', async () => {
+    routeFetch({
+      preview: () => ({
+        ...PREVIEW_OK,
+        totalMovableRows: 31,
+        tables: [
+          { table: 'devices', policy: 'repoint', loserRows: 20, wouldDrop: 0 },
+          { table: 'device_ownership_epochs', policy: 'leave-for-erasure', loserRows: 6, wouldDrop: 6 },
+          { table: 'users', policy: 'custom', loserRows: 1, wouldDrop: 0 },
+          { table: 'pam_actuations', policy: 'epoch-frozen', loserRows: 7, wouldDrop: 0 },
+          { table: 'invoice_collection_attempts', policy: 'blocks-merge', loserRows: 10, wouldDrop: 0 },
+          { table: 'audit_logs', policy: 'leave-for-erasure', loserRows: 900, wouldDrop: 900 },
+        ],
+      }),
+    });
+    render(<MergeOrgModal loserOrg={LOSER} orgs={ALL_ORGS} onClose={vi.fn()} onMerged={vi.fn()} onDoneClose={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
+    const list = await screen.findByTestId('org-merge-tables-list');
+    const lines = within(list).getAllByRole('listitem').map((li) => li.textContent ?? '');
+    expect(lines).toEqual([
+      'Devices: 20 will move',
+      'Contacts, users and access: 1 will move; 7 will stay with the old organization',
+      'Billing and contracts: 10 will move',
+      'Audit history: 906 will be permanently deleted',
+    ]);
+    const moving = lines.reduce((sum, line) => sum + Number(/(\d+) will move/.exec(line)?.[1] ?? 0), 0);
+    expect(screen.getByTestId('org-merge-total-rows')).toHaveTextContent(`${moving} records will move`);
+  });
+
   it('fetches and renders the preview on survivor selection', async () => {
     routeFetch({});
     render(
@@ -171,7 +225,10 @@ describe('MergeOrgModal — preview', () => {
     fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
 
     await waitFor(() => expect(screen.getByTestId('org-merge-total-rows')).toHaveTextContent('16'));
-    expect(within(screen.getByTestId('org-merge-tables-list')).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByTestId('org-merge-tables-list')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Devices: 12 will move',
+      'Alerts and monitoring: 4 will move, 1 of them will not be kept',
+    ]);
     for (const warning of PREVIEW_OK.warnings) {
       expect(screen.getByText(warning)).toBeInTheDocument();
     }
@@ -352,7 +409,7 @@ describe('MergeOrgModal — submit + progress', () => {
     expect(summary).toHaveTextContent('15');
     expect(summary).toHaveTextContent('1');
     expect(screen.getByText('w1')).toBeInTheDocument();
-    expect(onMerged).toHaveBeenCalledWith(LOSER.id);
+    expect(onMerged).toHaveBeenCalledWith(LOSER.id, SURVIVOR.id);
   });
 
   it('stops polling on unmount and drops an in-flight poll response that resolves after unmount', async () => {
@@ -658,5 +715,99 @@ describe('MergeOrgModal — stale preview race', () => {
     });
 
     expect(screen.getByTestId('org-merge-total-rows')).toHaveTextContent('999');
+  });
+});
+
+describe('MergeOrgModal: progress that cannot be read', () => {
+  const done = { state: 'completed', result: { tables: { devices: { moved: 1, dropped: 0 } }, warnings: [], mergeEventId: 'evt' } };
+
+  async function startMerge(poll: () => Promise<Response>) {
+    vi.useFakeTimers();
+    let polls = 0;
+    fetchMock.mockImplementation(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/merge-preview')) return jsonResponse(PREVIEW_OK);
+      if (url.endsWith('/merge')) return jsonResponse({ jobId: 'job-1' }, true, 202);
+      polls += 1;
+      return poll();
+    });
+    const handlers = { onClose: vi.fn(), onMerged: vi.fn(), onDoneClose: vi.fn(), onProgressUnknown: vi.fn() };
+    render(<MergeOrgModal loserOrg={LOSER} orgs={ALL_ORGS} {...handlers} />);
+    fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
+    await tick(0);
+    fireEvent.change(screen.getByTestId('org-merge-confirm-input'), { target: { value: LOSER.name } });
+    fireEvent.click(screen.getByTestId('org-merge-submit'));
+    await tick(0);
+    return { ...handlers, polls: () => polls };
+  }
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const failOut = async () => {
+    for (let i = 1; i < MERGE_POLL_MAX_FAILURES; i += 1) await tick(MERGE_POLL_INTERVAL_MS);
+  };
+
+  it.each([
+    ['answers 503', async () => jsonResponse({}, false, 503)],
+    ['gets no answer', async () => { throw new TypeError('Failed to fetch'); }],
+    ['answers something unreadable', async () => jsonResponse(null)],
+  ])('stops asking after a while when the read %s, says that the merge goes on, and can be closed', async (_name, poll) => {
+    const run = await startMerge(poll as () => Promise<Response>);
+    expect(screen.queryByTestId('org-merge-progress-error')).toBeNull();
+    await failOut();
+    expect(screen.getByTestId('org-merge-progress-error')).toHaveTextContent('The progress of the merge could not be read');
+    expect(screen.getByTestId('org-merge-progress-error')).toHaveTextContent('The merge goes on without this window.');
+    expect(screen.queryByText('Merge in progress')).toBeNull();
+
+    await tick(MERGE_POLL_INTERVAL_MS * 10);
+    expect(run.polls()).toBe(MERGE_POLL_MAX_FAILURES);
+
+    fireEvent.click(screen.getByTestId('org-merge-progress-close'));
+    expect(run.onProgressUnknown).toHaveBeenCalledWith({ loser: LOSER, survivor: SURVIVOR, jobId: 'job-1' });
+    expect(run.onClose).toHaveBeenCalledTimes(1);
+    expect(run.onMerged).not.toHaveBeenCalled();
+  });
+
+  it('Escape closes it then, and not before', async () => {
+    const run = await startMerge(async () => jsonResponse({}, false, 503));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(run.onClose).not.toHaveBeenCalled();
+    await failOut();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(run.onProgressUnknown).toHaveBeenCalledTimes(1);
+    expect(run.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 404 for the run means that its result is not known: it stops at once, offers no Retry and points to the list', async () => {
+    const run = await startMerge(async () => jsonResponse({ error: 'Merge run not found' }, false, 404));
+    expect(screen.getByTestId('org-merge-progress-error')).toHaveTextContent('The result of the merge is not known');
+    expect(screen.getByTestId('org-merge-progress-error')).toHaveTextContent('organization list');
+    expect(screen.getByTestId('org-merge-progress-error')).not.toHaveTextContent('goes on');
+    expect(screen.queryByTestId('org-merge-progress-error-retry')).toBeNull();
+    await tick(MERGE_POLL_INTERVAL_MS * 10);
+    expect(run.polls()).toBe(1);
+    fireEvent.click(screen.getByTestId('org-merge-progress-close'));
+    expect(run.onProgressUnknown).toHaveBeenCalledWith({ loser: LOSER, survivor: SURVIVOR, jobId: 'job-1', runNotFound: true });
+    expect(run.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Retry reads the progress again and does not start a second merge', async () => {
+    let up = false;
+    const run = await startMerge(async () => (up ? jsonResponse(done) : jsonResponse({}, false, 503)));
+    await failOut();
+    up = true;
+    fireEvent.click(screen.getByTestId('org-merge-progress-error-retry'));
+    await tick(0);
+    expect(screen.getByTestId('org-merge-done')).toBeInTheDocument();
+    expect(run.onMerged).toHaveBeenCalledWith(LOSER.id, SURVIVOR.id);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/merge'))).toHaveLength(1);
+  });
+
+  it('a read that works in between starts the count again', async () => {
+    let n = 0;
+    await startMerge(async () => {
+      n += 1;
+      return n % MERGE_POLL_MAX_FAILURES === 0 ? jsonResponse({ state: 'active' }) : jsonResponse({}, false, 503);
+    });
+    for (let i = 0; i < MERGE_POLL_MAX_FAILURES * 3; i += 1) await tick(MERGE_POLL_INTERVAL_MS);
+    expect(screen.queryByTestId('org-merge-progress-error')).toBeNull();
   });
 });

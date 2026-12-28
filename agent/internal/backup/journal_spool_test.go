@@ -27,7 +27,7 @@ func TestJournalCorpus(t *testing.T) {
 			if err := os.WriteFile(path, data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			j, resumed, err := openSnapshotJournalAt(path, "corpus", time.Hour)
+			j, resumed, err := openSnapshotJournalAt(testJournalPath(t, path), "corpus", time.Hour)
 			if err != nil || !resumed {
 				t.Fatal(err)
 			}
@@ -63,7 +63,7 @@ func TestReplayJournal(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			j, ok, err := openSnapshotJournalAt(path, "corpus", time.Hour)
+			j, ok, err := openSnapshotJournalAt(testJournalPath(t, path), "corpus", time.Hour)
 			if err != nil || !ok {
 				t.Fatal(err)
 			}
@@ -154,7 +154,7 @@ func TestProductionPassGuard(t *testing.T) {
 			return nil
 		}
 		src, err := os.ReadFile(path)
-		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("runWithPass")) && !bytes.Contains(src, []byte("runStreamingBackup")) && !bytes.Contains(src, []byte("createStreamingSnapshot")) && !bytes.Contains(src, []byte("createSnapshotWithProgress")) && !bytes.Contains(src, []byte("fallbackOnWorkspaceError")) && !bytes.Contains(src, []byte("CreateSnapshot"))) {
+		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("runWithPass")) && !bytes.Contains(src, []byte("runPassAttempt")) && !bytes.Contains(src, []byte("runStreamingBackup")) && !bytes.Contains(src, []byte("createStreamingSnapshot")) && !bytes.Contains(src, []byte("createSnapshotWithProgress")) && !bytes.Contains(src, []byte("fallbackOnWorkspaceError")) && !bytes.Contains(src, []byte("CreateSnapshot"))) {
 			return err
 		}
 		file, err := parser.ParseFile(files, path, src, 0)
@@ -192,7 +192,7 @@ func forbiddenPassReferences(file *ast.File, name string) []token.Pos {
 		switch id {
 		case "createSnapshotWithProgress", "createStreamingSnapshot", "CreateSnapshot", "CreateSnapshotContext":
 			allowed[fn.Name] = name == "snapshot.go"
-		case "runWithPass":
+		case "runWithPass", "runPassAttempt":
 			allowed[fn.Name] = name == "backup.go"
 		case "fallbackOnWorkspaceError":
 			allowed[fn.Name] = name == "spool_dir.go"
@@ -212,19 +212,19 @@ func forbiddenPassReferences(file *ast.File, name string) []token.Pos {
 				if id == "RunBackupContext" && render(x.Cond) == `os.Getenv("BREEZE_BACKUP_FILE_PASS") == "inmemory"` {
 					override = x.Body
 				}
-				if id == "runWithPass" && boundary == 0 && x.Init != nil && render(x.Init) == "fallback = fallbackOnWorkspaceError(selectionErr)" && render(x.Cond) == "fallback" {
+				if id == "runPassAttempt" && boundary == 0 && x.Init != nil && render(x.Init) == "fallback = fallbackOnWorkspaceError(selectionErr)" && render(x.Cond) == "fallback" {
 					fallback = x.Body
 				}
-				if id == "runWithPass" && render(x.Cond) == "stream == nil" {
+				if id == "runPassAttempt" && render(x.Cond) == "stream == nil" {
 					memory = x.Body
 					streaming = x.Else
 				}
 			case *ast.AssignStmt:
-				if id == "runWithPass" || id == "RunBackupContext" {
+				if id == "runWithPass" || id == "runPassAttempt" || id == "RunBackupContext" {
 					for _, v := range x.Lhs {
 						if render(v) == "stream" || render(v) == "run" {
 							assignments++
-							isFallback := id == "runWithPass" && inside(fallback, x) && boundary == 0 && render(x) == "stream = nil"
+							isFallback := id == "runPassAttempt" && inside(fallback, x) && boundary == 0 && render(x) == "stream = nil"
 							isDefault := id == "RunBackupContext" && render(x) == "run := &streamRun{}"
 							if assignments > 1 || !isFallback && !isDefault {
 								bad = append(bad, x.Pos())
@@ -242,14 +242,17 @@ func forbiddenPassReferences(file *ast.File, name string) []token.Pos {
 					case "openSpoolingJournal":
 						allowed[f] = (id == "openSnapshotJournalAt" || id == "openRunJournal") && name == "journal.go"
 					case "fallbackOnWorkspaceError":
-						allowed[f] = name == "backup.go" && id == "runWithPass" && fallback != nil && boundary == 0
+						allowed[f] = name == "backup.go" && id == "runPassAttempt" && fallback != nil && boundary == 0
 					case "createStreamingSnapshot":
-						allowed[f] = name == "backup.go" && id == "runWithPass" && streaming != nil && x.Pos() > streaming.Pos() && x.End() < streaming.End()
+						allowed[f] = name == "backup.go" && id == "runPassAttempt" && streaming != nil && x.Pos() > streaming.Pos() && x.End() < streaming.End()
 					case "createSnapshotWithProgress":
-						allowed[f] = name == "backup.go" && id == "runWithPass" && inside(memory, x) || name == "snapshot.go" && id == "CreateSnapshotContext"
+						allowed[f] = name == "backup.go" && id == "runPassAttempt" && inside(memory, x) || name == "snapshot.go" && id == "CreateSnapshotContext"
 					case "CreateSnapshotContext":
 						allowed[f] = name == "snapshot.go" && id == "CreateSnapshot"
 					}
+				}
+				if f, ok := x.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == "runPassAttempt" {
+					allowed[f.Sel] = name == "backup.go" && id == "runWithPass" && (render(x) == "m.runPassAttempt(runCtx, excludes, stream, false)" || render(x) == "m.runPassAttempt(runCtx, excludes, retry, true)")
 				}
 				if f, ok := x.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == "runWithPass" {
 					allowed[f.Sel] = name == "backup.go" && id == "RunBackupContext" && (render(x) == "m.runWithPass(ctx, excludes, run)" && assignments == 1 || render(x) == "m.runWithPass(ctx, excludes, nil)" && inside(override, x))
@@ -261,7 +264,7 @@ func forbiddenPassReferences(file *ast.File, name string) []token.Pos {
 	ast.Inspect(file, func(node ast.Node) bool {
 		if n, ok := node.(*ast.Ident); ok {
 			switch n.Name {
-			case "CreateSnapshot", "CreateSnapshotContext", "createSnapshotWithProgress", "runStreamingBackup", "createStreamingSnapshot", "runWithPass", "openSpoolingJournal", "openSnapshotJournalAt", "fallbackOnWorkspaceError":
+			case "CreateSnapshot", "CreateSnapshotContext", "createSnapshotWithProgress", "runStreamingBackup", "createStreamingSnapshot", "runWithPass", "runPassAttempt", "openSpoolingJournal", "openSnapshotJournalAt", "fallbackOnWorkspaceError":
 				if !allowed[n] {
 					bad = append(bad, n.Pos())
 				}
@@ -311,7 +314,7 @@ func TestProductionPassGuardFixtures(t *testing.T) {
 		check(strings.Replace(string(src), mutation[0], mutation[1], 1))
 	}
 	for _, stmt := range []string{
-		"_ = streamRun{open:@openSpoolingJournal}", "_=m.@runWithPass", "_=(*BackupManager).@runWithPass",
+		"m.@runPassAttempt(runCtx,excludes,nil,true)", "_ = streamRun{open:@openSpoolingJournal}", "_=m.@runWithPass", "_=(*BackupManager).@runWithPass",
 		"m.@runWithPass(ctx, excludes, stream)", "m.@runWithPass(ctx,excludes,nil)", "@openSnapshotJournalAt(path,id,age,spool)",
 		"_=@createStreamingSnapshot", "_=@runStreamingBackup", "_=@createSnapshotWithProgress", "_=@CreateSnapshotContext",
 		"@stream=nil", "openRunJournal(); if fallback=@fallbackOnWorkspaceError(selectionErr);fallback{@stream=nil}",
@@ -473,7 +476,7 @@ func TestJournalSpoolFailurePreservesInput(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	_, _, err = openJournalFile(path, "corpus", time.Hour, newJournalReplay(d, 1))
+	_, _, err = openJournalFile(testJournalPath(t, path), "corpus", time.Hour, newJournalReplay(d, 1))
 	if !errors.Is(err, extsort.ErrDiskFull) {
 		t.Fatal(err)
 	}
@@ -520,7 +523,7 @@ func TestManifestIndexConfirmation(t *testing.T) {
 			if stream {
 				j, _, err = openAppendOnlyForTest(t, name, "corpus", time.Hour)
 			} else {
-				j, _, err = openSnapshotJournalAt(name, "corpus", time.Hour)
+				j, _, err = openSnapshotJournalAt(testJournalPath(t, name), "corpus", time.Hour)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -589,4 +592,42 @@ func TestJoinNoGoroutines(t *testing.T) {
 			return true
 		})
 	}
+}
+
+// replayJournal expects the caller to hold the journal lock and supply a
+// dedicated private workspace. The returned spool
+// owns its directory lock until Close, including when Drain is stopped early.
+func replayJournal(path, spoolDir string) (*journalSpool, error) {
+	return replayWithBudget(path, spoolDir, extsort.DefaultBudget)
+}
+
+func replayWithBudget(path, spoolDir string, budget int) (_ *journalSpool, err error) {
+	if _, err := LstatRegularOrMissing(path); err != nil {
+		return nil, err
+	}
+	dir, err := extsort.Open(spoolDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, dir.Close())
+		}
+	}()
+	builder := newJournalReplay(dir, budget)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	r, err := scanJournal(journalPath{root, filepath.Base(path)}, builder.add)
+	if err != nil {
+		return nil, err
+	}
+	spool, err := builder.finish(r)
+	if err != nil {
+		return nil, err
+	}
+	spool.ownedDir = dir
+	return spool, nil
 }

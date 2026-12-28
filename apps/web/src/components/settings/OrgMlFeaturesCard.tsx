@@ -2,20 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { MlFeatureSettings } from '@breeze/shared';
-import { ActionError, runAction } from '@/lib/runAction';
-import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
+import { fetchWithAuth } from '@/stores/auth';
+import type { SettingsPatch } from './useSettingsDraft';
 import type { MlFeatureFlagName, MlFeatureFlagResolution } from '@/hooks/useMlFeatureFlags';
 
 /**
  * Org-level override for the ML feature switches. Blank ("Inherit") means the
  * partner default applies; the control always shows what that inherited value
- * is and where it comes from (settings rule 4). Saves itself through runAction
- * — deliberately outside the page's form dirty/save cycle, like
- * OrgAiProcessingToggle — and drops the key entirely on "Inherit" so the org
- * settings JSON never carries a stale explicit copy of the partner value.
- *
- * The org PATCH replaces `settings` wholesale, so the full settings object is
- * spread and only `ml.<section>.<key>` changes. The kill switch is reported
+ * is and where it comes from (settings rule 4). A choice saves at once, through
+ * the page's shared section save: it names only the switch that changed, and
+ * "Inherit" removes the key, so the org settings JSON never carries a stale
+ * explicit copy of the partner value. The kill switch is reported
  * per flag, so each section (anomalies, suggested fixes) gets its own notice
  * and only its own rows lock.
  */
@@ -57,6 +54,7 @@ function buildSections(t: TFunction): SectionDef[] {
   ];
 }
 
+type MlSwitches = Record<Section, Record<string, boolean>>;
 type OrgSettingsShape = Record<string, unknown> & { ml?: MlFeatureSettings };
 type MlBlocks = Record<Section, SectionBlock>;
 
@@ -74,20 +72,21 @@ function choiceFor(value: boolean | undefined): Choice {
 export default function OrgMlFeaturesCard({
   orgId,
   settings,
-  onSaved,
+  onSave,
 }: {
   orgId: string;
   settings: OrgSettingsShape;
-  onSaved: () => void;
+  /** Saves the change; `false` when it was not stored. The outcome is reported by the page. */
+  onSave: (changes: SettingsPatch<MlSwitches>) => Promise<boolean>;
 }) {
   const { t } = useTranslation('settings');
-  const [blocks, setBlocks] = useState<MlBlocks>(() => blocksFrom(settings));
   const [resolved, setResolved] = useState<Partial<Record<MlFeatureFlagName, MlFeatureFlagResolution>>>({});
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    setBlocks(blocksFrom(settings));
-  }, [settings]);
+  // The choice that is being saved, shown until the stored one is known again.
+  const [pending, setPending] = useState<{ section: Section; key: string; choice: Choice } | null>(null);
+  const busy = pending !== null;
+  const blocks = blocksFrom(settings);
+  const shownChoice = (section: Section, key: string): Choice =>
+    pending?.section === section && pending.key === key ? pending.choice : choiceFor(blocks[section][key]);
 
   const loadResolved = useCallback(async () => {
     try {
@@ -111,36 +110,12 @@ export default function OrgMlFeaturesCard({
 
   const change = async (section: Section, key: string, choice: Choice) => {
     if (busy) return;
-    const previous = blocks;
-    const nextBlock: SectionBlock = { ...blocks[section] };
-    if (choice === 'inherit') delete nextBlock[key];
-    else nextBlock[key] = choice === 'on';
-    setBlocks({ ...blocks, [section]: nextBlock });
-    setBusy(true);
+    setPending({ section, key, choice });
     try {
-      const ml: Record<string, unknown> = { ...(settings.ml ?? {}) };
-      // Inherit on the last key leaves an empty block; drop it so the org
-      // settings JSON carries no stale container.
-      if (Object.keys(nextBlock).length === 0) delete ml[section];
-      else ml[section] = nextBlock;
-      const updatedSettings = { ...settings, ml };
-      await runAction({
-        request: () =>
-          fetchWithAuth(`/orgs/organizations/${orgId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ settings: updatedSettings }),
-          }),
-        successMessage: t('orgSettingsPage.ai.mlFeatures.saved'),
-        errorFallback: t('orgSettingsPage.ai.mlFeatures.saveFailed'),
-        onUnauthorized: handleSessionExpired,
-      });
-      onSaved();
-      void loadResolved();
-    } catch (err) {
-      setBlocks(previous);
-      if (!(err instanceof ActionError)) throw err;
+      const saved = await onSave({ [section]: { [key]: choice === 'inherit' ? null : choice === 'on' } });
+      if (saved) void loadResolved();
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
@@ -179,7 +154,7 @@ export default function OrgMlFeaturesCard({
                 <select
                   data-testid={row.testId}
                   className="rounded-md border bg-background px-2 py-1 text-sm"
-                  value={choiceFor(blocks[def.section][row.key])}
+                  value={shownChoice(def.section, row.key)}
                   disabled={busy || locked}
                   onChange={(e) => void change(def.section, row.key, e.target.value as Choice)}
                 >

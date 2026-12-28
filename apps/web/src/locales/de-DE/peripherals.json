@@ -8,8 +8,7 @@
   },
   "peripheralActivityLog": {
     "errors": {
-      "fetch": "Aktivitätsdaten konnten nicht abgerufen werden",
-      "generic": "Ein Fehler ist aufgetreten"
+      "fetch": "Aktivitätsdaten konnten nicht abgerufen werden"
     },
     "allEvents": "Alle Ereignisse",
     "events": {
@@ -20,7 +19,21 @@
       "policy_override": "Richtlinienübersteuerung"
     },
     "peripheralType": "Peripheriegerätetyp",
+    "allTypes": "Alle Typen",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
     "vendor": "Hersteller",
+    "vendorExact": "Hersteller (vollständiger Name)",
+    "from": "Von",
+    "to": "Bis",
+    "period": {
+      "lastDay": "Es werden die letzten 24 Stunden angezeigt. Wählen Sie ein Datum, um andere Tage zu sehen.",
+      "oneDay": "Es wird nur dieser Tag angezeigt. Wählen Sie einen ersten Tag, um mehr zu sehen.",
+      "order": "Der erste Tag liegt nach dem letzten. Wählen Sie einen früheren ersten Tag.",
+      "tooLong": "Es können höchstens {{days}} Tage auf einmal angezeigt werden. Wählen Sie einen kürzeren Zeitraum."
+    },
     "empty": "Keine Aktivitäten von Peripheriegeräten gefunden.",
     "columns": {
       "occurredAt": "Zeitpunkt",
@@ -36,8 +49,7 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Richtlinien konnten nicht abgerufen werden",
-      "generic": "Ein Fehler ist aufgetreten"
+      "fetch": "Richtlinien konnten nicht abgerufen werden"
     },
     "allClasses": "Alle Geräteklassen",
     "classes": {
@@ -53,8 +65,25 @@
       "read_only": "Schreibgeschützt",
       "alert": "Warnen"
     },
+    "switch": {
+      "off": "Ausschalten",
+      "on": "Einschalten",
+      "offNamed": "{{name}} ausschalten",
+      "onNamed": "{{name}} einschalten",
+      "offTitle": "„{{name}}“ ausschalten?",
+      "onTitle": "„{{name}}“ einschalten?",
+      "offMessage": "Die Regel „{{deviceClass}}: {{action}}“ gilt nicht mehr auf den Geräten dieser Richtlinie. Die Richtlinie und ihre Ausnahmen bleiben erhalten, und Sie können sie wieder einschalten.",
+      "onMessage": "Die Regel „{{deviceClass}}: {{action}}“ gilt wieder auf den Geräten dieser Richtlinie.",
+      "everyOrganization": "Diese Richtlinie gilt für Geräte in allen Organisationen.",
+      "offDone": "„{{name}}“ ist ausgeschaltet",
+      "onDone": "„{{name}}“ ist eingeschaltet"
+    },
     "allStatus": "Alle Statuswerte",
     "createPolicy": "Richtlinie erstellen",
+    "more": "Es werden die ersten {{shown}} von {{total}} Richtlinien angezeigt. Mit den Filtern finden Sie die übrigen.",
+    "notListed": "Die geöffnete Richtlinie steht nicht in dieser Liste. Möglicherweise blendet ein Filter sie aus, oder sie wurde entfernt.",
+    "partnerWideOnly": "„{{policy}}“ gilt für alle Organisationen. Nur Personen, die Richtlinien für alle Organisationen verwalten, können sie ändern.",
+    "openFailed": "Die Richtlinie konnte nicht geöffnet werden",
     "empty": "Keine Peripheriegeräterichtlinien gefunden. Zunächst eine Richtlinie erstellen.",
     "columns": {
       "deviceClass": "Geräteklasse",
@@ -105,6 +134,8 @@
     "addException": "Ausnahme hinzufügen",
     "noExceptions": "Keine Ausnahmen konfiguriert.",
     "exceptionNumber": "Ausnahme {{number}}",
+    "removeException": "Ausnahme {{number}} entfernen",
+    "exceptionBlank": "Ausnahme {{number}} braucht einen Hersteller, ein Produkt oder eine Seriennummer. Ohne diese Angabe trifft sie auf nichts zu.",
     "vendor": "Hersteller",
     "product": "Produkt",
     "serialNumber": "Seriennummer",

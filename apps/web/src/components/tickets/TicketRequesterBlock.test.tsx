@@ -4,9 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TicketRequesterBlock from './TicketRequesterBlock';
 
 const fetchMock = vi.hoisted(() => vi.fn());
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }>, scope: 'partner' }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchMock(...a),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u-1', permissions: auth.permissions } }),
 }));
+vi.mock('../../lib/authScope', async (orig) => ({ ...(await orig<object>()), useJwtClaims: () => ({ status: 'resolved', claims: { scope: auth.scope, orgId: null, partnerId: 'p-1' } }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => toastMock(...a) }));
@@ -32,6 +36,8 @@ function renderBlock(trust: unknown, onContactConfirmed = vi.fn(), onSave = vi.f
     <TicketRequesterBlock
       ticket={ticket(trust)}
       merged={false}
+      canEdit
+      canWriteOrg
       callerRevision={0}
       onCallerChanged={vi.fn()}
       onSave={onSave}
@@ -70,6 +76,32 @@ describe('TicketRequesterBlock requester contact trust', () => {
       fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: 'contact:contact-2' } });
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
       expect(onSave).toHaveBeenCalledWith({ submittedBy: null, requesterContactId: 'contact-2' });
+    });
+
+    it.each([
+      ['a 500', () => res({ error: 'boom' }, 500)],
+      ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+    ])('says which list is missing from the choice, and Retry brings it (%s)', async (_name, fail) => {
+      const base = fetchMock.getMockImplementation()!;
+      let down = true;
+      fetchMock.mockImplementation(async (url: string) => (down && String(url).includes('/contacts?') ? fail() : base(url)));
+      renderBlock(null);
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      expect(await screen.findByText(/Organization contacts could not be loaded/)).toBeInTheDocument();
+      expect(await screen.findByRole('option', { name: 'Portal User (portal@example.com)' })).toBeInTheDocument();
+      down = false;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByRole('option', { name: 'Contact Two (two@example.com)' })).toBeInTheDocument();
+      expect(screen.queryByText(/Organization contacts could not be loaded/)).toBeNull();
+    });
+
+    it('a refused list has no Retry', async () => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url: string) => (String(url).includes('/contacts?') ? res({ error: 'no' }, 403) : base(url)));
+      renderBlock(null);
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      expect(await screen.findByText(/Organization contacts could not be loaded\. You don't have permission/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     });
 
     it('keeps the existing contact when opening and saving without edits, even if it is not in the options', async () => {
@@ -131,7 +163,7 @@ describe('TicketRequesterBlock requester contact trust', () => {
       render(<TicketRequesterBlock ticket={{
         id: 'tk-1', orgId: 'org-1', submittedBy: null, requesterContactId: null,
         submitterName: 'Pat', submitterEmail: 'pat@example.com',
-      } as never} merged={false}
+      } as never} merged={false} canEdit canWriteOrg
         callerRevision={0} onCallerChanged={vi.fn()} onSave={onSave} onContactConfirmed={vi.fn()} />);
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
       fireEvent.click(screen.getByTestId('ticket-workbench-save-requester-contact'));
@@ -195,6 +227,8 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
           submitterEmail: null, requesterContactId: null, requesterContactTrust: null, assist, ...extra,
         } as never}
         merged={false}
+        canEdit
+        canWriteOrg
         callerRevision={0}
         onCallerChanged={vi.fn()}
         onSave={vi.fn()}
@@ -296,5 +330,31 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
     expect(words('ticket-requester-assist-contact-hint')).toBe(`Best way to reach them: ${hint}`);
     expect(hintLine.className).toContain('break-words');
     expect(line.className).toContain('break-words');
+  });
+});
+
+describe('the way to the requester', () => {
+  const show = (over: object) => render(
+    <TicketRequesterBlock ticket={{ ...(ticket(null) as object), orgName: 'Contoso', ...over } as never} merged={false} canEdit canWriteOrg callerRevision={0}
+      onCallerChanged={vi.fn()} onSave={vi.fn()} onContactConfirmed={vi.fn()} />,
+  );
+
+  beforeEach(() => { auth.permissions = [{ resource: 'organizations', action: 'read' }]; auth.scope = 'partner'; });
+
+  it('a requester who is a contact has a link to the contacts of the organization', () => {
+    show({});
+    expect(screen.getByRole('link', { name: 'Contacts of Contoso' })).toHaveAttribute('href', '/organizations/org-1#contacts');
+  });
+
+  it.each([['without the permission', [], 'partner'], ['signed in to one organization', [{ resource: 'organizations', action: 'read' }], 'organization']])(
+    'no link for a person who cannot open the organization (%s)', (_name, permissions, scope) => {
+      Object.assign(auth, { permissions, scope });
+      show({});
+      expect(screen.queryByTestId('ticket-workbench-requester-contacts')).toBeNull();
+    });
+
+  it('a typed requester is no contact: no link', () => {
+    show({ requesterContactId: null });
+    expect(screen.queryByTestId('ticket-workbench-requester-contacts')).toBeNull();
   });
 });

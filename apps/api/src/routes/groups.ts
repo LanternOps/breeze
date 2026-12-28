@@ -9,7 +9,7 @@ import { db } from '../db';
 import { configPolicyAssignments, configurationPolicies, deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
 import { authMiddleware, isInteractiveUserSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { confirmReviewChangeSchema, type ReviewChangeOptions } from '../services/deviceGroupReviewChange';
-import { evaluateFilterWithPreview, FilterQueryTimeoutError } from '../services/filterEngine';
+import { evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import {
   addManualGroupMemberships,
@@ -31,7 +31,8 @@ import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from 
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { groupSiteAllowed } from '../services/groupSiteAccess';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
-import { deleteDeviceGroup, DeviceGroupDeleteError } from '../services/deviceGroupDelete';
+import { deleteDeviceGroup, DeviceGroupDeleteError, groupDeleteAuthorityRefusal } from '../services/deviceGroupDelete';
+import { codeAuthorityFor } from '../services/configPolicyCodeAuthoring';
 
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { previewPartnerGroup } from '../services/partnerGroupPreview';
@@ -39,7 +40,7 @@ import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGr
 import { queueGroupRefresh } from '../services/groupEvaluationRequests';
 import { getRedis } from '../services/redis';
 import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
-import { canReadGroup, ensureOrgAccess, memberOrgCondition } from '../services/deviceGroupReadAccess';
+import { canReadGroup, ensureOrgAccess, memberOrgCondition, redactsPartnerGroup } from '../services/deviceGroupReadAccess';
 import { groupsExecutionRoutes } from './groupsExecution';
 import { groupsAdmissionsRoutes } from './groupsAdmissions';
 import { BULK_GROUP_MEMBERSHIP_CAP, ERROR_CODES, withFilterBounds, type GroupExecutionSummary } from '@breeze/shared';
@@ -249,10 +250,6 @@ async function getOrgIdsForAuth(
   return null;
 }
 
-function redactPartnerGroup(group: typeof deviceGroups.$inferSelect, auth: Pick<AuthContext, 'scope'>): boolean {
-  return isPartnerOwnedGroup(group) && auth.scope !== 'partner' && auth.scope !== 'system';
-}
-
 async function getGroupWithAccess(
   groupId: string,
   auth: Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>
@@ -376,7 +373,7 @@ async function executionFor(
   auth: AuthContext,
   perms: UserPermissions | undefined,
 ): Promise<Map<string, GroupExecutionSummary>> {
-  return summarizeGroupExecution(groups.filter((group) => !redactPartnerGroup(group, auth)).map((group) => group.id), auth, perms);
+  return summarizeGroupExecution(groups.filter((group) => !redactsPartnerGroup(group, auth)).map((group) => group.id), auth, perms);
 }
 
 // GET / - List groups for the org
@@ -460,8 +457,17 @@ groupRoutes.get(
       results = results.filter((group) => group.name.toLowerCase().includes(term));
     }
 
-    // Get device counts for all groups
+    // Get device counts for all groups. A partner-wide group spans
+    // organizations, so it counts its members in every organization the caller
+    // can access, as its review summary does, whatever `?orgId` the header
+    // sends (#14316). An organization's group keeps the requested-org narrowing.
     const groupIds = results.map((g) => g.id);
+    const partnerGroupIds = results.filter(isPartnerOwnedGroup).map((g) => g.id);
+    const orgGroupIds = results.filter((g) => !isPartnerOwnedGroup(g)).map((g) => g.id);
+    const countScope = or(
+      orgGroupIds.length ? and(inArray(deviceGroupMemberships.groupId, orgGroupIds), memberOrgCondition(auth, query.orgId)) : undefined,
+      partnerGroupIds.length ? and(inArray(deviceGroupMemberships.groupId, partnerGroupIds), memberOrgCondition(auth)) : undefined,
+    );
     const countRows = groupIds.length
       ? perms?.allowedSiteIds
         ? perms.allowedSiteIds.length > 0
@@ -472,13 +478,7 @@ groupRoutes.get(
               })
               .from(deviceGroupMemberships)
               .innerJoin(devices, eq(deviceGroupMemberships.deviceId, devices.id))
-              .where(
-                and(
-                  inArray(deviceGroupMemberships.groupId, groupIds),
-                  memberOrgCondition(auth, query.orgId),
-                  inArray(devices.siteId, perms.allowedSiteIds)
-                )
-              )
+              .where(and(countScope, inArray(devices.siteId, perms.allowedSiteIds)))
               .groupBy(deviceGroupMemberships.groupId)
           : []
         : await db
@@ -487,7 +487,7 @@ groupRoutes.get(
               count: sql<number>`count(*)`
             })
             .from(deviceGroupMemberships)
-            .where(and(inArray(deviceGroupMemberships.groupId, groupIds), memberOrgCondition(auth, query.orgId)))
+            .where(countScope)
             .groupBy(deviceGroupMemberships.groupId)
       : [];
 
@@ -539,7 +539,7 @@ groupRoutes.get(
 
     // Query policy assignments for these groups
     const groupPolicyMap = new Map<string, { id: string; name: string }>();
-    const policyGroupIds = results.filter(group => !redactPartnerGroup(group, auth)).map(group => group.id);
+    const policyGroupIds = results.filter(group => !redactsPartnerGroup(group, auth)).map(group => group.id);
     if (policyGroupIds.length > 0) {
       const assignedRows = await db
         .select({
@@ -575,7 +575,7 @@ groupRoutes.get(
         group,
         auth,
         countMap.get(group.id) ?? 0,
-        redactPartnerGroup(group, auth),
+        redactsPartnerGroup(group, auth),
         membershipMap?.get(group.id),
         groupPolicyMap.get(group.id),
         execution,
@@ -627,7 +627,7 @@ groupRoutes.get(
 
     const deviceCount = await getDeviceCountForGroup(id, auth);
 
-    const assignedRows = redactPartnerGroup(group, auth) ? [] : await db
+    const assignedRows = redactsPartnerGroup(group, auth) ? [] : await db
       .select({
         policyId: configPolicyAssignments.configPolicyId,
         policyOrgId: configurationPolicies.orgId,
@@ -653,7 +653,7 @@ groupRoutes.get(
         group,
         auth,
         deviceCount,
-        redactPartnerGroup(group, auth),
+        redactsPartnerGroup(group, auth),
         undefined,
         assignedPolicy ? { id: assignedPolicy.policyId, name: assignedPolicy.policyName } : null,
         await executionFor([group], auth, perms),
@@ -793,7 +793,7 @@ groupRoutes.post(
 
     // Membership was materialized before responding (dynamic groups are
     // evaluated in this request), so the 201 carries a count the caller can trust.
-    return c.json({ data: mapGroupRow(group, auth, saved.deviceCount, redactPartnerGroup(group, auth)) }, 201);
+    return c.json({ data: mapGroupRow(group, auth, saved.deviceCount, redactsPartnerGroup(group, auth)) }, 201);
   }
 );
 
@@ -913,7 +913,7 @@ groupRoutes.patch(
 
     // The save answer carries the summary, so a narrowed rule's admitted devices
     // it no longer matches show as `removalProposed`.
-    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactPartnerGroup(updated, auth), undefined, undefined, await executionFor([updated], auth, perms)) });
+    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactsPartnerGroup(updated, auth), undefined, undefined, await executionFor([updated], auth, perms)) });
   }
 );
 
@@ -986,13 +986,17 @@ groupRoutes.delete(
 
     let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
     try {
-      if (group.orgId !== null) result = await deleteDeviceGroup(id, { orgId: group.orgId });
-      else if (group.partnerId) result = await deleteDeviceGroup(id, { partnerId: group.partnerId });
+      const codeAuthority = codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined);
+      if (group.orgId !== null) result = await deleteDeviceGroup(id, { orgId: group.orgId }, { codeAuthority });
+      else if (group.partnerId) result = await deleteDeviceGroup(id, { partnerId: group.partnerId }, { codeAuthority });
       else return c.json({ error: 'Group not found' }, 404);
     } catch (err) {
+      const refusal = groupDeleteAuthorityRefusal(err);
+      if (refusal) return c.json(refusal.body, refusal.status);
       if (err instanceof DeviceGroupDeleteError) {
         if (err.code === 'NOT_FOUND') return c.json({ error: 'Group not found' }, 404);
         if (err.code === 'HAS_CHILDREN') return c.json({ error: 'Cannot delete group with child groups' }, 400);
+        if (err.code === 'HAS_OTHER_ASSIGNMENTS') return c.json({ error: err.message, code: 'GROUP_HAS_OTHER_ASSIGNMENTS' }, 409);
         // Contract and quote names/numbers are billing data — disclose each
         // list only to a caller with that domain's read permission.
         const perms = c.get('permissions') as UserPermissions | undefined;
@@ -1036,7 +1040,29 @@ groupRoutes.delete(
       details: { peripheralReconciliationFailed },
     });
 
-    return c.json({ data: mapGroupRow(group, auth, 0, redactPartnerGroup(group, auth)) });
+    return c.json({ data: mapGroupRow(group, auth, 0, redactsPartnerGroup(group, auth)) });
+  }
+);
+
+// GET /:id/report-usage - the reports and report series that name the group,
+// counted among the ones the caller can read, for the delete confirmation
+// (#14717). Deleting the group stays allowed.
+groupRoutes.get(
+  '/:id/report-usage',
+  requireScope('organization', 'partner', 'system'),
+  requireGroupRead,
+  zValidator('param', groupIdParamSchema),
+  requireReadableGroup,
+  async (c) => {
+    const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    if (!groupSiteAllowed(group, perms)) {
+      return c.json({ error: 'Access to this site denied' }, 403);
+    }
+    // Loaded on use: the report list predicates bring in the reports routes'
+    // module graph, which the rest of this router does not need.
+    const { readGroupReportUsage } = await import('./groupsReportUsage');
+    return c.json({ data: await readGroupReportUsage(group, c.get('auth'), perms) });
   }
 );
 
@@ -1392,7 +1418,14 @@ groupRoutes.post(
     const filter = group.filterConditions as FilterConditionGroup;
     if (group.orgId === null) {
       if (!group.partnerId) return c.json({ error: 'Group not found' }, 404);
-      const preview = await previewPartnerGroup({ id, partnerId: group.partnerId, filterConditions: filter }, auth, { limit });
+      let preview;
+      try {
+        preview = await previewPartnerGroup({ id, partnerId: group.partnerId, filterConditions: filter }, auth, { limit });
+      } catch (error) {
+        // A stored value its column cannot read (#14387): the rule's fault, named.
+        if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter conditions', details: [error.message] }, 400);
+        throw error;
+      }
       if (preview.partial && preview.evaluatedOrgs === 0 && preview.partialReason === 'timeout') {
         return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);
       }
@@ -1415,6 +1448,8 @@ groupRoutes.post(
       // being typed interactively, so nothing bounds its cost up front. Same
       // treatment as the three in routes/filters.ts (#5181) — without it this
       // endpoint would keep answering the anonymous 500 the issue is about.
+      // A stored value its column cannot read (#14387): the rule's fault, named.
+      if (error instanceof FilterValueError) return c.json({ error: 'Invalid filter conditions', details: [error.message] }, 400);
       if (!(error instanceof FilterQueryTimeoutError)) throw error;
       reportFilterPreviewTimeout(group.orgId);
       return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);

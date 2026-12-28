@@ -125,6 +125,29 @@ describe('backup SLA last_evaluated_at (#13573)', () => {
     await seedSuccessfulBackup(orgId, backedUpDevice);
   });
 
+  it('defaults seed grace to 30 days and preserves an override across unrelated edits', async () => {
+    const create = (name: string, seedOverdueGraceDays?: number) =>
+      client.post(`/backup/sla/configs?orgId=${orgId}`, {
+        name, rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [backedUpDevice], seedOverdueGraceDays,
+      });
+    const standard = await create('default');
+    expect(standard.status).toBe(201);
+    expect((await standard.json()).data.seedOverdueGraceDays).toBe(30);
+    const custom = await create('custom', 1);
+    expect(custom.status).toBe(201);
+    const { data } = await custom.json();
+    expect(data.seedOverdueGraceDays).toBe(1);
+    const path = `/backup/sla/configs/${data.id}?orgId=${orgId}`;
+    const changed = await client.patch(path, { seedOverdueGraceDays: 365 });
+    expect(changed.status).toBe(200);
+    expect((await changed.json()).data.seedOverdueGraceDays).toBe(365);
+    const renamed = await client.patch(path, { name: 'renamed' });
+    expect(renamed.status).toBe(200);
+    expect((await renamed.json()).data.seedOverdueGraceDays).toBe(365);
+    const list = await client.get(`/backup/sla/configs?orgId=${orgId}`);
+    expect((await list.json()).data).toContainEqual(expect.objectContaining({ id: data.id, seedOverdueGraceDays: 365 }));
+  });
+
   it('a targeted config the worker has never evaluated is not measured, not 100%', async () => {
     const id = await seedSlaConfig(orgId, [backedUpDevice]);
     expect(await lastEvaluatedAt(id)).toBeNull();

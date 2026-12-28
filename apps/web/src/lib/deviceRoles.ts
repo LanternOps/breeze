@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { i18n } from './i18n';
 import { deviceRoleLabel, type DeviceRole as SharedDeviceRole } from '@breeze/shared';
 import {
   Monitor,
@@ -60,8 +61,10 @@ const ROLE_ICONS: Record<DeviceRole | 'website' | 'service', ComponentType<{ cla
   service: Cloud,
 };
 
+/** The role in the language of the person; call it while rendering, not when a module loads. */
 export function getDeviceRoleLabel(role: string): string {
-  return deviceRoleLabel(role);
+  const label = deviceRoleLabel(role);
+  return i18n.t(/* i18n-dynamic */ `devices:deviceList.roles.${role}`, { defaultValue: label });
 }
 
 export function getDeviceRoleIcon(role: string): ComponentType<{ className?: string }> {
@@ -71,12 +74,9 @@ export function getDeviceRoleIcon(role: string): ComponentType<{ className?: str
 }
 
 export function getDeviceRoleSourceLabel(source: string): string {
-  switch (source) {
-    case 'auto': return 'Auto-detected';
-    case 'manual': return 'Manually set';
-    case 'discovery': return 'From discovery';
-    default: return source;
-  }
+  return ['auto', 'manual', 'discovery'].includes(source)
+    ? i18n.t(/* i18n-dynamic */ `devices:recordWords.roleSource.${source}`)
+    : source;
 }
 
 export function getDeviceRoleSourceColor(source: string): string {

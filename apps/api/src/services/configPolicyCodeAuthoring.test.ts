@@ -8,6 +8,21 @@ const { getUserPermissionsMock, executableRulesInForceMock } = vi.hoisted(() => 
 vi.mock('./configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
+// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
+const { uninstalls } = vi.hoisted(() => ({
+  uninstalls: {
+    inForce: vi.fn(async (_id: string) => false),
+    policyLinks: vi.fn(async (_id: string) => false),
+    parentBrings: vi.fn(async (_id: string) => false),
+    listBrings: vi.fn(async (..._args: unknown[]) => false),
+  },
+}));
+vi.mock('./configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: uninstalls.inForce,
+  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
+  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
+  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+}));
 
 vi.mock('../middleware/auth', () => ({
   hasSatisfiedMfa: (auth: { token?: { mfa?: boolean } }) => auth.token?.mfa === true,
@@ -39,6 +54,7 @@ import {
   codeAuthorityFor,
   codeAuthorityForToolCaller,
   codeRunningReferences,
+  handoffCandidatePolicyIds,
 } from './configPolicyCodeAuthoring';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
@@ -287,6 +303,21 @@ describe('assertAutomationScriptAuthority', () => {
   it('refuses a script outside the writer\'s access even with scripts:execute', async () => {
     await expect(assertAutomationScriptAuthority(table, () => holder, { actions: [{ type: 'run_script', scriptId: OTHER }], turnsOffOnly: false }))
       .rejects.toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE', status: 400 });
+  });
+
+  it('an identity named for a script needs scripts:write, unless the same action is already stored', async () => {
+    const action = { type: 'run_script', scriptId: OWN, runAs: 'system', parameters: { a: '1', b: '2' } };
+    const judge = (actions: unknown[], storedActions?: unknown, authority: object = holder) =>
+      assertAutomationScriptAuthority(table, () => authority as typeof holder, { actions, turnsOffOnly: false, storedActions });
+    const refused = { code: 'RUN_AS_REQUIRES_SCRIPTS_WRITE', status: 403 };
+    await expect(judge([action])).rejects.toMatchObject(refused);
+    await expect(judge([action], [command])).rejects.toMatchObject(refused);
+    await expect(judge([{ ...action, parameters: { a: '1' } }], [action])).rejects.toMatchObject(refused);
+    await expect(judge([{ ...action, runAs: 'user' }], [action])).rejects.toMatchObject(refused);
+    await expect(judge([action], undefined, { ...holder, scriptsWrite: true })).resolves.toBeUndefined();
+    // The order of the parameters and the older name of the script id do not make another action.
+    await expect(judge([action], [{ type: 'run_script', script_id: OWN, runAs: 'system', parameters: { b: '2', a: '1' } }])).resolves.toBeUndefined();
+    await expect(judge([{ ...action, runAs: null }, { ...action, runAs: undefined }])).resolves.toBeUndefined();
   });
 
   it('accepts scripts:execute with access to every script named', async () => {
@@ -585,6 +616,25 @@ describe('assertCodeHandoffAllowed: the other features direct assignment gates',
       .resolves.toBeUndefined();
   });
 
+  it('a successor whose software policy uninstalls by itself needs devices:execute and MFA', async () => {
+    uninstalls.inForce.mockImplementation(async (id: string) => id === H_SOFTWARE_POLICY);
+    const world: HandoffWorld = {
+      carried: [{ id: 'own-link', featureType: 'software_policy', featurePolicyId: null }],
+      successors: [orgSuccessor],
+      successorLinks: [{ id: 'other-link', configPolicyId: H_OTHER, featureType: 'software_policy', featurePolicyId: H_SOFTWARE_POLICY }],
+    };
+    const handoff = (authority: any) => assertCodeHandoffAllowed(handoffExecutor(world), H_SOURCE, { scopes: siteScope }, authority);
+    try {
+      await expect(handoff({ ...fullAuthority, devicesExecute: false }))
+        .rejects.toMatchObject({ code: 'ARM_REMOVE_EXECUTE_DENIED', status: 403 });
+      await expect(handoff({ ...fullAuthority, mfaSatisfied: false })).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
+      await expect(handoff(null)).rejects.toMatchObject({ code: 'ARM_REMOVE_EXECUTE_DENIED' });
+      await expect(handoff({ ...fullAuthority, pamManagePolicy: false })).resolves.toBeUndefined();
+    } finally {
+      uninstalls.inForce.mockReset().mockResolvedValue(false);
+    }
+  });
+
   it('a successor carrying a pam link needs pam.manage_policy', async () => {
     const world: HandoffWorld = {
       carried: [{ id: 'own-link', featureType: 'pam', featurePolicyId: null }],
@@ -811,5 +861,64 @@ describe('assertCodeHandoffAllowed: OS and role filters', () => {
       ownAssignments: [{ configPolicyId: H_SOURCE, level: 'site', targetId: H_SITE, priority: 10, osFilter: ['windows'], roleFilter: null }],
     });
     await expect(assertCodeHandoffAllowed(handoffExecutor(w), H_SOURCE, { scopes: 'all' }, noScripts)).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * #13202: the candidates the assistant's assignment-removal door judges for
+ * BitLocker suspension. The same takeover targets as the handoff check (the
+ * group's peer groups, its members' site and organization), every active
+ * policy assigned there but the source, without the priority and filter
+ * refinements. The fake renders the assignment read's WHERE.
+ */
+describe('handoffCandidatePolicyIds', () => {
+  const SOURCE = '33333333-3333-4333-8333-333333333333';
+  const PEER_POLICY = '66666666-6666-4666-8666-666666666661';
+  const ORG_POLICY = '66666666-6666-4666-8666-666666666662';
+  const GROUP = '88888888-8888-4888-8888-888888888881';
+  const PEER_GROUP = '88888888-8888-4888-8888-888888888882';
+  const SITE = '55555555-5555-4555-8555-555555555555';
+  const dialect = new PgDialect();
+
+  function executor() {
+    return {
+      select: () => {
+        let table: unknown;
+        let joinOnlyActive = false;
+        let joined = false;
+        const chain: any = {};
+        chain.from = (t: unknown) => { table = t; return chain; };
+        chain.innerJoin = (_t: unknown, on?: SQL) => {
+          joined = true;
+          if (on) joinOnlyActive = dialect.sqlToQuery(on).params.includes('active');
+          return chain;
+        };
+        chain.where = (condition: SQL) => {
+          let rows: unknown[] = [];
+          if (table === deviceGroupMemberships) {
+            rows = joined ? [{ orgId: ORG_A, siteId: SITE }] : [{ groupId: PEER_GROUP }, { groupId: GROUP }];
+          } else if (table === organizations) rows = [{ partnerId: null }];
+          else if (table === configPolicyAssignments) {
+            if (!joinOnlyActive) throw new Error('the candidate read must keep active policies alone');
+            const params = dialect.sqlToQuery(condition).params;
+            rows = [
+              ...(params.includes(PEER_GROUP) ? [{ configPolicyId: PEER_POLICY }, { configPolicyId: PEER_POLICY }] : []),
+              ...(params.includes(ORG_A) ? [{ configPolicyId: ORG_POLICY }] : []),
+              // The read excludes the source's own rows; a fake that ignores that must not leak it.
+              { configPolicyId: SOURCE },
+            ];
+          }
+          const result: any = Promise.resolve(rows);
+          result.limit = () => Promise.resolve(rows);
+          return result;
+        };
+        return chain;
+      },
+    } as any;
+  }
+
+  it('names every other active policy assigned where it can take over, once each', async () => {
+    const ids = await handoffCandidatePolicyIds(executor(), SOURCE, { level: 'device_group', targetId: GROUP });
+    expect([...ids].sort()).toEqual([PEER_POLICY, ORG_POLICY].sort());
   });
 });

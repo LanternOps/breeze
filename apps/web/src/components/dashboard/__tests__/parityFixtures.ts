@@ -158,4 +158,10 @@ export const DEVICES_PARITY: Record<string, ParityExpectation> = {
  *  devices harness does not cover them. Later waves add their own families. */
 export const OTHER_FAMILIES: Record<string, string> = {
   'kpi.tickets': 'tickets queue opens on its default (open) tab; the link claims no filter (spec §3.2)',
+  'dashboardGroups.count':
+    "the count is POST /devices/query/counts over the link's own list query (dashboardGroupCounts.test.ts) and equals POST /devices/query total in the API integration suite (#13139)",
+  'analytics.osVersion':
+    'the number equals the POST /devices/query total of the same filter in analyticsLinkParity.integration.test.ts (#15505)',
+  'analytics.weekEnrollments':
+    'the number equals the POST /devices/query total of the same filter, removed devices included, in analyticsLinkParity.integration.test.ts (#15505)',
 };

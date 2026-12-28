@@ -84,9 +84,10 @@ const serveGroups = (groups: unknown[]) => {
  * query ambiguous.
  */
 const exactText = (text: string) => (_content: string, element: Element | null) =>
-  element?.tagName === 'SPAN' && element.textContent?.replace(/\s+/g, ' ').trim() === text;
+  ['SPAN', 'A'].includes(element?.tagName ?? '') && element?.textContent?.replace(/\s+/g, ' ').trim() === text;
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/devices/groups');
   vi.clearAllMocks();
   useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle' });
   // A resolved focused-org scope: no fleet picker, create proceeds normally
@@ -292,8 +293,8 @@ describe('DeviceGroupsPage dynamic groups', () => {
     render(<DeviceGroupsPage />);
     await screen.findByText('Retired assets');
 
-    expect(await screen.findByText(exactText('Asset disposition equals Retired'))).toBeInTheDocument();
-    expect(screen.queryByText(exactText('custom.asset_disposition equals Retired'))).not.toBeInTheDocument();
+    expect(await screen.findByText(exactText('Asset disposition is Retired'))).toBeInTheDocument();
+    expect(screen.queryByText(exactText('custom.asset_disposition is Retired'))).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     // The FieldSelector button shows the selected field's label; without the

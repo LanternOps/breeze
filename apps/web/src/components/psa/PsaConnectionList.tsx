@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Layers } from 'lucide-react';
-import { isOrgImportCapableProvider, type PsaProviderId } from '@breeze/shared';
+import { alertTicketingSchemaFor, isOrgImportCapableProvider, psaProviderIdSchema, type PsaProviderId } from '@breeze/shared';
 import { FilterSelect } from '../shared/FilterSelect';
 
 // Derived from the single-source provider list in @breeze/shared.
@@ -21,6 +21,12 @@ export type PsaConnection = {
    */
   ownerScope?: 'organization' | 'partner';
 };
+
+/** Only these connections can create alert tickets, so only for them Pause stops something. */
+export function createsAlertTickets(connection: PsaConnection): boolean {
+  const provider = psaProviderIdSchema.safeParse(connection.provider);
+  return connection.ownerScope === 'partner' && provider.success && alertTicketingSchemaFor(provider.data) !== null;
+}
 
 type PsaConnectionListProps = {
   connections: PsaConnection[];
@@ -169,6 +175,9 @@ export default function PsaConnectionList({
     });
   }, [connections, query, statusFilter]);
 
+  // An action is offered when the page hands it down; with none of them, the column goes.
+  const hasActions = Boolean(onEdit || onToggleStatus || onDelete || onImportCompanies);
+
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -201,6 +210,14 @@ export default function PsaConnectionList({
         </div>
       </div>
 
+      {connections.length > 0 && (
+        <p className="mt-4 text-sm text-muted-foreground" data-testid="psa-pause-help">
+          {connections.some(createsAlertTickets)
+            ? t('longTail.psa.PsaConnectionList.pauseHelp')
+            : t('longTail.psa.PsaConnectionList.pauseHelpNoTickets')}
+        </p>
+      )}
+
       <div className="mt-6 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -208,13 +225,13 @@ export default function PsaConnectionList({
               <th className="px-4 py-3">{t('longTail.psa.PsaConnectionList.headers.provider')}</th>
               <th className="px-4 py-3">{t('longTail.psa.PsaConnectionList.headers.connection')}</th>
               <th className="px-4 py-3">{t('common:labels.status')}</th>
-              <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
+              {hasActions && <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
             {filteredConnections.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-12 text-center">
+                <td colSpan={hasActions ? 4 : 3} className="px-4 py-12 text-center">
                   <div className="space-y-2">
                     <div className="mx-auto h-12 w-12 rounded-full bg-muted flex items-center justify-center">
                       <svg
@@ -275,7 +292,7 @@ export default function PsaConnectionList({
                         {t(/* i18n-dynamic */ statusStyle.labelKey)}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    {hasActions && <td className="px-4 py-3 text-right">
                       {/* Partner-wide rows a restricted user cannot mutate:
                           disable rather than let them click into a 403 toast.
                           The server gate is authoritative either way. */}
@@ -292,19 +309,19 @@ export default function PsaConnectionList({
                             {t('longTail.psa.PsaConnectionList.actions.importCompanies')}
                           </button>
                         )}
-                        <button
+                        {onEdit && <button
                           type="button"
-                          onClick={() => onEdit?.(connection)}
+                          onClick={() => onEdit(connection)}
                           disabled={locked}
                           title={locked ? lockedReason : undefined}
                           className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                           data-testid="psa-connection-edit"
                         >
                           {t('common:actions.edit')}
-                        </button>
-                        <button
+                        </button>}
+                        {onToggleStatus && <button
                           type="button"
-                          onClick={() => onToggleStatus?.(
+                          onClick={() => onToggleStatus(
                             connection,
                             connection.status === 'active' ? 'paused' : 'active'
                           )}
@@ -314,19 +331,19 @@ export default function PsaConnectionList({
                           data-testid="psa-connection-toggle"
                         >
                           {connection.status === 'active' ? t('longTail.psa.PsaConnectionList.actions.pause') : t('longTail.psa.PsaConnectionList.actions.resume')}
-                        </button>
-                        <button
+                        </button>}
+                        {onDelete && <button
                           type="button"
-                          onClick={() => onDelete?.(connection)}
+                          onClick={() => onDelete(connection)}
                           disabled={locked}
                           title={locked ? lockedReason : undefined}
                           className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                           data-testid="psa-connection-delete"
                         >
                           {t('common:actions.delete')}
-                        </button>
+                        </button>}
                       </div>
-                    </td>
+                    </td>}
                   </tr>
                 );
               })

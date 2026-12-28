@@ -23,6 +23,11 @@ vi.mock('./configPolicyExecutableRules', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./configPolicyExecutableRules')>()),
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
+vi.mock('./configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
+  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),

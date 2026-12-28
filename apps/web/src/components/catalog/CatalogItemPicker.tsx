@@ -1,15 +1,20 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { formatMoney } from '../billing/shared/format';
+import { navigateTo } from '@/lib/navigation';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
+import ReadFailed from '../shared/ReadFailed';
 import {
   CATALOG_TYPE_CHIP,
+  listCatalog,
   priceFor,
   type CatalogItem,
 } from '../../lib/api/catalog';
 import { useTranslation } from 'react-i18next';
 
 interface Props {
-  /** Active catalog items to search (caller loads via lib/api/catalog.listCatalog). */
+  /** Active catalog items to offer before anything is typed. A typed query is
+   *  searched on the server, over the whole catalog, not in these. */
   items: CatalogItem[];
   /** Called when the user picks an item (cleared after). */
   onSelect: (item: CatalogItem) => void;
@@ -26,11 +31,27 @@ interface Props {
   testId?: string;
 }
 
-const MAX_RESULTS = 8;
+/** Items offered before anything is typed. */
+const MAX_SUGGESTIONS = 8;
+/** Matches read per search; the list scrolls, and says when there are more. */
+const SEARCH_LIMIT = 50;
+/** The route refuses a longer search. */
+const SEARCH_MAX_LENGTH = 200;
+const SEARCH_DEBOUNCE_MS = 250;
 const POPUP_GAP_PX = 4;
 
+interface Search {
+  /** The query and bundle choice this state answers; anything else is outdated. */
+  key: string;
+  status: 'ready' | 'error';
+  items: CatalogItem[];
+  more: boolean;
+}
+
+const NOTE_TEST_ID = { idle: 'noresults', ready: 'noresults', searching: 'searching', error: 'error' } as const;
+
 /**
- * Shared catalog typeahead: search active catalog items by name or SKU, see the
+ * Shared catalog typeahead: search the active catalog by name or SKU, see the
  * type chip + the price-book price in the document currency (+ Bundle badge),
  * pick to add. Reused by the invoice, quote, ticket-parts and contract line
  * builders.
@@ -56,13 +77,41 @@ export default function CatalogItemPicker({
   const listId = useId();
   const [popupStyle, setPopupStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0 });
 
+  const term = query.trim();
+  const searchKey = `${includeBundles}:${term}`;
+  const [search, setSearch] = useState<Search | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!term) { setSearch(null); return; }
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await listCatalog({
+          search: term, order: 'relevance', isActive: true, limit: SEARCH_LIMIT, ...(includeBundles ? {} : { isBundle: false }),
+        });
+        if (!current) return;
+        if (res.status === 401) { void navigateTo('/login', { replace: true }); return; }
+        const body = res.ok ? ((await res.json()) as { data?: CatalogItem[]; hasMore?: boolean } | null) : null;
+        if (!Array.isArray(body?.data)) throw new Error('catalog search failed');
+        if (current) setSearch({ key: searchKey, status: 'ready', items: body.data, more: body.hasMore === true });
+      } catch {
+        if (current) setSearch({ key: searchKey, status: 'error', items: [], more: false });
+      }
+    }, SEARCH_DEBOUNCE_MS);
+    return () => { current = false; clearTimeout(timer); };
+  }, [term, includeBundles, searchKey, attempt]);
+
+  // Only an answer to exactly this query counts; until then the search is running.
+  const answered = search?.key === searchKey ? search : null;
+  const searchState = !term ? 'idle' : answered?.status ?? 'searching';
+  const retrySearch = () => { setSearch(null); setAttempt((n) => n + 1); };
+
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return items
-      .filter((i) => i.isActive && (includeBundles || !i.isBundle))
-      .filter((i) => !q || i.name.toLowerCase().includes(q) || (i.sku ?? '').toLowerCase().includes(q))
-      .slice(0, MAX_RESULTS);
-  }, [items, query, includeBundles]);
+    const usable = (list: CatalogItem[]) => list.filter((i) => i.isActive && (includeBundles || !i.isBundle));
+    // The server ranks: an exact match must not be lost among the first page of a common word.
+    return term ? usable(answered?.items ?? []) : usable(items).slice(0, MAX_SUGGESTIONS);
+  }, [items, term, answered, includeBundles]);
 
   useEffect(() => { setActive(0); }, [query, open]);
 
@@ -80,8 +129,9 @@ export default function CatalogItemPicker({
   }, [open]);
 
   const showList = open && results.length > 0;
-  const showNoResults = open && query.trim() !== '' && results.length === 0;
-  const popupVisible = showList || showNoResults;
+  // "No match" is said only once the server has answered.
+  const showNote = open && term !== '' && results.length === 0;
+  const popupVisible = showList || showNote;
 
   useLayoutEffect(() => {
     if (!popupVisible) return;
@@ -110,7 +160,11 @@ export default function CatalogItemPicker({
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
-  }, [popupVisible, results.length]);
+  }, [popupVisible, results.length, searchState]);
+
+  // Arrow keys walk past the visible part of a long list.
+  const activeRef = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (showList && activeRef.current) scrollWithinNearest(activeRef.current); }, [active, showList]);
 
   const choose = (item: CatalogItem) => {
     onSelect(item);
@@ -120,8 +174,9 @@ export default function CatalogItemPicker({
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') { setOpen(false); return; }
-    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, results.length - 1)); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.max(0, Math.min(a + 1, results.length - 1))); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
+    if (e.key === 'Enter' && open && searchState === 'error') { e.preventDefault(); retrySearch(); return; }
     if (e.key === 'Enter' && open && results[active]) { e.preventDefault(); choose(results[active]); }
   };
 
@@ -136,6 +191,7 @@ export default function CatalogItemPicker({
         aria-autocomplete="list"
         value={query}
         disabled={disabled}
+        maxLength={SEARCH_MAX_LENGTH}
         placeholder={resolvedPlaceholder}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
@@ -158,7 +214,7 @@ export default function CatalogItemPicker({
           {results.map((item, idx) => {
             const price = priceFor(item, currencyCode);
             return (
-            <li key={item.id} role="option" aria-selected={idx === active}>
+            <li key={item.id} ref={idx === active ? activeRef : undefined} role="option" aria-selected={idx === active}>
               <button
                 type="button"
                 onMouseEnter={() => setActive(idx)}
@@ -189,17 +245,30 @@ export default function CatalogItemPicker({
             </li>
             );
           })}
+          {term && answered?.more && (
+            <li role="presentation" className="border-t px-3 py-1.5 text-xs text-muted-foreground" data-testid={`${testId}-more`}>
+              {t('longTail.catalog.CatalogItemPicker.more', { count: results.length })}
+            </li>
+          )}
         </ul>,
         document.body,
       )}
-      {showNoResults && createPortal(
+      {showNote && createPortal(
         <div
           ref={(el) => { popupRef.current = el; }}
           style={popupStyle}
+          onMouseDown={(e) => e.preventDefault()}
           className="z-50 rounded-md border bg-card px-3 py-2 text-xs text-muted-foreground shadow-lg"
-          data-testid={`${testId}-noresults`}
+          data-testid={`${testId}-${NOTE_TEST_ID[searchState]}`}
+          role={searchState === 'error' ? undefined : 'status'}
         >
-          {t('longTail.catalog.CatalogItemPicker.noResults')}
+          {searchState === 'error' ? (
+            <ReadFailed message={t('longTail.catalog.CatalogItemPicker.searchFailed')} onRetry={retrySearch} />
+          ) : searchState === 'searching' ? (
+            t('longTail.catalog.CatalogItemPicker.searching')
+          ) : (
+            t('longTail.catalog.CatalogItemPicker.noResults')
+          )}
         </div>,
         document.body,
       )}

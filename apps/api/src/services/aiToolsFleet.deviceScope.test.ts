@@ -447,7 +447,7 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
 
   it('preview passes the device allowlist to the filter engine', async () => {
     const body = JSON.parse(await handlerFor('manage_groups')(
-      { action: 'preview', filterConditions: { logic: 'and', conditions: [] } },
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] } },
       deviceBoundAuth(),
     ));
     expect(body.error).toBeUndefined();
@@ -458,10 +458,35 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
   it('preview leaves out decommissioned devices, as group membership does (#9933)', async () => {
     previewMock.mockClear();
     await handlerFor('manage_groups')(
-      { action: 'preview', filterConditions: { logic: 'and', conditions: [] } },
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] } },
       deviceBoundAuth(),
     );
     expect((previewMock.mock.calls[0] as any[])[1]).toMatchObject({ excludeDecommissioned: true });
+  });
+
+  // #14387: the rule is checked as sent (the real column kinds) and the
+  // checked form is the one evaluated.
+  it('preview refuses an impossible date and evaluates nothing', async () => {
+    previewMock.mockClear();
+    const body = JSON.parse(await handlerFor('manage_groups')(
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01' } }] } },
+      deviceBoundAuth(),
+    ));
+    expect(body.error).toBe('Invalid filter conditions');
+    expect(JSON.stringify(body.details)).toContain('2026-02-30');
+    expect(previewMock).not.toHaveBeenCalled();
+  });
+
+  it('preview evaluates a numeric range sent as text as numbers', async () => {
+    previewMock.mockClear();
+    const body = JSON.parse(await handlerFor('manage_groups')(
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'uptimeSeconds', operator: 'between', value: { from: '10', to: '90' } }] } },
+      deviceBoundAuth(),
+    ));
+    expect(body.error).toBeUndefined();
+    expect((previewMock.mock.calls[0] as any[])[0]).toEqual({
+      operator: 'AND', conditions: [{ field: 'uptimeSeconds', operator: 'between', value: { from: 10, to: 90 } }],
+    });
   });
 });
 
@@ -593,6 +618,8 @@ describe('manage_maintenance_windows get — device targets are narrowed', () =>
     mockWindow();
     const body = JSON.parse(await handlerFor('manage_maintenance_windows')({ action: 'get', windowId: 'w1' }, unrestrictedAuth()));
     expect(body.window.deviceIds).toEqual(['dev-1', 'dev-2']);
+    // The stored suppress options are on; the read says that they do nothing (#15483).
+    expect(body.note).toMatch(/standalone windows.*suppress nothing/i);
   });
 });
 
@@ -777,11 +804,11 @@ describe('manage_patches compliance — the org-wide snapshot is not for narrowe
         const where = () => Promise.resolve([{ pending: 2, installed: 1, failed: 0, missing: 1, devicesNeedingPatches: 1 }]);
         return { from: () => ({ innerJoin: () => ({ where }) }) };
       }
+      if (keys.includes('scanned')) {
+        return { from: () => ({ where: (cond: SQL) => { captured.count = cond; return Promise.resolve([{ total: deviceCount, scanned: 1 }]); } }) };
+      }
       if (keys.includes('total')) {
         return { from: () => ({ where: () => Promise.resolve([{ total: 3 }]) }) };
-      }
-      if (keys.includes('deviceCount')) {
-        return { from: () => ({ where: (cond: SQL) => { captured.count = cond; return Promise.resolve([{ deviceCount }]); } }) };
       }
       throw new Error(`unexpected select: ${keys.join(',')}`);
     });

@@ -5,6 +5,11 @@ import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { withDevicePartnerPolicyVisibility } from './configPolicyOwnership';
 import { assertSecurityAgentsLinkWrite } from './securityAgents/securityAgentsLinkWrite';
 import { assertOemUpdatesLinkWrite } from './oemUpdates/oemUpdatesLinkWrite';
+import {
+  assertPatchBitLockerLinkWrite,
+  patchBitLockerTurnsOn,
+  patchSettingsSuspendBitLocker,
+} from './patchBitLockerLinkWrite';
 import { armsBeyond, hasArmedCategory, QUIET_PERIOD_MINUTES } from '@breeze/shared';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
 import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
@@ -104,16 +109,21 @@ import type { AutomationAction } from './automationRuntime';
 import { automationRowInEffect } from './configPolicyAutomationRows';
 import {
   readItemTriggers,
+  AutomationTriggerError,
   resolveItemTriggers,
+  automationItemName,
+  matchLiveAutomationItems,
   type ConfigPolicyTrigger,
   type LiveItemTriggers,
   type StoredTriggerRow,
 } from './configPolicyAutomationTriggers';
+import { ScheduleTimeZoneError, refusesScheduleTimeZone, withTrimmedTimeZone } from './scheduleTimeZone';
 import {
   assertConfigPolicyCodeAuthoringAllowed,
   assertCodeHandoffAllowed,
   assertConfigPolicyCodeInEffectAllowed,
   assertInheritedCodeAllowed,
+  handoffCandidatePolicyIds,
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import { assertPamInEffectChangeAuthorized, assertPamLinkWriteAuthorized } from './configPolicyPamLink';
@@ -696,6 +706,230 @@ export async function policyEffectivelyArmsOemUpdates(policyId: string): Promise
 }
 
 /**
+ * Whether a patch link has BitLocker suspension before restarts on (#13202),
+ * read as listFeatureLinks reads it: the normalized settings row wins, the
+ * JSON mirror is the fallback for a link with no row (parsed like the runtime
+ * parses it, so a blob that no longer parses credits nothing).
+ */
+async function patchLinkSuspendsBitLocker(linkId: string, mirror: unknown, executor: DbExecutor): Promise<boolean> {
+  const [row] = await executor
+    .select({ rebootSuspendBitLocker: configPolicyPatchSettings.rebootSuspendBitLocker })
+    .from(configPolicyPatchSettings)
+    .where(eq(configPolicyPatchSettings.featureLinkId, linkId))
+    .limit(1);
+  return row ? row.rebootSuspendBitLocker === true : patchSettingsSuspendBitLocker(mirror);
+}
+
+/** A policy's OWN patch link: whether it has suspension on, or null when it has no patch link. */
+async function ownPatchLinkSuspendsBitLocker(policyId: string, executor: DbExecutor = db): Promise<boolean | null> {
+  const [link] = await executor
+    .select({ id: configPolicyFeatureLinks.id, inlineSettings: configPolicyFeatureLinks.inlineSettings })
+    .from(configPolicyFeatureLinks)
+    .where(and(eq(configPolicyFeatureLinks.configPolicyId, policyId), eq(configPolicyFeatureLinks.featureType, 'patch')))
+    .limit(1);
+  if (!link) return null;
+  return patchLinkSuspendsBitLocker(link.id, link.inlineSettings, executor);
+}
+
+/**
+ * True when the named parent policy's own patch link has BitLocker suspension
+ * before restarts on (#13202): the input to the create-with-parent and
+ * copy-under-parent gates. One level, for the reason given on
+ * parentPolicyEnablesHpCmslCollection.
+ */
+export async function parentPolicyArmsPatchBitLocker(parentId: string): Promise<boolean> {
+  return (await ownPatchLinkSuspendsBitLocker(parentId)) === true;
+}
+
+/**
+ * BitLocker suspension in effect on a policy: its own patch link, else its
+ * parent's, whole. 'none' when neither has a patch link; 'unresolved' when the
+ * policy or a parent it names is not visible to this context.
+ */
+async function patchBitLockerInEffect(policyId: string): Promise<'on' | 'off' | 'none' | 'unresolved'> {
+  const own = await ownPatchLinkSuspendsBitLocker(policyId);
+  if (own !== null) return own ? 'on' : 'off';
+
+  const [policy] = await db
+    .select({ parentPolicyId: configurationPolicies.parentPolicyId })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policyId))
+    .limit(1);
+  if (!policy) return 'unresolved';
+  if (!policy.parentPolicyId) return 'none';
+
+  const [parent] = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policy.parentPolicyId))
+    .limit(1);
+  if (!parent) return 'unresolved';
+  const inherited = await ownPatchLinkSuspendsBitLocker(parent.id);
+  if (inherited === null) return 'none';
+  return inherited ? 'on' : 'off';
+}
+
+/**
+ * True when the patch link in effect on a policy (its own, else its parent's,
+ * whole) has BitLocker suspension before restarts on (#13202). For callers
+ * without a loaded policy aggregate (the AI tools). FAILS CLOSED like
+ * policyEffectivelyArmsOemUpdates: a policy or a parent that is set but not
+ * visible to this context reads as on.
+ */
+export async function policyEffectivelyArmsPatchBitLocker(policyId: string): Promise<boolean> {
+  const state = await patchBitLockerInEffect(policyId);
+  return state === 'on' || state === 'unresolved';
+}
+
+/**
+ * The assistant's `remove_configuration_policy_assignment` door (#13202): true
+ * when removing this assignment could put BitLocker suspension before restarts
+ * into effect on the devices it reaches, because a policy that takes the patch
+ * settings over from it there has suspension on while the removed policy did
+ * not. A person's removal is never gated; the assistant's is refused.
+ *
+ * "Next in line" is taken conservatively: every other active policy assigned
+ * where it can take over (handoffCandidatePolicyIds), without the priority and
+ * role/OS filter refinements, so a removal is refused when ANY of them
+ * effectively has suspension on. Not a change: the removed policy has
+ * suspension on itself, carries no patch link (it decides nothing for patch
+ * there), or is not active (it applies nowhere). Fails CLOSED: a removed
+ * policy this context cannot read refuses; a removed policy whose parent it
+ * cannot read is judged as off (it shields nothing); a candidate whose parent
+ * it cannot read reads as on.
+ */
+export async function assignmentRemovalExposesPatchBitLocker(
+  assignment: { configPolicyId: string; level: string; targetId: string },
+): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, assignment.configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+  if (policy.status !== 'active') return false;
+
+  const removed = await patchBitLockerInEffect(assignment.configPolicyId);
+  if (removed === 'on' || removed === 'none') return false;
+
+  return handoffExposesPatchBitLocker([
+    { configPolicyId: assignment.configPolicyId, level: assignment.level, targetId: assignment.targetId },
+  ]);
+}
+
+/**
+ * True when a policy that can take the patch settings over at any of these
+ * assignments (handoffCandidatePolicyIds, the conservative superset of next in
+ * line) effectively has BitLocker suspension on. A candidate whose parent
+ * this context cannot read reads as on. Each candidate is read once.
+ */
+async function handoffExposesPatchBitLocker(
+  assignments: ReadonlyArray<{ configPolicyId: string; level: string; targetId: string }>,
+): Promise<boolean> {
+  const judged = new Set<string>();
+  for (const { configPolicyId, level, targetId } of assignments) {
+    const candidates = await handoffCandidatePolicyIds(db, configPolicyId, { level, targetId });
+    for (const candidate of candidates) {
+      if (judged.has(candidate)) continue;
+      judged.add(candidate);
+      if (await policyEffectivelyArmsPatchBitLocker(candidate)) return true;
+    }
+  }
+  return false;
+}
+
+async function assignmentsOf(configPolicyIds: readonly string[]) {
+  if (configPolicyIds.length === 0) return [];
+  return db
+    .select({
+      configPolicyId: configPolicyAssignments.configPolicyId,
+      level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
+    })
+    .from(configPolicyAssignments)
+    .where(inArray(configPolicyAssignments.configPolicyId, [...configPolicyIds]));
+}
+
+/**
+ * The assistant's deactivate (inactive or archived) and delete doors for a
+ * whole policy (#13202 review): every assignment of the policy stops applying,
+ * so each target it is assigned to is handed to the next policy in line, the
+ * same judgement as assignmentRemovalExposesPatchBitLocker for each of them.
+ * Not a change when the policy has suspension on itself, carries no patch
+ * link, or is not active. Fails CLOSED on a policy this context cannot read.
+ * A person's deactivation or delete is never gated.
+ *
+ * Children are unaffected: a child inherits its parent's links whatever the
+ * parent's status, and a policy with children cannot be deleted.
+ */
+export async function policyWithdrawalExposesPatchBitLocker(configPolicyId: string): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+  if (policy.status !== 'active') return false;
+
+  const withdrawn = await patchBitLockerInEffect(configPolicyId);
+  if (withdrawn === 'on' || withdrawn === 'none') return false;
+
+  const rows = await assignmentsOf([configPolicyId]);
+  return handoffExposesPatchBitLocker(rows.map((row) => ({ ...row, level: String(row.level) })));
+}
+
+/**
+ * The assistant's delete of a policy's OWN patch link (#13202 review). After
+ * it, the policy follows its parent's patch link whole: when that has
+ * suspension on (or the parent cannot be read) it is turned on, and when the
+ * parent has no patch link the policy decides nothing for patch, so its
+ * devices go to the next policy in line. Every active child that inherits
+ * this link (no patch link of its own) also stops deciding, whatever this
+ * policy's status. True when any such handoff reaches a policy that has
+ * suspension on. Not a change when the deleted link has suspension on itself.
+ * Fails CLOSED on a policy or parent this context cannot read.
+ */
+export async function patchLinkDeleteExposesPatchBitLocker(configPolicyId: string): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status, parentPolicyId: configurationPolicies.parentPolicyId })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+
+  const deleted = await ownPatchLinkSuspendsBitLocker(configPolicyId);
+  if (deleted !== false) return false;
+
+  const undecided: string[] = [];
+  if (policy.status === 'active') {
+    if (!policy.parentPolicyId) {
+      undecided.push(configPolicyId);
+    } else {
+      const [parent] = await db
+        .select({ id: configurationPolicies.id })
+        .from(configurationPolicies)
+        .where(eq(configurationPolicies.id, policy.parentPolicyId))
+        .limit(1);
+      if (!parent) return true;
+      const inherited = await ownPatchLinkSuspendsBitLocker(parent.id);
+      if (inherited === true) return true;
+      if (inherited === null) undecided.push(configPolicyId);
+    }
+  }
+
+  const children = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .where(and(eq(configurationPolicies.parentPolicyId, configPolicyId), eq(configurationPolicies.status, 'active')));
+  for (const child of children) {
+    if ((await ownPatchLinkSuspendsBitLocker(child.id)) === null) undecided.push(child.id);
+  }
+
+  const rows = await assignmentsOf(undecided);
+  return handoffExposesPatchBitLocker(rows.map((row) => ({ ...row, level: String(row.level) })));
+}
+
+/**
  * True when a parent's OWN `security_agents` link enables any vendor. A child
  * inherits the link whole, so creating a child of such a parent brings the
  * installs into force wherever the child is assigned.
@@ -1261,6 +1495,7 @@ async function decomposeInlineSettings(
         rebootPromptTitle: parsed.rebootPromptTitle,
         rebootPromptBody: parsed.rebootPromptBody,
         rebootPromptButton: parsed.rebootPromptButton,
+        rebootSuspendBitLocker: parsed.rebootSuspendBitLocker,
         exclusiveWindowsUpdate: parsed.exclusiveWindowsUpdate,
       });
       break;
@@ -1425,6 +1660,7 @@ async function decomposeInlineSettings(
         targets = { ...rawTargets, excludes: parsed.data };
       }
       targets = withBackupStagingDir(s, targets);
+      targets = withBackupSkipAppCaches(s, targets);
 
       // #6001: `paths` and `targets.paths` are BOTH written for a file-mode
       // custom selection (the Backup tab sends the same array in both fields),
@@ -1713,6 +1949,33 @@ function withBackupStagingDir(
 }
 
 /**
+ * "Skip application caches" (#14580). Like `stagingDir`, the inline field is
+ * top-level (`skipAppCaches`, on both backup inline-settings shapes, so a
+ * profile-linked link carries it too) and is stored as `targets.skipAppCaches`,
+ * where the resolver and the dispatch worker read it. Absent means on.
+ *
+ * The top-level value wins. When it is absent, a boolean already in `targets`
+ * is kept, so an AI/MCP caller that hand-builds `targets` is honoured rather
+ * than silently turned back on; anything else there is dropped. Validated here
+ * as well as in the route schema because the AI/MCP
+ * `manage_policy_feature_link` tool reaches decomposeInlineSettings with
+ * inlineSettings unvalidated.
+ */
+function withBackupSkipAppCaches(
+  s: Record<string, unknown>,
+  targets: Record<string, unknown>,
+): Record<string, unknown> {
+  const { skipAppCaches: raw, ...rest } = targets;
+  if (s.skipAppCaches === undefined || s.skipAppCaches === null) {
+    return typeof raw === 'boolean' ? { ...rest, skipAppCaches: raw } : rest;
+  }
+  if (typeof s.skipAppCaches !== 'boolean') {
+    throw new Error('Invalid backup setting: skipAppCaches must be true or false');
+  }
+  return { ...rest, skipAppCaches: s.skipAppCaches };
+}
+
+/**
  * Assemble inlineSettings from normalized per-feature table rows.
  * Returns the reconstructed settings object, or null if the feature type has
  * no normalized table. Most normalized-table feature types also return null
@@ -1824,6 +2087,7 @@ async function assembleInlineSettings(
         rebootPromptTitle: row.rebootPromptTitle,
         rebootPromptBody: row.rebootPromptBody,
         rebootPromptButton: row.rebootPromptButton,
+        rebootSuspendBitLocker: row.rebootSuspendBitLocker,
         exclusiveWindowsUpdate: row.exclusiveWindowsUpdate,
       };
     }
@@ -1954,9 +2218,10 @@ async function assembleInlineSettings(
         .where(eq(configPolicyBackupSettings.featureLinkId, linkId))
         .limit(1);
       if (!row) return null;
-      // The staging location is stored as targets.stagingDir and edited as a
-      // top-level field (#13125 W03): lift it back out for the form.
-      const { stagingDir, ...targets } = (row.targets ?? {}) as Record<string, unknown>;
+      // The staging location (#13125 W03) and "Skip application caches"
+      // (#14580) are stored in targets and edited as top-level fields: lift
+      // them back out for the form.
+      const { stagingDir, skipAppCaches, ...targets } = (row.targets ?? {}) as Record<string, unknown>;
       return {
         schedule: row.schedule,
         retention: row.retention,
@@ -1964,6 +2229,7 @@ async function assembleInlineSettings(
         backupMode: row.backupMode,
         targets,
         ...(typeof stagingDir === 'string' ? { stagingDir } : {}),
+        ...(typeof skipAppCaches === 'boolean' ? { skipAppCaches } : {}),
         ...(row.backupProfileId ? { backupProfileId: row.backupProfileId } : {}),
         ...(row.destinationConfigId ? { destinationConfigId: row.destinationConfigId } : {}),
       };
@@ -2072,6 +2338,7 @@ async function readLiveAutomationItems(
     .select({
       itemKey: configPolicyAutomations.itemKey,
       name: configPolicyAutomations.name,
+      enabled: configPolicyAutomations.enabled,
       triggerType: configPolicyAutomations.triggerType,
       cronExpression: configPolicyAutomations.cronExpression,
       timezone: configPolicyAutomations.timezone,
@@ -2112,6 +2379,7 @@ async function readLiveAutomationItems(
     return {
       itemKey: row.itemKey,
       name: row.name,
+      enabled: row.enabled,
       legacy,
       triggers: readItemTriggers(triggers, legacy, row.itemKey),
       quietPeriodMinutes: row.quietPeriodMinutes,
@@ -2152,34 +2420,27 @@ async function normalizeConfigPolicyAutomationSettings(
   const rows = sourceItems.map((item) => (
     item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : {}
   ));
-  const names = rows.map((row, index) => String(row.name ?? `Automation ${index + 1}`));
-  const liveKeys = options.liveItems ? new Set(options.liveItems.map((live) => live.itemKey)) : null;
+  const names = rows.map(automationItemName);
 
-  // Pass 1: keys the caller sent that may be kept.
+  // The key each item keeps: with the live rows at hand, the one of the live
+  // item it is; without them, a well-formed key the caller sent, once each.
   const usedKeys = new Set<string>();
-  const keys: (string | null)[] = rows.map((row) => {
-    if (options.freshKeys) return null;
-    const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
-    if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
-    if (liveKeys && !liveKeys.has(sent)) return null;
-    usedKeys.add(sent);
-    return sent;
-  });
-
-  // Pass 2: an item without a kept key takes a live item's key by unique
-  // name, else a new one.
-  const countBy = (list: readonly string[]) => list.reduce(
-    (counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1),
-    new Map<string, number>(),
-  );
-  const incomingNameCounts = countBy(names);
-  const liveNameCounts = countBy(options.liveItems?.map((live) => live.name) ?? []);
-  const liveKeyByName = new Map(options.liveItems?.map((live) => [live.name, live.itemKey]) ?? []);
+  const keys: Array<string | null> = options.freshKeys
+    ? rows.map(() => null)
+    : options.liveItems
+      ? matchLiveAutomationItems(rows.map((row, index) => ({ itemKey: row.itemKey, name: names[index]! })), options.liveItems)
+      : rows.map((row) => {
+        const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
+        if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
+        usedKeys.add(sent);
+        return sent;
+      });
   const liveTriggersByKey = new Map<string, LiveItemTriggers>();
   for (const live of options.liveItems ?? []) {
     if (live.legacy) {
       liveTriggersByKey.set(live.itemKey, {
         itemKey: live.itemKey,
+        enabled: live.enabled,
         legacy: live.legacy,
         triggers: live.triggers ?? [],
         quietPeriodMinutes: live.quietPeriodMinutes ?? QUIET_PERIOD_MINUTES.default,
@@ -2189,16 +2450,7 @@ async function normalizeConfigPolicyAutomationSettings(
   const items = rows.map((row, index) => {
     const normalizedActions = normalizeAutomationActions(row.actions ?? []);
     actions.push(...normalizedActions);
-    let itemKey = keys[index];
-    if (!itemKey && !options.freshKeys) {
-      const name = names[index]!;
-      const byName = liveKeyByName.get(name);
-      if (byName && incomingNameCounts.get(name) === 1 && liveNameCounts.get(name) === 1 && !usedKeys.has(byName)) {
-        itemKey = byName;
-      }
-    }
-    itemKey ??= randomUUID();
-    usedKeys.add(itemKey);
+    const itemKey = keys[index] ?? randomUUID();
     // The item's trigger list and its keys, judged against the live item that
     // has the same key (none for a new link or a new item).
     const live = options.freshKeys ? undefined : liveTriggersByKey.get(itemKey);
@@ -2434,6 +2686,13 @@ export type FeatureLinkWriteOptions = {
    */
   oemUpdatesArmAuthorized?: boolean;
   /**
+   * `patch` links only (#13202): the caller has verified the writer may turn
+   * on BitLocker suspension before restarts (devices.execute + MFA). Absent
+   * means NOT authorized, so the AI tool and any future job can turn it off
+   * but never on.
+   */
+  patchBitLockerArmAuthorized?: boolean;
+  /**
    * `backup` links only (#13261): do NOT attach the partner's built-in backup
    * continuity monitors alongside the new link. Policy copy sets it so a copy
    * reproduces its source (including a detach the MSP made there).
@@ -2482,6 +2741,28 @@ async function effectiveOemUpdatesSettings(configPolicyId: string, executor: DbE
 }
 
 /**
+ * The patch settings in effect on a policy before a new patch link is added
+ * (#13202): the link it inherits (the effective view returns the parent's link
+ * while the policy has none of its own), normalized row first. Read in the
+ * caller's context; a parent it cannot see reads as null, which only makes the
+ * check stricter.
+ */
+async function effectivePatchBitLockerSettings(configPolicyId: string, executor: DbExecutor): Promise<unknown> {
+  const [row] = await executor
+    .select({ id: configPolicyEffectiveFeatureLinks.id, inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings })
+    .from(configPolicyEffectiveFeatureLinks)
+    .where(
+      and(
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configPolicyId),
+        eq(configPolicyEffectiveFeatureLinks.featureType, 'patch'),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  return { rebootSuspendBitLocker: await patchLinkSuspendsBitLocker(row.id, row.inlineSettings, executor) };
+}
+
+/**
  * OD-11 (#10190): a newly created Breeze Assist (helper) feature link deploys
  * Assist unless the request decides `enabled` itself. Create path only:
  * updates store what they are sent. Devices with no helper policy are
@@ -2495,6 +2776,59 @@ function withHelperCreateDefaults(inlineSettings: unknown): Record<string, unkno
       ? (inlineSettings as Record<string, unknown>)
       : {};
   return settings.enabled === undefined ? { ...settings, enabled: true } : settings;
+}
+
+/**
+ * The inline schedules that carry a time zone of their own: where it is, and the fields that decide when it runs.
+ * `runsByZone`: whether this one does, for a feature where not every schedule does.
+ */
+const INLINE_SCHEDULES: Partial<Record<ConfigFeatureType, {
+  at: readonly string[];
+  keys: readonly string[];
+  runsByZone?: (schedule: Record<string, unknown>) => boolean;
+}>> = {
+  backup: { at: ['schedule'], keys: ['frequency', 'time', 'timezone', 'dayOfWeek', 'dayOfMonth', 'windowStart', 'windowEnd'] },
+  sensitive_data: {
+    at: [],
+    keys: ['scheduleType', 'intervalMinutes', 'cron', 'timezone'],
+    runsByZone: (schedule) => schedule.scheduleType === 'cron',
+  },
+};
+
+function inlineScheduleOf(settings: unknown, at: readonly string[]): Record<string, unknown> | null {
+  let value = settings;
+  for (const key of at) value = (value as Record<string, unknown> | null | undefined)?.[key];
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** The settings with the spaces around their schedule's time zone removed: its readers ignore them. */
+function withTrimmedInlineTimeZone<T>(featureType: ConfigFeatureType, settings: T): T {
+  const at = INLINE_SCHEDULES[featureType]?.at;
+  if (!at || !inlineScheduleOf(settings, at)) return settings;
+  const trim = (value: unknown, path: readonly string[]): unknown => {
+    const [key, ...rest] = path;
+    if (key === undefined) return withTrimmedTimeZone(value);
+    const parent = value as Record<string, unknown>;
+    return { ...parent, [key]: trim(parent[key], rest) };
+  };
+  return trim(settings, at) as T;
+}
+
+/**
+ * The refusal for an inline schedule with an unknown time zone, or null.
+ * `stored` is what the link holds now (absent for a new link): a schedule sent
+ * back as it is stored is not refused. Checked here and not in the route
+ * schemas because the assistant's `manage_policy_feature_link` reaches the
+ * service with settings no schema has seen. An empty zone means the default.
+ * `maintenance` has its own schema, `automation` its trigger list
+ * (configPolicyAutomationTriggers.ts).
+ */
+function inlineTimeZoneRefusal(featureType: ConfigFeatureType, settings: unknown, stored?: unknown): ScheduleTimeZoneError | null {
+  const schedule = INLINE_SCHEDULES[featureType];
+  const next = schedule && inlineScheduleOf(settings, schedule.at);
+  if (!next?.timezone || schedule!.runsByZone?.(next) === false) return null;
+  if (!refusesScheduleTimeZone(schedule!.keys, next, inlineScheduleOf(stored, schedule!.at))) return null;
+  return new ScheduleTimeZoneError([...schedule!.at, 'timezone']);
 }
 
 /**
@@ -2525,6 +2859,11 @@ export function featureLinkSettingsWritable(featureType: ConfigFeatureType, inli
     if (featureType === 'containment') containmentInlineSettingsSchema.parse(inlineSettings);
     if (featureType === 'wake_on_lan') wakeOnLanInlineSettingsSchema.parse(inlineSettings);
     if (featureType === 'compliance') assertValidComplianceItemNames(inlineSettings);
+    if (featureType === 'automation') {
+      const items = (inlineSettings as { items?: unknown } | null | undefined)?.items;
+      for (const item of Array.isArray(items) ? items : []) resolveItemTriggers((item ?? {}) as Record<string, unknown>, undefined);
+    }
+    if (inlineTimeZoneRefusal(featureType, withTrimmedInlineTimeZone(featureType, inlineSettings))) return false;
     assertDecomposableInlineSettings(featureType, inlineSettings);
     return true;
   } catch (err) {
@@ -2533,6 +2872,7 @@ export function featureLinkSettingsWritable(featureType: ConfigFeatureType, inli
       || err instanceof DuplicateComplianceItemNameError
       || err instanceof ComplianceItemNameTooLongError
       || err instanceof ComplianceRegistryPathNotCollectedError
+      || err instanceof AutomationTriggerError
     ) {
       return false;
     }
@@ -2610,6 +2950,10 @@ export async function addFeatureLink(
 
   if (featureType === 'compliance') assertValidComplianceItemNames(inlineSettings);
 
+  inlineSettings = withTrimmedInlineTimeZone(featureType, inlineSettings);
+  const timeZoneRefusal = inlineTimeZoneRefusal(featureType, inlineSettings);
+  if (timeZoneRefusal) throw timeZoneRefusal;
+
   // #6960: service-level backstop for the route/AI checks (arming authorization,
   // NULL featurePolicyId, strict settings, enableable vendors). A link without
   // settings is invalid, so `null` is validated rather than skipped.
@@ -2635,6 +2979,21 @@ export async function addFeatureLink(
       previous,
       next: inlineSettings ?? null,
       armAuthorized,
+    });
+  }
+
+  // #13202: service-level backstop for the route/AI checks on BitLocker
+  // suspension before restarts, against what is in effect now. The inherited
+  // link is read only when this write asks for it and is not authorized.
+  if (
+    featureType === 'patch'
+    && options.patchBitLockerArmAuthorized !== true
+    && patchBitLockerTurnsOn(null, inlineSettings ?? null)
+  ) {
+    assertPatchBitLockerLinkWrite({
+      previous: await effectivePatchBitLockerSettings(configPolicyId, executor),
+      next: inlineSettings ?? null,
+      armAuthorized: false,
     });
   }
 
@@ -2855,6 +3214,20 @@ export async function updateFeatureLink(
       if (updates.inlineSettings !== undefined) updates.inlineSettings = parsed;
     }
 
+    // #13202: same backstop as addFeatureLink, compared with the stored link
+    // under its row lock (normalized row first, as listFeatureLinks reads it).
+    if (
+      existing.featureType === 'patch'
+      && options.patchBitLockerArmAuthorized !== true
+      && patchBitLockerTurnsOn(null, updates.inlineSettings)
+    ) {
+      assertPatchBitLockerLinkWrite({
+        previous: { rebootSuspendBitLocker: await patchLinkSuspendsBitLocker(existing.id, existing.inlineSettings, tx) },
+        next: updates.inlineSettings,
+        armAuthorized: false,
+      });
+    }
+
     // #5511 W02: same consent rule as addFeatureLink, but with the row's
     // current settings in hand so a still-current acceptance survives an
     // unrelated edit. REPLACE semantics (not merge, contract D5): settings sent
@@ -2981,14 +3354,20 @@ export async function updateFeatureLink(
     // Judged on the settings being saved: an edit that keeps a script or a
     // command needs the writer's script authority; one that removes them does not.
     if (updates.inlineSettings !== undefined) {
-      await assertConfigPolicyCodeAuthoringAllowed(tx, existing.featureType, updates.inlineSettings, options.codeAuthority);
+      await assertConfigPolicyCodeAuthoringAllowed(
+        tx, existing.featureType, updates.inlineSettings, options.codeAuthority,
+        // The rows in effect, not the link's JSON mirror.
+        async () => (await tx.select({ actions: configPolicyAutomations.actions }).from(configPolicyAutomations)
+          .where(and(eq(configPolicyAutomations.featureLinkId, linkId), automationRowInEffect())))
+          .flatMap((row) => (Array.isArray(row.actions) ? row.actions : [])),
+      );
     }
 
     const setValues: Record<string, unknown> = { updatedAt: new Date() };
     const normalizedInlineSettings =
       existing.featureType === 'patch' && updates.inlineSettings !== undefined
         ? normalizePatchInlineSettings(updates.inlineSettings)
-        : updates.inlineSettings;
+        : withTrimmedInlineTimeZone(existing.featureType as ConfigFeatureType, updates.inlineSettings);
     if (updates.featurePolicyId !== undefined) setValues.featurePolicyId = updates.featurePolicyId;
     if (updates.inlineSettings !== undefined) {
       // Keep JSONB as a compatibility/UI mirror; runtime must read normalized settings.
@@ -3004,7 +3383,13 @@ export async function updateFeatureLink(
     // throws — so without this the delete would already have run against an
     // invalid payload.
     if (updates.inlineSettings !== undefined) {
-      assertDecomposableInlineSettings(existing.featureType as ConfigFeatureType, normalizedInlineSettings);
+      const featureType = existing.featureType as ConfigFeatureType;
+      assertDecomposableInlineSettings(featureType, normalizedInlineSettings);
+      if (inlineTimeZoneRefusal(featureType, normalizedInlineSettings)) {
+        const stored = await assembleInlineSettings(featureType, existing.id, tx) ?? existing.inlineSettings;
+        const refusal = inlineTimeZoneRefusal(featureType, normalizedInlineSettings, stored);
+        if (refusal) throw refusal;
+      }
     }
 
     const [updated] = await tx

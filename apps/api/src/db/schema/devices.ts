@@ -132,6 +132,12 @@ export const devices = pgTable('devices', {
   // healthy agent can be log-quiet for hours. Shipping health comes from the
   // agent's heartbeat instead (#7067).
   lastLogAt: timestamp('last_log_at', { withTimezone: true }),
+  // When the device last reported a full patch scan that covered the updates of
+  // its operating system, also one that found nothing. Set only by PUT /agents/:id/patches/pending
+  // (routes/agents/patches.ts), and cleared when a new install takes over the
+  // row (deviceInstallBoundary). NULL = no such report yet, for example an
+  // agent that does not send one; see services/patchScanEvidence.ts.
+  lastPatchScanAt: timestamp('last_patch_scan_at', { withTimezone: true }),
   enrolledAt: timestamp('enrolled_at').defaultNow().notNull(),
   // #8318 wave T2: when the CURRENT install enrolled. enrolled_at is the row's
   // first enrollment and never moves; a re-enroll onto this row (the agent
@@ -963,7 +969,27 @@ export const deviceCommands = pgTable('device_commands', {
   // trigger on EVERY insert (a value written here is overwritten) and
   // immutable after. NULL only on rows from before the trigger, and a NULL
   // counts as incarnation 1. See services/commandIncarnation.ts.
-  deviceIncarnation: integer('device_incarnation')
+  deviceIncarnation: integer('device_incarnation'),
+  // #13202 -- server-only marker: the server's restart decision
+  // (services/restartBitLocker.ts) put the BitLocker-suspend key on this row's
+  // payload. Set only through queueCommand's `bitlockerSuspend` option and the
+  // mobile quick action; a row carrying the key without it is cancelled at
+  // claim (services/restartSuspendFence.ts). See
+  // 2027-02-19-180000-device-commands-bitlocker-suspend.sql.
+  bitlockerSuspend: boolean('bitlocker_suspend').notNull().default(false),
+  // #14621 -- when the server delivered this row a second time, after the agent
+  // proved it never accepted the first delivery. NULL = delivered at most once.
+  // The reconcile re-send's compare-and-set sets it (services/commandReconcile.ts),
+  // so a row is re-sent once at most. See
+  // 2027-02-26-100000-device-commands-redelivered-at.sql.
+  redeliveredAt: timestamp('redelivered_at', { withTimezone: true }),
+  // #5137 -- who queued this row in their own session and the permission it
+  // needs, re-checked when the device claims it. One user id, a permission name
+  // and the session scope, nothing else; NULL = none recorded.
+  // Written by queueCommand, read by partitionClaimable. See
+  // services/commandAuthorizationSubject.ts and
+  // 2027-02-28-150000-device-commands-authorization-subject.sql.
+  authorizationSubject: jsonb('authorization_subject')
 }, (table) => ({
   // #4342 W1 retention (2027-01-23-101000, built CONCURRENTLY). The job's
   // terminal-age scan, and its keep-newest-per-reader probe
@@ -975,6 +1001,12 @@ export const deviceCommands = pgTable('device_commands', {
   keepNewestIdx: index('idx_device_commands_keep_newest')
     .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
     .where(sql`${table.type} IN ('patch_scan', 'set_log_level', 'self_uninstall', 'oem_update_run', 'oem_update_release')`),
+  // #14948: the look for a newer command of the type before a reconcile re-send
+  // (services/commandReconcile.ts notSuperseded). set_log_level is served by
+  // keepNewestIdx. See 2027-02-28-170000 (built CONCURRENTLY).
+  latestWinsIdx: index('idx_device_commands_latest_wins')
+    .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
+    .where(sql`${table.type} IN ('set_auto_update', 'apply_browser_policy', 'peripheral_policy_sync', 'peripheral_policy_sync_v2')`),
 }));
 
 export const connectionProtocolEnum = pgEnum('connection_protocol', ['tcp', 'tcp6', 'udp', 'udp6']);

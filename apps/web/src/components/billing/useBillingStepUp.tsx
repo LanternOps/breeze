@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { ActionError } from '../../lib/runAction';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
@@ -151,7 +153,7 @@ export function useBillingStepUp(): {
           reauth: active.tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
         });
       } catch (cause) {
-        if (live.current) setError(cause instanceof Error ? cause.message : t('autopay.stepUp.failed'));
+        if (live.current) setError(stepUpErrorMessage(t, cause, active.tier === 'totp', t('autopay.stepUp.failed')));
         return;
       }
       if (!live.current) return;
@@ -201,7 +203,8 @@ export function useBillingStepUp(): {
         <label className="block text-sm">{t('autopay.stepUp.code')}
           <input data-testid="billing-stepup-code" className="mt-1 h-10 w-full rounded border bg-background px-3"
             inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
-            onChange={event => setCode(event.target.value.replace(/\D/g, ''))} disabled={busy} />
+            onChange={event => setCode(event.target.value.replace(/\D/g, ''))}
+            onKeyDown={submitOnEnter(code.length === 6, () => void confirm())} disabled={busy} />
         </label>
       ) : <p className="text-xs text-muted-foreground">{t('autopay.stepUp.passkey')}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

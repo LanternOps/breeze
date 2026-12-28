@@ -91,11 +91,7 @@ import { captureException } from '../../services/sentry';
 import type { InheritableRemoteAccessSettings } from '@breeze/shared';
 import { ERROR_CODES } from '@breeze/shared';
 import { hashEnrollmentKey } from '../../services/enrollmentKeySecurity';
-import {
-  disconnectAgent,
-  disconnectAgentCredentialGeneration,
-  publishAgentCredentialRevocation,
-} from '../agentWs';
+import { disconnect, disconnectGeneration } from '../../services/agentRouting';
 import { terminateDeviceRemoteSessions, TEARDOWN_FAILED } from '../../services/remoteSessionTeardown';
 import { decommissionDeviceInTransaction } from '../../services/deviceDecommission';
 import { NetworkIsolationUnresolvedError } from '../../services/networkIsolation/lifecycle';
@@ -220,6 +216,15 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts. The outcome sweeper
  * cancels in-flight rows whose device left the org.
  *
+ * patch_install_outcomes is deliberately ABSENT too (#14129): third-party
+ * install-outcome history stays with the org the install ran in, the
+ * fix_outcomes rule. It has no device key, so nothing refuses the move. It is
+ * excluded from breeze_device_child_orgid_tables() by
+ * 2027-02-22-100300-patch-install-outcomes.sql and listed in
+ * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts. The device's
+ * device_broken_installs records, which name these rows, are deleted instead
+ * (CORE_DEVICE_ORG_MOVE_DELETE_TABLES below).
+ *
  * device_ownership_epochs / device_ownership_epoch_closures are deliberately
  * ABSENT too (PAM ownership epochs W1, #8203): ownership lineage is
  * append-only (UPDATE trigger-blocked and revoked). An org change appends a
@@ -287,7 +292,12 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   'capacity_predictions',
   'cis_baseline_results', 'cis_remediation_actions',
   'deployment_invites',
-  'device_agent_health_latest', 'device_boot_metrics', 'device_change_log', 'device_config_state',
+  'device_agent_health_latest', 'device_boot_metrics',
+  // Third-party patch outcomes (#14129): listed for the coverage contract, but never restamped. It is in
+  // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, and the BEFORE UPDATE OF org_id trigger
+  // breeze_patch_broken_installs_device_moved deletes the rows on a cross-org move.
+  'device_broken_installs',
+  'device_change_log', 'device_config_state',
   'device_connections', 'device_custom_field_values', 'device_disks', 'device_event_logs',
   'device_external_links',
   'device_filesystem_cleanup_runs', 'device_filesystem_scan_state',
@@ -466,6 +476,11 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // restamped backup_snapshots (whose tenancy reset clears every pointer to it), so this loop is the fallback.
   'backup_tree_checkpoints',
   'backup_seed_series', // The config stays with the source org.
+  // Third-party patch outcomes (#14129): (opened_outcome_id, org_id) names a SOURCE-org install outcome, which
+  // stays behind as history, so a restamp would 23503. The device is re-verified in the target org. The BEFORE
+  // UPDATE OF org_id trigger breeze_patch_broken_installs_device_moved deletes the rows first; this loop is the
+  // fallback.
+  'device_broken_installs',
 ];
 
 export function getDeviceOrgMoveDeleteTables(): readonly string[] {
@@ -1065,6 +1080,7 @@ coreRoutes.get(
         helperVersion: devices.helperVersion,
         agentServerUrl: devices.agentServerUrl,
         status: devices.status,
+        maintenanceUntil: devices.maintenanceUntil,
         watchdogStatus: devices.watchdogStatus,
         mainAgentSilentSince: devices.mainAgentSilentSince,
         lastSeenAt: devices.lastSeenAt,
@@ -2063,7 +2079,7 @@ coreRoutes.patch(
     // a custom field fails (#3257 W04).
     let customFieldWrites: CustomFieldValueWrite[] = [];
     if (data.customFields !== undefined) {
-      const validation = await validateCustomFieldMap(device.orgId, device.osType, data.customFields);
+      const validation = await validateCustomFieldMap(device.orgId, device.osType, data.customFields, device.customFields);
       if (!validation.ok) {
         return c.json(
           {
@@ -2226,21 +2242,13 @@ coreRoutes.post(
     // The device update holds the mint lock through this request transaction.
     await revokePrincipalTokens(updated.id, { reason: 'rotated' });
 
-    // The DB generation check in agentWs is cluster-authoritative; this local
-    // close is the low-latency path for a socket owned by this API instance.
+    // The DB generation check in agentWs is cluster-authoritative; this is
+    // the low-latency path: this process's socket now, the others through the
+    // revocation channel once this request commits (never on a rollback). The
+    // audit records this process's close.
     const agentWsDisconnect = device.agentId
-      ? disconnectAgentCredentialGeneration(
-          device.agentId,
-          revokedTokenHashes,
-          'Agent credentials rotated',
-        )
+      ? disconnectGeneration(device.agentId, revokedTokenHashes, 'Agent credentials rotated')
       : 'not-connected';
-    if (device.agentId && revokedTokenHashes.length > 0) {
-      void publishAgentCredentialRevocation({
-        agentId: device.agentId,
-        revokedTokenHashes,
-      });
-    }
 
     writeRouteAudit(c, {
       orgId: device.orgId,
@@ -2365,13 +2373,14 @@ coreRoutes.delete(
 
     // Same connect-time-only gap applies to the agent's own WS control
     // channel (#2230): a connected agent would keep its full command channel
-    // after decommission. Force-close it; the handshake gate
+    // after decommission. Force-close it, here now and on every other API
+    // process after this request commits (#13656 W2c); the handshake gate
     // (validateAgentToken) rejects the reconnect for decommissioned devices.
     // ('close-failed' means the channel may still be live — recorded in the
     // audit trail below. Quarantine flows don't force-close the socket; they
     // rely on the terminal-status write guard in agentWs.updateDeviceStatus.)
     const agentWsDisconnect = device.agentId
-      ? disconnectAgent(device.agentId, 4041, 'Device decommissioned')
+      ? disconnect(device.agentId, 4041, 'Device decommissioned')
       : 'not-connected';
 
     writeRouteAudit(c, {

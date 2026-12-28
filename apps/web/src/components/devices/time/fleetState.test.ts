@@ -28,3 +28,14 @@ it('intersects page filtering with the global organization selection', () => {
     fleetQuery(state, '22222222-2222-4222-8222-222222222222').get('orgId'),
   ).toBe('22222222-2222-4222-8222-222222222222');
 });
+it('keeps "no domain" apart from a named domain', () => {
+  expect(fleetQuery(readFleetHash('noDomain=1'), null).get('noDomain')).toBe('true');
+  expect(readFleetHash('noDomain=1&domain=example.com')).toMatchObject({ domain: 'example.com', noDomain: '' });
+  expect(readFleetHash('noDomain=yes').noDomain).toBe('');
+});
+it('takes a search up to the length the API takes, and sends none that is blank', () => {
+  expect(readFleetHash(`q=${'a'.repeat(255)}`).q).toHaveLength(255);
+  expect(readFleetHash(`q=${'a'.repeat(256)}`).q).toBe('');
+  expect(fleetQuery(readFleetHash('q=+desk+'), null).get('search')).toBe('desk');
+  expect(fleetQuery(readFleetHash('q=++'), null).has('search')).toBe(false);
+});

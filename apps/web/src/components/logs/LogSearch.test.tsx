@@ -6,7 +6,9 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 const orgState = vi.hoisted(() => ({ currentOrgId: null as string | null, organizations: [] as never[] }));
 vi.mock('../../stores/orgStore', () => ({
@@ -21,6 +23,8 @@ function makeResponse(payload: unknown, ok = true): Response {
     json: vi.fn().mockResolvedValue(payload),
   } as unknown as Response;
 }
+
+beforeEach(() => window.history.replaceState(null, '', '/logs'));
 
 describe('LogSearch', () => {
   beforeEach(() => {
@@ -45,6 +49,63 @@ describe('LogSearch', () => {
     expect(screen.getByLabelText('End')).toBeInTheDocument();
   });
 
+  const searchBodies = () => fetchWithAuthMock.mock.calls
+    .filter(([url]) => url === '/logs/search').map(([, init]) => JSON.parse(String(init?.body)));
+
+  it('sends typed text once, on Search or Enter, and not while typing', async () => {
+    render(<LogSearch />);
+    const button = screen.getByRole('button', { name: 'Search Fleet Logs' });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(searchBodies()).toHaveLength(1);
+
+    for (const value of ['d', 'di', 'disk']) fireEvent.change(screen.getByLabelText('Search'), { target: { value } });
+    await act(async () => { await Promise.resolve(); });
+    expect(searchBodies()).toHaveLength(1);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(searchBodies()).toHaveLength(2);
+    expect(searchBodies()[1]).toMatchObject({ query: 'disk' });
+
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'ntfs' } });
+    fireEvent.keyDown(screen.getByLabelText('Source'), { key: 'Enter' });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(searchBodies()).toHaveLength(3);
+    expect(searchBodies()[2]).toMatchObject({ query: 'disk', source: 'ntfs' });
+  });
+
+  it('Load more keeps the text that was searched, not the text typed since', async () => {
+    fetchWithAuthMock.mockImplementation(async () => makeResponse({ results: [], total: null, limit: 100, hasMore: true }));
+    render(<LogSearch />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'disk' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(searchBodies()).toHaveLength(2));
+    expect(searchBodies()[1]).toMatchObject({ offset: 100 });
+    expect(searchBodies()[1]).not.toHaveProperty('query');
+  });
+
+  it('asks for the organization chosen in the header, and again when it changes', async () => {
+    orgState.currentOrgId = 'org-a';
+    const { rerender } = render(<LogSearch />);
+    await waitFor(() => expect(searchBodies()).toHaveLength(1));
+    expect(searchBodies()[0]).toMatchObject({ orgId: 'org-a' });
+    orgState.currentOrgId = 'org-b';
+    rerender(<LogSearch />);
+    await waitFor(() => expect(searchBodies()).toHaveLength(2));
+    expect(searchBodies()[1]).toMatchObject({ orgId: 'org-b', offset: 0 });
+    orgState.currentOrgId = null;
+    rerender(<LogSearch />);
+    await waitFor(() => expect(searchBodies()).toHaveLength(3));
+    expect(searchBodies()[2]).not.toHaveProperty('orgId');
+  });
+
+  it('every field has the background of the page, so that it can be read in the dark theme', () => {
+    render(<LogSearch />);
+    const fields = document.querySelectorAll('select, input:not([type="checkbox"])');
+    expect(fields.length).toBeGreaterThan(5);
+    for (const field of fields) expect(field).toHaveClass('bg-background');
+  });
+
   it('runs saved queries without replacing their filters and pages at the returned limit', async () => {
     const savedQueryId = '75c55207-b3b4-462f-848b-fdd9e849e56d';
     const savedSearches: unknown[] = [];
@@ -59,11 +120,10 @@ describe('LogSearch', () => {
     render(<LogSearch />);
     await screen.findByRole('option', { name: 'Service failures' });
     fireEvent.change(screen.getByLabelText('Saved queries'), { target: { value: savedQueryId } });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByText('Page 2');
-    expect(savedSearches).toEqual([{ savedQueryId, offset: 0 }, { savedQueryId, offset: 17 }]);
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(savedSearches).toEqual([{ savedQueryId, offset: 0 }, { savedQueryId, offset: 17 }]));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull());
     expect(screen.getByRole('button', { name: 'Save Query' })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText('Saved queries'), { target: { value: '' } });
@@ -78,19 +138,19 @@ describe('LogSearch', () => {
     ['sends no organization when none is selected', null, {}],
   ])('Save Query %s (#12297)', async (_label, currentOrgId, expectedOrg) => {
     orgState.currentOrgId = currentOrgId;
-    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('Service failures');
     render(<LogSearch />);
     const save = screen.getByRole('button', { name: 'Save Query' });
     await waitFor(() => expect(save).toBeEnabled());
 
     fireEvent.click(save);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Service failures' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/logs/queries', expect.objectContaining({ method: 'POST' })));
     const post = fetchWithAuthMock.mock.calls.find(([url, options]) => url === '/logs/queries' && options?.method === 'POST')!;
     const body = JSON.parse(String(post[1]?.body));
     expect(body).toMatchObject({ name: 'Service failures', ...expectedOrg });
     if (!currentOrgId) expect(body).not.toHaveProperty('orgId');
-    prompt.mockRestore();
   });
 
   it('keeps custom search available when listing saved queries fails', async () => {
@@ -195,6 +255,18 @@ describe('LogSearch result device', () => {
 
     expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByText('Site One')).toBeInTheDocument();
+  });
+
+  it('shows the display name when the device has one, as the device list does (#14316)', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({
+      results: [{ ...row, device: { ...row.device, displayName: 'Front Desk PC' } }],
+      total: 1,
+    }));
+    render(<LogSearch />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.queryByRole('link', { name: 'host-1' })).toBeNull();
+    expect(screen.getByText('host-1')).toHaveAttribute('title', 'host-1');
   });
 
   it('names the link with the device id when the result has no device details', async () => {

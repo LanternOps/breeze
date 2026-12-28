@@ -22,7 +22,7 @@ import { __resetGatewayFailureNotesForTests, takeGatewayFailure, takeGatewayFail
 import { __setUpstreamFetchForTests } from '../forward';
 import { startModelGateway, type ModelGateway } from '../server';
 import './adapter';
-import { __resetLimitFieldMemoForTests, GATEWAY_PLACEHOLDER_KEY, openAiCompatibleAdapter } from './adapter';
+import { __resetReasoningMemoForTests, __resetLimitFieldMemoForTests, GATEWAY_PLACEHOLDER_KEY, openAiCompatibleAdapter } from './adapter';
 import { __resetContextWindowsForTests, contextSafetyMargin } from './contextWindow';
 
 let gw: ModelGateway;
@@ -31,6 +31,7 @@ let reply: (body: Record<string, unknown>) => Response;
 
 beforeEach(async () => {
   __resetLimitFieldMemoForTests();
+  __resetReasoningMemoForTests();
   storedFields.clear();
   readFieldMock.mockClear();
   recordFieldMock.mockClear();
@@ -981,5 +982,169 @@ describe('the limit field is persisted and shared by processes (#13800)', () => 
     });
     await ask(new Anthropic({ baseURL: g.baseUrl, apiKey: GATEWAY_PLACEHOLDER_KEY, maxRetries: 0 }));
     expect(storedFields.get('c:1:qwen')).toBe('max_completion_tokens');
+  });
+});
+
+describe('function tools refused for reasoning effort (#14453)', () => {
+  const refusal = () => new Response(JSON.stringify({ error: {
+    message: "Function tools with reasoning_effort are not supported for this model in /v1/chat/completions. Please use /v1/responses instead, or set reasoning_effort to 'none'.",
+    type: 'invalid_request_error', param: 'reasoning_effort', code: 'unsupported_parameter',
+  } }), { status: 400 });
+  const ok = () => Response.json({ choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'OK' } }],
+    usage: { prompt_tokens: 5, completion_tokens: 1 } });
+  const ask = (client: Anthropic, withTools = true) => client.messages.create({
+    model: 'qwen', max_tokens: 64, ...(withTools ? { tools } : {}), messages: [{ role: 'user', content: 'hi' }],
+  });
+
+  it('retries once with reasoning_effort "none" and remembers it for the connection and model', async () => {
+    const sent: unknown[] = [];
+    reply = (body) => { sent.push(body.reasoning_effort); return body.reasoning_effort === 'none' ? ok() : refusal(); };
+    const client = clientFor();
+    const first = await ask(client);
+    const second = await ask(client);
+    expect(sent).toEqual([undefined, 'none', 'none']);
+    expect(first.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+    expect(second.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+  });
+
+  it('matches on the structured param even when the message wording differs', async () => {
+    const sent: unknown[] = [];
+    reply = (body) => {
+      sent.push(body.reasoning_effort);
+      return body.reasoning_effort === 'none' ? ok() : new Response(JSON.stringify({ error: { message: 'nope', param: 'reasoning_effort', code: 'invalid_value' } }), { status: 400 });
+    };
+    await ask(clientFor());
+    expect(sent).toEqual([undefined, 'none']);
+  });
+
+  it('falls back to the message text when the provider gives no code or param', async () => {
+    const sent: unknown[] = [];
+    reply = (body) => {
+      sent.push(body.reasoning_effort);
+      return body.reasoning_effort === 'none' ? ok()
+        : new Response(JSON.stringify({ error: { message: 'Function tools with reasoning_effort are not supported' } }), { status: 400 });
+    };
+    await ask(clientFor());
+    expect(sent).toEqual([undefined, 'none']);
+  });
+
+  it('an endpoint that accepts the first request never sees a second one or a reasoning field', async () => {
+    const sent: unknown[] = [];
+    reply = (body) => { sent.push(body.reasoning_effort); return ok(); };
+    await ask(clientFor());
+    expect(sent).toEqual([undefined]);
+  });
+
+  it('does not retry a request without tools', async () => {
+    const sent: unknown[] = [];
+    reply = (body) => { sent.push(body.reasoning_effort); return refusal(); };
+    await expect(ask(clientFor(), false)).rejects.toThrow();
+    expect(sent).toEqual([undefined]);
+  });
+
+  it('a 400 that does not name reasoning effort passes through unchanged and is not retried', async () => {
+    const sent: unknown[] = [];
+    reply = (body) => {
+      sent.push(body.reasoning_effort);
+      return new Response(JSON.stringify({ error: { message: 'Invalid schema for function', param: 'tools', code: 'invalid_function_parameters' } }), { status: 400 });
+    };
+    await expect(ask(clientFor())).rejects.toThrow(/Invalid schema for function/);
+    expect(sent).toEqual([undefined]);
+  });
+
+  it('is not remembered for another model or a newer connection config', async () => {
+    const sent: string[] = [];
+    reply = (body) => { sent.push(`${String(body.model)}:${String(body.reasoning_effort)}`); return body.reasoning_effort === 'none' ? ok() : refusal(); };
+    await ask(clientFor(['qwen']));
+    await ask(clientFor(['qwen'], null, 2));
+    expect(sent).toEqual(['qwen:undefined', 'qwen:none', 'qwen:undefined', 'qwen:none']);
+  });
+
+  it('when the retry is refused too, the full reason is surfaced with the Responses API marker, and nothing is remembered', async () => {
+    const sent: unknown[] = [];
+    reply = (body) => { sent.push(body.reasoning_effort); return refusal(); };
+    const client = clientFor();
+    await expect(ask(client)).rejects.toThrow(/responses_api_required/);
+    expect(sent).toEqual([undefined, 'none']);
+    await expect(ask(client)).rejects.toThrow();
+    expect(sent).toEqual([undefined, 'none', undefined, 'none']);
+  });
+
+  it('a retry refused for another reason (none unsupported) keeps both reasons and is not marked Responses-only', async () => {
+    reply = (body) => body.reasoning_effort === 'none'
+      ? new Response(JSON.stringify({ error: { message: "Unsupported value: 'none'.", param: 'reasoning_effort', code: 'unsupported_value' } }), { status: 400 })
+      : refusal();
+    const err = await ask(clientFor()).catch((e: Error) => e) as Error;
+    expect(err.message).toContain("Unsupported value: 'none'");
+    expect(err.message).toContain('first refusal');
+    expect(err.message).not.toContain('responses_api_required');
+  });
+
+  it('a remembered none that is refused anyway is forgotten and the next request starts without it', async () => {
+    const sent: unknown[] = [];
+    let mode: 'accept' | 'refuse' = 'accept';
+    reply = (body) => {
+      sent.push(body.reasoning_effort);
+      if (mode === 'refuse') return refusal();
+      return body.reasoning_effort === 'none' ? ok() : refusal();
+    };
+    const client = clientFor();
+    await ask(client); // learns none
+    mode = 'refuse';
+    await expect(ask(client)).rejects.toThrow(/responses_api_required/);
+    mode = 'accept';
+    await ask(client);
+    expect(sent).toEqual([undefined, 'none', 'none', undefined, 'none']);
+  });
+
+  it('retries a streamed request the same way', async () => {
+    const enc = new TextEncoder();
+    const sent: unknown[] = [];
+    reply = (body) => {
+      sent.push(body.reasoning_effort);
+      if (body.reasoning_effort !== 'none') return refusal();
+      return new Response(new ReadableStream({ start(c) {
+        c.enqueue(enc.encode('data: {"choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+        c.close();
+      } }), { headers: { 'content-type': 'text/event-stream' } });
+    };
+    const msg = await clientFor().messages.stream({ model: 'qwen', max_tokens: 64, tools, messages: [{ role: 'user', content: 'hi' }] }).finalMessage();
+    expect(sent).toEqual([undefined, 'none']);
+    expect(msg.content[0]).toMatchObject({ type: 'text', text: 'OK' });
+  });
+
+  it('a max_tokens refusal followed by a reasoning refusal ends with one request carrying both fixes', async () => {
+    const sent: Array<{ limit: string; effort: unknown }> = [];
+    reply = (body) => {
+      const limit = body.max_completion_tokens === undefined ? 'max_tokens' : 'max_completion_tokens';
+      sent.push({ limit, effort: body.reasoning_effort });
+      if (limit === 'max_tokens') {
+        return new Response(JSON.stringify({ error: { message: 'x', param: 'max_tokens', code: 'unsupported_parameter' } }), { status: 400 });
+      }
+      return body.reasoning_effort === 'none' ? ok() : refusal();
+    };
+    await ask(clientFor());
+    expect(sent.at(-1)).toEqual({ limit: 'max_completion_tokens', effort: 'none' });
+    expect(sent.length).toBeLessThanOrEqual(3);
+  });
+
+  it('the chat-turn note carries the reason without the internal marker', async () => {
+    __resetGatewayFailureNotesForTests();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    reply = () => refusal();
+    await ask(clientFor(['qwen'], 'sess-marker')).catch(() => {});
+    expect(takeGatewayFailure('sess-marker')?.message).not.toContain('responses_api_required');
+    warn.mockRestore();
+  });
+
+  it('the upstream reason reaches the caller well past 300 characters, while the chat-turn note stays short', async () => {
+    __resetGatewayFailureNotesForTests();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const tail = 'ACTIONABLE_TAIL_MARKER';
+    reply = () => new Response(JSON.stringify({ error: { message: `${'x'.repeat(900)} ${tail}`, code: 'other' } }), { status: 400 });
+    const err = await ask(clientFor(['qwen'], 'sess-long-reason')).catch((e: Error) => e);
+    expect((err as Error).message).toContain(tail);
+    expect(takeGatewayFailure('sess-long-reason')?.message.length).toBeLessThan(360);
+    warn.mockRestore();
   });
 });

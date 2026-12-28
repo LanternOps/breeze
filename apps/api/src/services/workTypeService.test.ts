@@ -11,6 +11,7 @@ const { selectQueue, updateSpy, insertSpy, txUpdates } = vi.hoisted(() => ({
 }));
 
 vi.mock('../db', () => ({
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   db: {
     select: vi.fn(() => ({
       from: () => ({ where: () => ({ orderBy: () => Promise.resolve(selectQueue.shift() ?? []), limit: () => Promise.resolve(selectQueue.shift() ?? []) }) }),

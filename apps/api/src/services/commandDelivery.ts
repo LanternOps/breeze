@@ -502,8 +502,14 @@ async function runRefresher(
     // Keep a cancellation outside the refresher savepoint. Throwing a
     // refusal from inside it would roll the job and series updates back.
     if (typeof payload.jobId !== 'string') throw new CommandDeliveryRefusedError('seed_job_unavailable');
-    const refusal = await checkSeedDelivery(payload.jobId, ctx.deviceId, ctx.reportedBackupSeedProtocolVersion);
-    if (refusal) throw new CommandDeliveryRefusedError(refusal);
+    const auto = (payload.seed as {autoSlice?: unknown}).autoSlice === true;
+    const refusal = auto && typeof payload.baseSnapshotId === 'string'
+      ? await checkSeedDelivery(payload.jobId, ctx.deviceId, ctx.reportedBackupSeedProtocolVersion, payload.baseSnapshotId)
+      : await checkSeedDelivery(payload.jobId, ctx.deviceId, ctx.reportedBackupSeedProtocolVersion);
+    if (refusal === 'ordinary') {
+      payload = {...payload};
+      delete payload.seed;
+    } else if (refusal) throw new CommandDeliveryRefusedError(refusal);
   }
   if (!hasDbAccessContext()) return refresher(payload, ctx);
   return withDbTransaction(() => refresher(payload, ctx));
@@ -657,4 +663,26 @@ export async function refreshPayloadForDelivery(
     ctx ?? { commandId: '', deviceId: '', type, claimedAt: null },
   );
   return outcome.ok ? outcome.payload : null;
+}
+
+/**
+ * The payload for a command's one re-send (#14621), prepared as for any delivery,
+ * or null when that fails. Unlike the forms above it never touches the claim: a
+ * row put back to `pending` here would go out with the next heartbeat as well.
+ */
+export async function preparePayloadForRedelivery(
+  type: string,
+  payload: Record<string, unknown>,
+  ctx: DeliveryRefreshContext,
+): Promise<Record<string, unknown> | null> {
+  const refresher = refresherForClaimedPayload(type, payload);
+  if (!refresher) return payload;
+  try {
+    return await runRefresher(refresher, payload, ctx);
+  } catch (err) {
+    console.warn('[commandDelivery] a command could not be prepared for its re-send; it ends at its deadline', {
+      commandId: ctx.commandId, type, error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
 }

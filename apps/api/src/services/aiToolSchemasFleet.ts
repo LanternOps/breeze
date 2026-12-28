@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod';
-import { filterConditionSchema } from '@breeze/shared/validators';
+import { filterConditionFieldsSchema } from '@breeze/shared/validators';
 import { describeGroupRule, groupDescriptionText, MAX_GROUP_DESCRIPTION_TEXT, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
 import { FULLY_COMPARED_SOFTWARE_VERSION, isRuleDateText, RULE_DATE_TEXT } from './deviceGroupRuleValues';
 import { pageZodShape } from './aiToolPagination';
@@ -122,7 +122,7 @@ const toolFilterValueSchema = z.union([
   }),
 ]);
 
-const toolFilterConditionSchema = filterConditionSchema.extend({ value: toolFilterValueSchema.optional() });
+const toolFilterConditionSchema = filterConditionFieldsSchema.extend({ value: toolFilterValueSchema.optional() });
 
 type ToolFilterGroup = {
   operator: 'AND' | 'OR';

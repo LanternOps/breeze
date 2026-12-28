@@ -1,15 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Search, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Eye, Clock, Square, Loader2 } from 'lucide-react';
+import { Search, Eye, Clock, RotateCcw, Square, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { executionRowStatusConfig as statusConfig, resolveExecutionStatusLabel } from './executionStatus';
-import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState } from '@breeze/shared';
+import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState, type ListPageSize } from '@breeze/shared';
 import type { RunContextValue } from '@/components/common/RunContext';
 import { hasPermission } from '@/lib/permissions';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { useHashState } from '@/lib/useHashState';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { SortableTh } from '../shared/SortableTh';
 import { FilterSelect } from '../shared/FilterSelect';
-import { DeviceCell } from '../shared/list';
+import { DeviceCell, ListPager } from '../shared/list';
+import { StateRegion } from '../shared/states';
 import type { Permission } from '@/stores/auth';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
@@ -43,13 +48,20 @@ export type ScriptExecution = {
   scriptName: string;
   deviceId: string;
   deviceHostname: string;
+  /** #14316: the device's display name, when set; the Device cell prefers it over the hostname. */
+  deviceDisplayName?: string | null;
   status: ExecutionStatus;
   // NULL from the API for any execution the agent hasn't picked up yet
   // (`pending`) — `started_at` is only ever written once a run actually
   // starts.
   startedAt: string | null;
+  /** When the run was asked for: the only time a run that waits for its device has. */
+  createdAt?: string;
   completedAt?: string;
-  exitCode?: number;
+  /** Null when the run ended without one (it never ran, or nothing came back). */
+  exitCode?: number | null;
+  /** Why the run did not end well, in the words of the server or the agent. */
+  errorMessage?: string | null;
   stdout?: string;
   stderr?: string;
   // #4342 W2 — set once the retention job removed stdout/stderr (ISO).
@@ -87,20 +99,71 @@ export type ScriptExecution = {
   deviceStatus?: string | null;
 };
 
+export const EXECUTION_STATUS_FILTERS = [
+  'all', 'pending', 'queued', 'running', 'cancelling', 'completed', 'failed', 'timeout', 'cancelled',
+] as const satisfies ReadonlyArray<ExecutionStatus | 'all'>;
+export type ExecutionStatusFilter = (typeof EXECUTION_STATUS_FILTERS)[number];
+
+/** `ListPager` offers no size that the route would cut. */
+const PAGE_SIZES: readonly ListPageSize[] = [10, 25, 50, 100];
+
 type ExecutionHistoryProps = {
+  /** The runs of one page. Search, period and sorting look only at these. */
   executions: ScriptExecution[];
+  page: number;
+  pageSize: ListPageSize;
+  /** The count of the server for `status`; null until it has answered. */
+  total: number | null;
+  status: ExecutionStatusFilter;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: ListPageSize) => void;
+  onStatusChange: (status: ExecutionStatusFilter) => void;
+  /** Loading or failed: drawn where the rows would be. */
+  insteadOfRows?: ReactNode;
   onViewDetails?: (execution: ScriptExecution) => void;
   // #4767 — wired by ScriptExecutionsPage via runAction. Omitted entirely (no
   // Stop affordance rendered) where the host page has no cancel endpoint to
   // call, mirroring the onRunAgain optionality pattern in ExecutionDetails.
   onCancel?: (execution: ScriptExecution, graceSeconds: number) => Promise<void> | void;
+  /** Opens the run dialog for the device of the row; left out where the viewer may not run scripts. */
+  onRunAgain?: (execution: ScriptExecution) => void;
   // UX-only gate (the API re-checks scripts:execute server-side) — Stop is
   // HIDDEN, never merely disabled, without it.
   permissions?: Permission[];
-  pageSize?: number;
   showScriptName?: boolean;
   timezone?: string;
 };
+
+/** Same rule as the device list: displayName || hostname (#14316). */
+export function executionDeviceName(e: Pick<ScriptExecution, 'deviceHostname' | 'deviceDisplayName'>): string {
+  return e.deviceDisplayName || e.deviceHostname || '';
+}
+
+/** The reason to show beside the status. A run that completed has none, whatever was left in its record. */
+export function executionReason(e: Pick<ScriptExecution, 'status' | 'errorMessage'>): string | null {
+  return e.status === 'completed' ? null : e.errorMessage?.trim() || null;
+}
+
+const PERIODS = { hour: 1, day: 24, week: 24 * 7, month: 24 * 30 } as const;
+const SORT_KEYS = ['scriptName', 'device', 'status', 'startedAt', 'duration', 'exitCode'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+
+/** How the page of runs is looked at. It lives in the hash, beside the page: `#q=alpha&period=week&sort=-startedAt`. */
+type RunsLook = { query: string; period: keyof typeof PERIODS | 'all'; sort: SortKey | null; direction: 'asc' | 'desc' };
+const PLAIN_LOOK: RunsLook = { query: '', period: 'all', sort: null, direction: 'asc' };
+
+function parseRunsLook(hash: string): RunsLook {
+  const { params } = parseHashGrammar(hash, []);
+  const period = params.period?.[0] ?? '';
+  const sort = params.sort?.[0] ?? '';
+  const key = SORT_KEYS.find((candidate) => candidate === sort.replace(/^-/, '')) ?? null;
+  return {
+    query: params.q?.[0] ?? '',
+    period: Object.hasOwn(PERIODS, period) ? (period as keyof typeof PERIODS) : 'all',
+    sort: key,
+    direction: key && sort.startsWith('-') ? 'desc' : 'asc',
+  };
+}
 
 export function formatDuration(seconds?: number): string {
   if (seconds === undefined || seconds === null) return '—';
@@ -166,18 +229,32 @@ export default function ExecutionHistory({
   executions,
   onViewDetails,
   onCancel,
+  onRunAgain,
   permissions,
-  pageSize = 10,
+  page,
+  pageSize,
+  total,
+  status: statusFilter,
+  onPageChange,
+  onPageSizeChange,
+  onStatusChange,
+  insteadOfRows,
   showScriptName = true,
   timezone
 }: ExecutionHistoryProps) {
   const { t } = useTranslation('scripts');
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [dateFilter, setDateFilter] = useState<string>('all');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [sortColumn, setSortColumn] = useState<string | null>(null);
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [look, setLook] = useHashState<RunsLook>(PLAIN_LOOK, parseRunsLook);
+  const { query, period, sort: sortColumn, direction: sortDirection } = look;
+  const changeLook = (change: Partial<RunsLook>) => {
+    const next = { ...look, ...change };
+    setLook(next);
+    const hash = writeHashKeys(window.location.hash, {
+      q: next.query.trim() === '' ? null : [next.query],
+      period: next.period === 'all' ? null : [next.period],
+      sort: next.sort === null ? null : [`${next.direction === 'desc' ? '-' : ''}${next.sort}`],
+    }, []);
+    replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+  };
   // #4767 — the execution currently in the Stop confirm dialog, and (a
   // superset while the request is in flight) the one whose Stop/Force-stop
   // button must show the ConfirmDialog's isLoading state. Tracked by row
@@ -206,57 +283,29 @@ export default function ExecutionHistory({
     }
   };
 
-  const toggleSort = (column: string) => {
-    if (sortColumn === column) {
-      setSortDirection(d => d === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortColumn(column);
-      setSortDirection('asc');
-    }
-    setCurrentPage(1);
-  };
+  const toggleSort = (sort: SortKey) =>
+    changeLook({ sort, direction: sortColumn === sort && sortDirection === 'asc' ? 'desc' : 'asc' });
 
   const filteredExecutions = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    const now = new Date();
+    const now = Date.now();
 
     return executions.filter(execution => {
       const matchesQuery = normalizedQuery.length === 0
         ? true
         : (execution.scriptName ?? '').toLowerCase().includes(normalizedQuery) ||
-          (execution.deviceHostname ?? '').toLowerCase().includes(normalizedQuery);
+          (execution.deviceHostname ?? '').toLowerCase().includes(normalizedQuery) ||
+          (execution.deviceDisplayName ?? '').toLowerCase().includes(normalizedQuery);
 
       const matchesStatus = statusFilter === 'all' ? true : execution.status === statusFilter;
 
-      let matchesDate = true;
-      if (dateFilter !== 'all') {
-        // A pending execution has no startedAt yet ("" parses to an Invalid
-        // Date, so every comparison below is false) -- it can't match any
-        // specific-date filter, but still shows under "All time".
-        const executionDate = new Date(execution.startedAt ?? '');
-        const diffMs = now.getTime() - executionDate.getTime();
-        const diffHours = diffMs / (1000 * 60 * 60);
-        const diffDays = diffMs / (1000 * 60 * 60 * 24);
-
-        switch (dateFilter) {
-          case 'hour':
-            matchesDate = diffHours <= 1;
-            break;
-          case 'day':
-            matchesDate = diffDays <= 1;
-            break;
-          case 'week':
-            matchesDate = diffDays <= 7;
-            break;
-          case 'month':
-            matchesDate = diffDays <= 30;
-            break;
-        }
-      }
+      // A run that waits for its device has not started: it counts by the time it was asked for.
+      const at = new Date(execution.startedAt ?? execution.createdAt ?? '').getTime();
+      const matchesDate = period === 'all' || now - at <= PERIODS[period] * 60 * 60 * 1000;
 
       return matchesQuery && matchesStatus && matchesDate;
     });
-  }, [executions, query, statusFilter, dateFilter]);
+  }, [executions, query, statusFilter, period]);
 
   const sortedExecutions = useMemo(() => {
     if (!sortColumn) return filteredExecutions;
@@ -267,13 +316,13 @@ export default function ExecutionHistory({
           cmp = (a.scriptName ?? '').localeCompare(b.scriptName ?? '');
           break;
         case 'device':
-          cmp = (a.deviceHostname ?? '').localeCompare(b.deviceHostname ?? '');
+          cmp = executionDeviceName(a).localeCompare(executionDeviceName(b));
           break;
         case 'status':
           cmp = a.status.localeCompare(b.status);
           break;
         case 'startedAt':
-          cmp = (a.startedAt ?? '').localeCompare(b.startedAt ?? '');
+          cmp = (a.startedAt ?? a.createdAt ?? '').localeCompare(b.startedAt ?? b.createdAt ?? '');
           break;
         case 'duration':
           cmp = (computeDurationSeconds(a) ?? 0) - (computeDurationSeconds(b) ?? 0);
@@ -286,9 +335,11 @@ export default function ExecutionHistory({
     });
   }, [filteredExecutions, sortColumn, sortDirection]);
 
-  const totalPages = Math.ceil(sortedExecutions.length / pageSize);
-  const startIndex = (currentPage - 1) * pageSize;
-  const paginatedExecutions = sortedExecutions.slice(startIndex, startIndex + pageSize);
+  const sorting = { activeSort: sortColumn, direction: sortDirection, onSort: toggleSort, namespace: 'common' };
+
+  // The server filters by every status but `cancelling`.
+  const pageOnly = !insteadOfRows && (query.trim() !== '' || period !== 'all' || sortColumn !== null || statusFilter === 'cancelling')
+    && total !== null && total > executions.length;
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -300,20 +351,14 @@ export default function ExecutionHistory({
               type="search"
               placeholder={t('executionHistory.searchPlaceholder')}
               value={query}
-              onChange={event => {
-                setQuery(event.target.value);
-                setCurrentPage(1);
-              }}
+              onChange={event => changeLook({ query: event.target.value })}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-48"
             />
           </div>
           <FilterSelect
             label={t('executionHistory.filters.statusLabel')}
             value={statusFilter}
-            onChange={event => {
-              setStatusFilter(event.target.value);
-              setCurrentPage(1);
-            }}
+            onChange={event => onStatusChange(event.target.value as ExecutionStatusFilter)}
             className="w-full sm:w-36"
           >
             <option value="all">{t('executionHistory.filters.allStatus')}</option>
@@ -328,11 +373,8 @@ export default function ExecutionHistory({
           </FilterSelect>
           <FilterSelect
             label={t('executionHistory.filters.dateLabel')}
-            value={dateFilter}
-            onChange={event => {
-              setDateFilter(event.target.value);
-              setCurrentPage(1);
-            }}
+            value={period}
+            onChange={event => changeLook({ period: event.target.value as RunsLook['period'] })}
             className="w-full sm:w-36"
           >
             <option value="all">{t('executionHistory.filters.allTime')}</option>
@@ -342,66 +384,41 @@ export default function ExecutionHistory({
             <option value="month">{t('executionHistory.filters.lastMonth')}</option>
           </FilterSelect>
         </div>
-        <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-          {t('executionHistory.summary', { shown: filteredExecutions.length, total: executions.length })}
-        </span>
       </div>
+      {pageOnly && (
+        <p role="status" data-testid="script-runs-page-only" className="mt-3 text-sm text-muted-foreground">
+          {t('executionHistory.pageOnly.note', { shown: filteredExecutions.length, count: executions.length })}
+        </p>
+      )}
+
+      <StateRegion label={t('scriptExecutionsPage.title')}>
+      {insteadOfRows ? <div className="mt-4">{insteadOfRows}</div> : (
 
       <div className="mt-4 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {showScriptName && (
-                <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('scriptName')}>
-                  <span className="inline-flex items-center gap-1">
-                    {t('executionHistory.headers.script')}
-                    {sortColumn === 'scriptName' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                  </span>
-                </th>
-              )}
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('device')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('common:labels.device')}
-                  {sortColumn === 'device' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('status')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('common:labels.status')}
-                  {sortColumn === 'status' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('startedAt')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('executionHistory.headers.started')}
-                  {sortColumn === 'startedAt' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('duration')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('executionHistory.headers.duration')}
-                  {sortColumn === 'duration' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('exitCode')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('executionHistory.headers.exitCode')}
-                  {sortColumn === 'exitCode' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
+            <tr className="text-left text-xs font-semibold text-muted-foreground">
+              {showScriptName && <SortableTh sortKey="scriptName" label={t('executionHistory.headers.script')} {...sorting} />}
+              <SortableTh sortKey="device" label={t('common:labels.device')} {...sorting} />
+              <SortableTh sortKey="status" label={t('common:labels.status')} {...sorting} />
+              <SortableTh sortKey="startedAt" label={t('executionHistory.headers.started')} {...sorting} />
+              <SortableTh sortKey="duration" label={t('executionHistory.headers.duration')} {...sorting} />
+              <SortableTh sortKey="exitCode" label={t('executionHistory.headers.exitCode')} {...sorting} />
               <th className="px-4 py-2.5 text-right">{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {paginatedExecutions.length === 0 ? (
+            {sortedExecutions.length === 0 ? (
               <tr>
-                <td colSpan={showScriptName ? 7 : 6} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  {t('executionHistory.empty')}
+                <td data-testid="script-runs-empty" colSpan={showScriptName ? 7 : 6} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                  {pageOnly ? t('executionHistory.pageOnly.empty') : t('executionHistory.empty')}
                 </td>
               </tr>
             ) : (
-              paginatedExecutions.map(execution => {
+              sortedExecutions.map(execution => {
                 const StatusIcon = statusConfig[execution.status].icon;
+                const reason = executionReason(execution);
+                const neverRan = isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus);
                 return (
                   <tr
                     key={execution.id}
@@ -413,7 +430,7 @@ export default function ExecutionHistory({
                     )}
                     <td className="px-4 py-3 text-sm">
                       <DeviceCell
-                        device={{ id: execution.deviceId, name: execution.deviceHostname, status: execution.deviceStatus }}
+                        device={{ id: execution.deviceId, name: executionDeviceName(execution), hostname: execution.deviceHostname, status: execution.deviceStatus }}
                         showOrg={false}
                       />
                     </td>
@@ -430,12 +447,19 @@ export default function ExecutionHistory({
                         )} />
                         {t(/* i18n-dynamic */ `executionHistory.${resolveExecutionStatusLabel(execution.status, execution.cancelState, execution.deviceStatus)}`)}
                       </span>
+                      {reason && (
+                        <p className="mt-1 line-clamp-2 max-w-xs text-xs text-muted-foreground" title={reason}>{reason}</p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {execution.startedAt && !isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? formatDateTime(execution.startedAt, t, timezone) : '—'}
+                      {execution.startedAt && !neverRan
+                        ? formatDateTime(execution.startedAt, t, timezone)
+                        : execution.createdAt
+                          ? t('executionHistory.requested', { time: formatDateTime(execution.createdAt, t, timezone) })
+                          : '—'}
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? (
+                      {neverRan ? (
                         t('executionDetails.fields.durationNotRun')
                       ) : execution.status === 'running' ? (
                         <span className="flex items-center gap-1">
@@ -447,7 +471,7 @@ export default function ExecutionHistory({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {execution.exitCode !== undefined && !isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? (
+                      {execution.exitCode != null && !neverRan ? (
                         <span className={cn(
                           'inline-flex items-center rounded px-2 py-0.5 text-xs font-mono',
                           execution.exitCode === 0
@@ -481,6 +505,21 @@ export default function ExecutionHistory({
                               : <Square className="h-4 w-4" />}
                           </button>
                         )}
+                        {onRunAgain && (
+                          <button
+                            type="button"
+                            data-testid={`run-again-${execution.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRunAgain(execution);
+                            }}
+                            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                            aria-label={t('executionHistory.actions.runAgainOn', { device: executionDeviceName(execution) })}
+                            title={t('executionDetails.actions.runAgain')}
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -502,38 +541,21 @@ export default function ExecutionHistory({
         </table>
       </div>
 
-      {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t('executionHistory.pagination.showing', {
-              start: startIndex + 1,
-              end: Math.min(startIndex + pageSize, filteredExecutions.length),
-              total: filteredExecutions.length
-            })}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="text-sm">
-              {t('executionHistory.pagination.page', { page: currentPage, total: totalPages })}
-            </span>
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
       )}
+      </StateRegion>
+
+      <div className="mt-4">
+        <ListPager
+          page={page}
+          pageSize={pageSize}
+          pageSizes={PAGE_SIZES}
+          total={total}
+          pageRowCount={executions.length}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+          testId="script-runs"
+        />
+      </div>
 
       {confirming && (
         <ConfirmDialog
@@ -541,8 +563,9 @@ export default function ExecutionHistory({
           onClose={() => setConfirming(null)}
           onConfirm={() => void handleConfirmCancel(confirming, DEFAULT_GRACE_SECONDS)}
           title={t('executionHistory.actions.confirmStopTitle')}
-          message={t('executionHistory.actions.confirmStopMessage', {
-            script: confirming.scriptName ?? confirming.deviceHostname,
+          message={t('executionHistory.actions.confirmStopOnDevice', {
+            script: confirming.scriptName ?? t('scriptExecutionsPage.breadcrumb.script'),
+            device: executionDeviceName(confirming),
           })}
           variant="warning"
           confirmLabel={t('executionHistory.actions.stop')}

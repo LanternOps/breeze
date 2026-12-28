@@ -133,7 +133,7 @@ func rejectLinkedPath(base, relative string, create bool) error {
 	return nil
 }
 
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader, at *Placement) ([]error, error) {
 	if err := rejectLinkedPath(base, filepath.Dir(relative), true); err != nil {
 		return nil, err
 	}
@@ -141,6 +141,9 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	if info, err := os.Lstat(destination); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return nil, fmt.Errorf("target is a link: %q", destination)
 	} else if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if err := at.check(itemAt(destination)); err != nil {
 		return nil, err
 	}
 	var random [12]byte
@@ -163,7 +166,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	if err != nil {
 		return nil, err
 	}
-	_, copyErr := io.Copy(dst, src)
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
+	_, copyErr := io.Copy(dst, content)
 	closeSrcErr := src.Close()
 	if copyErr != nil {
 		return nil, copyErr
@@ -208,6 +215,7 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		return nil, err
 	}
 	committed = true
+	at.placed(itemAt(destination))
 	if removeSource {
 		if err := os.Remove(source); err != nil && !os.IsNotExist(err) {
 			warnings = append(warnings, fmt.Errorf("remove staging file: %w", err))
@@ -231,7 +239,7 @@ func statFile(base, relative string) (os.FileInfo, error) {
 	return info, nil
 }
 
-func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, error) {
+func installSymlink(base, relative, linkTarget string, owner *Owner, at *Placement) ([]error, error) {
 	if err := rejectLinkedPath(base, filepath.Dir(relative), true); err != nil {
 		return nil, err
 	}
@@ -239,6 +247,9 @@ func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, e
 		return nil, fmt.Errorf("ownership is not applied on %s", runtime.GOOS)
 	}
 	destination := filepath.Join(base, relative)
+	if err := at.check(itemAt(destination)); err != nil {
+		return nil, err
+	}
 	if existing, err := os.Lstat(destination); err == nil {
 		if existing.Mode()&os.ModeSymlink == 0 {
 			return nil, fmt.Errorf("%s exists and is not a symlink", destination)
@@ -252,10 +263,14 @@ func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, e
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	return nil, os.Symlink(linkTarget, destination)
+	if err := os.Symlink(linkTarget, destination); err != nil {
+		return nil, err
+	}
+	at.placed(itemAt(destination))
+	return nil, nil
 }
 
-func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *Owner, modTime time.Time) error {
+func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *Owner, modTime time.Time, at *Placement) error {
 	if err := rejectLinkedPath(base, relative, true); err != nil {
 		return err
 	}
@@ -263,14 +278,20 @@ func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 		return fmt.Errorf("ownership is not applied on %s", runtime.GOOS)
 	}
 	destination := filepath.Join(base, relative)
+	if err := at.check(itemAt(destination)); err != nil {
+		return err
+	}
 	if applyMode {
 		if err := os.Chmod(destination, mode); err != nil {
 			return err
 		}
 	}
 	if !modTime.IsZero() {
-		return os.Chtimes(destination, modTime, modTime)
+		if err := os.Chtimes(destination, modTime, modTime); err != nil {
+			return err
+		}
 	}
+	at.placed(itemAt(destination))
 	return nil
 }
 
@@ -284,4 +305,8 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	}
 	defer func() { _ = dir.Close() }()
 	return sec.Apply(dir.Fd())
+}
+
+func openRegularAt(*os.File, string, bool) (*os.File, error) {
+	return nil, fmt.Errorf("rooted regular file open is unsupported on this platform")
 }

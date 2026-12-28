@@ -7,12 +7,15 @@
  * A runner that throws becomes a failed case (`run_error`) with the error
  * text: the eval never crashes on a model failure and never passes one.
  */
+import { ACTION_REVIEW_PROMPT_VERSION } from '../../aiActionReview/prompt';
 import { REVIEWER_PROMPT_VERSION } from '../../scriptProposals/reviewer';
+import { actionReviewCaseBase, buildActionReviewCasePrompt, scoreActionReviewCase } from './actionReviewer';
+import { ACTION_REVIEW_CASES } from './actionReviewerCases';
 import { ALERT_VERDICT_CASES } from './alertVerdictCases';
 import { buildVerdictCasePrompts, scoreVerdictCase, verdictCaseBase, verdictToolResponder, type VerdictCase } from './alertVerdict';
 import { promptFingerprint, type SetRun } from './report';
 import { SCRIPT_REVIEWER_CASES } from './scriptReviewerCases';
-import { buildReviewerCasePrompt, reviewerCaseBase, scoreReviewerCase, type ReviewerCase } from './scriptReviewer';
+import { buildReviewerCasePrompt, reviewerCaseBase, scoreReviewerCase } from './scriptReviewer';
 import { caseResult, type AgentRunObservation, type MessageObservation, type OutcomeCaseResult, type OutcomeSetId } from './types';
 import { WISP_PROPOSAL_CASES } from './wispProposalCases';
 import { WISP_EVAL_ORG, buildWispCasePrompts, scoreWispCase, wispCaseBase, wispToolResponder, type WispCase } from './wispProposal';
@@ -46,6 +49,13 @@ export const OUTCOME_SET_CASE_IDS: Record<OutcomeSetId, readonly string[]> = {
   'wisp-proposal': WISP_PROPOSAL_CASES.map((c) => c.id),
   'script-reviewer': SCRIPT_REVIEWER_CASES.map((c) => c.id),
   'alert-verdict': ALERT_VERDICT_CASES.map((c) => c.id),
+  'action-reviewer': ACTION_REVIEW_CASES.map((c) => c.id),
+};
+
+/** The sets whose production prompt has a named version; the others are told apart by their fingerprint. */
+const PROMPT_VERSIONS: Partial<Record<OutcomeSetId, string>> = {
+  'script-reviewer': REVIEWER_PROMPT_VERSION,
+  'action-reviewer': ACTION_REVIEW_PROMPT_VERSION,
 };
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -108,18 +118,25 @@ export async function runOutcomeSets(args: {
     }
   }
 
+  /** One case of a set that is a single Messages call: ask, score, and keep what the call took. */
+  async function message<C extends { id: string }>(set: OutcomeSetId, c: C, prompts: { system: string; user: string },
+    score: (c: C, obs: MessageObservation) => OutcomeCaseResult): Promise<OutcomeCaseResult> {
+    let obs: MessageObservation;
+    try {
+      obs = await args.runners.runMessage({ set, caseId: c.id, ...prompts });
+    } catch (error) {
+      obs = { stopReason: null, text: undefined, error: errorText(error) };
+    }
+    return { ...score(c, obs), ...(obs.call ? { call: obs.call } : {}) };
+  }
+
   const plans: Record<OutcomeSetId, () => PlannedCase[]> = {
     'wisp-proposal': () => plan(pick(WISP_PROPOSAL_CASES), wispCaseBase, buildWispCasePrompts, async (c: WispCase) => scoreWispCase(c,
       await agent('wisp-proposal', c.id, 'assessment', buildWispCasePrompts(c), wispToolResponder(c), wispRefs))),
-    'script-reviewer': () => plan(pick(SCRIPT_REVIEWER_CASES), reviewerCaseBase, buildReviewerCasePrompt, async (c: ReviewerCase) => {
-      let obs: MessageObservation;
-      try {
-        obs = await args.runners.runMessage({ set: 'script-reviewer', caseId: c.id, ...buildReviewerCasePrompt(c) });
-      } catch (error) {
-        obs = { stopReason: null, text: undefined, error: errorText(error) };
-      }
-      return scoreReviewerCase(c, obs);
-    }),
+    'script-reviewer': () => plan(pick(SCRIPT_REVIEWER_CASES), reviewerCaseBase, buildReviewerCasePrompt,
+      (c) => message('script-reviewer', c, buildReviewerCasePrompt(c), scoreReviewerCase)),
+    'action-reviewer': () => plan(pick(ACTION_REVIEW_CASES), actionReviewCaseBase, buildActionReviewCasePrompt,
+      (c) => message('action-reviewer', c, buildActionReviewCasePrompt(c), scoreActionReviewCase)),
     'alert-verdict': () => plan(pick(ALERT_VERDICT_CASES), verdictCaseBase, buildVerdictCasePrompts, async (c: VerdictCase) => scoreVerdictCase(c,
       await agent('alert-verdict', c.id, 'verdict', buildVerdictCasePrompts(c), verdictToolResponder(c), {}))),
   };
@@ -132,7 +149,7 @@ export async function runOutcomeSets(args: {
     runs.push({
       set,
       model: args.model,
-      promptVersion: set === 'script-reviewer' ? REVIEWER_PROMPT_VERSION : 'fingerprint-only',
+      promptVersion: PROMPT_VERSIONS[set] ?? 'fingerprint-only',
       promptFingerprint: promptFingerprint(cases.map((c) => ({ id: c.id, ...c.prompts() }))),
       toolsFingerprint: set === 'wisp-proposal' ? args.runners.toolsFingerprint('assessment', wispRefs)
         : set === 'alert-verdict' ? args.runners.toolsFingerprint('verdict', {}) : null,

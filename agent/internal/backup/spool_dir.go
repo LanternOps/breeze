@@ -47,6 +47,7 @@ func projectSpoolRows(previous, base, journalBytes, perBase uint64) uint64 {
 // base and decision sorts borrow Dir. The run closes their shared workspace
 // after all of them have finished, including on failure or cancellation.
 type fileSpool struct {
+	names *autoSelection
 	*extsort.Dir
 	// leaf is the verified .breeze-file-spool directory and run is a locked slot below it,
 	// opened through it. Every create, open and removal in the workspace
@@ -57,10 +58,14 @@ type fileSpool struct {
 	// path names the run directory in errors and is where free space is
 	// measured. It is set only once the run directory is ours, so Close
 	// never removes a run directory it did not verify.
-	path    string
-	name    string
-	release func()
-	free    extsort.FreeSpace
+	path           string
+	name           string
+	release        func()
+	free           extsort.FreeSpace
+	publicationDir string
+	seedCoverage   bool
+	seedMerge      bool
+	autoSlice      bool
 }
 
 // Before journal replay and the walk, any workspace failure (including
@@ -380,6 +385,21 @@ func (s *fileSpool) baseOptions(budget int) baseSpoolOptions {
 // fileSpoolFreeSpace is the workspace free-space test seam.
 var fileSpoolFreeSpace extsort.FreeSpace
 
+// Mark local probe failures at their source. A storage provider can
+// independently return a similar error and must never trigger a retry.
+func trialFreeSpace(probe extsort.FreeSpace) extsort.FreeSpace {
+	if probe == nil {
+		probe = extsort.Available
+	}
+	return func(dir string) (uint64, uint64, error) {
+		free, total, err := probe(dir)
+		if err != nil {
+			err = errors.Join(errTrialUnavailable, err)
+		}
+		return free, total, err
+	}
+}
+
 // streamSpoolVolumes separates scratch space from the private publication copy.
 func streamSpoolVolumes(previous, base, journalBytes uint64) (workspace, temp uint64) {
 	workspace = projectWorkspaceSpool(previous, base, journalBytes)
@@ -399,6 +419,8 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 	return workspace + temp
 }
 
+const projectedKeyBytes = 128
+
 // projectWorkspaceSpool adds the joined pass to the original walk, decision,
 // manifest, base and journal estimates. Budget six concurrent sorts (walk,
 // keyed walk, base, replay, decisions and claims), a decision-size merge
@@ -406,7 +428,7 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 // JSON is per walk row: even one matched entry can repeat across roots.
 // These are estimates; exact run lengths still gate every sort write.
 func projectWorkspaceSpool(previous, base, journalBytes uint64) uint64 {
-	const walk, key, metadata, jsonEntry, verifiedLine = 260, 128, 128, 600, 960
+	const walk, key, metadata, jsonEntry, verifiedLine = 260, projectedKeyBytes, 128, 600, 960
 	const framing, claim, repeat = 16, 17, len(repeatProof{})
 	decision := uint64(walk + metadata + framing)
 	if base != 0 {
@@ -456,25 +478,70 @@ var spoolVolume = func(dir string) (string, error) {
 }
 
 // The pinned manifest stays in the workspace. Path-based publication
-// makes a second private copy under os.TempDir, possibly on another disk.
+// makes a second private copy in private scratch, possibly on another disk.
 func (s *fileSpool) checkProjection(previous, base, journalBytes uint64) error {
 	workspace, temp := streamSpoolVolumes(previous, base, journalBytes)
 	a, err := spoolVolume(s.path)
 	if err != nil {
 		return err
 	}
-	b, err := spoolVolume(os.TempDir())
+	publication := s.publicationDir
+	if publication == "" {
+		publication = os.TempDir()
+	}
+	b, err := spoolVolume(publication)
 	if err != nil {
 		return err
 	}
 	if a == b {
 		workspace = projectStreamSpool(previous, base, journalBytes)
+	}
+	if s.seedCoverage {
+		// Coverage stores the key length, live key and inventory ordinal.
+		const row = 4 + projectedKeyBytes + 8
+		if count := max(previous, base); count > (math.MaxUint64-workspace)/row {
+			workspace = math.MaxUint64
+		} else {
+			workspace += count * row
+		}
+	}
+	if s.autoSlice {
+		// A trial can reuse the space for the walk and decision runs
+		// before building a merged manifest. Reserve the base object
+		// key and both sides of the evidence sort. The sort and manifest
+		// writers still check each write, including on a disjoint merge.
+		const extra = projectedKeyBytes + 4 + 2*(projectedKeyBytes+5+16)
+		if count := max(previous, base); count > (math.MaxUint64-workspace)/extra {
+			workspace = math.MaxUint64
+		} else {
+			workspace += count * extra
+		}
+	} else if s.seedMerge {
+		// Sort input and compaction output can coexist. The ordinary estimate
+		// already includes max(walk,base) manifest rows on both volumes.
+		add := func(n, count, row uint64) uint64 {
+			if count > (math.MaxUint64-n)/row {
+				return math.MaxUint64
+			}
+			return n + count*row
+		}
+		workspace = add(workspace, previous, 2*(600+2*projectedKeyBytes+32))
+		workspace = add(workspace, base, projectedKeyBytes+4)
+		extra := min(previous, base)
+		workspace = add(workspace, extra, 600)
+		if a == b {
+			workspace = add(workspace, extra, 600)
+		} else {
+			temp = add(temp, extra, 600)
+		}
+	}
+	if a == b {
 		temp = workspace
 	}
 	if err := s.checkSpace(workspace); err != nil {
 		return err
 	}
-	return s.checkVolume(os.TempDir(), temp)
+	return s.checkVolume(publication, temp)
 }
 
 func localDiskFull(err error) bool {

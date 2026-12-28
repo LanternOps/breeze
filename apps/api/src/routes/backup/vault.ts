@@ -128,6 +128,7 @@ vaultRoutes.get('/', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator
     data: rows.map(({ deviceHostname, deviceDisplayName, ...row }) => ({
       ...toVaultResponse(row),
       deviceName: deviceDisplayName ?? deviceHostname ?? null,
+      deviceHostname: deviceHostname ?? null,
     })),
   });
 });

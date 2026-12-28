@@ -883,14 +883,16 @@ test('CLI go: a quarantined test failing twice in an untouched package → exit 
 // SETUP_ALLOWANCE covers the steps before and after the wrapped one: measured
 // at most 1.3 min before and 1.4 min after (test-api / integration shard 1,
 // six CI runs 2026-10-29..30); 5 leaves room for a cold pnpm/Go cache.
-// MAX_STEP_MIN is the slowest successful wrapped step in those runs.
+// MAX_STEP_MIN is the slowest successful wrapped step in those runs, except
+// test-agent-race: the slowest first attempt of the unsplit job (2026-12-16); each
+// of its two shards (#15190) runs about half of that work.
 
 const SETUP_ALLOWANCE = 5;
 const MAX_STEP_MIN = {
   'test-api': 11.7,
   'test-web': 11.9,
   'test-agent': 5.9,
-  'test-agent-race': 19.2,
+  'test-agent-race': 27.6,
   'integration-test': 24.3,
 };
 const ciYml = readFileSync(new URL('../workflows/ci.yml', import.meta.url), 'utf8');
@@ -921,9 +923,34 @@ test('ci.yml: every retry-shard job has a timeout and passes --budget-minutes = 
   }
 });
 
-test('ci.yml: agent race tests start the slow packages first and still cover the entire module', () => {
-  const run = ciJobs().get('test-agent-race').match(/^ +run: CGO_ENABLED=1 .*retry-shard\.mjs .* -- (go test .+)$/m);
-  assert.equal(run?.[1], 'go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...');
+test('ci.yml: agent race shards start the slow packages first and together cover the entire module', () => {
+  const body = ciJobs().get('test-agent-race');
+  const run = body.match(/^ +run: CGO_ENABLED=1 .*retry-shard\.mjs .* -- (go test .+)$/m);
+  assert.equal(run?.[1], 'go test -race -count=1 -timeout 20m ${{ matrix.first }} ${RACE_PACKAGES}');
+  assert.deepEqual([...body.matchAll(/^ {10}- shard: (\d+)$/gm)].map((m) => m[1]), ['1', '2']);
+
+  // Run the step itself on a stand-in for `go list`: every package must land in
+  // exactly one shard, and a failed or empty list must fail the step.
+  const step = body.split(/\n(?= {6}(?:- |#))/).find((s) => s.includes('- name: Choose the packages of this shard'));
+  const script = step.slice(step.indexOf('run: |\n') + 7).replace(/^ {10}/gm, '');
+  const pattern = /^ +SHARD_1: '(.+)'$/m.exec(step)[1];
+  const mod = 'github.com/breeze-rmm/agent/';
+  const all = ['cmd/breeze-agent', 'cmd/breeze-backup', 'internal/backup', 'internal/backup/bmr', 'internal/backupipc', 'internal/heartbeat', 'internal/yarascan/yarac'].map((p) => mod + p);
+  const choose = (shard, goList) => {
+    const root = mkdtempSync(join(tmpdir(), 'race-shard-'));
+    const env = join(root, 'env');
+    writeFileSync(env, '');
+    // GitHub runs `shell: bash` with these options.
+    const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', `go() { ${goList}; }\n${script}`],
+      { encoding: 'utf8', env: { PATH: process.env.PATH, SHARD: shard, SHARD_1: pattern, GITHUB_ENV: env } });
+    return { status: r.status, packages: /^RACE_PACKAGES=(.*)$/m.exec(readFileSync(env, 'utf8'))?.[1].split(' ') };
+  };
+  const list = `printf '%s\\n' ${all.join(' ')}`;
+  const [one, two] = [choose('1', list), choose('2', list)];
+  assert.deepEqual([one.status, two.status], [0, 0]);
+  assert.deepEqual(one.packages, ['cmd/breeze-backup', 'internal/backup', 'internal/backup/bmr', 'internal/heartbeat'].map((p) => mod + p));
+  assert.deepEqual([...one.packages, ...two.packages].sort(), all);
+  for (const broken of ['return 1', 'true']) assert.notEqual(choose('2', broken).status, 0, broken);
 });
 
 test('ci.yml: every flake-report upload overwrites (a "re-run failed jobs" attempt reuses the name)', () => {

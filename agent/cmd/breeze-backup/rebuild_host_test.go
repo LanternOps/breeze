@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/rebuild"
 )
 
@@ -30,8 +31,16 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	// File backup scratch belongs under the helper data directory. Keep it
+	// inside this test process's private workspace, even on installed agents.
+	backup.SetDataDirForTest(stateDir)
 	hypervPolicyStagingStatePath = func() string { return filepath.Join(stateDir, "hyperv-policy-staging-dirs.json") }
 	hypervCheckpointStateDir = func() string { return filepath.Join(stateDir, "hyperv-checkpoints") }
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, stateDir); err != nil {
+			panic(err)
+		}
+	}
 	code := m.Run()
 	_ = os.RemoveAll(stateDir)
 	os.Exit(code)

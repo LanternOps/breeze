@@ -91,16 +91,10 @@ C:\Program Files\Breeze Helper\Breeze Helper.exe
   <TabItem label="Linux">
 
 <Aside type="caution" title="Assist on Linux does not connect to the agent yet">
-  On Linux, Assist starts but does not connect to the agent, so the device page can show Assist as not deployed while its process runs, and the company name on Home and the **Requests** tab, which depend on that connection, are missing. With the 0.132.1 agent, Assist can read its settings, so the policy's first-run notice, custom links and switches apply. Windows and macOS are the supported platforms for now. Progress is tracked in [#13233](https://github.com/LanternOps/breeze/issues/13233). The steps below are kept for people working on that problem.
+  On Linux, Assist starts but does not connect to the agent, so the device page can show Assist as not deployed while its process runs, and the company name on Home and the **Requests** tab, which depend on that connection, are missing. With the 0.132.1 agent, Assist can read its settings, so the policy's first-run notice, custom links and switches apply. Windows and macOS are the supported platforms for now. Progress is tracked in [#13233](https://github.com/LanternOps/breeze/issues/13233).
 </Aside>
 
-Install the user helper and enable it as a user-level systemd service:
-
-```bash
-sudo make install-user-helper
-systemctl --user enable breeze-agent-user
-systemctl --user start breeze-agent-user
-```
+The agent's own [user helper](/agents/commands/#user-mode-helper) is a separate program, and it does work on Linux: it runs scripts as the signed-in user and shows notifications. From agent 0.134.0 the agent installs and starts it, so no manual step is needed on most desktops. See [User-Mode Helper](/agents/commands/#user-mode-helper) for how to check it and when a manual step is still needed.
 
 Assist connects to the agent service via a Unix domain socket at `/var/run/breeze/agent.sock`.
 
@@ -440,11 +434,12 @@ A person can send a request to your team from Assist, follow it, read your publi
 
 Requests appear in Assist when all of these are true for the device:
 
-1. **The server has the rollout on for your partner.** `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` are `on`, or `canary` with your partner listed. Both are `off` by default. See [Environment Variables](/deploy/environment/#breeze-assist-rollout).
-2. **The agent and Assist are from the release that carries requests**, and Assist was installed or updated by the Breeze agent from this release (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
-3. **The policy's Requests in Assist switch is on.**
-4. **Service Management is on for the partner** (native or external mode). See [Ticketing](/features/ticketing/).
-5. **The device uses [per-person sign-in](#per-person-sign-in).** The agent reports that it can sign people in and the device has started using it. A device re-enrolled with an older agent hides requests until the agent is updated. The person signed in at the computer files requests from Assist. On Windows that is the console session.
+1. **The server has the rollout on for your partner.** `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` are `on`, or `canary` with your partner listed. Both are `off` by default, and both are needed: setting only `ASSIST_REQUESTS_ROLLOUT` turns nothing on. See [Environment Variables](/deploy/environment/#breeze-assist-rollout).
+2. **The agent reaches the server over HTTPS.** The agent obtains the per-person credential only from an `https://` server address with a certificate the computer trusts. On a server that agents reach over `http://`, nobody is signed in per person, so requests and [Start chat](/features/endpoint-messaging/#start-chat) do not work.
+3. **The agent and Assist are from the release that carries requests**, and Assist was installed or updated by the Breeze agent from this release (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
+4. **The policy's Requests in Assist switch is on.**
+5. **Service Management is on for the partner** (native or external mode). See [Ticketing](/features/ticketing/).
+6. **The device uses [per-person sign-in](#per-person-sign-in).** The agent reports that it can sign people in and the device has started using it. A device re-enrolled with an older agent hides requests until the agent is updated. The person signed in at the computer files requests from Assist. On Windows that is the console session.
 
 When any of these is not true, Assist hides the request tiles, the **Requests** tab and **Talk to a person**, and Home shows your contact card. Nothing is shown greyed out.
 
@@ -728,7 +723,7 @@ On Windows, Assist gets its token only over IPC from the agent, and only in the 
 Assist enforces a rate limit of 30 messages per 60 seconds per device. Wait for the window to reset before sending another message. If multiple users share a device, they share the same rate limit.
 
 **AI chat returns "Unable to verify budget."**
-The organization's AI budget may be exhausted or the budget service is temporarily unavailable. Contact your IT administrator to check the org AI budget in **Settings > AI Configuration**.
+The organization's AI budget may be exhausted or the budget service is temporarily unavailable. Contact your IT administrator to check the org AI budget in **Organizations → (organization) → Settings → AI**.
 
 **Screenshot capture fails.**
 Screen capture requires display access. On Windows, DXGI requires Assist to be running in the user's desktop session (not Session 0). On Linux, Assist needs access to an X11 display; Wayland-only sessions cannot be captured yet -- the device page shows **Wayland Unsupported**, or, where XWayland is running, capture attaches to it and shows only X11 application windows (see [Supported Linux Distributions](/agents/installation/#supported-linux-distributions)). Check that `CanCapture` is `true` in the capabilities message logged at startup.

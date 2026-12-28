@@ -17,6 +17,7 @@ import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { queueCommandForExecution, CommandTypes } from '../../services/commandQueue';
 import { PERMISSIONS } from '../../services/permissions';
 import { startRebuildEngineVmRestore } from '../../services/vmRestoreRebuildEngine';
+import { snapshotVmRestoreRefusal } from '../../services/vmRestoreEligibility';
 import { getUserEpochs } from '../../services/authEpochs';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
 import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
@@ -29,6 +30,7 @@ import {
 } from './restoreIntegrityGate';
 import { resolveScopedOrgId } from './helpers';
 import {
+  snapshotIdParamSchema,
   bmrVmRestoreSchema,
   instantBootSchema,
 } from './schemas';
@@ -268,6 +270,8 @@ vmRestoreRoutes.post(
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
+    const refusal = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+    if (refusal) return c.json(refusal, 400);
 
     // Verify target device.
     const [targetDevice] = await db
@@ -326,7 +330,7 @@ vmRestoreRoutes.post(
     );
 
     if (!restoreJob) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     // Dispatch command to target agent.
@@ -357,7 +361,7 @@ vmRestoreRoutes.post(
       if (dispatchResult.error) {
         if (isTenantInactiveRefusal(dispatchResult)) return tenantInactiveRefusalResponse(c);
         return c.json(
-          { error: dispatchResult.error },
+          { error: dispatchResult.error, code: 'dispatch_refused' },
           mapDispatchErrorStatus(dispatchResult.error) as any
         );
       }
@@ -446,6 +450,8 @@ vmRestoreRoutes.post(
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
+    const refusal = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+    if (refusal) return c.json(refusal, 400);
 
     // Verify target device.
     const [targetDevice] = await db
@@ -503,7 +509,7 @@ vmRestoreRoutes.post(
     );
 
     if (!restoreJob) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     // Dispatch instant boot command to target agent.
@@ -533,7 +539,7 @@ vmRestoreRoutes.post(
       if (dispatchResult.error) {
         if (isTenantInactiveRefusal(dispatchResult)) return tenantInactiveRefusalResponse(c);
         return c.json(
-          { error: dispatchResult.error },
+          { error: dispatchResult.error, code: 'dispatch_refused' },
           mapDispatchErrorStatus(dispatchResult.error) as any
         );
       }
@@ -660,14 +666,14 @@ vmRestoreRoutes.get(
 
 // ── GET /backup/restore/as-vm/estimate/:snapshotId — VM estimate ────
 
-vmRestoreRoutes.get('/restore/as-vm/estimate/:snapshotId', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), async (c) => {
+vmRestoreRoutes.get('/restore/as-vm/estimate/:snapshotId', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), zValidator('param', snapshotIdParamSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const snapshotId = c.req.param('snapshotId')!;
+  const snapshotId = c.req.valid('param').snapshotId;
   const authorization = await authorizeRouteResilienceResources(c, orgId, [
     { kind: 'snapshot', id: snapshotId, role: 'source' },
   ], 'read');

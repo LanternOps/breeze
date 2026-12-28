@@ -336,6 +336,7 @@ async function insertMediaArtifact(
 async function insertDrExecution(
   world: World,
   subject: CapturedRecoveryAuthorizationSubject,
+  executionType = 'failover',
 ): Promise<string> {
   const db = getTestDb();
   const [plan] = await db.insert(drPlans).values({
@@ -357,7 +358,7 @@ async function insertDrExecution(
   const [execution] = await db.insert(drExecutions).values({
     planId: plan.id,
     orgId: world.orgId,
-    executionType: 'rehearsal',
+    executionType,
     status: 'pending',
     startedAt: new Date(),
     initiatedBy: world.operator.id,
@@ -553,6 +554,37 @@ describe('queued recovery authorization against real PostgreSQL', () => {
     const verificationRows = await getTestDb().select().from(backupVerifications)
       .where(eq(backupVerifications.backupJobId, world.backupJobId));
     expect(verificationRows).toHaveLength(1);
+  });
+
+  // The same plan and subject as the authorized control above, which queues one
+  // command: only the execution type differs.
+  it('a queued DR rehearsal of a step without a rehearsal form fails and queues nothing', async () => {
+    const world = await seedWorld();
+    const executionId = await insertDrExecution(
+      world,
+      await capture(world, authContext(world, { kind: 'user_session' }), {
+        operation: 'restore',
+        requiredPermission: { resource: 'devices', action: 'execute' },
+        requiredDelegatedScopesAny: ['ai:execute', 'devices:execute'],
+        requiredAiTool: 'execute_dr_plan',
+      }),
+      'rehearsal',
+    );
+    const activeDrJob = drJob(executionId);
+    const before = await readEffectCounts();
+
+    await processDrExecutionReconcileJob(activeDrJob.job);
+
+    const execution = await readDr(executionId);
+    expect(execution).toMatchObject({ status: 'failed', authorizationState: 'authorized' });
+    expect(execution.completedAt).toBeInstanceOf(Date);
+    expect(execution.results).toMatchObject({
+      dispatchStatus: 'failed',
+      haltReason: 'Group Restore group cannot run in a rehearsal',
+      queuedCommands: [],
+      failedDispatches: [{ commandType: 'vm_restore_from_backup', error: 'This step type has no rehearsal form' }],
+    });
+    await expectNoEffects(before, activeDrJob.moveToDelayed);
   });
 
   it('denies user-session media after the source moves outside the captured site', async () => {

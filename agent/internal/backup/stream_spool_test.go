@@ -98,7 +98,7 @@ func exerciseStreamSpools(t *testing.T, staging, journal string, free extsort.Fr
 		}
 		err = errors.Join(err, s.Close())
 	}()
-	j, _, err := openSpoolingJournal(journal, "corpus", time.Hour, s, 1)
+	j, _, err := openSpoolingJournal(testJournalPath(t, journal), "corpus", time.Hour, s, 1)
 	if err != nil {
 		return err
 	}
@@ -310,7 +310,7 @@ func TestStreamCheckpointFull(t *testing.T) {
 			p := newMockProvider()
 			func() {
 				defer closeDecisionTest(t, w)
-				j, _, err := openSpoolingJournal(name, "test", time.Hour, w, 1)
+				j, _, err := openSpoolingJournal(testJournalPath(t, name), "test", time.Hour, w, 1)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -5,14 +5,15 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 
 import AlertsFeed from './AlertsFeed';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
-import type { AlertRow, AlertsSummary, DeviceStats } from './types';
+import type { AlertRow, AlertsFeedData, AlertsSummary, DeviceStats } from './types';
 
 function loaded<T>(data: T): DashboardQueryState<T> {
   return { data, error: null, isLoading: false, isFetching: false, unavailable: false, staleScope: false };
 }
 
 const alertsSummary: AlertsSummary = {
-  bySeverity: { critical: 2, high: 13, medium: 0, low: 0, info: 0 },
+  bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  openBySeverity: { critical: 2, high: 13, medium: 0, low: 0, info: 0 },
   byStatus: { active: 15, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
   total: 15,
 };
@@ -30,7 +31,7 @@ describe('AlertsFeed title placeholders', () => {
   it('shows the device hostname instead of a leftover {{device}} token', () => {
     render(
       <AlertsFeed
-        alerts={loaded<AlertRow[]>([
+        alerts={loaded<AlertsFeedData>({ total: 1, rows: [
           {
             id: 'a1',
             title: '{{device}} offline',
@@ -42,7 +43,7 @@ describe('AlertsFeed title placeholders', () => {
             createdAt: '2026-09-16T00:00:00.000Z',
             triggeredAt: '2026-09-16T00:00:00.000Z',
           },
-        ])}
+        ] })}
         summary={loaded(alertsSummary)}
         devices={loaded(devices)}
         showOrg

@@ -30,6 +30,9 @@ vi.mock('../../middleware/auth', () => ({
     await next();
   },
   requireScope: () => async (_c: unknown, next: () => Promise<void>) => next(),
+  // The scripts:execute gate on registry writes is covered by
+  // registryWriteRequiresScriptsExecute.test.ts against the real router.
+  requirePermission: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
 
 vi.mock('../../services/commandQueue', () => ({

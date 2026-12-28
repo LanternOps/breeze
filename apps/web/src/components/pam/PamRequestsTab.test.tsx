@@ -93,7 +93,7 @@ describe('PamRequestsTab', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
     render(<PamRequestsTab liveTick={0} />);
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('HTTP 500');
+      expect(screen.getByRole('alert')).toHaveTextContent('Failed to load requests');
     });
   });
 
@@ -577,5 +577,20 @@ describe('PamRequestsTab device cell', () => {
 
     expect(await screen.findByRole('link', { name: 'WS-ALPHA' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
+  });
+
+  it('names the device by its display name, keeping the hostname when there is none (#14589)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      listResponse([
+        { ...pendingRequest, deviceDisplayName: 'Front Desk PC' },
+        { ...pendingRequest, id: 'req-2', deviceId: 'dev-2', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+      ]),
+    );
+    render(<PamRequestsTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.getByText('WS-ALPHA')).toHaveAttribute('title', 'WS-ALPHA');
+    expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);
   });
 });

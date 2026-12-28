@@ -36,7 +36,8 @@ export type DeviceAttentionCounts = {
 /** The severities in the order the column and the CSV list them. */
 export const ATTENTION_SEVERITY_ORDER: readonly Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
-const OPEN_ALERT_STATUSES = ['active', 'acknowledged'] as const;
+/** What counts as open; the list's Critical filter reads the same (`deviceListQuery/listFields.ts`). */
+export const OPEN_ALERT_STATUSES = ['active', 'acknowledged'] as const;
 const OPEN_TICKET_STATUSES = ['new', 'open', 'pending', 'on_hold'] as const;
 
 const countExpr = sql<number>`count(*)`;

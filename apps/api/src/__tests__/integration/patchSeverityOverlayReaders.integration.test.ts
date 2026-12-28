@@ -146,6 +146,36 @@ describe('securityPosture.computeAndPersistOrgSecurityPosture — patch_complian
     });
     expect(item.factors.patch_compliance.score).toBe(0);
   });
+
+  runDb('counts installed and outstanding rows only (#15267)', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    const statuses = {
+      'only-missing': ['missing', 'missing'],
+      'with-missing': ['installed', 'pending', 'missing'],
+      'with-failed': ['installed', 'failed'],
+      'with-skipped': ['installed', 'skipped'],
+    } as const;
+    const names = new Map<string, string>();
+    for (const [name, rows] of Object.entries(statuses)) {
+      const deviceId = await seedDevice(org.id, site.id, name);
+      names.set(deviceId, name);
+      for (const status of rows) {
+        await seedDevicePatch({ deviceId, orgId: org.id, patchId: await seedUnclassifiedMicrosoftPatch(), status, reportedSeverity: 'critical' });
+      }
+    }
+
+    const result = await withSystemDbAccessContext(() => computeAndPersistOrgSecurityPosture(org.id));
+    const patchFactor = Object.fromEntries(result.devices.map(({ deviceId, factors: { patch_compliance: f } }) =>
+      [names.get(deviceId), [f.evidence?.installedCriticalAndImportant, f.evidence?.totalCriticalAndImportant, f.score]]));
+    expect(patchFactor).toEqual({
+      'only-missing': [0, 0, 100],
+      'with-missing': [1, 2, 50],
+      'with-failed': [1, 1, 100],
+      'with-skipped': [1, 1, 100],
+    });
+  });
 });
 
 describe('securityComplianceReport.generateSecurityCompliancePostureReport — patch currency', () => {

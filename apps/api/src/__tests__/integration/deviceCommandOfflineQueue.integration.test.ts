@@ -407,6 +407,58 @@ describe('device command offline queue — real PostgreSQL (#5128 W1)', () => {
     expect(second.status).toBe(409);
   });
 
+  // #14905: queued reboots each run at the next check-in.
+  it('refuses a second reboot while one waits, and takes one again once none does', async () => {
+    const device = await makeDevice(env.organization.id, env.site.id, 'offline');
+    const other = await makeDevice(env.organization.id, env.site.id, 'offline');
+    const elsewhere = await createOrganization({ partnerId: env.partner.id });
+    const app = new Hono();
+    app.route('/devices', commandsRoutes);
+    const token = await createAccessToken({
+      sub: env.user.id, email: env.user.email, roleId: env.role.id, orgId: env.organization.id,
+      partnerId: env.partner.id, scope: 'organization', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+    });
+    const post = (path: string, body: unknown) => app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    const reboot = () => post(`/devices/${device.id}/commands`, { type: 'reboot' });
+    const change = (id: string, values: Partial<typeof deviceCommands.$inferInsert>) =>
+      getTestDb().update(deviceCommands).set(values).where(eq(deviceCommands.id, id));
+
+    // Another waiting command does not count.
+    expect((await post(`/devices/${device.id}/commands`, { type: 'shutdown' })).status).toBe(201);
+    const first = await reboot();
+    expect(first.status).toBe(201);
+    const { id } = await first.json() as { id: string };
+
+    const second = await reboot();
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ code: 'ALREADY_PENDING', commandId: id });
+
+    const bulk = await post('/devices/bulk/commands', { deviceIds: [device.id, other.id], type: 'reboot' });
+    expect(bulk.status).toBe(201);
+    expect(await bulk.json()).toMatchObject({
+      commands: [{ deviceId: other.id }],
+      failed: [],
+      skipped: [{ deviceId: device.id, code: 'ALREADY_PENDING', commandId: id }],
+    });
+
+    // Past its deadline, queued for another organization, or handed over: it waits no more.
+    await change(id, { deliverBy: new Date(Date.now() - 1000) });
+    const afterDeadline = await reboot();
+    expect(afterDeadline.status).toBe(201);
+    const { id: next } = await afterDeadline.json() as { id: string };
+    await change(next, { submittedOrgId: elsewhere.id });
+    const afterMove = await reboot();
+    expect(afterMove.status).toBe(201);
+    const { id: last } = await afterMove.json() as { id: string };
+    expect((await reboot()).status).toBe(409);
+    await change(last, { status: 'sent' });
+    expect((await reboot()).status).toBe(201);
+  });
+
   it('a cancelled row is never claimed afterwards', async () => {
     const device = await makeDevice(env.organization.id, env.site.id, 'online');
     const [row] = await getTestDb()
@@ -1014,6 +1066,58 @@ describe('patch installs for offline devices — real PostgreSQL (#5128 W3)', ()
     expect(after?.devicesQueued).toBe(1);
     // The whole point of OD-9: unfinished patching is never reported as done.
     expect(after?.status).toBe('running');
+  });
+
+  // #14042 review. A device that starts after the 35-minute completion check
+  // already failed it (more devices than the worker concurrency) is refused
+  // the offline hand-off: no pending slot is left. The install it just wrote
+  // in the same transaction must not commit live, or the device installs on
+  // reconnect for a job that no longer tracks it.
+  it('a refused offline hand-off leaves no deliverable install behind', async () => {
+    const device = await makeDevice(env.organization.id, env.site.id, 'offline');
+    const patch = await makePatch(false);
+    const job = await makeJob(device.id);
+    await approveForDevice(device.id, patch.id);
+    // What the completion check leaves while another device is still queued:
+    // the pending device counted failed, devices_pending zeroed, job running.
+    await getTestDb()
+      .update(patchJobs)
+      .set({ devicesTotal: 2, devicesPending: 0, devicesFailed: 1, devicesQueued: 1 })
+      .where(eq(patchJobs.id, job.id));
+
+    const outcome = (await asSystem(() =>
+      patchExecutorTestOnly.processExecuteDevice({
+        type: 'execute-patch-job-device',
+        patchJobId: job.id,
+        deviceId: device.id,
+        orgId: env.organization.id,
+      }),
+    )) as { kind?: string; error?: string };
+
+    expect(outcome).toMatchObject({ kind: 'error', error: 'job_timed_out_device' });
+
+    const commands = await getTestDb()
+      .select()
+      .from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, device.id), eq(deviceCommands.type, 'install_patches')));
+    expect(commands).toHaveLength(1);
+    expect(commands[0]?.status).toBe('cancelled');
+    expect(commands[0]?.completedAt).toBeInstanceOf(Date);
+
+    // Nothing for the device to claim when it reconnects.
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, device.id));
+    const claimed = await claim(device.id);
+    expect(claimed.filter((c) => c.type === 'install_patches')).toHaveLength(0);
+
+    // The device stays as the check recorded it.
+    expect(await resultRows(job.id)).toHaveLength(0);
+    expect(await jobRow(job.id)).toMatchObject({
+      status: 'running',
+      devicesPending: 0,
+      devicesQueued: 1,
+      devicesFailed: 1,
+      devicesCompleted: 0,
+    });
   });
 
   it("records an offline device as skipped when the policy says 'skip'", async () => {

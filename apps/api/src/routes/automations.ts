@@ -48,13 +48,19 @@ import {
   resolveAutomationReferencesForOwner,
   withWebhookDefaults,
   type AutomationTargetDiagnostics,
+  type AutomationTrigger,
+  type NotificationTargets,
 } from '../services/automationRuntime';
 import {
   validateAutomationTargetConditions,
   type AutomationTargetValidationResult,
 } from '../services/automationTargetValidation';
+import { checkedTargetConfig, InvalidTargetFilterError } from '../services/requestRule';
 import { AutomationReferenceAuthorizationError } from '../services/automationReferenceAuthorization';
 import { canAccessAutomation } from '../services/automationAccess';
+import { deleteAutomation } from '../services/automationDelete';
+import { checkJobTargetFilter, type JobTargetFilterCheck } from '../services/targetFilterRefusal';
+import { refusesScheduleTimeZone, scheduleTimeZoneErrorBody, triggerTimeZoneIsUnknown } from '../services/scheduleTimeZone';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
 import {
   canManagePartnerWidePolicies,
@@ -317,6 +323,24 @@ function automationTargetInvalid(
   }, 400);
 }
 
+/** A filter target no run would use (`services/targetFilterRefusal.ts`): 400 with the filter fields at fault. */
+function automationTargetFilterRefused(c: Context, check: Extract<JobTargetFilterCheck, { ok: false }>): Response {
+  return c.json({ error: check.error, code: check.code, fields: check.fields }, 400);
+}
+
+/**
+ * A filter target the request-rule check refuses (#14387), in the automation
+ * refusal shape: `FILTER_TOO_LARGE` over the filter limits, else
+ * `INVALID_TARGET`, with every reason in `details`.
+ */
+function automationTargetFilterInvalid(c: Context, err: InvalidTargetFilterError): Response {
+  return c.json({
+    error: `Invalid automation target: filter: ${err.details[0] ?? 'invalid filter conditions'}`,
+    code: err.code ?? 'INVALID_TARGET',
+    details: err.details,
+  }, 400);
+}
+
 async function enforceAutomationSiteScope(
   c: Context,
   automation: Parameters<typeof checkAutomationTargetsWithinSiteScope>[0],
@@ -369,9 +393,6 @@ function convertedAutomationResponse(
   if (!automation.convertedToFlowId) return null;
   return c.json({ error: 'automation_converted', flowId: automation.convertedToFlowId }, 409);
 }
-
-/** Rolls back a write whose row changed (switched or deleted) since the route read it. */
-class AutomationChangedSinceRead extends Error {}
 
 /** Rolls back a write the route refuses once it holds the row lock; carries the refusal. */
 class AutomationSaveRefused extends Error {
@@ -444,6 +465,26 @@ function normalizeIncomingTrigger(input: {
     secret: asString(triggerConfig.secret) ?? asString(triggerConfig.webhookSecret),
     webhookUrl: asString(triggerConfig.webhookUrl),
   };
+}
+
+/** The fields of a normalized schedule trigger that decide when it runs. */
+const TRIGGER_SCHEDULE_KEYS = ['type', 'cronExpression', 'timezone'] as const;
+
+/**
+ * The refusal for a schedule trigger with an unknown time zone, on the field
+ * the caller sent it in. `stored` is the trigger the automation has now;
+ * `turnsOn`: the save switches the automation on.
+ */
+function triggerTimeZoneRefusal(input: { trigger?: unknown }, next: AutomationTrigger, stored?: unknown, turnsOn = false) {
+  if (next.type !== 'schedule') return null;
+  let current: AutomationTrigger | undefined;
+  try {
+    if (stored !== undefined) current = normalizeAutomationTrigger(stored);
+  } catch {
+    // The stored trigger is malformed: nothing to compare with.
+  }
+  if (!refusesScheduleTimeZone(TRIGGER_SCHEDULE_KEYS, next, current, turnsOn)) return null;
+  return scheduleTimeZoneErrorBody('Invalid automation trigger', [input.trigger !== undefined ? 'trigger' : 'triggerConfig', 'timezone']);
 }
 
 function normalizeIncomingNotificationTargets(input: {
@@ -781,11 +822,12 @@ async function softwareDeployRefusal(
   actions: unknown,
   turnsOffOnly = false,
   executor: Parameters<typeof assertAutomationScriptAuthority>[0] = db,
+  storedActions?: unknown,
 ): Promise<Response | null> {
   const authority = () => codeAuthorityFor(c.get('auth'), c.get('permissions') as UserPermissions | undefined);
   try {
     await assertAutomationSoftwareDeployAuthority(authority, { actions, turnsOffOnly });
-    await assertAutomationScriptAuthority(executor, authority, { actions, turnsOffOnly });
+    await assertAutomationScriptAuthority(executor, authority, { actions, turnsOffOnly, storedActions });
     return null;
   } catch (error) {
     if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
@@ -1425,20 +1467,31 @@ automationRoutes.post(
       return c.json({ error: AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE }, 400);
     }
 
+    // A filter target is checked as sent and stored in the form the check
+    // returns (#14387).
+    let conditions: unknown;
+    try {
+      conditions = checkedTargetConfig(data.conditions);
+    } catch (err) {
+      if (err instanceof InvalidTargetFilterError) return automationTargetFilterInvalid(c, err);
+      throw err;
+    }
+
     // #8598 — the target shape and every group/device id it names, checked
     // against the resolved owner before anything is written.
-    const targetCheck = await validateAutomationTargetConditions({ owner, conditions: data.conditions, caller: auth });
+    const targetCheck = await validateAutomationTargetConditions({ owner, conditions, caller: auth });
     if (!targetCheck.ok) {
       return automationTargetInvalid(c, targetCheck);
     }
+    const filterCheck = checkJobTargetFilter({ sent: conditions, stored: undefined, turnsOn: data.enabled });
+    if (!filterCheck.ok) return automationTargetFilterRefused(c, filterCheck);
 
     try {
       const automationId = randomUUID();
-      const trigger = withWebhookDefaults(
-        normalizeAutomationTrigger(triggerInput),
-        automationId,
-        c.req.url,
-      );
+      const normalizedTrigger = normalizeAutomationTrigger(triggerInput);
+      const timeZoneRefusal = triggerTimeZoneRefusal(data, normalizedTrigger);
+      if (timeZoneRefusal) return c.json(timeZoneRefusal, 400);
+      const trigger = withWebhookDefaults(normalizedTrigger, automationId, c.req.url);
       const storedTrigger = encryptAutomationTriggerSecret(trigger);
       const actions = normalizeAutomationActions(data.actions);
       const notificationTargets = normalizeNotificationTargets(
@@ -1451,7 +1504,7 @@ automationRoutes.post(
       const { denied: siteScopeDenied } = await enforceAutomationSiteScope(c, {
         orgId: owner.orgId,
         partnerId: owner.partnerId,
-        conditions: data.conditions,
+        conditions,
         trigger: storedTrigger,
       } as Parameters<typeof checkAutomationTargetsWithinSiteScope>[0]);
       if (siteScopeDenied) {
@@ -1475,7 +1528,7 @@ automationRoutes.post(
             description: data.description,
             enabled: data.enabled,
             trigger: storedTrigger,
-            conditions: data.conditions,
+            conditions,
             actions,
             onFailure: data.onFailure,
             notificationTargets,
@@ -1555,18 +1608,35 @@ async function handleUpdateAutomation(c: Context) {
     return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
   }
 
+  // A filter target is checked as sent and stored in the form the check
+  // returns; one sent back unchanged against the stored target is stored as
+  // sent (#14387).
+  let conditions: unknown;
+  try {
+    conditions = checkedTargetConfig(data.conditions, { stored: automation.conditions });
+  } catch (err) {
+    if (err instanceof InvalidTargetFilterError) return automationTargetFilterInvalid(c, err);
+    throw err;
+  }
+
   // #8598 — only when the update replaces the target; ownership never changes
   // on update, so the stored owner is the one to check against.
-  const targetCheck = data.conditions !== undefined
+  const targetCheck = conditions !== undefined
     ? await validateAutomationTargetConditions({
       owner: { orgId: automation.orgId, partnerId: automation.partnerId },
-      conditions: data.conditions,
+      conditions,
       caller: auth,
     })
     : { ok: true as const };
   if (!targetCheck.ok) {
     return automationTargetInvalid(c, targetCheck);
   }
+  // A filter no run would use: not newly saved, and not turned on. A Job that
+  // already has one can be edited otherwise; the answer then carries a warning.
+  const turnsOn = data.enabled === true && !automation.enabled;
+  const filterCheck = checkJobTargetFilter({ sent: conditions, stored: automation.conditions, turnsOn });
+  if (!filterCheck.ok) return automationTargetFilterRefused(c, filterCheck);
+  const saveWarnings = [...(targetCheck.warnings ?? []), ...(filterCheck.warnings ?? [])];
 
   try {
     const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -1574,12 +1644,15 @@ async function handleUpdateAutomation(c: Context) {
     if (data.name !== undefined) updates.name = data.name;
     if (data.description !== undefined) updates.description = data.description;
     if (data.enabled !== undefined) updates.enabled = data.enabled;
-    if (data.conditions !== undefined) updates.conditions = data.conditions;
+    if (conditions !== undefined) updates.conditions = conditions;
     if (data.onFailure !== undefined) updates.onFailure = data.onFailure;
 
     const triggerProvided = data.trigger !== undefined
       || data.triggerType !== undefined
       || data.triggerConfig !== undefined;
+    if (turnsOn && !triggerProvided && triggerTimeZoneIsUnknown(automation.trigger)) {
+      return c.json(scheduleTimeZoneErrorBody('Invalid automation trigger', ['trigger', 'timezone']), 400);
+    }
 
     if (triggerProvided) {
       const triggerInput = normalizeIncomingTrigger(data);
@@ -1588,6 +1661,8 @@ async function handleUpdateAutomation(c: Context) {
       }
 
       let nextTrigger = normalizeAutomationTrigger(triggerInput);
+      const timeZoneRefusal = triggerTimeZoneRefusal(data, nextTrigger, automation.trigger, turnsOn);
+      if (timeZoneRefusal) return c.json(timeZoneRefusal, 400);
       if (nextTrigger.type === 'webhook' && !nextTrigger.secret) {
         const currentTrigger = isPlainRecord(automation.trigger)
           ? decryptAutomationTriggerSecret(automation.trigger) as Record<string, unknown>
@@ -1635,23 +1710,27 @@ async function handleUpdateAutomation(c: Context) {
       || data.notifyOnFailureChannelId !== undefined;
 
     if (notificationTargetsProvided) {
+      // An empty value clears the stored targets. It normalizes to `undefined`,
+      // which the update would skip, so it is written as null.
       updates.notificationTargets = normalizeNotificationTargets(
         normalizeIncomingNotificationTargets(data),
-      );
+      ) ?? null;
     }
 
     const effectiveActions = data.actions !== undefined
       ? updates.actions as ReturnType<typeof normalizeAutomationActions>
       : normalizeAutomationActions(automation.actions);
     const effectiveNotificationTargets = notificationTargetsProvided
-      ? updates.notificationTargets as ReturnType<typeof normalizeNotificationTargets>
+      ? (updates.notificationTargets as NotificationTargets | null) ?? undefined
       : normalizeNotificationTargets(automation.notificationTargets);
 
     // Judged on the actions this save keeps (see softwareDeployRefusal). A
     // save whose only change is turning the automation off starts nothing.
     const turnsOffOnly = data.enabled === false
       && Object.entries(data).every(([key, value]) => key === 'enabled' || value === undefined);
-    const updateDeployRefusal = await softwareDeployRefusal(c, effectiveActions, turnsOffOnly);
+    const updateDeployRefusal = await softwareDeployRefusal(
+      c, effectiveActions, turnsOffOnly, db, data.actions === undefined ? effectiveActions : automation.actions,
+    );
     if (updateDeployRefusal) return updateDeployRefusal;
 
     // Site-scope gate: re-validate the post-update target set against the
@@ -1659,7 +1738,7 @@ async function handleUpdateAutomation(c: Context) {
     // the target set beyond a site-restricted editor's sites.
     const { denied: siteScopeDenied } = await enforceAutomationSiteScope(c, {
       ...automation,
-      conditions: data.conditions !== undefined ? data.conditions : automation.conditions,
+      conditions: conditions !== undefined ? conditions : automation.conditions,
       trigger: updates.trigger !== undefined ? updates.trigger : automation.trigger,
     } as Parameters<typeof checkAutomationTargetsWithinSiteScope>[0]);
     if (siteScopeDenied) {
@@ -1690,7 +1769,7 @@ async function handleUpdateAutomation(c: Context) {
       if (data.actions === undefined) {
         const lockedActions = normalizeAutomationActions(row.actions);
         if (JSON.stringify(lockedActions) !== JSON.stringify(effectiveActions)) {
-          const lockedDeployRefusal = await softwareDeployRefusal(c, lockedActions, turnsOffOnly, tx);
+          const lockedDeployRefusal = await softwareDeployRefusal(c, lockedActions, turnsOffOnly, tx, lockedActions);
           if (lockedDeployRefusal) throw new AutomationSaveRefused(lockedDeployRefusal);
           finalResolved = await resolveAutomationReferencesForOwner(
             tx,
@@ -1719,7 +1798,12 @@ async function handleUpdateAutomation(c: Context) {
       details: { changedFields: Object.keys(data) },
     });
 
-    return c.json({ ...shapeAutomationForResponse(updated), ...(targetCheck.warnings?.length ? { warnings: targetCheck.warnings } : {}) });
+    return c.json({
+      ...shapeAutomationForResponse(updated),
+      ...(saveWarnings.length > 0 ? { warnings: saveWarnings } : {}),
+      // The page words this warning itself, from the fields.
+      ...(filterCheck.fields ? { refusedFilterFields: filterCheck.fields } : {}),
+    });
   } catch (error) {
     if (error instanceof AutomationSaveRefused) return error.response;
     if (error instanceof AutomationValidationError) {
@@ -1769,6 +1853,12 @@ automationRoutes.delete(
     if (!automation) {
       return c.json({ error: 'Automation not found' }, 404);
     }
+    // As GET /:id answers: a Job whose targets are outside the caller's sites is not theirs to see or delete.
+    const permissions = c.get('permissions') as UserPermissions | undefined;
+    if (permissions?.allowedSiteIds !== undefined) {
+      const siteCheck = await checkAutomationTargetsWithinSiteScope(automation, permissions);
+      if (!siteCheck.ok) return c.json({ error: 'Automation not found' }, 404);
+    }
     const frozen = convertedAutomationResponse(c, automation);
     if (frozen) return frozen;
 
@@ -1810,24 +1900,10 @@ automationRoutes.delete(
       }, 409);
     }
 
-    // One transaction, and the row delete re-checks `converted_to_flow_id IS NULL` after
-    // any lock wait: a switch that committed after the frozen check above leaves the
-    // Job (and its run history) in place (#10685).
-    const deleted = await db.transaction(async (tx) => {
-      await tx
-        .delete(automationRuns)
-        .where(eq(automationRuns.automationId, automationId));
-      const rows = await tx
-        .delete(automations)
-        .where(and(eq(automations.id, automationId), isNull(automations.convertedToFlowId)))
-        .returning({ id: automations.id });
-      if (rows.length === 0) throw new AutomationChangedSinceRead();
-      return true;
-    }).catch((error: unknown) => {
-      if (error instanceof AutomationChangedSinceRead) return false;
-      throw error;
-    });
-    if (!deleted) {
+    // The Job, its run history and what would still run of it, in one transaction.
+    // A move to Flows that committed after the frozen check above deletes nothing (#10685).
+    const deletion = await deleteAutomation(auth, automationId);
+    if (!deletion.deleted) {
       return convertedSinceReadResponse(c, automationId, auth);
     }
 
@@ -1837,9 +1913,10 @@ automationRoutes.delete(
       resourceType: 'automation',
       resourceId: automation.id,
       resourceName: automation.name,
+      ...(deletion.disabledFlows.length > 0 ? { details: { disabledFlowIds: deletion.disabledFlows.map((flow) => flow.id) } } : {}),
     });
 
-    return c.json({ success: true });
+    return c.json({ success: true, disabledFlows: deletion.disabledFlows });
   },
 );
 

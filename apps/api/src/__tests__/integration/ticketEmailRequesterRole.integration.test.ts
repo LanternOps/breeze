@@ -274,7 +274,7 @@ describe('organization scope', () => {
       const t = await convertQueued();
       if (known === 'domain') await mapDomain(false);
       if (known === 'contact') await addContact(address);
-      if (known === 'login') await admin().insert(portalUsers).values({ orgId: fx.orgId, email: address, name: 'Pat', status: 'active' });
+      if (known === 'login') await admin().insert(portalUsers).values({ browserAccess: 'granted', orgId: fx.orgId, email: address, name: 'Pat', status: 'active' });
       await admin().update(tickets).set({ emailThreadKey: first.messageId }).where(eq(tickets.id, t.id));
       await ingest(replyTo(t, first, address));
       if (known === 'paused domain') await admin().insert(customerEmailDomains).values({ partnerId: fx.partnerId, orgId: fx.orgId, domain: fx.domain, isActive: false });
@@ -321,7 +321,7 @@ describe('organization scope', () => {
     const otherPartner = (await createPartner())!;
     const otherOrg = (await createOrganization({ partnerId: otherPartner.id }))!;
     if (known === 'contact') await addContact(`pat@${fx.domain}`, otherOrg.id);
-    else await admin().insert(portalUsers).values({ orgId: otherOrg.id, email: `pat@${fx.domain}`, name: 'Pat', status: 'active' });
+    else await admin().insert(portalUsers).values({ browserAccess: 'granted', orgId: otherOrg.id, email: `pat@${fx.domain}`, name: 'Pat', status: 'active' });
     const first = mail(`pat@${fx.domain}`);
     await ingest(first);
     const t = await convertQueued();

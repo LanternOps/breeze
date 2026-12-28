@@ -1,3 +1,5 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { mockDb } = vi.hoisted(() => ({
@@ -11,6 +13,7 @@ vi.mock('../../../db', () => ({
 }));
 
 vi.mock('../../../db/schema', () => ({
+  STALE_BACKUP_REAP_MARKER: '[stale-backup-reaper]',
   backupJobs: {
     deviceId: 'backupJobs.deviceId',
     status: 'backupJobs.status',
@@ -28,14 +31,18 @@ const HOUR = 60 * 60 * 1000;
 // Drives db.select({...}).from(...).where(...).orderBy(...).limit(...) to
 // resolve with `rows`, in the (caller-supplied) newest-first order the real
 // query's COALESCE(completed_at, started_at) DESC ordering would produce.
+let whereClause: SQL;
 function setJobs(rows: Array<Record<string, unknown>>) {
   mockDb.select.mockReturnValue({
     from: () => ({
-      where: () => ({
-        orderBy: () => ({
-          limit: () => Promise.resolve(rows),
-        }),
-      }),
+      where: (condition: SQL) => {
+        whereClause = condition;
+        return {
+          orderBy: () => ({
+            limit: () => Promise.resolve(rows),
+          }),
+        };
+      },
     }),
   });
 }
@@ -58,6 +65,18 @@ describe('backupContinuityHandler', () => {
   it('declares the type "backup_continuity"', () => {
     expect(backupContinuityHandler.type).toBe('backup_continuity');
   });
+
+  it.each(['no_successful_backup', 'consecutive_failures', 'completed_with_errors'])(
+    'filters parts before limiting history only for the age check (%s)', async check => {
+      setJobs([{status: 'completed', completedAt: hoursAgo(2)}]);
+      await backupContinuityHandler.evaluate({type: 'backup_continuity', check}, DEVICE_ID);
+      const {sql} = new PgDialect().sqlToQuery(whereClause);
+      if (check === 'no_successful_backup') {
+        expect(sql).toContain('seed_promoted_at');
+        expect(sql).toContain('pin.seed_ordinal = 1');
+      } else expect(sql).not.toContain('seed_promoted_at');
+      expect(mockDb.select.mock.calls[0]![0]).not.toHaveProperty('protectedAt');
+    });
 
   describe('no_successful_backup', () => {
     it('passes when the newest successful backup is older than maxAgeHours', async () => {
@@ -314,4 +333,14 @@ describe('backupContinuityHandler', () => {
       ).toEqual([]);
     });
   });
+});
+
+it('filters intentional seed stops before the bounded continuity lookup', async () => {
+  setJobs([]);
+  await backupContinuityHandler.evaluate({check: 'consecutive_failures', failureCount: 1}, DEVICE_ID);
+  const query = new PgDialect().sqlToQuery(whereClause);
+  expect(query.sql).toMatch(/not .*seed_ordinal.*is not null/is);
+  expect(query.sql).toContain('emptySlice');
+  expect(query.sql).toContain('deferred_for_update');
+  expect(query.sql).toContain('deferred_for_reboot');
 });

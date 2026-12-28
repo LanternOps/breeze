@@ -9,6 +9,7 @@
  * "timed out" instead of the actual reason. Settle it now, with that reason,
  * and withdraw its command while no helper has claimed it yet.
  */
+import { releaseVerificationProgress } from './backupVerificationThrottle';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { backupVerifications } from '../db/schema/backupVerification';
@@ -37,6 +38,7 @@ export async function settleVerificationsForFailedAttestation(snapshotDbId: stri
     .update(backupVerifications)
     .set({
       status: 'failed',
+      filesVerified: 0,
       completedAt: now,
       details: sql`coalesce(${backupVerifications.details}, '{}'::jsonb) || ${detailsPatch}::jsonb`,
     })
@@ -52,6 +54,7 @@ export async function settleVerificationsForFailedAttestation(snapshotDbId: stri
   const commandIds = settled
     .map((row) => row.commandId)
     .filter((id): id is string => typeof id === 'string' && UUID_RE.test(id));
+  for (const id of commandIds) releaseVerificationProgress(id);
   if (commandIds.length > 0) {
     await db
       .update(deviceCommands)

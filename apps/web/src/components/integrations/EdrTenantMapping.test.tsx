@@ -77,6 +77,36 @@ describe("EdrTenantMapping", () => {
     expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: "org-1" });
   });
 
+  describe("a vendor tenant another connection already maps (#8169)", () => {
+    const refuse = (status: number, body: unknown) => {
+      route([tenant()]);
+      const get = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) =>
+        ((init as RequestInit | undefined)?.method === "PUT" ? res(body, false, status) : get(input, init)));
+    };
+    const pick = async () => {
+      const onChanged = vi.fn();
+      render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={onChanged} />);
+      fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-1" } });
+      await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1));
+      expect(onChanged).not.toHaveBeenCalled();
+      return toastMock.mock.calls[0]![0];
+    };
+
+    it("says which connection holds it, in translated copy", async () => {
+      refuse(409, { error: "server prose", code: "tenant_mapped_elsewhere", connectionName: "Partner key" });
+      expect(await pick()).toMatchObject({
+        type: "error",
+        message: 'This tenant is already mapped through the connection "Partner key". Unmap it there first.',
+      });
+    });
+
+    it("keeps the server's own message for every other refusal", async () => {
+      refuse(422, { error: "The unassigned-device holding area cannot be a mapping target", code: "HOLDING_ORG" });
+      expect(await pick()).toMatchObject({ type: "error", message: "The unassigned-device holding area cannot be a mapping target" });
+    });
+  });
+
   it("shows the vendor-missing marker and the summary line", async () => {
     route([tenant({ vendorMissingSince: "2026-09-01T00:00:00.000Z" })]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);

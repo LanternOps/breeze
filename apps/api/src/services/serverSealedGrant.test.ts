@@ -63,6 +63,16 @@ describe('server-sealed grants', () => {
     expect(openServerSealedGrant('password-reset', KEY, sealed, NOW)).toEqual({ ok: false, reason: 'malformed' });
   });
 
+  it('seals without an expiry only for a purpose that has none', () => {
+    const recordKey = `oauth:model:RegistrationAccessToken:${'d'.repeat(64)}`;
+    const sealed = sealServerSealedGrant('oauth-provider-model', recordKey, claims, { ttlSeconds: null, nowMs: NOW });
+    expect(openServerSealedGrant('oauth-provider-model', recordKey, sealed, NOW + 10 * 365 * 86_400_000)).toEqual({ ok: true, claims });
+    expect(() => sealServerSealedGrant('password-reset', KEY, claims, { ttlSeconds: null, nowMs: NOW })).toThrow();
+    for (const ttlSeconds of [0, -1, 1.5, Number.NaN]) {
+      expect(() => sealServerSealedGrant('oauth-provider-model', recordKey, claims, { ttlSeconds, nowMs: NOW })).toThrow();
+    }
+  });
+
   describe('key rotation', () => {
     const saved = {
       id: process.env.APP_ENCRYPTION_KEY_ID,
