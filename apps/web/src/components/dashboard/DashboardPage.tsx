@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { DashboardGroup } from '@breeze/shared';
+import type { DashboardGroup, DeviceListQuery } from '@breeze/shared';
 import { RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../stores/auth';
@@ -57,6 +57,17 @@ const AUDIT_PATH = `/audit-logs/logs?limit=5&skipCount=true&excludeActions=${enc
  * endpoints only re-poll every 5th tick, and every query re-fetches when
  * the global org scope changes.
  */
+/** The offline devices seen last. The device list's query leaves out a device in maintenance, as the Offline count does. */
+const offlineDevicesQuery = (orgId: string | null): DeviceListQuery => ({
+  scope: orgId ? { orgIds: [orgId] } : {},
+  class: 'agent',
+  filter: { operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'offline' }] },
+  sort: { key: 'lastSeen', dir: 'desc' },
+  page: 1,
+  pageSize: 25,
+  includeTotal: false,
+});
+
 export default function DashboardPage() {
   const { t } = useTranslation('common');
   const { user } = useAuthStore();
@@ -93,10 +104,12 @@ export default function DashboardPage() {
     tick,
     (j: any) => ({ rows: j.data ?? [], total: typeof j.pagination?.total === 'number' ? j.pagination.total : null })
   );
+  const offlineBody = useMemo(() => JSON.stringify(offlineDevicesQuery(currentOrgId)), [currentOrgId]);
   const offline = useDashboardQuery<OfflineDevice[]>(
-    '/devices?status=offline&sort=lastSeen&sortDir=desc&limit=25',
+    '/devices/query',
     tick,
-    (j: any) => j.data ?? []
+    (j: any) => j.data ?? [],
+    { init: { method: 'POST', body: offlineBody, skipOrgIdInjection: true } },
   );
   const tickets = useDashboardQuery<TicketStats>('/tickets/stats', tick, (j: any) => j.data);
   // GET /audit-logs/logs requires audit:read, which read-only roles such as

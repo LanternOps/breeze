@@ -197,6 +197,16 @@ describe('the age of the page', () => {
 
   it('asks for the offline devices seen last', async () => {
     render(<DashboardPage />);
-    await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/devices?status=offline&sort=lastSeen&sortDir=desc&limit=25'));
+    // The device list's own query: like the count, it leaves out a device in maintenance.
+    await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/devices/query'));
+    const init = fetchMock.mock.calls.find(([url]) => url === '/devices/query')![1] as { method: string; body: string };
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toMatchObject({
+      class: 'agent',
+      filter: { operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'offline' }] },
+      sort: { key: 'lastSeen', dir: 'desc' },
+      page: 1,
+    });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices?'))).toBe(false);
   });
 });

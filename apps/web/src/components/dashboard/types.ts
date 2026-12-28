@@ -102,7 +102,7 @@ export interface VulnerabilityStats {
   lastDetectedAt: string | null;
 }
 
-/** GET /devices?status=offline rows (fields the fleet card uses) */
+/** Offline rows of POST /devices/query (fields the fleet card uses) */
 export interface OfflineDevice {
   id: string;
   displayName?: string | null;
