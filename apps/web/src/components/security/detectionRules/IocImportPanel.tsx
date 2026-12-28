@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -36,9 +36,12 @@ const HASH_KINDS: ReadonlySet<YaraIocKind> = new Set(["md5", "sha1", "sha256"]);
 export default function IocImportPanel({
   set,
   onImported,
+  onLateImported,
 }: {
   set: { id: string; enabled: boolean };
   onImported: (body: ImportIocsBody) => void;
+  /** The rules were saved after the person had left this panel: nothing may lead them back. */
+  onLateImported?: (body: ImportIocsBody) => void;
 }) {
   const { t } = useTranslation("security");
   const [text, setText] = useState("");
@@ -46,6 +49,13 @@ export default function IocImportPanel({
   const [severity, setSeverity] = useState<YaraRuleSeverity>("high");
   const [overrides, setOverrides] = useState<Record<number, YaraIocKind>>({});
   const [importing, setImporting] = useState(false);
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
   const [importError, setImportError] = useState<string>();
   const [serverErrors, setServerErrors] = useState<Map<number, YaraIocErrorCode>>(new Map());
 
@@ -111,6 +121,10 @@ export default function IocImportPanel({
       const body = await importIocs(set.id, { label: trimmedLabel, severity, iocs: valid }, (b) =>
         publishSuccessMessage(b, set),
       );
+      if (!isOpen.current) {
+        onLateImported?.(body);
+        return;
+      }
       setText("");
       setLabel("");
       resetDerived();

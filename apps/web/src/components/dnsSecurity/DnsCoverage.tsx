@@ -6,7 +6,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 
 /**
- * Which organizations have a DNS integration, with all organizations in view.
+ * Which organizations have an active DNS integration, with all organizations in view.
  * `integrations` is every integration there. It draws nothing until every
  * organization is known: a part of them would give a wrong total.
  */

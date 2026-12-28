@@ -2032,9 +2032,9 @@
       "description": "Connetti un provider supportato per iniziare a importare i log delle query DNS."
     },
     "coverage": {
-      "with": "Organizzazioni con un’integrazione DNS: {{covered}} di {{total}}",
+      "with": "Organizzazioni con un’integrazione DNS attiva: {{covered}} di {{total}}",
       "sites": "Un’integrazione viene configurata per un’intera organizzazione. Non può essere limitata a una sede.",
-      "without": "Organizzazioni senza un’integrazione DNS: {{total}}"
+      "without": "Organizzazioni senza un’integrazione DNS attiva: {{total}}"
     },
     "table": {
       "name": "Nome",
@@ -3090,6 +3090,8 @@
       "enabled": "Attivo",
       "autoQuarantine": "Quarantena automatica",
       "autoQuarantineHelp": "Sposta in quarantena i file corrispondenti su ogni dispositivo che esegue la scansione con questo set.",
+      "autoQuarantineOn": "La quarantena automatica è attiva.",
+      "autoQuarantineOff": "La quarantena automatica non è attiva.",
       "deleteSet": "Elimina",
       "deleteSetTitle": "Eliminare questo set di regole?",
       "deleteSetMessage": "Vengono eliminate anche le sue regole. I criteri che lo includono ancora lo segnaleranno come non trovato alla prossima scansione.",

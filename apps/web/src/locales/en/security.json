@@ -2032,9 +2032,9 @@
       "description": "Connect a supported provider to start ingesting DNS query logs."
     },
     "coverage": {
-      "with": "Organizations with a DNS integration: {{covered}} of {{total}}",
+      "with": "Organizations with an active DNS integration: {{covered}} of {{total}}",
       "sites": "An integration is set up for a whole organization. It cannot be limited to a site.",
-      "without": "Organizations without a DNS integration: {{total}}"
+      "without": "Organizations without an active DNS integration: {{total}}"
     },
     "table": {
       "name": "Name",
@@ -3090,6 +3090,8 @@
       "enabled": "Enabled",
       "autoQuarantine": "Auto-quarantine",
       "autoQuarantineHelp": "Move matching files to quarantine on every device that scans with this set.",
+      "autoQuarantineOn": "Auto-quarantine is on.",
+      "autoQuarantineOff": "Auto-quarantine is off.",
       "deleteSet": "Delete",
       "deleteSetTitle": "Delete this rule set?",
       "deleteSetMessage": "Its rules are deleted too. Policies that still list it record it as not found on their next scan.",

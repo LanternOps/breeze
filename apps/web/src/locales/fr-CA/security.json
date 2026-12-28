@@ -2032,9 +2032,9 @@
       "description": "Connectez un fournisseur pris en charge pour commencer à ingérer les journaux de requêtes DNS."
     },
     "coverage": {
-      "with": "Organisations avec une intégration DNS : {{covered}} sur {{total}}",
+      "with": "Organisations avec une intégration DNS active : {{covered}} sur {{total}}",
       "sites": "Une intégration est configurée pour toute une organisation. Elle ne peut pas être limitée à un site.",
-      "without": "Organisations sans intégration DNS : {{total}}"
+      "without": "Organisations sans intégration DNS active : {{total}}"
     },
     "table": {
       "name": "Nom",
@@ -3090,6 +3090,8 @@
       "enabled": "Activé",
       "autoQuarantine": "Quarantaine automatique",
       "autoQuarantineHelp": "Déplacer en quarantaine les fichiers correspondants sur chaque appareil qui balaie avec cet ensemble.",
+      "autoQuarantineOn": "La quarantaine automatique est activée.",
+      "autoQuarantineOff": "La quarantaine automatique est désactivée.",
       "deleteSet": "Supprimer",
       "deleteSetTitle": "Supprimer cet ensemble de règles?",
       "deleteSetMessage": "Ses règles sont aussi supprimées. Les politiques qui l’indiquent encore le signaleront comme introuvable à leur prochain balayage.",

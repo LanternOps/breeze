@@ -2032,9 +2032,9 @@
       "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen bir sağlayıcıya bağlanın."
     },
     "coverage": {
-      "with": "DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}",
+      "with": "Etkin DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}",
       "sites": "Bir entegrasyon kuruluşun tamamı için kurulur. Tek bir siteyle sınırlandırılamaz.",
-      "without": "DNS entegrasyonu olmayan kuruluşlar: {{total}}"
+      "without": "Etkin DNS entegrasyonu olmayan kuruluşlar: {{total}}"
     },
     "table": {
       "name": "İsim",
@@ -3090,6 +3090,8 @@
       "enabled": "Etkin",
       "autoQuarantine": "Otomatik karantina",
       "autoQuarantineHelp": "Bu kümeyle tarama yapan her cihazda eşleşen dosyaları karantinaya taşı.",
+      "autoQuarantineOn": "Otomatik karantina açık.",
+      "autoQuarantineOff": "Otomatik karantina kapalı.",
       "deleteSet": "Sil",
       "deleteSetTitle": "Bu kural kümesi silinsin mi?",
       "deleteSetMessage": "Kuralları da silinir. Onu hâlâ listeleyen ilkeler bir sonraki taramada onu bulunamadı olarak kaydeder.",

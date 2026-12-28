@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -6,9 +6,9 @@ import "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
 import { usePageHistory } from "@/lib/usePageHistory";
 import { usePermissions } from "@/lib/permissions";
+import { useOrgScope } from "@/hooks/useOrgScope";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import { friendlyFetchError } from "@/lib/utils";
-import { useOrgStore } from "@/stores/orgStore";
 import AccessDenied from "../../shared/AccessDenied";
 import { LoadingState } from "../../shared/states";
 import { UnsavedFormsContext, useUnsavedForms } from "../../settings/unsavedForms";
@@ -45,7 +45,7 @@ export default function DetectionRulesPage() {
   usePageHistory();
   const { t } = useTranslation("security");
   const mayWrite = usePermissions().can("devices", "write");
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const { status: scopeStatus, orgId: selectedOrgId } = useOrgScope();
   const [selection, setSelection] = useHashState<Selection>(null, parseDetectionRulesHash);
   // The list writes its order and page size into the address, so it waits until the
   // address was read: it can name a set, and the first render does not know it.
@@ -57,16 +57,10 @@ export default function DetectionRulesPage() {
   const [error, setError] = useState<string>();
   const [creating, setCreating] = useState(false);
 
-  // Only the newest read may fill the list; `listedOrg`: the organization its rows were read under.
+  // Only the newest read may fill the list.
   const readSeq = useRef(0);
-  const listedOrg = useRef(currentOrgId);
   const load = useCallback(async () => {
     const seq = ++readSeq.current;
-    if (listedOrg.current !== currentOrgId) {
-      listedOrg.current = currentOrgId;
-      setSets([]);
-      setErrorKind("none");
-    }
     setLoading(true);
     try {
       const rows = await listRuleSets();
@@ -83,11 +77,22 @@ export default function DetectionRulesPage() {
     } finally {
       if (seq === readSeq.current) setLoading(false);
     }
-  }, [currentOrgId]);
+  }, []);
 
   useEffect(() => {
+    setSets([]);
+    setErrorKind("none");
     void load();
-  }, [load]);
+  }, [load, selectedOrgId]);
+
+  // The answer holds the sets of every organization the person can reach. With one
+  // selected: its own, and those that reach it (for all organizations, built-in).
+  // Until the selection is known, nobody knows whose sets to show.
+  const selectionKnown = scopeStatus !== "loading";
+  const listed = useMemo(() => {
+    if (!selectionKnown) return [];
+    return selectedOrgId === null ? sets : sets.filter((set) => set.orgId === null || set.orgId === selectedOrgId);
+  }, [sets, selectedOrgId, selectionKnown]);
 
   // The list's own address (search, filter, sort) when a set was last opened, in whatever way: the way back.
   const listHash = useRef("");
@@ -190,6 +195,7 @@ export default function DetectionRulesPage() {
       {creating && (
         <CreateRuleSetForm
           onCancel={() => setCreating(false)}
+          onLateCreated={() => void load()}
           onCreated={(created) => {
             setCreating(false);
             void load();
@@ -200,8 +206,8 @@ export default function DetectionRulesPage() {
 
       {addressRead ? (
         <RuleSetList
-          sets={sets}
-          loading={loading}
+          sets={listed}
+          loading={loading || !selectionKnown}
           error={errorKind === "other" ? { kind: "network", message: error ?? t("detectionRules.loadFailed") } : null}
           onRetry={() => void load()}
           emptyAction={mayWrite && !creating && newRuleSet("rule-set-empty-new")}

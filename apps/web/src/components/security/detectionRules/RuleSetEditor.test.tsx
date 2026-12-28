@@ -472,6 +472,17 @@ describe('The name and the description of a rule set', () => {
     expect(screen.getByText('Newer text')).toBeInTheDocument();
   });
 
+  it.each([[true, 'Auto-quarantine is on.'], [false, 'Auto-quarantine is off.']])(
+    'someone who may not change the set still sees whether auto-quarantine is on (%s)', async (autoQuarantine, text) => {
+      signIn(['devices:read', 'devices:execute']);
+      current = setDetail({ autoQuarantine });
+      renderEditor();
+      await settle();
+      expect(screen.queryByTestId('rule-set-toggle-auto-quarantine')).toBeNull();
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.getByTestId('rule-set-sweep-now')).toBeEnabled();
+    });
+
   it('without devices:execute, the rules of a set with auto-quarantine cannot be changed, and it says why', async () => {
     signIn(['devices:read', 'devices:write']);
     current = setDetail({ autoQuarantine: true });

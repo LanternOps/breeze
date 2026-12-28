@@ -2032,9 +2032,9 @@
       "description": "Conecte um provedor compatível para começar a ingerir logs de consultas DNS."
     },
     "coverage": {
-      "with": "Organizações com uma integração DNS: {{covered}} de {{total}}",
+      "with": "Organizações com uma integração DNS ativa: {{covered}} de {{total}}",
       "sites": "Uma integração é configurada para uma organização inteira. Ela não pode ser limitada a um site.",
-      "without": "Organizações sem uma integração DNS: {{total}}"
+      "without": "Organizações sem uma integração DNS ativa: {{total}}"
     },
     "table": {
       "name": "Nome",
@@ -3090,6 +3090,8 @@
       "enabled": "Ativado",
       "autoQuarantine": "Quarentena automática",
       "autoQuarantineHelp": "Mover para a quarentena os arquivos correspondentes em todo dispositivo que faz varredura com este conjunto.",
+      "autoQuarantineOn": "A quarentena automática está ativada.",
+      "autoQuarantineOff": "A quarentena automática está desativada.",
       "deleteSet": "Excluir",
       "deleteSetTitle": "Excluir este conjunto de regras?",
       "deleteSetMessage": "As regras dele também são excluídas. As políticas que ainda o listam vão registrá-lo como não encontrado na próxima varredura.",
