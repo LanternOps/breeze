@@ -124,9 +124,21 @@
     "enableSelectedMessage": "Breeze AI pourra appeler ce que vous activez ici.",
     "enableSelectedActs_one": "{{count}} d'entre eux peut modifier quelque chose dans le système connecté :",
     "enableSelectedActs_other": "{{count}} d'entre eux peuvent modifier quelque chose dans le système connecté :",
-    "enableSelectedNoneActs": "Aucun d'entre eux ne modifie quoi que ce soit dans le système connecté.",
-    "enableSelectedReads_one": "{{count}} lit seulement, sans approbation :",
-    "enableSelectedReads_other": "{{count}} lisent seulement, sans approbation :",
+    "enableSelectedReads_one": "{{count}} est défini en lecture seule dans Breeze et appelé sans approbation :",
+    "enableSelectedReads_other": "{{count}} sont définis en lecture seule dans Breeze et appelés sans approbation :",
+    "enableSelectedUnchecked": "C'est le niveau de risque défini dans Breeze. Breeze ne vérifie pas ce qu'un appel fait chez le fournisseur.",
+    "enableSelectedChanged": "Rien n'a été activé. Ces outils ont changé depuis la question, vérifiez donc à nouveau la liste :",
+    "enableSelectedChange": {
+      "gone": "n'est plus disponible",
+      "definition": "définition modifiée",
+      "review": "doit être vérifié"
+    },
+    "enableSelectedNoneLeft": "Aucun des outils sélectionnés ne peut être activé pour le moment.",
+    "enableSelectedUnread": "Les outils n'ont pas pu être relus, rien n'a donc été activé. Réessayez.",
+    "enableSelectedUnsent": {
+      "left": "la page a été quittée",
+      "signedOut": "votre session a pris fin"
+    },
     "notSelectable": {
       "enabled": "Déjà activé",
       "review": "Définissez d'abord son niveau de risque : sa définition doit être vérifiée"

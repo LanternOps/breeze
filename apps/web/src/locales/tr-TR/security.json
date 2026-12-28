@@ -183,6 +183,8 @@
     "error": "Hata",
     "failed": "Başarısız",
     "noRejectionsOrDenialsFound": "Görebildiğiniz çağrılar ve istekler arasında reddedilen, engellenen veya başarısız olan eylem bulunamadı.",
+    "noMatch": "Aramanızla eşleşen giriş yok.",
+    "titlesIncomplete": "Tüm konuşma başlıkları bilinmiyor, bu yüzden burada bir giriş eksik olabilir.",
     "rejected": "Reddedildi",
     "rejectionsAndDenials": "Reddedilenler ve engellenenler",
     "stopped": "Durduruldu",

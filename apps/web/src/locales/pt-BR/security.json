@@ -183,6 +183,8 @@
     "error": "Erro",
     "failed": "Falhou",
     "noRejectionsOrDenialsFound": "Nenhuma ação negada, bloqueada ou com falha encontrada entre as chamadas e solicitações que você pode ver.",
+    "noMatch": "Nenhuma entrada corresponde à sua pesquisa.",
+    "titlesIncomplete": "Nem todos os títulos de conversas são conhecidos, então pode faltar uma entrada aqui.",
     "rejected": "Negado",
     "rejectionsAndDenials": "Negados e bloqueados",
     "stopped": "Interrompido",

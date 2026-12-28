@@ -93,6 +93,8 @@ const TERMINAL_DESIGN_RUN_STATUSES = new Set(["completed", "failed", "cancelled"
  *  leaving the click looking like it did nothing (paper cut 23). */
 const DESIGN_RUN_POLL_INTERVAL_MS = 5_000;
 
+const NO_LEDGER: FleetDesignLedgerItem[] = [];
+
 export default function FleetDesignPage() {
   const { t } = useTranslation("fleetDesign");
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -143,8 +145,11 @@ export default function FleetDesignPage() {
   openDesignRef.current = { orgId: selectedOrgId, runId: selectedRunId };
   const isStillOpen = (runId: string) =>
     openDesignRef.current.runId === runId && openDesignRef.current.orgId === selectedOrgId;
-  const [detail, setDetail] = useState<FleetDesignDetail | null>(null);
-  const [ledger, setLedger] = useState<FleetDesignLedgerItem[]>([]);
+  // Kept with its run: while another design loads, or after it failed, nothing of the former one is drawn.
+  const [design, setDesign] = useState<{ runId: string; detail: FleetDesignDetail; ledger: FleetDesignLedgerItem[] } | null>(null);
+  const shownDesign = design && design.runId === selectedRunId ? design : null;
+  const detail = shownDesign?.detail ?? null;
+  const ledger = shownDesign?.ledger ?? NO_LEDGER;
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string>();
   const [downloading, setDownloading] = useState(false);
@@ -305,8 +310,7 @@ export default function FleetDesignPage() {
       try {
         const [d, l] = await Promise.all([getDesign(reportRunId), listApplied(reportRunId)]);
         if (seq !== detailSeq.current) return;
-        setDetail(d);
-        setLedger(l);
+        setDesign({ runId: reportRunId, detail: d, ledger: l });
         detailShownRef.current = reportRunId;
         // The design decides: a link can open one of another organization.
         showOrgOfDesign(d.orgId);
@@ -319,8 +323,7 @@ export default function FleetDesignPage() {
           return;
         }
         detailShownRef.current = null;
-        setDetail(null);
-        setLedger([]);
+        setDesign(null);
         setDetailError(t("page.detailLoadError"));
       } finally {
         if (seq === detailSeq.current) setDetailLoading(false);
@@ -356,6 +359,7 @@ export default function FleetDesignPage() {
 
   useEffect(() => {
     setConfirmRollback(false);
+    setDrawerOpen(false);
     // Not in loadDetail: the page reads the design again right after a rollback,
     // and what that rollback refused must stay readable.
     setRollbackResult(null);
@@ -366,8 +370,7 @@ export default function FleetDesignPage() {
       setDetailLoading(false);
       setDetailError(undefined);
       detailShownRef.current = null;
-      setDetail(null);
-      setLedger([]);
+      setDesign(null);
     }
   }, [selectedRunId]);
 
@@ -690,7 +693,7 @@ export default function FleetDesignPage() {
 
       {outcome && selectedRunId && (
         <div className="space-y-4">
-          {/* While another design loads, these still show the previous one. */}
+          {/* While the design is read again, these still show what was read before. */}
           <fieldset disabled={detailLoading} className="m-0 min-w-0 space-y-4 border-0 p-0">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -754,6 +757,7 @@ export default function FleetDesignPage() {
           {drift && <DriftPanel drift={drift} functionLabels={functionLabels} />}
 
           <FleetDesignViewer
+            key={selectedRunId}
             outcome={outcome}
             selection={selection}
             unavailable={Array.isArray(unavailable) ? unavailable.filter((key): key is string => typeof key === "string") : []}

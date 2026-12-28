@@ -21,6 +21,8 @@ interface Props {
   onFilterChange: (filter: DenialStatusFilter) => void;
   /** Name and opener of the conversation behind an entry. */
   conversationOf?: ConversationOf;
+  /** Some titles are not known, so a search can miss an entry. */
+  titlesIncomplete?: boolean;
 }
 interface LogEntry {
   id: string;
@@ -45,6 +47,7 @@ export function RejectionDenialLog({
   filter: statusFilter,
   onFilterChange,
   conversationOf,
+  titlesIncomplete = false,
 }: Props) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
@@ -197,7 +200,12 @@ export function RejectionDenialLog({
             />
           ))}
         </div>
-      ) : filtered.length === 0 && (incomplete || completeSince !== null) && !search.trim() ? null : filtered.length === 0 ? (
+      ) : filtered.length === 0 && search.trim() ? (
+        <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs" data-testid="ai-risk-denials-no-match">
+          {t("aiRiskRejectionDenialLog.noMatch")}
+          {titlesIncomplete && ` ${t("aiRiskRejectionDenialLog.titlesIncomplete")}`}
+        </div>
+      ) : filtered.length === 0 && (incomplete || completeSince !== null) ? null : filtered.length === 0 ? (
         <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs">
           {t("aiRiskRejectionDenialLog.noRejectionsOrDenialsFound")}
         </div>

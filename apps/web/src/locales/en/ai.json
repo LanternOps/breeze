@@ -1365,7 +1365,8 @@
     "untitled": "Untitled conversation",
     "loadFailed": "The conversation could not be loaded",
     "notFound": "This conversation is no longer available to you.",
-    "empty": "This conversation has no messages."
+    "empty": "This conversation has no messages.",
+    "titlesFailed": "Some conversation titles could not be loaded. The list shows their ids instead."
   },
   "aiErrorBanner": {
     "timedOut": "This response timed out",

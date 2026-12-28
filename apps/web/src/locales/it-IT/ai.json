@@ -1365,7 +1365,8 @@
     "untitled": "Conversazione senza titolo",
     "loadFailed": "Impossibile caricare la conversazione",
     "notFound": "Questa conversazione non è più disponibile per te.",
-    "empty": "Questa conversazione non contiene messaggi."
+    "empty": "Questa conversazione non contiene messaggi.",
+    "titlesFailed": "Non è stato possibile caricare alcuni titoli delle conversazioni. L'elenco mostra invece i loro ID."
   },
   "aiErrorBanner": {
     "timedOut": "Questa risposta è scaduta",

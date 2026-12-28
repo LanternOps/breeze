@@ -124,9 +124,21 @@
     "enableSelectedMessage": "Breeze AI will be able to call what you enable here.",
     "enableSelectedActs_one": "{{count}} of them can change something in the connected system:",
     "enableSelectedActs_other": "{{count}} of them can change something in the connected system:",
-    "enableSelectedNoneActs": "None of them changes anything in the connected system.",
-    "enableSelectedReads_one": "{{count}} only reads, with no approval:",
-    "enableSelectedReads_other": "{{count}} only read, with no approval:",
+    "enableSelectedReads_one": "{{count}} is set to read-only in Breeze and is called with no approval:",
+    "enableSelectedReads_other": "{{count}} are set to read-only in Breeze and are called with no approval:",
+    "enableSelectedUnchecked": "This is the risk tier set in Breeze. Breeze does not check what a call does at the provider.",
+    "enableSelectedChanged": "Nothing was enabled. These tools have changed since you were asked, so check the list again:",
+    "enableSelectedChange": {
+      "gone": "no longer available",
+      "definition": "definition changed",
+      "review": "needs review"
+    },
+    "enableSelectedNoneLeft": "None of the selected tools can be enabled now.",
+    "enableSelectedUnread": "The tools could not be read again, so nothing was enabled. Try again.",
+    "enableSelectedUnsent": {
+      "left": "the page was left",
+      "signedOut": "your session ended"
+    },
     "notSelectable": {
       "enabled": "Already enabled",
       "review": "Set its risk tier first: its definition needs review"

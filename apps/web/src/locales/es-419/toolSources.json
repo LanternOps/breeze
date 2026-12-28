@@ -124,9 +124,21 @@
     "enableSelectedMessage": "Breeze AI podrá llamar a lo que habilites aquí.",
     "enableSelectedActs_one": "{{count}} de ellas puede cambiar algo en el sistema conectado:",
     "enableSelectedActs_other": "{{count}} de ellas pueden cambiar algo en el sistema conectado:",
-    "enableSelectedNoneActs": "Ninguna de ellas cambia nada en el sistema conectado.",
-    "enableSelectedReads_one": "{{count}} solo lee, sin aprobación:",
-    "enableSelectedReads_other": "{{count}} solo leen, sin aprobación:",
+    "enableSelectedReads_one": "{{count}} está definida como de solo lectura en Breeze y se llama sin aprobación:",
+    "enableSelectedReads_other": "{{count}} están definidas como de solo lectura en Breeze y se llaman sin aprobación:",
+    "enableSelectedUnchecked": "Este es el nivel de riesgo definido en Breeze. Breeze no comprueba qué hace una llamada en el proveedor.",
+    "enableSelectedChanged": "No se habilitó nada. Estas herramientas cambiaron desde que se te preguntó, así que revisa la lista de nuevo:",
+    "enableSelectedChange": {
+      "gone": "ya no está disponible",
+      "definition": "cambió la definición",
+      "review": "necesita revisión"
+    },
+    "enableSelectedNoneLeft": "Ninguna de las herramientas seleccionadas se puede habilitar ahora.",
+    "enableSelectedUnread": "No se pudieron volver a leer las herramientas, así que no se habilitó nada. Inténtalo de nuevo.",
+    "enableSelectedUnsent": {
+      "left": "se salió de la página",
+      "signedOut": "tu sesión terminó"
+    },
     "notSelectable": {
       "enabled": "Ya está habilitada",
       "review": "Primero define su nivel de riesgo: su definición necesita revisión"
