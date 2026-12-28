@@ -459,6 +459,8 @@ All routes are prefixed with `/api/v1/api-keys`. All routes require JWT authenti
 
 List API keys for accessible organizations. The `keyHash` is never returned.
 
+`principalType` says whose key it is: `human` for a key that acts for the person in `createdBy`, or `service` for a key of an [organization service principal](#service-principals), where `createdBy` is only who issued it.
+
 **Query parameters:**
 
 | Parameter | Type | Description |
@@ -502,7 +504,7 @@ Create a new API key. Returns the full key exactly once.
 
 #### `GET /api-keys/:id`
 
-Retrieve metadata for a single API key. The `keyHash` is not included.
+Retrieve metadata for a single API key, with the same `principalType`. The `keyHash` is not included.
 
 **Required permission:** `organizations:read`
 

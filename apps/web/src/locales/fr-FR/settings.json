@@ -8351,8 +8351,8 @@
       "noUndo": "Aucune action unique ne permet d’annuler ce déplacement."
     },
     "keys": {
-      "heading": "Clés API actives créées par cette personne ({{total}})",
-      "note": "Cette liste n’indique pas quelles clés appartiennent à un principal de service. Celles-ci continuent de fonctionner ; les autres sont révoquées.",
+      "revoked": "Clés API actives révoquées par le déplacement ({{total}})",
+      "kept": "Clés actives de principaux de service créées par cette personne, qui continuent de fonctionner ({{total}})",
       "error": "Impossible de charger les clés API actives créées par cette personne : elles ne figurent donc pas ici."
     },
     "noFactor": "Ce déplacement exige une application d’authentification ou une clé d’accès sur votre propre compte, qui n’a ni l’une ni l’autre. Configurez-en une, puis réessayez.",
