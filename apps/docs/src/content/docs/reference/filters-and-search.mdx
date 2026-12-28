@@ -173,6 +173,16 @@ Results are returned in a flat array, each item tagged with its `type` (`devices
 
 A category is returned only when you have its read permission. Ticket results need `tickets:read` and cover the open and closed tickets you can see in the ticket list. Deleted tickets and tickets merged into another are left out. The title is the ticket number and subject, and the description is its status name, or the status code (such as `on_hold`) when there is no name you can read.
 
+Add `deviceFields=identifiers` to find devices by serial number and address as well as by name:
+
+| Field | What to type |
+|---|---|
+| Serial number | The whole number, or its beginning, at least four characters |
+| IP address | The whole address or a part with a dot or colon in it, such as `10.0.4.`. The addresses of the device's interfaces and the public address it last connected from are searched |
+| MAC address | The whole address or a part, with colons, dashes, dots or spaces between the digits, or with none. Type at least four digits, or six without separators |
+
+A device found this way carries `match`, which says what matched, for example `{ "field": "serialNumber", "value": "C02XK1ABJG5H" }`. The other fields are `ipAddress` and `macAddress`. A whole identifier is listed with the exact names, a part of one after all matches by name. Without the parameter, or with `deviceFields=name`, only the fields in the table above are searched.
+
 By default the search covers every organization you can access. Two optional parameters change that:
 
 | Parameter | Effect |

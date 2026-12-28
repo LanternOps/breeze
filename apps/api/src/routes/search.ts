@@ -12,6 +12,14 @@ import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } 
 import { buildScopeConditions, SCOPE_MISSING, ticketListReachConditions } from './tickets/siteScope';
 import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
 import { escapeLike } from '../utils/sql';
+import {
+  deviceIdentifierHits,
+  deviceIdentifierRank,
+  mergeDeviceMatches,
+  parseDeviceIdentifiers,
+  type DeviceMatch,
+  type DeviceMatchField,
+} from './searchDeviceIdentifiers';
 
 const searchQuerySchema = z.object({
   q: z.string().trim().min(1).max(100),
@@ -24,7 +32,11 @@ const searchQuerySchema = z.object({
   orgId: z.string().uuid().optional(),
   // Ranking hint only (#11803): the org selected in the header. Its matches sort
   // first inside each category; every other accessible org still appears.
-  preferOrgId: z.string().uuid().optional()
+  preferOrgId: z.string().uuid().optional(),
+  // What a device is found by. `name` (the default) is the hostname, display
+  // name and last user; `identifiers` adds the serial number, IP address and
+  // MAC address, and says in `match` which of them it was.
+  deviceFields: z.enum(['name', 'identifiers']).optional()
 });
 
 /**
@@ -63,6 +75,7 @@ type DeviceSearchRow = {
   hostname: string | null;
   status: string | null;
   lastUser: string | null;
+  match?: DeviceMatch;
 };
 
 function deviceSearchResult(row: DeviceSearchRow): Record<string, unknown> {
@@ -80,7 +93,8 @@ function deviceSearchResult(row: DeviceSearchRow): Record<string, unknown> {
     type: 'devices',
     orgId: row.orgId,
     title,
-    description: descriptionParts.filter(Boolean).join(' · ') || undefined
+    description: descriptionParts.filter(Boolean).join(' · ') || undefined,
+    ...(row.match ? { match: row.match } : {})
   };
 }
 
@@ -157,7 +171,7 @@ searchRoutes.use('*', authMiddleware);
 
 searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   const auth = c.get('auth') as AuthContext;
-  const { q, limit = 20, orgId: selectedOrgId, preferOrgId } = c.req.valid('query');
+  const { q, limit = 20, orgId: selectedOrgId, preferOrgId, deviceFields } = c.req.valid('query');
   // Validate before any query runs. canAccessOrg is the caller's own access
   // list (system scope: any org), so narrowing can only ever shrink it. The
   // ranking hint is checked the same way: it filters nothing, but answering it
@@ -285,11 +299,15 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   // arbitrary subset, so an exact match could be cut and results reshuffled
   // between runs. The preferred org first (#11803), then relevance, then name,
   // then id as the stable tiebreak.
-  const deviceOrder = [
-    ...preferFirst(preferOrgId, (orgId) => sql`${devices.orgId} = ${orgId}`),
-    asc(matchRank(q, [devices.hostname, devices.displayName])),
+  const devicePreferred = preferFirst(preferOrgId, (orgId) => sql`${devices.orgId} = ${orgId}`);
+  const deviceNameOrder = [
     asc(sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`),
     asc(devices.id),
+  ];
+  const deviceOrder = [
+    ...devicePreferred,
+    asc(matchRank(q, [devices.hostname, devices.displayName])),
+    ...deviceNameOrder,
   ];
   // A partner-wide script runs in every org of its partner, so it counts as the
   // preferred org's own; another partner's partner-wide script (system scope)
@@ -319,11 +337,19 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     asc(alerts.id),
   ];
 
-  const deviceWhereCondition = and(
-    orgConditionFor(devices.orgId),
-    deviceSiteCondition,
-    deviceQuery,
-  );
+  // Every way to find a device stays inside the same organizations and sites.
+  const deviceReach = and(orgConditionFor(devices.orgId), deviceSiteCondition);
+  const deviceWhereCondition = and(deviceReach, deviceQuery);
+  const deviceColumns = {
+    id: devices.id,
+    orgId: devices.orgId,
+    title: devices.displayName,
+    hostname: devices.hostname,
+    status: devices.status,
+    lastUser: devices.lastUser
+  };
+  // Null unless the caller asked for identifiers and the text can be one.
+  const deviceIdentifiers = deviceFields === 'identifiers' ? parseDeviceIdentifiers(q) : null;
 
   // Sites: the caller's organization condition (RLS on `sites` is org-axis
   // only), the site allowlist (app-layer only, never enforced by RLS), and the
@@ -349,17 +375,12 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     ? ticketMatch(auth, q, selectedOrgId, orgConditionFor(tickets.orgId))
     : null;
 
-  const [deviceRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows] = await Promise.all([
+  const [deviceNameRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows, deviceIdentifierRows] = await Promise.all([
     canReadDevices
       ? db
-          .select({
-            id: devices.id,
-            orgId: devices.orgId,
-            title: devices.displayName,
-            hostname: devices.hostname,
-            status: devices.status,
-            lastUser: devices.lastUser
-          })
+          .select(deviceIdentifiers
+            ? { ...deviceColumns, rank: sql<number>`${matchRank(q, [devices.hostname, devices.displayName])}` }
+            : deviceColumns)
           .from(devices)
           .where(deviceWhereCondition)
           .orderBy(...deviceOrder)
@@ -444,8 +465,36 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
             asc(tickets.id),
           )
           .limit(perCategoryLimit)
+      : Promise.resolve([]),
+    canReadDevices && deviceIdentifiers
+      ? db
+          .select({
+            ...deviceColumns,
+            rank: deviceIdentifierRank,
+            matchField: sql<DeviceMatchField>`hit.field`,
+            matchValue: sql<string>`hit.value`
+          })
+          .from(devices)
+          .innerJoin(deviceIdentifierHits(deviceIdentifiers, orgConditionFor), sql`hit.device_id = ${devices.id}`)
+          .where(deviceReach)
+          .orderBy(...devicePreferred, asc(deviceIdentifierRank), ...deviceNameOrder)
+          .limit(perCategoryLimit)
       : Promise.resolve([])
   ]);
+
+  const preferredPlace = (row: { orgId: string }) => (preferOrgId && row.orgId !== preferOrgId ? 1 : 0);
+  const deviceRows: DeviceSearchRow[] = deviceIdentifiers
+    ? mergeDeviceMatches(
+        deviceNameRows.map((row) => ({ ...row, preferred: preferredPlace(row), rank: 'rank' in row ? Number(row.rank) : 2 })),
+        deviceIdentifierRows.map(({ matchField, matchValue, ...row }) => ({
+          ...row,
+          preferred: preferredPlace(row),
+          rank: Number(row.rank),
+          match: { field: matchField, value: matchValue }
+        })),
+        perCategoryLimit,
+      )
+    : deviceNameRows;
 
   const results: Array<Record<string, unknown> & { orgId: string | null }> = [
     ...deviceRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
