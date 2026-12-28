@@ -98,6 +98,49 @@ describe('BaselineApplyTab device options', () => {
     expect(screen.getByRole('link', { name: 'other-host' })).toHaveAttribute('href', '/devices/device-2');
   });
 
+  it('the Approval step opens the requests made before; Preview is no button until there is one', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).startsWith('/audit-baselines/apply-requests?')
+        ? response({ data: [{
+          id: 'approval-1', orgId: 'org-9', baselineId: 'baseline-1', requestedBy: 'user-2', approvedBy: null, status: 'consumed',
+          requestPayload: { deviceIds: ['device-1'] }, expiresAt: '2099-01-01T00:00:00.000Z', approvedAt: null, consumedAt: null,
+          createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z',
+        }] })
+        : base(input, init));
+    render(<BaselineApplyTab baseline={{
+      id: 'baseline-1', orgId: 'org-9', name: 'Windows baseline', osType: 'windows',
+      profile: 'cis_l1', settings: {}, isActive: true, createdBy: null,
+      createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z',
+    }} />);
+    await screen.findByText('zzz-baseline-device');
+    expect(screen.queryByRole('button', { name: '2. Preview' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '3. Approval' }));
+    expect(await screen.findByTestId('apply-request-requester-approval-1')).toBeInTheDocument();
+    // The requests and devices of the baseline's own organization, not of the one in the header (org-1).
+    const read = fetchMock.mock.calls.map(([input]) => String(input)).filter((url) => /apply-requests\?|devices\/options\?/.test(url));
+    expect(read.every((url) => url.includes('orgId=org-9'))).toBe(true);
+  });
+
+  it('an edit of the baseline takes the preview away and reads the requests again', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input) === '/audit-baselines/apply' ? response({ skipped: [] }) : base(input, init)));
+    const edited = (over: object) => ({
+      id: 'baseline-1', orgId: 'org-1', name: 'B', osType: 'windows' as const, profile: 'cis_l1' as const, settings: {}, isActive: true,
+      createdBy: null, createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z', ...over,
+    });
+    const requestReads = () => fetchMock.mock.calls.filter(([input]) => String(input).includes('/apply-requests?')).length;
+    const { rerender } = render(<BaselineApplyTab baseline={edited({})} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /zzz-baseline-device/ }));
+    fireEvent.click(screen.getByRole('button', { name: /preview changes/i }));
+    expect(await screen.findByRole('button', { name: 'Request Approval' })).toBeInTheDocument();
+    const before = requestReads();
+    rerender(<BaselineApplyTab baseline={edited({ osType: 'linux', updatedAt: '2026-08-25T00:00:00.000Z' })} />);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Request Approval' })).toBeNull());
+    await waitFor(() => expect(requestReads()).toBe(before + 1));
+    expect(await screen.findByText(/^0 of/)).toBeInTheDocument();
+  });
+
   it('says apply is Windows only on a non-Windows baseline, disables Preview and sends nothing', async () => {
     render(<BaselineApplyTab baseline={{
       id: 'baseline-1', orgId: 'org-1', name: 'Linux baseline', osType: 'linux',
@@ -320,8 +363,16 @@ describe('BaselineApplyTab: who and what a request is for', () => {
     });
   }
 
+  it('offers no decision and no Execute without the permission for devices', async () => {
+    signIn('user-1', { resource: 'audit', action: 'read' });
+    serve([row('pending'), row('approved', { id: 'approval-2' })]);
+    render(<BaselineApplyTab mode="approvals-only" />);
+    await screen.findByTestId('apply-request-requester-approval-2');
+    expect(screen.queryByRole('button', { name: /approve|reject|execute/i })).toBeNull();
+  });
+
   it('asks before Execute, with the number and the names of the devices, and sends nothing on Cancel', async () => {
-    signIn('user-1');
+    signIn('user-1', { resource: 'devices', action: 'write' });
     serve([row('approved')]);
     render(<BaselineApplyTab mode="approvals-only" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Execute' }));

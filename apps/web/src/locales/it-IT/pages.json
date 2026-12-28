@@ -39,8 +39,8 @@
     "alerts": "Avvisi",
     "analytics": "Analisi",
     "approvals": "Approvazioni di azioni",
-    "auditBaselinesDetail": "Baseline di controllo",
-    "auditBaselines": "Baseline di controllo",
+    "auditBaselinesDetail": "Linea di base di conformità",
+    "auditBaselines": "Linee di base di conformità",
     "audit": "Registro di controllo",
     "auth": "Accedi o crea un account",
     "authConnectSso": "Collega il tuo accesso",
@@ -49,7 +49,7 @@
     "jobsDetail": "Modifica attività",
     "jobs": "Attività",
     "jobsNew": "Nuova attività",
-    "backup": "Backup",
+    "backup": "Backup dispositivi",
     "billingInvoices": "Fatture",
     "billingInvoicesDetail": "Fattura",
     "billingQuotes": "Preventivi",
@@ -334,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "App connesse",
-    "description": "Client AI autorizzati ad accedere al tuo tenant tramite OAuth. Revoca l'accesso in qualsiasi momento — il token dell'app verrà rifiutato entro 10 minuti."
+    "description": "Client AI autorizzati ad accedere ai dati del tuo partner tramite OAuth. Revoca l'accesso in qualsiasi momento — il token dell'app verrà rifiutato entro 10 minuti."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Impostazioni organizzazione",
@@ -342,7 +342,6 @@
     "description": "Identità fiscale e indirizzo di fatturazione usati nelle fatture di questa organizzazione."
   },
   "alertsCorrelationsPage": {
-    "heading": "Correlazioni degli avvisi",
     "description": "Rivedi gli incidenti di avvisi raggruppati, le prove condivise e la RCA su richiesta."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Questa funzionalità è in versione beta. Funziona, ma potrebbe cambiare e non è stata testata su tutte le configurazioni."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Consegna"
   }
 }

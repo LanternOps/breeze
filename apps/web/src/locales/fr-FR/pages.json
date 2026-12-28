@@ -39,8 +39,8 @@
     "alerts": "Alertes",
     "analytics": "Analytique",
     "approvals": "Approbations d'actions",
-    "auditBaselinesDetail": "Référentiel d'audit",
-    "auditBaselines": "Référentiels d'audit",
+    "auditBaselinesDetail": "Référence de conformité",
+    "auditBaselines": "Références de conformité",
     "audit": "Trace d'audit",
     "auth": "Se connecter ou créer un compte",
     "authConnectSso": "Connecter votre accès",
@@ -49,7 +49,7 @@
     "jobsDetail": "Modifier la tâche",
     "jobs": "Tâches",
     "jobsNew": "Nouvelle tâche",
-    "backup": "Sauvegarde",
+    "backup": "Sauvegarde des appareils",
     "billingInvoices": "Factures",
     "billingInvoicesDetail": "Facture",
     "billingQuotes": "Devis",
@@ -334,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Applications connectées",
-    "description": "Clients IA autorisés à accéder à votre organisation via OAuth. Révoquez l'accès à tout moment — le jeton de l'application sera rejeté dans les 10 minutes."
+    "description": "Clients IA autorisés à accéder aux données de votre partenaire via OAuth. Révoquez l'accès à tout moment — le jeton de l'application sera rejeté dans les 10 minutes."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Paramètres de l'organisation",
@@ -342,7 +342,6 @@
     "description": "Identité fiscale et adresse de facturation utilisées sur les factures de cette organisation."
   },
   "alertsCorrelationsPage": {
-    "heading": "Corrélations d'alertes",
     "description": "Consultez les incidents d'alertes regroupés, les preuves partagées et l'analyse RCA à la demande."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Bêta",
     "betaDisclaimer": "Cette fonctionnalité est en version bêta. Elle fonctionne, mais elle peut changer et n’a pas été testée sur toutes les configurations."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Livraison"
   }
 }

@@ -400,13 +400,15 @@ Content-Type: application/json
 
 The discovery asset list also supports filtering by linked device (`linkedDeviceId`).
 
+In the console, the **Assets** tab can be searched by name, IP address or MAC address. A click on an asset opens its page; **View details** in the row menu opens a short read-only view instead.
+
 Scan jobs and discovered assets show the details of the discovery profile that produced them (its name, and its schedule for reachability) only while that profile belongs to the same organization and site as the job or asset. The suggested bridge device on an asset's detail view must likewise be in the asset's site. If a profile or a scanning device is later moved to another site, older jobs and assets stop showing its details instead of showing details from the other site.
 
 A scan that is still queued when its profile is moved to another site is not sent. The job fails with a message saying the profile moved; run the scan again to scan from the new site. Scans run from managed devices only: a Quick Support session machine cannot be chosen as the scan agent.
 
 ### Connecting to a discovered device's web UI
 
-Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. The same button is on each row with an address in the discovered assets list, in **Monitoring > Assets** and in the printer list. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
+Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. The same button is on each row with an address in the discovered assets list, in **Fleet → Network → Assets** and in the printer list. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
 
 ### Approving and Dismissing Assets
 
@@ -474,7 +476,7 @@ Network alerting is off by default. In the profile's create/edit form, open the 
 
 ### Viewing detected changes
 
-Open **Network Discovery** in the sidebar and switch to the **Changes** tab to see detected changes across your organization. Each row shows the event type, the device's identity (IP/hostname/MAC), and when it was detected. Filter by site, discovery profile, event type, or acknowledgment status.
+Open **Fleet → Network Discovery** and switch to the **Changes** tab to see detected changes across your organization. Each row shows the event type, the device's identity (IP/hostname/MAC), and when it was detected. Filter by site, discovery profile, event type, or acknowledgment status.
 
 Click a row to see its detail, where you can link the change to an enrolled device. Use **Acknowledge** -- on a single row, or in bulk after selecting several with the row checkboxes -- to mark changes as reviewed; acknowledged changes stay in the list but drop out of the default unacknowledged view.
 
@@ -569,7 +571,7 @@ Instead of configuring passive collection and diagnostic targets one site at a t
 
 ---
 
-Discovered assets can be attached to network monitors for ongoing health checking. Monitors are managed from **Fleet Management → Network Monitor** (`/monitoring`) and support four check types:
+Discovered assets can be attached to network monitors for ongoing health checking. Monitors are managed from **Fleet → Network** (`/monitoring`) and support four check types:
 
 | Monitor Type | Description |
 |--------------|-------------|

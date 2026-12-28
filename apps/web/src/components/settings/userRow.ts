@@ -11,7 +11,7 @@ export function toUserRow(u: Record<string, unknown>, formatLastLogin: (at: stri
     name: (u.name as string) || '',
     email: (u.email as string) || '',
     role: (u.roleName as string) || '',
-    status: (u.status as string) || 'pending',
+    status: (u.status as string) || '',
     lastLogin: formatLastLogin((u.lastLoginAt as string | null | undefined) || null),
     mfaEnabled: Boolean(u.mfaEnabled),
     mfaProtected: Boolean(u.mfaProtected ?? u.mfaEnabled),

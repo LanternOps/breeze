@@ -396,7 +396,9 @@
         "bulkFailed": "Bulk {{verb}} ist fehlgeschlagen. Wiederholen.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "failedSuffix": ", {{failed}} fehlgeschlagen",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "gekündigt",
+        "deletedVerb": "gelöscht"
       },
       "cancelConfirm": {
         "title": "Verträge kündigen",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Vertrag"
       },
-      "viewContract": "Vertrag ansehen",
       "notLinked": "Nicht zugeordnet",
       "rowSubtitle": "Mit Angebot {{quoteNumber}} angenommen von {{signer}} am {{date}}",
       "rowSubtitleNoQuote": "Unterzeichnet von {{signer}} am {{date}}",
@@ -769,7 +770,8 @@
         "closed": "Abgelehnt / annulliert / abgelaufen"
       },
       "downloadOriginal": "Originaldatei",
-      "certifiedUnavailable": "Die beglaubigte Kopie konnte für diese Vereinbarung nicht erstellt werden – stattdessen wurde die Originaldatei heruntergeladen."
+      "certifiedUnavailable": "Die beglaubigte Kopie konnte für diese Vereinbarung nicht erstellt werden – stattdessen wurde die Originaldatei heruntergeladen.",
+      "linked": "Einem Vertrag zugeordnet"
     },
     "templateEditor": {
       "usage": "Verwendet in {{quotes}} Angeboten · {{signed}} unterzeichneten Vereinbarungen",
@@ -1667,7 +1669,10 @@
             "success": "Bestellung erfasst",
             "title": "Artikel als bestellt markieren",
             "tracking": "Sendungsnummer",
-            "vendor": "Anbieter"
+            "vendor": "Anbieter",
+            "qtyWrong": "Geben Sie für {{items}} eine Menge über 0 ein.",
+            "leftOut_one": "{{count}} ausgewählte Position wurde ausgelassen, weil sie bereits bestellt ist.",
+            "leftOut_other": "{{count}} ausgewählte Positionen wurden ausgelassen, weil sie bereits bestellt sind."
           },
           "markOrdered": "Als bestellt markieren",
           "receive": "Als erhalten markieren",
@@ -1680,6 +1685,11 @@
             "ordered": "Bestellt",
             "partiallyReceived": "Teilweise erhalten",
             "received": "Erhalten"
+          },
+          "cancelConfirm": {
+            "title": "Diese Bestellposition stornieren?",
+            "message": "Die Bestellung von {{qty}} × {{item}} wird als storniert markiert. Die Position kann danach erneut bestellt werden.",
+            "keep": "Position behalten"
           }
         },
         "itemCount_one": "{{count}} Artikel",
@@ -1822,7 +1832,8 @@
       "syncedMinutesAgo": "vor {{count}} Min. synchronisiert",
       "syncedUnknown": "Synchronisierungszeit unbekannt",
       "toBeDiscontinued": "Wird eingestellt",
-      "warehouses": "Lager: {{list}}"
+      "warehouses": "Lager: {{list}}",
+      "limitReached": "Es werden die ersten {{shown}} Produkte angezeigt. Grenzen Sie die Suche ein, um andere zu finden."
     },
     "document": {
       "deviceSet": {
@@ -1843,7 +1854,8 @@
         "loadError": "Die Kundenansicht dieses Angebots konnte nicht geladen werden.",
         "retry": "Erneut versuchen",
         "signatureInert": "Hier unterschreibt Ihr Kunde"
-      }
+      },
+      "downloadError": "Die Angebots-PDF konnte nicht heruntergeladen werden."
     },
     "page": {
       "accessDenied": "Sie sind nicht berechtigt, Angebote anzuzeigen.",
@@ -1855,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "send": "Senden",
         "sentVerb": "gesendet",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} fehlgeschlagen"
       },
       "bulkDelete": {
         "message_one": "Das ausgewählte Angebot löschen? Nur ENTWÜRFE werden gelöscht; dies kann nicht rückgängig gemacht werden.",
@@ -2487,7 +2500,8 @@
     "stale": {
       "done": "Ihre Änderung wurde ausgeführt, aber diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
       "unknown": "Diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet."
-    }
+    },
+    "fromContract": "Aus Vertrag {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Sie sind nicht berechtigt, Rechnungen anzuzeigen.",
@@ -2506,7 +2520,8 @@
       "providerQueued": "{{enqueued}} für {{provider}} eingereiht",
       "providerQueuedPartial": "{{enqueued}} für {{provider}} eingereiht, {{skipped}} übersprungen",
       "providerQueuedFailed": "{{enqueued}} für {{provider}} eingereiht, {{skipped}} übersprungen, {{failed}} konnten nicht eingereiht werden",
-      "providerFailed": "Die {{provider}}-Übertragung konnte nicht eingereiht werden. Erneut versuchen."
+      "providerFailed": "Die {{provider}}-Übertragung konnte nicht eingereiht werden. Erneut versuchen.",
+      "failedSuffix": ", {{failed}} fehlgeschlagen"
     },
     "bulkDelete": {
       "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",
@@ -2960,18 +2975,18 @@
     "turnOff": "Ausschalten",
     "cancel": "Abbrechen",
     "processingWarning": "Künftige automatische Zahlungen werden gestoppt. Eine bereits verarbeitete Bankzahlung kann nicht zurückgerufen werden.",
-    "unasked_one": "{{count}} Kunde noch nicht angefragt",
-    "unasked_other": "{{count}} Kunden noch nicht angefragt",
+    "unasked_one": "{{count}} Organisation noch nicht angefragt",
+    "unasked_other": "{{count}} Organisationen noch nicht angefragt",
     "sendNow": "Jetzt senden",
     "dismiss": "Ausblenden",
     "select": "Auswählen",
-    "client": "Kunde",
+    "client": "Organisation",
     "statusLabel": "Zustand",
     "method": "Zahlungsmethode",
     "selectClient": "{{name}} auswählen",
-    "empty": "Keine Kunden gefunden.",
-    "requestedCount_one": "Anfrage an {{count}} Kunden gesendet.",
-    "requestedCount_other": "Anfragen an {{count}} Kunden gesendet.",
+    "empty": "Keine Organisationen gefunden.",
+    "requestedCount_one": "Anfrage an {{count}} Organisation gesendet.",
+    "requestedCount_other": "Anfragen an {{count}} Organisationen gesendet.",
     "chargeDate": "Abbuchung am oder um den {{date}}",
     "excludeInvoice": "Diese Rechnung von automatischen Zahlungen ausschließen",
     "excludeRefusedProcessing": "Die Zahlung für diese Rechnung wird bereits verarbeitet und kann nicht gestoppt werden. Sie können die Rechnung ausschließen, sobald die Zahlung abgeschlossen oder fehlgeschlagen ist.",
@@ -3095,7 +3110,7 @@
     },
     "needsAttention": {
       "method_unusable": "Die gespeicherte Zahlungsmethode kann nicht belastet werden.",
-      "stripe_account_changed": "Das verbundene Stripe-Konto hat sich nach der Anmeldung dieses Kunden geändert.",
+      "stripe_account_changed": "Das verbundene Stripe-Konto hat sich nach der Anmeldung dieser Organisation geändert.",
       "key_missing_permissions": "Dem Stripe-Schlüssel fehlen Berechtigungen, die automatische Zahlungen benötigen.",
       "verification_failed": "Die Verifizierung des Bankkontos ist fehlgeschlagen."
     },
@@ -3144,7 +3159,7 @@
     },
     "notEnabled": {
       "title": "Automatische Zahlungen sind für Ihr Konto nicht aktiviert",
-      "hint": "Automatische Zahlungen wurden noch nicht aktiviert. Bitten Sie Ihre Breeze-Administration, sie zu aktivieren, und kehren Sie dann zurück, um die Anmeldung bei Ihren Kunden anzufordern."
+      "hint": "Automatische Zahlungen wurden noch nicht aktiviert. Bitten Sie Ihre Breeze-Administration, sie zu aktivieren, und kehren Sie dann zurück, um die Anmeldung bei Ihren Organisationen anzufordern."
     },
     "invalidOffsetDays": "Geben Sie eine ganze Zahl von 0 bis 60 Tagen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
     "invalidCapAmount": "Geben Sie einen Betrag über null mit höchstens zwei Dezimalstellen ein.",
@@ -3156,9 +3171,10 @@
     "listStale": "Die Liste konnte nicht erneut gelesen werden. Die folgenden Status sind möglicherweise veraltet.",
     "sendNowConfirm": {
       "title": "Anfragen jetzt senden?",
-      "message_one": "{{count}} Kunde erhält eine E-Mail mit der Bitte um automatische Zahlung:",
-      "message_other": "{{count}} Kunden erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
-    }
+      "message_one": "{{count}} Organisation erhält eine E-Mail mit der Bitte um automatische Zahlung:",
+      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
+    },
+    "selectFirst": "Wählen Sie mindestens eine Organisation aus."
   },
   "reminders": {
     "title": "Zahlungserinnerungen",

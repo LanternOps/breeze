@@ -1,75 +1,53 @@
 ---
 title: Deployments
-description: Roll out scripts, patches, and configuration updates to your fleet with staggered rollouts, failure thresholds, and per-device tracking.
+description: Deploy software to your devices, check the result on each device, and see what the generic deployments API can and cannot do.
 ---
 
-import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Steps, Aside } from '@astrojs/starlight/components';
 
-<Aside type="caution" title="Rollout controls are API-only">
-  There is no screen for the generic deployment workflow described on this page (staggered batches, failure thresholds, retry settings and the lifecycle states). It is available through the `/deployments` API. The screens that do create deployments are the software deployment wizard (**Fleet Management → Software**, then **Deploy** or **Bulk Deploy**) and the Software **Deployments** tab, which lists and tracks them. Those screens use the separate `/software/deployments` API and do not offer a rollout mode, batch settings, failure thresholds or retry settings. See [Creating a Deployment](#creating-a-deployment).
+Use a **software deployment** to install a package on many devices at once. You choose a package version and the target devices, and Breeze installs it immediately, at a set time, or in the next maintenance window. Breeze records the result for each device.
+
+You create software deployments with the [software deployment wizard](#software-deployment-wizard-ui). The **Deployments** tab of **Fleet → Software** lists them and shows their progress.
+
+<Aside type="caution" title="The generic /deployments API cannot start a deployment">
+  Breeze also has a separate API at `/deployments`. It stores deployment records, but it cannot send work to devices, so starting a deployment there is not available. See [Generic Deployments API](#generic-deployments-api). Software deployments use `/software/deployments` and are not affected.
 </Aside>
 
-Deployments are the mechanism for rolling out a change — a script execution, patch installation, or configuration update — to a large set of devices in a controlled, auditable way. Rather than dispatching commands ad-hoc to individual devices, a deployment tracks every target device through its full lifecycle, captures per-device results, and surfaces aggregate progress in real time.
+For other changes, use the feature made for them:
 
-Deployments solve the coordination problem that arises when you need to push a change to hundreds or thousands of endpoints simultaneously. Ad-hoc command dispatch gives you no rollback point, no visibility into partial failures, and no way to slow down a rollout that is going wrong. A deployment is stateful — it can be paused, resumed, and inspected at any point — which means you retain control throughout the entire operation.
-
-Staggered rollouts let you validate each batch before proceeding to the next. If a script breaks something on the first 10% of devices, you catch it before it reaches the remaining 90%. Combined with configurable failure thresholds that automatically pause a deployment when too many devices fail, staggered deployments give MSPs and enterprise IT teams a safe path for broad fleet changes.
+- **Scripts:** [run the script](/features/scripts/) on the devices, or use an [automation](/features/automations/).
+- **Patches:** use [Patch Management](/features/patch-management/).
+- **Configuration:** use [Configuration Policies](/features/configuration-policies/).
 
 ---
 
-## Key Concepts
+## Creating a Deployment
 
-### Rollout Modes
+### Software deployment wizard (UI)
 
-| Mode | Behavior | Best For |
-|------|----------|----------|
-| **Immediate** | All target devices receive the command at once | Urgent patches, time-sensitive changes, small fleets |
-| **Staggered** | Devices are divided into batches; each batch waits for the previous to complete before starting, with a configurable delay between batches | Large fleets, high-risk changes, changes that need validation before full rollout |
+The only screen that creates deployments is the software deployment wizard. It creates a software install through `POST /software/deployments`, which is a different endpoint from `/deployments`. The wizard has no **Rollout Mode**, **Target Type**, batch, failure-threshold, **Respect Maintenance Windows** or **Retry Settings** fields; those exist only in the `/deployments` API below. Script, patch and configuration-policy rollouts have no screen.
 
-### Target Types
+<Steps>
 
-| Type | Field | Description |
-|------|-------|-------------|
-| **devices** | `targetConfig.deviceIds` | Explicit list of device UUIDs. Use when you know exactly which endpoints to target. |
-| **groups** | `targetConfig.groupIds` | One or more device group IDs. All devices currently in those groups are included at initialize time. |
-| **filter** | `targetConfig.filter` | A filter expression (OS, tags, site, online status, etc.). Evaluated at initialize time. |
-| **all** | _(no additional config)_ | Every device in the organization. Use with caution on large fleets. |
+1. Open **Fleet → Software** in the sidebar.
 
-### Lifecycle States
+2. Click **Deploy** on a software package to deploy it, or **Bulk Deploy** to start from a device selection and pick the package afterward.
 
-```
-draft → pending → downloading → installing → completed
-                ↓                          → failed
-              paused                       → cancelled
-              (resume → downloading)       → rollback
-```
+3. **Select Software.** Pick the package and its version. The latest version is pre-selected, and you can choose an older one. If the version has [detection rules](#post-install-detection-software-deployments), devices where the software is already present are skipped.
 
-| State | Description |
-|-------|-------------|
-| `draft` | Deployment has been created but not initialized. Targets and rollout config can still be edited. |
-| `pending` | Targets have been resolved and device records created. Deployment is waiting for `start` to be called. |
-| `running` | Set by the deployment worker when actively processing batches. |
-| `paused` | Operator paused the deployment; no new batches will start until resumed. |
-| `downloading` | Payload is being transferred to target devices. |
-| `installing` | Payload has been received and is being applied on target devices. |
-| `completed` | All device records have reached a terminal state and the deployment finished within acceptable failure thresholds. |
-| `failed` | The deployment reached a terminal failure state — typically because failure thresholds were exceeded and the deployment was not resumed. |
-| `cancelled` | An operator explicitly cancelled the deployment; all pending device records are abandoned. |
-| `rollback` | The deployment is rolling back a previous change. |
+4. **Select Targets.** Choose **Target by: Hierarchy** to pick groups or devices from the organization tree, or **Advanced** for explicit devices, groups, a dynamic filter, or all devices.
 
-### Retry and Failure Handling
+5. **Configure.** Choose **Deploy immediately**, **Schedule for later** (with a date and time), or **Next maintenance window**. Select **Reinstall even if already present** to bypass the skip-if-present check for packages that have detection rules.
 
-**Retry configuration** controls how many times Breeze will automatically re-attempt a failed device and how long it waits between each attempt.
+6. **Review** the deployment and click **Create Deployment**. **View deployment** opens its progress.
 
-- `retryConfig.maxRetries` — integer from 0 to 10. When a device fails and the retry count is below this value, Breeze schedules another attempt automatically.
-- `retryConfig.backoffMinutes` — array of wait times in minutes. The first retry uses index 0, the second retry uses index 1, and so on. If the retry count exceeds the array length, the last value in the array is reused. Example: `[5, 15, 60]` means wait 5 minutes before the first retry, 15 minutes before the second, and 60 minutes before any subsequent retries.
+</Steps>
 
-**Auto-pause thresholds** stop a staggered deployment automatically if failures are accumulating at an unexpected rate.
+Deployments created this way appear on the **Deployments** tab of the same page.
 
-- `staggered.pauseOnFailureCount` — absolute number of device failures. When the total failed count across all batches reaches this value, the deployment pauses automatically.
-- `staggered.pauseOnFailurePercent` — percentage of total target devices. When the failure rate crosses this threshold, the deployment pauses automatically.
+---
 
-When a deployment auto-pauses, it enters a `paused` sub-state between batches. An operator must inspect the failed devices, determine the root cause, and then explicitly resume or cancel the deployment.
+## Package Checks and Install Options
 
 ### Post-Install Detection (Software Deployments)
 
@@ -125,205 +103,62 @@ The exit code check comes first. If the version also has detection rules, they a
 
 Deployments pin the version's install settings when they are created. After you change a version's success codes, a deployment created before the change refuses to dispatch (for example on a scheduled run or a retry) and has to be recreated. The same happens when you change the version's install arguments or detection rules.
 
-
 ---
 
-## Creating a Deployment
+## Generic Deployments API
 
-### Software deployment wizard (UI)
+The `/deployments` API stores a deployment record: a name, a type, a payload, a target and rollout settings. **Nothing sends that work to a device.** A record you create is a `draft` and cannot be started.
 
-The only screen that creates deployments is the software deployment wizard. It creates a software install through `POST /software/deployments`, which is a different endpoint from `/deployments`. The wizard has no **Rollout Mode**, **Target Type**, batch, failure-threshold, **Respect Maintenance Windows** or **Retry Settings** fields; those exist only in the `/deployments` API below. Script, patch and configuration-policy rollouts have no screen.
+These calls answer `501` and change nothing:
 
-<Steps>
-
-1. Open **Fleet Management → Software** in the sidebar.
-
-2. Click **Deploy** on a software package to deploy it, or **Bulk Deploy** to start from a device selection and pick the package afterward.
-
-3. **Select Software.** Pick the package and its version. The latest version is pre-selected, and you can choose an older one. If the version has [detection rules](#post-install-detection-software-deployments), devices where the software is already present are skipped.
-
-4. **Select Targets.** Choose **Target by: Hierarchy** to pick groups or devices from the organization tree, or **Advanced** for explicit devices, groups, a dynamic filter, or all devices.
-
-5. **Configure.** Choose **Deploy immediately**, **Schedule for later** (with a date and time), or **Next maintenance window**. Select **Reinstall even if already present** to bypass the skip-if-present check for packages that have detection rules.
-
-6. **Review** the deployment and click **Create Deployment**. **View deployment** opens its progress.
-
-</Steps>
-
-Deployments created this way appear on the **Deployments** tab of the same page.
-
-To deploy a script, a set of patches, or a configuration-policy update as a tracked, staggered rollout, use the `/deployments` API.
-
-### API — Create Deployment
-
-**POST** `/deployments`
+- `POST /deployments/:id/initialize`
+- `POST /deployments/:id/start`
+- `POST /deployments/:id/resume`
+- `POST /deployments/:id/devices/:deviceId/retry`
 
 ```json
 {
-  "name": "Monthly Cleanup — Windows Fleet",
-  "type": "script",
-  "payload": {
-    "scriptId": "uuid",
-    "parameters": {}
-  },
-  "targetType": "groups",
-  "targetConfig": {
-    "type": "groups",
-    "groupIds": ["uuid-1", "uuid-2"]
-  },
-  "rolloutConfig": {
-    "type": "staggered",
-    "staggered": {
-      "batchSize": "10%",
-      "batchDelayMinutes": 30,
-      "pauseOnFailurePercent": 20
-    },
-    "respectMaintenanceWindows": true,
-    "retryConfig": {
-      "maxRetries": 3,
-      "backoffMinutes": [5, 15, 60]
-    }
-  }
+  "error": "This deployment was not started: generic deployments cannot send work to devices yet. For software, use software deployments. For a script, run the script on the devices or use an automation.",
+  "code": "DEPLOYMENT_SENDING_NOT_AVAILABLE"
 }
 ```
 
-The `batchSize` field accepts either an absolute integer (e.g., `50`) or a percentage string (e.g., `"10%"`). Percentages are calculated against the total resolved device count at initialize time.
+Sign-in, permission, MFA and site checks run first, so a call can still answer `401`, `403` or `404`.
 
----
+The API checks and stores `rolloutConfig` (batches, failure thresholds, maintenance windows and retries) and `schedule`, but nothing acts on them.
 
-## Initializing and Starting
-
-Deployments move from `draft` to execution through two explicit steps. Keeping them separate gives operators a confirmation checkpoint before any commands are dispatched to devices.
-
-### Initialize
-
-**POST** `/deployments/:id/initialize`
-
-Resolves the target selection to a concrete list of device IDs, calculates batch assignments for staggered deployments, and creates per-device deployment records. The deployment moves from `draft` to `pending`.
-
-Use this step as a preview: the response includes the resolved device count, total batches, and a summary of how devices are distributed across batches. No commands are sent to devices during initialization.
-
-A deployment in `pending` state can still be cancelled, but target and rollout config can no longer be edited.
-
-### Start
-
-**POST** `/deployments/:id/start`
-
-Begins execution. The deployment status moves from `pending` to `downloading`. For an immediate deployment, all device commands are dispatched at once. For a staggered deployment, the first batch is dispatched and the engine waits for batch completion (or the `batchDelayMinutes` timer) before starting the next batch.
-
----
-
-## Monitoring Progress
-
-**GET** `/deployments/:id`
-
-The deployment object includes a `progress` field updated in real time as device records reach terminal states.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `total` | integer | Total number of target devices resolved at initialize time |
-| `pending` | integer | Devices that have not yet been dispatched |
-| `running` | integer | Devices currently downloading or installing |
-| `completed` | integer | Devices that finished successfully |
-| `failed` | integer | Devices that failed all attempts (including retries) |
-| `skipped` | integer | Devices skipped due to offline status or maintenance window restrictions |
-| `currentBatch` | integer | The batch number currently being processed (staggered only) |
-| `totalBatches` | integer | Total number of batches calculated at initialize time (staggered only) |
-| `percentComplete` | number | `(completed + failed) / total * 100`, rounded to the nearest integer. Skipped devices are not counted toward progress. |
-
-### Per-Device Drill-Down
-
-**GET** `/deployments/:id/devices?status=failed&batchNumber=2`
-
-Returns the per-device deployment records filtered by status and/or batch number. Useful for identifying which specific devices failed in a given batch and examining their error output before deciding whether to resume or cancel.
-
-Query parameters: `status`, `batchNumber`, `limit`, `offset`.
-
----
-
-## Pausing, Resuming, and Cancelling
-
-### Pause
-
-**POST** `/deployments/:id/pause`
-
-Pauses the deployment immediately by setting the status to `paused`. Devices already dispatched in the current batch will continue executing on the device side, but no new devices are dispatched until the deployment is resumed.
-
-### Resume
-
-**POST** `/deployments/:id/resume`
-
-Resumes a paused deployment (whether paused manually or auto-paused by a failure threshold). The next batch starts according to the configured `batchDelayMinutes`. Any failed devices that have remaining retry attempts will be retried automatically when their batch window comes around.
-
-<Aside type="caution">
-  **Known issue:** The resume endpoint currently checks for `status: 'pending'` internally, but `POST /deployments/:id/pause` sets the status to `'paused'`. This means resume will return a 400 error for deployments paused via the API. As a workaround, confirm the deployment status using `GET /deployments/:id` and contact support if resume consistently returns 400.
-</Aside>
-
-### Cancel
-
-**POST** `/deployments/:id/cancel`
-
-Cancels the deployment. All device records still in `pending` state are marked `skipped` and will not receive commands. Device records already in `running`, `completed`, `failed`, or `skipped` states are not affected. Cancellation is irreversible — a cancelled deployment cannot be resumed.
-
----
-
-## Retrying Failed Devices
-
-**POST** `/deployments/:id/devices/:deviceId/retry`
-
-Manually schedules a retry for a specific failed device. The retry attempt is counted against `retryConfig.maxRetries`. If the device has already exhausted its maximum retries, the API returns a `400 Bad Request` indicating no further automatic or manual retries are permitted.
-
-Use per-device retry when:
-
-- A device was offline during the original dispatch and has since come back online.
-- A transient error (network timeout, temporary resource lock) caused the failure and the root cause has been resolved.
-- You want to retry a small number of devices without resuming the entire deployment.
-
----
-
-## Site-Restricted Users
-
-A deployment has no site of its own. Its target is resolved against the whole organization when it is initialized, so creating, editing, deleting, initializing, starting, pausing, resuming, or cancelling a deployment is an organization-wide change. These actions require a user with no site restriction, in addition to the usual device permission and MFA. The same rule applies when the change is requested through Breeze AI (`manage_deployments`).
-
-Users restricted to specific sites can still list and view deployments whose devices are all within their sites, view the per-device records for their sites, and retry a failed device in one of their sites. A request for a change returns `403` with a message to ask an unrestricted administrator.
-
----
-
-## API Reference
+### API Reference
 
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/deployments` | List deployments. Supports `?status=`, `?type=`, `?orgId=`, `?limit=`, `?offset=`. With `?counts=status` the answer also holds `byStatus`, the number of matching deployments in each status across every page. |
-| `POST` | `/deployments` | Create a new deployment in `draft` status. |
-| `GET` | `/deployments/:id` | Get a deployment including real-time `progress` object. |
+| `POST` | `/deployments` | Create a deployment record in `draft` status. |
+| `GET` | `/deployments/:id` | Get a deployment. For any status except `draft`, the answer includes `progress`, the number of device records in each status. |
 | `PUT` | `/deployments/:id` | Update a deployment. Only allowed when status is `draft`. |
 | `DELETE` | `/deployments/:id` | Delete a deployment. Only allowed when status is `draft`. |
-| `POST` | `/deployments/:id/initialize` | Resolve targets, calculate batches, move `draft` → `pending`. |
-| `POST` | `/deployments/:id/start` | Begin execution, move `pending` → `downloading`/`installing`. |
-| `POST` | `/deployments/:id/pause` | Pause the deployment (allowed when status is `downloading` or `installing`). |
-| `POST` | `/deployments/:id/resume` | Resume a paused deployment. |
-| `POST` | `/deployments/:id/cancel` | Cancel all pending devices and terminate the deployment. |
+| `POST` | `/deployments/:id/initialize` | Not available. Answers `501`. |
+| `POST` | `/deployments/:id/start` | Not available. Answers `501`. |
+| `POST` | `/deployments/:id/pause` | Accepted only when status is `downloading` or `installing`, which only records started in an earlier version have. It does not change the status. |
+| `POST` | `/deployments/:id/resume` | Not available. Answers `501`. |
+| `POST` | `/deployments/:id/cancel` | Cancel a deployment and mark its `pending` device records `skipped`. Not allowed when status is `draft`, `completed` or `cancelled`. |
 | `GET` | `/deployments/:id/devices` | List per-device records. Supports `?status=`, `?batchNumber=`, `?limit=`, `?offset=`. |
-| `POST` | `/deployments/:id/devices/:deviceId/retry` | Retry a specific failed device. |
+| `POST` | `/deployments/:id/devices/:deviceId/retry` | Not available. Answers `501`. |
+
+### Site-Restricted Users
+
+A generic deployment covers its whole organization and has no site of its own. Creating, editing, deleting, pausing or cancelling one requires a user with no site restriction, in addition to the usual device permission and MFA. The same rule applies when the change is requested through Breeze AI (`manage_deployments`). Other users get `403` with a message to ask an unrestricted administrator.
+
+Users restricted to specific sites can still list and view deployments whose devices are all within their sites, and view the per-device records for their sites.
 
 ---
 
 ## Troubleshooting
 
-**Deployment is stuck in `pending` and nothing is happening.**
-The deployment was initialized but `POST /deployments/:id/start` was never called. Call start to begin execution. Initialization does not automatically start the deployment.
+**A generic deployment failed on every device.**
+Earlier versions let you initialize and start a generic deployment, but nothing was sent to the devices. Breeze marks device records that are still waiting two hours after the deployment was created as `failed`. The devices did not cause this. Create a software deployment, run the script, or use an automation instead.
 
-**Deployment auto-paused unexpectedly.**
-A `pauseOnFailureCount` or `pauseOnFailurePercent` threshold was exceeded. Navigate to the deployment's device list, filter by `status=failed`, and review the error output on the failed devices. Resolve the underlying issue before calling `POST /deployments/:id/resume`. If the failures are acceptable, resume with the understanding that the failure rate may continue.
+**A site-restricted user cannot create a generic deployment.**
+This is expected. See [Site-Restricted Users](#site-restricted-users).
 
-**A device was skipped but I expected it to receive the command.**
-Two common causes: (1) the device was offline at the time its batch was dispatched — skipped devices are not automatically retried, but you can use the per-device retry endpoint once the device comes back online; (2) `respectMaintenanceWindows` is enabled and the device was outside its maintenance window when the batch ran.
-
-**A device keeps failing even after retries.**
-Check device connectivity and agent status before assuming a software problem. If `retryConfig.maxRetries` has been exhausted, no further automatic retries will occur. Use the per-device retry endpoint to force one more attempt after verifying the device is healthy, but note that the retry count still applies.
-
-**A site-restricted user cannot create or start a deployment.**
-This is expected. Deployment changes affect the whole organization, so they need a user without a site restriction. See [Site-Restricted Users](#site-restricted-users).
-
-**Cannot edit or delete a deployment.**
-Only deployments in `draft` status can be modified or deleted. Once a deployment has been initialized (status `pending` or later), its configuration is locked. To start over, cancel the existing deployment and create a new one with the corrected configuration.
+**Cannot edit or delete a generic deployment.**
+Only deployments in `draft` status can be changed or deleted.
