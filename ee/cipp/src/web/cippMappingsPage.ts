@@ -2,7 +2,7 @@
  *
  * Shows pairs auto-matched by domain equality (cipp_tenant_links.tenant_domain
  * = hudu_company_links.domain) plus explicit manual pins stored in
- * client_mappings. A tech can pin a pair by hand; syncs refresh the
+ * cipp_client_mappings. A tech can pin a pair by hand; syncs refresh the
  * underlying links hourly. */
 import { parseExtensionHostApiV1, type ExtensionHostApiV1 } from '@breeze/extension-web-sdk';
 
