@@ -9,6 +9,7 @@ import { formatCurrency } from '@/lib/i18n/format';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import type { AiAgentRunListItemDto, AiAgentRunStatus } from '@breeze/shared';
 import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
@@ -420,6 +421,10 @@ function StopButton({
   );
 }
 
+function RunOrg({ run }: { run: AiAgentRunListItemDto }) {
+  return run.orgName ? <EntityLink kind="org" id={run.orgId} name={run.orgName} tone="muted" /> : <>—</>;
+}
+
 function RunCard({
   run,
   t,
@@ -451,7 +456,7 @@ function RunCard({
         >
           {run.agentName ?? t('aiAgentsPage.runs.noAgent')}
         </a>
-        <span className="text-xs text-muted-foreground">{run.orgName ?? '—'}</span>
+        <span className="min-w-0 text-xs text-muted-foreground"><RunOrg run={run} /></span>
       </div>
 
       {/* Line 2: status + findings/verdict + profile chips. */}
@@ -1119,7 +1124,7 @@ export default function RunsListPage() {
                             </p>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground">{run.orgName ?? '—'}</td>
+                        <td className="px-4 py-3 text-muted-foreground"><RunOrg run={run} /></td>
                         <td className="px-4 py-3">
                           <span
                             className={badgeClass(runStatusTone(run.status), { size: 'sm' })}
