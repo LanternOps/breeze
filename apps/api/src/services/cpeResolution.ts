@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 
 import { db, withSystemDbAccessContext } from '../db';
 import { softwareInventory, softwareProducts, softwareProductResolutions } from '../db/schema';
+import { vulnerabilityMatchedSoftware } from './softwareInventoryScope';
 import {
   RESOLVER_VERSION, buildCatalogIndex, loadCuratedDictionary, normalizeDisplayName, resolve,
   type CatalogProduct, type ResolutionConfidence,
@@ -49,6 +50,7 @@ export async function refreshResolutionCache(): Promise<Record<ResolutionConfide
         sampleName: sql<string>`min(${softwareInventory.name})`,
       })
       .from(softwareInventory)
+      .where(vulnerabilityMatchedSoftware())
       .groupBy(sql`lower(trim(${softwareInventory.name}))`, sql`lower(trim(${softwareInventory.vendor}))`);
 
     // Keys already MATCHED at the current version → settled, skip. Unmatched rows

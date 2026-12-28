@@ -26,6 +26,7 @@
   "RE_ENROLLMENT_REQUIRED": "Dieses Gerät muss erneut registriert werden",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "Die Aktualisierung des Software-Inventars ist gerade ausgelastet – versuchen Sie es in Kürze erneut",
   "SOFTWARE_PER_USER_INSTALL": "Nur für einen Benutzer dieses Geräts installiert. Breeze kann das Programm nicht aktualisieren oder deinstallieren",
+  "SOFTWARE_STORE_APP": "App aus dem Microsoft Store. Breeze kann sie nicht aktualisieren oder deinstallieren",
   "SOFTWARE_REMOVAL_PROTECTED_TITLE": "Der Breeze-Agent und Breeze Assist können nicht von Geräten entfernt werden",
   "SOFTWARE_REMOVAL_OUTSIDE_SITES": "Mindestens ein Gerät liegt außerhalb der Standorte, die Sie verwalten können",
   "SOFTWARE_REMOVAL_SITE_DENIED": "Sie können keine Geräte an diesem Standort verwalten",

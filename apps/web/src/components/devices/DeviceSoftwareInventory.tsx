@@ -56,8 +56,9 @@ type SoftwareItem = {
   availableVersion?: string | null;
   updatePackageId?: string | null;
   updateSource?: string | null;
-  // 'user': installed for one user of the device, observed only (#15396).
-  scope?: 'machine' | 'user' | null;
+  // Observed only: 'user' is installed for one user of the device (#15396),
+  // 'store' is a Microsoft Store app (#15369).
+  scope?: 'machine' | 'user' | 'store' | null;
 };
 
 type DeviceSoftwareInventoryProps = {
@@ -82,10 +83,9 @@ type SoftwareAction = 'update' | 'uninstall';
 function actionsAreSupported(
   osType: string | undefined,
   isApple: boolean,
-  isPerUser: boolean,
+  observedOnlyReason: string | null,
   updateAvailable: boolean,
   labels: {
-    perUserReason: string;
     noUpdateReason: string;
     appleReason: string;
     unsupportedOsReason: (os: string) => string;
@@ -97,9 +97,8 @@ function actionsAreSupported(
   const os = (osType || '').toLowerCase();
   const noUpdateReason = labels.noUpdateReason;
 
-  // The agent runs as SYSTEM and cannot change a user's own installation.
-  if (isPerUser) {
-    const reason = labels.perUserReason;
+  if (observedOnlyReason) {
+    const reason = observedOnlyReason;
     return { update: { allowed: false, reason }, uninstall: { allowed: false, reason } };
   }
 
@@ -358,8 +357,13 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
     return software.map((item, index) => {
       const publisher = item.publisher ?? item.vendor ?? '-';
       const isApple = isApplePublisher(publisher);
-      const isPerUser = item.scope === 'user';
-      const updateAvailable = !isPerUser && item.updateAvailable === true;
+      const observedOnly =
+        item.scope === 'user'
+          ? { badge: t('deviceSoftwareInventory.perUserBadge'), reason: t('deviceSoftwareInventory.reasons.perUser') }
+          : item.scope === 'store'
+            ? { badge: t('deviceSoftwareInventory.storeAppBadge'), reason: t('deviceSoftwareInventory.reasons.storeApp') }
+            : null;
+      const updateAvailable = !observedOnly && item.updateAvailable === true;
       return {
         id: item.id ?? `${item.name ?? item.title ?? 'software'}-${index}`,
         name: item.name ?? item.title ?? t('deviceSoftwareInventory.unknownSoftware'),
@@ -367,13 +371,12 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         rawVersion: item.version || '',
         publisher,
         isApple,
-        isPerUser,
+        observedOnly,
         updateAvailable,
         availableVersion: item.availableVersion ?? null,
         updatePackageId: item.updatePackageId ?? null,
         installDate: formatDate(item.installDate ?? item.installedAt ?? item.install_date, effectiveTimezone),
-        capabilities: actionsAreSupported(osType, isApple, isPerUser, updateAvailable, {
-          perUserReason: t('deviceSoftwareInventory.reasons.perUser'),
+        capabilities: actionsAreSupported(osType, isApple, observedOnly?.reason ?? null, updateAvailable, {
           noUpdateReason: t('deviceSoftwareInventory.reasons.noUpdate'),
           appleReason: t('deviceSoftwareInventory.reasons.appleManaged'),
           unsupportedOsReason: (os) => t('deviceSoftwareInventory.reasons.unsupportedOs', { os }),
@@ -605,13 +608,13 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                             <Box className="h-4 w-4 shrink-0 text-muted-foreground" />
                           )}
                           {item.name}
-                          {item.isPerUser && (
+                          {item.observedOnly && (
                             <span
-                              data-testid={`software-per-user-${item.id}`}
-                              title={t('deviceSoftwareInventory.reasons.perUser')}
+                              data-testid={`software-observed-${item.id}`}
+                              title={item.observedOnly.reason}
                               className="shrink-0 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground"
                             >
-                              {t('deviceSoftwareInventory.perUserBadge')}
+                              {item.observedOnly.badge}
                             </span>
                           )}
                         </span>

@@ -26,6 +26,7 @@
   "RE_ENROLLMENT_REQUIRED": "Este dispositivo precisa ser reinscrito",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "A atualização de inventário de software está ocupada agora — tente novamente em instantes",
   "SOFTWARE_PER_USER_INSTALL": "Instalado para um único usuário deste dispositivo. O Breeze não pode atualizá-lo nem desinstalá-lo",
+  "SOFTWARE_STORE_APP": "Aplicativo da Microsoft Store. O Breeze não pode atualizá-lo nem desinstalá-lo",
   "SOFTWARE_REMOVAL_PROTECTED_TITLE": "O agente do Breeze e o Breeze Assist não podem ser removidos dos dispositivos",
   "SOFTWARE_REMOVAL_OUTSIDE_SITES": "Um ou mais dispositivos estão fora dos sites que você pode gerenciar",
   "SOFTWARE_REMOVAL_SITE_DENIED": "Você não pode gerenciar dispositivos neste site",

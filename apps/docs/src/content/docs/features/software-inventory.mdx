@@ -451,7 +451,7 @@ The device software inventory records what is actually installed on each endpoin
 | `uninstallString` | text | The uninstall command or registry key for removing the software. |
 | `isManaged` | boolean | Whether the software is managed through the Breeze catalog. Defaults to `false`. |
 | `lastSeen` | timestamp | When the agent last reported this software as installed. |
-| `scope` | string | `user` for a program that is installed for one user of the device. Otherwise empty. |
+| `scope` | string | `user` for a program that is installed for one user of the device, `store` for a Microsoft Store app. Otherwise empty. |
 
 ### Programs installed for one user (Windows)
 
@@ -466,6 +466,18 @@ Breeze observes these programs only:
 - Breeze does not update or uninstall them. The API answers `409` with the code `SOFTWARE_PER_USER_INSTALL`.
 
 A program without an uninstall entry in the registry, such as a portable copy, is not listed.
+
+### Microsoft Store apps (Windows)
+
+The agent also reports Microsoft Store (MSIX) apps, such as Notepad, Paint or the new Teams. The list shows the package name, for example `Microsoft.WindowsNotepad`, and the **Software** tab marks these apps **Store app**. Runtime packages, language packs and the parts of Windows itself are left out.
+
+The agent reads the apps of each user who is signed in and remembers them after sign-out, as it does for programs that are installed for one user. If users have different versions of an app, the lowest one is listed.
+
+Breeze observes these apps only:
+
+- Software policies, removals from the inventory, and software alerts do not count them.
+- They are not checked for known vulnerabilities yet.
+- Breeze does not update or uninstall them. The API answers `409` with the code `SOFTWARE_STORE_APP`.
 
 ### Inventory Source Types
 

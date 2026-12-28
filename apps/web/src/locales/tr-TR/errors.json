@@ -26,6 +26,7 @@
   "RE_ENROLLMENT_REQUIRED": "Bu cihazın yeniden kaydedilmesi gerekiyor",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "Yazılım envanteri güncellemesi şu anda meşgul, kısa süre sonra tekrar deneyin",
   "SOFTWARE_PER_USER_INSTALL": "Bu cihazın yalnızca bir kullanıcısı için yüklü. Breeze bu programı güncelleyemez veya kaldıramaz",
+  "SOFTWARE_STORE_APP": "Microsoft Store uygulaması. Breeze bu uygulamayı güncelleyemez veya kaldıramaz",
   "SOFTWARE_REMOVAL_PROTECTED_TITLE": "Breeze aracısı ve Breeze Assist cihazlardan kaldırılamaz",
   "SOFTWARE_REMOVAL_OUTSIDE_SITES": "Bir veya daha fazla cihaz, yönetebileceğiniz sitelerin dışında",
   "SOFTWARE_REMOVAL_SITE_DENIED": "Bu sitedeki cihazları yönetemezsiniz",

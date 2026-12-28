@@ -43,12 +43,12 @@ const h = vi.hoisted(() => ({
   validateMap: vi.fn(),
   persist: vi.fn(),
   savepoint: vi.fn((fn: () => unknown) => fn()),
-  perUserOnly: vi.fn(async (..._args: unknown[]) => false),
+  refusal: vi.fn(async (..._args: unknown[]): Promise<{ code: string; message: string } | null> => null),
 }));
 
 vi.mock('./softwareInventoryScope', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  isPerUserSoftwareOnly: h.perUserOnly,
+  observedOnlyRefusal: h.refusal,
 }));
 
 vi.mock('../db', () => ({
@@ -496,7 +496,7 @@ describe('manage_device_software: per-user programs (#15396)', () => {
 
   it.each(['update', 'uninstall'])('%s of a program installed for one user only is refused and nothing is queued', async (action) => {
     h.verify.mockResolvedValueOnce(device());
-    h.perUserOnly.mockResolvedValueOnce(true);
+    h.refusal.mockResolvedValueOnce({ code: 'SOFTWARE_PER_USER_INSTALL', message: 'per-user' });
     const out = await run('manage_device_software', { action, deviceId: DEV, name: 'Zoom' });
     expect(out.code).toBe('SOFTWARE_PER_USER_INSTALL');
     expect(h.queue).not.toHaveBeenCalled();

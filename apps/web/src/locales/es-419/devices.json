@@ -2829,12 +2829,14 @@
       "showing": "Mostrando {{start}} - {{end}} de {{total}}"
     },
     "perUserBadge": "Por usuario",
+    "storeAppBadge": "App de Store",
     "policyEnableNudge": "— actualice individualmente a continuación o habilite parches de terceros en una política de configuración para administrarlos automáticamente.",
     "policyManagedNudge": "— Las actualizaciones de terceros se administran mediante políticas en este dispositivo.",
     "reasons": {
       "appleManaged": "Las aplicaciones firmadas por Apple se administran mediante macOS: desinstálelas desde Configuración y actualícelas mediante Actualización de software.",
       "noUpdate": "No hay actualización disponible: este paquete está actualizado o no es rastreado por un administrador de paquetes.",
       "perUser": "Instalado para un solo usuario de este dispositivo. Breeze no puede actualizarlo ni desinstalarlo.",
+      "storeApp": "Aplicación de Microsoft Store. Breeze no puede actualizarla ni desinstalarla.",
       "unsupportedOs": "Las acciones de software no son compatibles con {{os}}."
     },
     "searchPlaceholder": "Buscar por nombre, editor o versión...",

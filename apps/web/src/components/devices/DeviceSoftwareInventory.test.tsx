@@ -93,18 +93,18 @@ describe('DeviceSoftwareInventory action buttons', () => {
     expect(uninstallBtn).not.toBeDisabled();
   });
 
-  it('marks a per-user program and offers no action for it', async () => {
+  it.each([['user', 'Per-user'], ['store', 'Store app']])('marks a program with scope %s and offers no action for it', async (scope, badge) => {
     const [chrome] = SOFTWARE_FIXTURE.data;
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({
-      data: [{ ...chrome, id: 'sw-user', scope: 'user' }, { ...chrome, id: 'sw-machine', scope: null }],
+      data: [{ ...chrome, id: 'sw-observed', scope, updateAvailable: true }, { ...chrome, id: 'sw-machine', scope: null }],
     }));
 
     render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
 
-    expect(await screen.findByTestId('software-per-user-sw-user')).toHaveTextContent('Per-user');
-    expect(screen.getByTestId('software-update-sw-user')).toBeDisabled();
-    expect(screen.getByTestId('software-uninstall-sw-user')).toBeDisabled();
-    expect(screen.queryByTestId('software-per-user-sw-machine')).toBeNull();
+    expect(await screen.findByTestId('software-observed-sw-observed')).toHaveTextContent(badge);
+    expect(screen.getByTestId('software-update-sw-observed')).toBeDisabled();
+    expect(screen.getByTestId('software-uninstall-sw-observed')).toBeDisabled();
+    expect(screen.queryByTestId('software-observed-sw-machine')).toBeNull();
     expect(screen.getByTestId('software-uninstall-sw-machine')).not.toBeDisabled();
   });
 

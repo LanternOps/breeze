@@ -25,8 +25,9 @@ var errUserHiveNotLoaded = errors.New("user hive is not loaded")
 // (S-1-12-1-…). It leaves out the service accounts, .DEFAULT and the _Classes hives.
 var userSIDPattern = regexp.MustCompile(`^S-1-(?:5-21|12-1)(?:-\d+)+$`)
 
-// userSoftwareSource reads the programs each user installed for themselves.
+// userSoftwareSource reads what is installed for each user: their own programs or Store apps.
 type userSoftwareSource struct {
+	scope         string // SoftwareScopeUser or SoftwareScopeStore
 	loadedHives   func() ([]string, error)
 	readHive      func(sid string) ([]SoftwareItem, error)
 	profileExists func(sid string) (bool, error)
@@ -62,7 +63,7 @@ func (s userSoftwareSource) collect() ([]SoftwareItem, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read a user hive: %w", err)
 		}
-		users[sid] = userScopeItems(items)
+		users[sid] = s.observedItems(items)
 	}
 	for sid, items := range known {
 		if _, read := users[sid]; read {
@@ -90,11 +91,11 @@ func (s userSoftwareSource) collect() ([]SoftwareItem, error) {
 	return all, nil
 }
 
-// userScopeItems marks the items and drops both paths: they name the user's profile folder.
-func userScopeItems(items []SoftwareItem) []SoftwareItem {
+// observedItems marks the items and drops both paths: they name the user's profile folder.
+func (s userSoftwareSource) observedItems(items []SoftwareItem) []SoftwareItem {
 	out := make([]SoftwareItem, 0, len(items))
 	for _, item := range items {
-		item.Scope = SoftwareScopeUser
+		item.Scope = s.scope
 		item.InstallLocation = ""
 		item.UninstallString = ""
 		out = append(out, item)
@@ -120,7 +121,7 @@ func (s userSoftwareSource) loadCache() map[string][]SoftwareItem {
 			delete(users, sid)
 			continue
 		}
-		users[sid] = userScopeItems(items)
+		users[sid] = s.observedItems(items)
 	}
 	return users
 }

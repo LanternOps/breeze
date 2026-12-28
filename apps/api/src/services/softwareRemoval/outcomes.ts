@@ -429,7 +429,7 @@ export async function settleRemovalTargetsFromInventory(
         EXISTS (
           SELECT 1 FROM software_inventory si
           WHERE si.device_id = t.target_device_uuid
-            AND si.scope IS DISTINCT FROM 'user'
+            AND coalesce(si.scope, 'machine') = 'machine'
             AND lower(si.name) = lower(r.software_name)
             AND (r.vendor IS NULL OR lower(coalesce(si.vendor, '')) = lower(r.vendor))
         ) AS listed,

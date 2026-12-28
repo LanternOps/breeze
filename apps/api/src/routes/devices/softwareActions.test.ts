@@ -66,12 +66,10 @@ vi.mock('./helpers', async (importOriginal) => ({
 }));
 
 const queueCommandForExecutionMock = vi.fn();
-const perUserOnlyMock = vi.fn();
+const refusalMock = vi.fn();
 
 vi.mock('../../services/softwareInventoryScope', () => ({
-  isPerUserSoftwareOnly: (...args: unknown[]) => perUserOnlyMock(...args),
-  PER_USER_SOFTWARE_CODE: 'SOFTWARE_PER_USER_INSTALL',
-  PER_USER_SOFTWARE_MESSAGE: 'per-user',
+  observedOnlyRefusal: (...args: unknown[]) => refusalMock(...args),
 }));
 
 vi.mock('../../services/commandQueue', () => ({
@@ -109,7 +107,7 @@ describe('device software actions routes', () => {
     vi.clearAllMocks();
     loadHeldMock.mockResolvedValue(new Map());
     queueCommandForExecutionMock.mockReset();
-    perUserOnlyMock.mockReset().mockResolvedValue(false);
+    refusalMock.mockReset().mockResolvedValue(null);
     app = new Hono();
     app.route('/devices', softwareActionsRoutes);
   });
@@ -641,7 +639,7 @@ describe('device software actions routes', () => {
     (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
       id: 'device-1', orgId: 'org-123', siteId: null, hostname: 'host-1', status: 'online', osType: 'windows',
     });
-    perUserOnlyMock.mockResolvedValue(true);
+    refusalMock.mockResolvedValue({ code: 'SOFTWARE_PER_USER_INSTALL', message: 'per-user' });
     const res = await app.request(`/devices/device-1/software/${action}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -649,7 +647,7 @@ describe('device software actions routes', () => {
     });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'SOFTWARE_PER_USER_INSTALL' });
-    expect(perUserOnlyMock.mock.calls[0]!.slice(0, 3)).toEqual(['device-1', 'Zoom', ...(judgedVersion ? [judgedVersion] : [])]);
+    expect(refusalMock.mock.calls[0]!.slice(0, 3)).toEqual(['device-1', 'Zoom', ...(judgedVersion ? [judgedVersion] : [])]);
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
   });
 

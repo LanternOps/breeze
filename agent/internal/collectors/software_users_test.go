@@ -26,6 +26,7 @@ type fakeUserDevice struct {
 
 func (d *fakeUserDevice) source() userSoftwareSource {
 	return userSoftwareSource{
+		scope:       SoftwareScopeUser,
 		loadedHives: func() ([]string, error) { return d.hives, nil },
 		readHive: func(sid string) ([]SoftwareItem, error) {
 			return d.software[sid], d.readErr[sid]

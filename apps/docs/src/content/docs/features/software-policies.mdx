@@ -210,7 +210,7 @@ This flag is only meaningful for allowlist policies. Blocklist policies implicit
 
 2. **Target devices are resolved** -- The worker determines which devices are subject to the policy. Devices can be targeted explicitly via `targetIds` or resolved through configuration policy assignments.
 
-3. **Software inventory is loaded** -- For each target device, the worker retrieves the current software inventory from the `software_inventory` database table. Programs that are [installed for one user](/features/software-inventory/#programs-installed-for-one-user-windows) are left out.
+3. **Software inventory is loaded** -- For each target device, the worker retrieves the current software inventory from the `software_inventory` database table. Programs that are [installed for one user](/features/software-inventory/#programs-installed-for-one-user-windows) and [Microsoft Store apps](/features/software-inventory/#microsoft-store-apps-windows) are left out.
 
 4. **Rules are evaluated** -- Each installed software item is compared against the policy's rules. For blocklist policies, any match is a violation. For allowlist policies, any item not covered by a rule is a violation (unless `allowUnknown` is true).
 

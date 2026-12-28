@@ -81,7 +81,7 @@ const superseded = (): SQL => sql`EXISTS (
 /** Whether the device reports the title now, compared as the drawer's `software` projection compares it. */
 const reportsTitle = (deviceId: SQL, lname: SQL, lvendor: SQL): SQL => sql`EXISTS (
         SELECT 1 FROM ${softwareInventory} si
-        WHERE si.device_id = ${deviceId} AND si.scope IS DISTINCT FROM 'user' AND lower(btrim(si.name)) = ${lname}
+        WHERE si.device_id = ${deviceId} AND coalesce(si.scope, 'machine') = 'machine' AND lower(btrim(si.name)) = ${lname}
           AND lower(btrim(coalesce(si.vendor, ''))) = coalesce(${lvendor}, ''))`;
 
 function titleValues(titles: readonly RemovalTitle[]): SQL {

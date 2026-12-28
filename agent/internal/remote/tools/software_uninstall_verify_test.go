@@ -385,7 +385,7 @@ func TestSoftwareStillInstalledIgnoresAUsersOwnCopy(t *testing.T) {
 	original := softwareInventoryFn
 	t.Cleanup(func() { softwareInventoryFn = original })
 	softwareInventoryFn = func() ([]collectors.SoftwareItem, error) {
-		return []collectors.SoftwareItem{{Name: "Zoom", Scope: collectors.SoftwareScopeUser}}, nil
+		return []collectors.SoftwareItem{{Name: "Zoom", Scope: collectors.SoftwareScopeUser}, {Name: "Zoom", Scope: collectors.SoftwareScopeStore}}, nil
 	}
 	if still, err := softwareStillInstalled("Zoom"); err != nil || still {
 		t.Fatalf("still=%v err=%v", still, err)

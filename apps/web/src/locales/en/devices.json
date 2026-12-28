@@ -2829,12 +2829,14 @@
       "showing": "Showing {{start}} - {{end}} of {{total}}"
     },
     "perUserBadge": "Per-user",
+    "storeAppBadge": "Store app",
     "policyEnableNudge": " — update individually below, or enable third-party patching in a configuration policy to manage these automatically.",
     "policyManagedNudge": " — third-party updates are policy-managed on this device.",
     "reasons": {
       "appleManaged": "Apple-signed apps are managed by macOS — uninstall via Settings, update via Software Update.",
       "noUpdate": "No update available — this package is up to date or not tracked by a package manager.",
       "perUser": "Installed for one user of this device. Breeze cannot update or uninstall it.",
+      "storeApp": "Microsoft Store app. Breeze cannot update or uninstall it.",
       "unsupportedOs": "Software actions are not supported on {{os}}."
     },
     "searchPlaceholder": "Search by name, publisher, version...",

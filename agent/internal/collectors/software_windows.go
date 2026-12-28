@@ -39,6 +39,7 @@ const (
 
 var userSoftwareCollect = func() ([]SoftwareItem, error) {
 	return userSoftwareSource{
+		scope:         SoftwareScopeUser,
 		loadedHives:   loadedUserHives,
 		readHive:      readUserHive,
 		profileExists: userProfileExists,
@@ -107,15 +108,23 @@ func (c *SoftwareCollector) CollectObservation() (SoftwareInventoryObservationV2
 		}
 		results = append(results, softwareSourceResult{Source: regPath.source, Items: items})
 	}
-	users := softwareSourceResult{Source: SoftwareSourceWindowsUsers}
-	items, err := userSoftwareCollect()
-	if err != nil {
-		slog.Warn("software inventory source failed", "source", users.Source, "error", err.Error())
-		users.FailureCode = SoftwareFailureRegistryReadFailed
-	} else {
-		users.Items = items
+	for _, observed := range []struct {
+		source  string
+		collect func() ([]SoftwareItem, error)
+	}{
+		{SoftwareSourceWindowsUsers, userSoftwareCollect},
+		{SoftwareSourceWindowsAppx, storeAppCollect},
+	} {
+		result := softwareSourceResult{Source: observed.source}
+		items, err := observed.collect()
+		if err != nil {
+			slog.Warn("software inventory source failed", "source", result.Source, "error", err.Error())
+			result.FailureCode = SoftwareFailureRegistryReadFailed
+		} else {
+			result.Items = items
+		}
+		results = append(results, result)
 	}
-	results = append(results, users)
 	return buildSoftwareObservation(c.collectorVersion, results, c.now, c.newObservationID), nil
 }
 

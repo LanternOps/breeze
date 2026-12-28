@@ -40,7 +40,7 @@ import {
 import { checkSoftwareUpdateHolds } from './patchHolds/softwareUpdate';
 import { DEVICE_SOFTWARE_ACTIONS } from './aiToolSchemasSoftware';
 import { auditToolWrite, bounded, clampLimit, clampOffset, json, jsonError, notFound, thrown } from './aiToolsSoftwareShared';
-import { isPerUserSoftwareOnly, PER_USER_SOFTWARE_CODE, PER_USER_SOFTWARE_MESSAGE } from './softwareInventoryScope';
+import { observedOnlyRefusal } from './softwareInventoryScope';
 
 type DeviceSoftwareAction = (typeof DEVICE_SOFTWARE_ACTIONS)[number];
 
@@ -152,9 +152,8 @@ export function registerDeviceSoftwareTools(aiTools: Map<string, AiTool>): void 
         if (device.status === 'decommissioned') {
           return jsonError('Cannot send commands to a decommissioned device', 'VALIDATION_ERROR');
         }
-        if (await isPerUserSoftwareOnly(device.id, data.name, action === 'uninstall' ? data.version : undefined)) {
-          return jsonError(PER_USER_SOFTWARE_MESSAGE, PER_USER_SOFTWARE_CODE);
-        }
+        const refusal = await observedOnlyRefusal(device.id, data.name, action === 'uninstall' ? data.version : undefined);
+        if (refusal) return jsonError(refusal.message, refusal.code);
         const isWindows = device.osType === 'windows';
         if (action === 'update' && data.version && !isWindows) {
           return jsonError(

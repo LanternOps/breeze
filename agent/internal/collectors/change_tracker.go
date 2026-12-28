@@ -1244,11 +1244,11 @@ func parseChangeIgnoreRules(raw string) []changeIgnoreRule {
 	return rules
 }
 
-// machineScopeSoftware leaves out programs installed for one user (#15396): the change
+// machineScopeSoftware leaves out programs installed for one user (#15396) and Store apps (#15369): the change
 // history covers the device, and an agent that starts to see them must not record each one
 // as newly installed.
 func machineScopeSoftware(items []SoftwareItem) []SoftwareItem {
-	return slices.DeleteFunc(items, func(item SoftwareItem) bool { return item.Scope == SoftwareScopeUser })
+	return slices.DeleteFunc(items, func(item SoftwareItem) bool { return item.Scope != "" })
 }
 
 func softwareKey(item SoftwareItem) string {
