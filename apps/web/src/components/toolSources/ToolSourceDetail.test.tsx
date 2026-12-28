@@ -92,6 +92,34 @@ describe('ToolSourceDetail', () => {
     viewer.user = { canManagePartnerWide: true, permissions: [] };
   });
 
+  it('shows enabled tools as on, and only the refused one ticked, when the read after it fails', async () => {
+    viewer.user = { canManagePartnerWide: true, permissions: [{ resource: 'tool_sources', action: 'write' }] };
+    const row = (id: string, enabled = false) => ({
+      id, sourceId: 's-1', name: id, qualifiedName: `hudu__${id}`, description: '', annotations: {}, proposedTier: 1, tier: 1,
+      revision: 'r', enabled, reviewNeeded: false, removedAt: null, lastError: null,
+    });
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    api.listSourceTools.mockResolvedValue(ids.map((id) => row(id)));
+    api.patchSourceTool.mockImplementation(async (_f: unknown, _s: string, id: string) => {
+      if (id === 'c') throw new Error('refused');
+      return row(id, true);
+    });
+    render(<ToolSourceDetail sourceId="s-1" />);
+    fireEvent.click(await screen.findByTestId('tools-select-all'));
+    fireEvent.click(screen.getByTestId('tools-bulk-action-enable'));
+    // The page reads the source and its tools again when the requests are done.
+    api.getToolSource.mockRejectedValue(new Error('down'));
+    fireEvent.click(screen.getByTestId('tools-enable-selected-confirm'));
+    await screen.findByTestId('tool-source-refresh-failed');
+    await waitFor(() => expect(screen.getByTestId('tools-bulk-count')).toHaveTextContent('1 selected'));
+    for (const id of ids) {
+      const on = id !== 'c';
+      expect(screen.getByTestId(`tool-row-${id}-enabled`)).toHaveAttribute('aria-checked', String(on));
+      expect((screen.getByTestId(`tool-row-${id}-select`) as HTMLInputElement).checked).toBe(!on);
+    }
+    viewer.user = { canManagePartnerWide: true, permissions: [] };
+  });
+
   it('warns without polling when re-discovery was not queued', async () => {
     api.discoverToolSource.mockResolvedValueOnce({ warning: 'discovery_not_queued' });
     render(<ToolSourceDetail sourceId="s-1" />);

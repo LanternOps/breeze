@@ -8,20 +8,10 @@ import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { Switch } from '../pam/ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { bulkTools, patchSourceTool, type ToolSourceKind, type ToolSourceToolDto, type ToolTier } from './api';
-import { isUnusable } from './toolUsable';
-import { useEnableSelected } from './useEnableSelected';
+import { isUnusable, operationOf } from './toolUsable';
+import { useEnableSelected, withTool, type UpdateTools } from './useEnableSelected';
 
 const TIERS: ToolTier[] = [1, 2, 3];
-
-/** The `{ method, path }` of an openapi tool's operation binding, or null.
- *  Rows from before the openapi kind (or a malformed binding) have none. */
-function operationOf(tool: ToolSourceToolDto): { method: string; path: string } | null {
-  const op = (tool.annotations as { operation?: unknown } | null | undefined)?.operation;
-  if (!op || typeof op !== 'object') return null;
-  const { method, path } = op as { method?: unknown; path?: unknown };
-  if (typeof method !== 'string' || typeof path !== 'string') return null;
-  return { method: method.toUpperCase(), path };
-}
 
 /**
  * The discovered tools of one source (#5216 W01 PR C): what the assistant may
@@ -35,6 +25,7 @@ export function DiscoveredToolsTable({
   kind = 'mcp',
   tools,
   canChange = true,
+  updateTools,
   onChanged,
   onTest,
 }: {
@@ -44,6 +35,8 @@ export function DiscoveredToolsTable({
   tools: ToolSourceToolDto[];
   /** The viewer may change this source's tools; without it none can be selected. */
   canChange?: boolean;
+  /** Takes what an answer says about the tools into the list, before it is read again. */
+  updateTools?: UpdateTools;
   onChanged: () => void;
   onTest: (tool: ToolSourceToolDto) => void;
 }) {
@@ -52,7 +45,7 @@ export function DiscoveredToolsTable({
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const isOpenapi = kind === 'openapi';
-  const { selection, bar, dialog: enableSelectedDialog } = useEnableSelected({ sourceId, tools, onChanged });
+  const { selection, bar, dialog: enableSelectedDialog } = useEnableSelected({ sourceId, tools, updateTools, onChanged });
   const pageState = selection.pageState(tools);
 
   const selectBox = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
@@ -73,10 +66,11 @@ export function DiscoveredToolsTable({
   const patch = async (tool: ToolSourceToolDto, body: { tier?: ToolTier; enabled?: boolean }) => {
     setBusyId(tool.id);
     try {
-      await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
+      const saved = await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
         errorFallback: t('toasts.toolUpdateFailed'),
         successMessage: t('toasts.toolUpdated'),
       });
+      if (saved) updateTools?.(withTool(saved));
       onChanged();
     } catch (err) {
       handleActionError(err, t('toasts.toolUpdateFailed'));

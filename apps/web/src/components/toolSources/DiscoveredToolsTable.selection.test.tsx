@@ -1,15 +1,18 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useEffect, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
 const patchSourceTool = vi.hoisted(() => vi.fn());
-vi.mock('./api', () => ({ patchSourceTool, bulkTools: vi.fn() }));
+const listSourceTools = vi.hoisted(() => vi.fn());
+vi.mock('./api', () => ({ patchSourceTool, listSourceTools, bulkTools: vi.fn() }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { DiscoveredToolsTable } from './DiscoveredToolsTable';
 import { ActionError } from '../../lib/runAction';
 import type { ToolSourceToolDto } from './api';
+import { orgScopeChanged } from '../../lib/orgScopeStamp';
 
 const tool = (id: string, over: Partial<ToolSourceToolDto> = {}): ToolSourceToolDto => ({
   id, sourceId: 's-1', name: id, qualifiedName: `hudu__${id}`, description: '', inputSchema: {}, annotations: {}, proposedTier: 1, tier: 1,
@@ -23,10 +26,20 @@ const TOOLS = [
   tool('changed', { reviewNeeded: true }),
   tool('gone', { removedAt: '2026-12-01T00:00:00Z' }),
 ];
+/** The page around the table: it keeps the tools and takes in what the table learns. */
+function Page({ tools, canChange, onChanged }: { tools: ToolSourceToolDto[]; canChange: boolean; onChanged: () => void }) {
+  const [rows, setRows] = useState(tools);
+  useEffect(() => setRows(tools), [tools]);
+  return <DiscoveredToolsTable sourceId="s-1" tools={rows} canChange={canChange} updateTools={setRows} onChanged={onChanged} onTest={vi.fn()} />;
+}
 const show = (tools = TOOLS, canChange = true) => {
   const onChanged = vi.fn();
-  const view = render(<DiscoveredToolsTable sourceId="s-1" tools={tools} canChange={canChange} onChanged={onChanged} onTest={vi.fn()} />);
-  return { onChanged, again: (next: ToolSourceToolDto[]) => view.rerender(<DiscoveredToolsTable sourceId="s-1" tools={next} canChange={canChange} onChanged={onChanged} onTest={vi.fn()} />) };
+  listSourceTools.mockResolvedValue(tools);
+  const view = render(<Page tools={tools} canChange={canChange} onChanged={onChanged} />);
+  return { onChanged, leave: view.unmount, again: (next: ToolSourceToolDto[]) => {
+    listSourceTools.mockResolvedValue(next);
+    view.rerender(<Page tools={next} canChange={canChange} onChanged={onChanged} />);
+  } };
 };
 const tick = (id: string) => fireEvent.click(screen.getByTestId(`tool-row-${id}-select`));
 const ask = () => {
@@ -53,7 +66,10 @@ describe('DiscoveredToolsTable selection', () => {
     expect(acts).toHaveTextContent('hudu__create_asset');
     expect(acts).toHaveTextContent('hudu__delete_asset');
     expect(acts).not.toHaveTextContent('hudu__read_asset');
+    expect(within(dialog).getByTestId('tools-enable-selected-reads')).toHaveTextContent('1 is set to read-only in Breeze');
     expect(within(dialog).getByTestId('tools-enable-selected-reads')).toHaveTextContent('hudu__read_asset');
+    // Breeze knows the tier someone set, not what the provider does.
+    expect(dialog).toHaveTextContent('Breeze does not check what a call does at the provider');
 
     fireEvent.click(screen.getByTestId('tools-enable-selected-confirm'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
@@ -127,5 +143,141 @@ describe('DiscoveredToolsTable selection', () => {
   it('offers no selection to someone who may not change the source', () => {
     show(TOOLS, false);
     expect(screen.queryByRole('checkbox', { name: /^Select/ })).not.toBeInTheDocument();
+  });
+
+  const confirm = () => fireEvent.click(screen.getByTestId('tools-enable-selected-confirm'));
+  const FIVE = ['one', 'two', 'three', 'four', 'five'].map((id) => tool(id));
+  const askForAllFive = () => {
+    fireEvent.click(screen.getByTestId('tools-select-all'));
+    ask();
+  };
+  /** Holds the second request back until it is answered here. */
+  const holdSecond = () => {
+    let answer = () => {};
+    patchSourceTool.mockImplementation((_f, _s, id) => id === 'two'
+      ? new Promise((resolve) => { answer = () => resolve(tool('two', { enabled: true })); })
+      : Promise.resolve(tool(id, { enabled: true })));
+    return async () => { await act(async () => { answer(); await new Promise((r) => setTimeout(r, 20)); }); };
+  };
+
+  it('shows the method of a tool that is set to read-only', () => {
+    show([tool('drop', { annotations: { operation: { method: 'delete', path: '/assets/{id}' } } })]);
+    tick('drop');
+    expect(within(ask()).getByTestId('tools-enable-selected-reads')).toHaveTextContent('DELETE /assets/{id}');
+  });
+
+  it.each([
+    ['its tier', { tier: 3 as const }, 'Tier 1 — Reads → Tier 3 — Asks first'],
+    ['its definition', { revision: 'r2' }, 'definition changed'],
+    ['its definition, unreviewed', { revision: 'r2', reviewNeeded: true }, 'needs review'],
+    ['that it is offered', { removedAt: '2026-12-27T00:00:00Z' }, 'no longer available'],
+  ])('sends nothing and asks again when somebody changed %s after the question', async (_what, change, said) => {
+    const { onChanged } = show();
+    tick('read_asset');
+    tick('create_asset');
+    ask();
+    listSourceTools.mockResolvedValue(TOOLS.map((row) => (row.id === 'read_asset' ? { ...row, ...change } : row)));
+    confirm();
+    const notice = await screen.findByTestId('tools-enable-selected-changed');
+    expect(notice).toHaveTextContent('Nothing was enabled');
+    expect(notice).toHaveTextContent('hudu__read_asset');
+    expect(notice).toHaveTextContent(said);
+    expect(patchSourceTool).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('asks again with the new facts, and enables on the second answer', async () => {
+    show();
+    tick('read_asset');
+    ask();
+    listSourceTools.mockResolvedValue(TOOLS.map((row) => (row.id === 'read_asset' ? { ...row, tier: 3 as const } : row)));
+    confirm();
+    expect(await screen.findByTestId('tools-enable-selected-acts')).toHaveTextContent('hudu__read_asset');
+    expect(screen.queryByTestId('tools-enable-selected-reads')).not.toBeInTheDocument();
+    // The second press of a double click must not answer a question nobody read.
+    confirm();
+    expect(patchSourceTool).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('tools-enable-selected-confirm')).toHaveAttribute('aria-disabled', 'false'), { timeout: 2000 });
+    confirm();
+    await waitFor(() => expect(patchSourceTool).toHaveBeenCalledTimes(1));
+  });
+
+  it('has nothing to confirm when the only tool is gone', async () => {
+    show();
+    tick('read_asset');
+    ask();
+    listSourceTools.mockResolvedValue(TOOLS.filter((row) => row.id !== 'read_asset'));
+    confirm();
+    expect(await screen.findByTestId('tools-enable-selected-changed')).toHaveTextContent('no longer available');
+    await new Promise((r) => setTimeout(r, 900));
+    expect(screen.getByTestId('tools-enable-selected-confirm')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('sends nothing when the tools cannot be read again, and says so', async () => {
+    show();
+    tick('read_asset');
+    ask();
+    listSourceTools.mockRejectedValue(new ActionError('boom', 500));
+    confirm();
+    expect(await screen.findByTestId('tools-enable-selected-unread')).toHaveTextContent('nothing was enabled');
+    expect(patchSourceTool).not.toHaveBeenCalled();
+    listSourceTools.mockResolvedValue(TOOLS);
+    confirm();
+    await waitFor(() => expect(patchSourceTool).toHaveBeenCalledTimes(1));
+  });
+
+  it('sends each request once on a double click', async () => {
+    const { onChanged } = show();
+    tick('read_asset');
+    tick('create_asset');
+    ask();
+    const button = screen.getByTestId('tools-enable-selected-confirm');
+    act(() => { button.click(); button.click(); });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(listSourceTools).toHaveBeenCalledTimes(1);
+    expect(patchSourceTool).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the page is left', (leave: () => void) => leave()],
+    ['another organization is chosen', () => act(() => orgScopeChanged())],
+  ])('stops before the next request when %s, and says what was done', async (_when, go) => {
+    const answerSecond = holdSecond();
+    const { leave, onChanged } = show(FIVE);
+    askForAllFive();
+    confirm();
+    await waitFor(() => expect(patchSourceTool).toHaveBeenCalledTimes(2));
+    go(leave);
+    await answerSecond();
+    expect(patchSourceTool).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: '2 of 5 enabled', detail: expect.stringContaining('3 skipped: the page was left') });
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('says what was enabled before the session ended', async () => {
+    patchSourceTool.mockImplementation(async (_f, _s, id) => {
+      if (id === 'three') throw new ActionError('Unauthorized', 401);
+      return tool(id, { enabled: true });
+    });
+    show(FIVE);
+    askForAllFive();
+    confirm();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: '2 of 5 enabled', detail: expect.stringContaining('3 skipped: your session ended') }));
+    expect(patchSourceTool).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives the reason and keeps the tools ticked when a second factor is asked for', async () => {
+    patchSourceTool.mockRejectedValue(new ActionError('MFA required', 403, undefined, { error: 'MFA required' }));
+    show();
+    tick('read_asset');
+    tick('create_asset');
+    ask();
+    confirm();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'MFA required' }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('tools-bulk-count')).toHaveTextContent('2 selected');
+    expect(screen.queryByTestId('tools-enable-selected-dialog')).not.toBeInTheDocument();
   });
 });

@@ -63,7 +63,7 @@ On a source's detail page each tool shows its proposed tier, its effective tier,
 - **Removed upstream** — the server no longer lists it. It cannot be re-enabled; it reappears on its own if the server offers it again.
 - **Name not usable** — the tool's name cannot be addressed as `<slug>__<name>` (too long, or characters Breeze cannot route). It can never resolve, so it cannot be enabled.
 
-To enable several tools, tick them and choose **Enable selected**. Breeze asks once: how many tools you are enabling, and which of them can change something in the connected system. A tool that is already enabled, or that needs review, cannot be ticked.
+To enable several tools, tick them and choose **Enable selected**. Breeze asks once: how many tools you are enabling, which of them can change something in the connected system, and which are set to read-only in Breeze. Read-only here is the tier someone set. Breeze does not check what a call does at the provider, so for an OpenAPI source the question also shows each tool's method and path. If a colleague changes one of the tools while the question is open, Breeze enables nothing, says what changed and asks again. A tool that is already enabled, or that needs review, cannot be ticked.
 
 **Enable all reads** turns on every Tier-1 tool at once; **Disable all** is the fast way back.
 

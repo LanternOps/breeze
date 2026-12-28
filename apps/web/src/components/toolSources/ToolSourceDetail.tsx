@@ -52,6 +52,13 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   // The source as it was when a discovery started that has not ended within the poll.
   const [pendingSince, setPendingSince] = useState<ToolSourceDto | null>(null);
   const loadedOnce = useRef(false);
+  // An answer from before a tool was changed must not take the change back.
+  const reads = useRef(0);
+  const toolsFrom = useRef(0);
+  const updateTools = useCallback((change: (tools: ToolSourceToolDto[]) => ToolSourceToolDto[]) => {
+    toolsFrom.current = reads.current;
+    setTools(change);
+  }, []);
   // The re-discover poll below runs for up to a minute. Without this the loop
   // keeps setting state (and issuing requests) after the user has navigated
   // away — a leak whose only symptom in production is a React warning.
@@ -59,6 +66,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   useEffect(() => () => { mounted.current = false; }, []);
 
   const load = useCallback(async (): Promise<ToolSourceDto | null> => {
+    const read = ++reads.current;
     try {
       const [loadedSource, loadedTools] = await Promise.all([
         getToolSource(fetchWithAuth, sourceId),
@@ -66,7 +74,10 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
       ]);
       if (!mounted.current) return loadedSource;
       setSource(loadedSource);
-      setTools(loadedTools);
+      if (read > toolsFrom.current) {
+        toolsFrom.current = read;
+        setTools(loadedTools);
+      }
       setLoadError(null);
       setRefreshFailed(false);
       loadedOnce.current = true;
@@ -251,6 +262,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
           kind={source.kind}
           tools={tools}
           canChange={mayChange(source)}
+          updateTools={updateTools}
           onChanged={() => void load()}
           onTest={(tool) => setTesting(tool)}
         />

@@ -124,9 +124,21 @@
     "enableSelectedMessage": "O Breeze AI poderá chamar o que você habilitar aqui.",
     "enableSelectedActs_one": "{{count}} delas pode alterar algo no sistema conectado:",
     "enableSelectedActs_other": "{{count}} delas podem alterar algo no sistema conectado:",
-    "enableSelectedNoneActs": "Nenhuma delas altera algo no sistema conectado.",
-    "enableSelectedReads_one": "{{count}} apenas lê, sem aprovação:",
-    "enableSelectedReads_other": "{{count}} apenas leem, sem aprovação:",
+    "enableSelectedReads_one": "{{count}} está definida como somente leitura no Breeze e é chamada sem aprovação:",
+    "enableSelectedReads_other": "{{count}} estão definidas como somente leitura no Breeze e são chamadas sem aprovação:",
+    "enableSelectedUnchecked": "Este é o nível de risco definido no Breeze. O Breeze não verifica o que uma chamada faz no provedor.",
+    "enableSelectedChanged": "Nada foi habilitado. Estas ferramentas mudaram desde a pergunta, então confira a lista novamente:",
+    "enableSelectedChange": {
+      "gone": "não está mais disponível",
+      "definition": "definição alterada",
+      "review": "precisa de revisão"
+    },
+    "enableSelectedNoneLeft": "Nenhuma das ferramentas selecionadas pode ser habilitada agora.",
+    "enableSelectedUnread": "Não foi possível ler as ferramentas novamente, então nada foi habilitado. Tente de novo.",
+    "enableSelectedUnsent": {
+      "left": "a página foi deixada",
+      "signedOut": "sua sessão terminou"
+    },
     "notSelectable": {
       "enabled": "Já está habilitada",
       "review": "Defina primeiro o nível de risco: a definição precisa de revisão"
