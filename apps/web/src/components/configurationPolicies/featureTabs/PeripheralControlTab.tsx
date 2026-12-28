@@ -6,6 +6,7 @@ import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
+import { policyHash } from "../../peripherals/peripheralView";
 import PolicyLinkSelector from "./PolicyLinkSelector";
 import { LinkedPolicyReadFailed, useLinkedPolicySummary } from "./useLinkedPolicySummary";
 import { useTranslation } from "react-i18next";
@@ -132,11 +133,13 @@ export default function PeripheralControlTab({
         </div>
 
         <LinkedPolicyReadFailed read={linkedPolicy} />
-        {linkedPolicySummary && (
+        {linkedPolicySummary && selectedPolicyId && (
           <div className="rounded-md border bg-muted/20 p-4">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-medium">
-                {linkedPolicySummary.name}
+                <a href={`/peripherals${policyHash(selectedPolicyId)}`} className="text-primary hover:underline">
+                  {linkedPolicySummary.name}
+                </a>
               </h4>
               <span
                 className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${linkedPolicySummary.isActive ? "bg-success/15 text-success border-success/30" : "bg-muted text-muted-foreground border-border"}`}

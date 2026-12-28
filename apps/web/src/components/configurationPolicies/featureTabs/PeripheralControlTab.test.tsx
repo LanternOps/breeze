@@ -125,6 +125,22 @@ describe('PeripheralControlTab — a linked policy outside of the list', () => {
   });
 });
 
+describe('PeripheralControlTab — the name of the linked policy', () => {
+  it('opens that policy on the peripherals page', async () => {
+    fetchWithAuthMock.mockImplementation((async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url === '/peripherals/policies/9a1f0c1e-0000-4000-8000-000000000001'
+          ? { data: { id: '9a1f0c1e-0000-4000-8000-000000000001', name: 'No USB storage', deviceClass: 'storage', action: 'block', targetType: 'organization', isActive: true } }
+          : { data: [], pagination: { page: 1, limit: 50, total: 0 } },
+    })) as never);
+    render(<PeripheralControlTab {...baseProps} existingLink={parentLink('9a1f0c1e-0000-4000-8000-000000000001')} />);
+    expect(await screen.findByRole('link', { name: 'No USB storage' })).toHaveAttribute(
+      'href', '/peripherals#policies&policy=9a1f0c1e-0000-4000-8000-000000000001',
+    );
+  });
+});
+
 describe('PeripheralControlTab — the chosen policy cannot be read', () => {
   const good = (id: string, name: string) => ({ ok: true, status: 200, json: async () => ({ data: { id, name, deviceClass: 'storage', action: 'block', targetType: 'organization', isActive: true } }) });
   let second: () => Promise<unknown>;

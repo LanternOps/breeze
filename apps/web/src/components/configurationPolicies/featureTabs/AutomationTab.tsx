@@ -786,6 +786,7 @@ export default function AutomationTab({
                                   itemEndpoint="/scripts"
                                   recordKind="script"
                                   serverSearch
+                                  serverSearchMatchesCase
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.script",
                                   )}
@@ -804,6 +805,7 @@ export default function AutomationTab({
                                       extra: s.language
                                         ? `${s.language} — ${s.category || i18n.t("policies:configurationPolicies.featureTabs.automationTab.general")}`
                                         : s.category,
+                                      words: s.description ?? undefined,
                                     }))
                                   }
                                 />

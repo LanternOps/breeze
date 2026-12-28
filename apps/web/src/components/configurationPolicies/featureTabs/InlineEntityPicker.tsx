@@ -14,6 +14,8 @@ export type EntityOption = {
   id: string;
   name: string;
   extra?: string;
+  /** Searched with the name, and not shown. */
+  words?: string;
 };
 type InlineEntityPickerProps = {
   value: string;
@@ -32,6 +34,11 @@ type InlineEntityPickerProps = {
   itemEndpoint?: string;
   /** The route takes `search`: the typed text goes there. Without it, every page is read and searched here. */
   serverSearch?: boolean;
+  /**
+   * That search tells upper from lower case: once somebody types, the other pages are read as well and
+   * searched here without regard to case. The server's matches are shown meanwhile, and past the limit.
+   */
+  serverSearchMatchesCase?: boolean;
   /** The rows are records with a page: the choice then links to its own. */
   recordKind?: EntityKind;
   label: string;
@@ -59,6 +66,7 @@ export default function InlineEntityPicker({
   labelClassName = "text-xs font-medium text-muted-foreground",
   itemEndpoint,
   serverSearch = false,
+  serverSearchMatchesCase = false,
   label,
   recordKind,
   placeholder = i18n.t("policies:configurationPolicies.featureTabs.inlineEntityPicker.select"),
@@ -82,7 +90,7 @@ export default function InlineEntityPicker({
   const typed = search.trim();
   const settled = useDebouncedSearch(search);
   const [walk, setWalk] = useState(false);
-  const base = usePickerRows(items ? null : endpoint, { all: !serverSearch && walk, pageBy: "page" });
+  const base = usePickerRows(items ? null : endpoint, { all: walk, pageBy: "page" });
   const baseUnread = base.rows.length === 0 && !!base.error;
   // The server is asked only for what the rows that are here cannot answer.
   const askServer = !items && serverSearch && typed !== "" && !base.loading && (base.partial || baseUnread);
@@ -97,7 +105,7 @@ export default function InlineEntityPicker({
 
   const q = typed.toLowerCase();
   const matches = useMemo(
-    () => baseOptions.filter((o) => [o.name, o.id, o.extra].some((text) => text?.toLowerCase().includes(q))),
+    () => baseOptions.filter((o) => [o.name, o.id, o.extra, o.words].some((text) => text?.toLowerCase().includes(q))),
     [baseOptions, q],
   );
   // Between the last key and the request, nothing is known about the text.
@@ -109,10 +117,13 @@ export default function InlineEntityPicker({
   }, [answered, matches, foundOptions]);
   // Which of the matches here the server counts as well is known once its answer reaches as far.
   const countKnown = !askServer || !found.more || found.received >= base.received;
+  /** The pages are searched here beside the server's search. */
+  const searchesPages = serverSearch && serverSearchMatchesCase && typed !== "";
   /** The list that "Show more", Retry and the count are about. */
   const list = askServer ? found : base;
   const loading = base.loading || (askServer && !answered);
-  const failed = list.error && !loading ? list : askServer && answered && baseUnread ? base : null;
+  const failed =
+    list.error && !loading ? list : askServer && answered && (baseUnread || (searchesPages && base.error)) ? base : null;
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -129,14 +140,15 @@ export default function InlineEntityPicker({
   const chosenName = selected?.name ?? (unlisted && stored.status === "known" ? stored.name : null);
   // A route without a search is read to its end once somebody opens the picker, not before: a tab
   // that only shows a stored choice asks for one page.
-  const needsAll = !items && !serverSearch && open;
+  const needsAll = !items && open && (!serverSearch || searchesPages);
   useEffect(() => {
     if (needsAll) setWalk(true);
   }, [needsAll]);
 
   // Rows are still missing that could change what is shown.
   const readingOn =
-    list.readsOn || (!serverSearch && open && !loading && (base.reading || (base.more && !walk && !base.error)));
+    list.readsOn ||
+    (open && !loading && !base.error && (!serverSearch || searchesPages) && (base.reading || (base.more && !walk)));
 
   const rowsRef = useRef<HTMLDivElement>(null);
   // Set by "Show more": the row that takes focus once the answer is there, for the button may be gone.

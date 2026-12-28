@@ -478,3 +478,64 @@ describe('InlineEntityPicker finds what the rows show', () => {
     await waitFor(() => expect(retry).toHaveFocus());
   });
 });
+
+describe('InlineEntityPicker with a server search that tells upper from lower case', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const mount = () => render(
+    <InlineEntityPicker
+      value=""
+      onChange={vi.fn()}
+      endpoint="/scripts?limit=200"
+      serverSearch
+      serverSearchMatchesCase
+      label="Script"
+      transform={(items) => items.map((s) => ({ id: s.id, name: s.name, words: s.description }))}
+    />,
+  );
+  const listed = () => [...document.querySelectorAll('[data-picker-row] .font-medium')].map((e) => e.textContent);
+  const far = { id: 'z', name: 'Zulu Cleanup', description: 'Frees Disk space' };
+
+  it.each(['zulu cleanup', 'frees disk'])('finds a script outside of the first page whatever the case (%s)', async (text) => {
+    listRoute([...rowsOf(240, 'Alpha'), far]);
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    // Opening it reads one page; the others only when somebody searches.
+    expect(urls()).toEqual(['/scripts?limit=200']);
+    type(text);
+    await waitFor(() => expect(listed()).toEqual(['Zulu Cleanup']));
+    expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
+  });
+
+  it('does not say "no matches" while a page is still read, and says that one failed', async () => {
+    let answer!: (r: Response) => void;
+    m.fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('search=')) return Promise.resolve(json({ data: [], pagination: { total: 0 } }));
+      if (url.includes('page=2')) return new Promise<Response>((resolve) => { answer = resolve; });
+      return Promise.resolve(json({ data: rowsOf(100, 'Alpha'), pagination: { total: 150 } }));
+    });
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    type('zulu');
+    await waitFor(() => expect(urls().some((url) => url.includes('search=zulu'))).toBe(true));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.queryByText('No matches')).toBeNull();
+
+    await act(async () => answer(json({}, 500)));
+    expect(screen.queryByText('No matches')).toBeNull();
+    m.fetchWithAuth.mockImplementation(async () => json({ data: [far], pagination: { total: 150 } }));
+    fireEvent.click(await screen.findByTestId('inline-entity-picker-error-retry'));
+    expect(await screen.findByText('Zulu Cleanup')).toBeInTheDocument();
+  });
+
+  it('still asks the server when the list is longer than what is read of it', async () => {
+    listRoute([...rowsOf(2400, 'Alpha'), far]);
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    type('Zulu');
+    expect(await screen.findByText('Zulu Cleanup')).toBeInTheDocument();
+    expect(urls()).toContain('/scripts?limit=200&search=Zulu');
+  }, 15_000);
+});

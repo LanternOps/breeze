@@ -953,6 +953,24 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     expect(await savedAction()).toEqual(action);
   });
 
+  it('finds a script by its description on a later page, whatever the case', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://x');
+      if (url.pathname !== '/scripts') return makeJsonResponse({ data: [], pagination: { total: 0 } });
+      // The server tells upper from lower case, so its search finds nothing.
+      if (url.searchParams.has('search')) return makeJsonResponse({ data: [], pagination: { total: 0 } });
+      const data = url.searchParams.get('page') === '2'
+        ? [{ id: 's101', name: 'Zulu Cleanup', description: 'Frees Disk space' }]
+        : Array.from({ length: 100 }, (_, i) => ({ id: `s${i}`, name: `Script ${i}` }));
+      return makeJsonResponse({ data, pagination: { total: 101 } });
+    });
+    open({ type: 'run_script', scriptId: '' });
+    fireEvent.click(picker());
+    await screen.findByText('Script 1');
+    fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'frees disk' } });
+    expect(await screen.findByText('Zulu Cleanup')).toBeInTheDocument();
+  });
+
   it('a new automation and a schedule without a time are named in the language of the person', async () => {
     await act(() => applyLocale('de-DE'));
     render(<AutomationTab policyId="policy-1" linkedPolicyId={null} onLinkChanged={vi.fn()} existingLink={{
