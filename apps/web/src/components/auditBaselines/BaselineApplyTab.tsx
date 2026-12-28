@@ -26,7 +26,7 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { LoadErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from '../shared/states';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
-import { BaselineListTools, BaselineTh, useBaselineListView } from './baselineListView';
+import { APPROVAL_FILTERS, BaselineListTools, BaselineTh, useBaselineListView } from './baselineListView';
 import { RequestDevices, useRequestDeviceNames, useRequesterName } from './applyRequestParties';
 
 type ApplyApproval = {
@@ -61,10 +61,9 @@ type ApplyApproval = {
 const isOpen = (approval: ApplyApproval): boolean =>
   approval.status === 'pending' || (approval.status === 'approved' && !approval.consumedAt);
 const NO_APPROVALS: ApplyApproval[] = [];
-const APPROVAL_FILTERS = { status: ['pending', 'approved', 'rejected', 'expired', 'consumed'] } as const;
-/** The status to show: a request nobody decided in time stays `pending` in the answer. */
+/** The status to show: a request that ran out keeps its old one in the answer until somebody tries to use it. */
 const shownStatus = (approval: ApplyApproval): string =>
-  approval.status === 'pending' && new Date(approval.expiresAt) <= new Date() ? 'expired' : approval.status;
+  isOpen(approval) && new Date(approval.expiresAt) <= new Date() ? 'expired' : approval.status;
 
 function settingValueText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -552,7 +551,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     return (
       <div className="space-y-4">
       {listView && (
-        <BaselineListTools view={listView} scope={t('auditBaselinesBaselineApplyTab.approvalFilters.search')} testId="baseline-approvals-search">
+        <BaselineListTools view={listView} scope={orgId ? t('auditBaselinesBaselineApplyTab.approvalFilters.searchOneOrg') : t('auditBaselinesBaselineApplyTab.approvalFilters.search')} testId="baseline-approvals-search">
           <FilterSelect
             label={t('auditBaselinesBaselineApplyTab.approvalsTable.status')}
             value={listView.filters.status ?? ''}
@@ -588,7 +587,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
               const sc = statusConfig[shownStatus(approval)] ?? statusConfig.pending;
               const StatusIcon = sc.icon;
               const deviceCount = approval.requestPayload?.deviceIds?.length ?? 0;
-              const isExpired = new Date(approval.expiresAt) <= new Date();
+              const isExpired = shownStatus(approval) === 'expired';
               const open = isOpen(approval);
               const baselineMismatch = open && approval.baselineMatch !== undefined && approval.baselineMatch !== 'matches';
               const recordedSettings = approval.requestPayload?.baselineSnapshot?.settings;
@@ -675,7 +674,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                     {formatDateTime(approval.createdAt)}
                   </td>
                   <td className="px-3 py-3 text-muted-foreground">
-                    {isExpired && approval.status === 'pending' ? (
+                    {isExpired ? (
                       <span className="text-destructive-ink">{t('auditBaselinesBaselineApplyTab.status.expired')}</span>
                     ) : (
                       formatDateTime(approval.expiresAt)
@@ -711,7 +710,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                           </button>
                         </>
                       )}
-                      {mayApply && approval.status === 'approved' && !approval.consumedAt && !baselineMismatch && (
+                      {mayApply && approval.status === 'approved' && !approval.consumedAt && !isExpired && !baselineMismatch && (
                         <button
                           type="button"
                           onClick={() => setExecuting(approval)}

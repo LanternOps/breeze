@@ -2450,6 +2450,7 @@
     "loading": "Caricamento baseline...",
     "filters": {
       "search": "Cerca nome o organizzazione",
+      "searchName": "Cerca nome",
       "os": "Sistema operativo",
       "allOs": "Tutti i sistemi operativi",
       "state": "Stato",
@@ -2665,6 +2666,7 @@
     },
     "approvalFilters": {
       "search": "Cerca baseline, organizzazione o persona",
+      "searchOneOrg": "Cerca baseline o persona",
       "allStatuses": "Tutti gli stati",
       "object": "richieste di approvazione"
     },

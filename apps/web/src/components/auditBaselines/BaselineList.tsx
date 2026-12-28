@@ -13,7 +13,7 @@ import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, us
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
-import { BaselineListTools, BaselineTh, useBaselineListView } from './baselineListView';
+import { BASELINE_FILTERS, BaselineListTools, BaselineTh, useBaselineListView } from './baselineListView';
 import { loadBaselines, switchedOffBy, useBaselineLimit } from './baselineShared';
 import { CHIP_TONE } from '../shared/chipTones';
 
@@ -25,7 +25,6 @@ const osBadge: Record<string, string> = {
   linux: CHIP_TONE.neutral,
 };
 
-const FILTERS = { os: ['windows', 'macos', 'linux'], state: ['active', 'inactive'] } as const;
 const NO_BASELINES: Baseline[] = [];
 
 export default function BaselineList() {
@@ -43,7 +42,7 @@ export default function BaselineList() {
   const osName = (os: string) => (osLabelKey[os] ? t(/* i18n-dynamic */ `auditBaselinesBaselineList.os.${osLabelKey[os]}`) : os);
   const profileName = (profile: string) => (profileLabelKey[profile] ? t(/* i18n-dynamic */ `auditBaselinesBaselineList.profiles.${profileLabelKey[profile]}`) : profile);
   const view = useBaselineListView(read.data?.baselines ?? NO_BASELINES, {
-    filters: FILTERS,
+    filters: BASELINE_FILTERS,
     has: (bl, filter, value) => (filter === 'os' ? bl.osType === value : bl.isActive === (value === 'active')),
     words: (bl) => [bl.name, currentOrgId ? null : orgName(bl.orgId)],
     sortBy: {
@@ -160,20 +159,20 @@ export default function BaselineList() {
         />
       ) : (
       <>
-      <BaselineListTools view={view} scope={t('auditBaselinesBaselineList.filters.search')} testId="audit-baselines-search">
+      <BaselineListTools view={view} scope={currentOrgId ? t('auditBaselinesBaselineList.filters.searchName') : t('auditBaselinesBaselineList.filters.search')} testId="audit-baselines-search">
         <FilterSelect
           label={t('auditBaselinesBaselineList.filters.os')}
           value={view.filters.os ?? ''}
-          onChange={(e) => view.setFilter('os', FILTERS.os.find((os) => os === e.target.value))}
+          onChange={(e) => view.setFilter('os', BASELINE_FILTERS.os.find((os) => os === e.target.value))}
           data-testid="audit-baselines-filter-os"
         >
           <option value="">{t('auditBaselinesBaselineList.filters.allOs')}</option>
-          {FILTERS.os.map((os) => <option key={os} value={os}>{osName(os)}</option>)}
+          {BASELINE_FILTERS.os.map((os) => <option key={os} value={os}>{osName(os)}</option>)}
         </FilterSelect>
         <FilterSelect
           label={t('auditBaselinesBaselineList.filters.state')}
           value={view.filters.state ?? ''}
-          onChange={(e) => view.setFilter('state', FILTERS.state.find((state) => state === e.target.value))}
+          onChange={(e) => view.setFilter('state', BASELINE_FILTERS.state.find((state) => state === e.target.value))}
           data-testid="audit-baselines-filter-state"
         >
           <option value="">{t('auditBaselinesBaselineList.filters.allStates')}</option>

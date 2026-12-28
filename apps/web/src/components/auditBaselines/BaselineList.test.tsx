@@ -274,12 +274,14 @@ describe('BaselineList search, filters and order', () => {
     window.location.hash = '#baselines&q=acme';
     render(<BaselineList />);
     await waitFor(() => expect(names()).toEqual(['All servers']));
+    expect(screen.getByRole('textbox', { name: 'Search name or organization' })).toHaveValue('acme');
   });
 
   it('says that nothing matches, not that there are none, and clears the search', async () => {
     window.location.hash = '#baselines&q=nothing-like-this';
     render(<BaselineList />);
     expect(await screen.findByTestId('audit-baselines-no-match')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search name' })).toBeInTheDocument();
     expect(screen.queryByTestId('audit-baselines-empty')).toBeNull();
     await userEvent.click(screen.getByTestId('audit-baselines-no-match-clear-filters'));
     expect(names()).toHaveLength(3);

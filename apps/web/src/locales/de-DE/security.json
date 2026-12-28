@@ -2450,6 +2450,7 @@
     "loading": "Baselines werden geladen...",
     "filters": {
       "search": "Name oder Organisation suchen",
+      "searchName": "Name suchen",
       "os": "Betriebssystem",
       "allOs": "Alle Betriebssysteme",
       "state": "Zustand",
@@ -2665,6 +2666,7 @@
     },
     "approvalFilters": {
       "search": "Baseline, Organisation oder Person suchen",
+      "searchOneOrg": "Baseline oder Person suchen",
       "allStatuses": "Alle Status",
       "object": "Genehmigungsanfragen"
     },

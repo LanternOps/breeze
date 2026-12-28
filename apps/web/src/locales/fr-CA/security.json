@@ -2450,6 +2450,7 @@
     "loading": "Chargement des lignes de base...",
     "filters": {
       "search": "Chercher un nom ou une organisation",
+      "searchName": "Chercher un nom",
       "os": "Système d’exploitation",
       "allOs": "Tous les systèmes d’exploitation",
       "state": "État",
@@ -2664,7 +2665,8 @@
       "requestedBy": "Demandé par"
     },
     "approvalFilters": {
-      "search": "Chercher une ligne de base, une organisation ou une personne",
+      "search": "Chercher une référence, une organisation ou une personne",
+      "searchOneOrg": "Chercher une référence ou une personne",
       "allStatuses": "Tous les statuts",
       "object": "demandes d’approbation"
     },

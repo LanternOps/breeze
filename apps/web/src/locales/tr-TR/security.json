@@ -2450,6 +2450,7 @@
     "loading": "Taban çizgileri yükleniyor...",
     "filters": {
       "search": "Ad veya kuruluş ara",
+      "searchName": "Ad ara",
       "os": "İşletim sistemi",
       "allOs": "Tüm işletim sistemleri",
       "state": "Durum",
@@ -2665,6 +2666,7 @@
     },
     "approvalFilters": {
       "search": "Taban çizgisi, kuruluş veya kişi ara",
+      "searchOneOrg": "Taban çizgisi veya kişi ara",
       "allStatuses": "Tüm durumlar",
       "object": "onay istekleri"
     },

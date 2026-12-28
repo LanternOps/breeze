@@ -1,15 +1,17 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePageHistory } from '@/lib/usePageHistory';
 import '@/lib/i18n';
 import { BarChart3, ListChecks, ShieldCheck } from 'lucide-react';
 import { parseHashGrammar } from '@/lib/hashParams';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { useHashState } from '@/lib/useHashState';
 import { OverflowTabs, type OverflowTab } from '@/components/shared/OverflowTabs';
 import { PageHeader } from '@/components/shared/PageHeader';
 import ComplianceDashboard from './ComplianceDashboard';
 import BaselineList from './BaselineList';
 import BaselineApplyTab from './BaselineApplyTab';
-import { BASELINE_TABS, type BaselineTab } from './baselineListView';
+import { baselineHashAcrossOrgSwitch, BASELINE_TABS, type BaselineTab } from './baselineListView';
 
 const tabs = [
   { id: 'dashboard', labelKey: 'dashboard', icon: BarChart3 },
@@ -26,6 +28,9 @@ export default function AuditBaselinesPage() {
     'dashboard',
     (hash) => BASELINE_TABS.find((tab) => tab === parseHashGrammar(hash, BASELINE_TABS).tab),
   );
+
+  // The tab and what narrows and orders its list stay when the header switches the organization.
+  useEffect(() => keepHashAcrossOrgSwitch(() => baselineHashAcrossOrgSwitch(window.location.hash)), []);
 
   const handleTabChange = (id: BaselineTab) => {
     setActiveTab(id);

@@ -5,7 +5,6 @@ import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { DeviceMenuOnDemand } from '../../devices/DeviceMenu';
-import { deviceRowChanged } from '../deviceRowChanged';
 import { EntityLink } from '../../shared/EntityLink';
 import { showToast } from '../../shared/Toast';
 import ReadFailed from '../../shared/ReadFailed';
@@ -288,7 +287,9 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
                         deviceId={row.deviceId}
                         name={row.hostname}
                         testId={`wake-device-menu-${row.deviceId}`}
-                        onRead={(device, _asked, before) => { if (deviceRowChanged(device, before)) void loadRef.current(); }}
+                        nameOrganization
+                        // Every later read follows an action, and a wake changes what this row says.
+                        onRead={(device, _asked, before) => { if (!device || before) void loadRef.current(); }}
                       />
                       </div>
                     </td>

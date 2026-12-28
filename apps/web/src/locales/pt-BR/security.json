@@ -2450,6 +2450,7 @@
     "loading": "Carregando linhas de base...",
     "filters": {
       "search": "Buscar nome ou organização",
+      "searchName": "Buscar nome",
       "os": "Sistema operacional",
       "allOs": "Todos os sistemas operacionais",
       "state": "Estado",
@@ -2665,6 +2666,7 @@
     },
     "approvalFilters": {
       "search": "Buscar linha de base, organização ou pessoa",
+      "searchOneOrg": "Buscar linha de base ou pessoa",
       "allStatuses": "Todos os status",
       "object": "solicitações de aprovação"
     },

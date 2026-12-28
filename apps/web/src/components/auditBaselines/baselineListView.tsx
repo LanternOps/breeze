@@ -1,14 +1,24 @@
 import type { ReactNode } from 'react';
-import { useListUrlState } from '@/lib/useListUrlState';
+import { orgAgnosticListHash, useListUrlState } from '@/lib/useListUrlState';
 import { useOrgStore } from '../../stores/orgStore';
 import { SearchBox } from '../shared/filter/SearchBox';
-import { useListHashState } from '../shared/list/useListHashState';
+import { parseListHash, useListHashState, writeListHash } from '../shared/list/useListHashState';
 import { SortableTh } from '../shared/SortableTh';
 
 export const BASELINE_TABS = ['dashboard', 'baselines', 'approvals'] as const;
 export type BaselineTab = (typeof BASELINE_TABS)[number];
 
 type FilterValues = Record<string, readonly string[]>;
+
+export const BASELINE_FILTERS = { os: ['windows', 'macos', 'linux'], state: ['active', 'inactive'] } as const;
+export const APPROVAL_FILTERS = { status: ['pending', 'approved', 'rejected', 'expired', 'consumed'] } as const;
+
+/** The tab with its search, filters and order: none of them names something of one organization. */
+export function baselineHashAcrossOrgSwitch(hash: string): string {
+  const kept = orgAgnosticListHash(hash, { tabs: BASELINE_TABS, filters: { ...BASELINE_FILTERS, ...APPROVAL_FILTERS } });
+  const list = { knownTabs: BASELINE_TABS };
+  return writeListHash(kept, { ...parseListHash(kept, list), sort: parseListHash(hash, list).sort }, list);
+}
 
 export interface ListColumns<Row, F extends FilterValues> {
   /** Hash key of each filter, with the values it can have. */

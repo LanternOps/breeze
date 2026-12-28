@@ -436,6 +436,7 @@ describe('BaselineApplyTab list of all requests', () => {
             request('b', { requestPayload: { deviceIds: ['d1', 'd2', 'd3'] } }),
             request('c', { expiresAt: '2020-01-01T00:00:00.000Z' }),
             request('a', { status: 'rejected' }),
+            request('d', { status: 'approved', expiresAt: '2020-01-01T00:00:00.000Z' }),
           ]
         : [],
     }));
@@ -447,7 +448,9 @@ describe('BaselineApplyTab list of all requests', () => {
     fireEvent.change(status, { target: { value: 'pending' } });
     expect(names()).toEqual(['Baseline b']);
     fireEvent.change(status, { target: { value: 'expired' } });
-    expect(names()).toEqual(['Baseline c']);
+    expect(names()).toEqual(['Baseline c', 'Baseline d']);
+    // The server refuses to apply a request that ran out, approved or not.
+    expect(screen.queryByRole('button', { name: 'Execute' })).toBeNull();
     expect(within(screen.getByRole('table')).queryByText('Pending')).toBeNull();
     expect(window.location.hash).toBe('#approvals&status=expired');
   });
@@ -455,7 +458,7 @@ describe('BaselineApplyTab list of all requests', () => {
   it('sorts by the number of devices and by baseline', async () => {
     render(<BaselineApplyTab mode="approvals-only" />);
     fireEvent.click(await screen.findByTestId('baseline-sort-baseline'));
-    expect(names()).toEqual(['Baseline a', 'Baseline b', 'Baseline c']);
+    expect(names()).toEqual(['Baseline a', 'Baseline b', 'Baseline c', 'Baseline d']);
     fireEvent.click(screen.getByTestId('baseline-sort-devices'));
     fireEvent.click(screen.getByTestId('baseline-sort-devices'));
     expect(names()[0]).toBe('Baseline b');
@@ -465,6 +468,8 @@ describe('BaselineApplyTab list of all requests', () => {
     window.location.hash = '#approvals&q=nothing-like-this';
     render(<BaselineApplyTab mode="approvals-only" />);
     fireEvent.click(await screen.findByTestId('baseline-approvals-no-match-clear-filters'));
-    expect(names()).toHaveLength(3);
+    expect(names()).toHaveLength(4);
+    // One organization is in view: its name is nothing to search by.
+    expect(screen.getByRole('textbox', { name: 'Search baseline or person' })).toBeInTheDocument();
   });
 });
