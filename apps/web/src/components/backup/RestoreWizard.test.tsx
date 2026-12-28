@@ -76,8 +76,7 @@ describe('RestoreWizard', () => {
         } else {
           click(/Complete copy/);
         }
-        click(/Review/i);
-        expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /5\. Review/i })).toBeDisabled();
         expect(posts()).toEqual([]);
         if (action === 'device') {
           await pickFile();
@@ -115,6 +114,55 @@ describe('RestoreWizard', () => {
       await act(async () => resolveList(makeJsonResponse({ data: [complete] })));
       expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent('Complete copy');
       expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+      expect(screen.getByTestId('restore-missing')).toHaveTextContent('Choose at least one file or folder to continue.');
+    });
+  });
+
+  describe('the steps (F27)', () => {
+    const step = (name: RegExp) => screen.getByRole('button', { name });
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/snapshots') {
+          return makeJsonResponse({ data: ['a', 'b'].map((id) => ({ id: `row-${id}`, jobId: `job-${id}`, label: `Copy ${id}`, deviceId: `dev-${id}`, deviceName: `SRV-${id}` })) });
+        }
+        if (url === '/backup/restore?limit=6') {
+          return makeJsonResponse({ data: [{ id: 'job', snapshotId: 'row-a', deviceId: 'dev-a', deviceName: 'SRV-a', restoreType: 'full', status: 'failed', createdAt: '2026-03-28T10:00:00.000Z', updatedAt: '2026-03-28T10:00:00.000Z' }] });
+        }
+        return makeJsonResponse({ data: [] });
+      });
+    });
+
+    it('open one after the other, and the reason stands beside Continue', async () => {
+      render(<RestoreWizard orgId="org-1" />);
+      const device = await screen.findByTestId('restore-device-select');
+      expect(step(/1\. /)).toHaveAttribute('aria-current', 'step');
+      for (const later of [/2\. /, /3\. /, /4\. /, /5\. /]) expect(step(later)).toBeDisabled();
+      expect(screen.getByTestId('restore-missing')).toHaveTextContent('Choose a snapshot to continue.');
+
+      fireEvent.change(device, { target: { value: 'dev-b' } });
+      expect(screen.queryByTestId('restore-missing')).toBeNull();
+      expect(step(/5\. /)).toBeEnabled();
+      fireEvent.click(step(/2\. /));
+      fireEvent.click(step(/Selective restore/i));
+      expect(step(/3\. /)).toBeEnabled();
+      expect(step(/4\. /)).toBeDisabled();
+      expect(step(/4\. /)).toHaveAttribute('title', 'Choose at least one file or folder to continue.');
+    });
+
+    it('takes a snapshot named by the backup job that made it (F41)', async () => {
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="job-b" />);
+      expect(await screen.findByTestId('restore-device-select')).toHaveValue('dev-b');
+      expect(screen.queryByTestId('restore-carried-snapshot-missing')).toBeNull();
+      fireEvent.click(step(/5\. /));
+      expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent('Copy b');
+    });
+
+    it('names the device of an earlier restore as a link to it, and its state in words (SF9)', async () => {
+      render(<RestoreWizard orgId="org-1" />);
+      const links = await screen.findAllByRole('link', { name: 'SRV-a' });
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(['/devices/dev-a', '/devices/dev-a']);
+      expect(screen.getByTestId('restore-history-status-job')).toHaveTextContent('Failed');
     });
   });
 
@@ -277,7 +325,7 @@ describe('RestoreWizard', () => {
 
     await screen.findByText('Restore Wizard');
     expect(await screen.findByText('Recent restore history')).toBeTruthy();
-    expect(screen.getByText('FRONT-DESK-01')).toBeTruthy();
+    expect(screen.getByTestId('restore-job-summary')).toHaveTextContent('FRONT-DESK-01');
     expect(screen.queryByText('restore-1')).toBeNull();
 
     for (let index = 0; index < 4; index += 1) {
@@ -291,7 +339,7 @@ describe('RestoreWizard', () => {
     expect(banner.textContent).toContain('Restore queued on RECEPTION-PC.');
     expect(banner.textContent).not.toContain('restore-2');
     expect(screen.getByText('Latest restore job')).toBeTruthy();
-    expect(screen.getByText(/pending/i)).toBeTruthy();
+    expect(screen.getByText('Queued')).toBeTruthy();
 
     // "View progress" takes the operator to the Latest restore job panel.
     fireEvent.click(screen.getByRole('button', { name: /View progress/i }));
@@ -992,7 +1040,7 @@ describe('RestoreWizard', () => {
     render(<RestoreWizard orgId="org-1" />);
 
     await screen.findByText('Latest restore job');
-    expect(screen.getAllByText('running').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Running').length).toBeGreaterThan(0);
     expect(screen.getByText('cmd-history-1')).toBeTruthy();
     expect(screen.getByText(/Target path: \/restore-target/i)).toBeTruthy();
   });
@@ -1085,11 +1133,10 @@ describe('RestoreWizard', () => {
     const input = screen.getByLabelText('Alternate path') as HTMLInputElement;
     expect(input.value).toBe('');
 
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
-    const start = screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /5\. Review/i })).toBeDisabled();
+    expect(screen.getByTestId('restore-missing')).toHaveTextContent('Enter a destination path to continue.');
 
-    fireEvent.click(screen.getByRole('button', { name: /Back/i }));
     fireEvent.change(screen.getByLabelText('Alternate path'), { target: { value: '/var/restore' } });
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
 
@@ -1344,10 +1391,9 @@ describe('RestoreWizard', () => {
     it('warns, and blocks Start until the operator confirms overwriting the originals', async () => {
       await chooseDestination('C:\\');
       expect(screen.getByTestId('restore-root-target-warning').textContent).toMatch(/original/i);
-      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
-      expect((screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
+      expect(screen.getByTestId('restore-missing')).toHaveTextContent('Confirm that the originals may be overwritten');
 
-      fireEvent.click(screen.getByRole('button', { name: /Back/i }));
       fireEvent.click(screen.getByTestId('restore-overwrite-originals'));
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
       expect(screen.getByTestId('restore-review-overwrites-originals')).toBeTruthy();
@@ -1365,8 +1411,7 @@ describe('RestoreWizard', () => {
       async (path) => {
         await chooseDestination(path);
         expect(screen.getByTestId('restore-root-target-warning')).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
-        expect((screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
       },
     );
 
@@ -1877,11 +1922,11 @@ describe('RestoreWizard', () => {
       const select = await screen.findByTestId('restore-device-select');
       fireEvent.change(select, { target: { value: 'dev-a' } });
 
-      for (let index = 0; index < 4; index += 1) {
+      for (let index = 0; index < 2; index += 1) {
         fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
       }
-      expect(screen.getByText('0 files selected')).toBeTruthy();
-      expect((screen.getByRole('button', { name: /Start restore/i }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId('restore-missing')).toHaveTextContent('Choose at least one file or folder to continue.');
+      expect(screen.getByRole('button', { name: /5\. Review/i })).toBeDisabled();
     });
 
     it('scopes to the device of a snapshot carried in from SnapshotBrowser', async () => {

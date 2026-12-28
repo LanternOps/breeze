@@ -1000,6 +1000,25 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
   });
 
+  it('keeps an emptied size empty and says what is missing instead of putting in another number (F46)', async () => {
+    mockWithSnapshots([windowsSnapshot]);
+    render(<VMRestoreWizard orgId="org-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Windows Server Snapshot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /4\. VM Specs/i }));
+    await waitFor(() => expect(screen.getByLabelText(/Memory/i)).toHaveValue(8192));
+    const missing = () => screen.queryByTestId('vm-restore-missing');
+    for (const [label, words] of [[/Memory/i, '512 MB of memory'], [/CPU/i, '1 CPU'], [/Disk/i, 'disk size']] as const) {
+      const field = screen.getByLabelText(label) as HTMLInputElement;
+      const before = field.value;
+      fireEvent.change(field, { target: { value: '' } });
+      expect(field).toHaveValue(null);
+      expect(missing()).toHaveTextContent(words);
+      expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
+      fireEvent.change(field, { target: { value: before } });
+      expect(missing()).toBeNull();
+    }
+  });
+
   it('never sends an odd hyperv.memoryMb (Hyper-V needs a multiple of 2 MB; the API refuses it)', async () => {
     mockWithSnapshots([windowsSnapshot]);
     render(<VMRestoreWizard orgId="org-1" />);

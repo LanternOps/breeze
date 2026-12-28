@@ -23,6 +23,9 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatBytes } from './backupDashboardHelpers';
 import { ErrorState } from '../shared/states/ErrorState';
+import { EntityLink } from '../shared/EntityLink';
+import { useStableT } from '@/lib/i18n/useStableT';
+import { jobStatusLabels, type JobStatus } from './backupJobFilterCatalog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import AlphaBadge from '../shared/AlphaBadge';
@@ -174,6 +177,17 @@ async function readApiError(response: Response, fallback: string): Promise<strin
   }
 }
 
+/** Snapshot, type, files, destination, review. */
+const LAST_STEP = 4;
+
+/** A link names a snapshot by its id, or by the backup job that made it. */
+const isSnapshotNamed = (id: string | undefined) => (snap: Snapshot): boolean =>
+  Boolean(id) && (snap.id === id || snap.jobId === id);
+
+function RestoreDeviceName({ job, name }: { job: RestoreJob; name: string }) {
+  return job.deviceId ? <EntityLink kind="device" id={job.deviceId} name={name} /> : <>{name}</>;
+}
+
 type RestoreWizardProps = {
   orgId: string;
   /**
@@ -186,7 +200,8 @@ type RestoreWizardProps = {
 };
 
 export default function RestoreWizard({ orgId, initialSnapshotId, initialSelectedPaths }: RestoreWizardProps) {
-  const { t } = useTranslation('backup');
+  const { t } = useTranslation(['backup', 'common']);
+  const stableT = useStableT(t);
   const [step, setStep] = useState(0);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   // The operator's pick. The EFFECTIVE selection (`snapshotId` below) is
@@ -240,7 +255,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   // rewrite the URL hash, which carries the backup dashboard's tab state.
   const latestRestoreRef = useRef<HTMLDivElement>(null);
 
-  const nextStep = () => setStep((prev) => Math.min(prev + 1, 4));
+  const nextStep = () => setStep((prev) => Math.min(prev + 1, LAST_STEP));
   const prevStep = () => setStep((prev) => Math.max(prev - 1, 0));
 
   const fetchSnapshots = useCallback(async () => {
@@ -249,18 +264,19 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
       setError(undefined);
       const response = await fetchWithAuth('/backup/snapshots');
       if (!response.ok) {
-        throw new Error('Failed to fetch snapshots');
+        throw new Error(`Snapshots: ${response.status}`);
       }
       const payload = await response.json();
       const data = payload?.data ?? payload ?? {};
       const snapshotList = Array.isArray(data) ? data : data.snapshots ?? [];
       setSnapshots(Array.isArray(snapshotList) ? snapshotList : []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      console.error('[RestoreWizard] snapshots:', err);
+      setError(stableT('restoreWizard.snapshotsLoadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [stableT]);
 
   const fetchRestoreHistory = useCallback(async () => {
     try {
@@ -284,13 +300,13 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   const fetchRestoreJob = useCallback(async (restoreId: string) => {
     const response = await fetchWithAuth(`/backup/restore/${restoreId}`);
     if (!response.ok) {
-      throw new Error(await readApiError(response, 'Failed to fetch restore job status'));
+      throw new Error(await readApiError(response, stableT('restoreWizard.jobRefreshFailed')));
     }
     const payload = await response.json();
     const data = payload?.data ?? payload;
     setRestoreJob(data as RestoreJob);
     return data as RestoreJob;
-  }, []);
+  }, [stableT]);
 
   useEffect(() => {
     fetchSnapshots();
@@ -310,7 +326,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   // snapshot would be silently substituted for the one the link named.
   const carriedSnapshotMissing = Boolean(initialSnapshotId)
     && !loading
-    && !snapshots.some((snap) => snap.id === initialSnapshotId);
+    && !snapshots.some(isSnapshotNamed(initialSnapshotId));
   // A carried link can be missing for many reasons. Only the detail endpoint
   // can distinguish an incomplete backup from a deleted or expired point.
   useEffect(() => {
@@ -334,7 +350,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
 
   const impliedDeviceKey = useMemo(() => {
     if (initialSnapshotId) {
-      const carried = snapshots.find((snap) => snap.id === initialSnapshotId);
+      const carried = snapshots.find(isSnapshotNamed(initialSnapshotId));
       return carried ? snapshotDeviceKey(carried) : null;
     }
     return deviceGroups.length === 1 ? deviceGroups[0].key : null;
@@ -347,7 +363,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   const selectedSnapshot = useMemo(() => {
     const group = deviceGroups.find((candidate) => candidate.key === deviceKey);
     if (!group) return undefined;
-    return group.snapshots.find((snap) => snap.id === pickedSnapshotId) ?? group.snapshots[0];
+    return group.snapshots.find(isSnapshotNamed(pickedSnapshotId)) ?? group.snapshots[0];
   }, [deviceGroups, deviceKey, pickedSnapshotId]);
   const snapshotId = selectedSnapshot?.id ?? '';
   const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
@@ -522,11 +538,11 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
           }
         })
         .catch((err) => {
-          setRestoreError(err instanceof Error ? err.message : 'Failed to refresh restore job');
+          setRestoreError(err instanceof Error ? err.message : stableT('restoreWizard.jobRefreshFailed'));
         });
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [activeRestore?.id, fetchRestoreHistory, fetchRestoreJob]);
+  }, [activeRestore?.id, fetchRestoreHistory, fetchRestoreJob, stableT]);
 
   // A backup without an integrity attestation is restored only after the
   // operator confirms it (two-factor when enabled); the server asks for it.
@@ -621,6 +637,27 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     // Every other failure was surfaced by submitRestore itself.
     void runWithStepUp(submitRestore).catch(() => undefined);
   }, [runWithStepUp, submitRestore]);
+
+  // What each step still needs. The ones after it stay closed until it is there.
+  const missingIn = (index: number): string | null => {
+    if (index === 0 && !selectedSnapshot) return t('vMRestoreWizard.chooseASnapshotToContinue');
+    if (index === 2 && restoreType === 'selective' && selectedFiles.size === 0) return t('restoreWizard.filesRequired');
+    if (index === 3 && destination === 'alternate' && !alternatePath.trim()) return t('restoreWizard.alternatePathRequired');
+    if (index === 3 && rootTargetUnconfirmed) return t('restoreWizard.overwriteConfirmationRequired');
+    return null;
+  };
+  /** The first choice missing before a step; null when it can be opened. */
+  const missingBefore = (index: number): string | null =>
+    Array.from({ length: index }, (_, earlier) => missingIn(earlier)).find((reason) => reason !== null) ?? null;
+  const missing = step === LAST_STEP ? missingBefore(LAST_STEP) : missingIn(step);
+  const startBlocked = missing ?? (unanswered && !restoring ? t('restoreWizard.earlierRestoreUnanswered') : null);
+
+  const jobStatuses = jobStatusLabels(t);
+  const restoreStatus = (status: string): string => {
+    const code = status.toLowerCase();
+    if (code === 'pending') return jobStatuses.queued;
+    return code in jobStatuses ? jobStatuses[code as JobStatus] : status.replaceAll('_', ' ');
+  };
 
   // A new restore has no device name before the first poll; its snapshot has.
   const restoreDevice = (job: RestoreJob | null): string => {
@@ -738,8 +775,11 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                 type="button"
                 key={label}
                 onClick={() => setStep(index)}
+                disabled={index > step && missingBefore(index) !== null}
+                title={index > step ? missingBefore(index) ?? undefined : undefined}
+                aria-current={index === step ? 'step' : undefined}
                 className={cn(
-                  'rounded-full border px-4 py-1.5 text-xs font-semibold uppercase tracking-wide transition-colors',
+                  'disabled:cursor-not-allowed disabled:opacity-50 rounded-full border px-4 py-1.5 text-xs font-semibold uppercase tracking-wide transition-colors',
                   index === step
                     ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-muted bg-muted/30 text-muted-foreground hover:text-foreground'
@@ -971,9 +1011,6 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                       setOverwriteOriginals(false);
                     }}
                   />
-                  {!alternatePath.trim() && (
-                    <p className="text-xs text-muted-foreground">{t('restoreWizard.alternatePathRequired')}</p>
-                  )}
                   <p className="text-xs text-muted-foreground">{t('restoreWizard.alternatePathLayoutHint')}</p>
                   {alternateIsRoot && (
                     <div
@@ -1093,10 +1130,13 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
             <ArrowLeft className="h-4 w-4" />
             {t('restoreWizard.back')} </button>
           <div className="flex items-center gap-2">
-            {step < 4 ? (
+            {(step < LAST_STEP ? missing : startBlocked) && (
+              <p data-testid="restore-missing" className="text-xs text-muted-foreground">{step < LAST_STEP ? missing : startBlocked}</p>
+            )}
+            {step < LAST_STEP ? (
               <button
                 onClick={nextStep}
-                disabled={step === 0 && !selectedSnapshot}
+                disabled={missing !== null}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {t('restoreWizard.continue')} <ArrowRight className="h-4 w-4" />
@@ -1104,14 +1144,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
             ) : (
               <button
                 onClick={handleRestore}
-                disabled={
-                  restoring ||
-                  unanswered !== null ||
-                  !selectedSnapshot ||
-                  (restoreType === 'selective' && selectedFiles.size === 0) ||
-                  (destination === 'alternate' && !alternatePath.trim()) ||
-                  rootTargetUnconfirmed
-                }
+                disabled={restoring || unanswered !== null || missing !== null}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {restoring ? t('vMRestoreWizard.starting') : t('restoreWizard.startRestore')}
@@ -1185,7 +1218,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                   <div className="rounded-md border bg-muted/20 p-4">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('restoreWizard.status')}</p>
-                    <p className="mt-2 text-sm font-semibold capitalize text-foreground">{latestKnownRestore.status}</p>
+                    <p className="mt-2 text-sm font-semibold text-foreground">{restoreStatus(`${latestKnownRestore.status}`)}</p>
                   </div>
                   <div className="rounded-md border bg-muted/20 p-4">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('restoreWizard.created')}</p>
@@ -1233,7 +1266,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                   <div className="rounded-md border border-dashed bg-muted/20 p-4">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('restoreWizard.commandTarget')}</p>
                     <p data-testid="restore-job-summary" className="mt-2 text-sm font-semibold text-foreground">
-                      {restoreDevice(latestKnownRestore)} · {restoreKindLabel(latestKnownRestore)}
+                      <RestoreDeviceName job={latestKnownRestore} name={restoreDevice(latestKnownRestore)} /> · {restoreKindLabel(latestKnownRestore)}
                     </p>
                     <p className="mt-1 text-xs text-foreground">{t('restoreWizard.targetPath')} {latestKnownRestore.targetPath ?? t('restoreWizard.stagingFolder')}</p>
                     {latestKnownRestore.restoredTo ? (
@@ -1290,7 +1323,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-foreground">
-                            {restoreDevice(job)}
+                            <RestoreDeviceName job={job} name={restoreDevice(job)} />
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {restoreKindLabel(job)} · {formatTimestamp(job.createdAt)}
@@ -1299,10 +1332,10 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                         <span
                           data-testid={`restore-history-status-${job.id}`}
                           data-tone={tone}
-                          className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium capitalize', toneClass)}
+                          className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium', toneClass)}
                         >
                           <ToneIcon className="h-3.5 w-3.5" />
-                          {`${job.status}`.replaceAll('_', ' ')}
+                          {restoreStatus(`${job.status}`)}
                         </span>
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

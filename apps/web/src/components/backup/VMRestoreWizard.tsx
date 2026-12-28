@@ -472,6 +472,17 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   // off. A host is asked for on the step that picks it, and on Review.
   const missingChoice = (): string | null => {
     if (!selectedSnapshot) return t('vMRestoreWizard.chooseASnapshotToContinue');
+    return missingTarget() ?? missingSize();
+  };
+  const missingSize = (): string | null => {
+    // A rebuild without its own Hyper-V machine takes no size.
+    if ((step !== 'specs' && step !== 'review') || (mode === 'rebuild' && !hypervRequested)) return null;
+    const atLeast = (value: number, least: number) => Number.isInteger(value) && value >= least;
+    if (!atLeast(memoryMB, 512) || !atLeast(cpuCount, 1)) return t('vMRestoreWizard.enterSpecsToContinue');
+    const leastDisk = mode === 'instant' ? 10 : 1;
+    return mode === 'rebuild' || atLeast(diskGB, leastDisk) ? null : t('vMRestoreWizard.enterDiskToContinue', { size: leastDisk });
+  };
+  const missingTarget = (): string | null => {
     if (mode === 'rebuild') {
       if (step !== 'mode' && step !== 'review') return null;
       if (!rebuildHostDeviceId) return t('vMRestoreWizard.chooseARebuildHostToContinue');

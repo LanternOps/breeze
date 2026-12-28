@@ -151,6 +151,8 @@ export type RestoreSnapshot = {
   seedProtectedSince?: string | null;
   coverageKind?: string | null;
   id: string;
+  /** The backup job that made it. */
+  jobId?: string | null;
   label: string | null;
   deviceId?: string | null;
   deviceName?: string | null;
