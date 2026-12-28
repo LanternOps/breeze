@@ -8351,8 +8351,8 @@
       "noUndo": "No hay una acción única que deshaga esto."
     },
     "keys": {
-      "heading": "Claves de API activas que creó la persona ({{total}})",
-      "note": "Esta lista no distingue qué claves pertenecen a un principal de servicio. Esas siguen funcionando; las demás se revocan.",
+      "revoked": "Claves de API activas que el cambio revoca ({{total}})",
+      "kept": "Claves activas de principales de servicio que creó la persona y que siguen funcionando ({{total}})",
       "error": "No se pudieron cargar las claves de API activas que creó la persona, por lo que no aparecen aquí."
     },
     "noFactor": "Este cambio requiere una app de autenticación o una llave de acceso en su propia cuenta, y no tiene ninguna de las dos. Configure una e intente de nuevo.",
