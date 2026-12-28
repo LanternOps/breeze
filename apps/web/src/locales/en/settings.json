@@ -8391,8 +8391,8 @@
       "noUndo": "There is no single step that undoes this."
     },
     "keys": {
-      "heading": "Active API keys they created ({{total}})",
-      "note": "This list can't tell which keys belong to a service principal. Those keep working; the others are revoked.",
+      "revoked": "Active API keys the move revokes ({{total}})",
+      "kept": "Active service principal keys they created, which keep working ({{total}})",
       "error": "The active API keys they created could not be loaded, so they are not listed here."
     },
     "noFactor": "This move needs an authenticator app or a passkey on your own account, and it has neither. Set one up, then try again.",

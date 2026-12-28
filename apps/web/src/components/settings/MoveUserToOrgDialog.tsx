@@ -30,7 +30,15 @@ export interface MoveUserToOrgDialogProps {
 }
 
 interface OrgRow { id: string; name: string; status: string }
-interface ApiKeyRow { id: string; name: string; keyPrefix: string; orgName: string | null; createdBy: string }
+interface ApiKeyRow {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  orgName: string | null;
+  createdBy: string;
+  /** The move revokes the person's own keys (`human`); those of a service principal stay. */
+  principalType: 'human' | 'service';
+}
 interface Refusal { message: string; code?: string; body?: unknown }
 
 /** The organizations that can take a member now; the server refuses the others. */
@@ -127,6 +135,13 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
     );
     return (all ?? []).filter((key) => key.createdBy === user.id);
   });
+
+  const kept = (keys.data ?? []).filter((key) => key.principalType === 'service');
+  const revoked = (keys.data ?? []).filter((key) => key.principalType !== 'service');
+  const keyGroups = [
+    { testId: 'move-user-keys-revoked', heading: t('moveUserToOrg.keys.revoked', { total: revoked.length }), rows: revoked },
+    { testId: 'move-user-keys-kept', heading: t('moveUserToOrg.keys.kept', { total: kept.length }), rows: kept },
+  ].filter((group) => group.rows.length > 0);
 
   const role = roles.data?.find((r) => r.id === roleId);
   const missing = [
@@ -427,20 +442,19 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
                       onRetry={keys.reload}
                     />
                   )}
-                  {keys.data && keys.data.length > 0 && (
-                    <div data-testid="move-user-keys" className="space-y-1 border-t border-warning/40 pt-2">
-                      <p className="font-medium">{t('moveUserToOrg.keys.heading', { total: keys.data.length })}</p>
+                  {keyGroups.map((group) => (
+                    <div key={group.testId} data-testid={group.testId} className="space-y-1 border-t border-warning/40 pt-2">
+                      <p className="font-medium">{group.heading}</p>
                       <ul className="max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5">
-                        {keys.data.map((key) => (
+                        {group.rows.map((key) => (
                           <li key={key.id} className="break-words">
                             {key.name} <code className="font-mono text-xs">{key.keyPrefix}</code>
                             {key.orgName ? ` · ${key.orgName}` : ''}
                           </li>
                         ))}
                       </ul>
-                      <p className="text-xs">{t('moveUserToOrg.keys.note')}</p>
                     </div>
-                  )}
+                  ))}
                 </section>
               </>
             )}
