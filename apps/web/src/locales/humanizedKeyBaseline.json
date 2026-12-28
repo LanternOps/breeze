@@ -2367,7 +2367,6 @@
   "policies.software.softwareCatalog.setupNeeded",
   "policies.software.softwareCatalog.softwareDeployment",
   "policies.software.softwareCatalog.softwareLibrary",
-  "policies.software.softwareCatalog.thisRemoves",
   "policies.software.softwareCatalog.unknownVendor",
   "policies.software.softwareCatalog.uploadInstallerToEnableDeploy",
   "policies.software.softwareInventory.clearStatus",

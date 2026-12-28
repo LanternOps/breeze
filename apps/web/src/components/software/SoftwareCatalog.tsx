@@ -7,18 +7,19 @@ import {
   Plus,
   Trash2,
   Pencil,
-  Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { useHashState } from "@/lib/useHashState";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Dialog } from "../shared/Dialog";
+import { PageHeader } from "../shared/PageHeader";
 import { ScopeBadge } from "../shared/ScopeBadge";
 import { FilterSelect } from "../shared/FilterSelect";
 import { ListPager } from "../shared/list/ListPager";
 import { useKnownTotal } from "../shared/list/useKnownTotal";
-import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from "../shared/states";
+import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromThrown, readBody, useRead } from "../shared/states";
 import DeploymentWizard from "./DeploymentWizard";
 import DeploymentList from "./DeploymentList";
 import DeploymentSummaryCards from "./DeploymentSummaryCards";
@@ -51,6 +52,15 @@ import type { DeviceListQuery, ListPageSize } from "@breeze/shared";
 import { deviceActionFor } from "../devices/list/deviceActions";
 import { resolveMatchingTargets } from "../devices/list/deviceListTargets";
 import { MatchingConfirmDialog } from "../devices/list/MatchingConfirmDialog";
+import {
+  FIRST_CATALOG_VIEW,
+  SOURCE_FILTERS,
+  catalogHash,
+  isSourceFilter,
+  parseCatalogHash,
+  type CatalogListView,
+  type SourceFilter,
+} from "./catalogLinks";
 import { DEPLOYMENT_LIST_TAB, deploymentHash, fleetRequestHash, parseDeploymentsTarget, type DeploymentTarget } from "./deploymentLinks";
 import { showToast } from "../shared/Toast";
 import { applyOrgSwitch, consumeSwitchToast } from "../../lib/orgSwitch";
@@ -103,7 +113,9 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
   item.integrationProvider === "sentinelone" && (item.versionCount ?? 0) === 0;
 /**
  * Hash grammar for /software (URL state lives in the hash per repo convention):
- *   (empty) | #catalog     → Catalog tab (default)
+ *   (empty) | #catalog[&source=…][&search=…][&category=…][&package=<id>[&packageTab=versions]]
+ *                          → Catalog tab (default), with its filters and the open
+ *                            package (`catalogLinks.ts`)
  *   #deployments[&status=…][&type=…][&from=…][&to=…][&page=…]
  *                          → Deployments tab: summary cards + deployment list, with
  *                            the list's filters and page (`deploymentLinks.ts`)
@@ -125,25 +137,12 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  *                            before the reference form; up to 200 ids).
  *   #deploy=<id>&org=<org> → the same, from a device's record: switches the
  *                            header to the device's organization first.
- *   #versions=<catalogId>  → consumed once the catalog has loaded (#6960):
- *                            opens that package on its Versions tab (the
- *                            Security Agents "upload the SentinelOne MSI" deep
- *                            link), then the hash is cleared the same way.
+ *   #versions=<catalogId>  → that package on its Versions tab (the Security
+ *                            Agents "upload the SentinelOne MSI" link, #6960)
  */
 type CatalogView =
-  | { tab: "catalog"; source?: SourceFilter }
+  | ({ tab: "catalog" } & CatalogListView)
   | ({ tab: "deployments" } & Partial<DeploymentTarget>);
-
-/**
- * Where a library entry's install comes from (`source` of GET /software/catalog):
- * winget / Homebrew, or an uploaded or URL-hosted installer. An entry can have
- * several. Hash form: `#catalog&source=winget` (also accepted bare: `#source=winget`).
- */
-const SOURCE_FILTERS = ["winget", "brew", "installer"] as const;
-type SourceFilter = (typeof SOURCE_FILTERS)[number];
-
-const isSourceFilter = (v: string): v is SourceFilter =>
-  (SOURCE_FILTERS as readonly string[]).includes(v);
 
 const SOURCE_LABEL_KEYS: Record<SourceFilter, string> = {
   winget: "policies:software.softwareCatalog.sourceWinget",
@@ -152,18 +151,11 @@ const SOURCE_LABEL_KEYS: Record<SourceFilter, string> = {
 };
 
 function parseCatalogView(hash: string): CatalogView | undefined {
-  const tokens = hash.split("&");
-  if (tokens[0] === "catalog" || tokens[0]?.startsWith("source=")) {
-    const source = tokens
-      .find((t) => t.startsWith("source="))
-      ?.slice("source=".length);
-    return source && isSourceFilter(source)
-      ? { tab: "catalog", source }
-      : { tab: "catalog" };
-  }
-  if (tokens[0] === DEPLOYMENT_LIST_TAB) return { tab: "deployments" };
+  if (hash.split("&")[0] === DEPLOYMENT_LIST_TAB) return { tab: "deployments" };
   const target = parseDeploymentsTarget(hash);
   if (target) return { tab: "deployments", ...target };
+  const catalog = parseCatalogHash(hash);
+  if (catalog) return { tab: "catalog", ...catalog };
   return undefined;
 }
 const categoryStyles: Record<string, string> = {
@@ -241,17 +233,13 @@ async function readLibrary(url: string): Promise<LibraryAnswer> {
 
 export default function SoftwareCatalog() {
   useTranslation("policies");
-  useTranslation("policies");
   const { t: tDevices } = useTranslation("devices");
   const { can, permissions } = usePermissions();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
-  const [query, setQuery] = useState("");
-  // The search that was sent: the typed text once typing pauses.
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState<string>("all");
-  const [selectedSoftware, setSelectedSoftware] = useState<SoftwareItem | null>(
-    null,
-  );
+  // What is typed over the search of the address, until typing pauses.
+  const [draft, setDraft] = useState<{ text: string; over: string } | null>(null);
+  // The package that was opened, once it is read; the address says whether it is open.
+  const [openedPackage, setOpenedPackage] = useState<SoftwareItem | null>(null);
   // #6958: Breeze-pinned built-ins panel (partner scope only) and its rows,
   // which the keyed-card detail reads for required variables / uninstall.
   const { isPartnerScope } = useDefaultOwnerScope();
@@ -266,15 +254,36 @@ export default function SoftwareCatalog() {
     string[] | undefined
   >();
   const [showAddModal, setShowAddModal] = useState(false);
-  const [detailTab, setDetailTab] = useState<"details" | "versions">("details");
   const [confirmDelete, setConfirmDelete] = useState<SoftwareItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   // Catalog vs. Deployments tab (+ selected deployment), driven by the URL
   // hash so deep links and back/forward work (see parseCatalogView).
   const [view, setView] = useHashState<CatalogView>(
-    { tab: "catalog" },
+    { tab: "catalog", ...FIRST_CATALOG_VIEW },
     parseCatalogView,
   );
+  // The library as it was left, also while the deployments are on screen.
+  const lastCatalogView = useRef<CatalogListView>(FIRST_CATALOG_VIEW);
+  if (view.tab === "catalog") lastCatalogView.current = view;
+  const { source: sourceFilter, search, category, packageTab } = lastCatalogView.current;
+  const openPackageId = view.tab === "catalog" ? view.packageId : undefined;
+  const selectedSoftware = openedPackage && openedPackage.id === openPackageId ? openedPackage : null;
+  /** Changes the library's address. `push`: Back returns to how it was before. */
+  const changeCatalog = useCallback((change: Partial<CatalogListView>, { push = false } = {}) => {
+    const { source, search, category, packageId, packageTab } = {
+      ...(parseCatalogHash(window.location.hash) ?? lastCatalogView.current),
+      ...change,
+    };
+    const next = { source, search, category, packageId, packageTab };
+    if (push) window.location.hash = catalogHash(next);
+    else replaceUrl(window.location.pathname + window.location.search + catalogHash(next));
+    setView({ tab: "catalog", ...next });
+  }, [setView]);
+  const openPackage = (item: SoftwareItem) => {
+    setOpenedPackage(item);
+    changeCatalog({ packageId: item.id, packageTab: "details" }, { push: true });
+  };
+  const closePackage = () => changeCatalog({ packageId: undefined, packageTab: "details" });
   const openDeploy = (item?: SoftwareItem) => {
     setDeployPackage(item && { id: item.id, name: item.name });
     setDeployDeviceIds(undefined);
@@ -286,8 +295,13 @@ export default function SoftwareCatalog() {
     setDeployDeviceIds(undefined);
   };
   const selectTab = (next: "catalog" | "deployments") => {
-    if (typeof window !== "undefined") window.location.hash = next;
-    setView(next === "catalog" ? { tab: "catalog" } : { tab: "deployments" });
+    if (next === "catalog") {
+      if (view.tab === "catalog") return;
+      changeCatalog({ packageId: undefined, packageTab: "details" }, { push: true });
+      return;
+    }
+    window.location.hash = next;
+    setView({ tab: "deployments" });
   };
   // The list as it was left, with its filters and page: Back returns to it.
   const listHash = useRef<string>(DEPLOYMENT_LIST_TAB);
@@ -407,13 +421,18 @@ export default function SoftwareCatalog() {
       },
     );
   }, [matchingHandoff, deployPermitted, deployAction]);
-  const sourceFilter = view.tab === "catalog" ? view.source : undefined;
+  // The typed text, unless the address has moved on to another search since.
+  const query = draft && draft.over === search ? draft.text : search;
+  const onCatalog = view.tab === "catalog";
   useEffect(() => {
     const typed = query.trim();
-    if (typed === search) return undefined;
-    const timer = setTimeout(() => setSearch(typed), typed ? SEARCH_DEBOUNCE_MS : 0);
+    if (typed === search || !onCatalog) return undefined;
+    const timer = setTimeout(() => {
+      setDraft({ text: query, over: typed });
+      changeCatalog({ search: typed });
+    }, typed ? SEARCH_DEBOUNCE_MS : 0);
     return () => clearTimeout(timer);
-  }, [query, search]);
+  }, [query, search, onCatalog, changeCatalog]);
   const filters = {
     ...(search ? { search } : {}),
     ...(category !== "all" ? { category } : {}),
@@ -500,69 +519,59 @@ export default function SoftwareCatalog() {
     const fields = editedFields(row);
     const over = library.data;
     setEdits((prev) => ({ over, byId: { ...(prev.over === over ? prev.byId : {}), [id]: fields } }));
-    setSelectedSoftware((prev) => (prev?.id === id ? { ...prev, ...fields } : prev));
+    setOpenedPackage((prev) => (prev?.id === id ? { ...prev, ...fields } : prev));
     setDeployPackage((prev) => (prev?.id === id ? { id, name: fields.name } : prev));
     setChangedPackage({ id, name: fields.name, vendor: fields.vendor });
     setEditing(null);
     rereadLibrary();
   };
   const librarySettled = library.data !== null || library.error !== null;
-  // #6960: consume #versions=<catalogId> once the catalog is loaded — open that
-  // package on its Versions tab (an unknown id opens nothing), then clear the
-  // hash so a refresh doesn't re-open it.
+  const libraryItems = useRef(items);
+  libraryItems.current = items;
+  // An address that names a package, e.g. after a reload: the row of the list,
+  // else read by its id, because the list is one page of the library.
   useEffect(() => {
-    if (!librarySettled) return;
-    const consumeVersionsHash = () => {
-      const raw = window.location.hash.replace(/^#/, "");
-      if (!raw.startsWith("versions=")) return;
-      const id = raw.slice("versions=".length);
-      replaceUrl(window.location.pathname + window.location.search);
-      const open = (item: SoftwareItem) => {
-        setDetailTab("versions");
-        setSelectedSoftware(item);
-      };
-      const loaded = items?.find((candidate) => candidate.id === id);
-      if (loaded) {
-        open(loaded);
-        return;
-      }
-      // The list is one page: fetch a package outside it by id. An unknown or
-      // inaccessible id opens nothing.
-      if (!id) return;
-      void (async () => {
-        try {
-          const response = await fetchWithAuth(`/software/catalog/${encodeURIComponent(id)}`);
-          if (!response.ok) return;
-          const payload = (await response.json()) as { data?: unknown };
-          if (payload?.data && typeof payload.data === "object") {
-            open(toSoftwareItem(payload.data as Record<string, unknown>));
-          }
-        } catch (err) {
-          console.warn("[software] could not open the package from the #versions link", err);
+    if (!openPackageId) {
+      setOpenedPackage(null);
+      return undefined;
+    }
+    if (openedPackage?.id === openPackageId || !librarySettled) return undefined;
+    const loaded = libraryItems.current?.find((item) => item.id === openPackageId);
+    if (loaded) {
+      setOpenedPackage(loaded);
+      return undefined;
+    }
+    let live = true;
+    void (async () => {
+      try {
+        const response = await fetchWithAuth(`/software/catalog/${encodeURIComponent(openPackageId)}`);
+        if (!live) return;
+        if (response.status === 404) {
+          showToast({ type: "warning", message: i18n.t("policies:software.softwareCatalog.packageGone") });
+          changeCatalog({ packageId: undefined, packageTab: "details" });
+          return;
         }
-      })();
+        const body = await readBody<{ data?: unknown }>(response);
+        if (!body?.data || typeof body.data !== "object") throw new Error("software package: malformed response");
+        if (live) setOpenedPackage(toSoftwareItem(body.data as Record<string, unknown>));
+      } catch (err) {
+        // Null: the session ended and the auth redirect takes over.
+        if (!live || !loadErrorFromThrown(err)) return;
+        showToast({ type: "error", message: i18n.t("policies:software.softwareCatalog.packageNotLoaded") });
+      }
+    })();
+    return () => {
+      live = false;
     };
-    consumeVersionsHash();
-    window.addEventListener("hashchange", consumeVersionsHash);
-    return () => window.removeEventListener("hashchange", consumeVersionsHash);
-  }, [librarySettled, items]);
+  }, [openPackageId, openedPackage?.id, librarySettled, changeCatalog]);
   // A chosen category stays on offer, so that the user can see why the list is empty.
   const categories = useMemo(
     () => Array.from(new Set([...(facts.data?.categories ?? []), ...(category === "all" ? [] : [category])])),
     [facts.data, category],
   );
-  const selectSource = (next: string) => {
-    const source = isSourceFilter(next) ? next : undefined;
-    if (typeof window !== "undefined")
-      window.location.hash = source ? `catalog&source=${source}` : "catalog";
-    setView({ tab: "catalog", source });
-  };
-
   const clearFilters = () => {
-    setQuery("");
-    setSearch("");
-    setCategory("all");
-    if (sourceFilter) selectSource("all");
+    setDraft(null);
+    changeCatalog({ source: undefined, search: "", category: "all" }, { push: true });
   };
   // Built-in EDR readiness: one fetch per present provider (there's one
   // integration per partner), shared by the cards and the detail panel.
@@ -594,9 +603,8 @@ export default function SoftwareCatalog() {
   const handleCreated = (pkg: CreatedPackage) => {
     // The package has its place in the order of the names, often on another
     // page: search for it, so that it is on screen.
-    clearFilters();
-    setQuery(pkg.name);
-    setSearch(pkg.name.trim());
+    setDraft(null);
+    changeCatalog({ ...FIRST_CATALOG_VIEW, source: undefined, packageId: undefined, search: pkg.name.trim() });
     rereadLibrary();
     setShowAddModal(false);
   };
@@ -615,12 +623,12 @@ export default function SoftwareCatalog() {
         errorFallback: i18n.t(
           "policies:software.softwareCatalog.failedToDeletePackage",
         ),
-        successMessage: `Deleted "${item.name}"`,
+        successMessage: i18n.t("policies:software.softwareCatalog.packageDeleted", { name: item.name }),
       });
       setDeletedIds((prev) => new Set(prev).add(item.id));
       rereadLibrary();
       setConfirmDelete(null);
-      setSelectedSoftware((prev) => (prev?.id === item.id ? null : prev));
+      if (parseCatalogHash(window.location.hash)?.packageId === item.id) closePackage();
     } catch (err) {
       handleActionError(
         err,
@@ -648,45 +656,43 @@ export default function SoftwareCatalog() {
   ];
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            {i18n.t("policies:software.softwareCatalog.softwareLibrary")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {i18n.t(
-              "policies:software.softwareCatalog.browseAndDeployApprovedSoftwarePackages",
-            )}
-          </p>
-          <p
-            data-testid="software-library-scope-note"
-            className="mt-1 max-w-3xl text-xs text-muted-foreground"
-          >
-            {i18n.t("policies:software.softwareCatalog.libraryScopeNote")}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {canWrite && (
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
-          >
-            <Plus className="h-4 w-4" />
-            {i18n.t("policies:software.softwareCatalog.addPackage")}
-          </button>
+      <div>
+        <PageHeader
+          title={i18n.t("policies:software.softwareCatalog.softwareLibrary")}
+          description={i18n.t(
+            "policies:software.softwareCatalog.browseAndDeployApprovedSoftwarePackages",
           )}
-          {canDeploy && (
-          <button
-            type="button"
-            onClick={() => openDeploy(undefined)}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
-          >
-            <Rocket className="h-4 w-4" />
-            {i18n.t("policies:software.softwareCatalog.bulkDeploy")}
-          </button>
-          )}
-        </div>
+          actions={
+            <>
+              {canWrite && (
+              <button
+                type="button"
+                onClick={() => setShowAddModal(true)}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+              >
+                <Plus className="h-4 w-4" />
+                {i18n.t("policies:software.softwareCatalog.addPackage")}
+              </button>
+              )}
+              {canDeploy && (
+              <button
+                type="button"
+                onClick={() => openDeploy(undefined)}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+              >
+                <Rocket className="h-4 w-4" />
+                {i18n.t("policies:software.softwareCatalog.bulkDeploy")}
+              </button>
+              )}
+            </>
+          }
+        />
+        <p
+          data-testid="software-library-scope-note"
+          className="mt-1 max-w-3xl text-xs text-muted-foreground"
+        >
+          {i18n.t("policies:software.softwareCatalog.libraryScopeNote")}
+        </p>
       </div>
 
       {/* Catalog | Deployments tab bar (styling per SoftwarePage's tabs). */}
@@ -746,7 +752,7 @@ export default function SoftwareCatalog() {
               "policies:software.softwareCatalog.searchSoftwareVendor",
             )}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => setDraft({ text: event.target.value, over: search })}
             aria-label={i18n.t("policies:software.softwareCatalog.searchSoftwareVendor")}
             className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
@@ -754,7 +760,7 @@ export default function SoftwareCatalog() {
         <FilterSelect
           label={i18n.t("policies:software.softwareCatalog.categoryFilterLabel")}
           value={category}
-          onChange={(event) => setCategory(event.target.value)}
+          onChange={(event) => changeCatalog({ category: event.target.value }, { push: true })}
           className="w-full sm:w-56"
         >
           <option value="all">
@@ -769,7 +775,10 @@ export default function SoftwareCatalog() {
         <FilterSelect
           label={i18n.t("policies:software.softwareCatalog.sourceFilterLabel")}
           value={sourceFilter ?? "all"}
-          onChange={(event) => selectSource(event.target.value)}
+          onChange={(event) => changeCatalog(
+            { source: isSourceFilter(event.target.value) ? event.target.value : undefined },
+            { push: true },
+          )}
           className="w-full sm:w-56"
         >
           <option value="all">
@@ -828,15 +837,9 @@ export default function SoftwareCatalog() {
               className="group flex flex-col rounded-lg border bg-card p-5 shadow-xs transition hover:-translate-y-1 hover:shadow-md"
               role="button"
               tabIndex={0}
-              onClick={() => {
-                setDetailTab("details");
-                setSelectedSoftware(item);
-              }}
+              onClick={() => openPackage(item)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  setDetailTab("details");
-                  setSelectedSoftware(item);
-                }
+                if (event.key === "Enter" || event.key === " ") openPackage(item);
               }}
             >
               <div className="flex items-start justify-between gap-3">
@@ -1005,7 +1008,7 @@ export default function SoftwareCatalog() {
       {selectedSoftware && (
         <Dialog
           open={!!selectedSoftware}
-          onClose={() => setSelectedSoftware(null)}
+          onClose={closePackage}
           title={selectedSoftware.name}
           labelledBy="software-detail-title"
           maxWidth="4xl"
@@ -1062,7 +1065,7 @@ export default function SoftwareCatalog() {
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedSoftware(null)}
+                onClick={closePackage}
                 aria-label={i18n.t("common:actions.close")}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-md border bg-background hover:bg-muted"
               >
@@ -1073,10 +1076,10 @@ export default function SoftwareCatalog() {
             <div className="mt-4 flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setDetailTab("details")}
+                onClick={() => changeCatalog({ packageTab: "details" })}
                 className={cn(
                   "px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors",
-                  detailTab === "details"
+                  packageTab === "details"
                     ? "border-primary text-primary"
                     : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
@@ -1085,10 +1088,10 @@ export default function SoftwareCatalog() {
               </button>
               <button
                 type="button"
-                onClick={() => setDetailTab("versions")}
+                onClick={() => changeCatalog({ packageTab: "versions" })}
                 className={cn(
                   "px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors",
-                  detailTab === "versions"
+                  packageTab === "versions"
                     ? "border-primary text-primary"
                     : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
@@ -1100,13 +1103,13 @@ export default function SoftwareCatalog() {
 
           {/* Scrollable body */}
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            {detailTab === "details" &&
+            {packageTab === "details" &&
               (isIntegrationProvider(selectedSoftware.integrationProvider) ? (
                 <BuiltinPackageDetail
                   provider={selectedSoftware.integrationProvider}
                   readiness={readinessMap[selectedSoftware.integrationProvider]}
                   onDeploy={canDeploy ? () => {
-                    setSelectedSoftware(null);
+                    closePackage();
                     openDeploy(selectedSoftware);
                   } : undefined}
                 />
@@ -1116,7 +1119,7 @@ export default function SoftwareCatalog() {
                     (row) => row.key === selectedSoftware.builtinPackageKey,
                   )}
                   onDeploy={canDeploy ? () => {
-                    setSelectedSoftware(null);
+                    closePackage();
                     openDeploy(selectedSoftware);
                   } : undefined}
                 />
@@ -1169,7 +1172,7 @@ export default function SoftwareCatalog() {
                     <button
                       type="button"
                       onClick={() => {
-                        setSelectedSoftware(null);
+                        closePackage();
                         openDeploy(selectedSoftware);
                       }}
                       className="ml-auto inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -1181,8 +1184,9 @@ export default function SoftwareCatalog() {
                 </div>
               ))}
 
-            {detailTab === "versions" && (
+            {packageTab === "versions" && (
               <SoftwareVersionManager
+                key={selectedSoftware.id}
                 catalogId={selectedSoftware.id}
                 embedded
                 builtinReadOnly={Boolean(selectedSoftware.builtinPackageKey)}
@@ -1198,57 +1202,20 @@ export default function SoftwareCatalog() {
         </Dialog>
       )}
 
-      {/* Delete confirmation modal */}
       {confirmDelete && (
-        <Dialog
-          open={!!confirmDelete}
-          onClose={() => (deleting ? undefined : setConfirmDelete(null))}
+        <ConfirmDialog
+          open
+          onClose={() => setConfirmDelete(null)}
+          onConfirm={() => void handleDeletePackage(confirmDelete)}
+          isLoading={deleting}
           title={i18n.t("policies:software.softwareCatalog.deletePackage")}
-          labelledBy="delete-package-title"
-          maxWidth="md"
-          className="p-6"
-        >
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-destructive/10">
-              <Trash2 className="h-5 w-5 text-destructive" />
-            </div>
-            <div>
-              <h2 id="delete-package-title" className="text-lg font-semibold">
-                {i18n.t("policies:software.softwareCatalog.deletePackage2")}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {i18n.t("policies:software.softwareCatalog.thisRemoves")}
-                <span className="font-medium text-foreground">
-                  {confirmDelete.name}
-                </span>
-                {i18n.t(
-                  "policies:software.softwareCatalog.fromTheSoftwareLibraryAlongWithAll",
-                )}
-              </p>
-            </div>
-          </div>
-          <div className="mt-6 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(null)}
-              disabled={deleting}
-              className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
-            >
-              {i18n.t("common:actions.cancel")}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDeletePackage(confirmDelete)}
-              disabled={deleting}
-              className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-destructive px-4 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
-            >
-              {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {deleting
-                ? i18n.t("policies:software.softwareCatalog.deleting")
-                : i18n.t("common:actions.delete")}
-            </button>
-          </div>
-        </Dialog>
+          message={i18n.t("policies:software.softwareCatalog.deletePackageMeaning", {
+            name: confirmDelete.name,
+          })}
+          confirmLabel={i18n.t("common:actions.delete")}
+          confirmTestId="package-delete-confirm"
+          dialogTestId="package-delete"
+        />
       )}
 
       <AddPackageModal
