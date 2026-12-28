@@ -60,7 +60,7 @@ describe('fallbackAuditEligible (real source)', () => {
     expect(eligible(path)).toBe(false);
   });
 
-  // Every other request that only reads and is a POST for its body.
+  // More requests that only read and are a POST for their body.
   it.each([
     '/api/v1/devices/query',
     '/api/v1/devices/query/counts',
