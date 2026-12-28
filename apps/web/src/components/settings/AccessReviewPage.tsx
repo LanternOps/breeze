@@ -17,6 +17,9 @@ import { useDiscardGuard } from './useDiscardGuard';
 import AccessReviewForm, { type AccessReviewFormValues } from './AccessReviewForm';
 import { formatDate as formatLocaleDate } from '@/lib/dateTimeFormat';
 import { asList } from '@/lib/asList';
+import { UserLink } from '../remote/UserLink';
+import { permissionLabel } from './permissionLabels';
+import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { csvRow } from '@/lib/csvExport';
 import { showToast } from '@/components/shared/Toast';
 import { requestReviewerNotification, type NotifyFallbackReason } from '@/lib/accessReviewNotify';
@@ -108,6 +111,12 @@ const reviewStatusLabelKeys: Record<AccessReview['status'], string> = {
   completed: 'accessReviewPage.completed'
 };
 
+// A code without a label is shown as it is.
+const reviewStatusLabel = (status: AccessReview['status'], t: TFunction): string =>
+  reviewStatusLabelKeys[status] ? t(/* i18n-dynamic */ reviewStatusLabelKeys[status]) : status;
+const decisionLabel = (decision: AccessReviewDecision, t: TFunction): string =>
+  decisionLabelKeys[decision] ? t(/* i18n-dynamic */ decisionLabelKeys[decision]) : decision;
+
 const dayMs = 1000 * 60 * 60 * 24;
 
 function formatDate(dateString?: string | null): string {
@@ -117,11 +126,6 @@ function formatDate(dateString?: string | null): string {
   // Due dates are date-only values stored as UTC midnight; format in UTC so a
   // US-timezone browser doesn't show the previous day (#7805).
   return formatLocaleDate(date, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-}
-
-/** A moment, in the day of the person who reads it; a due date is a calendar day and goes through `formatDate`. */
-function formatMomentDay(at: string): string {
-  return formatLocaleDate(at, { year: 'numeric', month: 'short', day: 'numeric', fallback: '-' });
 }
 
 function formatRelativeDate(dateString?: string | null): string {
@@ -161,29 +165,45 @@ function getDeadlineStatus(dueDate?: string | null): DeadlineStatus {
 
 function buildReviewCsv(review: AccessReviewDetail, t: TFunction): string {
   const rows: string[][] = [
-    ['Review Name', review.name],
-    ['Status', review.status],
-    ['Due Date', review.dueDate ? formatDate(review.dueDate) : ''],
+    [t('accessReviewPage.reportReviewName'), review.name],
+    [t('accessReviewList.status'), reviewStatusLabel(review.status, t)],
+    [t('accessReviewPage.dueDate'), review.dueDate ? formatDate(review.dueDate) : ''],
     ['']
   ];
 
-  rows.push(['User', 'Email', 'Role', 'Permissions', 'Last login', 'Decision', 'Notes', 'Reviewed At', 'Self-Decided']);
+  rows.push([
+    t('accessReviewPage.user'),
+    t('accessReviewPage.reportEmail'),
+    t('accessReviewPage.role'),
+    t('accessReviewPage.permissions'),
+    t('accessReviewPage.lastLogin'),
+    t('accessReviewPage.decision'),
+    t('accessReviewPage.reason'),
+    t('accessReviewPage.reportReviewedAt'),
+    t('accessReviewPage.selfDecided')
+  ]);
 
   review.items.forEach((item) => {
     rows.push([
       item.userName,
       item.userEmail,
       item.roleName,
-      (item.permissions ?? []).join(' | '),
-      item.lastActiveAt ? formatDate(item.lastActiveAt) : i18n.t('settings:accessReviewPage.never'),
-      t(/* i18n-dynamic */ decisionLabelKeys[item.decision]),
+      (item.permissions ?? []).map(permissionText).join(' | '),
+      item.lastActiveAt ? formatDate(item.lastActiveAt) : t('accessReviewPage.never'),
+      decisionLabel(item.decision, t),
       item.notes ?? '',
       item.reviewedAt ? formatDate(item.reviewedAt) : '',
-      item.selfDecided ? 'Yes (single-admin exception)' : 'No'
+      item.selfDecided ? t('accessReviewPage.reportSelfDecidedYes') : t('common:labels.no')
     ]);
   });
 
   return rows.map(csvRow).join('\n');
+}
+
+/** A permission as `resource:action`, in words. A wildcard stays as it is. */
+function permissionText(permission: string): string {
+  const [resource, action] = permission.split(':');
+  return resource && action && !permission.includes('*') ? permissionLabel({ resource, action }) : permission;
 }
 
 export default function AccessReviewPage() {
@@ -373,6 +393,8 @@ export default function AccessReviewPage() {
     bulkReason !== '' ||
     selectedReview.items.some((item) => (itemNotes[item.id] ?? '') !== (item.notes ?? ''))
   );
+  // The names in the window lead to other pages.
+  useUnsavedGuard(reasonsTyped, t('partnerSettingsPage.unsavedConfirm'));
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: reasonsTyped, onClose: handleCloseModal });
 
   const handleNotifyReviewers = useCallback(
@@ -419,7 +441,12 @@ export default function AccessReviewPage() {
             type: 'warning',
             message: t('accessReviewPage.fallbackToMailClient', { reason: t(/* i18n-dynamic */ fallbackReasonKeys[outcome.reason]) })
           });
-          window.location.href = `mailto:${reviewerEmail}?subject=${subject}&body=${body}`;
+          // A click on a mail link: the page stays, so nobody is asked about unsaved reasons.
+          const mail = document.createElement('a');
+          mail.href = `mailto:${reviewerEmail}?subject=${subject}&body=${body}`;
+          document.body.appendChild(mail);
+          mail.click();
+          mail.remove();
           return true;
         }
 
@@ -699,16 +726,9 @@ export default function AccessReviewPage() {
     return reviewers.find((reviewer) => reviewer.id === selectedReview.reviewerId) ?? null;
   }, [reviewers, selectedReview]);
 
-  const historyReviews = useMemo(() => {
-    return reviews
-      .filter((review) => review.status === 'completed')
-      .slice()
-      .sort((a, b) => {
-        const aDate = new Date(a.completedAt ?? a.createdAt).getTime();
-        const bDate = new Date(b.completedAt ?? b.createdAt).getTime();
-        return bDate - aDate;
-      });
-  }, [reviews]);
+  const reviewerName = assignedReviewer?.name || selectedReview?.reviewerName;
+
+  const historyReviews = useMemo(() => reviews.filter((review) => review.status === 'completed'), [reviews]);
 
   if (loading) {
     return (
@@ -736,6 +756,15 @@ export default function AccessReviewPage() {
       <PageHeader
         title={t('accessReviewPage.accessReviews')}
         description={t('accessReviewPage.conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure')}
+        actions={canWrite && (
+          <button
+            type="button"
+            onClick={handleCreateNew}
+            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          >
+            {t('accessReviewList.newReview')}
+          </button>
+        )}
       />
 
       {loadFailure}
@@ -754,80 +783,21 @@ export default function AccessReviewPage() {
 
       <AccessReviewList
         reviews={reviews}
-        onCreateNew={canWrite ? handleCreateNew : undefined}
         onViewReview={handleViewReview}
       />
 
-      <div className="space-y-4 rounded-lg border bg-card p-6 shadow-xs">
+      <section className="space-y-4">
         <div>
           <h2 className="text-lg font-semibold">{t('accessReviewPage.reviewHistory')}</h2>
           <p className="text-sm text-muted-foreground">
             {t('accessReviewPage.completedCampaignsAndCertificationEvidenceForAudits')}</p>
         </div>
-
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">{t('accessReviewPage.campaign')}</th>
-                <th className="px-4 py-3">{t('accessReviewPage.completed')}</th>
-                <th className="px-4 py-3">{t('accessReviewPage.reviewer')}</th>
-                <th className="px-4 py-3">{t('accessReviewPage.dueDate')}</th>
-                <th className="px-4 py-3 text-right">{t('accessReviewPage.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {historyReviews.map((review) => (
-                <tr key={review.id} className="border-t">
-                  <td className="px-4 py-3">
-                    <div>
-                      <span className="font-medium">{review.name}</span>
-                      {review.description && (
-                        <p className="text-xs text-muted-foreground truncate max-w-xs">
-                          {review.description}
-                        </p>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {review.completedAt ? formatMomentDay(review.completedAt) : '-'}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {review.reviewerName || t('accessReviewPage.unassigned')}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {review.dueDate ? formatDate(review.dueDate) : '-'}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-3">
-                      <button
-                        type="button"
-                        onClick={() => handleViewReview(review)}
-                        className="text-sm font-medium text-primary hover:underline"
-                      >
-                        {t('accessReviewPage.view')}</button>
-                      <button
-                        type="button"
-                        onClick={() => handleGenerateReport(review)}
-                        disabled={reporting}
-                        className="text-sm font-medium text-muted-foreground hover:text-foreground"
-                      >
-                        {reporting ? t('accessReviewPage.generating') : t('accessReviewPage.report')}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {historyReviews.length === 0 && (
-                <tr className="border-t">
-                  <td className="px-4 py-8 text-center text-sm text-muted-foreground" colSpan={5}>
-                    {t('accessReviewPage.noCompletedAccessReviewCampaignsYet')}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <AccessReviewList
+          reviews={historyReviews}
+          onViewReview={handleViewReview}
+          history={{ onReport: (review) => void handleGenerateReport(review), reporting }}
+        />
+      </section>
 
       {/* Create Review Modal */}
       <AccessReviewForm
@@ -858,7 +828,7 @@ export default function AccessReviewPage() {
                       selectedReview.status === 'completed' && 'bg-success/15 text-success-ink'
                     )}
                   >
-                    {t(/* i18n-dynamic */ reviewStatusLabelKeys[selectedReview.status])}
+                    {reviewStatusLabel(selectedReview.status, t)}
                   </span>
                   <span>{selectedReview.items.length} {t('accessReviewPage.usersToReview')}</span>
                   {selectedReview.dueDate && (
@@ -940,7 +910,7 @@ export default function AccessReviewPage() {
                 <div className="space-y-2">
                   <p className="text-xs uppercase text-muted-foreground">{t('accessReviewPage.reviewer')}</p>
                   <p className="text-sm font-medium">
-                    {assignedReviewer?.name || selectedReview.reviewerName || t('accessReviewPage.unassigned')}
+                    {reviewerName ? <UserLink id={selectedReview.reviewerId} name={reviewerName} /> : t('accessReviewPage.unassigned')}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {assignedReviewer?.email || ''}
@@ -1068,7 +1038,7 @@ export default function AccessReviewPage() {
                         )}
                         <td className="px-4 py-3">
                           <div>
-                            <span className="font-medium">{item.userName}</span>
+                            <span className="font-medium"><UserLink id={item.userId} name={item.userName} /></span>
                             <p className="text-xs text-muted-foreground">{item.userEmail}</p>
                           </div>
                         </td>
@@ -1081,7 +1051,7 @@ export default function AccessReviewPage() {
                                   key={`${item.id}-${permission}`}
                                   className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
                                 >
-                                  {permission}
+                                  {permissionText(permission)}
                                 </span>
                               ))}
                               {permissions.length > 3 && (
@@ -1117,7 +1087,7 @@ export default function AccessReviewPage() {
                               decisionStyles[item.decision]
                             )}
                           >
-                            {t(/* i18n-dynamic */ decisionLabelKeys[item.decision])}
+                            {decisionLabel(item.decision, t)}
                           </span>
                           {item.selfDecided && (
                             <span

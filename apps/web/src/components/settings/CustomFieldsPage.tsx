@@ -1,12 +1,18 @@
-import { useState, useEffect, useCallback, useId, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { Plus, Pencil, Trash2, Search, Settings, ChevronDown } from 'lucide-react';
+import { Plus, Trash2, Settings, ChevronDown } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useFleetOrgOwner } from '../../hooks/useFleetOrgOwner';
 import { ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { EntityLink } from '../shared/EntityLink';
+import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
+import type { ListQueryState, ObjectAction } from '../shared/list/types';
+import { usePermissions } from '@/lib/permissions';
+import { setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { getJwtClaims } from '../../lib/authScope';
 import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwnerScope';
 import type { CustomFieldDefinition, CustomFieldType, CustomFieldOptions } from '@breeze/shared';
@@ -35,12 +41,17 @@ const FIELD_TYPES: Array<{ value: CustomFieldType; labelKey: string; description
   { value: 'dropdown', labelKey: 'customFieldsPage.fieldTypes.dropdown.label', descriptionKey: 'customFieldsPage.fieldTypes.dropdown.description' },
   { value: 'date', labelKey: 'customFieldsPage.fieldTypes.date.label', descriptionKey: 'customFieldsPage.fieldTypes.date.description' }
 ];
+const isFieldType = (value: string | null | undefined): value is string => FIELD_TYPES.some((type) => type.value === value);
 
 const DEVICE_TYPE_OPTIONS = [
   { value: 'windows', labelKey: 'customFieldsPage.deviceTypes.windows' },
   { value: 'macos', labelKey: 'customFieldsPage.deviceTypes.macos' },
   { value: 'linux', labelKey: 'customFieldsPage.deviceTypes.linux' }
 ];
+
+const DEFAULT_COLUMNS = ['name', 'organization', 'key', 'type', 'required', 'scriptWrite', 'deviceTypes'];
+const fieldId = (field: CustomField) => field.id;
+const fieldName = (field: CustomField) => field.name;
 
 export default function CustomFieldsPage() {
   const { t } = useTranslation('settings');
@@ -49,8 +60,6 @@ export default function CustomFieldsPage() {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<LoadError | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<CustomFieldType | ''>('');
 
   // Modal state
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -86,7 +95,11 @@ export default function CustomFieldsPage() {
   const organizations = useOrgStore((s) => s.organizations);
   // #7122: org names for the Organization column, so an org-owned field is
   // attributable when several orgs' fields are listed together.
-  const orgNameById = new Map((organizations ?? []).map((o) => [o.id, o.name]));
+  const orgNameById = useMemo(() => new Map((organizations ?? []).map((o) => [o.id, o.name])), [organizations]);
+  const { can } = usePermissions();
+  // What POST, PATCH and DELETE /custom-fields and both imports ask for.
+  const canWrite = can('devices', 'write');
+  const canOpenOrg = isPartnerScope && can('organizations', 'read');
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
   const [formOwnerScope, setFormOwnerScope] = useState<OwnerScope>(defaultOwnerScope);
@@ -99,7 +112,7 @@ export default function CustomFieldsPage() {
   // otherwise, and an unconditional button just trades a create 403 for a
   // delete 403.
   const canMutateField = (field: CustomField) =>
-    field.orgId !== null || canManagePartnerWide;
+    canWrite && (field.orgId !== null || canManagePartnerWide);
 
   const fetchFields = useCallback(async () => {
     try {
@@ -124,22 +137,6 @@ export default function CustomFieldsPage() {
   useEffect(() => {
     fetchFields();
   }, [fetchFields]);
-
-  const filteredFields = fields.filter((field) => {
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      if (
-        !field.name.toLowerCase().includes(query) &&
-        !field.fieldKey.toLowerCase().includes(query)
-      ) {
-        return false;
-      }
-    }
-    if (typeFilter && field.type !== typeFilter) {
-      return false;
-    }
-    return true;
-  });
 
   const resetForm = () => {
     setFormName('');
@@ -425,12 +422,79 @@ export default function CustomFieldsPage() {
     }
   };
 
+  const matches = useCallback((field: CustomField, state: ListQueryState) => {
+    const wanted = state.search.trim().toLowerCase();
+    return (field.name.toLowerCase().includes(wanted) || field.fieldKey.toLowerCase().includes(wanted))
+      && (!isFieldType(state.cls) || field.type === state.cls);
+  }, []);
+  const source = useMemo<ListSource<CustomField, never>>(() => ({ kind: 'static', rows: fields, matches }), [fields, matches]);
+
+  const columns = useMemo<ListColumn<CustomField>[]>(() => {
+    // A type without a label is shown as the server stores it.
+    const typeLabel = (field: CustomField) => {
+      const known = FIELD_TYPES.find((type) => type.value === field.type);
+      return known ? t(/* i18n-dynamic */ known.labelKey) : field.type;
+    };
+    const deviceTypeLabel = (value: string) => {
+      const known = DEVICE_TYPE_OPTIONS.find((option) => option.value === value);
+      return known ? t(/* i18n-dynamic */ known.labelKey) : value;
+    };
+    const deviceTypesText = (field: CustomField) =>
+      field.deviceTypes?.length ? field.deviceTypes.map(deviceTypeLabel).join(', ') : t('common:labels.all');
+    const requiredText = (field: CustomField) => (field.required ? t('common:labels.required') : t('common:labels.optional'));
+    const orgText = (field: CustomField) =>
+      field.orgId === null ? t('customFieldsPage.allOrganizations') : (orgNameById.get(field.orgId) ?? field.orgId);
+    const organization: ListColumn<CustomField> = {
+      id: 'organization',
+      label: t('common:labels.organization'),
+      cell: (field) => {
+        const name = field.orgId === null ? undefined : orgNameById.get(field.orgId);
+        return field.orgId && name && canOpenOrg
+          ? <EntityLink kind="org" id={field.orgId} name={name} tone="muted" />
+          : orgText(field);
+      },
+      sortKey: 'organization',
+      exportValue: orgText,
+      card: 'subtitle',
+    };
+    return [
+      { id: 'name', label: t('common:labels.name'), cell: fieldName, sortKey: 'name', exportValue: fieldName, locked: true, card: 'title' },
+      ...(isPartnerScope ? [organization] : []),
+      {
+        id: 'key',
+        label: t('customFieldsPage.columns.key'),
+        cell: (field) => <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{field.fieldKey}</code>,
+        sortKey: 'key',
+        exportValue: (field) => field.fieldKey,
+      },
+      { id: 'type', label: t('common:labels.type'), cell: typeLabel, sortKey: 'type', exportValue: typeLabel },
+      { id: 'required', label: t('common:labels.required'), cell: requiredText, sortKey: 'required', exportValue: requiredText },
+      {
+        id: 'scriptWrite',
+        label: t('customFieldsPage.columns.scriptWrite'),
+        cell: (field) => (field.scriptWrite ? t('common:labels.yes') : '—'),
+        sortKey: 'scriptWrite',
+        exportValue: (field) => (field.scriptWrite ? 1 : 0),
+      },
+      { id: 'deviceTypes', label: t('customFieldsPage.columns.deviceTypes'), cell: deviceTypesText, sortKey: 'deviceTypes', exportValue: deviceTypesText },
+    ];
+  }, [t, isPartnerScope, canOpenOrg, orgNameById]);
+
+  const on = (act: (field: CustomField) => void): ObjectAction<CustomField, never>['run'] => async (targets) => {
+    const field = targets.mode === 'ids' ? fields.find((row) => row.id === targets.ids[0]) : undefined;
+    if (field) act(field);
+  };
+  const actions: ObjectAction<CustomField, never>[] = [
+    { id: 'edit', label: t('common:actions.edit'), visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenEdit), surfaces: ['row'], primary: true },
+    { id: 'delete', label: t('common:actions.delete'), confirm: 'destructive', visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenDelete), surfaces: ['row'] },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
         title={t('customFieldsPage.title')}
         description={t('customFieldsPage.description')}
-        actions={(
+        actions={canWrite && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -453,34 +517,6 @@ export default function CustomFieldsPage() {
         )}
       />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            aria-label={t('customFieldsPage.searchPlaceholder')}
-            data-testid="custom-field-search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t('customFieldsPage.searchPlaceholder')}
-            className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-        </div>
-        <FilterSelect
-          label={t('customFieldsPage.typeFilterLabel')}
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as CustomFieldType | '')}
-          className="h-10"
-        >
-          <option value="">{t('customFieldsPage.allTypes')}</option>
-          {FIELD_TYPES.map((type) => (
-            <option key={type.value} value={type.value}>
-              {t(/* i18n-dynamic */ type.labelKey)}
-            </option>
-          ))}
-        </FilterSelect>
-      </div>
-
       <StateRegion label={t('customFieldsPage.title')} className="space-y-4">
       {error && (
         <ErrorState
@@ -494,132 +530,58 @@ export default function CustomFieldsPage() {
       )}
       {!loaded ? (
         !error && <LoadingState layout="rows" columns={6} rows={5} testId="custom-fields-loading" />
-      ) : filteredFields.length === 0 ? (
-        <div className="rounded-lg border bg-card p-8 text-center">
-          <Settings className="mx-auto h-12 w-12 text-muted-foreground" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {searchQuery || typeFilter
-              ? t('customFieldsPage.empty.filtered')
-              : t('customFieldsPage.empty.none')}
-          </p>
-          {!searchQuery && !typeFilter && (
-            <button
-              type="button"
-              onClick={handleOpenCreate}
-              className="mt-4 inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              <Plus className="h-4 w-4" />
-              {t('customFieldsPage.actions.addFirst')}
-            </button>
-          )}
-        </div>
       ) : (
-        <div className="rounded-lg border bg-card">
-          <table className="w-full">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">{t('common:labels.name')}</th>
-                {isPartnerScope && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
-                <th className="px-4 py-3">{t('customFieldsPage.columns.key')}</th>
-                <th className="px-4 py-3">{t('common:labels.type')}</th>
-                <th className="px-4 py-3">{t('common:labels.required')}</th>
-                <th className="px-4 py-3">{t('customFieldsPage.columns.scriptWrite')}</th>
-                <th className="px-4 py-3">{t('customFieldsPage.columns.deviceTypes')}</th>
-                <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {filteredFields.map((field) => (
-                <tr key={field.id} className="hover:bg-muted/20">
-                  <td className="px-4 py-3">
-                    <div className="font-medium">
-                      {field.name}
-                    </div>
-                  </td>
-                  {isPartnerScope && (
-                    <td className="px-4 py-3" data-testid="custom-field-org">
-                      {field.orgId === null
-                        ? t('customFieldsPage.allOrganizations')
-                        : (orgNameById.get(field.orgId) ?? field.orgId)}
-                    </td>
-                  )}
-                  <td className="px-4 py-3">
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                      {field.fieldKey}
-                    </code>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="rounded-full border px-2 py-0.5 text-xs capitalize">
-                      {field.type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        field.required
-                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
-                          : 'bg-muted text-muted-foreground'
-                      }`}
-                    >
-                      {field.required ? t('common:labels.required') : t('common:labels.optional')}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    {field.scriptWrite ? (
-                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
-                        {t('customFieldsPage.columns.scriptWrite')}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    {field.deviceTypes && field.deviceTypes.length > 0 ? (
-                      <div className="flex flex-wrap gap-1">
-                        {field.deviceTypes.map((dt) => (
-                          <span
-                            key={dt}
-                            className="rounded bg-muted px-1.5 py-0.5 text-xs capitalize"
-                          >
-                            {dt}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">{t('common:labels.all')}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      {canMutateField(field) && (
-                        <>
-                          <button
-                            type="button"
-                            data-testid="custom-field-edit"
-                            onClick={() => handleOpenEdit(field)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                            title={t('common:actions.edit')}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="custom-field-delete"
-                            onClick={() => handleOpenDelete(field)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive"
-                            title={t('common:actions.delete')}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ObjectList<CustomField, never>
+          listId="settings.custom-fields"
+          label={t('customFieldsPage.title')}
+          object={t('customFieldsPage.object')}
+          columns={columns}
+          defaultColumns={DEFAULT_COLUMNS}
+          source={source}
+          getRowId={fieldId}
+          getRowLabel={fieldName}
+          rowSelection={false}
+          actions={actions}
+          toolbar={(api) => (
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
+                <SearchBox value={api.search} onChange={api.setSearch} scope={t('customFieldsPage.searchPlaceholder')} testId="custom-field-search" />
+              </div>
+              <FilterSelect
+                label={t('customFieldsPage.typeFilterLabel')}
+                value={isFieldType(api.cls) ? api.cls : ''}
+                onChange={(e) => api.setClass(e.target.value || null)}
+                className="w-full sm:w-44"
+              >
+                <option value="">{t('customFieldsPage.allTypes')}</option>
+                {FIELD_TYPES.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {t(/* i18n-dynamic */ type.labelKey)}
+                  </option>
+                ))}
+              </FilterSelect>
+            </div>
+          )}
+          states={{
+            empty: (
+              <div className="p-8 text-center">
+                <Settings className="mx-auto h-12 w-12 text-muted-foreground" />
+                <p className="mt-4 text-sm text-muted-foreground">{canWrite ? t('customFieldsPage.empty.none') : t('customFieldsPage.empty.noneReadOnly')}</p>
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCreate}
+                    className="mt-4 inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t('customFieldsPage.actions.addFirst')}
+                  </button>
+                )}
+              </div>
+            ),
+          }}
+          testId="custom-fields"
+        />
       )}
 
       </StateRegion>
@@ -996,10 +958,9 @@ export default function CustomFieldsPage() {
           organizationId={currentOrgId}
           onClose={() => {
             setShowRmmImport(false);
-            // The wizard writes its own step hash (#import-definitions /
-            // #import-values) while open; leaving it wound up would make the
-            // settings URL misleadingly point at a closed wizard's step.
-            window.location.hash = '';
+            // The wizard writes its step into the hash while open. Only that
+            // leaves it: the search, sorting and page of the list stay.
+            setDevicesDialogHash(null);
             void fetchFields();
           }}
         />

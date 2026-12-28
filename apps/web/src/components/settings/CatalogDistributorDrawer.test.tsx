@@ -109,4 +109,54 @@ describe('CatalogDistributorDrawer', () => {
     fireEvent.click(screen.getByText('Retry'));
     expect(partnerCurrency.retry).toHaveBeenCalled();
   });
+
+  it('is a dialog: Escape closes it, also after a search, but asks before a typed price is lost', async () => {
+    const onClose = vi.fn();
+    render(<CatalogDistributorDrawer open onClose={onClose} onImported={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await search();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const price = screen.getByTestId('quote-distributor-price-ABC123');
+    fireEvent.change(price, { target: { value: '42' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(price).toHaveValue(42);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes without a question once a new search took the typed price away', async () => {
+    const onClose = vi.fn();
+    render(<CatalogDistributorDrawer open onClose={onClose} onImported={vi.fn()} />);
+    await search();
+    fireEvent.change(screen.getByTestId('quote-distributor-price-ABC123'), { target: { value: '42' } });
+    ecExpressLookup.mockResolvedValue(ok([]));
+    fireEvent.click(screen.getByTestId('quote-distributor-search-btn-catalog-import'));
+    await waitFor(() => expect(screen.queryByTestId('quote-distributor-price-ABC123')).toBeNull());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('cannot be closed while an import is on its way, neither by Escape, nor beside it, nor by the X', async () => {
+    let answer = (_: Response) => {};
+    ecExpressImport.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    const onClose = vi.fn();
+    render(<CatalogDistributorDrawer open onClose={onClose} onImported={vi.fn()} />);
+    await search();
+    fireEvent.click(screen.getByTestId('quote-distributor-add-ABC123'));
+    await waitFor(() => expect(ecExpressImport).toHaveBeenCalled());
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(dialog.parentElement!);
+    fireEvent.click(screen.getByTestId('catalog-distributor-close'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    answer(ok({ id: 'item-1', name: 'Imported' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
 });

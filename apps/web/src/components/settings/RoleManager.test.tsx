@@ -62,28 +62,8 @@ const sampleCatalog: PermissionCatalog = {
 
 describe('RoleManager role-type filter select accessible name (#7156)', () => {
   it('gives the role-type filter select a real accessible name', () => {
-    render(<RoleManager roles={[]} />);
+    render(<RoleManager roles={[]} onViewUsers={() => {}} />);
     expect(screen.getByRole('combobox', { name: 'Role type' })).toBeInTheDocument();
-  });
-});
-
-describe('RoleManager — catalog-driven matrix (issue #801)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    fetchWithAuthMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/permissions/catalog') {
-        return makeJsonResponse(sampleCatalog);
-      }
-      return makeJsonResponse({ permissions: [] });
-    });
-  });
-
-  it('fetches the catalog on mount', async () => {
-    render(<RoleManager roles={[]} />);
-    await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/permissions/catalog');
-    });
   });
 });
 
@@ -113,6 +93,9 @@ describe('DeleteRoleModal translations', () => {
     expect(screen.getByText('This role has 2 assigned users and cannot be deleted.')).toBeTruthy();
   });
 });
+
+const openAdministrator = () =>
+  fireEvent.click(within(screen.getByTestId('roles-list-table-row-sys-1')).getByRole('button', { name: 'Administrator' }));
 
 describe('RoleManager — catalog fetch failure handling (Todd review on #802)', () => {
   beforeEach(() => {
@@ -198,7 +181,7 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
-  it('expansion row shows the role-permissions error UI when /roles/:id fetch fails (issue #832)', async () => {
+  it('the permissions window shows the role-permissions error UI when /roles/:id fetch fails (issue #832)', async () => {
     // Catalog loads fine; the role-detail fetch fails. Previously the
     // expansion row would render a misleading zero-permissions matrix.
     // Now it should render the inline error block with a Retry button.
@@ -228,22 +211,16 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
       updatedAt: '2026-05-21T00:00:00Z'
     };
 
-    render(<RoleManager roles={[systemRole]} />);
+    render(<RoleManager roles={[systemRole]} onViewUsers={() => {}} />);
 
-    await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/permissions/catalog');
-    });
-
-    const adminRow = screen.getByText('Administrator').closest('tr');
-    expect(adminRow).toBeTruthy();
-    fireEvent.click(adminRow!);
+    openAdministrator();
 
     // Inline error block + Retry — NOT a blank PermissionMatrix.
     await screen.findByText((t) => t.startsWith('Failed to load permissions'));
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
-  it('expansion-row Retry refetches /roles/:id and renders the matrix on the second attempt (issue #832)', async () => {
+  it('Retry in the permissions window refetches /roles/:id and renders the matrix on the second attempt (issue #832)', async () => {
     // First call to /roles/:id fails 500; second call (after Retry) succeeds.
     let roleCallCount = 0;
     fetchWithAuthMock.mockImplementation(async (input) => {
@@ -274,13 +251,8 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
       updatedAt: '2026-05-21T00:00:00Z'
     };
 
-    render(<RoleManager roles={[systemRole]} />);
-    await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/permissions/catalog');
-    });
-
-    const adminRow = screen.getByText('Administrator').closest('tr');
-    fireEvent.click(adminRow!);
+    render(<RoleManager roles={[systemRole]} onViewUsers={() => {}} />);
+    openAdministrator();
     await screen.findByText((t) => t.startsWith('Failed to load permissions'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -294,7 +266,7 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
     });
   });
 
-  it('expansion row in the table shows the error UI when catalog fetch fails (and /roles/:id succeeds)', async () => {
+  it('the permissions window shows the error UI when catalog fetch fails (and /roles/:id succeeds)', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/permissions/catalog') {
@@ -317,17 +289,9 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
       updatedAt: '2026-05-21T00:00:00Z'
     };
 
-    render(<RoleManager roles={[systemRole]} />);
+    render(<RoleManager roles={[systemRole]} onViewUsers={() => {}} />);
 
-    // Wait for the catalog fetch failure to register.
-    await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/permissions/catalog');
-    });
-
-    // Click the system role row to expand it.
-    const adminRow = screen.getByText('Administrator').closest('tr');
-    expect(adminRow).toBeTruthy();
-    fireEvent.click(adminRow!);
+    openAdministrator();
 
     await screen.findByText((t) => t.startsWith('Failed to load permissions'));
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();

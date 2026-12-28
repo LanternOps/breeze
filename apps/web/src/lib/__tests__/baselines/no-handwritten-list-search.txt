@@ -33,12 +33,9 @@ components/scripts/ExecutionHistory.tsx
 components/security/HuntressIncidentList.tsx
 components/security/S1ThreatList.tsx
 components/sensitiveData/FindingsTab.tsx
-components/settings/AccessReviewList.tsx
 components/settings/ApiKeyList.tsx
 components/settings/CatalogItemsTab.tsx
-components/settings/CustomFieldsPage.tsx
 components/settings/OrgRemoteAccessSettings.tsx
-components/settings/RoleManager.tsx
 components/settings/SsoProviderList.tsx
 components/settings/TdSynnexCatalogPanel.tsx
 components/settings/TdSynnexSftpPanel.tsx
