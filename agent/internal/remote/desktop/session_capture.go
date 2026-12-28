@@ -356,6 +356,10 @@ type freshFrames struct {
 	// once, so while it reports nothing new this is the current picture.
 	kept     *image.RGBA
 	keptFrom ScreenCapturer
+
+	// screenshotTook: a one-shot screenshot took a frame of such a capturer,
+	// and the stream has not captured since (replaceScreenshotFrame).
+	screenshotTook bool
 }
 
 // requestFreshFrame asks for one freshly encoded keyframe of the current
@@ -706,6 +710,15 @@ func (s *Session) captureLoop() {
 	// sessions (Session 0 → Session 1 SYSTEM helper).
 	prepareCaptureThread()
 
+	// One-shot screenshots are served from this goroutine from now on
+	// (#12624). On exit, including a panic, fail whatever is still pending
+	// rather than leave a caller waiting out its timeout.
+	busy := s.screenshots.markLoopStarted()
+	defer s.screenshots.markLoopExited()
+	if !s.awaitScreenshotBeforeLoop(busy) {
+		return
+	}
+
 	s.mu.RLock()
 	cap := s.capturer
 	s.mu.RUnlock()
@@ -967,6 +980,20 @@ func (s *Session) captureLoopDXGI() captureMode {
 					slog.Debug("Failed to apply dynamic FPS to encoder", "session", s.id, "fps", fps, "error", err.Error())
 				}
 			}
+		}
+
+		// A pending one-shot screenshot takes this iteration's capture (#12624).
+		// Here the loop holds no frame, and the capturer swap and desktop
+		// switch above have run. The stream resumes next iteration, after the
+		// top-of-loop checks: a recovery that the capture signals as a desktop
+		// switch is seen there, like one of the stream's own captures.
+		if s.serveScreenshotRequest() {
+			consecutiveSkips = 0 // the stream missed a frame; poll at full rate
+			wasIdle = false
+			if elapsed := time.Since(loopStart); elapsed < frameDuration {
+				time.Sleep(frameDuration - elapsed)
+			}
+			continue
 		}
 
 		// Prefer the GPU path when it works; fall back to CPU on any GPU error.
@@ -1252,6 +1279,10 @@ func (s *Session) captureLoopTicker() captureMode {
 					}
 				}
 			}
+			// A pending one-shot screenshot takes this tick's capture (#12624).
+			if s.serveScreenshotRequest() {
+				continue
+			}
 			s.captureAndSendFrame(frameDuration)
 		}
 	}
@@ -1302,6 +1333,7 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 		s.metrics.RecordSkip()
 		return
 	}
+	s.replaceScreenshotFrame(delivered)
 	if !delivered && fresh {
 		img = s.unchangedPicture(cap)
 	}
@@ -1561,6 +1593,7 @@ func (s *Session) captureAndSendFrameGPU(tp TextureProvider, frameDuration time.
 		s.metrics.RecordSkip()
 		return true, false, false
 	}
+	s.replaceScreenshotFrame(texture != 0)
 	if texture == 0 {
 		// A frame pushed out by the idle catch-up is still an idle iteration
 		// (sent=false), so it does not reset the loop's idle tracking.

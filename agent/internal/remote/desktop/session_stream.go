@@ -25,6 +25,10 @@ func (s *Session) startStreaming() {
 			return
 		}
 
+		// Read before the capture loop starts, which owns them. Not asked of the
+		// capturer: a capture that hangs in it would hold up this start.
+		w, h := s.captureW, s.captureH
+
 		if err := GetWallpaperManager().Suppress(); err != nil {
 			slog.Warn("Failed to suppress wallpaper", "session", s.id, "error", err.Error())
 		}
@@ -109,7 +113,6 @@ func (s *Session) startStreaming() {
 			}
 		}
 
-		w, h, _ := s.capturer.GetScreenBounds()
 		slog.Info("Desktop WebRTC session started",
 			"session", s.id,
 			"width", w,

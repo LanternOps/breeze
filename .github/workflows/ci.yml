@@ -3983,12 +3983,12 @@ jobs:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/remote/desktop -run '^(TestWindowsGDIFallback|TestRefreshScreenMetricsReadsNegativeOrigin$)' -count=1 -v 2>&1
+          $out = go test ./internal/remote/desktop -run '^(TestWindowsGDIFallback|TestRefreshScreenMetricsReadsNegativeOrigin$|TestDXGICaptureReturnsNoFrameWhileTextureHeld$)' -count=1 -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 7) { throw "expected exactly 7 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 8) { throw "expected exactly 8 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # -race requires cgo, which remote/desktop cannot satisfy on Windows, so
       # this covers only packages that do not import it (heartbeat, agentapp and

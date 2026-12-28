@@ -160,6 +160,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 	session.cursorStreamEnabled.Store(false)
 	session.wireInputEpochHooks()
+	session.screenshots.hold() // until allowScreenshots below
 
 	m.mu.Lock()
 	m.sessions[sessionID] = session
@@ -416,6 +417,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		slog.Info("Capturer provides BGRA, encoder set to BGRA→NV12 direct path",
 			"session", sessionID)
 	}
+	session.allowScreenshots() // the capturer is not used below
 
 	// Only cap capture loop FPS for true placeholder backends at high res.
 	// Real backends (MFT, VideoToolbox) handle 60fps fine — the capture loop
