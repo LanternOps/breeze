@@ -4,6 +4,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { inArray, type SQL } from 'drizzle-orm';
 
 vi.mock('../db', () => ({ db: { select: vi.fn() } }));
+vi.mock('../services/flows/service', () => ({ listFlows: vi.fn() }));
 
 const state = vi.hoisted(() => ({ auth: {} as Record<string, unknown> }));
 vi.mock('../middleware/auth', () => ({
@@ -84,18 +85,20 @@ describe('mergeDeviceMatches', () => {
   });
 
   it('puts a whole identifier before a partial name, and a partial identifier after every name', () => {
-    const merged = mergeDeviceMatches([row('name-part', 2)], [row('whole', 0, 0, 'S'), row('part', 3, 0, 'S1')], 5);
+    const merged = mergeDeviceMatches([row('name-part', 2)], [row('whole', 0, 0, 'S'), row('part', 3, 0, 'S1')], 5).rows;
     expect(merged.map((r) => r.id)).toEqual(['whole', 'name-part', 'part']);
   });
 
   it('shows a device once, says what matched, and keeps the limit', () => {
-    const merged = mergeDeviceMatches([row('a', 2), row('b', 2)], [row('b', 0, 0, 'S'), row('c', 3, 0, 'S1')], 2);
+    const { rows: merged, beside } = mergeDeviceMatches([row('a', 2), row('b', 2)], [row('b', 0, 0, 'S'), row('c', 3, 0, 'S1')], 2);
     expect(merged.map((r) => r.id)).toEqual(['b', 'a']);
     expect(merged[0]?.match).toEqual({ field: 'serialNumber', value: 'S' });
+    // Found by its number and pushed out by names: still returned.
+    expect(beside.map((r) => r.id)).toEqual(['c']);
   });
 
   it('keeps the preferred organization first, whatever matched', () => {
-    const merged = mergeDeviceMatches([row('other', 0, 1)], [row('mine', 3, 0, 'S')], 5);
+    const merged = mergeDeviceMatches([row('other', 0, 1)], [row('mine', 3, 0, 'S')], 5).rows;
     expect(merged.map((r) => r.id)).toEqual(['mine', 'other']);
   });
 });

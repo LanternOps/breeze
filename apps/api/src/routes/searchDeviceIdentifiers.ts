@@ -150,10 +150,13 @@ type Ranked = { id: string; preferred: number; rank: number; match?: DeviceMatch
 /**
  * One list from the devices found by name and those found by an identifier,
  * each already in its own order and cut at `limit`. A device found both ways
- * keeps its better place; equal places put the name first.
+ * keeps its better place; equal places put the name first. `beside` holds the
+ * devices found by an identifier that did not fit: many similar names must not
+ * hide the device whose address was typed.
  */
-export function mergeDeviceMatches<T extends Ranked>(byName: T[], byIdentifier: T[], limit: number): T[] {
+export function mergeDeviceMatches<T extends Ranked>(byName: T[], byIdentifier: T[], limit: number): { rows: T[]; beside: T[] } {
   const ordered = [...byName, ...byIdentifier].sort((a, b) => a.preferred - b.preferred || a.rank - b.rank);
   const seen = new Set<string>();
-  return ordered.filter((row) => !seen.has(row.id) && seen.add(row.id)).slice(0, limit);
+  const merged = ordered.filter((row) => !seen.has(row.id) && seen.add(row.id));
+  return { rows: merged.slice(0, limit), beside: merged.slice(limit).filter((row) => row.match) };
 }
