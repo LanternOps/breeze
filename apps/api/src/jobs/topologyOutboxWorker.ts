@@ -48,6 +48,7 @@ export async function runTopologyRepairTick(): Promise<void> {
           if (!flags.materialization) return;
           if (row.oldest && new Date(row.oldest).getTime() < Date.now() - 15 * 60_000 && Date.now() - lastAlertAt > 5 * 60_000) {
             lastAlertAt = Date.now();
+            console.warn('[topologyOutbox] backlog is older than 15 minutes', { siteId: row.site_id, oldest: row.oldest });
             captureException(new Error('Topology outbox backlog is older than 15 minutes'), undefined, { siteId: row.site_id });
           }
           await drainTopologyOutbox(scope, { batchSize: EVENT_BATCH });
