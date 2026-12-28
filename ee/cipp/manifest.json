@@ -85,7 +85,7 @@
       "cipp_licenses",
       "cipp_devices",
       "cipp_mfa",
-      "client_mappings"
+      "cipp_client_mappings"
     ],
     "orgMergePolicies": {}
   }
