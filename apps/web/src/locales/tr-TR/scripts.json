@@ -869,6 +869,7 @@
       "tooManyGroups": "Bir çalıştırma en fazla {{max}} grubu hedefleyebilir.",
       "countingMembers": "Üyeler sayılıyor...",
       "countFailed": "Seçilen grupların üyeleri sayılamadı. Sunucu, çalıştırma sırasında sınırı denetler.",
+      "detailsFailed": "Bu cihazlardan hangilerinin betiğin işletim sistemiyle uyumlu, hangilerinin çevrimdışı olduğu okunamadı.",
       "summaryUnique": "Seçilen gruplarda {{count}} benzersiz cihaz",
       "summaryCompatible": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
       "summaryOffline": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
@@ -878,6 +879,7 @@
       "warningsTitle": "Sunucudan notlar",
       "confirmDescription": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler sıraya alınır ve hemen çalışmaya başlar.",
       "confirmDescriptionOffline": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
+      "confirmDescriptionUnknown": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, çevrimdışı cihazlar tekrar çevrimiçi olduğunda çalışır.",
       "confirmMembers": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
       "confirmMembersUnknown": "Cihaz sayısı henüz bilinmiyor; üyelik onayladığınızda okunur.",
       "errors": {

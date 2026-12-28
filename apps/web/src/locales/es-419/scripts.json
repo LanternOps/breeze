@@ -869,6 +869,7 @@
       "tooManyGroups": "Una ejecución puede apuntar a un máximo de {{max}} grupos.",
       "countingMembers": "Contando miembros...",
       "countFailed": "No se pudieron contar los miembros de los grupos seleccionados. El servidor verifica el límite al ejecutar.",
+      "detailsFailed": "No se pudo leer cuáles de estos dispositivos coinciden con el sistema operativo del script y cuáles están sin conexión.",
       "summaryUnique": "{{count}} dispositivo(s) único(s) en los grupos seleccionados",
       "summaryCompatible": "{{count}} pueden ejecutar este script (sistema operativo compatible)",
       "summaryOffline": "{{count}} de ellos están sin conexión y se ejecutarán cuando el dispositivo esté en línea",
@@ -878,6 +879,7 @@
       "warningsTitle": "Notas del servidor",
       "confirmDescription": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola y comienzan a ejecutarse de inmediato.",
       "confirmDescriptionOffline": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{offline}} dispositivo(s) sin conexión se ejecutan cuando vuelvan a estar en línea.",
+      "confirmDescriptionUnknown": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y los dispositivos sin conexión se ejecutan cuando vuelvan a estar en línea.",
       "confirmMembers": "Ahora mismo hay {{count}} dispositivo(s) único(s) en estos grupos; la pertenencia se vuelve a leer al confirmar.",
       "confirmMembersUnknown": "Aún no se conoce la cantidad de dispositivos; la pertenencia se lee al confirmar.",
       "errors": {

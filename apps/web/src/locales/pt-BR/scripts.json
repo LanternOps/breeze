@@ -869,6 +869,7 @@
       "tooManyGroups": "Uma execução pode ter no máximo {{max}} grupos como alvo.",
       "countingMembers": "Contando membros...",
       "countFailed": "Não foi possível contar os membros dos grupos selecionados. O servidor verifica o limite ao executar.",
+      "detailsFailed": "Não foi possível ler quais destes dispositivos correspondem ao sistema operacional do script e quais estão offline.",
       "summaryUnique": "{{count}} dispositivo(s) único(s) nos grupos selecionados",
       "summaryCompatible": "{{count}} podem executar este script (sistema operacional compatível)",
       "summaryOffline": "{{count}} deles estão offline e serão executados quando o dispositivo estiver online",
@@ -878,6 +879,7 @@
       "warningsTitle": "Observações do servidor",
       "confirmDescription": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts entram na fila e começam a ser executados imediatamente.",
       "confirmDescriptionOffline": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{offline}} dispositivo(s) offline serão executados quando voltarem a ficar online.",
+      "confirmDescriptionUnknown": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts são enfileirados agora: dispositivos online começam imediatamente e dispositivos offline serão executados quando voltarem a ficar online.",
       "confirmMembers": "No momento, {{count}} dispositivo(s) único(s) fazem parte destes grupos; a participação é lida novamente ao confirmar.",
       "confirmMembersUnknown": "A quantidade de dispositivos ainda não é conhecida; a participação é lida ao confirmar.",
       "errors": {

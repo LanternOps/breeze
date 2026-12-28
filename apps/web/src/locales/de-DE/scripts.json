@@ -869,6 +869,7 @@
       "tooManyGroups": "Ein Lauf kann höchstens {{max}} Gruppen als Ziel haben.",
       "countingMembers": "Mitglieder werden gezählt...",
       "countFailed": "Die Mitglieder der ausgewählten Gruppen konnten nicht gezählt werden. Der Server prüft das Limit beim Ausführen.",
+      "detailsFailed": "Es konnte nicht gelesen werden, welche dieser Geräte zum Betriebssystem des Skripts passen und welche offline sind.",
       "summaryUnique": "{{count}} eindeutige(s) Gerät(e) in den ausgewählten Gruppen",
       "summaryCompatible": "{{count}} können dieses Skript ausführen (passendes Betriebssystem)",
       "summaryOffline": "{{count}} davon sind offline und laufen, sobald das Gerät online ist",
@@ -878,6 +879,7 @@
       "warningsTitle": "Hinweise vom Server",
       "confirmDescription": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
       "confirmDescriptionOffline": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{offline}} Offline-Gerät(e) laufen, sobald sie wieder online sind.",
+      "confirmDescriptionUnknown": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, Offline-Geräte laufen, sobald sie wieder online sind.",
       "confirmMembers": "Derzeit gehören {{count}} eindeutige Geräte zu diesen Gruppen; die Mitgliedschaft wird beim Bestätigen erneut gelesen.",
       "confirmMembersUnknown": "Die Anzahl der Geräte ist noch nicht bekannt; die Mitgliedschaft wird beim Bestätigen gelesen.",
       "errors": {

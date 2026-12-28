@@ -8,6 +8,7 @@ import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   getAmbientOrgId: () => null,
   useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
@@ -119,6 +120,34 @@ describe('script run group verdicts', () => {
     expect(execute().disabled).toBe(false);
   });
 
+  it('gives the reason of a newer preview over an older verdict, in both directions', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let refusedNow = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/groups/execution-verdicts') {
+        return respond({ data: [
+          { groupId: 'g-ok', execution: { source: 'members', memberCount: 1 } },
+          { groupId: 'g-named', execution: { source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: 'g-named', memberCount: 2 } },
+        ] });
+      }
+      if (url === '/scripts/group-target/preview') {
+        return preview(init, (id) => (id === 'g-ok' && refusedNow
+          ? { source: 'refused', reason: 'refused_fields', fields: ['hostname'], memberCount: 1 } as Execution
+          : { source: 'members', memberCount: members[id]!.length }));
+      }
+      return base(url, init);
+    });
+    await choose('g-ok');
+    expect((await screen.findByTestId('group-execution-notice-g-ok')).textContent).toContain('Hostname');
+    await waitFor(() => expect(execute().disabled).toBe(true));
+
+    refusedNow = false;
+    fireEvent.click(screen.getByTestId('group-checkbox-g-named'));
+    await waitFor(() => expect(summary()).toContain('3 unique device'));
+    expect(screen.queryByTestId('group-execution-notice-g-named')).toBeNull();
+    expect(execute().disabled).toBe(false);
+  });
+
   it("gives the preview's reason when only the verdict cannot be read", async () => {
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -162,6 +191,28 @@ describe('script run reviewed-group notice', () => {
   it('counts the admitted devices, not every member', async () => {
     await choose('g-rev');
     await waitFor(() => expect(summary()).toContain('2 unique device'));
+  });
+
+  it('says only the number for a group with an admitted and a not admitted member', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/scripts/group-target/preview') return preview(init, () => ({ source: 'admissions', memberCount: 2, admitted: 1 }));
+      if (/^\/device-groups\/[^/]+\/devices/.test(url)) {
+        return respond({ data: [
+          { deviceId: 'd-1', hostname: 'd-1', status: 'online', osType: 'windows' },
+          { deviceId: 'd-2', hostname: 'd-2', status: 'offline', osType: 'windows' },
+        ] });
+      }
+      return base(url, init);
+    });
+    await choose('g-rev');
+    await waitFor(() => expect(summary()).toContain('1 unique device'));
+    expect(summary()).not.toMatch(/can run this script|offline/);
+    fireEvent.click(execute());
+    const confirm = await screen.findByTestId('group-confirm-text');
+    // Whether the admitted device is online is not known: no number, and no promise.
+    expect(confirm.textContent).not.toMatch(/immediately|\d offline/);
+    expect(confirm.textContent).toContain('offline devices run when they come back online');
   });
 
   it('shows the counts without a review link for a partner-wide group', async () => {

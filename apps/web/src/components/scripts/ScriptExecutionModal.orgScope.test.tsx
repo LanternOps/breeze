@@ -8,7 +8,7 @@ import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 
 // The group picker reads the signed-in user's partner-wide access; none here.
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), getAmbientOrgId: () => null, fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

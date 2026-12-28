@@ -10,7 +10,7 @@ import { ActionError } from '../../lib/runAction';
 import type { ScriptExecuteResult } from '../../lib/scriptExecute';
 
 // The group picker reads the signed-in user's partner-wide access; none here.
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), getAmbientOrgId: () => null, fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -142,6 +142,53 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     expect(over.textContent).toContain('500');
     expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
     expect(onExecute).not.toHaveBeenCalled();
+  });
+
+  /** The preview says otherwise than the member lists, or a member list fails. */
+  function override(part: Record<string, unknown>, { failMembers = false } = {}) {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (failMembers && /^\/device-groups\/[^/]+\/devices/.test(url)) return respond({ error: 'boom' }, 500);
+      const response = await base(url, init);
+      if (url !== '/scripts/group-target/preview') return response;
+      const { data } = (await response.json()) as { data: Record<string, unknown> };
+      return respond({ data: { ...data, ...part } });
+    });
+  }
+
+  it("takes the limit of the server's answer, in the check and in the text", async () => {
+    override({ count: 3, maxTargets: 2, previewDigest: null });
+    renderModal();
+    fireEvent.click(await chooseGroups());
+    const over = await screen.findByTestId('group-over-cap');
+    expect(over.textContent).toContain('3 unique devices, above the limit of 2');
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('allows more than 500 devices when the server takes more', async () => {
+    override({ count: 600, maxTargets: 1000 });
+    renderModal();
+    fireEvent.click(await chooseGroups());
+    await waitFor(() => expect(screen.getByTestId('group-summary').textContent).toContain('600'));
+    expect(screen.queryByTestId('group-over-cap')).toBeNull();
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('is off over the limit also when a member list fails', async () => {
+    override({ count: 812, previewDigest: null }, { failMembers: true });
+    renderModal();
+    fireEvent.click(await chooseGroups());
+    expect((await screen.findByTestId('group-over-cap')).textContent).toContain('812');
+    expect(screen.getByTestId('group-summary-retry')).toBeTruthy();
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('is off, with the reason, when the run would reach no device', async () => {
+    override({ count: 0, previewDigest: null, outsideSites: 2 });
+    renderModal();
+    fireEvent.click(await chooseGroups());
+    expect((await screen.findByTestId('group-no-devices')).textContent).toBe('The selected groups have no devices you can run a script on.');
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('does not block overlapping groups whose raw sum exceeds 500 but whose unique count does not', async () => {

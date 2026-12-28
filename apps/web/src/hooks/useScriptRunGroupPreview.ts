@@ -4,6 +4,7 @@ import type { ScriptRunGroupPreview } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import type { ActionError } from '@/lib/runAction';
 import { readScriptRunGroupPreview } from '@/lib/scriptRunGroupPreview';
+import { useRequestOrgId } from './useRequestOrgId';
 
 /** How long after the last change of the selection the server is asked. */
 export const SCRIPT_RUN_GROUP_PREVIEW_DELAY_MS = 300;
@@ -25,15 +26,18 @@ type Settled = { key: string } & (
 
 /**
  * What a script run on the chosen device groups takes, as the server resolves
- * it (`readScriptRunGroupPreview`), read again when the groups change. The
- * order in which they were ticked does not matter. An answer for an earlier
- * selection is dropped.
+ * it (`readScriptRunGroupPreview`), read again when the groups or the
+ * organization change (`orgId`: the pinned one, else the header's). The order
+ * in which the groups were ticked does not matter. An answer for an earlier
+ * selection or organization is dropped.
  */
 export function useScriptRunGroupPreview(
   groupIds: readonly string[],
-  { enabled = true }: { enabled?: boolean } = {},
+  { enabled = true, orgId }: { enabled?: boolean; orgId?: string | null } = {},
 ): UseScriptRunGroupPreview {
-  const key = enabled ? [...new Set(groupIds)].sort().join(',') : '';
+  const requestOrgId = useRequestOrgId(orgId);
+  const ids = enabled ? [...new Set(groupIds)].sort().join(',') : '';
+  const key = ids && `${requestOrgId ?? ''}:${ids}`;
   const [settled, setSettled] = useState<Settled | null>(null);
   const [attempt, setAttempt] = useState(0);
   const askNow = useRef(false);
@@ -45,7 +49,7 @@ export function useScriptRunGroupPreview(
     const delay = askNow.current ? 0 : SCRIPT_RUN_GROUP_PREVIEW_DELAY_MS;
     askNow.current = false;
     const timer = setTimeout(() => {
-      readScriptRunGroupPreview(key.split(','), { errorFallback: i18n.t('scripts:scriptExecutionModal.groups.countFailed') }).then(
+      readScriptRunGroupPreview(ids.split(','), { errorFallback: i18n.t('scripts:scriptExecutionModal.groups.countFailed') }).then(
         (preview) => { if (!dropped) setSettled({ key, preview, error: null }); },
         // `runAction` throws nothing but ActionError.
         (error: ActionError) => { if (!dropped) setSettled({ key, preview: null, error }); },
@@ -55,7 +59,7 @@ export function useScriptRunGroupPreview(
       dropped = true;
       clearTimeout(timer);
     };
-  }, [key, attempt]);
+  }, [ids, key, attempt]);
 
   const retry = useCallback(() => {
     askNow.current = true;

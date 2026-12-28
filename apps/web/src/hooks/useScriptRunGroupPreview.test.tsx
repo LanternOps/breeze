@@ -4,10 +4,16 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchWithAuth } from '../stores/auth';
+import { useOrgStore } from '../stores/orgStore';
 import { showToast } from '../components/shared/Toast';
 import { SCRIPT_RUN_GROUP_PREVIEW_DELAY_MS, useScriptRunGroupPreview } from './useScriptRunGroupPreview';
 
-vi.mock('../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const ambient = vi.hoisted(() => ({ read: (() => null) as () => string | null }));
+vi.mock('../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: (read: () => string | null) => { ambient.read = read; },
+  getAmbientOrgId: () => ambient.read(),
+}));
 vi.mock('../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -31,6 +37,7 @@ const render = (initial: { ids: string[]; enabled?: boolean }) =>
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  useOrgStore.setState({ currentOrgId: null });
   fetchMock.mockImplementation(async () => answer(3));
 });
 afterEach(() => vi.useRealTimers());
@@ -87,6 +94,27 @@ describe('useScriptRunGroupPreview', () => {
     expect(result.current.status).toBe('ready');
     await wait(1000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells two organizations with the same groups apart', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-a' });
+    const { result } = render({ ids: ['g-1'] });
+    await wait(SCRIPT_RUN_GROUP_PREVIEW_DELAY_MS);
+    fetchMock.mockImplementation(async () => answer(9));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+    expect(result.current).toMatchObject({ status: 'loading', preview: null });
+    await wait(SCRIPT_RUN_GROUP_PREVIEW_DELAY_MS);
+    expect(result.current.preview?.count).toBe(9);
+    expect(askedGroups()).toEqual([['g-1'], ['g-1']]);
+  });
+
+  it('tells two pinned organizations apart, and does not follow the header then', async () => {
+    const { result, rerender } = renderHook(({ orgId }) => useScriptRunGroupPreview(['g-1'], { orgId }), { initialProps: { orgId: 'org-a' } });
+    await wait(SCRIPT_RUN_GROUP_PREVIEW_DELAY_MS);
+    act(() => useOrgStore.setState({ currentOrgId: 'org-c' }));
+    expect(result.current.status).toBe('ready');
+    rerender({ orgId: 'org-b' });
+    expect(result.current.status).toBe('loading');
   });
 
   it('gives the error without a toast, and retry asks again at once', async () => {

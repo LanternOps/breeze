@@ -15,6 +15,7 @@ const authState = vi.hoisted(() => ({
 }));
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   getAmbientOrgId: () => authState.ambientOrgId,
   useAuthStore: (selector: (state: typeof authState) => unknown) => selector(authState),
@@ -182,8 +183,10 @@ describe('GroupTargetPicker', () => {
     render(<Harness onSummary={onSummary} />);
     fireEvent.click(await screen.findByTestId('group-checkbox-g-dyn'));
     await waitFor(() => expect(lastSummary(onSummary).status).toBe('ready'));
-    // Three members, all Windows: no part is larger than the server's whole.
-    expect(lastSummary(onSummary)).toMatchObject({ uniqueDevices: 2, compatibleDevices: 2, offlineCompatible: 1, maxTargets: 500, overLimit: false });
+    // Three members: which of them the server takes is not known, so nothing is said of them.
+    await screen.findByTestId('group-summary');
+    expect(lastSummary(onSummary)).toMatchObject({ uniqueDevices: 2, compatibleDevices: null, offlineCompatible: null, maxTargets: 500, overLimit: false });
+    expect(screen.getByTestId('group-summary').textContent).not.toMatch(/can run this script|offline/);
     expect(screen.getByTestId('group-summary').textContent).toContain('2 unique device');
   });
 
@@ -232,14 +235,47 @@ describe('GroupTargetPicker', () => {
     expect(fetchMock.mock.calls.filter(([url]) => url === '/device-groups/g-static/devices')).toHaveLength(1);
   });
 
-  it('counts no more offline devices than the run takes', async () => {
+  it('says nothing of the devices of a reviewed group, also when the lists give the same number', async () => {
     const onSummary = vi.fn();
-    installFetch({ preview: { count: 0, previewDigest: null } });
+    installFetch({ preview: { count: 3, groups: [{ groupId: 'g-dyn', count: 3, refused: false, execution: { source: 'admissions', memberCount: 3, admitted: 3, proposed: 0 } }] } });
     render(<Harness onSummary={onSummary} />);
     fireEvent.click(await screen.findByTestId('group-checkbox-g-dyn'));
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ status: 'ready', uniqueDevices: 3, compatibleDevices: null, offlineCompatible: null }));
+  });
+
+  it('does not say that a removed device runs the script', async () => {
+    const onSummary = vi.fn();
+    installFetch();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => url === '/device-groups/g-dyn/devices'
+      ? respond({ data: members['g-dyn']!.map((row) => (row.deviceId === 'd-1' ? { ...row, status: 'decommissioned' } : row)) })
+      : base(url, init));
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-dyn'));
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ uniqueDevices: 3, compatibleDevices: 2, offlineCompatible: 1 }));
+  });
+
+  it("keeps the server's answer when a member list fails, and retries the list", async () => {
+    const onSummary = vi.fn();
+    installFetch({ preview: { count: 41, maxTargets: 40, previewDigest: null, outsideSites: 3 } });
+    const base = fetchMock.getMockImplementation()!;
+    let fail = true;
+    fetchMock.mockImplementation(async (url, init) =>
+      fail && url === '/device-groups/g-static/devices' ? respond({ error: 'boom' }, 500) : base(url, init));
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-static'));
+    const retry = await screen.findByTestId('group-summary-retry');
     await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({
-      status: 'ready', uniqueDevices: 0, compatibleDevices: 0, offlineCompatible: 0,
+      status: 'ready', uniqueDevices: 41, overLimit: true, compatibleDevices: null, offlineCompatible: null,
     }));
+    expect(screen.getByTestId('group-summary').textContent).toContain('41 unique device');
+    expect(screen.getByTestId('group-outside-sites')).toBeTruthy();
+    expect(screen.getByTestId('group-summary-error').textContent).not.toContain('Could not count');
+    fail = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId('group-summary-error')).toBeNull());
+    // The server's answer is not read again for it.
+    expect(fetchMock.mock.calls.filter(([url]) => url === PREVIEW_URL)).toHaveLength(1);
   });
 
   it('reads both again with one press when the number and a member list failed', async () => {
@@ -272,9 +308,9 @@ describe('GroupTargetPicker', () => {
     const retry = await screen.findByTestId('group-summary-retry');
     fail = false;
     fireEvent.click(retry);
-    await waitFor(() => expect(lastSummary(onSummary).status).toBe('ready'));
+    await waitFor(() => expect(lastSummary(onSummary).compatibleDevices).toBe(1));
     fireEvent.click(screen.getByTestId('group-checkbox-g-dyn'));
-    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ status: 'ready', uniqueDevices: 4 }));
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ status: 'ready', uniqueDevices: 4, compatibleDevices: 3 }));
   });
 
   it('says how many devices are at sites without access', async () => {
