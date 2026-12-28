@@ -8202,7 +8202,8 @@
       "limitsContradict": "The minimum cannot be larger than the maximum."
     },
     "empty": {
-      "none": "No custom fields defined yet. Add one to track more information on your devices."
+      "none": "No custom fields defined yet. Add one to track more information on your devices.",
+      "noneReadOnly": "No custom fields defined yet."
     },
     "columns": {
       "key": "Key",

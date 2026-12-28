@@ -245,6 +245,11 @@ describe('RolesPage — offers only what the server allows', () => {
     await openPage();
     expect(within(row('admin')).getByTestId('roles-list-inline-clone-admin')).toBeInTheDocument();
     expect(within(row('admin')).queryByTestId('roles-list-inline-edit-admin')).toBeNull();
+    // Delete is in the row menu: the built-in role has none, the others do.
+    expect(within(row('admin')).queryByTestId('roles-list-menu-admin')).toBeNull();
+    expect(within(row('admin')).queryByRole('button', { name: /Delete/ })).toBeNull();
+    openMenu('desk');
+    expect(await screen.findByTestId('roles-list-action-delete-desk')).toBeInTheDocument();
   });
 
   it.each([

@@ -6436,12 +6436,12 @@
       "vulnerabilities": "Vulnerabilità",
       "ai_sessions": "Sessioni AI",
       "ai_agents": "Agenti AI",
-      "ai_models": "Modelli AI",
+      "ai_models": "Modelli di IA",
       "ai_workspace": "Aree di lavoro isolate per l’AI",
       "client_ai_templates": "Modelli di AI per Office",
       "approvals": "Approvazioni",
       "variables": "Variabili",
-      "pam": "Accesso con privilegi",
+      "pam": "Accesso privilegiato",
       "accounting": "Contabilità",
       "workspace": "Area di lavoro",
       "tool_sources": "Origini di strumenti esterni",
@@ -8192,7 +8192,8 @@
       "limitsContradict": "Il minimo non può essere maggiore del massimo."
     },
     "empty": {
-      "none": "Nessun campo personalizzato ancora definito. Aggiungine uno per registrare più informazioni sui dispositivi."
+      "none": "Nessun campo personalizzato ancora definito. Aggiungine uno per registrare più informazioni sui dispositivi.",
+      "noneReadOnly": "Nessun campo personalizzato ancora definito."
     },
     "columns": {
       "key": "Chiave",

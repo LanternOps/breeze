@@ -82,7 +82,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
   window.localStorage.clear();
-  state.permissions = [];
+  state.permissions = [{ resource: 'devices', action: 'write' }];
   state.canManagePartnerWide = undefined;
   state.isPartnerScope = true;
   state.defaultOwnerScope = 'organization';

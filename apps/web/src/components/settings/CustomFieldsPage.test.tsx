@@ -54,6 +54,7 @@ const search = (value: string) => {
   fireEvent.keyDown(box, { key: 'Enter' });
 };
 beforeEach(() => {
+  session.permissions = [{ resource: 'devices', action: 'write' }];
   window.location.hash = '';
   window.localStorage.clear();
 });
@@ -440,6 +441,39 @@ describe('CustomFieldsPage — the list', () => {
     await screen.findByTestId('custom-fields-table-row-f2');
     expect(rowIds()).toEqual(['f2']);
     expect(screen.getByRole('combobox', { name: 'Field type' })).toHaveValue('dropdown');
+  });
+
+  it('Edit and Delete act on the row that was used, also after the list was sorted', async () => {
+    render(<CustomFieldsPage />);
+    await screen.findByTestId('custom-fields-table-row-f1');
+    fireEvent.click(screen.getByTestId('custom-fields-table-sort-name'));
+    expect(rowIds()).toEqual(['f3', 'f2', 'f1']);
+    await openEdit('f3');
+    expect(screen.getByTestId('custom-field-name')).toHaveValue('Asset tag');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(table().getByRole('button', { name: 'Actions for Asset tag' }));
+    fireEvent.click(await screen.findByTestId('custom-fields-action-delete-f3'));
+    expect(await screen.findByTestId('custom-field-delete-dialog')).toHaveTextContent('Asset tag');
+    fireEvent.click(screen.getByTestId('custom-field-delete-confirm'));
+    await waitFor(() => expect(mockedFetchWithAuth).toHaveBeenCalledWith('/custom-fields/f3', { method: 'DELETE' }));
+  });
+
+  it('offers no Add, Import, Edit or Delete without devices:write', async () => {
+    session.permissions = [{ resource: 'devices', action: 'read' }];
+    const view = render(<CustomFieldsPage />);
+    await screen.findByTestId('custom-fields-table-row-f1');
+    expect(screen.queryByTestId('custom-field-add')).toBeNull();
+    expect(screen.queryByTestId('custom-field-import-rmm')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
+    view.unmount();
+
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [] }));
+    render(<CustomFieldsPage />);
+    expect(await screen.findByText('No custom fields defined yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add/i })).toBeNull();
   });
 
   it('names types and device types in the language of the reader, and shows a type it does not know as it is', async () => {

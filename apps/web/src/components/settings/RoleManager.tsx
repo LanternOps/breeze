@@ -152,7 +152,7 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
         id: 'users',
         label: t('roleManager.users'),
         cell: (role) => (
-          <button type="button" aria-haspopup="dialog" onClick={() => onViewUsers(role)} className="text-primary hover:underline">
+          <button type="button" aria-haspopup="dialog" onClick={() => onViewUsers(role)} className="whitespace-nowrap text-left text-primary hover:underline">
             {t('roleManager.userCount', { count: role.userCount })}
           </button>
         ),
@@ -207,7 +207,7 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
         rowSelection={false}
         actions={actions}
         toolbar={(api) => (
-          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-80">
               <SearchBox value={api.search} onChange={api.setSearch} scope={t('roleManager.searchRoles')} testId="roles-list-search" />
             </div>
@@ -499,7 +499,7 @@ export function PermissionMatrix({ catalog, permissions, inheritedPermissions = 
                   onClick={() => toggleRow(resource)}
                   disabled={disabled}
                   className={cn(
-                    'font-medium hover:underline',
+                    'text-left font-medium hover:underline',
                     disabled && 'cursor-not-allowed opacity-50'
                   )}
                 >

@@ -97,6 +97,8 @@ export default function CustomFieldsPage() {
   // attributable when several orgs' fields are listed together.
   const orgNameById = useMemo(() => new Map((organizations ?? []).map((o) => [o.id, o.name])), [organizations]);
   const { can } = usePermissions();
+  // What POST, PATCH and DELETE /custom-fields and both imports ask for.
+  const canWrite = can('devices', 'write');
   const canOpenOrg = isPartnerScope && can('organizations', 'read');
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
@@ -110,7 +112,7 @@ export default function CustomFieldsPage() {
   // otherwise, and an unconditional button just trades a create 403 for a
   // delete 403.
   const canMutateField = (field: CustomField) =>
-    field.orgId !== null || canManagePartnerWide;
+    canWrite && (field.orgId !== null || canManagePartnerWide);
 
   const fetchFields = useCallback(async () => {
     try {
@@ -492,7 +494,7 @@ export default function CustomFieldsPage() {
       <PageHeader
         title={t('customFieldsPage.title')}
         description={t('customFieldsPage.description')}
-        actions={(
+        actions={canWrite && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -541,7 +543,7 @@ export default function CustomFieldsPage() {
           rowSelection={false}
           actions={actions}
           toolbar={(api) => (
-            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
               <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
                 <SearchBox value={api.search} onChange={api.setSearch} scope={t('customFieldsPage.searchPlaceholder')} testId="custom-field-search" />
               </div>
@@ -564,15 +566,17 @@ export default function CustomFieldsPage() {
             empty: (
               <div className="p-8 text-center">
                 <Settings className="mx-auto h-12 w-12 text-muted-foreground" />
-                <p className="mt-4 text-sm text-muted-foreground">{t('customFieldsPage.empty.none')}</p>
-                <button
-                  type="button"
-                  onClick={handleOpenCreate}
-                  className="mt-4 inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
-                >
-                  <Plus className="h-4 w-4" />
-                  {t('customFieldsPage.actions.addFirst')}
-                </button>
+                <p className="mt-4 text-sm text-muted-foreground">{canWrite ? t('customFieldsPage.empty.none') : t('customFieldsPage.empty.noneReadOnly')}</p>
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCreate}
+                    className="mt-4 inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t('customFieldsPage.actions.addFirst')}
+                  </button>
+                )}
               </div>
             ),
           }}

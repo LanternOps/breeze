@@ -6446,7 +6446,7 @@
       "vulnerabilities": "Güvenlik açıkları",
       "ai_sessions": "Yapay zekâ oturumları",
       "ai_agents": "Yapay zekâ aracıları",
-      "ai_models": "Yapay zekâ modelleri",
+      "ai_models": "Yapay zeka modelleri",
       "ai_workspace": "Yalıtılmış yapay zekâ çalışma alanları",
       "client_ai_templates": "Office için yapay zekâ şablonları",
       "approvals": "Onaylar",
@@ -8202,7 +8202,8 @@
       "limitsContradict": "En düşük değer, en yüksek değerden büyük olamaz."
     },
     "empty": {
-      "none": "Henüz tanımlanmış özel alan yok. Cihazlarınız hakkında daha fazla bilgi izlemek için bir tane ekleyin."
+      "none": "Henüz tanımlanmış özel alan yok. Cihazlarınız hakkında daha fazla bilgi izlemek için bir tane ekleyin.",
+      "noneReadOnly": "Henüz tanımlanmış özel alan yok."
     },
     "columns": {
       "key": "Anahtar",

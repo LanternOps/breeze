@@ -6431,7 +6431,7 @@
       "contracts": "Contrats",
       "documents": "Documents de l’organisation",
       "agreements": "Ententes",
-      "sso": "Authentification unique",
+      "sso": "Connexion unique",
       "topology": "Topologie du réseau",
       "vulnerabilities": "Vulnérabilités",
       "ai_sessions": "Sessions d’IA",
@@ -6446,7 +6446,7 @@
       "workspace": "Espace de travail",
       "tool_sources": "Sources d’outils externes",
       "external_tools": "Outils externes",
-      "endpoint_messages": "Messages aux postes"
+      "endpoint_messages": "Messages aux terminaux"
     },
     "actions": {
       "read": "Lire",
@@ -8192,7 +8192,8 @@
       "limitsContradict": "Le minimum ne peut pas être supérieur au maximum."
     },
     "empty": {
-      "none": "Aucun champ personnalisé n’est encore défini. Ajoutez-en un pour suivre plus d’informations sur vos appareils."
+      "none": "Aucun champ personnalisé n’est encore défini. Ajoutez-en un pour suivre plus d’informations sur vos appareils.",
+      "noneReadOnly": "Aucun champ personnalisé défini pour l’instant."
     },
     "columns": {
       "key": "Clé",

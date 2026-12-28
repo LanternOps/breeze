@@ -6456,7 +6456,7 @@
       "workspace": "Arbeitsbereich",
       "tool_sources": "Externe Tool-Quellen",
       "external_tools": "Externe Tools",
-      "endpoint_messages": "Nachrichten an Endgeräte"
+      "endpoint_messages": "Endpunkt-Nachrichten"
     },
     "actions": {
       "read": "Lesen",
@@ -8136,7 +8136,8 @@
       "limitsContradict": "Das Minimum darf nicht größer als das Maximum sein."
     },
     "empty": {
-      "none": "Noch keine benutzerdefinierten Felder definiert. Fügen Sie eines hinzu, um mehr Informationen zu Ihren Geräten zu erfassen."
+      "none": "Noch keine benutzerdefinierten Felder definiert. Fügen Sie eines hinzu, um mehr Informationen zu Ihren Geräten zu erfassen.",
+      "noneReadOnly": "Noch keine benutzerdefinierten Felder definiert."
     },
     "columns": {
       "key": "Schlüssel",

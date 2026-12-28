@@ -6456,7 +6456,7 @@
       "workspace": "Espaço de trabalho",
       "tool_sources": "Fontes de ferramentas externas",
       "external_tools": "Ferramentas externas",
-      "endpoint_messages": "Mensagens aos endpoints"
+      "endpoint_messages": "Mensagens para dispositivos"
     },
     "actions": {
       "read": "Ler",
@@ -8202,7 +8202,8 @@
       "limitsContradict": "O mínimo não pode ser maior que o máximo."
     },
     "empty": {
-      "none": "Nenhum campo personalizado definido ainda. Adicione um para registrar mais informações dos dispositivos."
+      "none": "Nenhum campo personalizado definido ainda. Adicione um para registrar mais informações dos dispositivos.",
+      "noneReadOnly": "Nenhum campo personalizado definido ainda."
     },
     "columns": {
       "key": "Chave",

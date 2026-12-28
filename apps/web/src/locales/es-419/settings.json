@@ -6451,12 +6451,12 @@
       "client_ai_templates": "Plantillas de IA para Office",
       "approvals": "Aprobaciones",
       "variables": "Variables",
-      "pam": "Acceso con privilegios",
+      "pam": "Acceso privilegiado",
       "accounting": "Contabilidad",
       "workspace": "Espacio de trabajo",
       "tool_sources": "Fuentes de herramientas externas",
       "external_tools": "Herramientas externas",
-      "endpoint_messages": "Mensajes a los equipos"
+      "endpoint_messages": "Mensajes al equipo"
     },
     "actions": {
       "read": "Leer",
@@ -8136,7 +8136,8 @@
       "limitsContradict": "El mínimo no puede ser mayor que el máximo."
     },
     "empty": {
-      "none": "Aún no se han definido campos personalizados. Agregue uno para registrar más información de los dispositivos."
+      "none": "Aún no se han definido campos personalizados. Agregue uno para registrar más información de los dispositivos.",
+      "noneReadOnly": "Aún no hay campos personalizados definidos."
     },
     "columns": {
       "key": "Clave",
