@@ -93,6 +93,8 @@ export default function CreateTicketPage() {
   // Routing rules fill fields the caller did not choose, so priority is only
   // sent once the user (or a picked intake form's default) actually set it.
   const [priorityTouched, setPriorityTouched] = useState(false);
+  // What the person chose there: a form that is taken back leaves these.
+  const chosen = useRef<{ categoryId: string; priority: TicketPriority | null }>({ categoryId: '', priority: null });
   // #7900: staff pick the type at creation; Incident is the default.
   const [ticketType, setTicketType] = useState<TicketType>('incident');
   const requesterRead = useTicketRequesters(orgId || null);
@@ -108,6 +110,8 @@ export default function CreateTicketPage() {
   const [formValues, setFormValues] = useState<Record<string, unknown>>({});
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // From the press until a refusal: a created ticket is never sent again, also while the next page loads.
+  const sent = useRef(false);
   const [loadError, setLoadError] = useState(false);
   const [deviceSearch, setDeviceSearch] = useState('');
   // The organization that waits for the answer to the question about what it clears.
@@ -268,6 +272,9 @@ export default function CreateTicketPage() {
   useEffect(() => {
     awaitedFormCategory.current = null;
     setForms([]); setFormsError(null); setFormId(''); setFormValues({}); setFormErrors({});
+    setCategoryId(chosen.current.categoryId);
+    setPriority(chosen.current.priority ?? 'normal');
+    setPriorityTouched(chosen.current.priority !== null);
     void loadForms();
   }, [loadForms]);
 
@@ -301,7 +308,7 @@ export default function CreateTicketPage() {
     e.preventDefault();
     // With a form selected the server composes the subject from titleTemplate, so
     // a blank subject is fine; without a form the subject stays required.
-    if (!canSubmit) return;
+    if (!canSubmit || sent.current) return;
 
     // Validate the form responses client-side for inline errors before POSTing.
     // The API re-validates authoritatively — this is a UX fast-path, not the gate.
@@ -316,6 +323,8 @@ export default function CreateTicketPage() {
       responses = checked.responses;
     }
 
+    sent.current = true;
+    let ticketCreated = false;
     setSaving(true);
     try {
       const pickedRequester = requesters.find((option) => option.id === requesterId);
@@ -347,6 +356,7 @@ export default function CreateTicketPage() {
         successMessage: (r) => t('createTicketPage.createdToast', { number: r.data.internalNumber ?? '' }),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
+      ticketCreated = true;
       if (result.requesterContactLinked === false) {
         showToast({ type: 'warning', message: t('requesterPicker.notLinked') });
       }
@@ -356,6 +366,7 @@ export default function CreateTicketPage() {
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
+      sent.current = ticketCreated;
       setSaving(false);
     }
   }, [canSubmit, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, t]);
@@ -516,7 +527,7 @@ export default function CreateTicketPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StateRegion label={t('createTicketPage.category')}>
           <label className="text-sm font-medium" htmlFor="ct-cat">{t('createTicketPage.category')}</label>
-          <select id="ct-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={selectCls} data-testid="create-ticket-category-input">
+          <select id="ct-cat" value={categoryId} onChange={(e) => { chosen.current.categoryId = e.target.value; setCategoryId(e.target.value); }} className={selectCls} data-testid="create-ticket-category-input">
             <option value="">{t('common:labels.none')}</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
           </select>
@@ -524,7 +535,7 @@ export default function CreateTicketPage() {
         </StateRegion>
         <div>
           <label className="text-sm font-medium" htmlFor="ct-pri">{t('createTicketPage.priority')}</label>
-          <select id="ct-pri" value={priority} onChange={(e) => { setPriority(e.target.value as TicketPriority); setPriorityTouched(true); }} className={selectCls} data-testid="create-ticket-priority-input">
+          <select id="ct-pri" value={priority} onChange={(e) => { const next = e.target.value as TicketPriority; chosen.current.priority = next; setPriority(next); setPriorityTouched(true); }} className={selectCls} data-testid="create-ticket-priority-input">
             <option value="low">{t('createTicketPage.priorityOptions.low')}</option><option value="normal">{t('createTicketPage.priorityOptions.normal')}</option><option value="high">{t('createTicketPage.priorityOptions.high')}</option><option value="urgent">{t('createTicketPage.priorityOptions.urgent')}</option>
           </select>
         </div>
@@ -554,12 +565,12 @@ export default function CreateTicketPage() {
         <a href="/tickets" className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="create-ticket-cancel">{t('common:actions.cancel')}</a>
         <button
           type="submit"
-          disabled={saving || !canSubmit}
+          disabled={saving || created || !canSubmit}
           aria-describedby={canSubmit ? undefined : 'ct-submit-hint'}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           data-testid="create-ticket-submit"
         >
-          {saving ? t('createTicketPage.creating') : t('createTicketPage.createTicket')}
+          {saving || created ? t('createTicketPage.creating') : t('createTicketPage.createTicket')}
         </button>
       </div>
       <ConfirmDialog

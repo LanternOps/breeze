@@ -670,7 +670,80 @@ describe('CreateTicketPage', () => {
     });
   });
 
+  it('sends nothing more once the ticket was created, while the way to it still loads', async () => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await screen.findByTestId('create-ticket-form-picker');
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+    const posts = () => fetchMock.mock.calls.filter(([u, i]) => String(u) === '/tickets' && (i as RequestInit)?.method === 'POST');
+    // Two presses of Enter before the page could show that it sends.
+    act(() => {
+      fireEvent.submit(screen.getByTestId('create-ticket-form'));
+      fireEvent.submit(screen.getByTestId('create-ticket-form'));
+    });
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/tickets#T-2026-0009'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.getByTestId('create-ticket-submit')).toBeDisabled();
+    await act(async () => { fireEvent.submit(screen.getByTestId('create-ticket-form')); });
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('can be sent again after the ticket was refused', async () => {
+    mockOptionsApi();
+    const base = fetchMock.getMockImplementation()!;
+    let refuse = true;
+    fetchMock.mockImplementation(async (input, init) => (refuse && init?.method === 'POST' ? makeJsonResponse({ error: 'no' }, false, 400) : base(input, init)));
+    render(<CreateTicketPage />);
+    fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    refuse = false;
+    await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/tickets#T-2026-0009'));
+  });
+
   describe('start from a form', () => {
+    const category = () => screen.getByTestId('create-ticket-category-input');
+    const priority = () => screen.getByTestId('create-ticket-priority-input');
+    const pickForm = async () => fireEvent.change(await screen.findByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
+    const sentAfterOrgChange = async () => {
+      chooseOrg('org-b');
+      confirmOrgChange();
+      await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b'));
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+      await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('create-ticket-submit'));
+      await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+      const post = fetchMock.mock.calls.find(([u, i]) => String(u) === '/tickets' && (i as RequestInit)?.method === 'POST');
+      return JSON.parse(String((post![1] as RequestInit).body));
+    };
+
+    it('takes back the category and the priority of the form when another organization clears it', async () => {
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await pickForm();
+      expect([category(), priority()].map((el) => (el as HTMLSelectElement).value)).toEqual(['cat-1', 'high']);
+      const body = await sentAfterOrgChange();
+      expect([category(), priority()].map((el) => (el as HTMLSelectElement).value)).toEqual(['', 'normal']);
+      expect(body).not.toHaveProperty('categoryId');
+      expect(body).not.toHaveProperty('priority');
+    });
+
+    it('keeps the category and the priority that the person chose, before or after the form', async () => {
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      fireEvent.change(await screen.findByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+      await screen.findByRole('option', { name: 'Hardware' });
+      fireEvent.change(category(), { target: { value: 'cat-1' } });
+      await pickForm();
+      fireEvent.change(priority(), { target: { value: 'urgent' } });
+      expect(await sentAfterOrgChange()).toMatchObject({ categoryId: 'cat-1', priority: 'urgent' });
+    });
+
     it('selecting a form renders its fields and prefills category + priority', async () => {
       mockOptionsApi();
       render(<CreateTicketPage />);
