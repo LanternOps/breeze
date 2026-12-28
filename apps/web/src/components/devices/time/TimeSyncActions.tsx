@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isKnownWindowsZone } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
@@ -27,22 +27,23 @@ export default function TimeSyncActions({
   bulk = false,
 }: {
   targets: TimeSyncTarget[];
+  /** The commands of a list: `targets` are its ticked devices, none until one is ticked. */
   bulk?: boolean;
 }) {
   const { t } = useTranslation('devices');
-  const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
-  const targetIds = targets.map((target) => target.deviceId).join(',');
-  useEffect(() => {
-    setSelected((ids) => ids.filter((id) => targetIds.split(',').includes(id)));
-  }, [targetIds]);
-  const chosen = bulk
-    ? targets.filter((target) => selected.includes(target.deviceId))
-    : targets;
+  // Why the commands of a list cannot be used now.
+  const blocked = !bulk
+    ? undefined
+    : busy
+      ? t('timeSync.actions.sending')
+      : targets.length === 0
+        ? t('timeSync.actions.tickFirst')
+        : undefined;
   const queue = async (type: TimeCommand) => {
-    if (busy || chosen.length === 0) return;
-    const work = [...chosen];
+    if (busy || targets.length === 0) return;
+    const work = [...targets];
     setBusy(true);
     setOutcomes([]);
     try {
@@ -125,36 +126,12 @@ export default function TimeSyncActions({
   };
   return (
     <div className="space-y-3" data-testid="time-sync-actions">
-      {bulk && (
-        <fieldset
-          disabled={busy}
-          className="max-h-48 overflow-auto rounded-md border p-3"
-        >
-          <legend className="text-sm">{t('timeSync.actions.select')}</legend>
-          {targets.map((target) => (
-            <label key={target.deviceId} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                data-testid={`time-sync-select-${target.deviceId}`}
-                checked={selected.includes(target.deviceId)}
-                onChange={(event) =>
-                  setSelected((ids) =>
-                    event.target.checked
-                      ? [...ids, target.deviceId]
-                      : ids.filter((id) => id !== target.deviceId),
-                  )
-                }
-              />
-              {target.name}
-            </label>
-          ))}
-        </fieldset>
-      )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           data-testid="time-sync-resync"
-          disabled={busy || chosen.length === 0}
+          disabled={busy || targets.length === 0}
+          title={blocked}
           onClick={() => void queue('time_resync')}
           className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
         >
@@ -163,7 +140,8 @@ export default function TimeSyncActions({
         <button
           type="button"
           data-testid="time-sync-set-timezone"
-          disabled={busy || chosen.length === 0}
+          disabled={busy || targets.length === 0}
+          title={blocked}
           onClick={() => void queue('time_set_timezone')}
           className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
         >
@@ -175,13 +153,14 @@ export default function TimeSyncActions({
           <button
             type="button"
             data-testid="time-sync-apply-policy"
-            disabled={busy || chosen.length === 0}
+            disabled={busy || targets.length === 0}
             onClick={() => void queue('time_apply_policy')}
             className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
           >
             {t('timeSync.actions.applyPolicy')}
           </button>
         )}
+        {blocked && <span className="text-sm text-muted-foreground">{blocked}</span>}
       </div>
       <ul
         aria-live="polite"

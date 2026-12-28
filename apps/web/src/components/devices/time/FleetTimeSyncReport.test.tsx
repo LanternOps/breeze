@@ -8,7 +8,9 @@ const m = vi.hoisted(() => ({
   download: vi.fn(),
   sites: vi.fn(),
   currentOrgId: null as string | null,
+  can: vi.fn((_resource: string, _action: string) => true),
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: m.can }) }));
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: m.fetch,
   registerOrgIdProvider: vi.fn(),
@@ -76,6 +78,7 @@ const response = (value: unknown, ok = true) =>
 beforeEach(() => {
   window.location.hash = '';
   m.currentOrgId = null;
+  m.can.mockReset().mockReturnValue(true);
   m.fetch.mockReset().mockResolvedValue(response(result([row('Member')])));
   m.download.mockReset();
   m.sites.mockReset().mockResolvedValue([]);
@@ -375,7 +378,7 @@ describe('By domain', () => {
       const { unmount } = render(<FleetTimeSyncReport />);
       await screen.findByTestId('time-row-Member');
       expect(screen.getByTestId('time-filter-domain')).toBeTruthy();
-      fireEvent.change(screen.getByTestId('time-filter-org'), { target: { value: '' } });
+      fireEvent.click(screen.getByTestId('time-clear-org'));
       await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toMatch(/domain=/i));
       unmount();
     }
@@ -387,5 +390,94 @@ describe('By domain', () => {
     await screen.findByTestId('time-row-Member');
     expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('domain=');
     expect(screen.queryByTestId('time-filter-domain')).toBeNull();
+  });
+});
+
+describe('the list of devices', () => {
+  const site = '33333333-3333-4333-8333-333333333333';
+  const page = (data: FleetTimeRow[], over: Partial<FleetTimeResult> = {}) => response({ ...result(data), ...over });
+  const tick = (id: string) => fireEvent.click(screen.getByTestId(`time-sync-select-${id}`));
+  const posts = () => m.fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
+
+  it('links the device, its organization and its site', async () => {
+    m.fetch.mockResolvedValue(page([{ ...row('Member'), siteId: site, siteName: 'Main office' }]));
+    render(<FleetTimeSyncReport />);
+    const line = within(await screen.findByTestId('time-row-Member'));
+    expect(line.getByRole('link', { name: 'Member' })).toHaveAttribute('href', '/devices/Member');
+    expect(line.getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
+    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/settings/sites/${site}`);
+  });
+
+  it('ticks devices in their own rows, over more than one page, and sends the command to all of them', async () => {
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return response({ command: { id: 'c', delivery: 'delivered' } });
+      return String(url).includes('page=2') ? page([row('Third')], { total: 51, page: 2 }) : page([row('First'), row('Second')], { total: 51 });
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    tick('Second');
+    fireEvent.click(screen.getByTestId('time-next'));
+    await screen.findByTestId('time-row-Third');
+    tick('Third');
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected');
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await screen.findByTestId('time-sync-outcome-Third');
+    expect(posts()).toEqual(['/devices/First/commands', '/devices/Third/commands']);
+    // What became of the commands stays when the list is read again.
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    expect(screen.getByTestId('time-sync-outcome-First')).toBeInTheDocument();
+  });
+
+  it('forgets the ticked devices when a filter shows other ones', async () => {
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    tick('Member');
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
+    fireEvent.change(screen.getByTestId('time-filter-health'), { target: { value: 'critical' } });
+    await waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
+    expect(await screen.findByTestId('time-sync-select-Member')).not.toBeChecked();
+  });
+
+  it('says why a device cannot be ticked and why a command cannot be used', async () => {
+    const silent = row('Silent');
+    silent.view.state = 'not_reported';
+    m.fetch.mockResolvedValue(page([silent]));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Silent');
+    expect(screen.getByTestId('time-sync-select-Silent')).toBeDisabled();
+    expect(screen.getByTestId('time-sync-select-Silent')).toHaveAttribute('title', 'No time data yet');
+    for (const id of ['time-sync-resync', 'time-sync-set-timezone']) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.getByTestId(id)).toHaveAttribute('title', 'Tick devices in the list first.');
+    }
+  });
+
+  it('offers no commands and no ticks to a reader who may not run commands', async () => {
+    m.can.mockImplementation((resource, action) => !(resource === 'devices' && action === 'execute'));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(screen.queryByTestId('time-sync-resync')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+});
+
+describe('the organization', () => {
+  it('is chosen in the header only; one that the address names is shown and can be left', async () => {
+    window.location.hash = `orgId=${org}`;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(screen.queryByRole('combobox', { name: /Organization/ })).toBeNull();
+    expect(screen.getByTestId('time-filter-org')).toHaveTextContent('Customer');
+    fireEvent.click(screen.getByTestId('time-clear-org'));
+    await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('orgId='));
+    expect(screen.queryByTestId('time-filter-org')).toBeNull();
+  });
+
+  it('is not repeated when the header names one', async () => {
+    m.currentOrgId = org;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(screen.queryByTestId('time-filter-org')).toBeNull();
   });
 });

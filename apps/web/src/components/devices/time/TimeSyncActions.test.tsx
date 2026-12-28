@@ -60,8 +60,6 @@ it('resolves a separate expected zone for each selected device and keeps partial
       : response({ error: 'Denied' }, 403);
   });
   render(<TimeSyncActions targets={targets} bulk />);
-  fireEvent.click(screen.getByTestId('time-sync-select-a'));
-  fireEvent.click(screen.getByTestId('time-sync-select-b'));
   fireEvent.click(screen.getByTestId('time-sync-set-timezone'));
   await waitFor(() =>
     expect(screen.getByTestId('time-sync-outcome-b').textContent).toContain(
@@ -124,8 +122,6 @@ it('surfaces an HTTP-200 failed body without calling it queued', async () => {
 it('redirects on 401 and stops sending commands', async () => {
   vi.mocked(fetchWithAuth).mockImplementation(async () => response({}, 401));
   render(<TimeSyncActions targets={targets} bulk />);
-  fireEvent.click(screen.getByTestId('time-sync-select-a'));
-  fireEvent.click(screen.getByTestId('time-sync-select-b'));
   fireEvent.click(screen.getByTestId('time-sync-resync'));
   await waitFor(() =>
     expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }),

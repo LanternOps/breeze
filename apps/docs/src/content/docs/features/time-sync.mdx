@@ -73,7 +73,7 @@ alertable through its monitor.
 ## Evidence exports
 
 Open **Reports → Time Sync**, next to **Fleet Posture**, for the Windows fleet report. Filter by
-health, finding, role, organization or site. **By AD domain** lists the domains of all
+health, finding, role or site; the organization is the one chosen in the header. **By AD domain** lists the domains of all
 matching devices, not only of one page: worst health first, with the number of devices and
 the number for each health. Each number opens the list of exactly those devices. The devices
 of an organization that report no domain are one row, and the same domain name in two
@@ -155,7 +155,8 @@ In a Windows device's **Info → Time** section:
   its normal rate limit. The agent still checks domain role and Group Policy.
 
 The fleet **Reports → Time Sync** page can resync selected devices or set each
-selected device to its own expected timezone. The outcome list keeps a
+selected device to its own expected timezone. Tick the devices in the list; the
+selection holds over more than one page and is cleared when a filter changes. The outcome list keeps a
 separate result for every selected device, including skipped and failed ones.
 Offline commands expire after one hour. A delivered command has up to
 60 seconds to execute.
