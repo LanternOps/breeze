@@ -48,13 +48,34 @@ afterAll(() => {
   else process.env.MFA_FORCE_FOR_PARTNER_ADMIN = originalForce;
 });
 
-type Person = { id: string; email: string; sub: string; token: string; binding: string };
+type Person = {
+  id: string; email: string; sub: string; token: string; binding: string; partnerId: string; providerId: string;
+};
 
 const app = new Hono();
 app.route('/api/v1/auth', authRoutes);
 app.route('/api/v1/sso', ssoRoutes);
 // Stands for the rest of the API behind the same middleware.
 app.get('/api/v1/devices', authMiddleware, (c) => c.json({ data: [] }));
+
+async function seedProvider(partnerId: string, over: Partial<typeof ssoProviders.$inferInsert> = {}): Promise<string> {
+  const [provider] = await getTestDb().insert(ssoProviders).values({
+    partnerId,
+    name: `IdP ${randomUUID()}`,
+    type: 'oidc',
+    status: 'active',
+    issuer: ISSUER,
+    clientId: 'test-client-id',
+    clientSecret: encryptSecret('test-client-secret'),
+    authorizationUrl: `${ISSUER}/authorize`,
+    tokenUrl: `${ISSUER}/token`,
+    userInfoUrl: `${ISSUER}/userinfo`,
+    jwksUrl: `${ISSUER}/jwks`,
+    redirectUriMode: 'per_provider',
+    ...over,
+  }).returning({ id: ssoProviders.id });
+  return provider!.id;
+}
 
 /** A member of a role that forces MFA, who has never held a factor. */
 async function seedPerson(opts: { password?: string; deadline: 'open' | 'passed' }): Promise<Person> {
@@ -75,22 +96,9 @@ async function seedPerson(opts: { password?: string; deadline: 'open' | 'passed'
   }).returning();
   await assignUserToPartner(user!.id, partner.id, role.id, 'all');
 
-  const [provider] = await db.insert(ssoProviders).values({
-    partnerId: partner.id,
-    name: `IdP ${randomUUID()}`,
-    type: 'oidc',
-    status: 'active',
-    issuer: ISSUER,
-    clientId: 'test-client-id',
-    clientSecret: encryptSecret('test-client-secret'),
-    authorizationUrl: `${ISSUER}/authorize`,
-    tokenUrl: `${ISSUER}/token`,
-    userInfoUrl: `${ISSUER}/userinfo`,
-    jwksUrl: `${ISSUER}/jwks`,
-    redirectUriMode: 'per_provider',
-  }).returning();
+  const providerId = await seedProvider(partner.id);
   const sub = `sub-${randomUUID()}`;
-  await db.insert(userSsoIdentities).values({ userId: user!.id, providerId: provider!.id, externalId: sub, email });
+  await db.insert(userSsoIdentities).values({ userId: user!.id, providerId, externalId: sub, email });
 
   const sid = await mintRefreshTokenFamily(user!.id);
   const token = await createAccessToken({
@@ -108,7 +116,7 @@ async function seedPerson(opts: { password?: string; deadline: 'open' | 'passed'
   const bootstrap = await app.request('/api/v1/auth/browser-binding/bootstrap', { method: 'POST' });
   const binding = /breeze_auth_binding=[0-9a-f]{64}/.exec(bootstrap.headers.get('set-cookie') ?? '')?.[0];
   if (!binding) throw new Error('bootstrap did not return an auth binding');
-  return { id: user!.id, email, sub, token, binding };
+  return { id: user!.id, email, sub, token, binding, partnerId: partner.id, providerId };
 }
 
 function call(person: Person, method: string, path: string, body?: unknown) {
@@ -329,5 +337,125 @@ describe('required MFA enrollment without a password', () => {
     expect((await call(person, 'GET', '/sso/providers')).status).toBe(428);
     // Still usable for its own purpose.
     await startTotp(person, { ssoReauthGrantId });
+  });
+});
+
+describe('which linked identity a re-authentication uses', () => {
+  beforeEach(() => {
+    process.env.MFA_FORCE_FOR_PARTNER_ADMIN = 'true';
+    clearPermissionCache();
+  });
+
+  const at = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS);
+
+  /** Replaces the person's identities; the first one is linked first. */
+  async function linkIdentities(
+    person: Person,
+    links: Array<{ provider?: Partial<typeof ssoProviders.$inferInsert>; lastLoginAt?: Date | null; createdAt?: Date }>,
+  ): Promise<string[]> {
+    const db = getTestDb();
+    await db.delete(userSsoIdentities).where(eq(userSsoIdentities.userId, person.id));
+    const providerIds: string[] = [];
+    for (const [index, link] of links.entries()) {
+      const providerId = await seedProvider(person.partnerId, link.provider);
+      await db.insert(userSsoIdentities).values({
+        userId: person.id, providerId, externalId: `sub-${randomUUID()}`, email: person.email,
+        lastLoginAt: link.lastLoginAt ?? null, createdAt: link.createdAt ?? at(100 - index),
+      });
+      providerIds.push(providerId);
+    }
+    return providerIds;
+  }
+
+  const start = (person: Person) => call(person, 'POST', '/sso/reauth/start', { returnTo: 'mfa_enrollment' });
+
+  async function startedProvider(person: Person): Promise<string> {
+    const res = await start(person);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const state = new URL((await res.json() as { authUrl: string }).authUrl).searchParams.get('state')!;
+    const [row] = await getTestDb().select().from(ssoSessions).where(eq(ssoSessions.state, state));
+    expect(row!.reauthUserId).toBe(person.id);
+    return row!.providerId;
+  }
+
+  it.each([
+    ['inactive', { status: 'inactive' }],
+    ['not OpenID Connect', { type: 'saml' }],
+  ] as const)('passes over an older provider that is %s, also when it was used last', async (_label, older) => {
+    const person = await seedPerson({ deadline: 'passed' });
+    const [, usable] = await linkIdentities(person, [
+      { provider: older, lastLoginAt: at(1) },
+      { lastLoginAt: at(5) },
+    ]);
+    expect(await startedProvider(person)).toBe(usable);
+  });
+
+  it('takes the provider used last when several are usable', async () => {
+    const person = await seedPerson({ deadline: 'passed' });
+    const [, newest] = await linkIdentities(person, [{ lastLoginAt: at(9) }, { lastLoginAt: at(2) }, { lastLoginAt: at(4) }]);
+    expect(await startedProvider(person)).toBe(newest);
+  });
+
+  it('puts a never used identity last, then goes by the date it was linked', async () => {
+    const person = await seedPerson({ deadline: 'passed' });
+    const [, used] = await linkIdentities(person, [{}, { lastLoginAt: at(50) }]);
+    expect(await startedProvider(person)).toBe(used);
+    const [, firstLinked] = await linkIdentities(person, [{ createdAt: at(3) }, { createdAt: at(8) }]);
+    expect(await startedProvider(person)).toBe(firstLinked);
+  });
+
+  it('keeps the answers for a person without a usable provider', async () => {
+    const person = await seedPerson({ deadline: 'passed' });
+    const answer = async () => {
+      const res = await start(person);
+      return [res.status, await res.json()];
+    };
+    await linkIdentities(person, [{ provider: { status: 'inactive' } }, { provider: { status: 'inactive' } }]);
+    expect(await answer()).toEqual([404, { error: 'Provider not found' }]);
+    await linkIdentities(person, [{ provider: { type: 'saml' } }]);
+    expect(await answer()).toEqual([400, { error: 'Only OIDC re-authentication is currently supported' }]);
+    await linkIdentities(person, []);
+    expect(await answer()).toEqual([404, { error: 'No linked SSO identity' }]);
+  });
+
+  it("never counts another user's identity, in the same partner or elsewhere", async () => {
+    const person = await seedPerson({ deadline: 'passed' });
+    const elsewhere = await seedPerson({ deadline: 'passed' });
+    const [colleague] = await getTestDb().insert(users).values({
+      partnerId: person.partnerId, email: `colleague-${randomUUID()}@example.test`, name: 'Colleague', status: 'active',
+    }).returning({ id: users.id });
+    const [own] = await linkIdentities(person, [{ lastLoginAt: at(30) }]);
+    const sameProviderPartner = await seedProvider(person.partnerId);
+    await getTestDb().insert(userSsoIdentities).values({
+      userId: colleague!.id, providerId: sameProviderPartner, externalId: `sub-${randomUUID()}`,
+      email: 'colleague@example.test', lastLoginAt: at(0),
+    });
+    await linkIdentities(elsewhere, [{ lastLoginAt: at(0) }]);
+    expect(await startedProvider(person)).toBe(own);
+
+    await linkIdentities(person, []);
+    expect((await start(person)).status).toBe(404);
+  });
+});
+
+describe('a refused sign-in is not a re-authentication', () => {
+  it('stays on the sign-in page and keeps its transaction', async () => {
+    const person = await seedPerson({ deadline: 'passed' });
+    const login = await app.request(`/api/v1/sso/login/partner/${person.partnerId}`, {
+      headers: { cookie: person.binding },
+    });
+    expect(login.status).toBe(302);
+    const state = new URL(login.headers.get('location')!).searchParams.get('state')!;
+    const stateCookie = /breeze_sso_state=[^;,]+/.exec(login.headers.get('set-cookie') ?? '')?.[0];
+    expect(stateCookie).toBeDefined();
+
+    const refused = await app.request(
+      `/api/v1/sso/callback/${person.providerId}?error=access_denied&error_description=nope&state=${encodeURIComponent(state)}`,
+      { headers: { cookie: stateCookie! } },
+    );
+    expect(refused.headers.get('location')).toBe('/login?error=sso_error&message=nope');
+    const rows = await getTestDb().select().from(ssoSessions).where(eq(ssoSessions.state, state));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.reauthUserId).toBeNull();
   });
 });

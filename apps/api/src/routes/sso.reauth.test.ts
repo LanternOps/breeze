@@ -279,20 +279,17 @@ describe('POST /sso/reauth/start', () => {
     } as any);
   };
 
-  const mockSsoIdentityRows = (rows: Array<{ providerId: string }>) => {
+  // The caller's linked identities, in the order the query returns them. The
+  // order itself and the user filter are pinned on a real database
+  // (mfaEnrollmentSsoReauth.integration.test.ts).
+  const mockLinkedProviders = (providers: Array<Record<string, unknown> | null>) => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) })
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue(providers.map((provider) => ({ provider }))),
+          })
         })
-      })
-    } as any);
-  };
-
-  const mockProviderRow = (row: Record<string, unknown> | null) => {
-    vi.mocked(db.select).mockReturnValueOnce({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(row ? [row] : []) })
       })
     } as any);
   };
@@ -353,7 +350,7 @@ describe('POST /sso/reauth/start', () => {
 
   it('404s when the user has no linked SSO identity', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([]);
+    mockLinkedProviders([]);
 
     const res = await app.request('/sso/reauth/start', {
       method: 'POST',
@@ -363,10 +360,35 @@ describe('POST /sso/reauth/start', () => {
     expect(res.status).toBe(404);
   });
 
+  it.each([
+    ['inactive', { status: 'inactive' }],
+    ['not OIDC', { type: 'saml' }],
+    ['gone', null],
+  ])('passes over a linked provider that is %s', async (_label, unusable) => {
+    mockUserRow({ id: USER_ID, passwordHash: null });
+    mockLinkedProviders([
+      unusable && { ...ACTIVE_OIDC_PROVIDER, id: '00000000-0000-4000-8000-000000000002', ...unusable },
+      ACTIVE_OIDC_PROVIDER,
+    ]);
+    captureInsert();
+
+    const res = await app.request('/sso/reauth/start', { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ providerId: PROVIDER_ID }));
+  });
+
+  it('answers 400 when the only linked provider is not OIDC', async () => {
+    mockUserRow({ id: USER_ID, passwordHash: null });
+    mockLinkedProviders([{ ...ACTIVE_OIDC_PROVIDER, type: 'saml' }]);
+    const res = await app.request('/sso/reauth/start', { method: 'POST', headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Only OIDC re-authentication is currently supported' });
+  });
+
   it('inserts a reauth-mode session bound to the caller and returns an authUrl with prompt=login and max_age=0', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow(ACTIVE_OIDC_PROVIDER);
+    mockLinkedProviders([ACTIVE_OIDC_PROVIDER]);
     captureInsert();
     vi.mocked(getUserEpochs).mockResolvedValueOnce({ authEpoch: 3, mfaEpoch: 1 } as any);
 
@@ -406,8 +428,7 @@ describe('POST /sso/reauth/start', () => {
     ['shared', /\/api\/v1\/sso\/callback$/],
   ] as const)('sends the redirect URI for a provider in %s mode', async (mode, expected) => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow({ ...ACTIVE_OIDC_PROVIDER, redirectUriMode: mode });
+    mockLinkedProviders([{ ...ACTIVE_OIDC_PROVIDER, redirectUriMode: mode }]);
     captureInsert();
 
     const res = await app.request('/sso/reauth/start', {
@@ -430,8 +451,7 @@ describe('POST /sso/reauth/start', () => {
     });
     const primeStart = () => {
       mockUserRow({ id: USER_ID, passwordHash: null });
-      mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-      mockProviderRow(ACTIVE_OIDC_PROVIDER);
+      mockLinkedProviders([ACTIVE_OIDC_PROVIDER]);
       captureInsert();
     };
 
@@ -478,8 +498,7 @@ describe('POST /sso/reauth/start', () => {
 
   it('attributes sso.reauth.started to the partner for a partner-level provider', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow(PARTNER_OIDC_PROVIDER);
+    mockLinkedProviders([PARTNER_OIDC_PROVIDER]);
     captureInsert();
 
     const res = await app.request('/sso/reauth/start', {
@@ -505,8 +524,7 @@ describe('POST /sso/reauth/start', () => {
   // middleware chain, this would 403 instead and the test would fail.
   it('never invokes requireMfa() — a happy-path request succeeds even though the requireMfa mock unconditionally rejects', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow(ACTIVE_OIDC_PROVIDER);
+    mockLinkedProviders([ACTIVE_OIDC_PROVIDER]);
     captureInsert();
     vi.mocked(getUserEpochs).mockResolvedValueOnce({ authEpoch: 3, mfaEpoch: 1 } as any);
 
@@ -522,8 +540,7 @@ describe('POST /sso/reauth/start', () => {
 
   it('503s when the caller has no sid or epochs are unavailable', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow(ACTIVE_OIDC_PROVIDER);
+    mockLinkedProviders([ACTIVE_OIDC_PROVIDER]);
     vi.mocked(getUserEpochs).mockResolvedValueOnce(null);
 
     const res = await app.request('/sso/reauth/start', {
@@ -537,8 +554,7 @@ describe('POST /sso/reauth/start', () => {
 
   it('refuses a provider whose status is inactive', async () => {
     mockUserRow({ id: USER_ID, passwordHash: null });
-    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
-    mockProviderRow({ ...ACTIVE_OIDC_PROVIDER, status: 'inactive' });
+    mockLinkedProviders([{ ...ACTIVE_OIDC_PROVIDER, status: 'inactive' }]);
 
     const res = await app.request('/sso/reauth/start', {
       method: 'POST',

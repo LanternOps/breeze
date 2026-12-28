@@ -132,6 +132,7 @@ import {
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { createDeviceMoveSsoStepUp } from './ssoDeviceMoveStepUp';
+import { chooseReauthProvider } from './ssoReauthProvider';
 import { createReauthReturn, parseReauthStartBody, REAUTH_STATE_COOKIE_MAX_AGE_SECONDS } from './ssoReauthReturn';
 export const ssoRoutes = new Hono();
 const deviceMoveStepUp = createDeviceMoveSsoStepUp({
@@ -2618,7 +2619,7 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
   // BY CONSTRUCTION, not an oversight. /link/start takes `providerId` from the
   // request path, so it must prove the client-supplied provider is plausible
   // for the caller's axis before starting a round-trip. Here the provider is
-  // derived exclusively from the caller's OWN `user_sso_identities` row below,
+  // derived exclusively from the caller's OWN `user_sso_identities` rows below,
   // i.e. from a binding /link/start (or the login path) already axis-checked
   // when it was created — there is no attacker-controlled parameter for an
   // axis check to defend against, and re-deriving the caller's own axis could
@@ -2626,27 +2627,9 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
   //
   // INVARIANT: if this route ever grows a `providerId` (or org/partner) input,
   // it MUST regain /link/start's `inPool` check in the same change.
-  const [identity] = await db
-    .select({ providerId: userSsoIdentities.providerId })
-    .from(userSsoIdentities)
-    .where(eq(userSsoIdentities.userId, auth.user.id))
-    .orderBy(userSsoIdentities.createdAt, userSsoIdentities.id)
-    .limit(1);
-  if (!identity) {
-    return c.json({ error: 'No linked SSO identity' }, 404);
-  }
-
-  const [provider] = await db
-    .select()
-    .from(ssoProviders)
-    .where(eq(ssoProviders.id, identity.providerId))
-    .limit(1);
-  if (!provider || provider.status === 'inactive') {
-    return c.json({ error: 'Provider not found' }, 404);
-  }
-  if (provider.type !== 'oidc') {
-    return c.json({ error: 'Only OIDC re-authentication is currently supported' }, 400);
-  }
+  const choice = await chooseReauthProvider(auth.user.id);
+  if (!choice.ok) return c.json({ error: choice.error }, choice.status);
+  const { provider } = choice;
 
   let config: OIDCConfig;
   try {
