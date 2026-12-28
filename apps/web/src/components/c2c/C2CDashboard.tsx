@@ -13,7 +13,7 @@ import { C2CItemsTab } from './C2CItemsTab';
 import { C2CJobsTab } from './C2CJobsTab';
 import C2CRestoreDialog from './C2CRestoreDialog';
 import type { C2CConfig, C2CConnection, C2CJob } from './c2cTypes';
-import { hashAcrossOrgSwitch, hashWithTab, tabOf, useItemsViewInAddress, type C2CTab } from './c2cAddress';
+import { C2C_TABS, hashAcrossOrgSwitch, hashWithTab, tabOf, useItemsViewInAddress, viewKey, viewOf, type C2CTab } from './c2cAddress';
 import { useC2cItems } from './useC2cItems';
 import { useConnectionTests } from './useConnectionTests';
 import { useKeptList } from './useKeptList';
@@ -24,6 +24,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { useHashParams } from '../../lib/useHashParams';
 import { useHashState } from '../../lib/useHashState';
 import { usePageHistory } from '../../lib/usePageHistory';
 
@@ -46,6 +47,8 @@ function C2CDashboardInner({ orgId, switched }: {
   }, []);
   useEffect(() => keepHashAcrossOrgSwitch(() => hashAcrossOrgSwitch(window.location.hash)), []);
   const [activeTab, setActiveTab] = useHashState<C2CTab>('connections', tabOf);
+  const [params, writeParams] = useHashParams(C2C_TABS);
+  const linkedConfigId = params?.config?.[0];
   const itemsView = useItemsViewInAddress();
   const connections = useKeptList<C2CConnection>('connections', (signal) =>
     fetchWithAuth('/c2c/connections', { orgIdOverride: orgId, signal }));
@@ -56,6 +59,7 @@ function C2CDashboardInner({ orgId, switched }: {
   const items = useC2cItems((query, signal) =>
     fetchWithAuth(`/c2c/items?${query}`, { orgIdOverride: orgId, signal }), itemsView);
   const tests = useConnectionTests(
+    orgId,
     (id) => fetchWithAuth(`/c2c/connections/${id}/test`, { method: 'POST', orgIdOverride: orgId }),
     connections.reload,
   );
@@ -65,8 +69,8 @@ function C2CDashboardInner({ orgId, switched }: {
   const [consentSuccess, setConsentSuccess] = useState<string>();
   const [consentError, setConsentError] = useState<string>();
 
-  // A form with typed text asks before another tab, Back or another page drops it.
-  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: tabOf });
+  // A form with typed text asks before another tab, another configuration, Back or another page drops it.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: viewKey(activeTab, linkedConfigId), viewOf });
   const openTab = (tab: C2CTab) => {
     if (tab === activeTab) return;
     leaveView(() => {
@@ -168,7 +172,15 @@ function C2CDashboardInner({ orgId, switched }: {
       />
 
       {activeTab === 'connections' && <C2CConnectionsTab orgId={orgId} connections={connections} configs={configs} tests={tests} />}
-      {activeTab === 'configs' && <C2CConfigsTab orgId={orgId} connections={connections} configs={configs} />}
+      {activeTab === 'configs' && (
+        <C2CConfigsTab
+          orgId={orgId}
+          connections={connections}
+          configs={configs}
+          linkedId={linkedConfigId}
+          setLinkedId={(config) => writeParams({ config })}
+        />
+      )}
       {activeTab === 'jobs' && <C2CJobsTab jobs={jobs} configs={configs} connections={connections} />}
       {activeTab === 'items' && <C2CItemsTab items={items} onBrowse={() => setShowRestore(true)} />}
 

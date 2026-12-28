@@ -17,6 +17,8 @@ import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { confirmLeave } from '@/lib/unsavedWork';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
+import { useOrgStore } from '../../stores/orgStore';
+import { showToast } from '../shared/Toast';
 import { answer, CONFIG, CONNECTION, deferred, findCell, item, itemParams, JOB, openTab } from './c2cTestApi';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -372,5 +374,269 @@ describe('Cloud Backup: typed text is not lost without a question', () => {
     expect(ask).toHaveBeenCalledTimes(1);
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Files');
     ask.mockRestore();
+  });
+});
+
+/** Takes the wizard to its last step for Google, with these entries. */
+function fillWizard(secret = 'pw-secret-1') {
+  fireEvent.click(screen.getByRole('button', { name: 'Add Connection' }));
+  fireEvent.click(screen.getByRole('button', { name: /Google/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  fireEvent.change(screen.getByLabelText('Display Name'), { target: { value: 'Files' } });
+  fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: 'client-id-1' } });
+  fireEvent.change(screen.getByLabelText('Client Secret'), { target: { value: secret } });
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+}
+const toasts = () => vi.mocked(showToast).mock.calls.map(([toast]) => toast);
+const discard = () => act(async () => void fireEvent.click(screen.getByTestId('settings-discard-confirm')));
+const stay = () =>
+  fireEvent.click(within(screen.getByTestId('settings-discard-confirm').parentElement!).getByRole('button', { name: 'Cancel' }));
+
+describe('Cloud Backup: another configuration in the address', () => {
+  const formOf = (name: string) => screen.queryByRole('dialog', { name: `Edit the configuration "${name}"` });
+  const openFirst = async () => {
+    lists['/c2c/configs'] = [CONFIG, { ...CONFIG, id: 'cfg-2', name: 'Files' }];
+    at('#configs&config=cfg-1');
+    render(<C2CDashboard />);
+    await screen.findByRole('dialog', { name: 'Edit the configuration "Nightly mail"' });
+  };
+
+  it('shows that one in place of an untouched form, and Save changes that one', async () => {
+    await openFirst();
+    await goTo('#configs&config=cfg-2');
+    expect(formOf('Files')).toBeTruthy();
+    expect(formOf('Nightly mail')).toBeNull();
+    const name = screen.getByLabelText('Name') as HTMLInputElement;
+    expect(name.value).toBe('Files');
+    fireEvent.change(name, { target: { value: 'Files 2' } });
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+    const writes = fetchMock.mock.calls.filter(([, options]) => options?.method === 'PATCH');
+    expect(writes.map(([url]) => url)).toEqual(['/c2c/configs/cfg-2']);
+  });
+
+  it('asks when something was entered: Cancel keeps the form and its address, Discard shows the other one', async () => {
+    await openFirst();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Typed' } });
+    await goTo('#configs&config=cfg-2');
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeTruthy();
+    stay();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Typed');
+    expect(window.location.hash).toContain('config=cfg-1');
+
+    await goTo('#configs&config=cfg-2');
+    await discard();
+    await waitFor(() => expect(formOf('Files')).toBeTruthy());
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Files');
+  });
+
+  it('closes the form and says so when the other one is not in the list, and closes it when the address names none', async () => {
+    await openFirst();
+    await goTo('#configs&config=cfg-gone');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('c2c-config-link-problem').textContent).toContain('not in this list');
+    await goTo('#configs&config=cfg-1');
+    expect(formOf('Nightly mail')).toBeTruthy();
+    await goTo('#configs');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('asks before the form of a new configuration gives way to one in the address', async () => {
+    render(<C2CDashboard />);
+    await findCell('Head office mail');
+    openTab('configs');
+    await findCell('Nightly mail');
+    fireEvent.click(screen.getByRole('button', { name: 'New configuration' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New one' } });
+    await goTo('#configs&config=cfg-1');
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeTruthy();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('New one');
+    await discard();
+    await waitFor(() => expect(formOf('Nightly mail')).toBeTruthy());
+  });
+
+  it('keeps the form through Back and Forward of the browser after Cancel', async () => {
+    render(<C2CDashboard />);
+    await findCell('Head office mail');
+    const step = (go: () => void) => act(async () => {
+      go();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    openTab('configs');
+    await step(() => {});
+    await findCell('Nightly mail');
+    fireEvent.click(screen.getByRole('button', { name: 'New configuration' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Typed' } });
+    await step(() => window.history.back());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeTruthy();
+    stay();
+    for (const go of [() => window.history.forward(), () => window.history.back()]) {
+      await step(go);
+      expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Typed');
+      expect(window.location.hash).toMatch(/^#configs/);
+    }
+  });
+});
+
+describe('Cloud Backup: the wizard and what was typed in it', () => {
+  it('asks before another provider drops what was entered', async () => {
+    render(<C2CDashboard />);
+    await findCell('Head office mail');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Connection' }));
+    fireEvent.click(screen.getByRole('button', { name: /Google/ }));
+    // Nothing was typed: no question.
+    fireEvent.click(screen.getByRole('button', { name: /^M\s*Microsoft 365/ }));
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Google/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(screen.getByLabelText('Client Secret'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^M\s*Microsoft 365/ }));
+    expect(screen.getByTestId('settings-discard-dialog').textContent).toContain('What you entered is for Google Workspace.');
+    stay();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect((screen.getByLabelText('Client Secret') as HTMLInputElement).value).toBe('pw');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^M\s*Microsoft 365/ }));
+    await discard();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByLabelText('Tenant ID')).toBeTruthy();
+    expect((screen.getByLabelText('Client Secret') as HTMLInputElement).value).toBe('');
+  });
+
+  it.each([
+    ['named', [{ id: 'org-1', name: 'Alpha' }], 'Alpha: The connection "Files" was saved'],
+    ['not named when its name is not known', [], 'Another organization: The connection "Files" was saved'],
+  ])('a save that ends in another organization: the first one is %s', async (_name, organizations, message) => {
+    useOrgStore.setState({ organizations } as never);
+    const save = deferred<Response>();
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, options) => (options?.method === 'POST' ? save.promise : read(input, options)));
+    const view = render(<C2CDashboard />);
+    await findCell('Head office mail');
+    fillWizard();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Connection' }));
+    scope.orgId = 'org-2';
+    view.rerender(<C2CDashboard />);
+    await findCell('Head office mail');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fetchMock.mockClear();
+    await act(async () => save.resolve(answer({ id: 'conn-9' }, 201)));
+    expect(toasts()).toEqual([{ type: 'success', message }]);
+    // The list on screen belongs to the other organization and is not read again for it.
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a refused save of a configuration names its organization once another one is open', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Alpha' }] } as never);
+    const save = deferred<Response>();
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, options) => (options?.method === 'PATCH' ? save.promise : read(input, options)));
+    at('#configs&config=cfg-1');
+    const view = render(<C2CDashboard />);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Mail' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    scope.orgId = 'org-2';
+    view.rerender(<C2CDashboard />);
+    await act(async () => save.resolve(answer({ error: 'The name is taken' }, 409)));
+    expect(toasts()).toEqual([{ type: 'error', message: 'Alpha: The name is taken' }]);
+  });
+
+  it('keeps credentials out of the address, the storage, the log and a wizard that is opened again', async () => {
+    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    const secret = 'pw-secret-1';
+    const read = fetchMock.getMockImplementation()!;
+    let ended = async (): Promise<Response> => answer({ error: 'Not taken' }, 400);
+    fetchMock.mockImplementation((input, options) => (options?.method === 'POST' ? ended() : read(input, options)));
+    const leaks = () => [
+      window.location.href, JSON.stringify(window.history.state), JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }),
+      JSON.stringify(toasts()), logs.map((spy) => spy.mock.calls.map((call) => call.map(String).join(' ')).join(' ')).join(' '),
+      fetchMock.mock.calls.map(([url]) => String(url)).join(' '),
+    ].filter((text) => text?.includes(secret) || text?.includes('client-id-1'));
+    render(<C2CDashboard />);
+    await findCell('Head office mail');
+    fillWizard(secret);
+    const save = () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Save Connection' })));
+    await save();
+    ended = () => Promise.reject(new TypeError('Failed to fetch'));
+    await save();
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(2);
+    expect(leaks()).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await discard();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Connection' }));
+    fireEvent.click(screen.getByRole('button', { name: /Google/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect((screen.getByLabelText('Client ID') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Client Secret') as HTMLInputElement).value).toBe('');
+    expect(leaks()).toEqual([]);
+    for (const spy of logs) spy.mockRestore();
+  });
+});
+
+describe('Cloud Backup: rows, numbers and names belong together', () => {
+  it('counts the rows on screen while the next page is read', async () => {
+    const next = deferred<Response>();
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, options) => (String(input).includes('offset=50') ? next.promise : read(input, options)));
+    at('#items');
+    render(<C2CDashboard />);
+    await findCell('Item a');
+    fireEvent.click(screen.getByTestId('c2c-items-pager-next'));
+    await waitFor(() => expect(itemReads()).toHaveLength(2));
+    expect(pager()).toBe('1–50 of 120');
+    // A second press would ask for the same page again.
+    fireEvent.click(screen.getByTestId('c2c-items-pager-next'));
+    expect(itemReads()).toHaveLength(2);
+    await act(async () => next.resolve(answer({ data: [item('b')], total: 120 })));
+    expect(await findCell('Item b')).toBeTruthy();
+    expect(pager()).toBe('51–100 of 120');
+  });
+
+  it('keeps an unknown type of the address as a filter that can be removed', async () => {
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, options) =>
+      (itemParams(String(input)).get('itemType') === 'calendar' ? answer({ data: [], total: 0 }) : read(input, options)));
+    at('#items&items.type=calendar');
+    render(<C2CDashboard />);
+    const none = await screen.findByTestId('c2c-items-no-match');
+    expect(itemReads()).toHaveLength(1);
+    const select = screen.getByTestId('c2c-items-filter-type') as HTMLSelectElement;
+    expect(select.selectedOptions[0]!.textContent).toBe('calendar (unknown type)');
+    fireEvent.click(within(none).getByRole('button'));
+    expect(await findCell('Item a')).toBeTruthy();
+    expect(select.selectedOptions[0]!.textContent).toBe('All types');
+    expect(Array.from(select.options, (option) => option.value)).not.toContain('calendar');
+    expect(window.location.hash).not.toContain('items.type');
+  });
+
+  it('sorts the jobs by what their column shows: configuration, connection, id', async () => {
+    lists['/c2c/connections'] = [CONNECTION, { ...CONNECTION, id: 'conn-2', displayName: 'Branch mail' }];
+    lists['/c2c/configs'] = [CONFIG, { ...CONFIG, id: 'cfg-2', connectionId: 'conn-2' }];
+    lists['/c2c/jobs'] = [
+      { ...JOB, id: 'bbbbbbbb-1' }, { ...JOB, id: 'cccccccc-1', configId: 'cfg-2' },
+      { ...JOB, id: 'dddddddd-1', configId: 'aaaa1111-gone' }, { ...JOB, id: 'aaaaaaaa-1' },
+    ];
+    render(<C2CDashboard />);
+    await findCell('Head office mail');
+    openTab('jobs');
+    await findCell('aaaaaaaa');
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: /Job/ }));
+    // "Configuration aaaa1111: it is not in the list…" stands before "Nightly mail".
+    expect(names('c2c-jobs-list').map((text) => /([abcd])\1{7}/.exec(text)![0])).toEqual(['dddddddd', 'cccccccc', 'aaaaaaaa', 'bbbbbbbb']);
+  });
+
+  it('names the row on its button for a screen reader, and shows the short word', async () => {
+    render(<C2CDashboard />);
+    await findCell('Head office mail');
+    const test = within(screen.getByRole('table')).getByRole('button', { name: 'Test Head office mail' });
+    expect(test.textContent).toBe('Test');
+    openTab('configs');
+    await findCell('Nightly mail');
+    expect(within(screen.getByRole('table')).getByRole('button', { name: 'Edit Nightly mail' }).textContent).toBe('Edit');
   });
 });

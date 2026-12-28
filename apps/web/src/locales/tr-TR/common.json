@@ -1902,9 +1902,12 @@
           "restoreNotImplemented": "Geri yükleme henüz kullanılamadığı için hiçbir şey geri yüklenmedi."
         },
         "syncNotImplemented": "Senkronizasyon işleri henüz uygulanmadı",
+        "inOrganization": "{{organization}}: {{message}}",
+        "inAnotherOrganization": "Başka bir kuruluş: {{message}}",
         "connectionActions": {
           "sync": "Senkronize et",
           "test": "Sına",
+          "testName": "{{name}} bağlantısını sına",
           "testRunning": "Sınama sürüyor.",
           "testFailed": "\"{{name}}\" bağlantısı sınanamadı",
           "testUnknown": "\"{{name}}\" sınaması için yanıt gelmedi. Sonuç bilinmiyor.",
@@ -1927,6 +1930,7 @@
         "targetUsersUnreadable": "Gösterilemiyor",
         "configActions": {
           "new": "Yeni yapılandırma",
+          "editName": "{{name}} yapılandırmasını düzenle",
           "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
           "connectionsUnread": "Bağlantılar okunamadığı için şu anda yapılandırma oluşturulamıyor.",
           "linkMissing": "Bu URL'nin gösterdiği yapılandırma bu listede yok.",
@@ -1941,7 +1945,8 @@
         },
         "searchItemsPlaceholder": "Öğeleri ara...",
         "filters": {
-          "allTypes": "Tüm türler"
+          "allTypes": "Tüm türler",
+          "unknownType": "{{type}} (bilinmeyen tür)"
         },
         "itemTypes": {
           "email": "E-posta",
@@ -2037,6 +2042,7 @@
         },
         "title": "Bulut Bağlantısı Ekle",
         "selectProvider": "Yedeklenecek bulut sağlayıcısını seçin.",
+        "changeProvider": "Girdikleriniz {{provider}} için. Başka bir sağlayıcı seçerseniz silinir.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",

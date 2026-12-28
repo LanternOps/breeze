@@ -132,10 +132,12 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
     const outcome = config
       ? await runC2cAction({
           ...messages,
+          orgId,
           request: () => fetchWithAuth(`/c2c/configs/${config.id}`, { method: 'PATCH', orgIdOverride: orgId, body }),
         })
       : await runC2cAction({
           ...messages,
+          orgId,
           request: () => fetchWithAuth('/c2c/configs', { method: 'POST', orgIdOverride: orgId, body }),
         });
     inFlight.current = false;

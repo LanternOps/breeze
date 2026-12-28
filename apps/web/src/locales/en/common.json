@@ -1902,9 +1902,12 @@
           "restoreNotImplemented": "Restore is not available yet, so nothing was restored."
         },
         "syncNotImplemented": "Sync jobs are not yet implemented",
+        "inOrganization": "{{organization}}: {{message}}",
+        "inAnotherOrganization": "Another organization: {{message}}",
         "connectionActions": {
           "sync": "Sync",
           "test": "Test",
+          "testName": "Test {{name}}",
           "testRunning": "The test is running.",
           "testFailed": "The connection \"{{name}}\" could not be tested",
           "testUnknown": "No answer came for the test of \"{{name}}\". The result is not known.",
@@ -1927,6 +1930,7 @@
         "targetUsersUnreadable": "Cannot be shown",
         "configActions": {
           "new": "New configuration",
+          "editName": "Edit {{name}}",
           "needsConnection": "Add a connection first: a configuration needs one that is not revoked.",
           "connectionsUnread": "The connections could not be read, so no configuration can be created now.",
           "linkMissing": "The configuration that this link names is not in this list.",
@@ -1941,7 +1945,8 @@
         },
         "searchItemsPlaceholder": "Search items...",
         "filters": {
-          "allTypes": "All types"
+          "allTypes": "All types",
+          "unknownType": "{{type}} (unknown type)"
         },
         "itemTypes": {
           "email": "Email",
@@ -2037,6 +2042,7 @@
         },
         "title": "Add Cloud Connection",
         "selectProvider": "Select the cloud provider to back up.",
+        "changeProvider": "What you entered is for {{provider}}. Choosing another provider discards it.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",

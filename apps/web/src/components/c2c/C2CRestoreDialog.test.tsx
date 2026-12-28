@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -9,10 +9,10 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import C2CRestoreDialog from './C2CRestoreDialog';
-import { answer, item, itemParams, findCell, getCell } from './c2cTestApi';
+import { answer, deferred, item, itemParams, findCell, getCell } from './c2cTestApi';
 
 const fetchMock = vi.mocked(fetchWithAuth);
-let items: (url: string) => Response;
+let items: (url: string) => Response | Promise<Response>;
 
 const draw = () => render(<C2CRestoreDialog orgId="org-1" onClose={vi.fn()} />);
 const itemCalls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/c2c/items'));
@@ -58,6 +58,27 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
     expect(screen.getByTestId('c2c-restore-selection').textContent).toContain('Item at-0');
   });
 
+  it('ticks nothing while another page is read, and the new rows once they are there', async () => {
+    const next = deferred<Response>();
+    items = (url) => (itemParams(url).get('offset') ? next.promise : answer({ data: [item('a'), item('b')], total: 120 }));
+    draw();
+    await findCell('Item a');
+    fireEvent.click(screen.getByTestId('c2c-restore-items-pager-next'));
+    await waitFor(() => expect(itemCalls()).toHaveLength(2));
+    const row = screen.getAllByRole('checkbox', { name: 'Select Item a' })[0] as HTMLInputElement;
+    expect(row.disabled).toBe(true);
+    expect(row.title).toBe('Loading…');
+    fireEvent.click(screen.getByTestId('c2c-restore-items-table-select-page'));
+    expect(screen.getByTestId('c2c-restore-count').textContent).toBe('2 of 120 items shown, 0 selected');
+    expect(screen.getByTestId('c2c-restore-items-pager-range').textContent).toBe('1–50 of 120');
+
+    await act(async () => next.resolve(answer({ data: [item('c')], total: 120 })));
+    await findCell('Item c');
+    fireEvent.click(screen.getByTestId('c2c-restore-items-table-select-page'));
+    expect(screen.getByTestId('c2c-restore-count').textContent).toBe('1 of 120 items shown, 1 selected');
+    expect(screen.getByTestId('c2c-restore-selection').textContent).toContain('Item c');
+  });
+
   it('waits for a pause in typing, keeps the rows, and says that the user filter needs the whole address', async () => {
     draw();
     await findCell('Item a');
@@ -74,7 +95,8 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
     items = () => answer({ error: 'The database is away' }, 500);
     draw();
     expect((await screen.findByTestId('c2c-restore-items-error')).textContent).toContain('The database is away');
-    expect(screen.queryByText(/No backup items matched/)).toBeNull();
+    expect(screen.queryByTestId('c2c-restore-items-empty')).toBeNull();
+    expect(screen.queryByTestId('c2c-restore-items-no-match')).toBeNull();
     items = () => answer({ data: [item('a')], total: 1 });
     fireEvent.click(screen.getByTestId('c2c-restore-items-error-retry'));
     await findCell('Item a');

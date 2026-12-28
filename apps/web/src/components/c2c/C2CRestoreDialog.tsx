@@ -121,10 +121,13 @@ function C2CRestoreDialogBody({
             testId="c2c-restore-items"
             selection={{
               isSelected: selection.isSelected,
-              selectableReason: selection.selectableReason,
+              // Rows that are about to go are not ticked in place of the ones that were asked for.
+              selectableReason: (item) => (items.replacing ? t('stateParts.loading') : selection.selectableReason(item)),
               onToggleRow: (item, shiftKey) => selection.toggleRow(item, { shiftKey, pageRows: rows ?? [] }),
               pageState: selection.pageState(rows ?? []),
-              onTogglePage: () => selection.togglePage(rows ?? []),
+              onTogglePage: () => {
+                if (!items.replacing) selection.togglePage(rows ?? []);
+              },
               rowLabel: (item) => item.subjectOrName ?? t('longTail.c2c.C2CRestoreDialog.untitledItem'),
             }}
           />

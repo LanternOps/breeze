@@ -32,12 +32,12 @@ export interface C2cItems {
   setFilter(patch: Partial<Pick<ItemsView, 'search' | 'itemType' | 'userEmail'>>): void;
   /** A filter is set, so an empty list does not mean that nothing was backed up. */
   filtered: boolean;
-  /** What the pager counts with: null while the page is beyond the total of the read before, so that it waits for the answer. */
-  total: number | null;
-  /** The page and its size as the rows on screen have them: after a failed read, those of the read before. */
+  /** The page and its size as the rows on screen have them: until the answer to another query is there, those of the read before. */
   page: number;
   /** The rows on screen belong to an earlier search or page, because the latest read failed. */
   older: boolean;
+  /** The rows on screen are about to give way to those of another query. */
+  replacing: boolean;
   setPage(page: number): void;
   pageSize: ListPageSize;
   setPageSize(size: ListPageSize): void;
@@ -62,15 +62,14 @@ export function useC2cItems(
 
   const list = useKeptList<C2CItem>(stored ? query : null, (signal) => request(query, signal));
 
-  const older = !!list.error && list.rowsKey !== null && list.rowsKey !== query;
-  const shown = new URLSearchParams(older && list.rowsKey !== null ? list.rowsKey : query);
+  const other = list.rowsKey !== null && list.rowsKey !== query;
+  const older = other && !!list.error;
+  const shown = new URLSearchParams(list.rowsKey ?? query);
   const shownSize = Number(shown.get('limit')) as ListPageSize;
   const offset = Number(shown.get('offset') ?? 0);
-  const counted = list.rowsKey === shown.toString() || list.total === null || offset < list.total;
 
   return {
-    list, older, filtered,
-    total: counted ? list.total : null,
+    list, older, filtered, replacing: other && list.loading,
     search: view.search, itemType: view.itemType, userEmail: view.userEmail,
     setFilter: (patch) => change({ ...patch, page: 1 }),
     page: offset / shownSize + 1,

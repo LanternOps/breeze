@@ -1902,9 +1902,12 @@
           "restoreNotImplemented": "Die Wiederherstellung ist noch nicht verfügbar, daher wurde nichts wiederhergestellt."
         },
         "syncNotImplemented": "Synchronisierungsjobs sind noch nicht implementiert",
+        "inOrganization": "{{organization}}: {{message}}",
+        "inAnotherOrganization": "Andere Organisation: {{message}}",
         "connectionActions": {
           "sync": "Synchronisieren",
           "test": "Testen",
+          "testName": "{{name}} testen",
           "testRunning": "Der Test läuft.",
           "testFailed": "Die Verbindung „{{name}}“ konnte nicht getestet werden",
           "testUnknown": "Für den Test von „{{name}}“ kam keine Antwort. Das Ergebnis ist nicht bekannt.",
@@ -1927,6 +1930,7 @@
         "targetUsersUnreadable": "Kann nicht angezeigt werden",
         "configActions": {
           "new": "Neue Konfiguration",
+          "editName": "{{name}} bearbeiten",
           "needsConnection": "Fügen Sie zuerst eine Verbindung hinzu: Eine Konfiguration braucht eine, die nicht widerrufen ist.",
           "connectionsUnread": "Die Verbindungen konnten nicht gelesen werden, daher kann jetzt keine Konfiguration erstellt werden.",
           "linkMissing": "Die Konfiguration, die dieser Link nennt, ist nicht in dieser Liste.",
@@ -1941,7 +1945,8 @@
         },
         "searchItemsPlaceholder": "Elemente suchen...",
         "filters": {
-          "allTypes": "Alle Arten"
+          "allTypes": "Alle Arten",
+          "unknownType": "{{type}} (unbekannter Typ)"
         },
         "itemTypes": {
           "email": "E-Mail",
@@ -2037,6 +2042,7 @@
         },
         "title": "Cloud-Verbindung hinzufügen",
         "selectProvider": "Wählen Sie den Cloud-Anbieter zum Sichern aus.",
+        "changeProvider": "Ihre Eingaben gelten für {{provider}}. Wenn Sie einen anderen Anbieter wählen, werden sie verworfen.",
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace",

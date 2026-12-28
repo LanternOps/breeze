@@ -2,7 +2,6 @@ import { useEffect, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
-import { useHashParams } from '@/lib/useHashParams';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
@@ -10,7 +9,6 @@ import FeatureGate from '../shared/FeatureGate';
 import { ObjectList } from '../shared/list/ObjectList';
 import type { ActionTargets, ListColumn, ObjectAction } from '../shared/list/types';
 import { runC2cAction } from './c2cAction';
-import { C2C_TABS } from './c2cAddress';
 import { C2CConfigForm } from './C2CConfigForm';
 import { DateCell, useScopeLabel } from './c2cCells';
 import { isRevoked, type C2CConfig, type C2CConnection } from './c2cTypes';
@@ -24,6 +22,9 @@ interface C2CConfigsTabProps {
   orgId: string;
   connections: KeptList<C2CConnection>;
   configs: KeptList<C2CConfig>;
+  /** The configuration that the address names. The page holds it, because its question about typed text depends on it. */
+  linkedId: string | undefined;
+  setLinkedId(id: string | null): void;
 }
 
 // Cloud Backup is a hidden feature: a file that calls its API carries the gate.
@@ -35,7 +36,7 @@ export function C2CConfigsTab(props: C2CConfigsTabProps): JSX.Element {
   );
 }
 
-function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.Element {
+function ConfigsTable({ orgId, connections, configs, linkedId, setLinkedId }: C2CConfigsTabProps): JSX.Element {
   const { t } = useTranslation('common');
   const scopeLabel = useScopeLabel();
   const canWrite = usePermissions().can('organizations', 'write');
@@ -54,19 +55,22 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
   }
 
   // The configuration that is open is named in the address, so a reload opens it again.
-  const [params, write] = useHashParams(C2C_TABS);
-  const linkedId = params?.config?.[0];
   const linked = linkedId === undefined ? undefined : configs.rows?.find((config) => config.id === linkedId);
-  const linkedMissing = linkedId !== undefined && !linked && configs.rows !== null && !configs.loading && !configs.error;
+  const linkedMissing = linkedId !== undefined && !linked && form?.config?.id !== linkedId && configs.rows !== null && !configs.loading && !configs.error;
   useEffect(() => {
-    if (linked && canWrite) setForm((open) => open ?? { config: linked });
-  }, [linked, canWrite]);
+    setForm((open) => {
+      // No configuration in the address: only the form of a new one can be open.
+      if (linkedId === undefined) return open?.config ? null : open;
+      if (open?.config?.id === linkedId) return open;
+      return linked && canWrite ? { config: linked } : null;
+    });
+  }, [linkedId, linked, canWrite]);
   const openForm = (config: C2CConfig | null) => {
-    write({ config: config?.id ?? null });
+    setLinkedId(config?.id ?? null);
     setForm({ config });
   };
   const closeForm = () => {
-    write({ config: null });
+    setLinkedId(null);
     setForm(null);
   };
 
@@ -74,6 +78,7 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
     const { id, name } = config;
     setDeleteBusy(true);
     const outcome = await runC2cAction({
+      orgId,
       request: () => fetchWithAuth(`/c2c/configs/${id}`, { method: 'DELETE', orgIdOverride: orgId }),
       errorFallback: t('longTail.c2c.C2CDashboard.configActions.deleteFailed', { name }),
       unknownMessage: t('longTail.c2c.C2CDashboard.configActions.deleteUnknown', { name }),
@@ -135,6 +140,7 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
   const actions: ObjectAction<C2CConfig, unknown>[] = [
     {
       id: 'edit', label: t('common:actions.edit'), permission: WRITE, surfaces: ['row'], primary: true,
+      accessibleName: (config) => t('longTail.c2c.C2CDashboard.configActions.editName', { name: config.name }),
       appliesTo: () => true, run: withRow(openForm),
     },
     {
@@ -195,6 +201,7 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
 
       {form && (
         <C2CConfigForm
+          key={form.config?.id ?? 'new'}
           orgId={orgId}
           config={form.config}
           connections={connections}

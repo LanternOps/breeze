@@ -4,13 +4,14 @@ import { formatNumber } from '@/lib/i18n/format';
 import { EmptyState } from '../shared/EmptyState';
 import { ObjectList } from '../shared/list/ObjectList';
 import type { ListColumn } from '../shared/list/types';
-import { C2CStatus, DateCell, formatBytes } from './c2cCells';
+import { C2CStatus, DateCell, formatBytes, useStatusLabel } from './c2cCells';
 import type { C2CConfig, C2CConnection, C2CJob } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
 import type { KeptList } from './useKeptList';
 
 /** `GET /c2c/jobs` answers the newest jobs up to this many and has no pages. */
 const JOBS_LIMIT = 100;
+const shortId = (job: C2CJob) => job.id.slice(0, 8);
 
 interface C2CJobsTabProps {
   jobs: KeptList<C2CJob>;
@@ -27,7 +28,8 @@ export function C2CJobsTab({ jobs, configs, connections }: C2CJobsTabProps): JSX
     if (errorLog === 'c2c_restore_not_implemented') return t('longTail.c2c.C2CDashboard.jobReasons.restoreNotImplemented');
     return errorLog;
   };
-  const configName = (job: C2CJob) => configs.rows?.find((config) => config.id === job.configId)?.name ?? null;
+  const namesOf = useJobNames({ configs, connections });
+  const statusLabel = useStatusLabel();
   // Beyond the limit the oldest jobs are missing, so another order would present the wrong ones as first.
   const limited = (jobs.rows?.length ?? 0) >= JOBS_LIMIT;
   const limitText = t('longTail.c2c.C2CDashboard.jobsLimit', { limit: JOBS_LIMIT });
@@ -35,17 +37,16 @@ export function C2CJobsTab({ jobs, configs, connections }: C2CJobsTabProps): JSX
   const columns: ListColumn<C2CJob>[] = [
     {
       id: 'job', label: t('longTail.c2c.C2CDashboard.table.jobId'), card: 'title', locked: true, ...sortable('job'),
-      exportValue: configName,
-      cell: (job) => (
-        <>
-          <JobNames job={job} configs={configs} connections={connections} />
-          <p className="font-mono text-xs text-muted-foreground">{job.id.slice(0, 8)}</p>
-        </>
-      ),
+      // Its order is that of the lines it shows.
+      exportValue: (job) => {
+        const { config, connection } = namesOf(job);
+        return [config, connection, shortId(job)].filter(Boolean).join(' ');
+      },
+      cell: (job) => <JobCell job={job} names={namesOf(job)} />,
     },
     {
       id: 'status', label: t('common:labels.status'), ...sortable('status'),
-      exportValue: (job) => job.status,
+      exportValue: (job) => statusLabel(job.status),
       cell: (job) => (
         <>
           <C2CStatus status={job.status} />
@@ -106,29 +107,34 @@ export function C2CJobsTab({ jobs, configs, connections }: C2CJobsTabProps): JSX
 }
 
 /** The configuration and the connection of a job, or in words why a name is missing. */
-function JobNames({ job, configs, connections }: { job: C2CJob } & Omit<C2CJobsTabProps, 'jobs'>): JSX.Element {
+function useJobNames({ configs, connections }: Omit<C2CJobsTabProps, 'jobs'>) {
   const { t } = useTranslation('common');
-  const config = configs.rows?.find((row) => row.id === job.configId);
-  if (!config) {
-    const id = job.configId.slice(0, 8);
-    if (configs.rows === null && configs.loading) return <p className="text-muted-foreground">{t('stateParts.loading')}</p>;
-    return (
-      <p className="text-muted-foreground">
-        {configs.rows === null || configs.error
-          ? t('longTail.c2c.C2CDashboard.jobNames.configUnread', { id })
-          : t('longTail.c2c.C2CDashboard.jobNames.configNotListed', { id })}
-      </p>
-    );
-  }
-  const connection = connections.rows?.find((row) => row.id === config.connectionId);
+  return (job: C2CJob): { config: string; named: boolean; connection: string | null } => {
+    const config = configs.rows?.find((row) => row.id === job.configId);
+    if (!config) {
+      const id = job.configId.slice(0, 8);
+      let text = t('longTail.c2c.C2CDashboard.jobNames.configNotListed', { id });
+      if (configs.rows === null && configs.loading) text = t('stateParts.loading');
+      else if (configs.rows === null || configs.error) text = t('longTail.c2c.C2CDashboard.jobNames.configUnread', { id });
+      return { config: text, named: false, connection: null };
+    }
+    const connection = connections.rows?.find((row) => row.id === config.connectionId);
+    return {
+      config: config.name,
+      named: true,
+      connection: connection
+        ? t('longTail.c2c.C2CDashboard.jobNames.connection', { name: connection.displayName })
+        : t('longTail.c2c.C2CDashboard.jobNames.connectionUnread', { id: config.connectionId.slice(0, 8) }),
+    };
+  };
+}
+
+function JobCell({ job, names }: { job: C2CJob; names: ReturnType<ReturnType<typeof useJobNames>> }): JSX.Element {
   return (
     <>
-      <p className="font-medium">{config.name}</p>
-      <p className="text-xs text-muted-foreground">
-        {connection
-          ? t('longTail.c2c.C2CDashboard.jobNames.connection', { name: connection.displayName })
-          : t('longTail.c2c.C2CDashboard.jobNames.connectionUnread', { id: config.connectionId.slice(0, 8) })}
-      </p>
+      <p className={names.named ? 'font-medium' : 'text-muted-foreground'}>{names.config}</p>
+      {names.connection && <p className="text-xs text-muted-foreground">{names.connection}</p>}
+      <p className="font-mono text-xs text-muted-foreground">{shortId(job)}</p>
     </>
   );
 }

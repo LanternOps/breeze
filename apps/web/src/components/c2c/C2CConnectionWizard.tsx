@@ -9,6 +9,7 @@ import { Dialog } from '../shared/Dialog';
 import FeatureGate from '../shared/FeatureGate';
 import ReadFailed from '../shared/ReadFailed';
 import { runC2cAction } from './c2cAction';
+import { useProviderLabel } from './c2cCells';
 
 interface C2CConnectionWizardProps {
   /** The organization the page showed when it opened the wizard. */
@@ -44,6 +45,7 @@ export default function C2CConnectionWizard(props: C2CConnectionWizardProps) {
 
 function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CConnectionWizardProps) {
   const { t } = useTranslation('common');
+  const providerLabel = useProviderLabel();
   const [step, setStep] = useState<Step>(1);
   const [provider, setProvider] = useState<Provider | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>('manual');
@@ -93,14 +95,30 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
   };
 
   // What was entered for one provider means nothing to the other.
-  const chooseProvider = (next: Provider) => {
-    if (next === provider) return;
+  const startWith = (next: Provider) => {
     setProvider(next);
     setDisplayName(DEFAULT_NAMES[next]);
     setTenantId('');
     setClientId('');
     setClientSecret('');
     setSelectedScopes([]);
+  };
+  const nextProvider = useRef<Provider | null>(null);
+  const { requestClose: requestProvider, discardDialog: providerDialog } = useDiscardGuard({
+    dirty: entered,
+    onClose: () => {
+      if (nextProvider.current) startWith(nextProvider.current);
+    },
+    question: {
+      title: t('settings:discardChanges.title'),
+      message: t('longTail.c2c.C2CConnectionWizard.changeProvider', { provider: providerLabel(provider ?? '') }),
+      confirmLabel: t('settings:discardChanges.confirm'),
+    },
+  });
+  const chooseProvider = (next: Provider) => {
+    if (next === provider) return;
+    nextProvider.current = next;
+    requestProvider();
   };
 
   // Check if platform multi-tenant app is available. A check that failed is not
@@ -184,6 +202,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
     setSaving(true);
     setSaveError(undefined);
     const outcome = await runC2cAction({
+      orgId,
       request: () => fetchWithAuth('/c2c/connections', {
         method: 'POST',
         orgIdOverride: orgId,
@@ -583,6 +602,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
         </div>
       </Dialog>
       {discardDialog}
+      {providerDialog}
     </>
   );
 }

@@ -31,6 +31,7 @@ export interface ConnectionTests {
  * The caller owns the route.
  */
 export function useConnectionTests(
+  orgId: string,
   request: (connectionId: string) => Promise<Response>,
   onNoResult: () => void,
 ): ConnectionTests {
@@ -50,6 +51,7 @@ export function useConnectionTests(
     setRunning(new Set(inTest.current.keys()));
     setResult(id, null);
     const outcome = await runC2cAction<TestAnswer>({
+      orgId,
       request: () => request(id),
       errorFallback: t('longTail.c2c.C2CDashboard.connectionActions.testFailed', { name }),
       unknownMessage: t('longTail.c2c.C2CDashboard.connectionActions.testUnknown', { name }),
