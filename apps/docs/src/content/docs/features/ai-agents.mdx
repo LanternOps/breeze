@@ -385,7 +385,7 @@ The detector collapses raw anomalies into a canonical incident. A background pub
   Set `triggers.anomalyEnabled` on the **organization-level** triage agent. Breeze never reads this value from the partner baseline. Setting it on the partner baseline does nothing and produces no error or warning, while an organization with no override row always resolves to off. This prevents a partner from opting every downstream organization into an unproven detector with one setting.
 </Aside>
 
-Anomaly-triggered runs are always forced into Shadow mode. They are bound to a device, so device pinning, site scope, and maintenance-window rules still apply normally. The maintenance-window rule reads [standalone maintenance windows](/features/maintenance-windows/#what-standalone-windows-do), not configuration policy windows.
+Anomaly-triggered runs are always forced into Shadow mode. They are bound to a device, so device pinning, site scope, and maintenance-window rules still apply normally. The maintenance-window rule counts [configuration policy windows and standalone windows](/features/maintenance-windows/#ai-agents).
 
 You can narrow admission with `triggers.anomalyTypes`, `triggers.metricNames`, `triggers.minAnomalyScore`, and the usual site and device-tag filters. An absent filter is unrestricted. These filters cannot opt the lane in; `triggers.anomalyEnabled` is still required.
 
@@ -428,6 +428,7 @@ When admission is refused, Breeze does not create a run row, so nothing new appe
 |---|---|---|
 | `trigger_filter_mismatch` | The anomaly opt-in gate or a narrowing trigger filter did not match. | Yes |
 | `resource_scope_unverifiable` | The run's device could not be checked against the agent's site, group or tag scope (database error). The run is skipped rather than allowed; retry once the platform is healthy. | Yes |
+| `maintenance_window` | The agent respects maintenance windows and the run's device is in an open one, from a [configuration policy or a standalone window](/features/maintenance-windows/#ai-agents). | Yes |
 | `no_effective_agent` | No enabled partner baseline agent of that kind exists. | No, log only |
 | `kill_switch_off` | `BREEZE_AI_AGENTS_ENABLED` is off. | No, log only |
 | `agent_daily_budget_exceeded` | The agent has spent its daily budget in this organization. Every run is refused until midnight UTC, or until the daily budget is raised. | Yes |

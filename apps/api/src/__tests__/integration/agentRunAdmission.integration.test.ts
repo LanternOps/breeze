@@ -48,7 +48,10 @@ vi.mock('../../services/eventBus', async (importOriginal) => {
 });
 
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { aiAgentRuns, aiAgents, aiBudgets, devices, maintenanceWindows } from '../../db/schema';
+import {
+  aiAgentRuns, aiAgents, aiBudgets, configPolicyAssignments, configPolicyFeatureLinks,
+  configPolicyMaintenanceSettings, configurationPolicies, devices, maintenanceWindows,
+} from '../../db/schema';
 import {
   AgentRunOwnershipError,
   assertRunOwnership,
@@ -480,6 +483,47 @@ describe('agent run admission against real Postgres', () => {
     expect(await createAndEnqueueAgentRun(triggerInput(t)))
       .toEqual({ created: false, skipped: 'maintenance_window' });
     expect(await countRunsForOrg(t.org.id)).toBe(0);
+  });
+
+  it('an open configuration policy window holds the run; the same device runs once the window has closed', async () => {
+    const t = await seedTenant({ triggers: { alertSeverities: ['critical'], respectMaintenanceWindows: true } });
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+    // Partner-wide policy (org_id NULL) and no suppress option on: any open
+    // window counts. `once` keeps the test independent of the time of day.
+    const settingsId = await withSystemDbAccessContext(async () => {
+      const [policy] = await db
+        .insert(configurationPolicies)
+        .values({ orgId: null, partnerId: t.partner.id, name: 'Admission maintenance', status: 'active' })
+        .returning({ id: configurationPolicies.id });
+      const [link] = await db
+        .insert(configPolicyFeatureLinks)
+        .values({ configPolicyId: policy!.id, featureType: 'maintenance', featurePolicyId: null, inlineSettings: {} })
+        .returning({ id: configPolicyFeatureLinks.id });
+      const [settings] = await db
+        .insert(configPolicyMaintenanceSettings)
+        .values({
+          featureLinkId: link!.id, recurrence: 'once', durationHours: 2, timezone: 'UTC', windowStart: hoursAgo(1),
+          suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false,
+        })
+        .returning({ id: configPolicyMaintenanceSettings.id });
+      await db.insert(configPolicyAssignments)
+        .values({ configPolicyId: policy!.id, level: 'partner', targetId: t.partner.id, priority: 0 });
+      return settings!.id;
+    });
+
+    expect(await createAndEnqueueAgentRun(triggerInput(t)))
+      .toEqual({ created: false, skipped: 'maintenance_window' });
+    expect(await countRunsForOrg(t.org.id)).toBe(0);
+    expect(enqueued).toEqual([]);
+
+    await withSystemDbAccessContext(() => db
+      .update(configPolicyMaintenanceSettings)
+      .set({ windowStart: hoursAgo(5) })
+      .where(eq(configPolicyMaintenanceSettings.id, settingsId)));
+
+    const run = expectCreated(await createAndEnqueueAgentRun(triggerInput(t)));
+    expect(run.deviceId).toBe(t.device.id);
+    expect(await countRunsForOrg(t.org.id)).toBe(1);
   });
 
   it('no partner baseline means no run, even with an org-owned agent row present', async () => {
