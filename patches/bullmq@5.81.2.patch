@@ -64,3 +64,20 @@ index b91a740c5c0d330e5a04f70fc005048c1a296bf0..cb5a09e0f4e27c492e8552dce27abfe3
      try {
          if (opts.immediately) {
              return new Date().getTime();
+diff --git a/dist/esm/interfaces/repeat-options.d.ts b/dist/esm/interfaces/repeat-options.d.ts
+index c87919de2b7675fce1888dbe2476c33f0be07826..36ba05b2cbd845855536a0d897ad3e374b51183d 100644
+--- a/dist/esm/interfaces/repeat-options.d.ts
++++ b/dist/esm/interfaces/repeat-options.d.ts
+@@ -1,10 +1,10 @@
+-import { ParserOptions } from 'cron-parser';
++import { CronExpressionOptions } from 'cron-parser';
+ /**
+  * Settings for repeatable jobs
+  *
+  * @see {@link https://docs.bullmq.io/guide/jobs/repeatable}
+  */
+-export interface RepeatOptions extends Omit<ParserOptions, 'iterator'> {
++export interface RepeatOptions extends CronExpressionOptions {
+     /**
+      * A repeat pattern
+      */

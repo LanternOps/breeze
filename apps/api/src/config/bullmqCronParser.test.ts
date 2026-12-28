@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { defaultRepeatStrategy } from 'bullmq';
+import { defaultRepeatStrategy, getNextMillis, type RepeatOptions } from 'bullmq';
 import { gte } from 'semver';
 import { describe, expect, it } from 'vitest';
 
@@ -28,11 +28,28 @@ describe('BullMQ runs recurring jobs on a fixed cron-parser', () => {
     ['30 4 1 * *', 'UTC', '2027-01-01T04:30:00.000Z'],
   ])('computes the next run of %s (tz %s)', (pattern, tz, expected) => {
     const from = Date.parse('2026-12-27T21:17:33.123Z');
-    const next = defaultRepeatStrategy(from, { pattern, tz: tz ?? 'UTC' });
-    expect(new Date(next as number).toISOString()).toBe(expected);
+    // The two patched call sites: job schedulers use the first, and
+    // `queue.add(..., { repeat })` uses the second.
+    for (const nextRun of [defaultRepeatStrategy, getNextMillis]) {
+      const next = nextRun(from, { pattern, tz: tz ?? 'UTC' });
+      expect(new Date(next as number).toISOString()).toBe(expected);
+    }
   });
 
   it('still rejects an invalid pattern', () => {
-    expect(() => defaultRepeatStrategy(Date.now(), { pattern: '61 * * * *' })).toThrow();
+    for (const nextRun of [defaultRepeatStrategy, getNextMillis]) {
+      expect(() => nextRun(Date.now(), { pattern: '61 * * * *' })).toThrow();
+    }
+  });
+
+  it('keeps the types of the repeat options', () => {
+    // cron-parser 5 renamed the type that RepeatOptions extends. With the old
+    // import every option became `any`, so a misspelled `every` compiled and
+    // the job ran every minute. The type check of the tests enforces this.
+    // @ts-expect-error -- misspelled option
+    const misspelled: RepeatOptions = { evry: 1000 };
+    // @ts-expect-error -- wrong type
+    const wrongType: RepeatOptions = { pattern: '0 3 * * *', tz: 42 };
+    expect([misspelled, wrongType]).toHaveLength(2);
   });
 });
