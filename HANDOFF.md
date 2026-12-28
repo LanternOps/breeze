@@ -88,7 +88,7 @@ A look at the columns alone, in a throwaway page with made-up rows (not committe
 
 ## Refused calls
 
-None.
+None. One was changed on the way: the comment `@strix-security review` was posted after the last push, but the tooling added its footer below it, so it is not the whole body. If the security review did not start, post the comment again by hand.
 
 ## Decisions for the owner
 
