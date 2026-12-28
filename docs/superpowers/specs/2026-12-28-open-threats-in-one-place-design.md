@@ -149,7 +149,7 @@ number and "create incident". What it does not let through answers "not found".
 | **Linked device not in the finding's organization** | counts as no device | same | same | same |
 | **Device out of service** | left out | same | same | same |
 | **Device deleted** | the finding is deleted with it | same | same | the finding stays, without its device, and keeps its last site |
-| **Vendor customer mapped to another organization** | cannot occur | the next sync decides | same | the old copy (`detached_at`) is left out |
+| **Vendor customer mapped to another organization** | cannot occur | the `org_id` the sync wrote counts | same | the old copy (`detached_at`) is left out |
 | **System caller** | must name one organization or one partner; otherwise 400 | same | same | same |
 
 A caller limited to named devices sees only findings linked to one of them. With a site limit, the list says that findings without a device are not shown.
