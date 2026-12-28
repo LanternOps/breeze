@@ -39,9 +39,10 @@ describe('ScheduleButton', () => {
   });
 
   it('keeps its place in the Tab order while it reads, says so, and takes no press', () => {
-    const { button, onPress } = draw({ busy: true });
+    const { button, onPress } = draw({ busy: true, message: 'Reading the organization of the devices…' });
     expect(button).not.toHaveAttribute('disabled');
     expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Reading the organization of the devices…');
     fireEvent.click(button);
     expect(onPress).not.toHaveBeenCalled();

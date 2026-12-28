@@ -91,7 +91,7 @@ type ScriptPickerModalProps = {
     /** The parameters have been checked. A chosen signed-in session belongs to a run now and is not handed over. */
     onSchedule(script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>): void;
     busy: boolean;
-    /** Why the last press did not leave the page. Shown only after a press in this dialog. */
+    /** What the host does with the press, or why the last one did not leave the page. */
     message: string | null;
     note?: string;
   };
@@ -126,7 +126,8 @@ export default function ScriptPickerModal({
   const { t } = useTranslation('devices');
   const runBlockedId = useId();
   const scheduleBlockId = useId();
-  // The host's message can be one of an earlier dialog, so it is shown only after a press in this one.
+  // `busy` and `message` of the host can be those of an earlier dialog, or be about
+  // another script: they count only after a press for what is on screen.
   const [schedulePressed, setSchedulePressed] = useState(false);
   useEffect(() => setSchedulePressed(false), [isOpen]);
   const [scripts, setScripts] = useState<Script[]>([]);
@@ -286,8 +287,9 @@ export default function ScriptPickerModal({
     });
   }, [scripts, query, categoryFilter, deviceOs]);
 
-  // Nothing else starts while the page reads whose the devices are.
-  const runDisabled = runBlocked !== undefined || (schedule?.busy ?? false);
+  // Nothing else starts while the host works on a press of Schedule….
+  const scheduling = schedulePressed && (schedule?.busy ?? false);
+  const runDisabled = runBlocked !== undefined || scheduling;
 
   const handOver = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
     setSchedulePressed(true);
@@ -295,6 +297,7 @@ export default function ScriptPickerModal({
   };
 
   const handleSelect = (script: Script, action: 'run' | 'schedule' = 'run') => {
+    setSchedulePressed(false);
     const runAs = runAsChoice ?? launchRunContextFor(script.runAs);
 
     // The parameter STEP is gated on the whole definition list: a fully-bound
@@ -357,6 +360,7 @@ export default function ScriptPickerModal({
   });
 
   const handleBack = () => {
+    setSchedulePressed(false);
     setSelectedScript(null);
     setParamValues({});
     setParamError(undefined);
@@ -378,6 +382,7 @@ export default function ScriptPickerModal({
     if (!selectedScript?.parameters) return;
     const error = validateParameters(selectedScript.parameters, paramValues);
     setParamError(error ?? undefined);
+    setSchedulePressed(false);
     if (!error) handOver(selectedScript, paramRunAs, paramValues);
   };
 
@@ -390,7 +395,7 @@ export default function ScriptPickerModal({
     : view === 'params'
       ? selectedScript && schedule.blockFor(selectedScript)
       : sharedBlock;
-  const pressAnswer = schedule?.busy ? t('scriptSchedule:checking') : schedulePressed ? schedule?.message : null;
+  const pressAnswer = schedulePressed ? schedule?.message : null;
   const notices = (schedule || runBlocked) && (
     <div className="px-6 text-sm text-muted-foreground [&:has(p)]:space-y-1 [&:has(p)]:border-b [&:has(p)]:py-3" data-testid="script-picker-notices">
       {runBlocked && <p id={runBlockedId} className="text-foreground">{runBlocked}</p>}
@@ -599,7 +604,7 @@ export default function ScriptPickerModal({
                           testId={`script-picker-schedule-${script.id}`}
                           scriptName={script.name}
                           block={block}
-                          busy={schedule.busy}
+                          busy={scheduling}
                           describedBy={block === null || block === stepBlock ? scheduleBlockId : undefined}
                           onPress={() => handleSelect(script, 'schedule')}
                         />
@@ -634,6 +639,7 @@ export default function ScriptPickerModal({
               <button
                 type="button"
                 onClick={handleBack}
+                disabled={scheduling}
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
                 aria-label={t('scriptPickerModal.backToList')}
               >
@@ -709,7 +715,7 @@ export default function ScriptPickerModal({
               <ScheduleButton
                 testId="script-picker-schedule"
                 block={stepBlock}
-                busy={schedule.busy}
+                busy={scheduling}
                 describedBy={scheduleBlockId}
                 onPress={handleSchedule}
               />

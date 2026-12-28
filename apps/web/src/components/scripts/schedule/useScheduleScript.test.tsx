@@ -122,6 +122,26 @@ describe('useScheduleScript: the hand-off', () => {
     expect(result.current.message).toBeNull();
   });
 
+  it('is busy until the page is left, without a word about a read that there was not', async () => {
+    let arrive!: () => void;
+    navigateMock.mockReturnValue(new Promise((resolve) => { arrive = () => resolve('soft'); }));
+    const { result } = renderHook(() => useScheduleScript());
+    let left!: Promise<boolean>;
+    act(() => { left = result.current.schedule(request()); });
+    await waitFor(() => expect(navigateMock).toHaveBeenCalled());
+    expect(result.current.busy).toBe(true);
+    expect(result.current.message).toBeNull();
+    await act(async () => { arrive(); await left; });
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('the way back does not name an earlier choice', async () => {
+    window.history.replaceState(null, '', `/devices#q=x&from=@${'a'.repeat(32)}&page=2`);
+    const { result } = renderHook(() => useScheduleScript());
+    await act(async () => { await result.current.schedule(request()); });
+    expect(stored().from).toBe('/devices#q=x&page=2');
+  });
+
   it('counts several devices in the name', async () => {
     const { result } = renderHook(() => useScheduleScript());
     const devices = ['d1', 'd2'].map((id) => ({ id, name: id, orgId: 'org-b' }));
@@ -230,6 +250,7 @@ describe('useScheduleScript: an organization that no page showed', () => {
 
   it('a second press while reading does nothing', async () => {
     const { result, finish } = await waiting();
+    expect(result.current.message).toBe('Reading the organization of the devices…');
     await act(async () => expect(await result.current.schedule(request())).toBe(false));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(navigateMock).not.toHaveBeenCalled();
@@ -245,6 +266,27 @@ describe('useScheduleScript: an organization that no page showed', () => {
     expect(await finish()).toBe(false);
     expect(slots()).toEqual([]);
     expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('a press in the next dialog counts, although the read of the closed one still waits', async () => {
+    let open = true;
+    const { result, finish } = await waiting({ isCurrent: () => open });
+    open = false;
+    await act(async () => expect(await result.current.schedule(request())).toBe(true));
+    expect(navigateMock).toHaveBeenCalledTimes(1);
+    expect(stored().owner).toEqual({ scope: 'organization', orgId: 'org-b' });
+    expect(result.current.busy).toBe(false);
+    expect(await finish()).toBe(false);
+    expect(navigateMock).toHaveBeenCalledTimes(1);
+    expect(slots()).toHaveLength(1);
+    expect(result.current.message).toBeNull();
+  });
+
+  it('opens nothing after flows were switched off', async () => {
+    const { finish } = await waiting();
+    act(() => flows(false));
+    expect(await finish()).toBe(false);
+    expect(slots()).toEqual([]);
   });
 
   it('opens nothing after the page is gone', async () => {

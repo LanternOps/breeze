@@ -10,7 +10,7 @@ type Props = {
   /** Why it cannot be pressed: the button is disabled and described by the reason. */
   block: ScheduleBlock | null;
   busy?: boolean;
-  /** Why the last press did not leave the page. */
+  /** What the page does with the press, or why the last one did not leave it. */
   message?: string | null;
   /** Names the button for screen readers where a page has one for each script. */
   scriptName?: string;
@@ -24,8 +24,7 @@ export function ScheduleButton({ onPress, block, busy = false, message, scriptNa
   const { t } = useTranslation('scriptSchedule');
   const ownId = useId();
   const reason = block ? t(/* i18n-dynamic */ `block.${block}`) : null;
-  const said = busy ? t('checking') : message;
-  const ownText = !describedBy && Boolean(reason || said);
+  const ownText = !describedBy && Boolean(reason || message);
 
   return (
     <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
@@ -35,6 +34,7 @@ export function ScheduleButton({ onPress, block, busy = false, message, scriptNa
         disabled={block !== null}
         // Not `disabled`: the focus stays on the button that was pressed.
         aria-disabled={busy || undefined}
+        aria-busy={busy || undefined}
         aria-label={scriptName ? t('buttonFor', { script: scriptName }) : undefined}
         aria-describedby={describedBy ?? (ownText ? ownId : undefined)}
         onClick={() => {
@@ -53,7 +53,7 @@ export function ScheduleButton({ onPress, block, busy = false, message, scriptNa
         <div id={ownId} className="max-w-64 text-xs text-muted-foreground sm:text-right">
           {reason && <p>{reason}</p>}
           {/* Always there, so that a text is read out when it appears. */}
-          <div role="status">{!reason && said}</div>
+          <div role="status">{!reason && message}</div>
         </div>
       )}
     </div>

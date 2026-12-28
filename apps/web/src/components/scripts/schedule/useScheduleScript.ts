@@ -22,8 +22,9 @@ export interface ScheduleOptions {
   /** Gets the key once the choice is stored, before the page is left. */
   keepKey?: (key: string) => void;
   /**
-   * False once the dialog that was pressed is closed, or shows something else.
-   * Asked after the organization was read: then nothing is stored or opened.
+   * False once the dialog that was pressed is closed. Asked after the
+   * organization was read: then nothing is stored or opened. It also lets a
+   * press in the next dialog through while the read of this one still waits.
    */
   isCurrent?: () => boolean;
 }
@@ -34,10 +35,20 @@ export interface UseScheduleScript {
   blockFor(script: ScheduleScript, target: ScheduleTarget): ScheduleBlock | null;
   /** Stores the choice and opens the flow editor. False when the page was not left. */
   schedule(request: ScheduleRequest, opts?: ScheduleOptions): Promise<boolean>;
-  /** The organization of the devices is being read. */
+  /** From the press until the page is left or it is clear that it is not. */
   busy: boolean;
-  /** Why the last press did not leave the page. Stays until the next press. */
+  /**
+   * While busy: that the organization of the devices is read. After it: why the
+   * last press did not leave the page; that stays until the next press.
+   */
   message: string | null;
+}
+
+/** The address of this page, without the key of an earlier choice that a list keeps in it. */
+function ownAddress(): string {
+  const { pathname, search, hash } = window.location;
+  const parts = hash.replace(/^#/, '').split('&').filter((part) => part && !part.startsWith('from=@'));
+  return `${pathname}${search}${parts.length > 0 ? `#${parts.join('&')}` : ''}`;
 }
 
 /** The key of the header's organization, or null while it is not resolved. */
@@ -61,12 +72,9 @@ export function useScheduleScript(): UseScheduleScript {
 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const pressed = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+  /** The press that counts. Another one takes its place only when its dialog is closed. */
+  const press = useRef<{ isCurrent: () => boolean } | null>(null);
+  useEffect(() => () => { press.current = null; }, []);
 
   const blockFor = (script: ScheduleScript, target: ScheduleTarget) =>
     scheduleBlock(script, target, { mayWrite, managesPartnerWide, mayChooseIdentity });
@@ -79,17 +87,17 @@ export function useScheduleScript(): UseScheduleScript {
     return false;
   };
 
-  /** The request with every organization known; null when it stays unknown or the press no longer counts. */
-  const withOwner = async (request: ScheduleRequest, isCurrent: () => boolean): Promise<ScheduleRequest | null> => {
+  /** The request with every organization filled in, or as it was when the read failed; null when the press no longer counts. */
+  const withOwner = async (request: ScheduleRequest, mine: { isCurrent: () => boolean }): Promise<ScheduleRequest | null> => {
     if (request.target.type !== 'devices' || request.target.devices.length === 0 || ownerOf(request.target) !== 'unknown') return request;
     const asked = { userId, header: headerKey() };
-    setBusy(true);
+    setMessage(t('checking'));
     const read = await readDeviceOwner(request.target.devices);
-    if (!mounted.current) return null;
-    setBusy(false);
+    if (press.current !== mine) return null;
+    setMessage(null);
     const header = headerKey();
     const moved = asked.header !== null && header !== null && asked.header !== header;
-    if (!isCurrent() || moved || latest.current.userId !== asked.userId || !latest.current.available) return null;
+    if (!mine.isCurrent() || moved || latest.current.userId !== asked.userId || !latest.current.available) return null;
     if (read.status === 'several') {
       stay(t('block.several_owners'));
       return null;
@@ -97,12 +105,11 @@ export function useScheduleScript(): UseScheduleScript {
     return read.status === 'ok' ? { ...request, target: { type: 'devices', devices: read.devices } } : request;
   };
 
-  const handOff = async (asked: ScheduleRequest, opts: ScheduleOptions): Promise<boolean> => {
-    setMessage(null);
+  const handOff = async (asked: ScheduleRequest, opts: ScheduleOptions, mine: { isCurrent: () => boolean }): Promise<boolean> => {
     const before = blockFor(asked.script, asked.target);
     if (before) return stay(t(/* i18n-dynamic */ `block.${before}`));
 
-    const request = await withOwner(asked, opts.isCurrent ?? (() => true));
+    const request = await withOwner(asked, mine);
     if (!request) return false;
     const block = latest.current.blockFor(request.script, request.target);
     if (block) return stay(t(/* i18n-dynamic */ `block.${block}`));
@@ -112,9 +119,8 @@ export function useScheduleScript(): UseScheduleScript {
 
     let key: string;
     try {
-      const { pathname, search, hash } = window.location;
       key = putFlowPrefill(
-        prefillFor(request, owner, { t: t as unknown as NameTexts, from: `${pathname}${search}${hash}` }),
+        prefillFor(request, owner, { t: t as unknown as NameTexts, from: ownAddress() }),
         { userId: userId ?? '', listSelection: opts.listSelection },
       );
     } catch (err) {
@@ -134,12 +140,18 @@ export function useScheduleScript(): UseScheduleScript {
   };
 
   const schedule = async (request: ScheduleRequest, opts: ScheduleOptions = {}): Promise<boolean> => {
-    if (pressed.current || !available) return false;
-    pressed.current = true;
+    if (!available || press.current?.isCurrent()) return false;
+    const mine = { isCurrent: opts.isCurrent ?? (() => true) };
+    press.current = mine;
+    setBusy(true);
+    setMessage(null);
     try {
-      return await handOff(request, opts);
+      return await handOff(request, opts, mine);
     } finally {
-      pressed.current = false;
+      if (press.current === mine) {
+        press.current = null;
+        setBusy(false);
+      }
     }
   };
 

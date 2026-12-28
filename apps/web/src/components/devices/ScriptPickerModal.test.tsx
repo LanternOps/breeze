@@ -1201,12 +1201,41 @@ describe('ScriptPickerModal: Schedule… (#15666)', () => {
   it('while the page reads, says so once and starts nothing', async () => {
     const { again, onSelect, onSchedule } = await open();
     fireEvent.click(rowSchedule('p1'));
-    again({ busy: true });
+    again({ busy: true, message: 'Reading the organization of the devices…' });
     expect(screen.getAllByText('Reading the organization of the devices…')).toHaveLength(1);
     fireEvent.click(rowSchedule('p3'));
     fireEvent.click(row('p1'));
     expect(onSchedule).toHaveBeenCalledTimes(1);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('a press of a closed dialog that the page still works on holds nothing in the next one', async () => {
+    const { again, onSelect } = await open();
+    fireEvent.click(rowSchedule('p1'));
+    again({ busy: true, message: 'Reading' }, false);
+    again({ busy: true, message: 'Reading' }, true);
+    await screen.findByTestId('script-picker-row-p1');
+    expect(screen.queryByText('Reading')).toBeNull();
+    fireEvent.click(row('p1'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot go back to the list while the page works on a press', async () => {
+    const { again } = await open();
+    fireEvent.click(rowSchedule('p4'));
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    again({ busy: true });
+    expect(screen.getByLabelText('Back to script list')).toBeDisabled();
+    expect(screen.getByText('Run Script').closest('button')).toBeDisabled();
+  });
+
+  it('does not show the message of one script beside another', async () => {
+    const message = 'The browser did not store the choice';
+    await open({ message });
+    fireEvent.click(rowSchedule('p1'));
+    expect(screen.getByText(message)).toBeInTheDocument();
+    fireEvent.click(rowSchedule('p4'));
+    expect(screen.queryByText(message)).toBeNull();
   });
 
   it('says why a press did not leave the page, and not in the next dialog', async () => {

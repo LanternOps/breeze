@@ -65,6 +65,7 @@ describe('readDeviceOwner', () => {
     ] });
     expect(fetchMock.mock.calls[0]).toEqual(['/devices/d1', { skipOrgIdInjection: true }]);
     expect(query(fetchMock.mock.calls[1]![0]).get('orgId')).toBe('org-b');
+    expect(fetchMock.mock.calls[1]![1]).toEqual({ skipOrgIdInjection: true });
   });
 
   it('200 devices take two requests', async () => {

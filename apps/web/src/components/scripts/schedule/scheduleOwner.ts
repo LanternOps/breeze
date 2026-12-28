@@ -2,9 +2,10 @@
  * Whose the ticked devices are, when no page showed all of them (#15666).
  *
  * `GET /devices/options?orgId=…&includeIds=…` answers only with devices of that
- * organization, so an id that is missing from a complete answer is not one of
- * it. The organization asked for is one that a ticked device is known to have,
- * never the one of the header.
+ * organization, so an id that is missing from a complete answer is taken as one
+ * of another. (It also leaves out a device that was removed meanwhile; nothing is
+ * scheduled then either.) The organization asked for is one that a ticked device
+ * is known to have, never the one of the header.
  */
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { fetchWithAuth } from '@/stores/auth';
