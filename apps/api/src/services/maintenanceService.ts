@@ -1,6 +1,6 @@
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices, maintenanceWindows, organizations } from '../db/schema';
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import {
   resolveMaintenanceConfigForDevice,
   isInMaintenanceWindow,
@@ -12,13 +12,56 @@ import { executionGroupsForDevice } from './executionGroupMembers';
 // Types
 // ============================================
 
+/** What reads a standalone window. Nothing uses one to suppress work (#15483). */
+export type StandaloneWindowUse =
+  /** A software deployment can have the window as its schedule. */
+  | 'software_deployment_schedule'
+  /** An AI agent that respects maintenance windows starts no run on a covered device. */
+  | 'ai_agent_run_hold';
+
+/** A standalone window that is open now and covers the device. */
+export interface ActiveStandaloneWindow {
+  id: string;
+  name: string;
+  /** Null for a partner-wide window. */
+  orgId: string | null;
+  /** Set for a partner-wide window. */
+  partnerId: string | null;
+  startTime: Date;
+  endTime: Date;
+  usedFor: StandaloneWindowUse[];
+}
+
 export interface DeviceMaintenanceStatus {
+  /** A window covers the device now. Read the suppress flags for its effect. */
   active: boolean;
   source: 'config_policy' | 'standalone' | 'none';
   suppressAlerts: boolean;
   suppressPatching: boolean;
   suppressAutomations: boolean;
   suppressScripts: boolean;
+  /** Only with source `standalone`; not looked up while a policy window is active. */
+  standaloneWindows?: ActiveStandaloneWindow[];
+}
+
+/**
+ * The warning for a standalone window that is saved with a suppress option on:
+ * no alert, patch, automation or script gate reads these columns (#15483).
+ * Empty when every option is off.
+ */
+export function standaloneSuppressionWarnings(
+  window: Pick<
+    typeof maintenanceWindows.$inferSelect,
+    'suppressAlerts' | 'suppressPatching' | 'suppressAutomations' | 'suppressScripts'
+  >,
+): string[] {
+  const on = (['suppressAlerts', 'suppressPatching', 'suppressAutomations', 'suppressScripts'] as const)
+    .filter((option) => window[option]);
+  if (on.length === 0) return [];
+  return [
+    `${on.join(', ')} ${on.length === 1 ? 'has' : 'have'} no effect on a standalone maintenance window. `
+    + 'To suppress alerts, patching, automations or scripts, use the maintenance window of a configuration policy.',
+  ];
 }
 
 // ============================================
@@ -32,7 +75,10 @@ export interface DeviceMaintenanceStatus {
  *   1. Configuration Policy maintenance settings (hierarchy-resolved)
  *   2. Standalone maintenance windows (legacy `maintenance_windows` table)
  *
- * The first source that yields an active window wins.
+ * The first source that yields an active window wins. Only a policy window
+ * suppresses anything: the alert, patch, automation and script gates read no
+ * standalone window, so one is reported with every suppress flag off,
+ * whatever its stored options say (#15483).
  *
  * Runs its reads in a SHORT system-context block: callers include org-scoped
  * request paths (GET /maintenance/device/:deviceId/status), whose RLS context
@@ -75,13 +121,13 @@ export async function isDeviceInMaintenance(
           };
         }
         // Config policy exists but window is not currently active — still fall
-        // through to check standalone windows for backward compatibility.
+        // through, to report a standalone window that covers the device.
       }
 
       // ---- 2. Fall back to standalone maintenance windows ----
-      const standaloneStatus = await checkStandaloneMaintenanceWindows(deviceId, options.scan);
-      if (standaloneStatus) {
-        return standaloneStatus;
+      const standaloneWindows = await activeStandaloneWindows(deviceId, options.scan);
+      if (standaloneWindows.length > 0) {
+        return { ...inactive, active: true, source: 'standalone' as const, standaloneWindows };
       }
 
       return inactive;
@@ -94,15 +140,30 @@ export async function isDeviceInMaintenance(
 // ============================================
 
 /**
- * Checks the legacy `maintenance_windows` table to see if the device is
- * currently covered by an active or scheduled-and-in-range window.
- *
- * Returns a DeviceMaintenanceStatus if an active window is found, or null.
+ * What can use this window. Both readers take only a `scheduled` window:
+ * - `jobs/softwareDeploymentScheduler.ts`: one of the deployment's own
+ *   organization, never a partner-wide one;
+ * - `deploymentEngine.isDeviceInMaintenanceWindow` (AI agent admission): one
+ *   that names devices, sites or groups, so not one for all devices.
  */
-async function checkStandaloneMaintenanceWindows(
+function standaloneWindowUses(
+  window: Pick<typeof maintenanceWindows.$inferSelect, 'orgId' | 'status' | 'deviceIds' | 'siteIds' | 'groupIds'>,
+): StandaloneWindowUse[] {
+  if (window.status !== 'scheduled') return [];
+  const uses: StandaloneWindowUse[] = [];
+  if (window.orgId !== null) uses.push('software_deployment_schedule');
+  if ([window.deviceIds, window.siteIds, window.groupIds].some((ids) => ids && ids.length > 0)) uses.push('ai_agent_run_hold');
+  return uses;
+}
+
+/**
+ * The windows of the legacy `maintenance_windows` table that are open now and
+ * cover the device, the one that started first first.
+ */
+async function activeStandaloneWindows(
   deviceId: string,
   scan?: ExecutionTargetScan,
-): Promise<DeviceMaintenanceStatus | null> {
+): Promise<ActiveStandaloneWindow[]> {
   // Bound as an ISO string: raw sql`` params skip Drizzle's column-type
   // mapping, and postgres.js cannot serialize a bare Date instance there.
   const now = new Date().toISOString();
@@ -118,16 +179,12 @@ async function checkStandaloneMaintenanceWindows(
     .limit(1);
 
   if (!device) {
-    return null;
+    return [];
   }
 
-  // Field-provenance tiering — a standalone window can suppress
-  // alerts, patching, automations AND scripts for the device it targets; that
-  // is a capability grant (evade detection while it runs), not merely a
-  // restriction, so unlike peripheral/hardening-style protective controls it
-  // must not be reachable by a device that self-selected into a group via an
-  // agent-reported filter field. So a window matches by the device's
-  // execution groups from the shared member reader (contract C5,
+  // Field-provenance tiering — a window must not be reachable by a device that
+  // self-selected into a group via an agent-reported filter field. So a window
+  // matches by the device's execution groups from the shared member reader (contract C5,
   // `executionGroupMembers.ts`), same as the other execution paths.
   const { executionGroupIds: groupIds, refusedGroups } = await executionGroupsForDevice(deviceId, { scope: 'device', ...(scan ? { scan } : {}) });
   if (refusedGroups.length > 0) {
@@ -152,11 +209,15 @@ async function checkStandaloneMaintenanceWindows(
   const activeWindows = await db
     .select({
       id: maintenanceWindows.id,
-      suppressAlerts: maintenanceWindows.suppressAlerts,
-      suppressPatching: maintenanceWindows.suppressPatching,
-      suppressAutomations: maintenanceWindows.suppressAutomations,
-      suppressScripts: maintenanceWindows.suppressScripts,
-      targetType: maintenanceWindows.targetType,
+      name: maintenanceWindows.name,
+      orgId: maintenanceWindows.orgId,
+      partnerId: maintenanceWindows.partnerId,
+      status: maintenanceWindows.status,
+      startTime: maintenanceWindows.startTime,
+      endTime: maintenanceWindows.endTime,
+      siteIds: maintenanceWindows.siteIds,
+      groupIds: maintenanceWindows.groupIds,
+      deviceIds: maintenanceWindows.deviceIds,
     })
     .from(maintenanceWindows)
     .where(
@@ -178,19 +239,15 @@ async function checkStandaloneMaintenanceWindows(
       }
         )`
     )
-    .limit(1);
+    .orderBy(asc(maintenanceWindows.startTime), asc(maintenanceWindows.id));
 
-  if (activeWindows.length === 0) {
-    return null;
-  }
-
-  const win = activeWindows[0]!;
-  return {
-    active: true,
-    source: 'standalone',
-    suppressAlerts: win.suppressAlerts,
-    suppressPatching: win.suppressPatching,
-    suppressAutomations: win.suppressAutomations,
-    suppressScripts: win.suppressScripts,
-  };
+  return activeWindows.map((window) => ({
+    id: window.id,
+    name: window.name,
+    orgId: window.orgId,
+    partnerId: window.partnerId,
+    startTime: window.startTime,
+    endTime: window.endTime,
+    usedFor: standaloneWindowUses(window),
+  }));
 }

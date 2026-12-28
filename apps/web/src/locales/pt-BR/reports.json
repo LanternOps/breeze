@@ -180,7 +180,7 @@
       },
       "form": {
         "cancel": "Cancelar",
-        "excludeMaintenance": "Excluir dispositivos em janela de manutenção",
+        "excludeMaintenance": "Excluir dispositivos em janela de manutenção de uma política de configuração",
         "excludeWeekends": "Excluir fins de semana",
         "measurementWindow": "Período de medição",
         "name": "Nome",

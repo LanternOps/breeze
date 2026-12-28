@@ -180,7 +180,7 @@
       },
       "form": {
         "cancel": "Abbrechen",
-        "excludeMaintenance": "Geräte im Wartungsfenster ausschließen",
+        "excludeMaintenance": "Geräte im Wartungsfenster einer Konfigurationsrichtlinie ausschließen",
         "excludeWeekends": "Wochenenden ausschließen",
         "measurementWindow": "Messzeitraum",
         "name": "Bezeichnung",

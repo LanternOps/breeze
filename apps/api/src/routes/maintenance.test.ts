@@ -71,6 +71,12 @@ import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess
 
 const PARTNER_ID = 'partner-1';
 
+vi.mock('../services/maintenanceService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/maintenanceService')>()),
+  isDeviceInMaintenance: vi.fn(),
+}));
+import { isDeviceInMaintenance } from '../services/maintenanceService';
+
 describe('maintenance routes', () => {
   it.each(['POST', 'PATCH'])('refuses partner group maintenance targets without persisting (%s)', async (method) => {
     const groupId = '77777777-7777-4777-8777-777777777777';
@@ -305,6 +311,98 @@ describe('maintenance routes', () => {
       expect(values.mock.calls[0]![0]).toMatchObject({ timezone: 'Europe/Paris' });
       await expectZoneRefusal(await create(' Other/Zone '));
       expect((await patch({ recurrence: 'daily', timezone: 'Europe/Paris ' })).status).toBe(200);
+    });
+  });
+
+  describe('a standalone window suppresses nothing, and the API says so (#15483)', () => {
+    const OFF = { suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false };
+    const stored = { id: 'win-1', orgId: 'org-123', name: 'W', targetType: 'all', ...OFF };
+    const send = (method: string, path: string, body?: unknown) => app.request(path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-token' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    /** Creates a window; the insert returns what it was given, as the database does. */
+    const create = (options: Record<string, boolean>) => {
+      vi.mocked(db.insert).mockReset()
+        .mockReturnValueOnce({ values: vi.fn((v: object) => ({ returning: async () => [{ id: 'win-1', suppressScripts: false, ...v }] })) } as any)
+        .mockReturnValueOnce({ values: vi.fn().mockResolvedValue(undefined) } as any);
+      return send('POST', '/maintenance/windows', {
+        name: 'W', startTime: '2027-01-01T10:00:00.000Z', endTime: '2027-01-01T12:00:00.000Z', recurrence: 'once', targetType: 'all', ...options,
+      });
+    };
+    const update = (row: Record<string, unknown>, body: Record<string, unknown>) => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn(() => ({ where: vi.fn(() => ({ limit: async () => [row] })) })),
+      } as any);
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn((v: object) => ({ where: () => ({ returning: async () => [{ ...row, ...v }] }) })),
+      } as any);
+      return send('PATCH', '/maintenance/windows/win-1', body);
+    };
+
+    it('create still succeeds and warns, also for the options that are on by default', async () => {
+      const res = await create({});
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toMatchObject({ id: 'win-1', suppressAlerts: true, suppressPatching: true });
+      expect(body.warnings).toEqual([expect.stringMatching(/suppressAlerts, suppressPatching .*no effect.*configuration policy/)]);
+    });
+
+    it('create with every option off carries no warning', async () => {
+      const res = await create({ suppressAlerts: false, suppressPatches: false, suppressAutomations: false });
+      expect(res.status).toBe(201);
+      expect(await res.json()).not.toHaveProperty('warnings');
+    });
+
+    it('update warns when the saved window has an option on, and not when it has none', async () => {
+      const on = await update(stored, { suppressAutomations: true });
+      expect(on.status).toBe(200);
+      expect((await on.json()).warnings).toEqual([expect.stringContaining('suppressAutomations')]);
+
+      const kept = await update({ ...stored, suppressAlerts: true }, { name: 'Renamed' });
+      expect((await kept.json()).warnings).toEqual([expect.stringContaining('suppressAlerts')]);
+
+      const off = await update({ ...stored, suppressAlerts: true }, { suppressAlerts: false });
+      expect(off.status).toBe(200);
+      expect(await off.json()).not.toHaveProperty('warnings');
+    });
+
+    describe('GET /device/:deviceId/status', () => {
+      const times = { startTime: new Date('2027-01-01T10:00:00.000Z'), endTime: new Date('2027-01-01T12:00:00.000Z') };
+      const status = async (answer: unknown) => {
+        vi.mocked(db.select).mockReturnValue({
+          from: vi.fn(() => ({ where: vi.fn(() => ({ limit: async () => [{ orgId: 'org-123', siteId: 'site-1' }] })) })),
+        } as any);
+        vi.mocked(isDeviceInMaintenance).mockResolvedValue(answer as any);
+        const res = await send('GET', '/maintenance/device/dev-1/status');
+        expect(res.status).toBe(200);
+        return (await res.json()).data;
+      };
+
+      it('names the open standalone windows; a partner-wide one has no id or name for an organization user', async () => {
+        const usedFor = ['software_deployment_schedule'];
+        const data = await status({
+          active: true, source: 'standalone', ...OFF,
+          standaloneWindows: [
+            { id: 'win-1', name: 'Installs', orgId: 'org-123', partnerId: null, ...times, usedFor },
+            { id: 'win-2', name: 'Partner', orgId: null, partnerId: PARTNER_ID, ...times, usedFor: [] },
+          ],
+        });
+        const json = { startTime: '2027-01-01T10:00:00.000Z', endTime: '2027-01-01T12:00:00.000Z' };
+        expect(data).toEqual({
+          deviceId: 'dev-1', active: true, source: 'standalone', ...OFF,
+          standaloneWindows: [
+            { id: 'win-1', name: 'Installs', partnerWide: false, ...json, usedFor },
+            { id: null, name: null, partnerWide: true, ...json, usedFor: [] },
+          ],
+        });
+      });
+
+      it('answers for a policy window with exactly the fields it always had', async () => {
+        const answer = { active: true, source: 'config_policy', ...OFF, suppressAlerts: true };
+        expect(await status(answer)).toEqual({ deviceId: 'dev-1', ...answer });
+      });
     });
   });
 

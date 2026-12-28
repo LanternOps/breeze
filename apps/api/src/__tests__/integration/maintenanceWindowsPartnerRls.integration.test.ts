@@ -17,7 +17,7 @@
  * The second describe block proves the enforcement fan-out (#1724 trap): the
  * standalone window checks previously filtered
  * maintenance_windows.org_id = device.org_id, so a stored partner-wide window
- * would silently never suppress anything.
+ * would silently never be reported or waited for.
  */
 import './setup';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -302,7 +302,7 @@ describe('maintenance enforcement — partner-wide window fan-out (#2131)', () =
     return device!.id;
   }
 
-  it("a partner-wide window suppresses devices in a member org; a FOREIGN partner's window does not", async () => {
+  it("a partner-wide window covers devices in a member org; a FOREIGN partner's window does not", async () => {
     const partnerA = await createPartner();
     const partnerB = await createPartner();
     const orgA = await createOrganization({ partnerId: partnerA.id });
@@ -333,7 +333,11 @@ describe('maintenance enforcement — partner-wide window fan-out (#2131)', () =
     const statusA = await withDbAccessContext(SYSTEM_CTX, () => isDeviceInMaintenance(deviceA));
     expect(statusA.active).toBe(true); // partner-wide window covers the member-org device
     expect(statusA.source).toBe('standalone');
-    expect(statusA.suppressPatching).toBe(true);
+    // The stored row has suppress options on; a standalone window suppresses nothing (#15483).
+    expect(statusA).toMatchObject({ suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false });
+    expect(statusA.standaloneWindows).toEqual([
+      expect.objectContaining({ id: windowRows[0]!.id, orgId: null, partnerId: partnerA.id }),
+    ]);
 
     const statusB = await withDbAccessContext(SYSTEM_CTX, () => isDeviceInMaintenance(deviceB));
     expect(statusB.active).toBe(false); // another partner's window NEVER matches
@@ -345,7 +349,7 @@ describe('maintenance enforcement — partner-wide window fan-out (#2131)', () =
     expect(inWindowB).toBe(false);
   });
 
-  it('an org-owned window still suppresses only its own org (unchanged shape)', async () => {
+  it('an org-owned window still covers only its own org (unchanged shape)', async () => {
     const partner = await createPartner();
     const org1 = await createOrganization({ partnerId: partner.id });
     const org2 = await createOrganization({ partnerId: partner.id });

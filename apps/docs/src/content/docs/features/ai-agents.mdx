@@ -385,7 +385,7 @@ The detector collapses raw anomalies into a canonical incident. A background pub
   Set `triggers.anomalyEnabled` on the **organization-level** triage agent. Breeze never reads this value from the partner baseline. Setting it on the partner baseline does nothing and produces no error or warning, while an organization with no override row always resolves to off. This prevents a partner from opting every downstream organization into an unproven detector with one setting.
 </Aside>
 
-Anomaly-triggered runs are always forced into Shadow mode. They are bound to a device, so device pinning, site scope, and maintenance-window rules still apply normally.
+Anomaly-triggered runs are always forced into Shadow mode. They are bound to a device, so device pinning, site scope, and maintenance-window rules still apply normally. The maintenance-window rule reads [standalone maintenance windows](/features/maintenance-windows/#what-standalone-windows-do), not configuration policy windows.
 
 You can narrow admission with `triggers.anomalyTypes`, `triggers.metricNames`, `triggers.minAnomalyScore`, and the usual site and device-tag filters. An absent filter is unrestricted. These filters cannot opt the lane in; `triggers.anomalyEnabled` is still required.
 
@@ -482,7 +482,7 @@ These fleet-level tools are how Breeze AI reads and changes estate-wide configur
 | `manage_deployments` | Create, start, pause, resume, and cancel deployments. Refused for site-restricted users and for runs bound to a device, because a deployment targets the whole organization |
 | `manage_patches` | Scan, approve, decline, defer, bulk approve, and rollback patches |
 | `manage_groups` | Create static/dynamic groups and manage membership. The approval shows the whole rule; see [AI tools: Device groups](/features/ai-tools/#device-groups) for rule size limits |
-| `manage_maintenance_windows` | Schedule maintenance windows with timezone support |
+| `manage_maintenance_windows` | Read maintenance windows: policy windows, and standalone ones, which suppress nothing. New windows are made in a configuration policy |
 | `manage_automations` | Create and update automation rules and event triggers |
 | `manage_alert_rules` | Configure alerting templates per device or site |
 | `generate_report` | Generate inventory, compliance, performance, and executive summary reports, plus (v0.124.0+) the business reports — ticket SLA attainment, technician time and billability, AR aging, and AI usage by client — which are for MSP staff only and refused for site-restricted callers |

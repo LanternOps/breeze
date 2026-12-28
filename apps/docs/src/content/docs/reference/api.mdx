@@ -928,10 +928,10 @@ Device-scoped management commands exposed as REST endpoints.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/maintenance/windows` | List maintenance windows |
-| `POST` | `/maintenance/windows` | Create window |
+| `GET` | `/maintenance/windows` | List standalone maintenance windows |
+| `POST` | `/maintenance/windows` | Create standalone window (deprecated; it suppresses nothing) |
 | `GET` | `/maintenance/windows/:id` | Get window |
-| `PATCH` | `/maintenance/windows/:id` | Update window |
+| `PATCH` | `/maintenance/windows/:id` | Update window (deprecated) |
 | `DELETE` | `/maintenance/windows/:id` | Delete window |
 | `POST` | `/maintenance/windows/:id/cancel` | Cancel window |
 | `GET` | `/maintenance/windows/:id/occurrences` | List occurrences |

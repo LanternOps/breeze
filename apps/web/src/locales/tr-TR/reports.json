@@ -180,7 +180,7 @@
       },
       "form": {
         "cancel": "İptal",
-        "excludeMaintenance": "Bakım penceresindeki cihazları hariç tut",
+        "excludeMaintenance": "Yapılandırma ilkesinin bakım penceresindeki cihazları hariç tut",
         "excludeWeekends": "Hafta sonlarını hariç tut",
         "measurementWindow": "Ölçüm aralığı",
         "name": "Ad",

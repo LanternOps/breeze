@@ -12,7 +12,7 @@ import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
 } from '../services/partnerWideAccess';
 import { writeRouteAudit } from '../services/auditEvents';
-import { isDeviceInMaintenance } from '../services/maintenanceService';
+import { isDeviceInMaintenance, standaloneSuppressionWarnings } from '../services/maintenanceService';
 import { refusesScheduleTimeZone, scheduleTimeZoneErrorBody } from '../services/scheduleTimeZone';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import {
@@ -111,8 +111,8 @@ function requestPermissions(c: Context): UserPermissions | undefined {
 }
 
 // Window-set condition for an org view: the org's own windows PLUS — for
-// partner-scope callers — their partner-wide windows, which now apply to the
-// org's devices via the enforcement checks.
+// partner-scope callers — their partner-wide windows, which also cover the
+// org's devices.
 function windowOwnershipCondition(auth: AuthContext, orgId: string): SQL {
   if (auth.scope === 'partner' && auth.partnerId) {
     return or(
@@ -121,6 +121,12 @@ function windowOwnershipCondition(auth: AuthContext, orgId: string): SQL {
     ) as SQL;
   }
   return eq(maintenanceWindows.orgId, orgId);
+}
+
+/** `warnings` is in a response only when there is one, as in the assignment and update-ring routes. */
+function withSuppressionWarnings<T extends typeof maintenanceWindows.$inferSelect>(window: T) {
+  const warnings = standaloneSuppressionWarnings(window);
+  return warnings.length > 0 ? { ...window, warnings } : window;
 }
 
 // Validation schemas
@@ -305,7 +311,8 @@ maintenanceRoutes.use('*', authMiddleware);
 
 // GET /device/:deviceId/status - Resolve maintenance status for a device.
 // Checks config policy maintenance settings first (hierarchy-resolved),
-// then falls back to standalone maintenance windows for backward compatibility.
+// then reports the standalone windows that cover the device. Those suppress
+// nothing (#15483): every suppress flag is false for `source: 'standalone'`.
 maintenanceRoutes.get(
   '/device/:deviceId/status',
   requireScope('organization', 'partner', 'system'),
@@ -345,6 +352,15 @@ maintenanceRoutes.get(
         suppressPatching: status.suppressPatching,
         suppressAutomations: status.suppressAutomations,
         suppressScripts: status.suppressScripts,
+        ...(status.standaloneWindows
+          ? {
+            standaloneWindows: status.standaloneWindows.map(({ id, name, orgId, partnerId, ...window }) => {
+              // A window that GET /windows/:id does not show this caller is reported without its id and name.
+              const visible = canAccessWindow(auth, { orgId, partnerId });
+              return { id: visible ? id : null, name: visible ? name : null, partnerWide: orgId === null, ...window };
+            }),
+          }
+          : {}),
       },
     });
   }
@@ -497,7 +513,7 @@ maintenanceRoutes.post(
       },
     });
 
-    return c.json(createdWindow, 201);
+    return c.json(withSuppressionWarnings(createdWindow), 201);
   }
 );
 
@@ -642,7 +658,7 @@ maintenanceRoutes.patch(
       },
     });
 
-    return c.json(updated);
+    return c.json(withSuppressionWarnings(updated));
   }
 );
 

@@ -673,11 +673,16 @@ function notificationChannelWhere(auth: AuthContext): SQL | undefined {
   return oc;
 }
 
+// #15483 — the reads return the stored suppress fields; this says what they do.
+const STANDALONE_WINDOW_NOTE =
+  'Legacy standalone windows suppress nothing, whatever their suppress fields say: they are schedules for software '
+  + 'deployments, and AI agents that respect maintenance windows start no run in one.';
 // #10409 — returned with every manage_maintenance_windows list/active_now so
 // the model reads a policy window as a definition, not a per-device verdict.
 const MAINTENANCE_WINDOWS_NOTE =
   'policyWindows/activePolicyWindows come from configuration policies (where windows are configured); '
-  + 'windows/activeWindows are legacy standalone windows. Per device the closest policy assignment wins '
+  + `windows/activeWindows are legacy. ${STANDALONE_WINDOW_NOTE} `
+  + 'Per device the closest policy assignment wins '
   + '(device > group > site > organization > partner), so use get_effective_configuration to see which window governs a device.';
 
 // Dual-axis access for maintenance_windows (#2131): same shape as
@@ -2468,7 +2473,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   });
 
   // ============================================
-  // 5. manage_maintenance_windows — Scheduled suppression
+  // 5. manage_maintenance_windows — Policy windows and legacy standalone ones
   // ============================================
 
   registerTool({
@@ -2481,7 +2486,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceIds'],
     definition: {
       name: 'manage_maintenance_windows',
-      description: 'Read maintenance windows. list/active_now: configuration-policy windows (schedule, next occurrence, assignment levels) + legacy standalone ones; get: one legacy window. create/update/delete disabled: use manage_policy_feature_link featureType "maintenance". Per device: get_effective_configuration.',
+      description: 'Read maintenance windows. list/active_now: configuration-policy windows (schedule, next occurrence, assignment levels) + legacy standalone ones, which suppress nothing (deployment schedules); get: one legacy window. create/update/delete disabled: use manage_policy_feature_link featureType "maintenance". Per device: get_effective_configuration.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -2498,9 +2503,9 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           siteIds: { type: 'array', items: { type: 'string' }, description: 'Target site UUIDs' },
           groupIds: { type: 'array', items: { type: 'string' }, description: 'Target group UUIDs' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'Target device UUIDs' },
-          suppressAlerts: { type: 'boolean', description: 'Suppress alerts during window' },
-          suppressPatching: { type: 'boolean', description: 'Suppress patching during window' },
-          suppressAutomations: { type: 'boolean', description: 'Suppress automations during window' },
+          suppressAlerts: { type: 'boolean', description: 'Unused: writes are disabled' },
+          suppressPatching: { type: 'boolean', description: 'Unused: writes are disabled' },
+          suppressAutomations: { type: 'boolean', description: 'Unused: writes are disabled' },
           limit: { type: 'number', description: 'Max results (default 25, max 100)' },
         },
         required: ['action'],
@@ -2536,7 +2541,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // The SQL limit lands before the site filter, so a site-restricted
         // caller scans a wider (still bounded) page and the result is sliced to
         // `limit` after filtering — otherwise other sites' windows crowd out the
-        // ones actually suppressing this caller's own fleet (#3654).
+        // ones that cover this caller's own fleet (#3654).
         const scanLimit = auth.allowedSiteIds ? Math.min(Math.max(limit * 5, 100), 500) : limit;
         const rows = await db.select({
           id: maintenanceWindows.id,
@@ -2607,7 +2612,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           .orderBy(desc(maintenanceOccurrences.startTime))
           .limit(10);
 
-        return JSON.stringify({ window: visibleWin, occurrences });
+        return JSON.stringify({ window: visibleWin, occurrences, note: STANDALONE_WINDOW_NOTE });
       }
 
       if (action === 'active_now') {
@@ -2662,7 +2667,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           .where(and(...scheduledConditions));
 
         // `maintenanceWindowWhere` is org/partner only; narrow to the caller's
-        // sites (#3654) before reporting what is suppressing their fleet.
+        // sites (#3654) before reporting what covers their fleet.
         const visibleActive = await filterWindowsToSiteScope(
           [...active, ...scheduled],
           { allowedSiteIds: auth.allowedSiteIds },
