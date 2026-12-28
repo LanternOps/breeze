@@ -936,6 +936,26 @@ describe('read-only viewer failure diagnostics preserve live authority', () => {
   });
 });
 
+describe('ending a session (#14991)', () => {
+  it('does not need the device to be online, unlike every other live use', async () => {
+    installAuthorizationRows({ kind: 'desktop', deviceStatus: 'offline' });
+    expect(await authorizeLiveRemoteSessionAccess(consumed('desktop'), 'end')).toMatchObject({ ok: true });
+    installAuthorizationRows({ kind: 'desktop', deviceStatus: 'offline' });
+    expect(await authorizeLiveRemoteSessionAccess(consumed('desktop'))).toEqual({ ok: false, status: 503, reason: 'device_offline' });
+  });
+
+  it.each([
+    ['user_inactive', { userStatus: 'disabled' }],
+    ['session_not_owned', { session: { userId: 'other-user' } }],
+    ['session_inactive', { session: { status: 'disconnected' } }],
+    ['site_denied', { siteIds: [] }],
+    ['permission_denied', { permissions: [] }],
+  ] as const)('still refuses with %s', async (reason, overrides) => {
+    installAuthorizationRows({ kind: 'desktop', deviceStatus: 'offline', ...overrides });
+    expect(await authorizeLiveRemoteSessionAccess(consumed('desktop'), 'end')).toEqual({ ok: false, status: 403, reason });
+  });
+});
+
 describe('a proxied page whose tunnel ended because its agent moved (#13656 W3b)', () => {
   const moved = { type: 'proxy', status: 'disconnected', errorMessage: 'agent_moved' };
   const ask = (mode?: 'ended-by-move') => authorizeRemoteSessionContinuation(consumed('tunnel'), [PERMISSIONS.REMOTE_ACCESS], ...(mode ? [mode] : []));

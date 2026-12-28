@@ -330,7 +330,7 @@ async function validateViewerSessionAccess(
   authorizationHeader: string | undefined,
   sessionId: string,
   prevalidatedViewerToken?: ViewerTokenPayload,
-  accessMode: 'live' | 'failure-diagnostics' = 'live',
+  accessMode: 'live' | 'failure-diagnostics' | 'end' = 'live',
 ): Promise<ViewerAccessResult> {
   if (!authorizationHeader?.startsWith('Bearer ')) {
     return { valid: false, status: 401, error: 'Missing viewer token' };
@@ -347,7 +347,7 @@ async function validateViewerSessionAccess(
   }
 
   const sessionRevoked = await isViewerSessionRevoked(payload.sessionId);
-  if (sessionRevoked && accessMode === 'live') {
+  if (sessionRevoked && accessMode !== 'failure-diagnostics') {
     return { valid: false, status: 401, error: 'Session closed' };
   }
 
@@ -377,7 +377,7 @@ async function validateViewerSessionAccess(
   if (live.user.email !== payload.email) {
     return { valid: false, status: 403, error: 'Viewer token does not match session owner' };
   }
-  if (accessMode === 'live') {
+  if (accessMode !== 'failure-diagnostics') {
     // #10542: a peer drop during a viewer reconnect holds the session's end
     // for a short grace. Once that deadline has passed, end the session here
     // before this token is served again, on whichever instance gets the
@@ -2127,14 +2127,17 @@ export function createDesktopWsRoutes(
   // ended the row as `peer_disconnected` — indistinguishable from a network
   // drop. The same live authorization as every other viewer route: a token
   // that could no longer offer cannot end either, and in that case the peer
-  // close still ends the session (as `peer_disconnected`). No body: the viewer
+  // close still ends the session (as `peer_disconnected`). Only the device may
+  // be offline (#14991): nothing else would end that session. No body: the viewer
   // does not count bytes, so the row keeps what it has.
   app.post(
     '/:id/viewer/end',
     zValidator('param', desktopSessionIdParamSchema),
     async (c) => {
       const { id: sessionId } = c.req.valid('param');
-      const access = await validateViewerSessionAccess(c.req.header('Authorization'), sessionId);
+      const access = await validateViewerSessionAccess(
+        c.req.header('Authorization'), sessionId, undefined, 'end',
+      );
       if (!access.valid) {
         return c.json({ error: access.error }, access.status);
       }

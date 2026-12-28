@@ -246,7 +246,7 @@ async function resolveRemoteWsLiveAuthority(
   bypassPolicyCache: boolean,
   statementTimeoutMs?: number,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
-  accessMode: 'live' | 'live-recheck' | 'failure-diagnostics' | 'ended-by-move' = 'live',
+  accessMode: 'live' | 'live-recheck' | 'failure-diagnostics' | 'ended-by-move' | 'end' = 'live',
 ) {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     if (statementTimeoutMs !== undefined) {
@@ -330,7 +330,10 @@ async function resolveRemoteWsLiveAuthority(
     // for the periodic check, only with slots; every check below still applies.
     const offlineDeferred = accessMode === 'live-recheck' && joined.device.status === 'offline'
       && agentMayStillReturnHere(joined.device.agentId);
-    if (joined.device.status !== 'online' && !readOnly && !offlineDeferred) return { denied: 'device_offline' as const };
+    // #14991: a session is ended whether or not its device is online. Every
+    // other check still applies.
+    const ending = accessMode === 'end';
+    if (joined.device.status !== 'online' && !readOnly && !offlineDeferred && !ending) return { denied: 'device_offline' as const };
 
     const [organization] = await db
       .select({
@@ -455,7 +458,7 @@ async function resolveRemoteWsLiveAuthority(
 
 export async function authorizeLiveRemoteSessionAccess(
   subject: Pick<ConsumedRemoteWsTicketContext, 'sessionId' | 'sessionType' | 'userId'>,
-  accessMode: 'live' | 'failure-diagnostics' = 'live',
+  accessMode: 'live' | 'failure-diagnostics' | 'end' = 'live',
 ): Promise<LiveRemoteSessionAuthorizationResult> {
   try {
     const live = await resolveRemoteWsLiveAuthority(
