@@ -35,7 +35,6 @@ components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptCategoryTree.tsx
 components/scripts/ScriptTagManager.tsx
 components/scripts/ScriptVersionHistory.tsx
-components/security/RecoveryKeysPanel.tsx
 components/settings/ApproverDevicesSection.tsx
 components/settings/CatalogDistributorDrawer.tsx
 components/settings/CatalogItemEditorDrawer.tsx

@@ -7488,11 +7488,41 @@
       "survivorPlaceholder": "Seleccione una organización sobreviviente...",
       "noEligibleSurvivors": "No hay organizaciones aptas para fusionar.",
       "previewLoading": "Calculando lo que se movería...",
-      "totalMovableRows": "Se moverán {{count}} filas",
-      "tablesHeading": "Tablas afectadas",
-      "tableRowSummary": "{{table}}: {{loserRows}} fila(s), se descartarían {{wouldDrop}}",
+      "totalMovableRows": "Se moverán {{count}} registros",
+      "tablesHeading": "Registros de esta organización",
+      "tableRowSummary": "{{group}}: {{outcome}}",
+      "outcome": {
+        "moves_one": "{{records}} se moverá",
+        "moves_other": "{{records}} se moverán",
+        "movesNotAll_one": "{{records}} se moverá, pero no se conservará",
+        "movesNotAll_other": "{{records}} se moverán, de ellos no se conservarán: {{notKept}}",
+        "stays_one": "{{records}} permanecerá en la organización anterior",
+        "stays_other": "{{records}} permanecerán en la organización anterior",
+        "deleted_one": "{{records}} se eliminará de forma permanente",
+        "deleted_other": "{{records}} se eliminarán de forma permanente"
+      },
+      "groups": {
+        "devices": "Dispositivos",
+        "sites": "Sitios",
+        "people": "Contactos, usuarios y acceso",
+        "tickets": "Tickets y servicio",
+        "assets": "Activos manuales y préstamos",
+        "billing": "Facturación y contratos",
+        "documents": "Documentos e informes",
+        "settings": "Campos personalizados, variables y filtros guardados",
+        "monitoring": "Alertas y monitoreo",
+        "network": "Red",
+        "software": "Software y parches",
+        "automation": "Scripts, políticas y automatizaciones",
+        "backups": "Copias de seguridad",
+        "security": "Seguridad",
+        "integrations": "Integraciones",
+        "ai": "IA",
+        "audit": "Historial de auditoría",
+        "other": "Otros registros"
+      },
       "warningsHeading": "Advertencias",
-      "tooLarge": "Esta fusión movería demasiadas filas para ejecutarse automáticamente. Comuníquese con soporte para programar una fusión manual.",
+      "tooLarge": "Esta fusión movería demasiados registros para ejecutarse automáticamente. Comuníquese con soporte para programar una fusión manual.",
       "confirmLabel": "Escriba \"{{name}}\" para confirmar",
       "cancel": "Cancelar",
       "confirmButton": "Fusionar organización",
@@ -7500,7 +7530,7 @@
       "progressTitle": "Fusión en curso",
       "progressDescription": "Esto puede tardar unos minutos.",
       "doneTitle": "Fusión completada",
-      "resultSummary": "{{moved}} fila(s) movida(s), {{dropped}} fila(s) descartada(s)",
+      "resultSummary": "Registros movidos: {{moved}}. No conservados: {{dropped}}.",
       "close": "Cerrar",
       "failedTitle": "La fusión falló",
       "retry": "Reintentar fusión",
@@ -7596,7 +7626,8 @@
       "devices": "Dispositivos"
     },
     "details": {
-      "title": "Información del sitio"
+      "title": "Información del sitio",
+      "readOnly": "Puedes ver este sitio, pero no modificarlo."
     },
     "address": {
       "title": "DIRECCIÓN"
@@ -7729,8 +7760,8 @@
   },
   "siteList": {
     "title": "Sitios",
-    "count": "{{filtered}} de sitios {{total}}",
-    "searchPlaceholder": "Buscar sitios",
+    "searchPlaceholder": "Buscar nombre, dirección o contacto",
+    "searchWithOrganization": "Buscar nombre, organización, dirección o contacto",
     "removedDevices_one": "{{count}} quitado",
     "removedDevices_other": "{{count}} quitados",
     "viewRemovedDevicesAt": "ver los dispositivos quitados en {{name}}",
@@ -7738,11 +7769,7 @@
     "deleteBlockedByRemoved_other": "{{count}} dispositivos quitados aún pertenecen a este sitio. Elimínalos primero de forma permanente.",
     "actions": {
       "add": "Agregar sitio",
-      "open": "Abrir",
-      "openSite": "Abrir {{name}}",
-      "rowMenu": "Acciones para {{name}}",
-      "editSite": "Editar {{name}}",
-      "deleteSite": "Eliminar {{name}}"
+      "open": "Abrir"
     },
     "columns": {
       "timezone": "Zona horaria",
@@ -8472,6 +8499,7 @@
     "description": "Las personas con las que su equipo habla en este cliente. Un contacto puede quedar fijado a un sitio o valer para toda la organización.",
     "organizationLevel": "Organización",
     "unknownSite": "Sitio no disponible",
+    "objectPlural": "contactos",
     "empty": "Todavía no hay contactos. Agregue uno o importe un CSV de su herramienta anterior.",
     "loading": "Cargando contactos…",
     "deleteTitle": "¿Eliminar el contacto?",

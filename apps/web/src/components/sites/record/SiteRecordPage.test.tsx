@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SiteRecordPage from './SiteRecordPage';
 import { fetchWithAuth } from '@/stores/auth';
+import { showToast } from '@/components/shared/Toast';
 
 const granted = vi.hoisted(() => new Set<string>());
 // A stable array per grant set: a fresh array each render would re-run effects keyed on it.
@@ -23,6 +24,8 @@ vi.mock('@/lib/authScope', () => ({
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: null } }),
 }));
 vi.mock('@/stores/auth', async (orig) => ({ ...(await orig<typeof import('@/stores/auth')>()), fetchWithAuth: vi.fn() }));
+const navigateTo = vi.hoisted(() => vi.fn(async (_href: string) => 'soft'));
+vi.mock('@/lib/navigation', async (orig) => ({ ...(await orig<typeof import('@/lib/navigation')>()), navigateTo }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/components/shared/ContactResponsibilitiesCard', () => ({ default: () => null }));
 vi.mock('@/components/endpointMessages/SendMessageDialog', () => ({ default: () => null }));
@@ -38,6 +41,8 @@ const res = (status: number, body: unknown = {}): Response =>
 describe('SiteRecordPage', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    navigateTo.mockClear();
+    vi.mocked(showToast).mockClear();
     setPageContext.mockClear();
     granted.clear();
     permsRef.current = [];
@@ -146,6 +151,87 @@ describe('SiteRecordPage', () => {
     fireEvent.click(await screen.findByTestId('site-record-edit'));
     await waitFor(() => expect(screen.getByLabelText('Site name')).toBeInTheDocument());
     expect(window.location.hash).toBe('#details');
+  });
+
+  describe('Delete', () => {
+    const openDelete = async () => {
+      fireEvent.click(await screen.findByTestId('site-record-more'));
+      return screen.getByRole('menuitem', { name: /Delete site/i });
+    };
+    const deletes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+
+    it('names the site in the question, deletes it once, says so and goes to the list', async () => {
+      grant('sites:write');
+      fetchMock.mockImplementation(async (_url, init) => res(200, init?.method === 'DELETE' ? { success: true } : { ...SITE, deviceCount: 0 }));
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      fireEvent.click(await openDelete());
+      expect(screen.getByRole('dialog')).toHaveTextContent('Delete Main Office? This removes the site permanently and cannot be undone.');
+      expect(deletes()).toHaveLength(0);
+
+      fireEvent.click(screen.getByTestId('site-record-confirm'));
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/settings/sites'));
+      expect(deletes()).toEqual([[`/orgs/sites/${SITE_ID}`, expect.objectContaining({ method: 'DELETE', orgIdOverride: ORG_ID })]]);
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Main Office') }));
+    });
+
+    it('does not ask about unsaved changes of a site that is gone', async () => {
+      grant('sites:write');
+      window.location.hash = '#details';
+      fetchMock.mockImplementation(async (_url, init) => res(200, init?.method === 'DELETE' ? { success: true } : { ...SITE, deviceCount: 0 }));
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      navigateTo.mockImplementationOnce(async () => {
+        const link = document.body.appendChild(Object.assign(document.createElement('a'), { href: '/settings/sites' }));
+        link.addEventListener('click', (event) => event.preventDefault());
+        link.click();
+        link.remove();
+        return 'soft';
+      });
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      fireEvent.change(await screen.findByLabelText('Site name'), { target: { value: 'Draft name' } });
+      fireEvent.click(await openDelete());
+      fireEvent.click(screen.getByTestId('site-record-confirm'));
+      await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+      expect(ask).not.toHaveBeenCalled();
+      ask.mockRestore();
+    });
+
+    it.each([
+      ['devices', { deviceCount: 3 }, 'Main Office still has 3 devices. Move them to another site before deleting this one.'],
+      ['removed devices', { deviceCount: 0, removedDeviceCount: 2 }, '2 removed devices still belong to this site. Delete them permanently first.'],
+    ])('is off for a site with %s, and says why', async (_what, counts, reason) => {
+      grant('sites:write');
+      fetchMock.mockResolvedValue(res(200, { ...SITE, ...counts }));
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      const item = await openDelete();
+      expect(item).toHaveAttribute('aria-disabled', 'true');
+      expect(item).toHaveTextContent(reason);
+      fireEvent.click(item);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('stays on the page when the server refuses, and reads the site again', async () => {
+      grant('sites:write');
+      let reads = 0;
+      fetchMock.mockImplementation(async (url, init) => {
+        if (init?.method === 'DELETE') return res(409, { error: 'Site still has devices', code: 'SITE_HAS_DEVICES' });
+        if (url === `/orgs/sites/${SITE_ID}`) return res(200, { ...SITE, deviceCount: reads++ === 0 ? 0 : 1 });
+        return res(200, {});
+      });
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      fireEvent.click(await openDelete());
+      fireEvent.click(screen.getByTestId('site-record-confirm'));
+      await waitFor(() => expect(reads).toBe(2));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+      expect(navigateTo).not.toHaveBeenCalled();
+      expect(await openDelete()).toHaveTextContent('Main Office still has 1 device.');
+    });
+
+    it('is not offered without sites:write', async () => {
+      fetchMock.mockResolvedValue(res(200, { ...SITE, deviceCount: 0 }));
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      await screen.findByTestId('site-overview-facts');
+      expect(screen.queryByTestId('site-record-more')).toBeNull();
+    });
   });
 
   describe('Details draft survives tab switches (ui-coherence rule 14)', () => {

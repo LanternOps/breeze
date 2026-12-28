@@ -40,6 +40,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { buildAuditLogParams, requestLikeFromSnapshot, type RequestLike } from './auditEvents';
+import { waitForRunningCorrections } from './auditCorrections';
 import { createAuditLogAsync, drainAuditRetryQueue } from './auditService';
 import { getTrustedClientIp, rateLimitIpKey } from './clientIp';
 
@@ -415,7 +416,8 @@ async function writePending(pending: Entry[]): Promise<void> {
 
 /**
  * API shutdown: wait for a flush already writing (flushAggregatedRefusals
- * waits for it first), write the pending counts, then retry every row in the
+ * waits for it first), write the pending counts, let running corrections
+ * finish, then retry every row in the
  * audit retry queue once whatever its backoff (the queue then also holds any
  * of those rows that failed), all within `timeoutMs` so an unreachable
  * database cannot stall shutdown.
@@ -425,6 +427,9 @@ export async function drainAuditWritesForShutdown(timeoutMs: number): Promise<vo
   await Promise.race([
     flushAggregatedRefusals()
       .catch((err) => console.error('[refusal-audit] final flush failed:', err))
+      // Half of the time at most: one can wait for a first entry that hangs, and
+      // the queue must still get its drain (#14783).
+      .then(() => waitForRunningCorrections(timeoutMs / 2))
       .then(() => drainAuditRetryQueue({ nowMs: Number.MAX_SAFE_INTEGER }))
       .then(() => undefined),
     new Promise<void>((resolve) => {

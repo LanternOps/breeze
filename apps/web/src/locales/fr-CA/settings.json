@@ -7541,11 +7541,41 @@
       "survivorPlaceholder": "Sélectionnez une organisation survivante...",
       "noEligibleSurvivors": "Aucune organisation éligible pour la fusion.",
       "previewLoading": "Calcul de ce qui serait déplacé...",
-      "totalMovableRows": "{{count}} lignes seront déplacées",
-      "tablesHeading": "Tables concernées",
-      "tableRowSummary": "{{table}} : {{loserRows}} ligne(s), {{wouldDrop}} seraient abandonnées",
+      "totalMovableRows": "{{count}} enregistrements seront déplacés",
+      "tablesHeading": "Enregistrements de cette organisation",
+      "tableRowSummary": "{{group}} : {{outcome}}",
+      "outcome": {
+        "moves_one": "{{records}} sera déplacé",
+        "moves_other": "{{records}} seront déplacés",
+        "movesNotAll_one": "{{records}} sera déplacé, mais ne sera pas conservé",
+        "movesNotAll_other": "{{records}} seront déplacés, dont non conservés : {{notKept}}",
+        "stays_one": "{{records}} restera dans l'ancienne organisation",
+        "stays_other": "{{records}} resteront dans l'ancienne organisation",
+        "deleted_one": "{{records}} sera supprimé définitivement",
+        "deleted_other": "{{records}} seront supprimés définitivement"
+      },
+      "groups": {
+        "devices": "Appareils",
+        "sites": "Sites",
+        "people": "Contacts, utilisateurs et accès",
+        "tickets": "Billets et service",
+        "assets": "Actifs manuels et prêts",
+        "billing": "Facturation et contrats",
+        "documents": "Documents et rapports",
+        "settings": "Champs personnalisés, variables et filtres enregistrés",
+        "monitoring": "Alertes et surveillance",
+        "network": "Réseau",
+        "software": "Logiciels et correctifs",
+        "automation": "Scripts, politiques et automatisations",
+        "backups": "Sauvegardes",
+        "security": "Sécurité",
+        "integrations": "Intégrations",
+        "ai": "IA",
+        "audit": "Historique d'audit",
+        "other": "Autres enregistrements"
+      },
       "warningsHeading": "Avertissements",
-      "tooLarge": "Cette fusion déplacerait trop de lignes pour s'exécuter automatiquement. Contactez le support pour planifier une fusion manuelle.",
+      "tooLarge": "Cette fusion déplacerait trop d'enregistrements pour s'exécuter automatiquement. Contactez le support pour planifier une fusion manuelle.",
       "confirmLabel": "Saisissez « {{name}} » pour confirmer",
       "cancel": "Annuler",
       "confirmButton": "Fusionner l'organisation",
@@ -7553,7 +7583,7 @@
       "progressTitle": "Fusion en cours",
       "progressDescription": "Cela peut prendre quelques minutes.",
       "doneTitle": "Fusion terminée",
-      "resultSummary": "{{moved}} ligne(s) déplacée(s), {{dropped}} ligne(s) abandonnée(s)",
+      "resultSummary": "Enregistrements déplacés : {{moved}}. Non conservés : {{dropped}}.",
       "close": "Fermer",
       "failedTitle": "Échec de la fusion",
       "retry": "Réessayer la fusion",
@@ -7649,7 +7679,8 @@
       "devices": "Appareils"
     },
     "details": {
-      "title": "Informations sur le site"
+      "title": "Informations sur le site",
+      "readOnly": "Vous pouvez consulter ce site, mais pas le modifier."
     },
     "address": {
       "title": "Adresse"
@@ -7782,8 +7813,8 @@
   },
   "siteList": {
     "title": "Sites",
-    "count": "{{filtered}} de {{total}} sites",
-    "searchPlaceholder": "Rechercher des sites",
+    "searchPlaceholder": "Rechercher un nom, une adresse ou un contact",
+    "searchWithOrganization": "Rechercher un nom, une organisation, une adresse ou un contact",
     "removedDevices_one": "{{count}} retiré",
     "removedDevices_other": "{{count}} retirés",
     "viewRemovedDevicesAt": "voir les appareils retirés de {{name}}",
@@ -7791,11 +7822,7 @@
     "deleteBlockedByRemoved_other": "{{count}} appareils retirés appartiennent encore à ce site. Supprimez-les d'abord définitivement.",
     "actions": {
       "add": "Ajouter le site",
-      "open": "Ouvrir",
-      "openSite": "Ouvrir {{name}}",
-      "rowMenu": "Actions pour {{name}}",
-      "editSite": "Modifier {{name}}",
-      "deleteSite": "Supprimer {{name}}"
+      "open": "Ouvrir"
     },
     "columns": {
       "timezone": "Fuse horaire",
@@ -8472,6 +8499,7 @@
     "description": "Les personnes que votre équipe joint chez ce client. Un contact peut être rattaché à un site ou viser l’organisation entière.",
     "organizationLevel": "Organisation",
     "unknownSite": "Site indisponible",
+    "objectPlural": "contacts",
     "empty": "Aucun contact pour le moment. Ajoutez-en un, ou importez un CSV de votre ancien outil.",
     "loading": "Chargement des contacts…",
     "deleteTitle": "Supprimer le contact?",

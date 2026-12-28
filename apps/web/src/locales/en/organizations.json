@@ -7,10 +7,10 @@
       },
       "primaryContact": "Primary contact",
       "noPrimaryContact": "No primary contact",
-      "noOrgPrimaryContact": "No org-level primary contact",
+      "noOrgPrimaryContact": "No primary contact for the organization",
       "sitePrimaryContact": "Primary for {{siteName}}:",
       "moreSitePrimaries": "+{{count}} more",
-      "setOrgPrimaryLink": "Set an org-level primary",
+      "setOrgPrimaryLink": "Set a primary contact for the organization",
       "addContactLink": "Add contact",
       "billingAddress": "Billing address",
       "noBillingAddress": "No billing address",
@@ -23,7 +23,7 @@
       "created": "Added on {{date}}"
     },
     "actions": {
-      "workHere": "Work in this org",
+      "workHere": "Work in this organization",
       "workHereToast": "Switched to {{orgName}}",
       "settings": "Settings",
       "archive": "Archive",
@@ -191,8 +191,7 @@
       },
       "newTicket": "New ticket",
       "loadFailed": "Tickets failed to load.",
-      "forbidden": "You don't have permission to view tickets.",
-      "truncated": "Showing {{shown}} of {{total}} tickets."
+      "forbidden": "You don't have permission to view tickets."
     },
     "billing": {
       "sections": {
@@ -714,9 +713,9 @@
     "forbidden": "You do not have access to this organization."
   },
   "orgBoard": {
-    "partnerOption": "{{id}}… ({{count}} orgs)",
-    "partnerOption_one": "{{id}}… ({{count}} org)",
-    "partnerScopeHint": "Showing one partner's accounts; totals below are for this partner only",
+    "partnerOption": "{{id}}… ({{count}} organizations)",
+    "partnerOption_one": "{{id}}… ({{count}} organization)",
+    "partnerScopeHint": "Showing one partner's organizations; totals below are for this partner only",
     "title": "Organizations",
     "description": "Every customer, what it still needs, and what is open.",
     "loading": "Loading organizations…",
@@ -727,7 +726,7 @@
       "openRecord": "Open record",
       "contact": "Contact {{name}}",
       "newTicket": "New ticket",
-      "workHere": "Work in this org",
+      "workHere": "Work in this organization",
       "settings": "Settings",
       "archive": "Archive organization",
       "merge": "Merge into another organization",
@@ -750,8 +749,8 @@
     "sort": { "label": "Sort", "manual": "Manual order", "name": "A to Z", "tickets": "Open tickets" },
     "columns": { "organization": "Organization", "setup": "Setup", "account": "Account data", "tickets": "Open tickets", "actions": "Row actions", "integrations": "Integrations" },
     "band": {
-      "label": "Account readiness",
-      "all": "Accounts",
+      "label": "Organization readiness",
+      "all": "Organizations",
       "allSub": "{{trial}} trial · {{suspended}} suspended",
       "setupIncomplete": "Setup incomplete",
       "accountMissing": "Account data missing",
@@ -854,8 +853,8 @@
       "moved": "{{name}} moved to position {{position}} of {{total}}"
     },
     "footer": {
-      "summary": "{{accounts}} active accounts · {{devices}} devices",
-      "summaryWithTickets": "{{accounts}} active accounts · {{devices}} devices · {{tickets}} open tickets",
+      "summary": "{{organizations}} active organizations · {{devices}} devices",
+      "summaryWithTickets": "{{organizations}} active organizations · {{devices}} devices · {{tickets}} open tickets",
       "manualHint": "Manual order: drag a row or use the arrow keys on its handle."
     },
     "empty": {
@@ -891,8 +890,7 @@
       "fetchOrganizations": "Failed to fetch organizations",
       "generic": "An error occurred",
       "saveOrder": "Failed to save organization order",
-      "saveOrganization": "Failed to save organization",
-      "readiness": "Could not check account readiness for some organizations."
+      "saveOrganization": "Failed to save organization"
     },
     "unchecked": {
       "title_one": "{{count}} organization could not be checked",

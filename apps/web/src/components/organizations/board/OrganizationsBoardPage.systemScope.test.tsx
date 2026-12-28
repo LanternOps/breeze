@@ -86,11 +86,11 @@ it('labels partner options with shortened ids and organization counts and explai
   render(<OrganizationsBoardPage />);
   const select = await screen.findByTestId('board-partner-select') as HTMLSelectElement;
   expect(Array.from(select.options, (option) => option.textContent)).toEqual([
-    '11111111… (2 orgs)',
-    '22222222… (1 org)',
+    '11111111… (2 organizations)',
+    '22222222… (1 organization)',
   ]);
   expect(screen.getByTestId('board-partner-scope-hint')).toHaveTextContent(
-    "Showing one partner's accounts; totals below are for this partner only",
+    "Showing one partner's organizations; totals below are for this partner only",
   );
 });
 it('selects the first partner and refetches only the selected partner organizations on change', async () => {

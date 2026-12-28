@@ -32,9 +32,6 @@ components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/DeploymentList.tsx
 components/software/SoftwareVersionManager.tsx
 components/topology/TopologyTemplateApply.tsx
-components/vulnerabilities/CveDrawer.tsx
-components/vulnerabilities/FindingStatus.tsx
-components/vulnerabilities/VulnEmptyState.tsx
 lib/dateTimeFormat.ts
 lib/hydration-safe.ts
 lib/utils.ts

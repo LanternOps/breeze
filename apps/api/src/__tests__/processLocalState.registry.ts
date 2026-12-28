@@ -1042,6 +1042,8 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/artifacts/blobStorage.ts#s3Singleton': LAZY_HANDLE,
   'apps/api/src/services/assistRequests/proposeTool.ts#sessionWindows': aiPinned('ten proposals per chat session per hour counted on the process running that session\'s tool calls'),
   'apps/api/src/services/assistRollout.ts#warned': LOG_DEDUPE,
+  'apps/api/src/services/auditCorrections.ts#entriesByScope': { kind: 'per-process-ok', reason: 'keyed by a database transaction this process has open; the entry is dropped when that transaction ends, so no other process has a use for it' },
+  'apps/api/src/services/auditCorrections.ts#running': { kind: 'per-process-ok', reason: 'corrections this process is writing now, so that its own shutdown can wait for them; each process corrects only entries of its own transactions' },
   'apps/api/src/services/auditService.ts#RETRY_QUEUE': { kind: 'per-process-ok', reason: 'retry buffer for audit writes that failed on this process (10k entries / 16 MB); each process retries only its own entries so nothing is written twice, entries are lost if the process dies' },
   'apps/api/src/services/authEmailQueue.ts#queue': BULLMQ_QUEUE,
   'apps/api/src/services/authTransitionMetrics.ts#recorder': PROCESS_METRIC,
