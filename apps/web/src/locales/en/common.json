@@ -21,6 +21,12 @@
     "pendingApprovals": "{{count}} pending approvals",
     "pendingApprovals_one": "{{count}} pending approval",
     "pendingApprovals_other": "{{count}} pending approvals",
+    "activeAlerts": "{{shown}} active alerts",
+    "activeAlerts_one": "{{shown}} active alert",
+    "activeAlerts_other": "{{shown}} active alerts",
+    "myOpenTickets": "{{shown}} open tickets assigned to you",
+    "myOpenTickets_one": "{{shown}} open ticket assigned to you",
+    "myOpenTickets_other": "{{shown}} open tickets assigned to you",
     "tickets": "Tickets",
     "incidents": "Security Response",
     "remoteAccess": "Remote Access",
@@ -972,7 +978,9 @@
       "pinSaveFailed": "Could not save your pinned pages",
       "containsCurrentPage": "Contains the current page",
       "pinHint": "Point to a page below to pin it.",
-      "approvalsUnknown": "Could not check for approvals"
+      "approvalsUnknown": "Could not check for approvals",
+      "alertsUnknown": "Could not check for alerts",
+      "ticketsUnknown": "Could not check for tickets"
     },
     "orgRequired": {
       "title": "Select an organization",
