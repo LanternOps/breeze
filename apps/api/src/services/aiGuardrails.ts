@@ -2082,7 +2082,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // /devices/:id/filesystem/scan).
   analyze_disk_usage: { resource: 'devices', action: 'read' },
   disk_cleanup: {
-    preview: { resource: 'devices', action: 'read' },
+    preview: { resource: 'devices', action: 'execute' }, // POST /devices/:id/filesystem/cleanup-preview
     execute: { resource: 'devices', action: 'execute' },
   },
   system_cleanup: {
@@ -2232,7 +2232,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     // the old mapping let a seeded role generate reports it cannot generate
     // over HTTP (2026-09-17 audit §2.5).
     generate: { resource: 'reports', action: 'export' },
-    data: { resource: 'reports', action: 'read' },
+    data: { resource: 'reports', action: 'export' }, // GET /reports/data/* (routes/reports/data.ts)
     create: { resource: 'reports', action: 'write' },
     update: { resource: 'reports', action: 'write' },
     delete: { resource: 'reports', action: 'write' },
@@ -2584,7 +2584,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // bootstrap tool omits an entry here. configure_defaults touches three product
   // surfaces (device groups, alert rules, notification channels), so its extra
   // permissions live in TOOL_EXTRA_PERMISSIONS below.
-  send_deployment_invites: { resource: 'devices', action: 'write' },
+  // POST /enrollment-keys/:id/installer-link (routes/enrollmentKeys.ts).
+  send_deployment_invites: { resource: 'organizations', action: 'write' },
   configure_defaults: { resource: 'organizations', action: 'write' },
 
   // Registration-debt payoff: RBAC entries for tools that were registered in

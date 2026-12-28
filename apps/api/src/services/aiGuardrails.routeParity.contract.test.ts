@@ -63,6 +63,10 @@ describe('seeded Org Technician is not the ceiling for backup/vault/report tools
   it('cannot run generate_report `generate` (route requires reports:export)', () => {
     expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'generate' })).toBe(false);
   });
+  it('cannot read generate_report `data` (routes/reports/data.ts requires reports:export)', () => {
+    expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'data' })).toBe(false);
+    expect(allows(parseGrants(['reports:read', 'reports:export']), 'generate_report', { action: 'data' })).toBe(true);
+  });
   it('can still run the report read actions it legitimately holds', () => {
     expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'list' })).toBe(true);
     expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'download' })).toBe(true);
@@ -319,6 +323,24 @@ describe('manage_invoices create_pay_link requires invoices:send, like POST /inv
   });
   it('invoices:send is allowed', () => {
     expect(allows(parseGrants(['invoices:send']), 'manage_invoices', { action: 'create_pay_link' })).toBe(true);
+  });
+});
+
+describe('disk_cleanup preview requires devices:execute, like POST /devices/:id/filesystem/cleanup-preview', () => {
+  it('devices:read alone is refused', () => {
+    expect(allows(parseGrants(['devices:read']), 'disk_cleanup', { action: 'preview' })).toBe(false);
+  });
+  it('the seeded Org Technician keeps the preview', () => {
+    expect(allows(ORG_TECHNICIAN, 'disk_cleanup', { action: 'preview' })).toBe(true);
+  });
+});
+
+describe('send_deployment_invites requires organizations:write, like POST /enrollment-keys/:id/installer-link', () => {
+  it('devices:write alone is refused', () => {
+    expect(allows(parseGrants(['devices:write']), 'send_deployment_invites', {})).toBe(false);
+  });
+  it('organizations:write is allowed', () => {
+    expect(allows(parseGrants(['organizations:write']), 'send_deployment_invites', {})).toBe(true);
   });
 });
 

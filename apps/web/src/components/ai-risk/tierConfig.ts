@@ -779,7 +779,7 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   { toolName: 'manage_maintenance_windows', tier: 1, permission: 'devices.write', category: 'Fleet Operations' },
   { toolName: 'manage_automations', tier: 1, permission: 'automations.write', category: 'Fleet Operations' },
   { toolName: 'manage_alert_rules', tier: 1, permission: 'alerts.write', category: 'Alerts & Notifications' },
-  { toolName: 'generate_report', tier: 1, permission: 'reports.read', category: 'Fleet Operations' },
+  { toolName: 'generate_report', tier: 1, permission: 'reports.read / reports.write / reports.export', category: 'Fleet Operations' },
   // The 33 entries below were missing outright (sweep E3, #6932): every
   // rate-limited tool the API returns from GET /ai/tool-rate-limits that has
   // no row here renders under "Other" with tier/permission "—", even though
@@ -1199,7 +1199,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   list_ticket_routing_rules: 'tickets.read',
   test_ticket_routing_rule: 'tickets.read',
   // Files & disk
-  disk_cleanup: { preview: 'devices.read', execute: 'devices.execute' },
+  disk_cleanup: { preview: 'devices.execute', execute: 'devices.execute' },
   system_cleanup: { list: 'devices.execute', run: 'devices.execute', cancel: 'devices.execute', status: 'devices.read' },
   file_operations: { list: 'devices.read', read: 'devices.read', write: 'devices.execute', delete: 'devices.execute', mkdir: 'devices.execute', rename: 'devices.execute' },
   // Registry
@@ -1394,7 +1394,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   generate_report: {
     list: 'reports.read',
     generate: 'reports.export',
-    data: 'reports.read',
+    data: 'reports.export',
     create: 'reports.write',
     update: 'reports.write',
     delete: 'reports.write',

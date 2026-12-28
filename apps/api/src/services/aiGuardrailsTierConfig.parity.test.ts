@@ -162,6 +162,8 @@ describe('tierConfig.ts ↔ aiGuardrails tier tables parity (#2686)', () => {
     ['manage_dns_policy', undefined],
     ['detect_log_correlations', undefined],
     ['ioc_hunt', 'preview_sweep'],
+    ['disk_cleanup', 'preview'],
+    ['generate_report', 'data'],
   ] as const)('RBAC_MAPPINGS shows the live permission of %s %s', (tool, action) => {
     const shown = RBAC_MAPPINGS[tool];
     const claimed = typeof shown === 'object' && action ? shown[action] : shown;
