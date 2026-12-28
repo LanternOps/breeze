@@ -74,7 +74,7 @@
     "@breeze/shared": "workspace:*",
     "@elastic/elasticsearch": "^9.5.1",
     "@fastify/busboy": "^3.2.3",
-    "@googleapis/admin": "^37.0.2",
+    "@googleapis/admin": "^37.0.3",
     "@googleapis/calendar": "^19.0.0",
     "@googleapis/gmail": "^22.0.2",
     "@googleapis/licensing": "^10.0.1",
