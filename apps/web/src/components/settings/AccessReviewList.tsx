@@ -85,6 +85,8 @@ function getDueStatus(dueDate?: string): { label: string; isOverdue: boolean } {
   return { label: i18n.t('settings:accessReviewList.daysRemaining', { count: remainingDays }), isOverdue: false };
 }
 
+const REVIEWS_LIST_ID = 'settings.access-reviews';
+const HISTORY_LIST_ID = 'settings.access-review-history';
 const LIST_COLUMNS = ['name', 'status', 'reviewer', 'dueDate', 'created'];
 const HISTORY_COLUMNS = ['name', 'completed', 'reviewer', 'dueDate'];
 const reviewId = (review: AccessReview) => review.id;
@@ -201,7 +203,7 @@ export default function AccessReviewList({ reviews, onViewReview, history }: Acc
 
   return (
     <ObjectList<AccessReview, never>
-      listId={isHistory ? 'settings.accessReviewHistory' : 'settings.accessReviews'}
+      listId={isHistory ? HISTORY_LIST_ID : REVIEWS_LIST_ID}
       hashPrefix={isHistory ? 'history' : undefined}
       label={isHistory ? t('accessReviewPage.reviewHistory') : t('accessReviewList.accessReviews')}
       object={t('accessReviewList.object')}

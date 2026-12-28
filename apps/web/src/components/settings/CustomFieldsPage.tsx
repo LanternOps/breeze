@@ -530,7 +530,7 @@ export default function CustomFieldsPage() {
         !error && <LoadingState layout="rows" columns={6} rows={5} testId="custom-fields-loading" />
       ) : (
         <ObjectList<CustomField, never>
-          listId="settings.customFields"
+          listId="settings.custom-fields"
           label={t('customFieldsPage.title')}
           object={t('customFieldsPage.object')}
           columns={columns}
