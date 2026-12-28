@@ -67,7 +67,7 @@ import {
   type EditorTab,
 } from './editorState';
 import type { TypedNames } from './scriptParameterNames';
-import { browserTimezone, useFlowPrefillEntry, type OpenedFlowPrefill } from './useFlowPrefillEntry';
+import { browserTimezone, useFlowPrefillEntry, type NewFlowPhase, type OpenedFlowPrefill } from './useFlowPrefillEntry';
 import { useFlowValidation } from './useFlowValidation';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -187,7 +187,7 @@ function errorBody(err: ActionError): { error?: string; message?: string; valida
 export default function FlowEditorPage({ flowId }: { flowId?: string }) {
   usePageHistory();
   const { t } = useTranslation('flows');
-  const { view, onCreated } = useFlowPrefillEntry(flowId === undefined);
+  const { view, onPhase } = useFlowPrefillEntry(flowId === undefined);
   const { enabled } = useFlowsGate();
   const entry = view.status === 'open' ? view.entry : undefined;
   // Another entry, or another person, is another editor: nothing typed for the one before stays.
@@ -197,7 +197,7 @@ export default function FlowEditorPage({ flowId }: { flowId?: string }) {
       {view.status === 'reading' && enabled ? (
         <RecordState id="new" object={t('flowRecord.object')} home={{ href: '/flows', label: t('detail.back') }} status="loading" testId="flow" />
       ) : (
-        <FlowEditor key={editorKey} flowId={flowId} entry={entry} entryGone={view.status === 'gone'} onCreated={onCreated} />
+        <FlowEditor key={editorKey} flowId={flowId} entry={entry} entryGone={view.status === 'gone'} onPhase={onPhase} />
       )}
     </StateRegion>
   );
@@ -209,11 +209,11 @@ interface FlowEditorProps {
   entry?: OpenedFlowPrefill;
   /** The address names such a choice, and it is not there. */
   entryGone: boolean;
-  /** A new flow is stored: it is no longer the one the address or the entry names. */
-  onCreated: () => void;
+  /** How far the create of a new flow is. */
+  onPhase: (phase: NewFlowPhase) => void;
 }
 
-function FlowEditor({ flowId: initialFlowId, entry, entryGone, onCreated }: FlowEditorProps) {
+function FlowEditor({ flowId: initialFlowId, entry, entryGone, onPhase }: FlowEditorProps) {
   const { t } = useTranslation(['flows', 'scripts', 'scriptSchedule']);
   const { enabled } = useFlowsGate();
   const { can } = usePermissions();
@@ -265,6 +265,15 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onCreated }: Flow
   const [busy, setBusy] = useState(false);
   // Set the moment a create succeeds: this page never POSTs a second flow.
   const createdIdRef = useRef<string | null>(null);
+  // An answer that comes after this editor went away says nothing about the one in its place.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      onPhase('open');
+    };
+  }, [onPhase]);
   // The page to go to after a create. Followed in an effect, so that the unsaved-edits guard has let go by then.
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
@@ -362,7 +371,9 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onCreated }: Flow
     ? entry?.draft?.edited === true || (edited && editor?.text !== openedText)
       || (chosenOwner !== initialOwner && !(chosenOwner === 'organization' && newOrg.openedForOrg)) || newOrg.chosen
     : edited && !sameFlowDocument(parsedDoc, baseline);
-  useUnsavedGuard((unsaved || namesHeld) && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
+  // A filled-in flow that is being created: the entry is still there, so whoever left now could make a second one from it.
+  const storing = isNew && saving && entry !== undefined;
+  useUnsavedGuard((unsaved || namesHeld || storing) && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
   // Chosen in the form, or found by the header after the page opened: devices, groups, scripts
   // and channels of a different organization are chosen again.
   // A filled-in target belongs to the owner of the entry, so it is measured against that one.
@@ -471,9 +482,10 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onCreated }: Flow
     setSavedNotice(false);
     try {
       if (isNew) {
+        onPhase('saving');
         const res = await createFlowDraft({ document, ...ownerBody });
         createdIdRef.current = res.flow.id;
-        onCreated();
+        if (mounted.current) onPhase('stored');
         if (entry) dropFlowPrefill(entry.key);
         return { flow: res.flow, created: true };
       }
@@ -502,6 +514,7 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onCreated }: Flow
       return null;
     } finally {
       setSaving(false);
+      if (mounted.current && createdIdRef.current === null) onPhase('open');
     }
   };
 
@@ -643,6 +656,7 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onCreated }: Flow
    * an organization resolver. Drop what the new owner cannot keep.
    */
   const changeOwner = (next: FlowOwner) => {
+    if (hasOrgPicks()) setEdited(true); // the devices go, also when the owner is changed back
     setChosenOwner(next);
     setOwnerUnsetHeld(false);
     setEditor((e) => {

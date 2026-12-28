@@ -172,6 +172,15 @@ describe('the editor opened from a run dialog', () => {
     expect(orgSwitchKeptHash()).toBeNull();
   });
 
+  it('a switch in the header keeps it also while the entry is still being opened', async () => {
+    answer = (url) => (url.startsWith('/orgs/sites/') ? new Promise(() => {}) : undefined);
+    const key = put({ siteId: SITE });
+    render(<FlowEditorPage />);
+    await waitFor(() => expect(calls('/orgs/sites/')).toHaveLength(1));
+    expect(screen.queryByTestId('flow-prefill-notice')).toBeNull();
+    expect(orgSwitchKeptHash()).toBe(`from=@${key}`);
+  });
+
   it('a person of one organization keeps the devices of theirs, also while it is not known yet', async () => {
     claims('organization');
     useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [], organizationsLoaded: false });
@@ -308,6 +317,18 @@ describe('unsaved work and reload', () => {
     expect(created()).toEqual([]);
   });
 
+  it('devices that went with a change of owner and back are unsaved work', async () => {
+    signIn({ id: ME, canManagePartnerWide: true });
+    const key = put();
+    await open();
+    fireEvent.click(screen.getByTestId('flow-editor-owner-partner'));
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
+    fireEvent.click(screen.getByTestId('flow-editor-owner-org'));
+    expect(targetNow()).toBeUndefined();
+    expect(asks()).toBe(true);
+    expect(readFlowPrefill(key, ME)?.draft).toMatchObject({ owner: { scope: 'organization', orgId: A }, edited: true });
+  });
+
   it('a browser that refuses to store a change does not hold the page up', async () => {
     put();
     await open();
@@ -346,6 +367,11 @@ describe('the time zone', () => {
     put({ siteId: SITE });
     await open();
     expect(zone()).toBe(browserZone);
+    // Not kept: a reload asks the site again.
+    answer = () => undefined;
+    reload();
+    await screen.findByTestId('flow-prefill-notice');
+    expect(zone()).toBe('Asia/Tokyo');
     warn.mockRestore();
   });
 
@@ -503,7 +529,7 @@ describe('saving', () => {
   });
 
   it('Save and enable does so too, and the stored flow stays on the page', async () => {
-    const key = put();
+    put();
     await open();
     fireEvent.click(screen.getByTestId('flow-editor-save-enable'));
     expect(await screen.findByTestId('mock-enable')).toBeInTheDocument();
@@ -516,8 +542,52 @@ describe('saving', () => {
     expect(window.location.hash).toBe('#document');
     expect(JSON.parse(text()).name).toBe('Clean on 3 devices');
     expect(screen.queryByTestId('flow-prefill-gone')).toBeNull();
-    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: '{}' } });
-    expect(readFlowPrefill(key, ME)).toBeNull();
+  });
+
+  it('goes to the stored flow when only the enable step could not be opened', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    answer = (url) => (url === `/flows/${FLOW}` ? json({ error: 'boom' }, 500) : undefined);
+    put();
+    await open();
+    fireEvent.click(screen.getByTestId('flow-editor-save-enable'));
+    await waitFor(() => expect(nav.navigateTo).toHaveBeenCalledWith(`/flows/${FLOW}/edit`, { replace: true }));
+    expect(entries()).toEqual([]);
+    expect(created()).toHaveLength(1);
+  });
+
+  it('while it saves, leaving asks and a switch in the header does not open the choice again: one choice, one flow', async () => {
+    let refuse = () => {};
+    answer = (url, init) => (url === '/flows' && init?.method === 'POST'
+      ? new Promise((resolve) => { refuse = () => resolve(json({ error: 'boom' }, 500)); }) : undefined);
+    const key = put();
+    await open();
+    expect(asks()).toBe(false);
+    save();
+    await waitFor(() => expect(created()).toHaveLength(1));
+    expect(asks()).toBe(true);
+    expect(orgSwitchKeptHash()).toBeNull();
+    // Refused: nothing was made, so the choice is there again.
+    await act(async () => refuse());
+    await waitFor(() => expect(screen.getByTestId('flow-editor-save')).toBeEnabled());
+    expect(asks()).toBe(false);
+    expect(orgSwitchKeptHash()).toBe(`from=@${key}`);
+  });
+
+  it('an answer that comes after the person changed does not bring the first one back', async () => {
+    let finish = () => {};
+    answer = (url, init) => (url === '/flows' && init?.method === 'POST'
+      ? new Promise((resolve) => { finish = () => resolve(json({ flow: saved(created()[0].document), validation }, 201)); }) : undefined);
+    put();
+    await open();
+    save();
+    await waitFor(() => expect(created()).toHaveLength(1));
+    act(() => signIn({ id: 'user-2' }));
+    expect(await screen.findByTestId('flow-prefill-gone')).toBeInTheDocument();
+    await act(async () => finish());
+    await rename('Theirs'); // any render
+    expect(screen.queryByTestId('flow-prefill-notice')).toBeNull();
+    expect(await name()).toHaveValue('Theirs');
+    expect(nav.navigateTo).not.toHaveBeenCalled();
   });
 
   it('a failed save keeps the entry', async () => {
