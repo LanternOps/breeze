@@ -119,3 +119,20 @@ describe('ViewerToolbar session picker (#13600)', () => {
     expect(select().selectedOptions[0]!.textContent).toContain('bob');
   });
 });
+
+// #15300: the rest of the bar goes to a further row when the window is narrow. These two
+// stay beside it, or the last controls leave the window and the menu cannot be reached.
+describe('ViewerToolbar in a narrow window', () => {
+  it('keeps More options and full screen out of the part that wraps', () => {
+    render({ sessions: SESSIONS });
+    const wrapping = document.querySelector('[data-testid="toolbar-controls"]')!;
+    expect(wrapping.classList).toContain('flex-wrap');
+    expect(wrapping.contains(pickerButtons()[1]!)).toBe(true);
+    expect(wrapping.contains(document.querySelector('select[aria-label="Session"]'))).toBe(true);
+    for (const kept of ['[title="More options"]', '[data-testid="toggle-fullscreen"]']) {
+      const button = document.querySelector(kept)!;
+      expect(button).not.toBeNull();
+      expect(wrapping.contains(button)).toBe(false);
+    }
+  });
+});

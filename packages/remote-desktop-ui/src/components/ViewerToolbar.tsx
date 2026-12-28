@@ -443,7 +443,7 @@ export default function ViewerToolbar({
   return (
     <div
       ref={rootRef}
-      className="flex items-center gap-3 px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-sm select-none"
+      className="relative flex items-center gap-3 px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-sm select-none"
       onPointerDownCapture={() => { usingPointerRef.current = true; }}
       onKeyDownCapture={(e) => { if (e.key !== 'Escape') usingPointerRef.current = false; }}
       onClick={(e) => {
@@ -454,404 +454,411 @@ export default function ViewerToolbar({
         returnFocusAfterPointer();
       }}
     >
-      {/* Connection info */}
-      <div className="flex items-center gap-2">
-        <MonitorIcon className="w-4 h-4 text-gray-400" />
-        <span className="text-gray-200 font-medium">{hostname || strings.hostnamePending}</span>
-        <StatusIcon className={`w-3.5 h-3.5 ${statusColor}`} />
-        {connectedAt && (
-          <span className="text-gray-500 text-xs">{duration}</span>
+      {/* What does not fit goes to a further row, so that the menu at the end
+          stays inside the window at every width (#15300). In a narrow window the
+          other menus open from the edge of the bar, not from their button. */}
+      <div data-testid="toolbar-controls" className="flex flex-1 min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        {/* Connection info */}
+        <div className="flex min-w-0 items-center gap-2">
+          <MonitorIcon className="w-4 h-4 shrink-0 text-gray-400" />
+          <span className="text-gray-200 font-medium truncate">{hostname || strings.hostnamePending}</span>
+          <StatusIcon className={`w-3.5 h-3.5 shrink-0 ${statusColor}`} />
+          {connectedAt && (
+            <span className="text-gray-500 text-xs">{duration}</span>
+          )}
+        </div>
+
+        <div className="w-px h-5 bg-gray-600" />
+
+        {/* Transport indicator — dropdown on macOS, static badge elsewhere */}
+        {transport && (
+          <>
+            {remoteOs === 'macos' && vncSwitchAllowed ? (
+              <div className="relative max-md:static" ref={transportDropdownRef}>
+                <button
+                  onClick={() => setTransportDropdownOpen(!transportDropdownOpen)}
+                  className={`flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-medium border ${
+                    transport === 'webrtc'
+                      ? 'bg-green-900/50 text-green-400 border-green-800 hover:bg-green-900/70'
+                      : 'bg-blue-900/50 text-blue-400 border-blue-800 hover:bg-blue-900/70'
+                  }`}
+                  title={strings.switchTransport}
+                  aria-expanded={transportDropdownOpen}
+                >
+                  <span className="flex items-center gap-1">{renderTransport(transport)}</span>
+                  <ChevronDownIcon className="w-3 h-3" />
+                </button>
+
+                {transportDropdownOpen && (
+                  <div className="absolute left-0 top-full mt-1 w-40 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
+                    {(['webrtc', 'vnc'] as const).map((opt) => {
+                      const isActive = transport === opt;
+                      // Non-null only for 'webrtc', and only when something makes
+                      // the switch impossible — a WebView with no WebRTC, or a
+                      // remote sitting at the login window. Doubles as the tooltip
+                      // so a greyed-out row always says why (issue #3410).
+                      const unavailableReason =
+                        opt === 'webrtc'
+                          ? webrtcSwitchUnavailableReason({
+                              webrtcSupported,
+                              desktopState: desktopState?.state,
+                            })
+                          : null;
+                      const isUnavailable = unavailableReason !== null;
+                      return (
+                        <button
+                          key={opt}
+                          // Deliberately NOT `disabled` when unavailable: browsers
+                          // suppress pointer events on disabled controls, so the
+                          // `title` explaining WHY would never appear and the row
+                          // would be an unfocusable grey blank. aria-disabled +
+                          // the no-op click below gives the same semantics while
+                          // keeping the tooltip and screen-reader text.
+                          disabled={isActive}
+                          aria-disabled={isUnavailable || undefined}
+                          onClick={() => {
+                            if (!isActive && !isUnavailable) {
+                              onSwitchTransport?.(opt);
+                            }
+                            setTransportDropdownOpen(false);
+                          }}
+                          title={unavailableReason ? strings[unavailableReason] : undefined}
+                          className={`w-full flex items-center justify-between px-3 py-1.5 text-xs text-left ${
+                            isActive
+                              ? 'text-gray-200 cursor-default'
+                              : isUnavailable
+                              ? 'text-gray-500 cursor-not-allowed'
+                              : 'text-gray-300 hover:bg-gray-700'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5">{renderTransport(opt)}</span>
+                          {isActive && <CheckIcon className="w-3 h-3 text-ok" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <span className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-medium ${
+                isWebRTC
+                  ? 'bg-green-900/50 text-green-400 border border-green-800'
+                  : 'bg-blue-900/50 text-blue-400 border border-blue-800'
+              }`}>
+                {renderTransport(transport)}
+              </span>
+            )}
+
+            {/* "Switch to WebRTC" pill — VNC + macOS + webRTCAvailable */}
+            {showSwitchPill && (
+              <div className="flex items-center gap-1 px-2 py-0.5 bg-green-900/40 border border-green-700 rounded text-xs text-green-300">
+                <button
+                  onClick={() => {
+                    onSwitchTransport?.('webrtc');
+                    setPillDismissed(true);
+                  }}
+                  className="hover:text-green-100"
+                  title={strings.switchToWebRTC}
+                >
+                  {remoteUserName ? formatViewerString(strings.userLoggedIn, { user: remoteUserName }) : strings.unknownUserLoggedIn}
+                </button>
+                <button
+                  onClick={() => setPillDismissed(true)}
+                  className="ml-1 text-green-500 hover:text-green-200"
+                  title={strings.dismiss}
+                >
+                  <XIcon className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
+            <div className="w-px h-5 bg-gray-600" />
+          </>
         )}
-      </div>
 
-      <div className="w-px h-5 bg-gray-600" />
+        {/* FPS (read-only telemetry) */}
+        <span className="text-gray-400 text-xs tabular-nums">{formatViewerString(strings.fps, { fps })}</span>
 
-      {/* Transport indicator — dropdown on macOS, static badge elsewhere */}
-      {transport && (
-        <>
-          {remoteOs === 'macos' && vncSwitchAllowed ? (
-            <div className="relative" ref={transportDropdownRef}>
+        {/* Quality popover — groups the per-transport stream tuning so the bar
+            shows read-only telemetry, not a row of loose sliders and selects. */}
+        {hasQualityControls && (
+          <>
+            <div className="w-px h-5 bg-gray-600" />
+            <div className="relative max-md:static" ref={qualityDropdownRef}>
               <button
-                onClick={() => setTransportDropdownOpen(!transportDropdownOpen)}
-                className={`flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-medium border ${
-                  transport === 'webrtc'
-                    ? 'bg-green-900/50 text-green-400 border-green-800 hover:bg-green-900/70'
-                    : 'bg-blue-900/50 text-blue-400 border-blue-800 hover:bg-blue-900/70'
+                onClick={() => setQualityOpen(!qualityOpen)}
+                className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
+                  qualityOpen ? 'text-white bg-gray-700' : 'text-gray-300 hover:text-white hover:bg-gray-700'
                 }`}
-                title={strings.switchTransport}
-                aria-expanded={transportDropdownOpen}
+                title={strings.streamQuality}
+                aria-haspopup="menu"
+                aria-expanded={qualityOpen}
               >
-                <span className="flex items-center gap-1">{renderTransport(transport)}</span>
+                <SlidersIcon className="w-3.5 h-3.5" />
+                <span>{strings.quality}</span>
                 <ChevronDownIcon className="w-3 h-3" />
               </button>
 
-              {transportDropdownOpen && (
-                <div className="absolute left-0 top-full mt-1 w-40 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
-                  {(['webrtc', 'vnc'] as const).map((opt) => {
-                    const isActive = transport === opt;
-                    // Non-null only for 'webrtc', and only when something makes
-                    // the switch impossible — a WebView with no WebRTC, or a
-                    // remote sitting at the login window. Doubles as the tooltip
-                    // so a greyed-out row always says why (issue #3410).
-                    const unavailableReason =
-                      opt === 'webrtc'
-                        ? webrtcSwitchUnavailableReason({
-                            webrtcSupported,
-                            desktopState: desktopState?.state,
-                          })
-                        : null;
-                    const isUnavailable = unavailableReason !== null;
-                    return (
-                      <button
-                        key={opt}
-                        // Deliberately NOT `disabled` when unavailable: browsers
-                        // suppress pointer events on disabled controls, so the
-                        // `title` explaining WHY would never appear and the row
-                        // would be an unfocusable grey blank. aria-disabled +
-                        // the no-op click below gives the same semantics while
-                        // keeping the tooltip and screen-reader text.
-                        disabled={isActive}
-                        aria-disabled={isUnavailable || undefined}
-                        onClick={() => {
-                          if (!isActive && !isUnavailable) {
-                            onSwitchTransport?.(opt);
-                          }
-                          setTransportDropdownOpen(false);
-                        }}
-                        title={unavailableReason ? strings[unavailableReason] : undefined}
-                        className={`w-full flex items-center justify-between px-3 py-1.5 text-xs text-left ${
-                          isActive
-                            ? 'text-gray-200 cursor-default'
-                            : isUnavailable
-                            ? 'text-gray-500 cursor-not-allowed'
-                            : 'text-gray-300 hover:bg-gray-700'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5">{renderTransport(opt)}</span>
-                        {isActive && <CheckIcon className="w-3 h-3 text-ok" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ) : (
-            <span className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-medium ${
-              isWebRTC
-                ? 'bg-green-900/50 text-green-400 border border-green-800'
-                : 'bg-blue-900/50 text-blue-400 border border-blue-800'
-            }`}>
-              {renderTransport(transport)}
-            </span>
-          )}
-
-          {/* "Switch to WebRTC" pill — VNC + macOS + webRTCAvailable */}
-          {showSwitchPill && (
-            <div className="flex items-center gap-1 px-2 py-0.5 bg-green-900/40 border border-green-700 rounded text-xs text-green-300">
-              <button
-                onClick={() => {
-                  onSwitchTransport?.('webrtc');
-                  setPillDismissed(true);
-                }}
-                className="hover:text-green-100"
-                title={strings.switchToWebRTC}
-              >
-                {remoteUserName ? formatViewerString(strings.userLoggedIn, { user: remoteUserName }) : strings.unknownUserLoggedIn}
-              </button>
-              <button
-                onClick={() => setPillDismissed(true)}
-                className="ml-1 text-green-500 hover:text-green-200"
-                title={strings.dismiss}
-              >
-                <XIcon className="w-3 h-3" />
-              </button>
-            </div>
-          )}
-
-          <div className="w-px h-5 bg-gray-600" />
-        </>
-      )}
-
-      {/* FPS (read-only telemetry) */}
-      <span className="text-gray-400 text-xs tabular-nums">{formatViewerString(strings.fps, { fps })}</span>
-
-      {/* Quality popover — groups the per-transport stream tuning so the bar
-          shows read-only telemetry, not a row of loose sliders and selects. */}
-      {hasQualityControls && (
-        <>
-          <div className="w-px h-5 bg-gray-600" />
-          <div className="relative" ref={qualityDropdownRef}>
-            <button
-              onClick={() => setQualityOpen(!qualityOpen)}
-              className={`flex items-center gap-1 px-2 py-1 text-xs rounded ${
-                qualityOpen ? 'text-white bg-gray-700' : 'text-gray-300 hover:text-white hover:bg-gray-700'
-              }`}
-              title={strings.streamQuality}
-              aria-haspopup="menu"
-              aria-expanded={qualityOpen}
-            >
-              <SlidersIcon className="w-3.5 h-3.5" />
-              <span>{strings.quality}</span>
-              <ChevronDownIcon className="w-3 h-3" />
-            </button>
-
-            {qualityOpen && (
-              <div role="menu" className="absolute left-0 top-full mt-1 w-60 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 p-3 flex flex-col gap-3">
-                {/* WebRTC: Max bitrate */}
-                {capabilities?.bitrateControl && transport === 'webrtc' && (
-                  <label className="flex flex-col gap-1.5">
-                    <span className="flex items-center justify-between text-gray-300 text-xs">
-                      <span>{strings.maxBitrate}</span>
-                      <span className="text-gray-400 tabular-nums">
-                        {bitrate >= 1000
-                          ? formatViewerString(strings.maxBitrateMbps, { value: (bitrate / 1000).toFixed(1) })
-                          : formatViewerString(strings.maxBitrateKbps, { value: bitrate })}
-                      </span>
-                    </span>
-                    <input
-                      type="range"
-                      min="500"
-                      max="15000"
-                      step="250"
-                      value={bitrate}
-                      onChange={(e) => onBitrateChange(parseInt(e.target.value))}
-                      className="w-full h-1 accent-accent"
-                    />
-                  </label>
-                )}
-
-                {/* WebSocket: Quality / Scale / FPS limit */}
-                {transport === 'websocket' && (
-                  <>
+              {qualityOpen && (
+                <div role="menu" className="absolute left-0 top-full mt-1 w-60 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 p-3 flex flex-col gap-3">
+                  {/* WebRTC: Max bitrate */}
+                  {capabilities?.bitrateControl && transport === 'webrtc' && (
                     <label className="flex flex-col gap-1.5">
                       <span className="flex items-center justify-between text-gray-300 text-xs">
-                        <span>{strings.jpegQuality}</span>
-                        <span className="text-gray-400 tabular-nums">{quality}</span>
+                        <span>{strings.maxBitrate}</span>
+                        <span className="text-gray-400 tabular-nums">
+                          {bitrate >= 1000
+                            ? formatViewerString(strings.maxBitrateMbps, { value: (bitrate / 1000).toFixed(1) })
+                            : formatViewerString(strings.maxBitrateKbps, { value: bitrate })}
+                        </span>
                       </span>
                       <input
                         type="range"
-                        min="10"
-                        max="100"
-                        step="5"
-                        value={quality}
-                        onChange={(e) => onConfigChange(parseInt(e.target.value), scale, maxFps)}
+                        min="500"
+                        max="15000"
+                        step="250"
+                        value={bitrate}
+                        onChange={(e) => onBitrateChange(parseInt(e.target.value))}
                         className="w-full h-1 accent-accent"
                       />
                     </label>
+                  )}
 
-                    <label className="flex items-center justify-between gap-3 text-gray-300 text-xs">
-                      <span>{strings.scale}</span>
-                      <select
-                        value={scale}
-                        onChange={(e) => onConfigChange(quality, parseFloat(e.target.value), maxFps)}
-                        className="bg-gray-700 text-gray-200 text-xs rounded px-2 py-1 border border-gray-600"
-                      >
-                        <option value={0.25}>25%</option>
-                        <option value={0.5}>50%</option>
-                        <option value={0.75}>75%</option>
-                        <option value={1.0}>100%</option>
-                      </select>
-                    </label>
+                  {/* WebSocket: Quality / Scale / FPS limit */}
+                  {transport === 'websocket' && (
+                    <>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="flex items-center justify-between text-gray-300 text-xs">
+                          <span>{strings.jpegQuality}</span>
+                          <span className="text-gray-400 tabular-nums">{quality}</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="10"
+                          max="100"
+                          step="5"
+                          value={quality}
+                          onChange={(e) => onConfigChange(parseInt(e.target.value), scale, maxFps)}
+                          className="w-full h-1 accent-accent"
+                        />
+                      </label>
 
-                    <label className="flex items-center justify-between gap-3 text-gray-300 text-xs">
-                      <span>{strings.fpsLimit}</span>
-                      <select
-                        value={maxFps}
-                        onChange={(e) => onConfigChange(quality, scale, parseInt(e.target.value))}
-                        className="bg-gray-700 text-gray-200 text-xs rounded px-2 py-1 border border-gray-600"
-                      >
-                        <option value={5}>5</option>
-                        <option value={10}>10</option>
-                        <option value={15}>15</option>
-                        <option value={20}>20</option>
-                        <option value={30}>30</option>
-                        <option value={60}>60</option>
-                      </select>
-                    </label>
-                  </>
-                )}
+                      <label className="flex items-center justify-between gap-3 text-gray-300 text-xs">
+                        <span>{strings.scale}</span>
+                        <select
+                          value={scale}
+                          onChange={(e) => onConfigChange(quality, parseFloat(e.target.value), maxFps)}
+                          className="bg-gray-700 text-gray-200 text-xs rounded px-2 py-1 border border-gray-600"
+                        >
+                          <option value={0.25}>25%</option>
+                          <option value={0.5}>50%</option>
+                          <option value={0.75}>75%</option>
+                          <option value={1.0}>100%</option>
+                        </select>
+                      </label>
+
+                      <label className="flex items-center justify-between gap-3 text-gray-300 text-xs">
+                        <span>{strings.fpsLimit}</span>
+                        <select
+                          value={maxFps}
+                          onChange={(e) => onConfigChange(quality, scale, parseInt(e.target.value))}
+                          className="bg-gray-700 text-gray-200 text-xs rounded px-2 py-1 border border-gray-600"
+                        >
+                          <option value={5}>5</option>
+                          <option value={10}>10</option>
+                          <option value={15}>15</option>
+                          <option value={20}>20</option>
+                          <option value={30}>30</option>
+                          <option value={60}>60</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Monitor picker (only shown with 2+ monitors when transport supports it) */}
+        {capabilities?.monitors && monitors.length > 1 && (
+          <>
+            <div className="w-px h-5 bg-gray-600" />
+            <div className="flex flex-wrap items-center gap-1">
+              {monitors.map((m) => (
+                <button
+                  key={m.index}
+                  onClick={() => onSwitchMonitor(m.index)}
+                  title={monitorTitle(m, strings)}
+                  className={`p-1 rounded transition-colors ${
+                    activeMonitor === m.index
+                      ? 'text-accent-soft bg-accent/20'
+                      : 'text-gray-500 hover:text-gray-300 hover:bg-gray-700'
+                  }`}
+                >
+                  <span className="relative inline-flex items-center justify-center w-4 h-4">
+                    <MonitorIcon className="w-4 h-4" />
+                    <span className="absolute text-[7px] font-bold leading-none" style={{ marginTop: '-2px' }}>{m.index + 1}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* Session picker dropdown (only shown with 2+ sessions when transport supports it) */}
+        {capabilities?.sessionSwitch && sessions.length > 1 && (
+          <>
+            <div className="w-px h-5 bg-gray-600" />
+            <div className="flex min-w-0 items-center gap-1.5">
+              <UserIcon className="w-3 h-3 shrink-0 text-gray-400" />
+              <select
+                aria-label={strings.session}
+                value={activeSessionId ?? ''}
+                onChange={(e) => onSwitchSession(Number(e.target.value))}
+                className="min-w-0 max-w-48 bg-gray-700 text-gray-300 text-xs rounded px-1 py-0.5 border border-gray-600"
+              >
+                {/* The viewer is not told which session it attached to; never show another user as current. */}
+                {activeSessionId == null && <option value="" disabled>{strings.session}</option>}
+                {sessions.map((s) => (
+                  <option key={s.sessionId} value={s.sessionId}>
+                    {sessionLabel(s, strings)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
+        )}
+
+        {/* Reconnecting indicator */}
+        {status === 'reconnecting' && reconnectSecondsLeft != null && (
+          <span className="text-xs text-retry animate-pulse">
+            {formatViewerString(strings.reconnectingSeconds, { seconds: reconnectSecondsLeft })}
+          </span>
+        )}
+
+        {/* SAS sent flash */}
+        {sasSent && (
+          <span className="text-xs text-pending animate-pulse">{strings.sasSent}</span>
+        )}
+
+        {/* Paste progress indicator */}
+        {pasteProgress && (
+          <div className="flex items-center gap-1.5 text-xs text-pending">
+            <span>{formatViewerString(strings.pasting, { current: pasteProgress.current, total: pasteProgress.total })}</span>
+            <button
+              onClick={onCancelPaste}
+              className="p-0.5 hover:bg-gray-700 rounded"
+              title={strings.cancelPaste}
+            >
+              <XIcon className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+
+        {/* Paste or input notice — transient, cleared on a timer by DesktopViewer. Always
+            there, so that a screen reader hears of the text; empty, it takes no room. It shrinks
+            before it moves the controls to another row, which would move the picture. */}
+        <span
+          role="status"
+          data-testid="input-notice"
+          className="flex-1 basis-40 min-w-0 text-right text-xs text-red-400 max-w-md truncate empty:basis-0 empty:-ml-3"
+          title={pasteNotice ?? undefined}
+        >
+          {pasteNotice}
+        </span>
+        {!pasteNotice && statusNotice && (
+          <span role="status" className="flex-1 basis-40 min-w-0 text-right text-xs text-gray-300 max-w-xs truncate" title={statusNotice}>
+            {statusNotice}
+          </span>
+        )}
+
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          {/* Divider between status/telemetry and the primary action group */}
+          <div className="w-px h-5 bg-gray-600" />
+
+          {/* ── Primary actions: the controls a tech reaches for every session ── */}
+
+          {clipboardChip && (
+            <ClipboardChip
+              input={clipboardChip.input}
+              onCopyRemote={clipboardChip.onCopyRemote}
+              onSendToRemote={clipboardChip.onSendToRemote}
+            />
+          )}
+
+          {/* Paste as Keystrokes */}
+          <button
+            onClick={onPasteAsKeystrokes}
+            disabled={!!pasteProgress || viewOnly}
+            className="flex items-center gap-1 px-2 py-1 text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded disabled:opacity-40 disabled:cursor-not-allowed"
+            title={formatViewerString(strings.pasteTextTitle, { shortcut: shortcutLabel('V', VIEWER_OS, strings) })}
+          >
+            <PasteIcon className="w-3.5 h-3.5" />
+            <span>{strings.pasteText}</span>
+          </button>
+
+          {/* Send Keys dropdown */}
+          <div className="relative max-md:static" ref={keysDropdownRef}>
+            <button
+              onClick={() => setKeysOpen(!keysOpen)}
+              disabled={viewOnly}
+              className="flex items-center gap-1 px-2 py-1 text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded disabled:opacity-40 disabled:cursor-not-allowed"
+              title={viewOnly ? strings.unavailableInViewOnly : strings.sendKeysTitle}
+              aria-expanded={keysOpen}
+            >
+              <KeyboardIcon className="w-3.5 h-3.5" />
+              <span>{strings.sendKeys}</span>
+              <ChevronDownIcon className="w-3 h-3" />
+            </button>
+
+            {keysOpen && (
+              <div className="absolute right-0 top-full mt-1 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
+                {getKeyCombos(remoteOs)
+                  .filter((combo) => {
+                    // SAS requires sas capability; lock workstation also requires it (Windows only anyway)
+                    if (combo.action === 'sas' && !capabilities?.sas) return false;
+                    if (combo.action === 'lock' && !capabilities?.sas) return false;
+                    return true;
+                  })
+                  .map((combo) => (
+                    <button
+                      key={combo.label}
+                      onClick={() => {
+                        switch (combo.action) {
+                          case 'sas':
+                            onSendSAS();
+                            break;
+                          case 'lock':
+                            onLockWorkstation();
+                            break;
+                          default:
+                            onSendKeys(combo.key, combo.modifiers);
+                        }
+                        setKeysOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-1.5 text-xs hover:bg-gray-700 text-left"
+                    >
+                      <span className="text-gray-200 font-mono">{strings[combo.label]}</span>
+                      <span className="text-gray-500">{strings[combo.description]}</span>
+                    </button>
+                  ))}
               </div>
             )}
           </div>
-        </>
-      )}
 
-      {/* Monitor picker (only shown with 2+ monitors when transport supports it) */}
-      {capabilities?.monitors && monitors.length > 1 && (
-        <>
-          <div className="w-px h-5 bg-gray-600" />
-          <div className="flex items-center gap-1">
-            {monitors.map((m) => (
-              <button
-                key={m.index}
-                onClick={() => onSwitchMonitor(m.index)}
-                title={monitorTitle(m, strings)}
-                className={`p-1 rounded transition-colors ${
-                  activeMonitor === m.index
-                    ? 'text-accent-soft bg-accent/20'
-                    : 'text-gray-500 hover:text-gray-300 hover:bg-gray-700'
-                }`}
-              >
-                <span className="relative inline-flex items-center justify-center w-4 h-4">
-                  <MonitorIcon className="w-4 h-4" />
-                  <span className="absolute text-[7px] font-bold leading-none" style={{ marginTop: '-2px' }}>{m.index + 1}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+          {/* Keyboard mode (W06): type what I see vs physical keys */}
+          {keyboardModeSupport && onKeyboardModeChange && (
+            <KeyboardModeControl
+              mode={keyboardMode}
+              support={keyboardModeSupport}
+              onChange={onKeyboardModeChange}
+              disabled={viewOnly}
+            />
+          )}
 
-      {/* Session picker dropdown (only shown with 2+ sessions when transport supports it) */}
-      {capabilities?.sessionSwitch && sessions.length > 1 && (
-        <>
-          <div className="w-px h-5 bg-gray-600" />
-          <div className="flex items-center gap-1.5">
-            <UserIcon className="w-3 h-3 text-gray-400" />
-            <select
-              aria-label={strings.session}
-              value={activeSessionId ?? ''}
-              onChange={(e) => onSwitchSession(Number(e.target.value))}
-              className="bg-gray-700 text-gray-300 text-xs rounded px-1 py-0.5 border border-gray-600"
-            >
-              {/* The viewer is not told which session it attached to; never show another user as current. */}
-              {activeSessionId == null && <option value="" disabled>{strings.session}</option>}
-              {sessions.map((s) => (
-                <option key={s.sessionId} value={s.sessionId}>
-                  {sessionLabel(s, strings)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </>
-      )}
-
-      <div className="flex-1" />
-
-      {/* Reconnecting indicator */}
-      {status === 'reconnecting' && reconnectSecondsLeft != null && (
-        <span className="text-xs text-retry animate-pulse">
-          {formatViewerString(strings.reconnectingSeconds, { seconds: reconnectSecondsLeft })}
-        </span>
-      )}
-
-      {/* SAS sent flash */}
-      {sasSent && (
-        <span className="text-xs text-pending animate-pulse">{strings.sasSent}</span>
-      )}
-
-      {/* Paste progress indicator */}
-      {pasteProgress && (
-        <div className="flex items-center gap-1.5 text-xs text-pending">
-          <span>{formatViewerString(strings.pasting, { current: pasteProgress.current, total: pasteProgress.total })}</span>
-          <button
-            onClick={onCancelPaste}
-            className="p-0.5 hover:bg-gray-700 rounded"
-            title={strings.cancelPaste}
-          >
-            <XIcon className="w-3 h-3" />
-          </button>
         </div>
-      )}
-
-      {/* Paste or input notice — transient, cleared on a timer by DesktopViewer. Always
-          there, so that a screen reader hears of the text; empty, it takes no room. */}
-      <span
-        role="status"
-        data-testid="input-notice"
-        className="text-xs text-red-400 max-w-md truncate empty:-ml-3"
-        title={pasteNotice ?? undefined}
-      >
-        {pasteNotice}
-      </span>
-      {!pasteNotice && statusNotice && (
-        <span role="status" className="text-xs text-gray-300 max-w-xs truncate" title={statusNotice}>
-          {statusNotice}
-        </span>
-      )}
-
-      {/* Divider between status/telemetry and the primary action group */}
-      <div className="w-px h-5 bg-gray-600" />
-
-      {/* ── Primary actions: the controls a tech reaches for every session ── */}
-
-      {clipboardChip && (
-        <ClipboardChip
-          input={clipboardChip.input}
-          onCopyRemote={clipboardChip.onCopyRemote}
-          onSendToRemote={clipboardChip.onSendToRemote}
-        />
-      )}
-
-      {/* Paste as Keystrokes */}
-      <button
-        onClick={onPasteAsKeystrokes}
-        disabled={!!pasteProgress || viewOnly}
-        className="flex items-center gap-1 px-2 py-1 text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded disabled:opacity-40 disabled:cursor-not-allowed"
-        title={formatViewerString(strings.pasteTextTitle, { shortcut: shortcutLabel('V', VIEWER_OS, strings) })}
-      >
-        <PasteIcon className="w-3.5 h-3.5" />
-        <span>{strings.pasteText}</span>
-      </button>
-
-      {/* Send Keys dropdown */}
-      <div className="relative" ref={keysDropdownRef}>
-        <button
-          onClick={() => setKeysOpen(!keysOpen)}
-          disabled={viewOnly}
-          className="flex items-center gap-1 px-2 py-1 text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded disabled:opacity-40 disabled:cursor-not-allowed"
-          title={viewOnly ? strings.unavailableInViewOnly : strings.sendKeysTitle}
-          aria-expanded={keysOpen}
-        >
-          <KeyboardIcon className="w-3.5 h-3.5" />
-          <span>{strings.sendKeys}</span>
-          <ChevronDownIcon className="w-3 h-3" />
-        </button>
-
-        {keysOpen && (
-          <div className="absolute right-0 top-full mt-1 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl z-50 py-1">
-            {getKeyCombos(remoteOs)
-              .filter((combo) => {
-                // SAS requires sas capability; lock workstation also requires it (Windows only anyway)
-                if (combo.action === 'sas' && !capabilities?.sas) return false;
-                if (combo.action === 'lock' && !capabilities?.sas) return false;
-                return true;
-              })
-              .map((combo) => (
-                <button
-                  key={combo.label}
-                  onClick={() => {
-                    switch (combo.action) {
-                      case 'sas':
-                        onSendSAS();
-                        break;
-                      case 'lock':
-                        onLockWorkstation();
-                        break;
-                      default:
-                        onSendKeys(combo.key, combo.modifiers);
-                    }
-                    setKeysOpen(false);
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-1.5 text-xs hover:bg-gray-700 text-left"
-                >
-                  <span className="text-gray-200 font-mono">{strings[combo.label]}</span>
-                  <span className="text-gray-500">{strings[combo.description]}</span>
-                </button>
-              ))}
-          </div>
-        )}
       </div>
-
-      {/* Keyboard mode (W06): type what I see vs physical keys */}
-      {keyboardModeSupport && onKeyboardModeChange && (
-        <KeyboardModeControl
-          mode={keyboardMode}
-          support={keyboardModeSupport}
-          onChange={onKeyboardModeChange}
-          disabled={viewOnly}
-        />
-      )}
 
       <button
         data-testid="toggle-fullscreen"

@@ -48,7 +48,7 @@ export function KeyboardModeControl({ mode, support, onChange, disabled = false 
   if (!support.applies) return null;
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative max-md:static" ref={ref}>
       <button
         data-testid="keyboard-mode"
         onClick={() => setOpen(!open)}

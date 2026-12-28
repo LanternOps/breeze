@@ -58,7 +58,7 @@ export function ClipboardChip({ input, onCopyRemote, onSendToRemote }: Props) {
   if (!view.visible) return null;
 
   return (
-    <div className="relative flex items-center gap-1" ref={ref}>
+    <div className="relative max-md:static flex items-center gap-1" ref={ref}>
       {view.held && (
         <button
           data-testid="clipboard-held-badge"
