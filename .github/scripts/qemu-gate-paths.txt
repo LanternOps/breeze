@@ -31,6 +31,7 @@ agent/internal/backup/hyperv/
 agent/internal/backup/integrity/
 agent/internal/backup/layout/
 agent/internal/backup/linkcontent/
+agent/internal/backup/literalpath/
 agent/internal/backup/manifestsource/
 agent/internal/backup/mssql/
 agent/internal/backup/objectkey/

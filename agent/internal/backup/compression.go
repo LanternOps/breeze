@@ -6,11 +6,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 )
 
 // CompressFile compresses a file with gzip.
 func CompressFile(srcPath, destPath string) error {
-	srcFile, err := os.Open(srcPath)
+	srcFile, err := literalpath.Open(srcPath)
 	if err != nil {
 		return fmt.Errorf("failed to open source file: %w", err)
 	}

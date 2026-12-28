@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
@@ -21,7 +22,7 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 	}
 	stat := r.mountStat
 	if stat == nil {
-		stat = os.Lstat
+		stat = literalpath.Lstat
 	}
 	checks, err := seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, func(path string, cause error) error {
 		live := livePathForVSS(path, r.shadows)
@@ -72,7 +73,7 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 func (r *streamRun) visitRoots(key string, visit func(int, string) error) error {
 	for i, root := range r.seed.roots {
 		rel, err := r.base.names.relative(root, key)
-		if err == nil && filepath.IsLocal(rel) {
+		if err == nil && seedinventory.LocalPath(rel) {
 			if err := visit(i, rel); err != nil {
 				return err
 			}
@@ -114,7 +115,7 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 			return
 		}
 		for i := range leaves {
-			if rel, err := names.relative(r.seed.roots[i], key); err == nil && rel != "." && filepath.IsLocal(rel) {
+			if rel, err := names.relative(r.seed.roots[i], key); err == nil && rel != "." && seedinventory.LocalPath(rel) {
 				held[i] = true
 			}
 		}
@@ -168,7 +169,7 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 
 // takes reports whether the regular file at path can get into the backup.
 func (r *streamRun) takes(path string, paths []string) bool {
-	info, err := os.Lstat(path)
+	info, err := literalpath.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || !r.walks(path, paths) {
 		return false
 	}
@@ -176,7 +177,7 @@ func (r *streamRun) takes(path string, paths []string) bool {
 	if _, skip := skipBackupDataFile(path, info); skip {
 		return false
 	}
-	f, err := os.Open(path)
+	f, err := literalpath.Open(path)
 	return err == nil && f.Close() == nil
 }
 
@@ -186,7 +187,7 @@ func (r *streamRun) walks(path string, paths []string) bool {
 	return slices.ContainsFunc(paths, func(root string) bool {
 		root = cleanBackupRoot(root)
 		rel, err := filepath.Rel(root, path)
-		if err != nil || !filepath.IsLocal(rel) {
+		if err != nil || !seedinventory.LocalPath(rel) {
 			return false
 		}
 		if rel == "." {
@@ -196,7 +197,7 @@ func (r *streamRun) walks(path string, paths []string) bool {
 			if r.seed.exclude.matches(filepath.ToSlash(rel)) {
 				return false
 			}
-			info, err := os.Lstat(cleanBackupRoot(filepath.Join(root, filepath.Dir(rel))))
+			info, err := literalpath.Lstat(cleanBackupRoot(filepath.Join(root, filepath.Dir(rel))))
 			if err != nil || !info.IsDir() {
 				return false
 			}
@@ -209,14 +210,14 @@ func (r *streamRun) walks(path string, paths []string) bool {
 // the file in place of a folder above it. A link there can lead to a volume
 // that is not available, and ordinary backups hold it beside the content.
 func leafAbove(path string) string {
-	if info, err := os.Lstat(path); err == nil {
+	if info, err := literalpath.Lstat(path); err == nil {
 		if info.IsDir() {
 			return ""
 		}
 		return path
 	}
 	for parent := filepath.Dir(path); parent != path; path, parent = parent, filepath.Dir(parent) {
-		if info, err := os.Lstat(parent); err == nil {
+		if info, err := literalpath.Lstat(parent); err == nil {
 			if info.Mode().IsRegular() {
 				return parent
 			}
@@ -232,11 +233,11 @@ func (r replacedRoots) leaf(path string) bool {
 		if path == leaf || !strings.EqualFold(path, leaf) {
 			return path == leaf
 		}
-		one, err := os.Lstat(path)
+		one, err := literalpath.Lstat(path)
 		if err != nil {
 			return false
 		}
-		two, err := os.Lstat(leaf)
+		two, err := literalpath.Lstat(leaf)
 		return err == nil && os.SameFile(one, two)
 	})
 }
@@ -361,7 +362,7 @@ func (c *seedCheckpoint) volumeGap(name string) error {
 		c.reconcile.otherVolume = map[string]bool{}
 	}
 	for i, root := range c.roots {
-		if rel, err := c.names.relative(root, c.names.liveKey(name)); err == nil && filepath.IsLocal(rel) {
+		if rel, err := c.names.relative(root, c.names.liveKey(name)); err == nil && seedinventory.LocalPath(rel) {
 			c.reconcile.otherVolume[fmt.Sprintf("path_%d", i)] = true
 		}
 	}
@@ -373,7 +374,7 @@ func (c *seedCheckpoint) onOtherVolume(key, label string) bool {
 		return c.reconcile.otherVolume[label]
 	}
 	for i, root := range c.roots {
-		if rel, err := c.names.relative(root, key); err == nil && filepath.IsLocal(rel) && c.reconcile.otherVolume[fmt.Sprintf("path_%d", i)] {
+		if rel, err := c.names.relative(root, key); err == nil && seedinventory.LocalPath(rel) && c.reconcile.otherVolume[fmt.Sprintf("path_%d", i)] {
 			return true
 		}
 	}

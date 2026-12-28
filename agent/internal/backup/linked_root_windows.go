@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -13,7 +15,7 @@ import (
 // without links and with the long names. filepath.EvalSymlinks does not go
 // through junctions.
 func folderBehind(path string) (string, error) {
-	name, err := windows.UTF16PtrFromString(path)
+	name, err := windows.UTF16PtrFromString(literalpath.For(path))
 	if err != nil {
 		return "", err
 	}

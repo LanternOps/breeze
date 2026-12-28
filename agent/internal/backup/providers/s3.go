@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	awscfg "github.com/aws/aws-sdk-go-v2/config"
@@ -248,7 +250,7 @@ func (s *S3Provider) upload(ctx context.Context, localPath, remotePath string, w
 		return UploadDigest{}, err
 	}
 
-	file, err := os.Open(localPath)
+	file, err := literalpath.Open(localPath)
 	if err != nil {
 		return UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}

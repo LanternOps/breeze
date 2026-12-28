@@ -8,6 +8,8 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 )
 
 // Keep the listing data even if the NTFS file record has since changed.
@@ -58,4 +60,4 @@ func decodeDirEntry(_ string, b []byte) (fs.DirEntry, error) {
 	return fs.FileInfoToDirEntry(fi), nil
 }
 
-func openWalkDir(path string) (*os.File, error) { return os.Open(path) }
+func openWalkDir(path string) (*os.File, error) { return literalpath.Open(path) }

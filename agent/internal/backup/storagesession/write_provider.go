@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/bmr"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/httputil"
 )
@@ -874,7 +875,7 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 		p.batch.uploads[idx].LocalPath = ""
 	}
 	p.mu.Unlock()
-	info, err := os.Stat(localPath)
+	info, err := literalpath.Stat(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}
@@ -943,7 +944,7 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 		if errors.As(err, &expiredErr) {
 			// The link cannot carry the whole object within a URL's life:
 			// send it in parts small enough to finish in time instead.
-			if info, statErr := os.Stat(localPath); statErr == nil && info.Size() > p.minPartSize {
+			if info, statErr := literalpath.Stat(localPath); statErr == nil && info.Size() > p.minPartSize {
 				return p.multipartUpload(ctx, localPath, key, max(p.minPartSize, info.Size()/4), multipartProved)
 			}
 		}
@@ -957,7 +958,7 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 // putAttempt resolves a PUT URL for the file's current size and sends
 // exactly that many bytes, hashing them as they are read.
 func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key, tier string, multipartProved bool) (providers.UploadDigest, error) {
-	file, err := os.Open(localPath)
+	file, err := literalpath.Open(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}
@@ -1023,7 +1024,7 @@ func (p *WriteProvider) existingMatchesSource(ctx context.Context, localPath, ke
 }
 
 func fileDigest(ctx context.Context, localPath string) (providers.UploadDigest, error) {
-	f, err := os.Open(localPath)
+	f, err := literalpath.Open(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}
@@ -1127,7 +1128,7 @@ func (p *WriteProvider) checkAppliedEncryption(applied *appliedEncryption) error
 // about 3.3 TB at 1 MB/s. A larger object fails with an error naming this
 // limit once its parts cannot shrink any further.
 func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key string, initialPart int64, bound bool) (providers.UploadDigest, error) {
-	file, err := os.Open(localPath)
+	file, err := literalpath.Open(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
@@ -2896,11 +2897,11 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 		volumeGap, directoryLink := false, false
 		var rootVolume uint64
 		if rec == nil || trial {
-			info, err = os.Stat(cleanRoot)
+			info, err = literalpath.Stat(cleanRoot)
 			if trial && err == nil {
 				// Follow a selected link exactly as the ordinary walk does.
 				// Record the link itself for the next slice's Lstat check.
-				actual, e := os.Lstat(cleanRoot)
+				actual, e := literalpath.Lstat(cleanRoot)
 				if e != nil {
 					return skips, errors.Join(errTrialUnavailable, e)
 				}
@@ -2911,7 +2912,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				directoryLink = info.IsDir() && actual.Mode()&os.ModeSymlink != 0
 			}
 		} else {
-			info, err = os.Lstat(cleanRoot)
+			info, err = literalpath.Lstat(cleanRoot)
 			if prior, ok := checks[idx]; ok && err == nil {
 				err = prior.Check(cleanRoot, info)
 			}
@@ -2920,14 +2921,14 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				if !checks[idx].File {
 					err = errors.New("unexpected root link")
 				} else {
-					info, err = os.Stat(cleanRoot)
+					info, err = literalpath.Stat(cleanRoot)
 					// walkTree uses Lstat and captures a directory link itself.
 					directoryLink = err == nil && info.IsDir()
 				}
 			}
 			if err == nil && checks[idx].File && !info.IsDir() && info.Mode()&os.ModeIrregular != 0 {
 				// The walk captures a junction itself, as on an ordinary run.
-				if target, e := os.Stat(cleanRoot); e == nil && target.IsDir() {
+				if target, e := literalpath.Stat(cleanRoot); e == nil && target.IsDir() {
 					info, directoryLink = target, true
 				}
 			}
@@ -3181,7 +3182,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				return unknown(path)
 			}
 			if entry.Type()&os.ModeSymlink != 0 {
-				target, linkErr := os.Readlink(path)
+				target, linkErr := literalpath.Readlink(path)
 				if linkErr != nil {
 					report(fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
 					return unknown(path)
@@ -3233,7 +3234,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			}
 			d := dirs[len(dirs)-1]
 			dirs = dirs[:len(dirs)-1]
-			info, statErr := os.Lstat(d.path)
+			info, statErr := literalpath.Lstat(d.path)
 			if statErr != nil {
 				permissions.folders++
 				if rec != nil {

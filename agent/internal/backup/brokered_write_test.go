@@ -133,7 +133,7 @@ func (p *fakeIssuer) UploadWithDigest(_ context.Context, localPath, remotePath s
 	if p.digestErr != nil {
 		return providers.UploadDigest{}, p.digestErr
 	}
-	data, err := os.ReadFile(localPath)
+	data, err := readSource(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, err
 	}

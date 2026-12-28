@@ -58,7 +58,7 @@ func (m *mockProvider) Upload(localPath, remotePath string) error {
 	if m.uploadErr != nil {
 		return m.uploadErr
 	}
-	data, err := os.ReadFile(localPath)
+	data, err := readSource(localPath)
 	if err != nil {
 		return fmt.Errorf("mock upload read error: %w", err)
 	}

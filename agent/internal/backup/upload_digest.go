@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -194,7 +195,7 @@ func uploadStagedCopy(ctx context.Context, provider providers.BackupProvider, st
 // it writes. The source's open/read errors are returned wrapped (%w), so the
 // caller's upload-failure classification still sees the underlying error.
 func stageCopy(ctx context.Context, dir, src string) (string, providers.UploadDigest, error) {
-	in, err := os.Open(src)
+	in, err := literalpath.Open(src)
 	if err != nil {
 		return "", providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}

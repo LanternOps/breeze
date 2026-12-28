@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 )
 
 // linkedRoot is a selected path that is itself a link to a folder: a symlink,
@@ -84,7 +85,7 @@ func driveNote(place string) string {
 	return ""
 }
 
-var lookAt = os.Lstat // for tests
+var lookAt = literalpath.Lstat // for tests
 
 // pathLooks looks at each path once. A look can wait for a share that does not
 // answer, while the run holds its shadow copy.
@@ -116,7 +117,7 @@ func (l pathLooks) selectedAround(place string, selected []string, excl *exclude
 		here := l.at(dir)
 		mounted := here != nil && !here.IsDir()
 		if mounted {
-			here, _ = os.Stat(dir) // The volume mounted there can be selected in another way.
+			here, _ = literalpath.Stat(dir) // The volume mounted there can be selected in another way.
 		}
 		if here != nil && !excludedBelow(dir, place, excl) && slices.ContainsFunc(selected, func(path string) bool {
 			if path == "" {

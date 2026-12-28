@@ -204,7 +204,7 @@ func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
 			continue
 		}
 		rel, err := c.names.relative(root, key)
-		if err != nil || !filepath.IsLocal(rel) {
+		if err != nil || !seedinventory.LocalPath(rel) {
 			continue
 		}
 		if rel == "." {

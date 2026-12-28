@@ -85,6 +85,7 @@ const backupStopDrainTimeout = backupipc.BackupStopDrainTimeout
 type activeCommandCanceller struct {
 	*commandTracking
 	runResult *runDelivery
+	stopped   *bool // set for one run once a backup_stop has reached it
 }
 
 type commandTracking struct {
@@ -96,13 +97,16 @@ type commandTracking struct {
 	// reporting "stopped" while VSS teardown or an upload is still in flight.
 	done      map[string]chan struct{}
 	seedStops map[chan struct{}]func()
+	// stopAsked holds the commands that a backup_stop reached, by done.
+	stopAsked map[chan struct{}]bool
 }
 
 func newActiveCommandCanceller() *activeCommandCanceller {
 	return &activeCommandCanceller{commandTracking: &commandTracking{
-		cancels:  make(map[string]context.CancelFunc),
-		contexts: make(map[string]context.Context),
-		done:     make(map[string]chan struct{}),
+		cancels:   make(map[string]context.CancelFunc),
+		contexts:  make(map[string]context.Context),
+		done:      make(map[string]chan struct{}),
+		stopAsked: make(map[chan struct{}]bool),
 	}}
 }
 
@@ -115,7 +119,23 @@ func (c *activeCommandCanceller) track(commandID string) (context.Context, func(
 	if c.runResult != nil {
 		ctx = context.WithValue(ctx, runResultKey{}, c.runResult)
 	}
-	return ctx, cleanup
+	if c.stopped == nil {
+		return ctx, cleanup
+	}
+	return ctx, func() {
+		c.noteStop(commandID)
+		cleanup()
+	}
+}
+
+// noteStop keeps for the run whether a backup_stop reached commandID. The
+// tracking forgets it with the command.
+func (c *activeCommandCanceller) noteStop(commandID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopAsked[c.done[commandID]] {
+		*c.stopped = true
+	}
 }
 
 func (c *commandTracking) track(commandID string) (context.Context, func()) {
@@ -136,6 +156,7 @@ func (c *commandTracking) track(commandID string) (context.Context, func()) {
 		delete(c.cancels, commandID)
 		delete(c.contexts, commandID)
 		delete(c.done, commandID)
+		delete(c.stopAsked, done)
 		c.mu.Unlock()
 		cancel()
 		close(done)
@@ -166,6 +187,9 @@ func (c *activeCommandCanceller) stopCommand(commandID string, checkpoint bool) 
 	c.mu.Lock()
 	request := c.seedStops[c.done[commandID]]
 	cancel := c.cancels[commandID]
+	if cancel != nil {
+		c.stopAsked[c.done[commandID]] = true
+	}
 	c.mu.Unlock()
 	if checkpoint && request != nil {
 		request()
@@ -214,6 +238,9 @@ func (c *activeCommandCanceller) stopAll(checkpoint bool) bool {
 	var draining []chan struct{}
 	cancels := make([]context.CancelFunc, 0, len(c.cancels))
 	for id, cancel := range c.cancels {
+		if checkpoint {
+			c.stopAsked[c.done[id]] = true
+		}
 		if request := c.seedStops[c.done[id]]; checkpoint && request != nil {
 			cancel = request
 		} else if request != nil {
@@ -766,7 +793,13 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 
 	var delivery runDelivery
 	start := time.Now()
-	run := func() backupipc.BackupCommandResult {
+	run := func() (result backupipc.BackupCommandResult) {
+		stopped := false
+		commandCanceller = &activeCommandCanceller{commandTracking: commandCanceller.commandTracking, stopped: &stopped}
+		defer func() {
+			commandCanceller.noteStop(req.CommandID)
+			logUnfinishedRun(req, result, stopped)
+		}()
 		if req.QueueAsync {
 			sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
 		}
@@ -827,7 +860,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		if req.CommandType == "backup_run" {
 			// Direct and brokered managers both obtain their context through
 			// track. Share cancellation state, but scope delivery to this call.
-			commandCanceller = &activeCommandCanceller{commandTracking: commandCanceller.commandTracking, runResult: &delivery}
+			commandCanceller.runResult = &delivery
 		}
 		return executeCommand(req, mgr, vaultState, conn, commandCanceller)
 	}

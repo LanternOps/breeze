@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
@@ -36,7 +37,7 @@ var (
 // it. That is why the restore never applies a descriptor through this: it
 // uses securefs's pinned handles instead (securityApplier).
 func openNoFollow(path string, access uint32) (windows.Handle, error) {
-	p, err := windows.UTF16PtrFromString(path)
+	p, err := windows.UTF16PtrFromString(literalpath.For(path))
 	if err != nil {
 		return windows.InvalidHandle, fmt.Errorf("encode path %q: %w", path, err)
 	}
