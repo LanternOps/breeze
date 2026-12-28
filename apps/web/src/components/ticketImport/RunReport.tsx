@@ -120,7 +120,7 @@ export default function RunReport({ run, nameOfOrg, focusKinds = [] }: Props) {
               <ul className="space-y-0.5 text-sm">
                 {contactsByOrg.map(([orgId, n]) => (
                   <li key={orgId} data-testid={`ticket-import-report-contacts-org-${orgId}`}>
-                    <Trans t={t} i18nKey="report.contactsToCreateOrg" count={n} components={{ org: <OrgName orgId={orgId} nameOf={nameOfOrg} /> }} />
+                    <Trans t={t} defaults={t('report.contactsToCreateOrg', { count: n })} components={{ org: <OrgName orgId={orgId} nameOf={nameOfOrg} /> }} />
                   </li>
                 ))}
               </ul>
