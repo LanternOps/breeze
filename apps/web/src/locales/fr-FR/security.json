@@ -2031,6 +2031,11 @@
       "title": "Aucune intégration DNS configurée",
       "description": "Connectez un fournisseur pris en charge pour commencer à ingérer les journaux de requêtes DNS."
     },
+    "coverage": {
+      "with": "Organisations disposant d’une intégration DNS : {{covered}} sur {{total}}",
+      "sites": "Une intégration est configurée pour l’ensemble d’une organisation. Elle ne peut pas être limitée à un site.",
+      "without": "Organisations sans intégration DNS : {{total}}"
+    },
     "table": {
       "name": "Nom",
       "provider": "Fournisseur",

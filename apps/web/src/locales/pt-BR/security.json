@@ -2031,6 +2031,11 @@
       "title": "Nenhuma integração DNS configurada",
       "description": "Conecte um provedor compatível para começar a ingerir logs de consultas DNS."
     },
+    "coverage": {
+      "with": "Organizações com uma integração DNS: {{covered}} de {{total}}",
+      "sites": "Uma integração é configurada para uma organização inteira. Ela não pode ser limitada a um site.",
+      "without": "Organizações sem uma integração DNS: {{total}}"
+    },
     "table": {
       "name": "Nome",
       "provider": "Provedor",

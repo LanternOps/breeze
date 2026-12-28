@@ -2031,6 +2031,11 @@
       "title": "No hay integraciones DNS configuradas",
       "description": "Conecte un proveedor admitido para comenzar a ingerir registros de consultas DNS."
     },
+    "coverage": {
+      "with": "Organizaciones con una integración DNS: {{covered}} de {{total}}",
+      "sites": "Una integración se configura para toda una organización. No se puede limitar a un sitio.",
+      "without": "Organizaciones sin una integración DNS: {{total}}"
+    },
     "table": {
       "name": "Nombre",
       "provider": "Proveedor",

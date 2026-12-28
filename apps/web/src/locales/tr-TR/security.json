@@ -2031,6 +2031,11 @@
       "title": "DNS entegrasyonu yapılandırılmadı",
       "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen bir sağlayıcıya bağlanın."
     },
+    "coverage": {
+      "with": "DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}",
+      "sites": "Bir entegrasyon kuruluşun tamamı için kurulur. Tek bir siteyle sınırlandırılamaz.",
+      "without": "DNS entegrasyonu olmayan kuruluşlar: {{total}}"
+    },
     "table": {
       "name": "İsim",
       "provider": "Sağlayıcı",

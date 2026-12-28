@@ -444,3 +444,52 @@ it('a refused list of integrations leaves the events readable', async () => {
   open('#events');
   expect(await screen.findByText('bad.example')).toBeInTheDocument();
 });
+
+describe('Which organizations DNS security covers', () => {
+  const all = (over: object = {}) => useOrgStore.setState({
+    currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizationsFailure: null,
+    organizations: [{ id: 'org-1', name: 'Contoso' }, { id: 'org-2', name: 'Fabrikam' }, { id: 'org-3', name: 'Adventure' }] as Organization[], ...over,
+  });
+  const coverage = () => screen.queryByTestId('dns-coverage');
+
+  it('names the organization of each integration and each policy', async () => {
+    all();
+    const page = open('#integrations');
+    expect(within(await screen.findByRole('table')).getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
+    page.unmount();
+    open('#policies');
+    await screen.findByText('Block list');
+    expect(screen.getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('counts the organizations with an integration once each, and lists the ones without, by name', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [integration(), integration({ id: 'int-2', name: 'Second' })] });
+    open('#integrations');
+    await screen.findByText('Second');
+    expect(coverage()).toHaveTextContent('Organizations with a DNS integration: 1 of 3');
+    expect(coverage()).toHaveTextContent('Organizations without a DNS integration: 2');
+    expect(within(coverage()!).getAllByRole('link', { hidden: true }).map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Adventure', '/organizations/org-3'], ['Fabrikam', '/organizations/org-2'],
+    ]);
+  });
+
+  it('does not count an integration that is being deleted', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [integration({ isActive: false, lastSyncStatus: 'deleting' })] });
+    open('#integrations');
+    await screen.findByText('Main Umbrella');
+    expect(coverage()).toHaveTextContent('Organizations with a DNS integration: 0 of 3');
+  });
+
+  it.each([
+    ['one organization is in view', { currentOrgId: 'org-1', allOrgs: false }],
+    ['the organizations are not known', { organizationsLoaded: false }],
+    ['the organizations could not be read again', { organizationsFailure: 'failed' }],
+  ])('says nothing of the others while %s', async (_when, over) => {
+    all(over);
+    open('#integrations');
+    await screen.findByText('Main Umbrella');
+    expect(coverage()).toBeNull();
+  });
+});

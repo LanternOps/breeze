@@ -2031,6 +2031,11 @@
       "title": "Keine DNS Integrationen konfiguriert",
       "description": "Verbinden Sie einen unterstützten Anbieter, um mit der Aufnahme von DNS Abfrageprotokollen zu beginnen."
     },
+    "coverage": {
+      "with": "Organisationen mit DNS-Integration: {{covered}} von {{total}}",
+      "sites": "Eine Integration wird für eine ganze Organisation eingerichtet. Sie kann nicht auf einen Standort begrenzt werden.",
+      "without": "Organisationen ohne DNS-Integration: {{total}}"
+    },
     "table": {
       "name": "Name",
       "provider": "Anbieter",

@@ -7,6 +7,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import AddDnsIntegrationModal from './AddDnsIntegrationModal';
+import DnsCoverage from './DnsCoverage';
 import EditDnsRetentionModal from './EditDnsRetentionModal';
 import { usePermissions } from '@/lib/permissions';
 import { useHashParams } from '@/lib/useHashParams';
@@ -304,6 +305,8 @@ export default function DnsSecurityIntegrationsTab() {
           retryTestId="dns-integrations-stale-retry"
         />
       )}
+
+      {showOrg && !loading && !error && integrations.length > 0 && <DnsCoverage integrations={integrations} />}
 
       {loading ? (
         <LoadingState layout="rows" columns={5} label={t('dnsSecurityDnsSecurityIntegrationsTab.loading')} testId="dns-integrations-loading" />

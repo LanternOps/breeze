@@ -2031,6 +2031,11 @@
       "title": "Nessuna integrazione DNS configurata",
       "description": "Connetti un provider supportato per iniziare a importare i log delle query DNS."
     },
+    "coverage": {
+      "with": "Organizzazioni con un’integrazione DNS: {{covered}} di {{total}}",
+      "sites": "Un’integrazione viene configurata per un’intera organizzazione. Non può essere limitata a una sede.",
+      "without": "Organizzazioni senza un’integrazione DNS: {{total}}"
+    },
     "table": {
       "name": "Nome",
       "provider": "Provider",

@@ -2031,6 +2031,11 @@
       "title": "No DNS integrations configured",
       "description": "Connect a supported provider to start ingesting DNS query logs."
     },
+    "coverage": {
+      "with": "Organizations with a DNS integration: {{covered}} of {{total}}",
+      "sites": "An integration is set up for a whole organization. It cannot be limited to a site.",
+      "without": "Organizations without a DNS integration: {{total}}"
+    },
     "table": {
       "name": "Name",
       "provider": "Provider",
