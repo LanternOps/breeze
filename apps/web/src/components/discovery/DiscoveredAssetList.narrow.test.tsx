@@ -12,7 +12,7 @@ const HOST = 'reception-colour-laser-printer-second-floor-east-wing.branch-offic
 it('a long host name asks for no width of its own, and its row keeps the actions on one line', async () => {
   vi.mocked(fetchWithAuth).mockResolvedValue({
     ok: true, status: 200,
-    json: async () => ({ data: [{ id: 'a-1', assetType: 'printer', approvalStatus: 'pending', hostname: HOST, ipAddress: '10.0.2.1', lastSeenAt: '2026-06-22T00:00:00.000Z' }] }),
+    json: async () => ({ data: [{ id: 'a-1', assetType: 'printer', approvalStatus: 'pending', hostname: HOST, ipAddress: '10.0.2.1', openPorts: [{ port: 443, service: 'https' }], lastSeenAt: '2026-06-22T00:00:00.000Z' }] }),
   } as Response);
   render(<DiscoveredAssetList />);
   const host = await screen.findByTestId('discovered-asset-host-a-1');
