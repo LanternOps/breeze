@@ -87,8 +87,9 @@ interface AuditLogViewerProps {
    * The organization record's Activity tab (#5075 W02): when set, every
    * request pins THIS org via `orgIdOverride` rather than the OrgSwitcher's
    * ambient scope, so the tab always shows the record's own activity even
-   * while the switcher points elsewhere. The hash of that page belongs to the
-   * record, so the tab keeps its filters and page to itself.
+   * while the switcher points elsewhere. Its filters and page stand in that
+   * page's hash under names of their own (`activity.page`), and the tab is its
+   * title.
    */
   orgId?: string;
 }
@@ -123,9 +124,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const [showFilters, setShowFilters] = useState(false);
   // Null until the hash is read: nothing is asked for before that.
   const [pageHash, setPageHash] = useHashState<string | null>(null, (hash) => hash);
-  const [tabHash, setTabHash] = useState('');
-  const viewKey = orgId ? tabHash : pageHash;
-  const { filters: hashFilters, page: currentPage } = useMemo(() => parseAuditHash(viewKey ?? ''), [viewKey]);
+  const keyPrefix = orgId ? 'activity.' : '';
+  const { filters: hashFilters, page: currentPage } = useMemo(() => parseAuditHash(pageHash ?? '', keyPrefix), [pageHash, keyPrefix]);
   // The hash has the user's id only; the email is kept here to name the user while the list of users is not there.
   const [pickedUser, setPickedUser] = useState<{ id: string; email: string } | null>(null);
   const activeFilters = useMemo<ActiveFilters | null>(
@@ -136,26 +136,28 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   );
   const [reload, setReload] = useState(0);
   const latestFetch = useRef(0);
+  const ownPath = useRef(typeof window === 'undefined' ? '' : window.location.pathname);
+  // An answer that arrives after the person left has nothing to say, and must not write into the address they are at now.
+  useEffect(() => () => {
+    latestFetch.current += 1;
+  }, []);
 
   const pageSize = 25;
 
   const showView = useCallback((next: AuditView, how: 'push' | 'replace' = 'push') => {
     // The same view asked for again is read again.
     setReload((n) => n + 1);
-    if (orgId) {
-      setTabHash(encodeAuditHash('', next));
-      return;
-    }
-    const hash = encodeAuditHash(window.location.hash, next);
+    const hash = encodeAuditHash(window.location.hash, next, keyPrefix);
     if (how === 'replace') replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
     else window.location.hash = hash;
     setPageHash(window.location.hash.replace(/^#/, ''));
-  }, [orgId, setPageHash]);
+  }, [keyPrefix, setPageHash]);
   const goToPage = (page: number) => showView({ filters: hashFilters, page });
 
   const fetchAuditLogs = useCallback(async ({ filters, page }: AuditView) => {
     const fetchId = ++latestFetch.current;
-    const outdated = () => fetchId !== latestFetch.current;
+    // Back shows the address of the page it goes to while this one is still on screen.
+    const outdated = () => fetchId !== latestFetch.current || window.location.pathname !== ownPath.current;
     setIsLoading(true);
     setError(null);
 
@@ -209,8 +211,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   }, [orgId, showView]);
 
   useEffect(() => {
-    if (viewKey !== null) void fetchAuditLogs({ filters: hashFilters, page: currentPage });
-  }, [fetchAuditLogs, viewKey, hashFilters, currentPage, reload]);
+    if (pageHash !== null) void fetchAuditLogs({ filters: hashFilters, page: currentPage });
+  }, [fetchAuditLogs, pageHash, hashFilters, currentPage, reload]);
 
   const handleApplyFilters = (filters: ActiveFilters) => {
     setPickedUser(filters.userId && filters.userEmail ? { id: filters.userId, email: filters.userEmail } : null);
@@ -351,16 +353,20 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     />
   );
 
+  const heading = orgId ? null : (
+    <div>
+      <h1 className="text-xl font-semibold tracking-tight">{t('audit.auditLogViewer.title')}</h1>
+      <p className="text-muted-foreground">
+        {t('audit.auditLogViewer.description')}
+      </p>
+    </div>
+  );
+
   if (isLoading) {
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('audit.auditLogViewer.title')}</h1>
-            <p className="text-muted-foreground">
-              {t('audit.auditLogViewer.description')}
-            </p>
-          </div>
+          {heading}
         </div>
         <div className="overflow-hidden rounded-lg border bg-card">
           <div className="flex h-48 items-center justify-center">
@@ -377,13 +383,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('audit.auditLogViewer.title')}</h1>
-            <p className="text-muted-foreground">
-              {t('audit.auditLogViewer.description')}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">{filterButtons}</div>
+          {heading}
+          <div className="ml-auto flex items-center gap-2">{filterButtons}</div>
         </div>
         {filterPanel}
         <ErrorState
@@ -416,13 +417,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('audit.auditLogViewer.title')}</h1>
-          <p className="text-muted-foreground">
-            {t('audit.auditLogViewer.description')}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+        {heading}
+        <div className="ml-auto flex items-center gap-2">
           {filterButtons}
           <button
             type="button"

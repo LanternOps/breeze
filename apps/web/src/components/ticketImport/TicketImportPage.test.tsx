@@ -23,7 +23,7 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 
 import TicketImportPage from './TicketImportPage';
-import { SOURCE_ID, WINDOW_ID, json, migrationWindow, sourceDetail } from './testFixtures';
+import { SOURCE_ID, WINDOW_ID, json, migrationWindow, preflight, sourceDetail } from './testFixtures';
 
 const listed = sourceDetail();
 const listedSource = Object.fromEntries(Object.entries(listed).filter(([key]) => key !== 'mappings'));
@@ -38,6 +38,7 @@ function route(over: { detail?: () => Response } = {}) {
     if (method === 'GET' && url === '/migration-windows') return json(200, { data: [migrationWindow({ status: 'closed', closedReason: 'closed_by_admin', closedAt: '2026-11-13T00:00:00.000Z' })] });
     if (method === 'GET' && url === '/partner-service-principals') return json(200, { data: [] });
     if (method === 'GET' && url === '/ticket-categories') return json(200, { data: [] });
+    if (method === 'POST' && url === `/ticket-imports/sources/${SOURCE_ID}/preflight`) return json(200, { data: preflight() });
     return json(404, { error: `unrouted ${method} ${url}` });
   });
 }
@@ -318,5 +319,61 @@ describe('TicketImportPage — the organizations could not be read', () => {
     render(<TicketImportPage />);
     await screen.findByTestId(`ticket-import-source-open-${SOURCE_ID}`);
     expect(screen.queryByTestId('ticket-import-orgs-failed')).toBeNull();
+  });
+});
+
+describe('TicketImportPage — the mappings step', () => {
+  const preflights = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/preflight'));
+  async function openMappings() {
+    setHash(`#source=${SOURCE_ID}&step=mappings`);
+    route();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (url === `/ticket-imports/sources/${SOURCE_ID}/preflight`) return json(200, { data: preflight() });
+      if (url === `/ticket-imports/sources/${SOURCE_ID}/mappings` && init?.method === 'PUT') return json(200, { data: {} });
+      return base(url, init);
+    });
+    render(<TicketImportPage />);
+    await screen.findByTestId('ticket-import-mappings-org-2');
+  }
+  const mapGlobex = () => fireEvent.change(screen.getByTestId('ticket-import-mappings-org-2'), { target: { value: '11111111-1111-4111-8111-111111111111' } });
+
+  it('a reload on it shows the mappings again', async () => {
+    await openMappings();
+    expect(preflights()).toHaveLength(1);
+    expect(screen.getByTestId('ticket-import-mappings-org-1')).toHaveValue('11111111-1111-4111-8111-111111111111');
+  });
+
+  it('asks before another step discards choices that are not saved', async () => {
+    await openMappings();
+    mapGlobex();
+    fireEvent.click(screen.getByTestId('setup-stepper-step-3'));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(window.location.hash).toBe(`#source=${SOURCE_ID}&step=mappings`);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue('11111111-1111-4111-8111-111111111111');
+    fireEvent.click(screen.getByTestId('setup-stepper-step-3'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(await screen.findByTestId('ticket-import-run-dry_run')).toBeInTheDocument();
+    expect(window.location.hash).toBe(`#source=${SOURCE_ID}&step=dry-run`);
+  });
+
+  it('asks before the page is left with them, also by a reload', async () => {
+    await openMappings();
+    const leave = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+    expect(leave()).toBe(false);
+    mapGlobex();
+    expect(leave()).toBe(true);
+  });
+
+  it('saving goes on to the next step without a question', async () => {
+    await openMappings();
+    mapGlobex();
+    await waitFor(() => expect(screen.getByTestId('ticket-import-mappings-save')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
+    expect(await screen.findByTestId('ticket-import-run-dry_run')).toBeInTheDocument();
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(window.location.hash).toBe(`#source=${SOURCE_ID}&step=dry-run`);
   });
 });

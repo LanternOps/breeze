@@ -10,10 +10,19 @@ export interface SiteHeaderOptions {
   /** Opens the Details tab. Drawn only with `sites:write`. */
   onEdit?: () => void;
   onSendMessage?: () => void;
+  /** Sends the deletion, once the header has asked. Drawn only with `sites:write`. */
+  onDelete?: () => Promise<void>;
   /** Selects the Details tab; the unsaved status is a button that calls it. */
   onOpenDetails?: () => void;
   /** The Details draft's save status: "unsaved" on every tab, "saved at" on Details only. */
   saveStatus?: { unsaved: boolean; label: string } | null;
+}
+
+/** Why the server would refuse to delete the site, or null. */
+function deleteBlockedBy(t: TFunction<'settings'>, site: SiteRecordSite): string | null {
+  if (site.deviceCount) return t('settings:organizationsPage.deleteSite.blockedMessage', { name: site.name, count: site.deviceCount });
+  if (site.removedDeviceCount) return t('settings:siteList.deleteBlockedByRemoved', { count: site.removedDeviceCount });
+  return null;
 }
 
 export const SITES_HREF = '/settings/sites';
@@ -35,7 +44,7 @@ export function siteBreadcrumbs(t: TFunction<'settings'>, site: SiteRecordSite):
 export function siteHeader(
   t: TFunction<'settings'>,
   site: SiteRecordSite,
-  { onEdit, onSendMessage, onOpenDetails, saveStatus }: SiteHeaderOptions,
+  { onEdit, onSendMessage, onDelete, onOpenDetails, saveStatus }: SiteHeaderOptions,
 ): RecordHeaderSpec<SiteRecordSite> {
   return {
     title: site.name,
@@ -66,6 +75,21 @@ export function siteHeader(
             // The button in front for a viewer who cannot edit; under More beside Edit.
             primary: true,
             testId: 'site-send-message',
+          }]
+        : []),
+      ...(onDelete
+        ? [{
+            id: 'delete',
+            label: t('settings:organizationsPage.deleteSite.title'),
+            permission: 'sites:write',
+            appliesTo: (current: SiteRecordSite) => {
+              const reason = deleteBlockedBy(t, current);
+              return reason === null ? (true as const) : { reason };
+            },
+            run: onDelete,
+            surfaces: ['record' as const],
+            confirm: 'destructive' as const,
+            confirmation: { message: t('settings:organizationsPage.deleteSite.message', { name: site.name }) },
           }]
         : []),
     ],

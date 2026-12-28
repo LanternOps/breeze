@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { FileText, Network, Package, Radar } from 'lucide-react';
+import { FileText, HardDrive, ListChecks, Network, Package, Printer, Radar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { resolveAlertTitle } from '@breeze/shared';
 import { formatDateOnly, utcDateOnly } from '@/lib/dateOnly';
@@ -18,7 +18,15 @@ import { useListFocus } from '@/components/shared/list/useListFocus';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
-import { orgConfigPolicies, orgNetworkAssets, orgNetworkMap, orgSoftwareInventory } from '@/lib/orgLinks';
+import {
+  orgBackups,
+  orgConfigPolicies,
+  orgCustomFields,
+  orgNetworkAssets,
+  orgNetworkMap,
+  orgPrinters,
+  orgSoftwareInventory,
+} from '@/lib/orgLinks';
 import { usePermissions } from '@/lib/permissions';
 import { useOrgStore } from '@/stores/orgStore';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
@@ -371,6 +379,30 @@ export default function OrgOverviewTab({
         // The map needs both grants; an entry carries one, so the other gates the href.
         href: can('topology', 'read') ? orgNetworkMap(orgId) : null,
         icon: <Network className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'printers',
+        label: t('common:nav.printers'),
+        href: orgPrinters(orgId),
+        icon: <Printer className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'backups',
+        label: t('common:nav.deviceBackup'),
+        href: orgBackups(orgId),
+        icon: <HardDrive className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'backup', action: 'read' },
+      },
+      {
+        id: 'customFields',
+        label: t('common:nav.customFields'),
+        href: orgCustomFields(orgId),
+        icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
         onClick: switchToOrgFirst,
         permission: { resource: 'devices', action: 'read' },
       },
