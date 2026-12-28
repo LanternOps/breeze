@@ -11,6 +11,7 @@ import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
 import OnboardPersonLauncher from '../aiOperator/OnboardPersonLauncher';
 import TicketAssistConversation from './TicketAssistConversation';
 import type { TicketAssistInfo, TicketDetail } from './ticketConfig';
+import { EntityLink } from '../shared/EntityLink';
 import { StateRegion } from '../shared/states/StateRegion';
 import { contactRequesterValue, useTicketRequesters } from '../../lib/ticketRequesters';
 import TicketRequesterOptions, { TicketRequesterFailures } from './TicketRequesterOptions';
@@ -229,6 +230,11 @@ export default function TicketRequesterBlock({ ticket, merged, canEdit, canWrite
             )}
             {!ticket.submitterEmail && (
               <p className="text-xs text-muted-foreground" data-testid="ticket-workbench-requester-no-email">{t('ticketFocus.requester.noEmail')}</p>
+            )}
+            {/* A contact has no page of its own: the link names the list it opens. */}
+            {ticket.requesterContactId && ticket.orgName && (
+              <EntityLink kind="org" id={ticket.orgId} hash="contacts" name={t('ticketWorkbench.requester.contactsOf', { org: ticket.orgName })}
+                tone="muted" className="text-xs" testId="ticket-workbench-requester-contacts" />
             )}
           </div>
           {canEdit && <button

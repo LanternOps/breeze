@@ -834,6 +834,7 @@
     },
     "requester": {
       "label": "İstek Sahibi",
+      "contactsOf": "{{org}} kişileri",
       "someoneElse": "Başka biri…",
       "nameAria": "Talep edenin adı",
       "emailPlaceholder": "E-posta (isteğe bağlı)",

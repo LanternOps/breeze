@@ -328,3 +328,20 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
     expect(line.className).toContain('break-words');
   });
 });
+
+describe('the way to the requester', () => {
+  const show = (over: object) => render(
+    <TicketRequesterBlock ticket={{ ...(ticket(null) as object), orgName: 'Contoso', ...over } as never} merged={false} canEdit canWriteOrg callerRevision={0}
+      onCallerChanged={vi.fn()} onSave={vi.fn()} onContactConfirmed={vi.fn()} />,
+  );
+
+  it('a requester who is a contact has a link to the contacts of the organization', () => {
+    show({});
+    expect(screen.getByRole('link', { name: 'Contacts of Contoso' })).toHaveAttribute('href', '/organizations/org-1#contacts');
+  });
+
+  it('a typed requester is no contact: no link', () => {
+    show({ requesterContactId: null });
+    expect(screen.queryByTestId('ticket-workbench-requester-contacts')).toBeNull();
+  });
+});

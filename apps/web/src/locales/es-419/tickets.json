@@ -834,6 +834,7 @@
     },
     "requester": {
       "label": "Solicitante",
+      "contactsOf": "Contactos de {{org}}",
       "someoneElse": "Alguien más…",
       "nameAria": "Nombre del solicitante",
       "emailPlaceholder": "Correo electrónico (opcional)",
