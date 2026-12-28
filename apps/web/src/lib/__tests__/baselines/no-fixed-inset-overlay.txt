@@ -20,8 +20,6 @@ components/devices/DeviceSoftwareInventory.tsx
 components/devices/RmmCustomFieldImport.tsx
 components/discovery/NetworkTopologyMap.tsx
 components/fleet/FleetOrchestrationPage.tsx
-components/integrations/BackupProvidersIntegration.tsx
-components/integrations/EdrProvidersIntegration.tsx
 components/layout/CommandPalette.tsx
 components/layout/Header.tsx
 components/layout/Sidebar.tsx
