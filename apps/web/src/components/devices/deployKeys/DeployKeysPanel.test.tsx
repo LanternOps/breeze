@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { fetchMock, mintMock, toastMock, tierMock, authUser } = vi.hoisted(() => ({
@@ -133,6 +133,30 @@ describe('DeployKeysPanel — list', () => {
     expect(row.textContent).toContain('203.0.113.0/24');
     expect(screen.getByTestId('deploy-keys-usage').textContent).toContain('3 of 50');
     expect(screen.getByTestId('deploy-key-switch-state').textContent).toContain('On');
+  });
+
+  it('links the number of waiting devices to the list of exactly those', async () => {
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing({ deployKeys: [keyRow({ name: 'Front desk, new' }), keyRow({ id: OLD_KEY, name: 'Warehouse', parkedCount: 0 })] })) });
+    render(<DeployKeysPanel />);
+    const cell = await screen.findByTestId(`deploy-key-parked-${KEY}`);
+    const link = within(cell).getByRole('link', { name: 'Show the 3 waiting devices enrolled with “Front desk, new”' });
+    expect(link).toHaveTextContent(/^3$/);
+    expect(link).toHaveAttribute('href', '#parkedKey=Front%20desk%2C%20new');
+    expect(cell.textContent).toBe('3 / 10');
+    // Nothing waits under the other key: nothing to open.
+    expect(within(screen.getByTestId(`deploy-key-parked-${OLD_KEY}`)).queryByRole('link')).toBeNull();
+  });
+
+  // The list knows only the name of a device's key, and a rotated key keeps its name.
+  it('does not link a number when devices of another key with the same name wait too', async () => {
+    const both = (parkedCount: number) => listing({ deployKeys: [keyRow(), keyRow({ id: OLD_KEY, status: 'revoked', parkedCount })] });
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, both(2)) });
+    const { unmount } = render(<DeployKeysPanel />);
+    expect(within(await screen.findByTestId(`deploy-key-parked-${KEY}`)).queryByRole('link')).toBeNull();
+    unmount();
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, both(0)) });
+    render(<DeployKeysPanel />);
+    expect(within(await screen.findByTestId(`deploy-key-parked-${KEY}`)).getByRole('link')).toBeInTheDocument();
   });
 
   it('labels expired and revoked keys, and a key with no source networks as any network', async () => {

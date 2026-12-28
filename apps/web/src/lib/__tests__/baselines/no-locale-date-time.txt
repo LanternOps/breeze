@@ -8,8 +8,6 @@ components/billing/InvoiceSendComposer.tsx
 components/callerVerification/TicketVerificationBadge.tsx
 components/callerVerification/VerificationStatus.tsx
 components/devices/CustomFieldImportPreviewTable.tsx
-components/devices/DeviceBootPerformanceTab.tsx
-components/devices/DeviceInfoTab.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx

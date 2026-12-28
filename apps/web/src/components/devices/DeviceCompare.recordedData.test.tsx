@@ -450,11 +450,11 @@ describe('choosing devices', () => {
       })
       : answer(input, init)));
     open('');
-    const row = async (name: string) => (await screen.findByText(name)).closest('button')!;
-    expect(await row('one')).toHaveTextContent(/^oneOnlinemacOS · Main siteAdd$/);
-    expect(await row('two')).toHaveTextContent(/^twoOnlineLinuxAdd$/);
-    expect(await row('three')).toHaveTextContent(/^threeOnlineMain siteAdd$/);
-    expect(await row('four')).toHaveTextContent(/^fourOnlineAdd$/);
+    const row = async (name: string) => (await screen.findByText(name)).closest('label')!;
+    expect(await row('one')).toHaveTextContent(/^onemacOS · Main siteOnline$/);
+    expect(await row('two')).toHaveTextContent(/^twoLinuxOnline$/);
+    expect(await row('three')).toHaveTextContent(/^threeMain siteOnline$/);
+    expect(await row('four')).toHaveTextContent(/^fourOnline$/);
   });
 
   it('chooses no device by itself when the address names none', async () => {
@@ -467,7 +467,7 @@ describe('choosing devices', () => {
   it('reads only the added device when a third is chosen', async () => {
     open('a,b');
     await settled();
-    fireEvent.click(screen.getByRole('button', { name: /charlie/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /charlie/ }));
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'charlie' }).length).toBeGreaterThan(0));
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/devices/a')).toHaveLength(1);
   });
@@ -479,7 +479,7 @@ it('reads older device answers again when a device is added, so that one range f
   const later = Date.now() + 70 * MINUTE;
   vi.spyOn(Date, 'now').mockReturnValue(later);
   answers['/devices/a'] = detail('a', { recentMetrics: [{ ...sample(0, 64), timestamp: new Date(later - MINUTE).toISOString() }] });
-  fireEvent.click(screen.getByRole('button', { name: /charlie/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /charlie/ }));
   await waitFor(() => expect(drawn()).toEqual({ alpha: [[64]] }));
 });
 
@@ -581,10 +581,62 @@ describe('exports', () => {
   });
 });
 
+describe('the device picker', () => {
+  const page = (rows: unknown[], hasMore = false) => ({
+    data: rows, page: { nextCursor: hasMore ? 'next' : null, returned: rows.length, total: 60, hasMore, observedAt: at(0) },
+  });
+  const choice = (id: string) => ({ id, hostname: id, displayName: null, osType: 'linux', status: 'online', siteId: null, siteName: null });
+  const optionsAnswer = (body: (query: URLSearchParams) => unknown) => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/devices/options?')
+      ? reply(body(new URLSearchParams(String(input).split('?')[1]))) : answer(input, init)));
+  };
+
+  it('offers the devices after the first page too', async () => {
+    optionsAnswer((query) => (query.get('cursor') ? page([choice('last-one')]) : page([choice('first-one')], true)));
+    open('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('checkbox', { name: /last-one/ })).toBeInTheDocument();
+  });
+
+  it('compares a chosen device that the list does not offer, without an error', async () => {
+    optionsAnswer(() => page([choice('a')]));
+    open('a,b');
+    await settled();
+    expect(within(screen.getAllByRole('table')[0]!).getAllByRole('columnheader').map((cell) => cell.textContent).join()).toContain('bravo');
+    expect(await screen.findByRole('checkbox', { name: /^a/ })).toBeChecked();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('counts a chosen device that the list does not offer toward the four', async () => {
+    optionsAnswer(() => page([choice('one')]));
+    open('a,b,c,d');
+    expect(await screen.findByRole('checkbox', { name: /^one.*Limit reached/ })).toBeDisabled();
+  });
+
+  it('takes four devices and says why there is no fifth', async () => {
+    optionsAnswer(() => page(['one', 'two', 'three', 'four', 'five'].map(choice)));
+    open('');
+    for (const name of ['one', 'two', 'three', 'four']) fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`^${name}`) }));
+    expect(screen.getByRole('checkbox', { name: /^five.*Limit reached/ })).toBeDisabled();
+    await waitFor(() => expect(window.location.hash).toBe('#ids=one,two,three,four'));
+  });
+
+  it('keeps the search box and the comparison while a search reads again after no match', async () => {
+    optionsAnswer((query) => page(query.get('search') === 'zz' ? [] : ['a', 'b'].map(choice)));
+    open('');
+    const box = await screen.findByRole('searchbox');
+    fireEvent.change(box, { target: { value: 'zz' } });
+    await screen.findByText('No devices found.');
+    fireEvent.change(box, { target: { value: 'z' } });
+    expect(screen.getByRole('searchbox')).toBe(box);
+  });
+});
+
 it('the device picker shows a device whose maintenance lease runs as in maintenance', async () => {
   open('');
   const badge = await screen.findByText('Maintenance');
-  expect(badge.closest('button')).toHaveTextContent(NAMES.c!);
+  expect(badge.closest('label')).toHaveTextContent(NAMES.c!);
   expect(screen.getAllByText('Online')).toHaveLength(2);
 });
 

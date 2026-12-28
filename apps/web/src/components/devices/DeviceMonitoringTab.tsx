@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import '../../lib/i18n';
 
@@ -30,7 +32,7 @@ export interface DeviceEffectiveMonitorRow {
 
 type DeviceMonitoringTabProps = {
   deviceId: string;
-  /** Displayed in the reset-escalation confirmation; falls back to the device id when omitted. */
+  /** Named beside the monitor in the reset-escalation confirmation; falls back to the device id when omitted. */
   deviceName?: string;
   timezone?: string;
 };
@@ -49,7 +51,12 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
   const [rows, setRows] = useState<DeviceEffectiveMonitorRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [resetting, setResetting] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+  // The monitor whose escalation the open question would reset.
+  const [asked, setAsked] = useState<DeviceEffectiveMonitorRow | null>(null);
+  // UX gate only: the reset route asks for alerts:write.
+  const { can } = usePermissions();
+  const canReset = can('alerts', 'write');
   // Guards against a slow earlier read overwriting a newer one (device switch
   // or a Refresh racing a post-reset reload).
   const generation = useRef(0);
@@ -80,8 +87,7 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
   }, [load]);
 
   const reset = async (row: DeviceEffectiveMonitorRow) => {
-    if (!window.confirm(t('monitoring:activity.reset.confirm', { device: deviceName ?? deviceId }))) return;
-    setResetting(row.monitorId);
+    setResetting(true);
     try {
       await runAction({
         request: () =>
@@ -89,12 +95,13 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
         successMessage: t('monitoring:activity.reset.success'),
         errorFallback: t('monitoring:activity.reset.error'),
       });
+      setAsked(null);
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('monitoring:activity.reset.error') });
     } finally {
-      setResetting(null);
+      setResetting(false);
     }
   };
 
@@ -188,12 +195,12 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
                     <span className="block text-xs text-muted-foreground">
                       {t(/* i18n-dynamic */ `monitoring:activity.responses.${row.responsesPaused ? 'paused' : 'active'}`)}
                     </span>
-                    {(row.escalatedAt || row.responsesPaused) && (
+                    {canReset && (row.escalatedAt || row.responsesPaused) && (
                       <button
                         type="button"
                         data-testid={`device-monitor-reset-${row.monitorId}`}
-                        disabled={resetting !== null}
-                        onClick={() => void reset(row)}
+                        disabled={resetting}
+                        onClick={() => setAsked(row)}
                         className="mt-1 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
                       >
                         {t('monitoring:activity.reset.button')}
@@ -206,6 +213,18 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={asked !== null}
+        onClose={() => setAsked(null)}
+        onConfirm={() => asked && void reset(asked)}
+        title={t('monitoring:activity.reset.button')}
+        message={t('monitoring:device.resetConfirm', { monitor: asked?.name ?? '', device: deviceName ?? deviceId })}
+        confirmLabel={t('monitoring:activity.reset.button')}
+        isLoading={resetting}
+        variant="warning"
+        confirmTestId="device-monitor-reset-confirm"
+      />
     </section>
   );
 }

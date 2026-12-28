@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Todos los estados excepto descartadas",
+    "anySeverity": "Todas las gravedades",
+    "severityNotAllowed": "El enlace pide una sola gravedad. Tu rol no puede filtrar por gravedad, por lo que se muestran todas.",
     "failedToFetchAlertHistory": "No se pudo recuperar el historial de alertas",
     "from": "Desde",
     "loadingAlertHistory": "Cargando historial de alertas...",
@@ -791,21 +793,16 @@
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "No se pudieron cargar los detalles del dispositivo",
-    "loadingDevices": "Cargando dispositivos...",
     "deviceComparison": "Comparación de dispositivos",
     "exportPdf": "Exportar PDF",
     "pdfWindowBlocked": "El navegador bloqueó la ventana con el PDF. Permita las ventanas emergentes de este sitio y exporte de nuevo.",
     "exportCsv": "Exportar CSV",
     "linkCopied": "Enlace copiado",
     "shareLink": "Compartir enlace",
-    "failedToLoadDevices2": "No se pudieron cargar los dispositivos.",
     "retry": "Reintentar",
     "selectDevices24": "Seleccionar dispositivos (2-4)",
     "chooseTheDevicesYouWantTo": "Elija los dispositivos que desea comparar. Las URL que se pueden compartir se actualizan automáticamente.",
-    "searchByHostname": "Buscar por nombre de host",
-    "noDevicesMatchYourSearch": "Ningún dispositivo coincide con su búsqueda.",
     "limitReached": "Límite alcanzado",
-    "add": "Agregar",
     "selectedDevices": "Dispositivos seleccionados",
     "clearAll": "Borrar todo",
     "selectAtLeastTwoDevicesTo": "Seleccione al menos dos dispositivos para comenzar a comparar.",
@@ -2478,6 +2475,7 @@
       "writeOps": "Operaciones de escritura"
     },
     "loading": "Cargando gráficos de rendimiento...",
+    "loadError": "No se pudieron cargar los datos de rendimiento.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Disco",
@@ -2489,12 +2487,26 @@
     },
     "networkBandwidth": "Ancho de banda de red",
     "title": "Gráficos de rendimiento",
-    "noSamples": "Sin muestras en las últimas {{range}}",
+    "noSamples": {
+      "24h": "Sin muestras en las últimas 24 horas",
+      "7d": "Sin muestras en los últimos 7 días",
+      "30d": "Sin muestras en los últimos 30 días"
+    },
+    "range": {
+      "24h": "24 h",
+      "7d": "7 días",
+      "30d": "30 días"
+    },
     "offlineSince": "Dispositivo sin conexión · visto por última vez {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Almacenamiento",
     "rangeAll": "Todo",
+    "range": {
+      "30d": "30 días",
+      "90d": "90 días",
+      "1y": "1 año"
+    },
     "rangeAria": "Rango del historial de almacenamiento",
     "usedFree": "{{used}} usados · {{free}} libres",
     "usedFreeAsOf": "{{used}} usados · {{free}} libres · al {{date}}",
@@ -4532,11 +4544,14 @@
     "refresh": "Actualizar",
     "batchGone_one": "{{count}} de los dispositivos elegidos ya no espera asignación.",
     "batchGone_other": "{{count}} de los dispositivos elegidos ya no esperan asignación.",
+    "onlyOfKey": "Solo se muestran los dispositivos inscritos con la clave «{{name}}».",
+    "showAll": "Mostrar todos los dispositivos",
     "bulkAssign": "Asignar seleccionados ({{count}})",
     "reportedCaption": "El nombre de host, el sistema operativo, el número de serie, la dirección MAC y el modelo los informa cada dispositivo y no están verificados.",
     "loading": "Cargando dispositivos…",
     "loadFailed": "No se pudieron cargar los dispositivos sin asignar.",
     "empty": "No hay dispositivos esperando asignación.",
+    "noneOfKey": "Ningún dispositivo inscrito con la clave «{{name}}» espera asignación.",
     "emptyNext": "Un dispositivo aparece aquí cuando se inscribe con una clave de implementación. Cree una clave, inclúyala en una imagen de equipo y asigne después los dispositivos que lleguen.",
     "emptyNextTechnician": "Un dispositivo aparece aquí cuando se inscribe con una de las claves de implementación de su partner. Un administrador completo del partner gestiona las claves.",
     "openDeployKeys": "Abrir claves de implementación",
@@ -4573,6 +4588,8 @@
     "loadFailed": "No se pudieron cargar las claves de implementación.",
     "onlyNamed": "Solo se muestran las claves con el nombre «{{name}}».",
     "showAll": "Mostrar todas las claves",
+    "showParked_one": "Mostrar el {{count}} dispositivo en espera inscrito con «{{name}}»",
+    "showParked_other": "Mostrar los {{count}} dispositivos en espera inscritos con «{{name}}»",
     "rotatedSuccessor": "Sucesora de rotación",
     "neverUsed": "Nunca usada",
     "anySource": "Cualquier red",

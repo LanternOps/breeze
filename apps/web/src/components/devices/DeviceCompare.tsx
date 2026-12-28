@@ -1,8 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
-  Search,
   X,
-  Check,
   FileDown,
   FileText,
   Share2,
@@ -26,6 +24,7 @@ import { formatNumber } from "@/lib/i18n/format";
 import type { DeviceStatus, OSType } from "./deviceTypes";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
@@ -59,8 +58,6 @@ import {
 import { buildCsv, buildPdfHtml, type ReportSection } from './deviceCompareExport';
 import { useDeviceReads } from './useDeviceReads';
 import { DeviceMenuOnDemand } from './DeviceMenu';
-import { STATUS_ROLE } from './DeviceRecordHeader';
-import { STATUS_PILL } from '../billing/shared/statusPillRoles';
 
 type DeviceCompareProps = {
   timezone?: string;
@@ -79,6 +76,8 @@ const METRIC_KEYS: readonly MetricKey[] = ["cpu", "ram", "disk"];
 const DEFAULT_METRIC: MetricKey = "cpu";
 const DEFAULT_RANGE: TimeRange = "6h";
 
+/** The most devices one comparison takes. */
+const MAX_DEVICES = 4;
 const MAX_READ_AGE_MS = 5 * 60 * 1000;
 
 const formatPercent = (value: number) =>
@@ -210,24 +209,23 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     search: query,
     includeIds: selectedIds,
   });
-  // Only what the option holds: the list carries no version, and a device can lack a system or a site.
-  const availableDevices = useMemo(() => deviceOptions.options.map((device) => ({
-    id: device.id,
-    hostname: device.displayName ?? device.hostname,
-    os: !device.osType || device.osType === 'unknown' ? null : device.osType,
-    status: shownDeviceStatus({ status: device.status as DeviceStatus, maintenanceUntil: device.maintenanceUntil }),
-    siteName: device.siteName,
-  })), [deviceOptions.options]);
+  // A device in a running maintenance lease is shown as such, as in the Devices list.
+  const pickerResult = {
+    ...deviceOptions,
+    options: deviceOptions.options.map((device) => ({
+      ...device,
+      status: shownDeviceStatus({ status: device.status as DeviceStatus, maintenanceUntil: device.maintenanceUntil }),
+    })),
+  };
 
   // Use provided timezone or browser default
   const effectiveTimezone =
     timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  const filteredDevices = availableDevices;
-
-  const nameOf = (id: string) =>
-    availableDevices.find((device) => device.id === id)?.hostname ??
-    `${t("deviceCompare.values.device")} ${id}`;
+  const nameOf = (id: string) => {
+    const option = deviceOptions.options.find((device) => device.id === id);
+    return option ? option.displayName?.trim() || option.hostname : `${t("deviceCompare.values.device")} ${id}`;
+  };
   const osLabel = (os: string) => osLabels[os as OSType] ?? os;
 
   // Only devices that were read are compared; the rest are named above the comparison.
@@ -245,7 +243,6 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   }, [selectedIds, deviceReads.get]);
 
   const canCompare = devices.length >= 2;
-  const selectionLimitReached = selectedIds.length >= 4;
 
   // The comparison lives in the hash: `#ids=<id>,<id>&metric=ram&range=24h`.
   // An older link names its devices in the query string, which is still read.
@@ -254,7 +251,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     const adopt = () => {
       const { ids, metric, range } = parseHashGrammar(window.location.hash, []).params;
       const named = ids ?? new URLSearchParams(window.location.search).get("ids")?.split(",") ?? [];
-      setSelectedIds([...new Set(named.map((id) => id.trim()).filter(Boolean))].slice(0, 4));
+      setSelectedIds([...new Set(named.map((id) => id.trim()).filter(Boolean))].slice(0, MAX_DEVICES));
       setMetricKey(METRIC_KEYS.find((key) => key === metric?.[0]) ?? DEFAULT_METRIC);
       setTimeRange(TIME_RANGES.find((key) => key === range?.[0]) ?? DEFAULT_RANGE);
       setAdopted(true);
@@ -282,15 +279,9 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       .filter((device) => Date.now() - device.readAt > MAX_READ_AGE_MS)
       .forEach((device) => deviceReads.retry(device.id));
 
-  const handleToggleDevice = (id: string) => {
-    if (!selectedIds.includes(id)) refreshOldReads();
-    setSelectedIds((prev) => {
-      if (prev.includes(id)) {
-        return prev.filter((existing) => existing !== id);
-      }
-      if (prev.length >= 4) return prev;
-      return [...prev, id];
-    });
+  const handleSelection = (ids: string[]) => {
+    if (ids.some((id) => !selectedIds.includes(id))) refreshOldReads();
+    setSelectedIds(ids.slice(0, MAX_DEVICES));
   };
 
   const handleClear = () => {
@@ -601,19 +592,6 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     });
   };
 
-  if (deviceOptions.state === 'loading' && deviceOptions.options.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {t("deviceCompare.loadingDevices")}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -671,24 +649,6 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
         </div>
       </Dialog>
 
-      {deviceOptions.state === 'error' && (
-        <div className="flex items-center justify-between rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>
-              {t("deviceCompare.failedToLoadDevices2")} {deviceOptions.error?.message}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={deviceOptions.retry}
-            className="shrink-0 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-medium hover:bg-destructive/10"
-          >
-            {t("deviceCompare.retry")}{" "}
-          </button>
-        </div>
-      )}
-
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-4 lg:max-w-xl">
@@ -700,80 +660,17 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                 {t("deviceCompare.chooseTheDevicesYouWantTo")}{" "}
               </p>
             </div>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="search"
-                placeholder={t("deviceCompare.searchByHostname")}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              />
-            </div>
-            <div className="max-h-72 space-y-2 overflow-auto pr-1">
-              {filteredDevices.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {t("deviceCompare.noDevicesMatchYourSearch")}
-                </p>
-              ) : (
-                filteredDevices.map((device) => {
-                  const isSelected = selectedIds.includes(device.id);
-                  const disabled = !isSelected && selectionLimitReached;
-
-                  return (
-                    <button
-                      key={device.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => handleToggleDevice(device.id)}
-                      className={`flex w-full items-center justify-between rounded-md border p-3 text-left transition ${
-                        isSelected
-                          ? "border-primary/50 bg-primary/5"
-                          : "border-muted hover:border-primary/30 hover:bg-muted/40"
-                      } ${disabled ? "opacity-50" : ""}`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div
-                          className={`mt-1 h-2.5 w-2.5 rounded-full ${
-                            device.status === "online"
-                              ? "bg-green-500"
-                              : device.status === "maintenance"
-                                ? "bg-yellow-500"
-                                : "bg-red-500"
-                          }`}
-                        />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium">
-                              {device.hostname}
-                            </span>
-                            <span className={`rounded-full border px-2 py-0.5 text-xs ${STATUS_PILL[STATUS_ROLE[device.status]]}`}>
-                              {t(/* i18n-dynamic */ `deviceList.statuses.full.${device.status}`)}
-                            </span>
-                          </div>
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {[device.os && osLabel(device.os), device.siteName]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </div>
-                        </div>
-                      </div>
-                      {isSelected ? (
-                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                          <Check className="h-4 w-4" />
-                        </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          {disabled
-                            ? t("deviceCompare.limitReached")
-                            : t("deviceCompare.add")}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })
-              )}
-            </div>
+            <DeviceOptionPicker
+              result={pickerResult}
+              selectedIds={selectedIds}
+              onSelectedIdsChange={handleSelection}
+              search={query}
+              onSearchChange={setQuery}
+              maxSelected={MAX_DEVICES}
+              limitText={t("deviceCompare.limitReached")}
+              showSite
+              showUnresolved={false}
+            />
           </div>
 
           <div className="w-full space-y-4 lg:max-w-sm">
@@ -829,7 +726,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleToggleDevice(id)}
+                        onClick={() => setSelectedIds((prev) => prev.filter((other) => other !== id))}
                         className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                         aria-label={t("deviceCompare.removeDevice", {
                           hostname: name,

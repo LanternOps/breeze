@@ -1,8 +1,19 @@
 /** Props shared by the table and card renderings of one list page. */
+import type { ReactNode } from 'react';
 import type { ListQueryState } from './types';
 import type { PageSelectionState } from './useListSelection';
 
 export type ListSort = NonNullable<ListQueryState['sort']>;
+
+/** The mark of a ticked card: a phone card, or a card of the grid. */
+export const TICKED_CARD_CLASS = 'ring-2 ring-primary/40';
+
+/** What a list's own body (`renderBody`) needs to draw the selection. */
+export interface BodyRowSelection<Row> {
+  /** The row's checkbox. */
+  box(row: Row): ReactNode;
+  isTicked(row: Row): boolean;
+}
 
 /** What a rendering needs from the list's selection to draw and toggle checkboxes. */
 export interface ListRowSelection<Row> {

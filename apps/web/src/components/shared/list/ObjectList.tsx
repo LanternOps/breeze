@@ -12,11 +12,12 @@ import { ListCards } from './ListCards';
 import { ListPager } from './ListPager';
 import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState } from './ListStates';
 import { ListTable, resolveColumns } from './ListTable';
+import { SelectPageBox, SelectRowBox } from './SelectBoxes';
 import { StateRegion } from '../states/StateRegion';
 import type { LegacyFilterKeys } from '../filter/legacyFilterKeys';
 import type { SetListFilter } from '../filter/types';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
-import type { ListSort } from './parts';
+import type { BodyRowSelection, ListSort } from './parts';
 import type {
   ArrangedRow,
   ListColumn,
@@ -137,9 +138,11 @@ export interface ObjectListProps<Row, Q = unknown> {
   selectionKey?: string;
   /**
    * Draws the page's rows instead of the table (a grid of cards): the same
-   * source, page, states and pager; no row checkboxes.
+   * source, page, states, pager and selection. `selection` gives a row's
+   * checkbox, to be drawn beside its card, and whether it is ticked; absent
+   * when the list takes no selection.
    */
-  renderBody?(rows: Row[]): ReactNode;
+  renderBody?(rows: Row[], selection?: BodyRowSelection<Row>): ReactNode;
   /**
    * Enter from a row (its checkbox, or anything focusable with no Enter of its
    * own) opens the row, as clicking its name does (`useRovingRows`). For lists
@@ -586,7 +589,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onTogglePage: () => selection.togglePage(drawnRows),
     rowLabel,
   };
-  // What the table and cards draw checkboxes from; none when the list takes no selection.
+  // What the table, the cards and `renderBody` draw checkboxes from; none when the list takes no selection.
   const drawnSelection = rowSelection ? listSelection : undefined;
 
   const rowLayout = layoutById ? (row: Row) => layoutById.get(getRowId(row)) : undefined;
@@ -709,7 +712,19 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             testId={`${testId}-state`}
           />
         ) : renderBody ? (
-          renderBody(drawnRows)
+          <div className="space-y-3">
+            {drawnSelection && <SelectPageBox selection={drawnSelection} testId={`${testId}-body-select-page`} />}
+            {renderBody(
+              drawnRows,
+              drawnSelection && {
+                isTicked: (row) => drawnSelection.isSelected(getRowId(row)),
+                box: (row) => {
+                  const id = getRowId(row);
+                  return <SelectRowBox row={row} id={id} selection={drawnSelection} testId={`${testId}-body-select-${id}`} />;
+                },
+              },
+            )}
+          </div>
         ) : (
           <ListTable
             label={label}

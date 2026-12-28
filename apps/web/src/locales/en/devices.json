@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Every status except dismissed",
+    "anySeverity": "Every severity",
+    "severityNotAllowed": "The link asks for one severity. Your role cannot filter by severity, so all of them are shown.",
     "failedToFetchAlertHistory": "Failed to fetch alert history",
     "from": "From",
     "loadingAlertHistory": "Loading alert history...",
@@ -791,21 +793,16 @@
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "Failed to load device details",
-    "loadingDevices": "Loading devices...",
     "deviceComparison": "Device Comparison",
     "exportPdf": "Export PDF",
     "pdfWindowBlocked": "The browser blocked the window with the PDF. Allow pop-ups for this site and export again.",
     "exportCsv": "Export CSV",
     "linkCopied": "Link copied",
     "shareLink": "Share link",
-    "failedToLoadDevices2": "Failed to load devices.",
     "retry": "Retry",
     "selectDevices24": "Select devices (2-4)",
     "chooseTheDevicesYouWantTo": "Choose the devices you want to compare. Shareable URLs update automatically.",
-    "searchByHostname": "Search by hostname",
-    "noDevicesMatchYourSearch": "No devices match your search.",
     "limitReached": "Limit reached",
-    "add": "Add",
     "selectedDevices": "Selected devices",
     "clearAll": "Clear all",
     "selectAtLeastTwoDevicesTo": "Select at least two devices to start comparing.",
@@ -2478,6 +2475,7 @@
       "writeOps": "Write Ops"
     },
     "loading": "Loading performance graphs...",
+    "loadError": "The performance data could not be loaded.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Disk",
@@ -2489,12 +2487,26 @@
     },
     "networkBandwidth": "Network Bandwidth",
     "title": "Performance Graphs",
-    "noSamples": "No samples in the last {{range}}",
+    "noSamples": {
+      "24h": "No samples in the last 24 hours",
+      "7d": "No samples in the last 7 days",
+      "30d": "No samples in the last 30 days"
+    },
+    "range": {
+      "24h": "24h",
+      "7d": "7d",
+      "30d": "30d"
+    },
     "offlineSince": "Device offline · last seen {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Storage",
     "rangeAll": "All",
+    "range": {
+      "30d": "30d",
+      "90d": "90d",
+      "1y": "1y"
+    },
     "rangeAria": "Storage history range",
     "usedFree": "{{used}} used · {{free}} free",
     "usedFreeAsOf": "{{used}} used · {{free}} free · as of {{date}}",
@@ -4532,11 +4544,14 @@
     "refresh": "Refresh",
     "batchGone_one": "{{count}} of the chosen devices is no longer waiting for assignment.",
     "batchGone_other": "{{count}} of the chosen devices are no longer waiting for assignment.",
+    "onlyOfKey": "Shows only the devices enrolled with the key “{{name}}”.",
+    "showAll": "Show all devices",
     "bulkAssign": "Assign selected ({{count}})",
     "reportedCaption": "Hostname, operating system, serial number, MAC address and model are reported by each device and are not verified.",
     "loading": "Loading devices…",
     "loadFailed": "Could not load unassigned devices.",
     "empty": "No devices are waiting for assignment.",
+    "noneOfKey": "No device enrolled with the key “{{name}}” is waiting for assignment.",
     "emptyNext": "A device appears here when it enrolls with a deploy key. Create a key, put it in a machine image, then assign the devices that arrive.",
     "emptyNextTechnician": "A device appears here when it enrolls with one of your partner's deploy keys. A full partner administrator manages the keys.",
     "openDeployKeys": "Open deploy keys",
@@ -4573,6 +4588,8 @@
     "loadFailed": "Could not load deploy keys.",
     "onlyNamed": "Shows only the keys named “{{name}}”.",
     "showAll": "Show all keys",
+    "showParked_one": "Show the {{count}} waiting device enrolled with “{{name}}”",
+    "showParked_other": "Show the {{count}} waiting devices enrolled with “{{name}}”",
     "rotatedSuccessor": "Rotation successor",
     "neverUsed": "Never used",
     "anySource": "Any network",

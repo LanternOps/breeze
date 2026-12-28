@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Tutti gli stati tranne ignorati",
+    "anySeverity": "Tutte le gravità",
+    "severityNotAllowed": "Il link richiede una sola gravità. Il tuo ruolo non può filtrare per gravità, quindi vengono mostrate tutte.",
     "failedToFetchAlertHistory": "Impossibile recuperare la cronologia degli avvisi",
     "from": "Dal",
     "loadingAlertHistory": "Caricamento della cronologia degli avvisi...",
@@ -791,21 +793,16 @@
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "Impossibile caricare i dettagli del dispositivo",
-    "loadingDevices": "Caricamento dispositivi...",
     "deviceComparison": "Confronto dei dispositivi",
     "exportPdf": "Esporta PDF",
     "pdfWindowBlocked": "Il browser ha bloccato la finestra con il PDF. Consenti i popup per questo sito ed esporta di nuovo.",
     "exportCsv": "Esporta CSV",
     "linkCopied": "Link copiato",
     "shareLink": "Condividi link",
-    "failedToLoadDevices2": "Impossibile caricare i dispositivi.",
     "retry": "Riprova",
     "selectDevices24": "Seleziona i dispositivi (2-4)",
     "chooseTheDevicesYouWantTo": "Scegli i dispositivi da confrontare. Gli URL condivisibili si aggiornano automaticamente.",
-    "searchByHostname": "Cerca per nome host",
-    "noDevicesMatchYourSearch": "Nessun dispositivo corrisponde alla tua ricerca.",
     "limitReached": "Limite raggiunto",
-    "add": "Aggiungi",
     "selectedDevices": "Dispositivi selezionati",
     "clearAll": "Cancella tutto",
     "selectAtLeastTwoDevicesTo": "Seleziona almeno due dispositivi per iniziare il confronto.",
@@ -2478,6 +2475,7 @@
       "writeOps": "Operazioni di scrittura"
     },
     "loading": "Caricamento dei grafici delle prestazioni...",
+    "loadError": "Impossibile caricare i dati sulle prestazioni.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Disco",
@@ -2489,12 +2487,26 @@
     },
     "networkBandwidth": "Larghezza di banda di rete",
     "title": "Grafici delle prestazioni",
-    "noSamples": "Nessun campione nelle ultime {{range}}",
+    "noSamples": {
+      "24h": "Nessun campione nelle ultime 24 ore",
+      "7d": "Nessun campione negli ultimi 7 giorni",
+      "30d": "Nessun campione negli ultimi 30 giorni"
+    },
+    "range": {
+      "24h": "24 ore",
+      "7d": "7 giorni",
+      "30d": "30 giorni"
+    },
     "offlineSince": "Dispositivo offline · ultimo contatto {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Archiviazione",
     "rangeAll": "Tutto",
+    "range": {
+      "30d": "30 giorni",
+      "90d": "90 giorni",
+      "1y": "1 anno"
+    },
     "rangeAria": "Intervallo della cronologia dello spazio su disco",
     "usedFree": "{{used}} usati · {{free}} liberi",
     "usedFreeAsOf": "{{used}} usati · {{free}} liberi · al {{date}}",
@@ -4532,11 +4544,14 @@
     "refresh": "Aggiorna",
     "batchGone_one": "{{count}} dei dispositivi scelti non è più in attesa di assegnazione.",
     "batchGone_other": "{{count}} dei dispositivi scelti non sono più in attesa di assegnazione.",
+    "onlyOfKey": "Sono mostrati solo i dispositivi registrati con la chiave “{{name}}”.",
+    "showAll": "Mostra tutti i dispositivi",
     "bulkAssign": "Assegna selezionati ({{count}})",
     "reportedCaption": "Nome host, sistema operativo, numero di serie, indirizzo MAC e modello sono dichiarati da ciascun dispositivo e non sono verificati.",
     "loading": "Caricamento dei dispositivi…",
     "loadFailed": "Impossibile caricare i dispositivi non assegnati.",
     "empty": "Nessun dispositivo in attesa di assegnazione.",
+    "noneOfKey": "Nessun dispositivo registrato con la chiave “{{name}}” è in attesa di assegnazione.",
     "emptyNext": "Un dispositivo compare qui quando si registra con una chiave di distribuzione. Crea una chiave, inseriscila in un'immagine di sistema e poi assegna i dispositivi che arrivano.",
     "emptyNextTechnician": "Un dispositivo compare qui quando si registra con una delle chiavi di distribuzione del tuo partner. Le chiavi sono gestite da un amministratore partner completo.",
     "openDeployKeys": "Apri chiavi di distribuzione",
@@ -4573,6 +4588,8 @@
     "loadFailed": "Impossibile caricare le chiavi di distribuzione.",
     "onlyNamed": "Sono mostrate solo le chiavi con il nome “{{name}}”.",
     "showAll": "Mostra tutte le chiavi",
+    "showParked_one": "Mostra {{count}} dispositivo in attesa registrato con “{{name}}”",
+    "showParked_other": "Mostra i {{count}} dispositivi in attesa registrati con “{{name}}”",
     "rotatedSuccessor": "Successore di rotazione",
     "neverUsed": "Mai usata",
     "anySource": "Qualsiasi rete",
