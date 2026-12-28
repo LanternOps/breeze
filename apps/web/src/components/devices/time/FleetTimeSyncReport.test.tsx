@@ -18,6 +18,7 @@ vi.mock('../../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: m.fetch,
   registerOrgIdProvider: vi.fn(),
 }));
+vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => true }));
 vi.mock('../../shared/Toast', () => ({ showToast: m.toast }));
 vi.mock('../../../lib/downloadBlob', () => ({ downloadBlob: m.download }));
 vi.mock('../../../lib/fetchAllSites', () => ({ fetchAllSites: m.sites }));
@@ -26,8 +27,10 @@ vi.mock('../../../stores/orgStore', () => ({
     selector({
       currentOrgId: m.currentOrgId,
       organizations: [
-        { id: '11111111-1111-4111-8111-111111111111', name: 'Customer' },
+        { id: '11111111-1111-4111-8111-111111111111', name: 'Customer', status: 'active' },
+        { id: '99999999-9999-4999-8999-999999999999', name: 'Other customer', status: 'active' },
       ],
+      fetchOrganizations: async () => undefined,
     }),
 }));
 const org = '11111111-1111-4111-8111-111111111111';
@@ -619,6 +622,251 @@ describe('the menu of a device in the list', () => {
   });
 });
 
+describe('a device that changes while it is ticked', () => {
+  const other = '99999999-9999-4999-8999-999999999999';
+  const newSite = '33333333-3333-4333-8333-333333333333';
+  const read = (id: string, over: Record<string, unknown> = {}) =>
+    response({ id, hostname: id, displayName: null, osType: 'windows', status: 'online', orgId: org, siteId: null, ...over });
+  type Server = {
+    /** The list; `deviceId`: the page asks about one device. */
+    list: (params: URLSearchParams) => Response;
+    device?: (id: string) => Response;
+    moved?: () => void;
+    command?: (id: string) => void;
+  };
+  const serve = ({ list, device = (id) => read(id), moved, command }: Server) =>
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/time-status?')) return list(new URLSearchParams(url.split('?')[1]));
+      const one = /^\/devices\/([^/?]+)$/.exec(url);
+      if (one && init?.method === 'PATCH') { moved?.(); return response({}); }
+      if (one) return device(one[1]!);
+      if (/\/move-org$/.test(url)) { moved?.(); return response({ data: {} }); }
+      const sent = /^\/devices\/([^/]+)\/commands$/.exec(url);
+      if (sent) { command?.(sent[1]!); return response({ command: { id: 'c', delivery: 'delivered' } }); }
+      return response({ data: [] });
+    });
+  const page = (rows: FleetTimeRow[], n = 1, total = rows.length) => response({ ...result(rows), page: n, total });
+  const commanded = () => m.fetch.mock.calls.flatMap(([url]) => /^\/devices\/([^/]+)\/commands$/.exec(String(url))?.[1] ?? []);
+  const askedAbout = () => m.fetch.mock.calls.flatMap(([url]) =>
+    String(url).startsWith('/time-status?') ? new URLSearchParams(String(url).split('?')[1]).get('deviceId') ?? [] : []);
+  const openMenu = async (id: string) => fireEvent.click(await screen.findByTestId(`time-menu-${id}`));
+  const pick = async (name: RegExp) => fireEvent.click(await screen.findByRole('menuitem', { name }));
+  const count = (n: number) => waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent(`${n} selected`));
+  const noTicks = () => waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
+  /** Moves the device with its menu to the other organization, as a person does. */
+  async function moveAway(id: string) {
+    m.sites.mockResolvedValue([{ id: newSite, name: 'New office' }]);
+    await openMenu(id);
+    await pick(/Move to organization/i);
+    fireEvent.change(await screen.findByTestId('move-org-target-org'), { target: { value: other } });
+    await screen.findByRole('option', { name: 'New office' });
+    fireEvent.change(screen.getByTestId('move-org-target-site'), { target: { value: newSite } });
+    fireEvent.click(screen.getByTestId('move-org-submit'));
+  }
+
+  it('moved from its menu, alone on page 2: no command goes to it, although the page is corrected', async () => {
+    m.currentOrgId = org;
+    window.location.hash = 'page=2';
+    let gone = false;
+    serve({
+      moved: () => { gone = true; },
+      device: (id) => read(id, gone ? { orgId: other } : {}),
+      list: (q) => q.get('page') === '2'
+        ? page(gone ? [] : [row('Mover')], 2, gone ? 50 : 51)
+        : page([row('First')], 1, gone ? 50 : 51),
+    });
+    render(<FleetTimeSyncReport />);
+    fireEvent.click(await screen.findByTestId('time-select-Mover'));
+    await count(1);
+    await moveAway('Mover');
+    fireEvent.click(await screen.findByTestId('time-select-First'));
+    await count(1);
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await screen.findByTestId('time-sync-outcome-First');
+    expect(commanded()).toEqual(['First']);
+  });
+
+  it.each([['only the list', false], ['the list and the device', true]])(
+    'moved from its menu, and %s cannot be read afterwards: it is unticked and cannot be ticked again',
+    async (_what, deviceFails) => {
+      let moved = false;
+      serve({
+        moved: () => { moved = true; },
+        device: (id) => (moved && deviceFails ? response({}, false) : read(id, moved ? { orgId: other } : {})),
+        list: () => (moved ? response({}, false) : page([row('Mover'), row('Stays')])),
+      });
+      render(<FleetTimeSyncReport />);
+      await screen.findByTestId('time-row-Mover');
+      fireEvent.click(screen.getByTestId('time-select-page'));
+      await count(2);
+      await moveAway('Mover');
+      await count(1);
+      const box = screen.getByTestId('time-select-Mover');
+      await waitFor(() => expect(box).toHaveAttribute('title', 'Not sent: the device is no longer in the organization of this report.'));
+      expect(box).toBeDisabled();
+      expect(box).not.toBeChecked();
+      expect(m.toast).toHaveBeenCalledWith({ type: 'error', message: 'Time synchronization data could not be loaded.' });
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('time-sync-resync'));
+      await screen.findByTestId('time-sync-outcome-Stays');
+      expect(commanded()).toEqual(['Stays']);
+    },
+  );
+
+  it('moved from its menu, and only the device cannot be read afterwards: the list shows where it is', async () => {
+    let moved = false;
+    serve({
+      moved: () => { moved = true; },
+      device: (id) => (moved ? response({}, false) : read(id)),
+      list: () => page([moved ? { ...row('Mover'), orgId: other, orgName: 'Other customer' } : row('Mover')]),
+    });
+    render(<FleetTimeSyncReport />);
+    fireEvent.click(await screen.findByTestId('time-select-Mover'));
+    await moveAway('Mover');
+    expect(await within(await screen.findByTestId('time-row-Mover')).findByRole('link', { name: 'Other customer' })).toBeInTheDocument();
+    await noTicks();
+  });
+
+  it('moved to another site from its menu, and the device cannot be read afterwards: the list shows the new site', async () => {
+    let moved = false;
+    m.sites.mockResolvedValue([{ id: 'old', name: 'Old office' }, { id: newSite, name: 'New office' }]);
+    serve({
+      moved: () => { moved = true; },
+      device: (id) => (moved ? response({}, false) : read(id)),
+      list: () => page([moved ? { ...row('Mover'), siteId: newSite, siteName: 'New office' } : row('Mover')]),
+    });
+    render(<FleetTimeSyncReport />);
+    fireEvent.click(await screen.findByTestId('time-select-Mover'));
+    await openMenu('Mover');
+    await pick(/Move to site/i);
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByRole('option', { name: 'New office' });
+    fireEvent.change(dialog.getByRole('combobox'), { target: { value: newSite } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Move device' }));
+    expect(await within(await screen.findByTestId('time-row-Mover')).findByRole('link', { name: 'New office' })).toBeInTheDocument();
+    // The same customer: it stays ticked.
+    await count(1);
+  });
+
+  it('moved while the commands are being sent: the rest goes out without it, and the result says so', async () => {
+    let moved = false;
+    let answer!: () => void;
+    const first = new Promise<void>((resolve) => { answer = resolve; });
+    serve({
+      device: (id) => read(id, id === 'Second' && moved ? { orgId: other } : {}),
+      list: () => page([row('First'), moved ? { ...row('Second'), orgId: other } : row('Second'), row('Third')]),
+    });
+    const served = m.fetch.getMockImplementation()!;
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/devices/First/commands') await first;
+      return served(url, init);
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await waitFor(() => expect(m.fetch.mock.calls.some(([url]) => url === '/devices/First/commands')).toBe(true));
+    moved = true;
+    await openMenu('Second');
+    await count(2);
+    await act(async () => answer());
+    expect(await screen.findByTestId('time-sync-outcome-Second')).toHaveTextContent('no longer in the organization of this report');
+    await screen.findByTestId('time-sync-outcome-Third');
+    expect(commanded()).toEqual(['First', 'Third']);
+  });
+
+  it('sends nothing more once the header names another organization than that of the devices', async () => {
+    m.currentOrgId = org;
+    let answer!: () => void;
+    const first = new Promise<void>((resolve) => { answer = resolve; });
+    serve({ list: () => page([row('First'), row('Second')]) });
+    const served = m.fetch.getMockImplementation()!;
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/devices/First/commands') await first;
+      return served(url, init);
+    });
+    const { rerender } = render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await waitFor(() => expect(m.fetch.mock.calls.some(([url]) => url === '/devices/First/commands')).toBe(true));
+    m.currentOrgId = other;
+    rerender(<FleetTimeSyncReport />);
+    await act(async () => answer());
+    expect(await screen.findByTestId('time-sync-outcome-Second')).toHaveTextContent('no longer in the organization of this report');
+    expect(commanded()).toEqual(['First']);
+  });
+
+  it('keeps the tick of a device that is on another page now, and sends the command to it', async () => {
+    window.location.hash = 'sort=device.asc&health=healthy';
+    let renamed = false;
+    serve({
+      device: (id) => read(id, renamed ? { displayName: 'Zulu' } : {}),
+      list: (q) => q.get('deviceId')
+        ? page([{ ...row(q.get('deviceId')!), displayName: 'Zulu' }])
+        : q.get('page') === '2'
+          ? page([renamed ? { ...row('Alpha'), displayName: 'Zulu' } : row('Tail')], 2, 51)
+          : page(renamed ? [row('Bravo'), row('Tail')] : [row('Alpha'), row('Bravo')], 1, 51),
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Alpha');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    await count(2);
+    renamed = true;
+    await openMenu('Alpha');
+    await waitFor(() => expect(screen.queryByTestId('time-row-Alpha')).toBeNull());
+    await waitFor(() => expect(askedAbout()).toEqual(['Alpha']));
+    const asked = m.fetch.mock.calls.map(([url]) => String(url)).find((url) => url.includes('deviceId='))!;
+    expect(asked).toContain('health=healthy');
+    expect(asked).not.toContain('page=2');
+    await count(2);
+    fireEvent.click(screen.getByTestId('time-next'));
+    expect(await screen.findByTestId('time-select-Alpha')).toBeChecked();
+    await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await screen.findByTestId('time-sync-outcome-Bravo');
+    expect(commanded()).toEqual(['Alpha', 'Bravo']);
+  });
+
+  it('unticks a device that left the page when nobody can say whether it is still in the list, and says so', async () => {
+    let renamed = false;
+    serve({
+      device: (id) => read(id, renamed ? { displayName: 'Zulu' } : {}),
+      list: (q) => q.get('deviceId') ? response({}, false) : page(renamed ? [row('Bravo')] : [row('Alpha'), row('Bravo')]),
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Alpha');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    renamed = true;
+    await openMenu('Alpha');
+    await count(1);
+    expect(screen.getByTestId('time-select-Bravo')).toBeChecked();
+    expect(m.toast).toHaveBeenCalledWith({ type: 'error', message: 'Time synchronization data could not be loaded.' });
+  });
+
+  it('takes the tick from a device that the next answer of the list shows in another organization', async () => {
+    let moved = false;
+    serve({ list: () => page([moved ? { ...row('Mover'), orgId: other } : row('Mover'), row('Stays')]) });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Mover');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    moved = true;
+    fireEvent.click(screen.getByTestId('time-sort-device'));
+    await count(1);
+    expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+  });
+
+  it('shows at once that it is offline when its menu says so', async () => {
+    serve({ list: () => page([row('Member')]), device: (id) => read(id, { status: 'offline' }) });
+    render(<FleetTimeSyncReport />);
+    const line = within(await screen.findByTestId('time-row-Member'));
+    expect(line.getByText('Online')).toBeInTheDocument();
+    await openMenu('Member');
+    expect(await line.findByText('Offline')).toBeInTheDocument();
+    expect(line.queryByText('Online')).toBeNull();
+  });
+});
+
 describe('the columns of the list', () => {
   const headers = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
   const all = ['Device', 'Organization', 'Site', 'Health', 'Findings', 'Role', 'Source', 'Last received', 'Row actions'];
@@ -663,6 +911,42 @@ describe('on a phone', () => {
     expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
     fireEvent.change(screen.getByTestId('time-cards-sort'), { target: { value: 'health:desc' } });
     await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).toContain('sort=health&sortDir=desc'));
+  });
+});
+
+describe('the order and the page above the cards', () => {
+  it('ticks every device of the page with one box, and unticks them', async () => {
+    m.fetch.mockResolvedValue(response(result([row('One'), row('Two')])));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-cards-card-One');
+    const box = screen.getByTestId('time-cards-select-page') as HTMLInputElement;
+    expect(box).toHaveAccessibleName('Select all on this page');
+    fireEvent.click(screen.getByTestId('time-cards-card-select-One'));
+    expect(box.indeterminate).toBe(true);
+    fireEvent.click(box);
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected');
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(screen.queryByTestId('time-selected-count')).toBeNull();
+  });
+
+  it('has no such box for a reader who may not run commands', async () => {
+    m.can.mockImplementation((_resource, action) => action === 'read');
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-cards-card-Member');
+    expect(screen.queryByTestId('time-cards-select-page')).toBeNull();
+  });
+
+  it('names the order also when its column is hidden, and offers every order', async () => {
+    window.location.hash = 'sort=role.desc';
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-cards-card-Member');
+    fireEvent.click(screen.getByTestId('time-columns-trigger'));
+    fireEvent.click(within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: /Role/ }));
+    await waitFor(() => expect(screen.queryByRole('columnheader', { name: /Role/ })).toBeNull());
+    const order = screen.getByTestId('time-cards-sort') as HTMLSelectElement;
+    expect(order.value).toBe('role:desc');
+    expect(order.selectedOptions[0]).toHaveTextContent('Role');
   });
 });
 

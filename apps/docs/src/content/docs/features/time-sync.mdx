@@ -79,8 +79,9 @@ role, time source or last report; select it again to turn the order round. Devic
 value, and devices with unknown health, stand last in both directions.
 
 **Columns** chooses which columns the list shows and in which order; the choice is saved with your
-account. The menu at the end of a row offers the actions of that device, as its own page does,
-without leaving the report.
+account. The menu at the end of a row offers the actions of that device, as its own page does.
+Most of them work without leaving the report; **Remote Tools** and **Deploy software** open
+their own pages.
 
 Removed devices are left out of the list, the domains, the numbers and both exports. Turn on
 **Show removed devices** to include them. They are marked **Removed** in the list, and you
@@ -174,7 +175,8 @@ In a Windows device's **Info → Time** section:
 The fleet **Reports → Time Sync** page can resync selected devices or set each
 selected device to its own expected timezone. Tick the devices in the list; the
 selection holds over more than one page and is cleared when the search or a filter changes or
-when you select **Refresh**, because the list can then hold other devices. Both
+when you select **Refresh**, because the list can then hold other devices. A device that is moved
+to another organization is unticked, and no command goes to it. Both
 commands take up to 500 devices at once, and **Set selected devices to their
 expected timezone** asks first, with the number of devices. The outcome list keeps a
 separate result for every selected device, including skipped and failed ones.

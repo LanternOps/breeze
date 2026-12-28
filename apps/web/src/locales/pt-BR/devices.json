@@ -232,6 +232,7 @@
       "offline": "Na fila sem conexão — expira após 1 hora",
       "delivered": "Entregue — aguardando execução",
       "noExpected": "Ignorado — nenhum fuso horário esperado",
+      "otherOrganization": "Não enviado: o dispositivo não está mais na organização deste relatório.",
       "outcomes": "Resultados dos comandos",
       "checking": "Verificando o fuso horário esperado atual"
     },
