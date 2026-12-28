@@ -53,7 +53,7 @@ PR: #15560, https://github.com/LanternOps/breeze/pull/15560 (branch `fix/search-
 
 ## Review
 
-In-session reviewer subagent, one round. Fixed: the gates of tabs whose own read asks for more than their page does (AI Risk, Integrations, Ticketing), of the partner overview and of ticket import; the missing Analytics tab of AI Risk; Linked Profiles; the tests now hold the address form, every tab of a page, and the keyboard. Not changed: "sla" opens Backup's SLA tab first, see below.
+In-session reviewer subagent, one round. Fixed: the gates of tabs whose own read asks for more than their page does (AI Risk, Integrations, Ticketing), of the partner overview and of ticket import; the missing Analytics tab of AI Risk; Linked Profiles; the tests now hold the address form, every tab of a page, and the keyboard. "sla" was changed in round 2.
 
 ## Checks
 
@@ -81,14 +81,48 @@ None.
 
 ## Decisions for the owner
 
-1. "sla" opens Backup's SLA tab before Tickets, because the tab has exactly that name. If ticket SLAs should win, mark the Backup entry `generic` in `palettePages.ts`.
+1. "sla": settled in round 2, ticket SLAs come first.
 2. The name of a record tab with no record open leads to the list. The alternative is to offer nothing.
 3. Opening the palette asks for the organization's ML feature flags (one request, for users with `alerts:read`), because only the server knows whether correlation is on.
 4. `/partner` and `/configuration-policies/defaults` are still in no menu.
 5. `hooks/useMlFeatureFlags.ts` and `configPolicyLabels.ts` are outside the named files: one optional parameter, one exported key function. Neither changes what existing callers get.
 
-One private note for the orchestrator: `apps/api/src/routes/huntress.ts`.
-
 ## Release note
 
 Search (Cmd+K) now finds pages and tabs by their name and by usual words for them, such as "held versions", "bare metal" or "webhooks", and opens exactly that page or tab. On an open device, policy or baseline, the name of a tab switches to it.
+
+## Round 2
+
+| point | result | seen red first |
+|---|---|---|
+| 1. "window is not defined" on the server | Fixed: without a query the palette builds nothing and reads nothing of the browser. It was the only read of this kind in the PR. New `CommandPalette.server.test.tsx` renders the palette and the header with `react-dom/server` in the node environment. The shared test setup now skips its `window` line where there is none. | yes, 2 of 2 with "window is not defined" |
+| 2. A customer's settings before the partner's | Fixed: settings of the header's organization come behind an equal match, unless its own page is open. The second line names the organization. Partner sections are also found by their English name in other languages, so the order holds there. | yes |
+| 3. Alert Correlations after a switch | Fixed in the hook, so for all its users: flags belong to the organization of the render, and a late answer for another one is dropped. | yes, 3 |
+| 4. Entries that lead to a refusal | Fixed: `/discovery#topology`, `/audit-baselines#baselines` and `#approvals`, `/backup#hyperv`. The same gate on two record tabs that make the same reads: a device's Topology, and the tabs of one baseline. Domains is left out: the web app knows permissions, not the role. | yes |
+| 5. A record's tab without a record | Fixed: "Open a device, then Patches", and the same for a policy, a baseline and an organization's settings, in 8 locales. | yes |
+| 6. "sla" | Fixed: "Priorities & SLAs" is first and Backup's tab is `generic`. Between them stands Tickets, which had "sla" as a usual word before this PR; it is what a technician without access to ticketing settings needs. Up to three letters now match only whole words in usual words and descriptions, so "sla" no longer finds "Slack". | yes |
+| 7. "policy defaults", "default policies" | Fixed. | yes |
+| 8. Tests that do not notice | Fixed: "billing" for the section order, and one case for each gate named. Each gate was taken out in turn, and its test failed. An organization's Domains has no entry any more; a test holds that. | by taking the code out, 7 of 7 |
+| 9. One request for each opening | Fixed: a good answer is kept for a minute per organization. A failed read is asked again. Only the palette uses this; the hook's other users read as before. | yes |
+
+Seen red: 26 palette tests and 3 hook tests against the code before the fixes. The two hook tests for the age of an answer timed out on the old code, because it does not know the option; the palette test "asks once" is the real red run for that behaviour.
+
+### Checks
+
+- `pnpm pre-pr`, complete, on the merged branch: 61 passed, 0 failed (includes eslint and `astro check` of web and docs)
+- `vitest run src/lib src/hooks src/locales src/components/layout src/components/configurationPolicies src/components/shared`, after the last code change and before the last merge of `main` (dashboard files only): 630 files, 9,892 passed, 1 todo
+- `astro dev`, cold start: `/`, `/login`, `/patches`, `/devices` and `/settings` answer 200 with a complete page. Without the early return `/` answers 200 too, but the page ends before the header, so the control is the closing `</html>` and not the status.
+- Tests of the other users of the feature-flag hook (alerts, remediation, devices, user risk): 4,536 passed
+
+### Not verified
+
+- No browser and no Playwright run in this round.
+- The whole web suite, the API suites and the integration suites are left to CI.
+
+### Refused calls
+
+None.
+
+### Decision for the owner
+
+Three letters or fewer no longer find part of a usual word: "bit" does not find "bitlocker" yet, "bitl" does. Names of pages and tabs are still found from the first letter.
