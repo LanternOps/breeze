@@ -4,7 +4,7 @@
   "empty": {
     "title": "Aucun flux pour le moment",
     "body": "Un flux est une liste d'étapes enregistrée que Breeze suit de la même façon à chaque exécution. Il peut démarrer selon une planification, lors d'un événement, à partir d'un webhook ou quand vous le lancez. Utilisez un flux quand le travail comporte plusieurs étapes, exige une approbation ou appelle d'autres outils. Il n'utilise pas l'IA, sauf si une étape la demande. Pour exécuter un script selon une planification, une tâche est plus simple.",
-    "how": "Créez-en un avec Nouvelle automatisation, demandez à Breeze AI de le rédiger, ou déplacez une tâche existante depuis la page Tâches.",
+    "how": "Créez-en un avec Nouveau flux, demandez à Breeze AI de le rédiger, ou déplacez une tâche existante depuis la page Tâches.",
     "jobsLink": "Aller aux Tâches"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Flux",
     "open": "Ouvrir",
+    "viewRuns": "Voir les exécutions",
     "deleteDraft": "Supprimer le brouillon",
     "deleteDraftMessage_one": "Supprimer {{count}} brouillon ? Cette action est irréversible.",
     "deleteDraftMessage_other": "Supprimer {{count}} brouillons ? Cette action est irréversible.",
     "enableTitle": "Activer les flux",
     "enableReadFailed": "Le flux n'a pas pu être chargé et n'a donc pas été activé.",
+    "runReadFailed": "Le flux n'a pas pu être chargé et n'a donc pas été lancé.",
     "enableWaiting_one": "{{waiting}} des {{total}} flux sélectionnés comporte une étape qui nécessite une approbation. Il y attendra une personne à chaque exécution. Pour approuver des étapes à l'avance, activez le flux séparément.",
     "enableWaiting_other": "{{waiting}} des {{total}} flux sélectionnés comportent une étape qui nécessite une approbation. Ils y attendront une personne à chaque exécution. Pour approuver des étapes à l'avance, activez chaque flux séparément.",
     "enableNoneWaiting": "Aucun des {{total}} flux sélectionnés ne comporte d'étape qui nécessite une approbation.",
@@ -865,11 +867,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "Nouvelle automatisation",
+    "titleNew": "Nouveau flux",
     "titleEdit": "Modifier {{name}}",
     "subtitle": "Créez le flux avec le formulaire ou modifiez directement son document. Les deux onglets modifient le même document.",
     "backToFlow": "Retour au flux",
     "tabs": {
+      "label": "Vues du flux",
       "form": "Formulaire",
       "document": "Document JSON"
     },
@@ -889,6 +892,7 @@
     "conflict": "Quelqu'un d'autre a enregistré ce flux pendant que vous le modifiiez. Vos modifications sont toujours là. Rechargez pour obtenir la dernière version ; le rechargement supprime vos modifications.",
     "reload": "Recharger",
     "saveInvalid": "Le flux n'a pas été enregistré, car le document contient des erreurs. Corrigez les problèmes indiqués et enregistrez à nouveau.",
+    "parameterNames": "Un nom de paramètre est refusé, rien n'a donc été fait. Corrigez d'abord le nom signalé.",
     "notDraft": "Ce flux est activé, il ne peut donc pas être enregistré. Désactivez-le d'abord.",
     "webhookNext": "Enregistré. Les flux webhook s'activent depuis la page du flux : créez-y le secret du webhook, transmettez-le à l'expéditeur, puis activez le flux.",
     "webhookTabLink": "Ouvrir l'onglet Webhook",
@@ -939,7 +943,12 @@
         "choose": "Choisissez les appareils sur lesquels les actions s'exécutent. Tous les appareils n'est que le point de départ.",
         "keep": "Utiliser tous les appareils",
         "partnerWide": "Un flux pour toutes les organisations peut cibler tous les appareils, un groupe d'appareils pour toutes les organisations ou un filtre. Il ne peut pas cibler des appareils précis ni les groupes d'une seule organisation.",
-        "groupUnavailable": "Un groupe d'appareils choisi n'est pas disponible pour ce flux. Décochez-le pour le retirer."
+        "groupUnavailable": "Un groupe d'appareils choisi n'est pas disponible pour ce flux. Décochez-le pour le retirer.",
+        "namesFailed": "Les noms n'ont pas pu être lus.",
+        "hiddenDevices_one": "{{count}} appareil a été supprimé ou n'est pas visible pour vous.",
+        "hiddenDevices_other": "{{count}} appareils ont été supprimés ou ne sont pas visibles pour vous.",
+        "hiddenGroups_one": "{{count}} groupe d'appareils a été supprimé ou n'est pas visible pour vous.",
+        "hiddenGroups_other": "{{count}} groupes d'appareils ont été supprimés ou ne sont pas visibles pour vous."
       },
       "actions": {
         "title": "Actions à exécuter",
@@ -957,6 +966,13 @@
         "parameterName": "Nom du paramètre",
         "parameterValue": "Valeur du paramètre",
         "parameterAdd": "Ajouter un paramètre",
+        "parameterNameTaken": "Un autre paramètre porte déjà ce nom.",
+        "parameterNameInvalid": "Commencez par une lettre ou un trait de soulignement. Utilisez ensuite uniquement des lettres, des chiffres, des traits de soulignement et des traits d'union.",
+        "parameterExtra": "Ne fait pas partie des paramètres propres au script.",
+        "parameterUnused": "Ce flux contient aussi la valeur {{value}}. Elle n'est pas utilisée.",
+        "parameterDefault": "Par défaut : {{value}}",
+        "parameterEmpty": "Une valeur vide est envoyée à la place de la valeur par défaut.",
+        "parameterUnset": "Aucune valeur",
         "severityInfo": "Information",
         "severityWarning": "Avertissement",
         "severityCritical": "Critique",

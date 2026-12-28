@@ -1,6 +1,6 @@
 /**
  * Tool Catalog W3 (#5218) PR B — the Flows list; Flows completion W01e (#12438)
- * adds the New automation entry to the manual editor.
+ * adds the New flow entry to the manual editor.
  *
  * Pinned behaviours: partner-wide rows carry the shared "All orgs" ScopeBadge,
  * a FAILED load says so rather than claiming the tenant has no flows, and a
@@ -11,7 +11,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ listFlows: vi.fn(), getFlow: vi.fn() }));
+const api = vi.hoisted(() => ({ listFlows: vi.fn(), getFlow: vi.fn(), startFlowRun: vi.fn() }));
+const nav = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', () => ({ navigateTo: nav }));
 vi.mock('./api', () => api);
 const gate = vi.hoisted(() => ({ value: { enabled: true, loaded: true } }));
 vi.mock('../../stores/featuresStore', () => ({
@@ -27,6 +29,8 @@ const perms = vi.hoisted(() => ({ write: true }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'automations' && a === 'write' && perms.write }),
 }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: toast }));
 import { useAuthStore } from '../../stores/auth';
 import { ActionError } from '@/lib/runAction';
 
@@ -105,17 +109,17 @@ describe('FlowsPage', () => {
     render(<FlowsPage />);
     const empty = await screen.findByTestId('flow-empty');
     expect(empty.textContent).toMatch(/follows the same way on every run/i);
-    expect(empty.textContent).toMatch(/ask Breeze AI to draft it/i);
+    expect(empty.textContent).toMatch(/Build one with New flow, ask Breeze AI to draft it/);
     expect(empty.textContent).toMatch(/move an existing job/i);
     expect(empty.querySelector('a[data-testid="flow-empty-jobs-link"]')?.getAttribute('href')).toBe('/jobs');
   });
 
-  it('New automation links /flows/new with write access only', async () => {
+  it('New flow links /flows/new with write access only', async () => {
     const { unmount } = render(<FlowsPage />);
     await screen.findByTestId('flow-table-row-9f1c0f4e-0000-4000-8000-000000000001');
     const link = screen.getByTestId('flows-new');
     expect(link.getAttribute('href')).toBe('/flows/new');
-    expect(link.textContent).toBe('New automation');
+    expect(link.textContent).toBe('New flow');
     unmount();
 
     perms.write = false;
@@ -216,5 +220,84 @@ describe('FlowsPage — the shared list (#14661)', () => {
     expect(await screen.findByTestId('flow-enable-preapprove-fix')).toBeInTheDocument();
     expect(api.getFlow).toHaveBeenCalledWith(id);
     expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe('FlowsPage — what a row offers', () => {
+  const id = '9f1c0f4e-0000-4000-8000-000000000001';
+  const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+    await screen.findByTestId(`flow-table-row-${id}`);
+    await user.click(screen.getAllByRole('button', { name: /Nightly offline report/ })[0]!);
+  };
+  const item = (action: string) => screen.queryByTestId(new RegExp(`action-${action}-${id}$`));
+  const record = (over: Record<string, unknown> = {}, definition: Record<string, unknown> = { version: 1, name: 'n', inputs: [], trigger: { type: 'manual' }, steps: [] }) => ({
+    flow: { ...flow({ status: 'enabled', ...over }), definition, preApprovalEligibility: {}, preApprovedStepIds: [] },
+    validation: { valid: true, effectiveTier: 1, issues: [], steps: [] },
+  });
+
+  it('Edit opens the editor and View runs the Runs tab of this flow', async () => {
+    const user = userEvent.setup();
+    render(<FlowsPage />);
+    await openMenu(user);
+    await user.click(item('edit')!);
+    expect(nav).toHaveBeenLastCalledWith(`/flows/${id}/edit`);
+    await openMenu(user);
+    expect(item('runs')).toHaveTextContent('View runs');
+    await user.click(item('runs')!);
+    expect(nav).toHaveBeenLastCalledWith(`/flows/${id}#runs`);
+  });
+
+  it('Run now asks in the dialog of the record, names the flow, and sends nothing before Start run', async () => {
+    api.listFlows.mockResolvedValue({ flows: [flow({ status: 'enabled' })], total: 1 });
+    api.getFlow.mockResolvedValue(record());
+    api.startFlowRun.mockResolvedValue({ runId: 'r-9', duplicate: false });
+    const user = userEvent.setup();
+    render(<FlowsPage />);
+    await openMenu(user);
+    await user.click(item('run_now')!);
+    expect(await screen.findByTestId('flow-run-dialog')).toHaveTextContent('Nightly offline report');
+    expect(api.startFlowRun).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('flow-run-submit'));
+    expect(api.startFlowRun).toHaveBeenCalledExactlyOnceWith(id, { inputs: {} });
+    await waitFor(() => expect(nav).toHaveBeenLastCalledWith('/flows/runs/r-9'));
+  });
+
+  it('a draft cannot be run, and the row says why', async () => {
+    const user = userEvent.setup();
+    render(<FlowsPage />);
+    await openMenu(user);
+    expect(item('run_now')).toHaveAttribute('aria-disabled', 'true');
+    expect(item('run_now')).toHaveTextContent('Not enabled');
+  });
+
+  it('an older flow that only its trigger starts opens no dialog', async () => {
+    api.listFlows.mockResolvedValue({ flows: [flow({ status: 'enabled' })], total: 1 });
+    api.getFlow.mockResolvedValue(record({}, { version: 1, name: 'n', inputs: [], trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, steps: [] }));
+    const user = userEvent.setup();
+    render(<FlowsPage />);
+    await openMenu(user);
+    await user.click(item('run_now')!);
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/does not run manually/) })));
+    expect(screen.queryByTestId('flow-run-dialog')).toBeNull();
+  });
+
+  it('without write access a row offers neither Edit nor Run now, but the runs', async () => {
+    perms.write = false;
+    useAuthStore.setState({ user: { permissions: [{ resource: 'automations', action: 'read' }] } } as never);
+    const user = userEvent.setup();
+    render(<FlowsPage />);
+    await openMenu(user);
+    expect(item('runs')).toBeInTheDocument();
+    expect(item('edit')).toBeNull();
+    expect(item('run_now')).toBeNull();
+  });
+
+  it('a flow for all organizations is not offered for editing to someone who may not change it', async () => {
+    api.listFlows.mockResolvedValue({ flows: [flow({ ownerScope: 'partner', orgId: null, partnerId: 'p-1' })], total: 1 });
+    const user = userEvent.setup();
+    render(<FlowsPage />);
+    await openMenu(user);
+    expect(item('open')).toBeInTheDocument();
+    expect(item('edit')).toBeNull();
   });
 });

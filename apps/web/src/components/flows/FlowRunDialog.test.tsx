@@ -75,6 +75,22 @@ describe('FlowRunDialog', () => {
     expect(nav.navigateTo).toHaveBeenCalledWith('/flows/runs/r1');
   });
 
+  it('stays open while the start is under way: its answer has to land somewhere', async () => {
+    const user = userEvent.setup();
+    let answer: (v: unknown) => void = () => {};
+    api.startFlowRun.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const onClose = vi.fn();
+    const onBusyChange = vi.fn();
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={onClose} onBusyChange={onBusyChange} />);
+    await user.click(screen.getByTestId('flow-run-submit'));
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    answer({ runId: 'r1', duplicate: false });
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('requires an organization for a partner-wide flow', async () => {
     const user = userEvent.setup();
     api.startFlowRun.mockResolvedValue({ runId: 'r2', duplicate: false });

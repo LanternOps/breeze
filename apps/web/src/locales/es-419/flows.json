@@ -4,7 +4,7 @@
   "empty": {
     "title": "Aún no hay flujos",
     "body": "Un flujo es una lista guardada de pasos que Breeze sigue de la misma forma en cada ejecución. Puede iniciarse según una programación, ante un evento, desde un webhook o cuando tú lo inicias. Usa un flujo cuando la tarea tenga varios pasos, necesite una aprobación o llame a otras herramientas. No usa IA a menos que un paso la pida. Para ejecutar un script según una programación, un trabajo es más sencillo.",
-    "how": "Crea uno con Nueva automatización, pide a Breeze AI que lo redacte o mueve un trabajo existente desde la página Trabajos.",
+    "how": "Crea uno con Nuevo flujo, pide a Breeze AI que lo redacte o mueve un trabajo existente desde la página Trabajos.",
     "jobsLink": "Ir a Trabajos"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Flujos",
     "open": "Abrir",
+    "viewRuns": "Ver ejecuciones",
     "deleteDraft": "Eliminar borrador",
     "deleteDraftMessage_one": "¿Eliminar {{count}} borrador? Esta acción no se puede deshacer.",
     "deleteDraftMessage_other": "¿Eliminar {{count}} borradores? Esta acción no se puede deshacer.",
     "enableTitle": "Habilitar flujos",
     "enableReadFailed": "No se pudo cargar el flujo, por lo que no se habilitó.",
+    "runReadFailed": "No se pudo cargar el flujo, por lo que no se inició.",
     "enableWaiting_one": "{{waiting}} de los {{total}} flujos seleccionados tiene un paso que necesita aprobación. Esperará a una persona en ese paso en cada ejecución. Para aprobar pasos por adelantado, habilita el flujo por separado.",
     "enableWaiting_other": "{{waiting}} de los {{total}} flujos seleccionados tienen un paso que necesita aprobación. Esperarán a una persona en ese paso en cada ejecución. Para aprobar pasos por adelantado, habilita cada flujo por separado.",
     "enableNoneWaiting": "Ninguno de los {{total}} flujos seleccionados tiene un paso que necesite aprobación.",
@@ -865,11 +867,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "Nueva automatización",
+    "titleNew": "Nuevo flujo",
     "titleEdit": "Editar {{name}}",
     "subtitle": "Crea el flujo con el formulario o edita su documento directamente. Ambas pestañas editan el mismo documento.",
     "backToFlow": "Volver al flujo",
     "tabs": {
+      "label": "Vistas del flujo",
       "form": "Formulario",
       "document": "Documento"
     },
@@ -889,6 +892,7 @@
     "conflict": "Otra persona guardó este flujo mientras lo editabas. Tus cambios siguen aquí. Recarga para obtener la versión más reciente; al recargar se descartan tus cambios.",
     "reload": "Recargar",
     "saveInvalid": "El flujo no se guardó porque el documento tiene errores. Corrige los problemas indicados y vuelve a guardar.",
+    "parameterNames": "Se rechazó el nombre de un parámetro, por lo que no se hizo nada. Corrige primero el nombre marcado.",
     "notDraft": "Este flujo está habilitado, por lo que no se puede guardar. Deshabilítalo primero.",
     "webhookNext": "Guardado. Los flujos con webhook se habilitan desde la página del flujo: crea allí el secreto del webhook, entrégaselo al remitente y luego habilita el flujo.",
     "webhookTabLink": "Abrir la pestaña Webhook",
@@ -939,7 +943,12 @@
         "choose": "Elige en qué dispositivos se ejecutan las acciones. Todos los dispositivos es solo el punto de partida.",
         "keep": "Usar todos los dispositivos",
         "partnerWide": "Un flujo para todas las organizaciones puede apuntar a todos los dispositivos, a un grupo de dispositivos para todas las organizaciones o a un filtro. No puede apuntar a dispositivos específicos ni a grupos de una sola organización.",
-        "groupUnavailable": "Un grupo de dispositivos elegido no está disponible para este flujo. Desmárquelo para quitarlo."
+        "groupUnavailable": "Un grupo de dispositivos elegido no está disponible para este flujo. Desmárquelo para quitarlo.",
+        "namesFailed": "No se pudieron leer los nombres.",
+        "hiddenDevices_one": "{{count}} dispositivo se eliminó o no es visible para ti.",
+        "hiddenDevices_other": "{{count}} dispositivos se eliminaron o no son visibles para ti.",
+        "hiddenGroups_one": "{{count}} grupo de dispositivos se eliminó o no es visible para ti.",
+        "hiddenGroups_other": "{{count}} grupos de dispositivos se eliminaron o no son visibles para ti."
       },
       "actions": {
         "title": "Acciones",
@@ -957,6 +966,13 @@
         "parameterName": "Nombre del parámetro",
         "parameterValue": "Valor del parámetro",
         "parameterAdd": "Agregar un parámetro",
+        "parameterNameTaken": "Otro parámetro ya tiene este nombre.",
+        "parameterNameInvalid": "Empieza con una letra o un guion bajo. Después usa solo letras, dígitos, guiones bajos y guiones.",
+        "parameterExtra": "No es uno de los parámetros propios del script.",
+        "parameterUnused": "Este flujo también contiene el valor {{value}}. No se usa.",
+        "parameterDefault": "Predeterminado: {{value}}",
+        "parameterEmpty": "Se envía un valor vacío en lugar del predeterminado.",
+        "parameterUnset": "Sin valor",
         "severityInfo": "Información",
         "severityWarning": "Advertencia",
         "severityCritical": "Crítica",

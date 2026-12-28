@@ -4,7 +4,7 @@
   "empty": {
     "title": "Noch keine Abläufe",
     "body": "Ein Ablauf ist eine gespeicherte Liste von Schritten, die Breeze bei jeder Ausführung auf dieselbe Weise abarbeitet. Er kann nach Zeitplan, bei einem Ereignis, über einen Webhook oder von Ihnen gestartet werden. Nutzen Sie einen Ablauf, wenn die Arbeit mehrere Schritte hat, eine Genehmigung braucht oder andere Werkzeuge aufruft. Er nutzt keine KI, sofern kein Schritt sie anfordert. Um ein Skript nach Zeitplan auszuführen, ist ein Auftrag einfacher.",
-    "how": "Erstellen Sie einen mit Neue Automatisierung, bitten Sie Breeze AI, ihn zu entwerfen, oder verschieben Sie einen vorhandenen Auftrag von der Seite „Aufträge“.",
+    "how": "Erstellen Sie einen mit Neuer Ablauf, bitten Sie Breeze AI, ihn zu entwerfen, oder verschieben Sie einen vorhandenen Auftrag von der Seite „Aufträge“.",
     "jobsLink": "Zu den Aufträgen"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Flow-Liste",
     "open": "Öffnen",
+    "viewRuns": "Ausführungen anzeigen",
     "deleteDraft": "Entwurf löschen",
     "deleteDraftMessage_one": "{{count}} Entwurf löschen? Das kann nicht rückgängig gemacht werden.",
     "deleteDraftMessage_other": "{{count}} Entwürfe löschen? Das kann nicht rückgängig gemacht werden.",
     "enableTitle": "Flows aktivieren",
     "enableReadFailed": "Der Flow konnte nicht geladen werden und wurde daher nicht aktiviert.",
+    "runReadFailed": "Der Ablauf konnte nicht geladen werden und wurde daher nicht gestartet.",
     "enableWaiting_one": "{{waiting}} von {{total}} ausgewählten Flows enthält einen Schritt, der eine Genehmigung benötigt. Er wartet dort bei jeder Ausführung auf eine Person. Um Schritte vorab zu genehmigen, aktivieren Sie den Flow einzeln.",
     "enableWaiting_other": "{{waiting}} von {{total}} ausgewählten Flows enthalten einen Schritt, der eine Genehmigung benötigt. Sie warten dort bei jeder Ausführung auf eine Person. Um Schritte vorab zu genehmigen, aktivieren Sie jeden Flow einzeln.",
     "enableNoneWaiting": "Keiner der {{total}} ausgewählten Flows enthält einen Schritt, der eine Genehmigung benötigt.",
@@ -865,11 +867,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "Neue Automatisierung",
+    "titleNew": "Neuer Ablauf",
     "titleEdit": "{{name}} bearbeiten",
     "subtitle": "Erstellen Sie den Ablauf mit dem Formular oder bearbeiten Sie direkt sein Dokument. Beide Tabs bearbeiten dasselbe Dokument.",
     "backToFlow": "Zurück zum Ablauf",
     "tabs": {
+      "label": "Ansichten des Ablaufs",
       "form": "Formular",
       "document": "Dokument"
     },
@@ -889,6 +892,7 @@
     "conflict": "Jemand anderes hat diesen Ablauf gespeichert, während Sie ihn bearbeitet haben. Ihre Änderungen sind noch vorhanden. Laden Sie neu, um die neueste Version zu erhalten; beim Neuladen gehen Ihre Änderungen verloren.",
     "reload": "Neu laden",
     "saveInvalid": "Der Ablauf wurde nicht gespeichert, weil das Dokument Fehler enthält. Beheben Sie die aufgeführten Probleme und speichern Sie erneut.",
+    "parameterNames": "Ein Parametername wird nicht angenommen, daher wurde nichts ausgeführt. Korrigieren Sie zuerst den markierten Namen.",
     "notDraft": "Dieser Ablauf ist aktiviert und kann daher nicht gespeichert werden. Deaktivieren Sie ihn zuerst.",
     "webhookNext": "Gespeichert. Webhook-Abläufe werden auf der Ablaufseite aktiviert: Erstellen Sie dort das Webhook-Geheimnis, geben Sie es an den Absender weiter und aktivieren Sie dann den Ablauf.",
     "webhookTabLink": "Tab „Webhook“ öffnen",
@@ -939,7 +943,12 @@
         "choose": "Wählen Sie, auf welchen Geräten die Aktionen laufen. „Alle Geräte“ ist nur der Ausgangspunkt.",
         "keep": "Alle Geräte verwenden",
         "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte, eine Gerätegruppe für alle Organisationen oder einen Filter ansprechen. Bestimmte Geräte oder Gruppen einer einzelnen Organisation kann er nicht ansprechen.",
-        "groupUnavailable": "Eine ausgewählte Gerätegruppe ist für diesen Ablauf nicht verfügbar. Entfernen Sie das Häkchen, um sie zu entfernen."
+        "groupUnavailable": "Eine ausgewählte Gerätegruppe ist für diesen Ablauf nicht verfügbar. Entfernen Sie das Häkchen, um sie zu entfernen.",
+        "namesFailed": "Die Namen konnten nicht gelesen werden.",
+        "hiddenDevices_one": "{{count}} Gerät wurde entfernt oder ist für Sie nicht sichtbar.",
+        "hiddenDevices_other": "{{count}} Geräte wurden entfernt oder sind für Sie nicht sichtbar.",
+        "hiddenGroups_one": "{{count}} Gerätegruppe wurde entfernt oder ist für Sie nicht sichtbar.",
+        "hiddenGroups_other": "{{count}} Gerätegruppen wurden entfernt oder sind für Sie nicht sichtbar."
       },
       "actions": {
         "title": "Aktionen",
@@ -957,6 +966,13 @@
         "parameterName": "Parametername",
         "parameterValue": "Parameterwert",
         "parameterAdd": "Parameter hinzufügen",
+        "parameterNameTaken": "Ein anderer Parameter hat bereits diesen Namen.",
+        "parameterNameInvalid": "Beginnen Sie mit einem Buchstaben oder Unterstrich. Danach sind nur Buchstaben, Ziffern, Unterstriche und Bindestriche erlaubt.",
+        "parameterExtra": "Gehört nicht zu den eigenen Parametern des Skripts.",
+        "parameterUnused": "Dieser Ablauf enthält außerdem den Wert {{value}}. Er wird nicht verwendet.",
+        "parameterDefault": "Standard: {{value}}",
+        "parameterEmpty": "Anstelle des Standards wird ein leerer Wert gesendet.",
+        "parameterUnset": "Kein Wert",
         "severityInfo": "Information",
         "severityWarning": "Warnung",
         "severityCritical": "Kritisch",

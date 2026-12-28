@@ -4,7 +4,7 @@
   "empty": {
     "title": "Henüz akış yok",
     "body": "Akış, Breeze'in her çalıştırmada aynı şekilde izlediği kayıtlı bir adım listesidir. Bir zamanlamayla, bir olayda, bir webhook'tan veya siz başlattığınızda çalışabilir. Görev birden fazla adım içeriyorsa, onay gerektiriyorsa veya başka araçları çağırıyorsa akış kullanın. Bir adım istemedikçe yapay zeka kullanmaz. Bir betiği zamanlamayla çalıştırmak için iş daha basittir.",
-    "how": "Yeni Otomasyon ile bir akış oluşturun, Breeze AI'dan taslağını hazırlamasını isteyin veya İşler sayfasından mevcut bir işi taşıyın.",
+    "how": "Yeni akış ile bir akış oluşturun, Breeze AI'dan taslağını hazırlamasını isteyin veya İşler sayfasından mevcut bir işi taşıyın.",
     "jobsLink": "İşler'e git"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Akışlar",
     "open": "Aç",
+    "viewRuns": "Çalıştırmaları görüntüle",
     "deleteDraft": "Taslağı sil",
     "deleteDraftMessage_one": "{{count}} taslak silinsin mi? Bu işlem geri alınamaz.",
     "deleteDraftMessage_other": "{{count}} taslak silinsin mi? Bu işlem geri alınamaz.",
     "enableTitle": "Akışları etkinleştir",
     "enableReadFailed": "Akış yüklenemediği için etkinleştirilmedi.",
+    "runReadFailed": "Akış yüklenemediği için başlatılmadı.",
     "enableWaiting_one": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi bekler. Adımları önceden onaylamak için akışı tek başına etkinleştirin.",
     "enableWaiting_other": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi beklerler. Adımları önceden onaylamak için her akışı tek başına etkinleştirin.",
     "enableNoneWaiting": "Seçilen {{total}} akışın hiçbirinde onay gerektiren bir adım yok.",
@@ -865,11 +867,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "Yeni Otomasyon",
+    "titleNew": "Yeni akış",
     "titleEdit": "{{name}} düzenle",
     "subtitle": "Akışı form ile oluşturun veya belgesini doğrudan düzenleyin. Her iki sekme de aynı belgeyi düzenler.",
     "backToFlow": "Akışa dön",
     "tabs": {
+      "label": "Akışın görünümleri",
       "form": "Form görünümü",
       "document": "Belge"
     },
@@ -889,6 +892,7 @@
     "conflict": "Siz düzenlerken başka biri bu akışı kaydetti. Değişiklikleriniz hâlâ burada. En son sürümü almak için yeniden yükleyin; yeniden yüklemek değişikliklerinizi siler.",
     "reload": "Yeniden yükle",
     "saveInvalid": "Belgede hatalar olduğu için akış kaydedilmedi. Listelenen sorunları düzeltin ve yeniden kaydedin.",
+    "parameterNames": "Bir parametre adı kabul edilmediği için hiçbir işlem yapılmadı. Önce işaretli adı düzeltin.",
     "notDraft": "Bu akış etkin olduğundan kaydedilemez. Önce devre dışı bırakın.",
     "webhookNext": "Kaydedildi. Webhook akışları akış sayfasından etkinleştirilir: webhook gizli anahtarını orada oluşturun, göndericiye verin, ardından akışı etkinleştirin.",
     "webhookTabLink": "Webhook sekmesini aç",
@@ -939,7 +943,12 @@
         "choose": "Eylemlerin hangi cihazlarda çalışacağını seçin. Tüm cihazlar yalnızca başlangıç noktasıdır.",
         "keep": "Tüm cihazları kullan",
         "partnerWide": "Tüm kuruluşlar için bir akış; tüm cihazları, tüm kuruluşlar için bir cihaz grubunu veya bir filtreyi hedefleyebilir. Belirli cihazları veya tek bir kuruluşun gruplarını hedefleyemez.",
-        "groupUnavailable": "Seçilen bir cihaz grubu bu akışta kullanılamaz. Kaldırmak için işaretini kaldırın."
+        "groupUnavailable": "Seçilen bir cihaz grubu bu akışta kullanılamaz. Kaldırmak için işaretini kaldırın.",
+        "namesFailed": "Adlar okunamadı.",
+        "hiddenDevices_one": "{{count}} cihaz kaldırıldı veya sizin için görünür değil.",
+        "hiddenDevices_other": "{{count}} cihaz kaldırıldı veya sizin için görünür değil.",
+        "hiddenGroups_one": "{{count}} cihaz grubu kaldırıldı veya sizin için görünür değil.",
+        "hiddenGroups_other": "{{count}} cihaz grubu kaldırıldı veya sizin için görünür değil."
       },
       "actions": {
         "title": "Eylemler",
@@ -957,6 +966,13 @@
         "parameterName": "Parametre adı",
         "parameterValue": "Parametre değeri",
         "parameterAdd": "Parametre ekle",
+        "parameterNameTaken": "Başka bir parametre zaten bu ada sahip.",
+        "parameterNameInvalid": "Bir harf veya alt çizgi ile başlayın. Ardından yalnızca harf, rakam, alt çizgi ve kısa çizgi kullanın.",
+        "parameterExtra": "Betiğin kendi parametrelerinden biri değil.",
+        "parameterUnused": "Bu akış ayrıca {{value}} değerini içeriyor. Bu değer kullanılmıyor.",
+        "parameterDefault": "Varsayılan: {{value}}",
+        "parameterEmpty": "Varsayılan yerine boş bir değer gönderilir.",
+        "parameterUnset": "Değer yok",
         "severityInfo": "Bilgi",
         "severityWarning": "Uyarı",
         "severityCritical": "Kritik",

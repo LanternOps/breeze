@@ -20,6 +20,7 @@ import { formatNumber } from '../../lib/i18n/format';
 import { getFlow } from './api';
 import { FlowDisableDialog } from './FlowDisableDialog';
 import { FlowEnableDialog } from './FlowEnableDialog';
+import { FlowRunDialog } from './FlowRunDialog';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export type FlowBulkAction = 'enable' | 'disable' | 'delete_draft';
@@ -34,6 +35,8 @@ export interface UseFlowListActionsArgs {
   rowFor(id: string): FlowSummaryDto | undefined;
   /** Reads the list again; it keeps its page and its filter. */
   refresh(): void;
+  /** Whether the owner of the flow lets the viewer change it; without it no row offers Edit. */
+  mayChange?(row: FlowSummaryDto): boolean;
 }
 
 /** The page's words for each skip code of `POST /flows/bulk`. */
@@ -51,6 +54,9 @@ function codeLabels(t: Translate): Record<FlowBulkCode, string> {
     CONVERSION_NOT_SWITCHED: t('bulk.codes.CONVERSION_NOT_SWITCHED'),
   };
 }
+
+/** What the server starts by hand: every flow with a list of triggers, and an older one that waits for a person. */
+const runsByHand = ({ definition }: FlowDetailDto): boolean => definition.version === 2 || definition.trigger.type === 'manual';
 
 /** Disable changes these only; the row action and the bulk question use the same rule. */
 const canDisable = (row: FlowSummaryDto): boolean => row.status === 'enabled' || row.status === 'paused';
@@ -113,7 +119,8 @@ function parseResult(data: unknown): BulkItemsResult<string, FlowBulkCode> {
 }
 
 /**
- * Open, Enable, Disable and Delete draft on the shared Flows list. Enable,
+ * What a flow offers on the shared Flows list. Open, Edit and View runs go to
+ * its pages; Run now asks in the dialog of the record. Enable,
  * Disable and Delete draft go through `POST /flows/bulk` (#14660), one request
  * for a row or for a selection, each flow with the version the list showed.
  * Disable asks first, for one flow and for several, in the words of the record.
@@ -122,7 +129,7 @@ function parseResult(data: unknown): BulkItemsResult<string, FlowBulkCode> {
  * first says how many of the flows would wait for a person.
  * "All matching" is off: the server needs a version per flow.
  */
-export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs): {
+export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListActionsArgs): {
   actions: FlowAction[];
   /** The dialogs of the actions, rendered once by the page. */
   element: ReactNode;
@@ -141,6 +148,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   const [pendingEnable, setPendingEnable] = useState<FlowSummaryDto[] | null>(null);
   const [enabling, setEnabling] = useState(false);
   const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
+  const [runTarget, setRunTarget] = useState<FlowDetailDto | null>(null);
   const [secretCleared, setSecretCleared] = useState<NamedFlow[]>([]);
   // Enabled together, and whether that cleared their secret could not be read.
   const [secretUnread, setSecretUnread] = useState<NamedFlow[]>([]);
@@ -168,6 +176,33 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
     },
     [refresh, t],
   );
+  /** Reads the record for the run dialog: the row has neither its inputs nor its document. */
+  const openRun = useCallback(
+    async (id: string) => {
+      const mine = ++readSeq.current;
+      try {
+        const { flow } = await getFlow(id);
+        if (mine !== readSeq.current) return;
+        if (flow.status !== 'enabled') {
+          showToast({ type: 'warning', message: t('run.notEnabled') });
+          refresh();
+        } else if (!runsByHand(flow)) showToast({ type: 'warning', message: t('run.notManual') });
+        else setRunTarget(flow);
+      } catch (err) {
+        if (mine !== readSeq.current) return;
+        if (err instanceof ActionError && err.status === 401) return; // the auth redirect handles it
+        showToast({ type: 'error', message: t('bulk.runReadFailed') });
+        if (err instanceof ActionError && err.status === 404) refresh();
+      }
+    },
+    [refresh, t],
+  );
+  const closeRun = () => {
+    readSeq.current += 1;
+    answering.current = null;
+    outlived.current = false;
+    setRunTarget(null);
+  };
   const closeEnable = () => {
     readSeq.current += 1; // a read still under way must not open the dialog again
     answering.current = null;
@@ -188,6 +223,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
     setPendingDisable(null);
     setPendingEnable(null);
     setEnableTarget(null);
+    setRunTarget(null);
   }, []);
   const dismissStale = useCallback(() => {
     if (!outlived.current) dismiss();
@@ -229,6 +265,9 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
     [refresh, t],
   );
   const actions = useMemo<FlowAction[]>(() => {
+    const goTo = (path: (id: string) => string): FlowAction['run'] => async (targets) => {
+      if (targets.mode === 'ids' && targets.ids[0]) await navigateTo(path(targets.ids[0]));
+    };
     const common = { matching: false, maxTargets: FLOW_BULK_MAX } as const;
     return [
       {
@@ -236,9 +275,34 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         label: t('bulk.open'),
         appliesTo: () => true,
         surfaces: ['row'],
+        run: goTo((id) => `/flows/${id}`),
+      },
+      {
+        id: 'run_now',
+        label: t('actions.runNow'),
+        permission: 'automations:write',
+        appliesTo: (row) => (row.status === 'enabled' ? true : { reason: t('bulk.notEnabled') }),
+        surfaces: ['row'],
         run: async (targets) => {
-          if (targets.mode === 'ids' && targets.ids[0]) await navigateTo(`/flows/${targets.ids[0]}`);
+          if (targets.mode === 'ids' && targets.ids[0]) await openRun(targets.ids[0]);
         },
+      },
+      {
+        id: 'edit',
+        label: t('detail.edit'),
+        permission: 'automations:write',
+        appliesTo: () => true,
+        visibleFor: (row) => mayChange?.(row) ?? false,
+        surfaces: ['row'],
+        // On an enabled flow the editor opens read-only; it never disables one by itself.
+        run: goTo((id) => `/flows/${id}/edit`),
+      },
+      {
+        id: 'runs',
+        label: t('bulk.viewRuns'),
+        appliesTo: () => true,
+        surfaces: ['row'],
+        run: goTo((id) => `/flows/${id}#runs`),
       },
       {
         id: 'enable',
@@ -282,7 +346,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         ...common,
       },
     ];
-  }, [t, openEnable, rowsOf]);
+  }, [t, openEnable, openRun, rowsOf, mayChange]);
 
   // A flow with a step of tier 3 asks a person at that step, unless it was approved in advance.
   const waiting = (pendingEnable ?? []).filter((row) => row.effectiveTier === 3).length;
@@ -353,6 +417,15 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
               })
               .then((enabled) => checkSecrets(enabled.filter(mayHaveWebhook).map(({ id, name }) => ({ id, name }))));
           }}
+        />
+      )}
+      {runTarget && (
+        <FlowRunDialog
+          key={runTarget.id}
+          open
+          flow={runTarget}
+          onClose={closeRun}
+          onBusyChange={(busy) => { answering.current = busy ? runTarget.id : null; }}
         />
       )}
       {enableTarget && (
