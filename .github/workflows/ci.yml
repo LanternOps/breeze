@@ -100,7 +100,7 @@ jobs:
   changes:
     name: Detect Code Changes
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
@@ -1380,7 +1380,7 @@ jobs:
   mobile-native-changes:
     name: Detect Mobile Native Changes
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     permissions:
@@ -1430,7 +1430,11 @@ jobs:
           # not have, and an unfetched base would read as "no mobile change" —
           # fail-open, the exact shape this step exists to remove. Fetch it here
           # so a genuine failure is loud instead.
-          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          for attempt in 1 2 3; do
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}" && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           echo "ref=${BASE_SHA}" >> "$GITHUB_OUTPUT"
           echo "Merge group entry: comparing against its own base ${BASE_SHA}."
 
@@ -1479,7 +1483,11 @@ jobs:
             echo "No base sha for ${GITHUB_EVENT_NAME}; treating the lockfile change as a mobile input."
             exit 0
           fi
-          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          for attempt in 1 2 3; do
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}" && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           git show "${BASE_SHA}:pnpm-lock.yaml" > "${RUNNER_TEMP}/pnpm-lock.base.yaml"
           node .github/scripts/mobile-lockfile-closure.mjs "${RUNNER_TEMP}/pnpm-lock.base.yaml" pnpm-lock.yaml | tee -a "$GITHUB_OUTPUT"
 
@@ -2014,7 +2022,7 @@ jobs:
   security-audit:
     name: Security Audit
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     # The dependency audit compares head against the BASE commit and blocks
@@ -2138,7 +2146,11 @@ jobs:
       - name: Check built-in YARA pack version lock
         run: |
           set -euo pipefail
-          git fetch --quiet --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          for attempt in 1 2 3; do
+            git fetch --quiet --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           base="$RUNNER_TEMP/base-pack.lock"
           if git cat-file -e refs/remotes/origin/main:scripts/security/yara-pack/pack.lock 2>/dev/null; then
             git show refs/remotes/origin/main:scripts/security/yara-pack/pack.lock > "$base"

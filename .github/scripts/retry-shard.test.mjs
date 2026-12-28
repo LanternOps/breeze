@@ -932,6 +932,16 @@ test('ci.yml: every job has a time limit of at most 65 minutes', () => {
   assert.deepEqual(jobs.filter((job) => limit(job) > 65).map(([name]) => name), []);
 });
 
+// A step that may run longer than its job is cut off without its own message.
+test('ci.yml: no step may run as long as its whole job', () => {
+  const late = [];
+  for (const [name, body] of ciJobs()) {
+    const job = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360);
+    for (const [, step] of body.matchAll(/^ {8}timeout-minutes: (\d+)$/gm)) if (Number(step) >= job) late.push(`${name}: ${step} of ${job}`);
+  }
+  assert.deepEqual(late, []);
+});
+
 // The cause of those hangs: `git fetch` waits without end on a connection that has
 // gone silent. actions/checkout passes the workflow env to git, and git then gives
 // up on a transfer slower than LIMIT bytes/s for TIME seconds; checkout tries three
@@ -945,6 +955,14 @@ test('ci.yml: git gives up on a silent transfer soon enough for checkout to retr
   const shortest = Math.min(...[...ciJobs().values()].map((body) => Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360)));
   const MAX_RETRY_WAIT = 20;
   assert.ok(3 * seconds + 2 * MAX_RETRY_WAIT < shortest * 60, `three attempts of ${seconds} s do not fit in ${shortest} min`);
+});
+
+// The same setting fails a fetch that a step runs itself, so those try again too.
+test('ci.yml: every git fetch in a step is tried three times', () => {
+  const lines = ciYml.split('\n');
+  const fetches = lines.flatMap((line, i) => (/^ +(?:if )?git fetch /.test(line) ? [i] : []));
+  assert.ok(fetches.length >= 8, `found only ${fetches.length}`);
+  assert.deepEqual(fetches.filter((i) => lines[i - 1].trim() !== 'for attempt in 1 2 3; do').map((i) => `${i + 1}: ${lines[i].trim()}`), []);
 });
 
 test('ci.yml: agent race shards start the slow packages first and together cover the entire module', () => {
