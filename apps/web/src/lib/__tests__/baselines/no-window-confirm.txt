@@ -5,7 +5,6 @@ components/backup/ExternalBackupCard.tsx
 components/backup/RecoveryBootstrapTab.tsx
 components/backup/SnapshotBrowser.tsx
 components/devices/DeviceMonitoringTab.tsx
-components/dnsSecurity/DnsSecurityIntegrationsTab.tsx
 components/integrations/BackupProviderConnectionCard.tsx
 components/integrations/EdrProviderConnectionCard.tsx
 components/integrations/EdrTenantMapping.tsx

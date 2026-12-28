@@ -1,51 +1,49 @@
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { useHashTab } from '@/lib/useHashState';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { useHashState } from '@/lib/useHashState';
 import { Network, Plug, ListChecks, ScrollText } from 'lucide-react';
 import { OverflowTabs, type OverflowTab } from '@/components/shared/OverflowTabs';
+import { PageHeader } from '@/components/shared/PageHeader';
 import DnsSecurityIntegrationsTab from './DnsSecurityIntegrationsTab';
 import DnsSecurityPoliciesTab from './DnsSecurityPoliciesTab';
 import DnsSecurityEventsTab from './DnsSecurityEventsTab';
 import DnsSecurityOverviewTab from './DnsSecurityOverviewTab';
+import { DNS_TABS, type DnsTab } from './dnsView';
 
-type Tab = 'overview' | 'integrations' | 'policies' | 'events';
-
-const VALID_TABS: readonly Tab[] = ['overview', 'integrations', 'policies', 'events'];
+const ICONS: Record<DnsTab, ReactNode> = {
+  overview: <Network className="h-4 w-4" />,
+  integrations: <Plug className="h-4 w-4" />,
+  policies: <ListChecks className="h-4 w-4" />,
+  events: <ScrollText className="h-4 w-4" />,
+};
 
 export default function DnsSecurityPage() {
   usePageHistory();
   const { t } = useTranslation('security');
-  // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
-  const [activeTab, setActiveTab] = useHashTab<Tab>(VALID_TABS, 'overview');
+  const [activeTab, setActiveTab] = useHashState<DnsTab>('overview', (hash) => (parseHashGrammar(hash, DNS_TABS).tab ?? undefined) as DnsTab | undefined);
 
-  // Reflect tab into URL hash per the CLAUDE.md "URL State in Components"
-  // rule — matches DeviceDetails.tsx / OrganizationsPage.tsx.
-  const switchTab = useCallback((tab: Tab) => {
-    window.location.hash = tab;
+  // The period goes along to the other tab; the filters belong to the tab they were chosen on.
+  const switchTab = useCallback((tab: DnsTab) => {
+    const { range } = parseHashGrammar(window.location.hash, DNS_TABS).params;
+    window.location.hash = writeHashKeys(`#${tab}`, { range: range ?? null }, DNS_TABS);
     setActiveTab(tab);
   }, [setActiveTab]);
 
   return (
     <div className="space-y-6">
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('dnsSecurityDnsSecurityPage.title')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('dnsSecurityDnsSecurityPage.description')}
-          </p>
-        </div>
-      </header>
+      <PageHeader title={t('dnsSecurityDnsSecurityPage.title')} description={t('dnsSecurityDnsSecurityPage.description')} />
 
       <OverflowTabs
-        tabs={TABS.map((tab): OverflowTab => ({
-          id: tab.id,
-          label: t(/* i18n-dynamic */ `dnsSecurityDnsSecurityPage.tabs.${tab.id}`),
-          icon: tab.icon,
+        tabs={DNS_TABS.map((id): OverflowTab => ({
+          id,
+          label: t(/* i18n-dynamic */ `dnsSecurityDnsSecurityPage.tabs.${id}`),
+          icon: ICONS[id],
         }))}
         activeTab={activeTab}
-        onTabChange={(id) => switchTab(id as Tab)}
+        onTabChange={(id) => switchTab(id as DnsTab)}
         testIdPrefix="dns-security-tab-"
       />
 
@@ -58,10 +56,3 @@ export default function DnsSecurityPage() {
     </div>
   );
 }
-
-const TABS: Array<{ id: Tab; icon: React.ReactNode }> = [
-  { id: 'overview', icon: <Network className="h-4 w-4" /> },
-  { id: 'integrations', icon: <Plug className="h-4 w-4" /> },
-  { id: 'policies', icon: <ListChecks className="h-4 w-4" /> },
-  { id: 'events', icon: <ScrollText className="h-4 w-4" /> },
-];

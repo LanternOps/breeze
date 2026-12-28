@@ -2021,6 +2021,7 @@
       "newPolicy": "Yeni politika",
       "hide": "Gizle",
       "editDomains": "Alan adlarını düzenle",
+      "showDomains": "Alan adlarını göster",
       "removeDomain": "Kaldır {{domain}}",
       "add": "Ekle"
     },
@@ -2037,14 +2038,24 @@
       "blocklist": "engellenenler listesi",
       "allowlist": "izin verilenler listesi"
     },
-    "domainCount": "{{integrationName}} · {{count}} alan adları",
-    "domainCount_one": "{{integrationName}} · {{count}} alanı",
-    "domainCount_other": "{{integrationName}} · {{count}} alan adları",
+    "domainCount_one": "{{count}} alan adı",
+    "domainCount_other": "{{count}} alan adı",
     "noDomains": "Henüz alan adı yok.",
+    "removeQuestion": {
+      "title": "Alan adını kaldır",
+      "blocklist": "{{domain}}, “{{policy}}” listesinden kaldırılsın mı? Başka bir kural engellemedikçe {{integration}} kullanan cihazlar bu adrese erişebilir.",
+      "allowlist": "{{domain}}, “{{policy}}” listesinden kaldırılsın mı? {{integration}} bunu yeniden engelleyebilir."
+    },
     "fields": {
       "addDomains": "Alan ekle"
     },
     "addDomainsHelp": "(her satıra bir tane, virgülle ayrılmış olarak veya bir liste yapıştırın)",
+    "problems": {
+      "tooLong_one": "{{count}} ad {{max}} karakterden uzun olduğu için hiçbir şey gönderilmedi. Şöyle başlıyor: “{{start}}”.",
+      "tooLong_other": "{{count}} ad {{max}} karakterden uzun olduğu için hiçbir şey gönderilmedi. İlki şöyle başlıyor: “{{start}}”.",
+      "tooMany": "{{total}} alan adı var ve tek seferde en fazla {{max}} tanesi gönderilebilir. Hiçbir şey gönderilmedi: bazılarını çıkarın ve sonra ekleyin.",
+      "allListed": "Bu alan adları zaten listede."
+    },
     "placeholders": {
       "domains": "kötü amaçlı yazılım.example.com\nphish.example.com"
     },
@@ -2080,7 +2091,62 @@
       "last30d": "Son 30 gün",
       "last90d": "Son 90 gün"
     },
-    "showAll": "Tümünü göster (yalnızca engellenenleri değil)",
+    "filters": {
+      "domain": "Alan adı şunu içerir",
+      "actions": {
+        "blocked": "Engellenen",
+        "allowed": "İzin verilen",
+        "redirected": "Yönlendirilen",
+        "all": "Tüm eylemler"
+      },
+      "allCategories": "Tüm kategoriler",
+      "allIntegrations": "Tüm entegrasyonlar",
+      "oneIntegration": "Bir entegrasyon"
+    },
+    "categories": {
+      "malware": "Kötü amaçlı yazılım",
+      "phishing": "Kimlik avı",
+      "botnet": "Botnet",
+      "cryptomining": "Kripto madenciliği",
+      "ransomware": "Fidye yazılımı",
+      "spam": "İstenmeyen posta",
+      "adware": "Reklam yazılımı",
+      "adult_content": "Yetişkin içeriği",
+      "gambling": "Kumar",
+      "social_media": "Sosyal medya",
+      "streaming": "Akış hizmetleri",
+      "unknown": "Bilinmiyor"
+    },
+    "rule": {
+      "allow": "{{domain}} alan adına izin ver",
+      "block": "{{domain}} alan adını engelle",
+      "button": {
+        "allow": "İzin ver",
+        "block": "Engelle"
+      },
+      "confirm": {
+        "allow": "Alan adına izin ver",
+        "block": "Alan adını engelle"
+      },
+      "explain": "Değişiklik DNS sağlayıcısına gönderilir ve bu entegrasyonu kullanan tüm cihazlar için geçerli olur.",
+      "add": {
+        "allowlist": "“{{policy}}” izin verilenler listesine ekle",
+        "blocklist": "“{{policy}}” engellenenler listesine ekle"
+      },
+      "remove": {
+        "blocklist": "“{{policy}}” engellenenler listesinden kaldır",
+        "allowlist": "“{{policy}}” izin verilenler listesinden kaldır"
+      },
+      "done": {
+        "add": "{{domain}}, “{{policy}}” listesine eklendi",
+        "remove": "{{domain}}, “{{policy}}” listesinden kaldırıldı"
+      },
+      "none": {
+        "allow": "Bu entegrasyonun alan adının eklenebileceği etkin bir izin verilenler listesi yok ve engellenenler listelerinin hiçbiri bu adı içermiyor.",
+        "block": "Bu entegrasyonun alan adının eklenebileceği etkin bir engellenenler listesi yok ve izin verilenler listelerinin hiçbiri bu adı içermiyor."
+      },
+      "openPolicies": "Politikaları aç"
+    },
     "actions": {
       "refresh": "Yenile",
       "allowed": "izin verildi",
@@ -2091,7 +2157,7 @@
       "allTitle": "DNS olay kaydedilmedi",
       "blockedTitle": "Engellenen DNS etkinliği yok",
       "allDescription": "Bir entegrasyon yapılandırın ve ilk 15 dakikalık senkronizasyonun tamamlanmasını bekleyin.",
-      "blockedDescription": "Son pencerede engellenen tehdit yok. İzin verilen trafiği görmek için \"Tümünü göster\" seçeneğini değiştirmeyi deneyin."
+      "blockedDescription": "Bu dönemde hiçbir şey engellenmedi. Diğer sorguları görmek için “Tüm eylemler” seçeneğini belirleyin."
     },
     "table": {
       "when": "Ne zaman",

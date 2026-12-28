@@ -2021,6 +2021,7 @@
       "newPolicy": "Nueva politica",
       "hide": "Esconder",
       "editDomains": "Editar dominios",
+      "showDomains": "Mostrar dominios",
       "removeDomain": "Quitar {{domain}}",
       "add": "Agregar"
     },
@@ -2037,14 +2038,24 @@
       "blocklist": "lista de bloqueo",
       "allowlist": "lista de permitidos"
     },
-    "domainCount": "dominios {{integrationName}} · {{count}}",
-    "domainCount_one": "dominio {{integrationName}} · {{count}}",
-    "domainCount_other": "dominios {{integrationName}} · {{count}}",
+    "domainCount_one": "{{count}} dominio",
+    "domainCount_other": "{{count}} dominios",
     "noDomains": "Aún no hay dominios.",
+    "removeQuestion": {
+      "title": "Quitar dominio",
+      "blocklist": "¿Quitar {{domain}} de “{{policy}}”? Los dispositivos que usan {{integration}} podrán acceder a él, salvo que otra regla lo bloquee.",
+      "allowlist": "¿Quitar {{domain}} de “{{policy}}”? {{integration}} podrá volver a bloquearlo."
+    },
     "fields": {
       "addDomains": "Agregar dominios"
     },
     "addDomainsHelp": "(uno por línea, separado por comas o pegue una lista)",
+    "problems": {
+      "tooLong_one": "{{count}} nombre tiene más de {{max}} caracteres, por lo que no se envió nada. Empieza por “{{start}}”.",
+      "tooLong_other": "{{count}} nombres tienen más de {{max}} caracteres, por lo que no se envió nada. El primero empieza por “{{start}}”.",
+      "tooMany": "Son {{total}} dominios y se pueden enviar como máximo {{max}} a la vez. No se envió nada: quite algunos y agréguelos después.",
+      "allListed": "Estos dominios ya están en la lista."
+    },
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
     },
@@ -2080,7 +2091,62 @@
       "last30d": "Últimos 30 días",
       "last90d": "Últimos 90 días"
     },
-    "showAll": "Mostrar todo (no solo bloqueado)",
+    "filters": {
+      "domain": "El dominio contiene",
+      "actions": {
+        "blocked": "Bloqueados",
+        "allowed": "Permitidos",
+        "redirected": "Redirigidos",
+        "all": "Todas las acciones"
+      },
+      "allCategories": "Todas las categorías",
+      "allIntegrations": "Todas las integraciones",
+      "oneIntegration": "Una integración"
+    },
+    "categories": {
+      "malware": "Malware",
+      "phishing": "Phishing",
+      "botnet": "Botnet",
+      "cryptomining": "Minería de criptomonedas",
+      "ransomware": "Ransomware",
+      "spam": "Spam",
+      "adware": "Adware",
+      "adult_content": "Contenido para adultos",
+      "gambling": "Apuestas",
+      "social_media": "Redes sociales",
+      "streaming": "Streaming",
+      "unknown": "Desconocida"
+    },
+    "rule": {
+      "allow": "Permitir {{domain}}",
+      "block": "Bloquear {{domain}}",
+      "button": {
+        "allow": "Permitir",
+        "block": "Bloquear"
+      },
+      "confirm": {
+        "allow": "Permitir dominio",
+        "block": "Bloquear dominio"
+      },
+      "explain": "El cambio se envía al proveedor de DNS y se aplica a todos los dispositivos que usan esta integración.",
+      "add": {
+        "allowlist": "Agregarlo a la lista de permitidos “{{policy}}”",
+        "blocklist": "Agregarlo a la lista de bloqueo “{{policy}}”"
+      },
+      "remove": {
+        "blocklist": "Quitarlo de la lista de bloqueo “{{policy}}”",
+        "allowlist": "Quitarlo de la lista de permitidos “{{policy}}”"
+      },
+      "done": {
+        "add": "{{domain}} se agregó a “{{policy}}”",
+        "remove": "{{domain}} se quitó de “{{policy}}”"
+      },
+      "none": {
+        "allow": "Esta integración no tiene una lista de permitidos activa para agregar el dominio, y ninguna de sus listas de bloqueo lo incluye.",
+        "block": "Esta integración no tiene una lista de bloqueo activa para agregar el dominio, y ninguna de sus listas de permitidos lo incluye."
+      },
+      "openPolicies": "Abrir políticas"
+    },
     "actions": {
       "refresh": "Actualizar",
       "allowed": "permitido",
@@ -2091,7 +2157,7 @@
       "allTitle": "No se registraron eventos DNS",
       "blockedTitle": "No hay eventos DNS bloqueados",
       "allDescription": "Configure una integración y espere a que se complete la primera sincronización de 15 minutos.",
-      "blockedDescription": "No hay amenazas bloqueadas en la ventana reciente. Intente alternar \"Mostrar todo\" para ver el tráfico permitido."
+      "blockedDescription": "No se bloqueó nada en este período. Elija “Todas las acciones” para ver otras consultas."
     },
     "table": {
       "when": "Cuando",

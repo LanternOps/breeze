@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
+  useAuthStore: (pick: (state: unknown) => unknown) => pick({ user: { permissions: [{ resource: '*', action: '*' }] } }),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -46,6 +47,7 @@ const samplePolicy = {
 
 describe('DnsSecurityPoliciesTab', () => {
   beforeEach(() => {
+    window.location.hash = '';
     vi.clearAllMocks();
   });
 
@@ -135,6 +137,7 @@ describe('DnsSecurityPoliciesTab', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [samplePolicy] }));
 
     fireEvent.click(screen.getByLabelText('Remove malware.example.com'));
+    fireEvent.click(await screen.findByTestId('dns-policy-remove-domain-confirm'));
 
     await waitFor(() => {
       const patchCall = fetchWithAuthMock.mock.calls.find(
