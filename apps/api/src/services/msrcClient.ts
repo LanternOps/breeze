@@ -145,6 +145,8 @@ export function cvrfRevision(doc: unknown): string {
 
 export interface MsrcParseResult {
   records: MsrcRecord[];
+  /** Every valid CVE id of the document, also those without a fixed build. */
+  cveIds: ReadonlySet<string>;
   /** Distinct malformed CVE ids dropped at the parse boundary — for log samples (#2427). */
   skippedCveIds: ReadonlySet<string>;
   /**
@@ -182,6 +184,7 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
   const records: MsrcRecord[] = [];
   const malformedCveIds = new Set<string>();
   const vulnerabilityEntries = asArray<CvrfVulnerability>(cvrf.Vulnerability);
+  const cveIds = new Set<string>();
   let validCveIdCount = 0;
   let skippedCount = 0;
   for (const vulnerability of vulnerabilityEntries) {
@@ -200,6 +203,7 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
       continue;
     }
     validCveIdCount += 1;
+    cveIds.add(cveId);
 
     const scoreSet = asArray<CvrfScoreSet>(vulnerability.CVSSScoreSets)[0];
     const cvssScore = numericValue(scoreSet?.BaseScore);
@@ -242,6 +246,7 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
   warnMalformedCveIds('MsrcClient', malformedCveIds);
   return {
     records,
+    cveIds,
     skippedCveIds: malformedCveIds,
     skippedCount,
     entryCount: vulnerabilityEntries.length,

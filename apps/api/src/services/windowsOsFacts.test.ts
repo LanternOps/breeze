@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { MsrcRecord } from './msrcClient';
 import { windowsOsFacts } from './windowsOsFacts';
@@ -40,6 +40,19 @@ describe('windowsOsFacts', () => {
       record({ productName: 'Microsoft Office LTSC 2024 for 64-bit editions', fixedBuild: '16.0.17932.1' }),
       record({ fixedBuild: null }),
     ])).toEqual([]);
+  });
+
+  it('logs a SubType of a Windows build that it does not know, and no other', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(windowsOsFacts([
+      record({ updateSubType: 'Quality Update' }),
+      record({ updateSubType: 'Quality Update', cveId: 'CVE-2026-2' }),
+      record({ updateSubType: null }),
+      record({ updateSubType: 'Servicing Stack Update' }),
+      record({ updateSubType: 'CBL-Mariner', productName: 'CBL Mariner 2.0 x64', fixedBuild: '1.2.3-1' }),
+    ])).toEqual([]);
+    expect(warn.mock.calls).toEqual([[expect.any(String), { 'Quality Update': 2, '(none)': 1 }]]);
+    warn.mockRestore();
   });
 
   it('keeps no KB when the text is not one', () => {

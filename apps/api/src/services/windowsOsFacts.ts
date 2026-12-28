@@ -36,15 +36,25 @@ function kb(value: string | null): string | null {
   return match && match[1]!.length + 2 <= KB_MAX_LENGTH ? `KB${match[1]}` : null;
 }
 
-/** The facts about Windows itself in one MSRC document, one per CVE, line and build. */
+/**
+ * The facts about Windows itself in one MSRC document, one per CVE, line and build.
+ * A build of Windows with an unknown `SubType` gives no fact and is logged.
+ */
 export function windowsOsFacts(records: readonly MsrcRecord[]): WindowsOsFact[] {
   const facts = new Map<string, WindowsOsFact>();
+  const unknownSubTypes = new Map<string, number>();
   for (const record of records) {
-    const updateKind = windowsUpdateKind(record.updateSubType);
-    if (!updateKind || !record.fixedBuild) continue;
+    if (!record.fixedBuild) continue;
     const fixedVersion = record.fixedBuild.trim();
     const key = parseMsrcWindowsProduct(record.productName, fixedVersion);
     if (!key) continue;
+    const updateKind = windowsUpdateKind(record.updateSubType);
+    if (updateKind === 'ignored') continue;
+    if (updateKind === 'unknown') {
+      const subType = record.updateSubType ?? '(none)';
+      unknownSubTypes.set(subType, (unknownSubTypes.get(subType) ?? 0) + 1);
+      continue;
+    }
 
     const osLine = windowsOsLine(key);
     const id = `${record.cveId}|${osLine}|${fixedVersion}`;
@@ -61,6 +71,9 @@ export function windowsOsFacts(records: readonly MsrcRecord[]): WindowsOsFact[] 
       productName: record.productName.trim(),
     });
   }
+  if (unknownSubTypes.size > 0) {
+    console.warn('[windowsOsFacts] Windows builds left out, unknown MSRC SubType:', Object.fromEntries(unknownSubTypes));
+  }
   return [...facts.values()];
 }
 
@@ -73,7 +86,7 @@ const INSERT_BATCH = 1_000;
  * change are left alone. Runs in the caller's transaction, under system context.
  *
  * `vulnerabilityIds` must hold only CVEs whose newest document is the one that
- * `facts` were read from.
+ * `facts` were read from. One that has no fact there loses its rows.
  */
 export async function replaceWindowsOsFacts(
   vulnerabilityIds: ReadonlyMap<string, string>,
