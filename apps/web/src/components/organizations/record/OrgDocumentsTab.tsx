@@ -249,9 +249,9 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
         label: tr('column.title'),
         cell: (row) => (
           <div className="min-w-0">
-            <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="inline-flex max-w-full flex-wrap items-center gap-2">
               <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="break-words">{row.title}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{row.title}</span>
               {row.supersededByDocumentId !== null && (
                 <span
                   className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
@@ -261,7 +261,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
                 </span>
               )}
             </span>
-            {row.description && <p className="break-words text-xs font-normal text-muted-foreground">{row.description}</p>}
+            {row.description && <p className="text-xs [overflow-wrap:anywhere] font-normal text-muted-foreground">{row.description}</p>}
           </div>
         ),
         sortKey: 'title',

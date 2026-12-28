@@ -543,6 +543,15 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     const sortBy = (column: string) => userEvent.click(within(screen.getByTestId('org-documents-table')).getByRole('button', { name: new RegExp(`column\\.${column}`) }));
     beforeEach(() => { orgFetch.mockImplementation(async () => json({ data: three })); });
 
+    it('a title without a space breaks inside its card instead of widening the page', async () => {
+      orgFetch.mockImplementation(async () => json({ data: [doc({ id: 'd1', title: 'Firewall_Baseline_2026-11_final_signed_v3.pdf' })] }));
+      renderTab();
+      // jsdom has no layout: the two rules that let a flex item break anywhere are the contract.
+      for (const title of await screen.findAllByText('Firewall_Baseline_2026-11_final_signed_v3.pdf')) {
+        expect(title).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+      }
+    });
+
     it('keeps the order of the library until a column is chosen, then sorts by title, size and date', async () => {
       renderTab();
       await screen.findByTestId('org-documents-table');

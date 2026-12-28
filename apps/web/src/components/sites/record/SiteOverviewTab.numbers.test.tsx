@@ -181,10 +181,10 @@ describe('SiteOverviewTab: a number on each list the strip links', () => {
 describe('SiteOverviewTab: the custom fields of the organization', () => {
   const tile = () => screen.getByTestId('record-jump-off-customFields');
 
-  it('leads to the custom fields page and says whose fields it opens', () => {
+  it('leads to the custom fields page, which is not of this organization alone, and names none', () => {
     render(<SiteOverviewTab site={site} />);
     expect(tile()).toHaveAttribute('href', '/settings/custom-fields');
-    expect(tile()).toHaveTextContent('Custom fields of Org One');
+    expect(tile()).toHaveTextContent(/^Custom Fields$/);
   });
 
   it('switches to the organization of the site before it opens them', () => {

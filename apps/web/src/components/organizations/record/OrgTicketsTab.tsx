@@ -141,7 +141,8 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
 
   const load = useCallback(async () => {
     // Nothing is read without a filter that cannot be asked for: its tickets would be others.
-    if (asked === null || held) return;
+    // Nor while a search waits for the next key: the answer would be to the one before.
+    if (asked !== wanted || held) return;
     setLoading(true);
     setError(null);
     const params = new URLSearchParams(ticketListQuery({ tab: tab === 'all' ? 'open' : tab, filter, search: asked, sort, showMerged, siteId: undefined }));
@@ -181,7 +182,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
       setTotal(result.total);
     }
     setLoading(false);
-  }, [orgFetch, tab, filter, asked, held, sort, showMerged, page, setPage, ticketsLatest]);
+  }, [orgFetch, tab, filter, asked, wanted, held, sort, showMerged, page, setPage, ticketsLatest]);
 
   useEffect(() => {
     void load();

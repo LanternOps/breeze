@@ -7767,8 +7767,6 @@
       "unacknowledgedChanges": "Unbestätigte Netzwerkänderungen",
       "noUnacknowledgedChanges": "Keine unbestätigten Änderungen",
       "noSoftware": "Keine Software gefunden",
-      "customFieldsOf": "Benutzerdefinierte Felder von {{orgName}}",
-      "customFieldsOfOrg": "Benutzerdefinierte Felder der Organisation",
       "couldNotLoad": "Konnte nicht geladen werden",
       "noOpenAlerts": "Keine offenen Alarme",
       "noNetworkAssets": "Keine Netzwerk-Assets",

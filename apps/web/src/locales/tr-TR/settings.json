@@ -7833,8 +7833,6 @@
       "unacknowledgedChanges": "Onaylanmamış ağ değişiklikleri",
       "noUnacknowledgedChanges": "Onaylanmamış değişiklik yok",
       "noSoftware": "Yazılım bulunamadı",
-      "customFieldsOf": "{{orgName}} özel alanları",
-      "customFieldsOfOrg": "Kuruluşun özel alanları",
       "couldNotLoad": "Yüklenemedi",
       "noOpenAlerts": "Açık uyarı yok",
       "noNetworkAssets": "Ağ varlığı yok",

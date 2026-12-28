@@ -7767,8 +7767,6 @@
       "unacknowledgedChanges": "Cambios de red sin reconocer",
       "noUnacknowledgedChanges": "Ningún cambio sin reconocer",
       "noSoftware": "No se encontró software",
-      "customFieldsOf": "Campos personalizados de {{orgName}}",
-      "customFieldsOfOrg": "Campos personalizados de la organización",
       "couldNotLoad": "No se pudo cargar",
       "noOpenAlerts": "Ninguna alerta abierta",
       "noNetworkAssets": "Ningún activo de red",

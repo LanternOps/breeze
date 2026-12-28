@@ -7823,8 +7823,6 @@
       "unacknowledgedChanges": "Changements réseau non reconnus",
       "noUnacknowledgedChanges": "Aucun changement non reconnu",
       "noSoftware": "Aucun logiciel trouvé",
-      "customFieldsOf": "Champs personnalisés de {{orgName}}",
-      "customFieldsOfOrg": "Champs personnalisés de l'organisation",
       "couldNotLoad": "Chargement impossible",
       "noOpenAlerts": "Aucune alerte ouverte",
       "noNetworkAssets": "Aucun actif réseau",

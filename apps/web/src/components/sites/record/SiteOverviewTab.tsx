@@ -216,9 +216,9 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         ...numberOf('software', t('siteRecord.overview.noSoftware')),
       },
       {
-        // A site has no fields of its own: these are its organization's, on a page that reads the header's organization.
+        // A site has no fields of its own. The page lists every field in reach; its import works on the header's organization.
         id: 'customFields',
-        label: orgName ? t('siteRecord.overview.customFieldsOf', { orgName }) : t('siteRecord.overview.customFieldsOfOrg'),
+        label: t('common:nav.customFields'),
         href: orgCustomFields(site.orgId),
         icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
         onClick: switchToOrgFirst,

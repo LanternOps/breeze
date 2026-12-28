@@ -250,6 +250,25 @@ describe('OrgTicketsTab', () => {
     expect(box).toHaveValue('');
   });
 
+  it('a new search and Clear each ask once, for the first page of what they show', async () => {
+    window.history.replaceState(null, '', '/organizations/o1#tickets&tickets.page=2&tickets.q=printer');
+    const orgFetch = vi.fn(async () => json({ data: [ticket()], pagination: { total: 137 } })) as unknown as OrgFetch;
+    const count = () => (orgFetch as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+    render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+    await screen.findByText('Printer is down');
+    fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'printer on fire' } });
+    await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBe('printer on fire'));
+    expect(lastQuery(orgFetch).get('page')).toBe('1');
+    expect(count()).toBe(2);
+    await userEvent.click(screen.getByTestId('tickets-filter-bar-quick-unreadReplies'));
+    await waitFor(() => expect(count()).toBe(3));
+    await userEvent.click(screen.getByTestId('tickets-filter-bar-clear'));
+    await waitFor(() => expect(lastQuery(orgFetch).get('unreadReplies')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('tickets-search-input')).toHaveValue(''));
+    await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBeNull());
+    expect(count()).toBe(4);
+  });
+
   it('never asks for more than the 200 characters the server takes, typed or from the address', async () => {
     window.history.replaceState(null, '', `/organizations/o1#tickets&tickets.q=${'a'.repeat(250)}`);
     const orgFetch = vi.fn(async () => json({ data: [ticket()], pagination: { total: 1 } })) as unknown as OrgFetch;
