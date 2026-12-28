@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CartesianGrid,
   Legend,
@@ -24,11 +24,15 @@ import {
   useRead,
 } from "../shared/states";
 import ReadFailed from "../shared/ReadFailed";
+import { FilterSelect } from "../shared/FilterSelect";
+import { useOrgStore } from "@/stores/orgStore";
 import { replaceUrl } from "../../lib/replaceUrl";
 import { useHashTab } from "../../lib/useHashState";
 import { chartDate } from "./chartDate";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { useScopedSubtitle } from "./useScopedSubtitle";
+import { orgScopeKey, useOrgScope } from "@/hooks/useOrgScope";
 import { trendLabel } from "./securityLabels";
 type TrendSummary = {
   current: number;
@@ -62,6 +66,13 @@ const lineDotClasses: Record<string, string> = {
   vulnerability_management: "bg-orange-500",
 };
 const trendIcon = { improving: TrendingUp, declining: TrendingDown, stable: Minus };
+/** The compared organization's line, beside the parts of the score. */
+const COMPARED = "compared";
+async function readTrends(url: string, signal: AbortSignal, orgId?: string): Promise<TrendsData> {
+  const json = await readBody<{ data?: TrendsData }>(await fetchWithAuth(url, { signal, ...(orgId ? { orgIdOverride: orgId } : {}) }));
+  if (!json.data) throw new Error(`[TrendsPage] the answer of ${url} holds no data`);
+  return json.data;
+}
 const PERIODS = ["7d", "30d", "90d"] as const;
 type Period = (typeof PERIODS)[number];
 export default function TrendsPage() {
@@ -80,15 +91,36 @@ export default function TrendsPage() {
     patch_compliance: t("securityTrendsPage.patchCompliance"),
     vulnerability_management: t("securityTrendsPage.vulnMgmt"),
   };
+  const subtitle = useScopedSubtitle(t("securityTrendsPage.scoreMovementOverTime"), t);
+  const scope = useOrgScope();
+  const url = `/security/trends?period=${period}`;
+  // Another choice in the header is another trend.
   const { data, error, loading, reload } = useRead(
-    `/security/trends?period=${period}`,
-    async (url, signal) => {
-      const json = await readBody<{ data?: TrendsData }>(await fetchWithAuth(url, { signal }));
-      if (!json.data) throw new Error(`[TrendsPage] the answer of ${url} holds no data`);
-      return json.data;
-    },
+    `${orgScopeKey(scope)}|${url}`,
+    (_key, signal) => readTrends(url, signal),
     { keepOnFailure: (data) => data.dataPoints.length > 0 },
   );
+  // With all organizations in view, one of them can be drawn beside their common line.
+  const organizations = useOrgStore((s) => s.organizations);
+  const [comparedId, setComparedId] = useState("");
+  const comparable = scope.scope === "all" && organizations.length > 1;
+  const compared = comparable ? organizations.find((org) => org.id === comparedId) ?? null : null;
+  const comparison = useRead(
+    compared ? `${compared.id}|${url}` : null,
+    (_key, signal) => readTrends(url, signal, compared!.id),
+  );
+  const comparedPoints = compared ? comparison.data?.dataPoints : undefined;
+  const points = useMemo(() => {
+    const days = new Map((data?.dataPoints ?? []).map((point) => [String(point.timestamp), point]));
+    for (const { timestamp, overall } of comparedPoints ?? []) {
+      if (overall !== undefined) days.set(String(timestamp), { ...(days.get(String(timestamp)) ?? { timestamp }), [COMPARED]: overall });
+    }
+    return [...days.values()].sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+  }, [data, comparedPoints]);
+  const refresh = () => {
+    reload();
+    if (compared) comparison.reload();
+  };
   const toggleLine = (key: string) => {
     setVisibleLines((prev) => {
       const next = new Set(prev);
@@ -106,7 +138,7 @@ export default function TrendsPage() {
       <div className="space-y-6">
         <SecurityPageHeader
           title={t("securityTrendsPage.securityTrends")}
-          subtitle={t("securityTrendsPage.scoreMovementOverTime")}
+          subtitle={subtitle}
         />
         <AccessDenied testId="security-trends-denied" />
       </div>
@@ -116,9 +148,9 @@ export default function TrendsPage() {
     <div className="space-y-6" data-testid="security-trends-page">
       <SecurityPageHeader
         title={t("securityTrendsPage.securityTrends")}
-        subtitle={t("securityTrendsPage.scoreMovementOverTime")}
-        loading={loading}
-        onRefresh={reload}
+        subtitle={subtitle}
+        loading={loading || (compared !== null && comparison.loading)}
+        onRefresh={refresh}
       />
 
       <div className="flex gap-2">
@@ -244,9 +276,39 @@ export default function TrendsPage() {
             </button>
           ))}
         </div>
+        {comparable && (
+          <div className="mb-4 space-y-2">
+            <span aria-hidden="true" className="mr-2 text-sm text-muted-foreground">{t("securityTrendsPage.compare.label")}</span>
+            <FilterSelect
+              label={t("securityTrendsPage.compare.label")}
+              value={compared?.id ?? ""}
+              onChange={(event) => setComparedId(event.target.value)}
+              className="max-w-full"
+              data-testid="security-trends-compare"
+            >
+              <option value="">{t("securityTrendsPage.compare.nobody")}</option>
+              {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+            </FilterSelect>
+            {compared && comparison.error && (
+              <ReadFailed
+                variant="warning"
+                message={t("securityTrendsPage.compare.failed", { name: compared.name })}
+                onRetry={comparison.reload}
+                retrying={comparison.loading}
+                testId="security-trends-compare-error"
+                retryTestId="security-trends-compare-retry"
+              />
+            )}
+            {compared && comparedPoints?.length === 0 && (
+              <p className="text-sm text-muted-foreground" data-testid="security-trends-compare-none">
+                {t("securityTrendsPage.compare.noPoints", { name: compared.name })}
+              </p>
+            )}
+          </div>
+        )}
         <div className="h-96">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data.dataPoints}>
+            <LineChart data={points}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
                 dataKey="timestamp"
@@ -273,6 +335,18 @@ export default function TrendsPage() {
                     dot={false}
                   />
                 ) : null,
+              )}
+              {compared && comparedPoints && (
+                <Line
+                  type="monotone"
+                  dataKey={COMPARED}
+                  name={t("securityTrendsPage.compare.line", { name: compared.name })}
+                  stroke="#64748b"
+                  strokeWidth={2.5}
+                  strokeDasharray="6 4"
+                  dot={false}
+                  connectNulls
+                />
               )}
             </LineChart>
           </ResponsiveContainer>
