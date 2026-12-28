@@ -1,2 +1,5 @@
 docs/*.mp4 filter=lfs diff=lfs merge=lfs -text
 docs/*.gif filter=lfs diff=lfs merge=lfs -text
+
+# Captured winget output: its carriage returns are the point of the test.
+agent/internal/patching/testdata/winget_*.txt -text

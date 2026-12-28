@@ -44,6 +44,10 @@ func IsValidWingetPackageID(id string) bool {
 // even parse wipes rows nothing ever inspected (#2726).
 var errWingetNoTable = errors.New("winget output has no parsable table header")
 
+// errWingetNoReadableRow reports a table with rows of which none could be read.
+// Callers treat it like errWingetNoTable (#15563).
+var errWingetNoReadableRow = errors.New("winget output has a table, but no row could be read")
+
 // errWingetSourceFailed reports a list for which winget got no answer from its
 // source. For a plain `winget upgrade` that is only a warning: winget leaves out
 // the results of the source and ends with "No installed package found", as on a
@@ -102,6 +106,7 @@ func wingetReportsNoResults(output string) bool {
 // must not collapse that case into an empty slice. errWingetSourceFailed is the
 // same for a "matched nothing" that comes from a source without an answer.
 func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
+	output = visibleWingetLines(output)
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version", "Available"})
 	if cols == nil {
 		if strings.Contains(strings.ToLower(output), wingetSourceFailedMessage) {
@@ -114,6 +119,7 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 	}
 
 	var patches []AvailablePatch
+	unreadable := 0
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	pastSeparator := false
 
@@ -143,6 +149,7 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 
 		name, id, version, available := extractUpgradeColumns(line, cols)
 		if id == "" || !validWingetPkgID.MatchString(id) {
+			unreadable++
 			continue
 		}
 
@@ -157,6 +164,9 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 		})
 	}
 
+	if len(patches) == 0 && unreadable > 0 {
+		return nil, errWingetNoReadableRow
+	}
 	return patches, nil
 }
 
@@ -178,6 +188,7 @@ func parseWingetListOutput(output string) []InstalledPatch {
 // entry is the row's Id cell, or the start of the row when that cell is empty,
 // so the caller can log what was dropped (#14566).
 func parseWingetListOutputCounted(output string) ([]InstalledPatch, []string) {
+	output = visibleWingetLines(output)
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version"})
 	if cols == nil {
 		return nil, nil
@@ -219,6 +230,18 @@ func parseWingetListOutputCounted(output string) ([]InstalledPatch, []string) {
 	}
 
 	return installed, rejected
+}
+
+// visibleWingetLines keeps what a console would show of each line: winget draws
+// its spinner and progress bar with carriage returns, and writes the table header
+// on that same line. Left in, they shift every column by thousands of bytes.
+func visibleWingetLines(output string) string {
+	lines := strings.Split(output, "\n")
+	for i, line := range lines {
+		line = strings.TrimRight(line, "\r")
+		lines[i] = line[strings.LastIndexByte(line, '\r')+1:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // columnPositions holds the start positions of known columns in winget table output.
@@ -279,14 +302,15 @@ func isSeparatorLine(line string) bool {
 
 // extractUpgradeColumns extracts Name, Id, Version, Available from a data row.
 func extractUpgradeColumns(line string, cols *columnPositions) (name, id, version, available string) {
-	if len(line) <= cols.id {
+	row := []rune(line)
+	if !rowFitsColumns(row, cols) {
 		return
 	}
-	name = safeSubstring(line, cols.name, cols.id)
+	name = cell(row, cols.name, cols.id)
 	if cols.available > 0 {
-		id = safeSubstring(line, cols.id, cols.version)
-		version = safeSubstring(line, cols.version, cols.available)
-		available = safeSubstring(line, cols.available, len(line))
+		id = cell(row, cols.id, cols.version)
+		version = cell(row, cols.version, cols.available)
+		available = cell(row, cols.available, len(row))
 		// Available column may contain "Source" at the end — trim the source column
 		if spaceIdx := strings.LastIndex(strings.TrimSpace(available), " "); spaceIdx > 0 {
 			candidate := strings.TrimSpace(available[:spaceIdx])
@@ -297,28 +321,29 @@ func extractUpgradeColumns(line string, cols *columnPositions) (name, id, versio
 			}
 		}
 	} else {
-		id = safeSubstring(line, cols.id, cols.version)
-		version = safeSubstring(line, cols.version, len(line))
+		id = cell(row, cols.id, cols.version)
+		version = cell(row, cols.version, len(row))
 	}
 	return
 }
 
 // extractListColumns extracts Name, Id, Version from a data row.
 func extractListColumns(line string, cols *columnPositions) (name, id, version string) {
-	if len(line) <= cols.id {
+	row := []rune(line)
+	if !rowFitsColumns(row, cols) {
 		return
 	}
-	name = safeSubstring(line, cols.name, cols.id)
-	id = safeSubstring(line, cols.id, cols.version)
+	name = cell(row, cols.name, cols.id)
+	id = cell(row, cols.id, cols.version)
 	// `winget list` grows an Available column once any package has an upgrade.
 	// Without stopping there, the Version cell would run to end-of-line and
 	// concatenate Version+Available ("2.51.0.2   2.55.0.3"). Stop at the
 	// Available column when present, matching extractUpgradeColumns.
 	if cols.available > 0 {
-		version = safeSubstring(line, cols.version, cols.available)
+		version = cell(row, cols.version, cols.available)
 		return
 	}
-	version = safeSubstring(line, cols.version, len(line))
+	version = cell(row, cols.version, len(row))
 	// Version column may have Source appended — trim if present
 	if spaceIdx := strings.LastIndex(strings.TrimSpace(version), " "); spaceIdx > 0 {
 		candidate := strings.TrimSpace(version[:spaceIdx])
@@ -328,6 +353,24 @@ func extractListColumns(line string, cols *columnPositions) (name, id, version s
 		}
 	}
 	return
+}
+
+// rowFitsColumns reports whether the Id cell of row starts and ends where the header
+// says. A character that a console draws two cells wide shifts the row, and reading it
+// anyway would cut the id short.
+func rowFitsColumns(row []rune, cols *columnPositions) bool {
+	return len(row) > cols.id && row[cols.id-1] == ' ' &&
+		(len(row) <= cols.version || row[cols.version-1] == ' ')
+}
+
+// cell returns the trimmed text between two columns. It counts characters, not bytes:
+// winget cuts a long name with "…", which is one column but three bytes.
+func cell(row []rune, start, end int) string {
+	end = min(end, len(row))
+	if start >= end {
+		return ""
+	}
+	return strings.TrimSpace(string(row[start:end]))
 }
 
 // safeSubstring extracts a substring with bounds checking and trims whitespace.
