@@ -242,7 +242,7 @@
   },
   "settingsIndex": {
     "heading": "Paramètres",
-    "description": "Gérez les paramètres, les utilisateurs et les sites de votre organisation.",
+    "description": "Comptes, facturation, appareils, IA et intégrations : toutes les pages de paramètres, regroupées et consultables par recherche.",
     "cards": {
       "ticketing": {
         "title": "Tickets",
@@ -256,6 +256,9 @@
         "title": "Facturation",
         "description": "Devise de facturation, taxes, numérotation, conditions et pied de page par défaut."
       },
+      "billingPayments": {
+        "description": "Rappels de paiement, paiement automatique et frais de carte."
+      },
       "organizations": {
         "title": "Organisations",
         "description": "Gérez les organisations, les contrats et les paramètres de compte."
@@ -263,6 +266,9 @@
       "users": {
         "title": "Utilisateurs",
         "description": "Invitez des utilisateurs, gérez les rôles et contrôlez les autorisations d'accès."
+      },
+      "roles": {
+        "description": "Définissez ce que chaque rôle peut voir et modifier."
       },
       "sso": {
         "title": "Authentification unique",
@@ -276,6 +282,9 @@
         "title": "Applications connectées",
         "description": "Vérifiez et révoquez les clients IA autorisés à accéder à votre locataire."
       },
+      "integrations": {
+        "description": "Connectez Microsoft 365, la comptabilité, la sécurité, la sauvegarde et d’autres services."
+      },
       "officeAddinBindings": {
         "title": "Liaisons du module Outlook",
         "description": "Gérez les techniciens liés au module complémentaire Outlook et révoquez l'accès."
@@ -288,18 +297,30 @@
         "title": "Modèles de livrables",
         "description": "Définissez un niveau de service une seule fois et appliquez ses livrables à n'importe quel client."
       },
+      "enrollmentKeys": {
+        "description": "Clés qui ajoutent de nouveaux appareils à un site lors de l’installation de l’agent."
+      },
+      "customFields": {
+        "description": "Champs supplémentaires pour vos appareils, comme un numéro d’inventaire ou une date d’achat."
+      },
+      "variables": {
+        "description": "Valeurs et secrets que les scripts lisent à l’exécution."
+      },
       "ticketChecklistTemplates": {
         "title": "Modèles de liste de vérification de billets",
         "description": "Des listes d'étapes réutilisables que vos techniciens peuvent appliquer à n'importe quel billet."
       },
       "profile": {
-        "title": "Mon profil"
+        "title": "Mon profil",
+        "description": "Votre nom, mot de passe, double authentification, langue et appareils d’approbation."
       },
       "apiKeys": {
-        "title": "Clés API"
+        "title": "Clés API",
+        "description": "Créez et révoquez les clés que les scripts et d’autres systèmes utilisent pour appeler l’API Breeze."
       },
       "partnerServicePrincipals": {
-        "title": "Principaux de service"
+        "title": "Principaux de service",
+        "description": "Comptes destinés aux logiciels qui agissent dans vos organisations sans connexion d’une personne."
       },
       "plan": {
         "title": "Forfait et fonctionnalités",
@@ -308,6 +329,24 @@
       "wispMemory": {
         "title": "Mémoire de Wisp",
         "description": "Examiner, confirmer et retirer ce que Wisp retient."
+      },
+      "aiAgents": {
+        "description": "Activez ou désactivez les agents IA et définissez ce qu’ils peuvent faire seuls."
+      },
+      "aiUsage": {
+        "description": "Messages, jetons et coût de l’IA, par organisation."
+      },
+      "aiModels": {
+        "description": "Connectez des fournisseurs d’IA, fixez le prix des modèles et choisissez le modèle par défaut."
+      },
+      "aiScriptAuthoring": {
+        "description": "Ce que l’IA peut faire lorsqu’elle écrit et exécute des scripts."
+      },
+      "toolSources": {
+        "description": "Connectez des outils externes que les agents IA et les flux peuvent utiliser."
+      },
+      "knowledgeSources": {
+        "description": "Documents et pages web que l’IA lit pour répondre aux questions."
       },
       "flowLimits": {
         "title": "Limites des flux",
@@ -326,7 +365,9 @@
       "label": "Rechercher des paramètres",
       "placeholder": "Rechercher des paramètres…"
     },
-    "noResults": "Aucun paramètre ne correspond à votre recherche."
+    "noResults": "Aucun paramètre ne correspond à votre recherche.",
+    "noResultsAi": "Aucun paramètre d’IA ne correspond à votre recherche.",
+    "openAll": "Ouvrir tous les paramètres"
   },
   "settingsBillingPage": {
     "heading": "Paramètres de facturation",

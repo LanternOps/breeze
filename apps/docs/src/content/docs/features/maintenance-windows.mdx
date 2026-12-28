@@ -147,7 +147,7 @@ The standalone maintenance window routes (`POST /maintenance/windows`, `PATCH /m
 A standalone window does **not** suppress alerts, patching, automations, or scripts. These parts of Breeze still read it:
 
 - **Software deployments.** A [software deployment](/features/software-inventory/#scheduling-and-maintenance-windows) with a maintenance schedule starts its installs while its window is open. It takes only a `scheduled` window of its own organization, not a partner-wide one, and uses the window's stored `startTime` and `endTime`, not its later occurrences.
-- **AI agents that respect maintenance windows.** Such an agent starts no run on a device while a `scheduled` standalone window that names the device, its site, or one of its groups is open. A window with `targetType: "all"` and no IDs does not hold it. This check reads only standalone windows.
+- **AI agents that respect maintenance windows.** Such an agent starts no run on a device while a `scheduled` standalone window that names the device, its site, or one of its groups is open. A window with `targetType: "all"` and no IDs does not hold it. A window of the device's configuration policy holds the agent too; see [AI Agents](#ai-agents).
 - **The AI patch agent's reboot plans.** When a device has no policy maintenance window in the next 30 days, the agent can plan its reboot in the next standalone window that covers it.
 - **The device status.** `GET /maintenance/device/:deviceId/status` reports an open standalone window, with every suppression flag `false`.
 
@@ -166,7 +166,7 @@ If you made a standalone window to suppress work, replace it:
 
 5. **Check a device** with `GET /maintenance/device/:deviceId/status` while the window is open: `source` must be `"config_policy"`.
 
-6. **Cancel or delete the standalone window**, unless a software deployment uses it as its schedule or it holds AI agents. A policy window does not hold AI agent runs, so keep the standalone window for that.
+6. **Cancel or delete the standalone window**, unless a software deployment uses it as its schedule. A policy window holds AI agent runs too, so you do not need the standalone window for that.
 </Steps>
 
 #### Create a standalone window
@@ -300,6 +300,12 @@ The maintenance check follows a **fail-closed** policy: if the maintenance statu
 ### Patching
 
 The patch job service checks `checkDeviceMaintenanceWindow()` before creating a patch job for a device. If the device is in an active maintenance window with `suppressPatching: true`, the function returns `null` and no patch job is created.
+
+### AI Agents
+
+An [AI agent](/features/ai-agents/) with **Respect maintenance windows** on does not start a run for a device while a maintenance window is open on it. Both kinds of window count: the window of the device's effective configuration policy, and a `scheduled` standalone window that names the device, its site or one of its groups. The suppression flags make no difference here: any open window holds the run.
+
+The trigger is skipped with the reason `maintenance_window`, not queued: the agent does not start that run later, when the window closes. If the window check itself fails, that attempt starts no run; Breeze may try the trigger again. Runs without a device, and agents with the setting off, do not check maintenance windows.
 
 ---
 

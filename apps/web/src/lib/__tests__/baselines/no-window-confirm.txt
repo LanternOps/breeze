@@ -6,13 +6,6 @@ components/backup/RecoveryBootstrapTab.tsx
 components/backup/SnapshotBrowser.tsx
 components/devices/DeviceMonitoringTab.tsx
 components/dnsSecurity/DnsSecurityIntegrationsTab.tsx
-components/integrations/BackupProviderConnectionCard.tsx
-components/integrations/EdrProviderConnectionCard.tsx
 components/integrations/EdrTenantMapping.tsx
-components/integrations/M365CustomerGraphActionsCard.tsx
-components/integrations/M365CustomerGraphReadCard.tsx
-components/integrations/M365Integration.tsx
 components/reports/ReportsList.tsx
-components/settings/OrgSettingsPage.tsx
-components/settings/partnerSettings/usePartnersMeUnit.ts
 lib/unsavedWork.ts

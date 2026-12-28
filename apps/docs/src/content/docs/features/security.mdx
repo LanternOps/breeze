@@ -243,7 +243,7 @@ A scan counts as degraded when it completed or timed out on the legacy engine, o
 
 ### AI assistant and MCP
 
-The AI assistant and MCP clients use the `ioc_hunt` tool: listing rule sets, previewing, listing and checking sweeps are Tier 1 and need no approval; cancelling a sweep is Tier 2; starting a sweep and importing IOCs are Tier 3 and need an approved action (see [AI features](/features/ai/) and [MCP server](/features/mcp-server/)). A sweep started by the assistant is supervised up to 25 expected devices, and above 25 it needs a second approver. An assistant sweep covers one organization at a time. Importing IOCs adds them to a rule set and publishes it; importing into a set that has auto-quarantine turned on is refused. `ioc_hunt` is not part of any AI agent's tool catalog.
+The AI assistant and MCP clients use the `ioc_hunt` tool: listing rule sets, previewing, listing and checking sweeps are Tier 1 and need no approval; cancelling a sweep is Tier 2; starting a sweep and importing IOCs are Tier 3 and need an approved action (see [AI features](/features/ai/) and [MCP server](/features/mcp-server/)). As in the dashboard, previewing, starting and cancelling a sweep need the `devices:execute` permission. A sweep started by the assistant is supervised up to 25 expected devices, and above 25 it needs a second approver. An assistant sweep covers one organization at a time. Importing IOCs adds them to a rule set and publishes it; importing into a set that has auto-quarantine turned on is refused. `ioc_hunt` is not part of any AI agent's tool catalog.
 
 ### Audit events
 

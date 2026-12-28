@@ -55,6 +55,15 @@ export interface DiscoveryJob {
   createdAt: string;
 }
 
+/** One open port of a scan answer, as stored in `discovered_assets.open_ports`. `findWebPages` reads it. */
+export interface DiscoveredOpenPort {
+  port: number;
+  protocol?: string;
+  service?: string;
+  /** Absent: not checked, or it could not be asked. Null: checked, none answered. No `tls` on https: no verdict on the certificate. */
+  web?: { scheme: 'http' | 'https'; tls?: 'trusted' | 'untrusted'; checkedAt: string } | null;
+}
+
 export interface DiscoveredAsset {
   id: string;
   orgId: string;
@@ -65,7 +74,8 @@ export interface DiscoveredAsset {
   macAddress: string | null;
   manufacturer: string | null;
   model: string | null;
-  openPorts: Array<{ port: number; protocol?: string; service?: string }> | null;
+  /** Null: the ports were not scanned. */
+  openPorts: DiscoveredOpenPort[] | null;
   linkedDeviceId: string | null;
   firstSeenAt: string;
   lastSeenAt: string | null;

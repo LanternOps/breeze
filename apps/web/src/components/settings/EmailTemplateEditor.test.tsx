@@ -366,4 +366,38 @@ describe('EmailTemplateEditor', () => {
     }));
     expect((screen.getByTestId('email-template-html') as HTMLTextAreaElement).value).toBe('<p>clean</p>');
   });
+
+  it('asks before Back to list drops edits, and goes back at once without any', () => {
+    const onBack = vi.fn();
+    render(<EmailTemplateEditor templateId="invoice_send" value={undefined} onBack={onBack} onSaved={vi.fn()} />);
+    const subject = screen.getByTestId('email-template-subject') as HTMLInputElement;
+    const original = subject.value;
+
+    fireEvent.change(subject, { target: { value: 'My subject' } });
+    fireEvent.click(screen.getByTestId('email-template-back'));
+    expect(onBack).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(subject.value).toBe('My subject');
+
+    fireEvent.click(screen.getByTestId('email-template-back'));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(subject, { target: { value: original } });
+    fireEvent.click(screen.getByTestId('email-template-back'));
+    expect(onBack).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes back without a question after a save', async () => {
+    const onBack = vi.fn();
+    const saved = { subject: 'My subject', heading: null, buttonLabel: null, html: null };
+    fetchWithAuth.mockResolvedValue(jsonRes({ id: 'p-1', settings: { emailTemplates: { invoice_send: saved } } }));
+    const { rerender } = render(<EmailTemplateEditor templateId="invoice_send" value={undefined} onBack={onBack}
+      onSaved={(next) => rerender(<EmailTemplateEditor templateId="invoice_send" value={next} onBack={onBack} onSaved={vi.fn()} />)} />);
+    fireEvent.change(screen.getByTestId('email-template-subject'), { target: { value: 'My subject' } });
+    fireEvent.click(screen.getByTestId('email-template-save'));
+    await waitFor(() => expect(screen.getByTestId('email-template-save')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('email-template-back'));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
 });

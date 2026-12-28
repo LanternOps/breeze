@@ -3793,6 +3793,14 @@
     "notConfigured": "Not configured",
     "notLinked": "Not linked to a managed device yet.",
     "openWebUi": "Open Web UI",
+    "webPages": {
+      "none": "No web page was found on this device",
+      "unchecked": "This device was not checked for web pages yet",
+      "notConfirmed": "The scan did not check whether a web page answers on this port.",
+      "notVerified": "The certificate of this device could not be verified for this address. To connect, tick the box below.",
+      "otherPort": "Other port",
+      "otherPortHint": "Open a web page on a port that the scan does not cover"
+    },
     "ports": {
       "insecure": "Unencrypted",
       "insecureHint": "This service sends credentials in clear text. Disable it on the device if you can.",

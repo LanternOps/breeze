@@ -107,6 +107,8 @@ Port scanning does not require elevated privileges and works on all platforms.
 
 **Default ports** (when no `portRanges` are specified): `22, 80, 443, 445, 3389, 161, 139, 135, 5985, 5986, 9100`
 
+**Web check.** After the port scan, a current agent asks each open port where a web page is usual for its start page, so that you can see which ports have one. It tries HTTP and HTTPS, does not sign in or follow redirects, and also notes whether the certificate is trusted. Only these ports are asked, and only when the scan found them open: `80, 81, 443, 4443, 5000, 5001, 7443, 8000, 8006, 8080, 8081, 8443, 8888, 9443, 10000`. Nothing is sent to other ports, so a printer port such as 9100 prints nothing. Without `portRanges`, the scan then also covers `8080, 8443, 9443, 8006, 10000`; a profile with its own port list is scanned as written.
+
 ### SNMP Discovery
 
 SNMP discovery queries each target on UDP port 161 (or the port set in the profile's SNMP settings) using the profile's SNMP credentials. It fetches three system OIDs:
@@ -408,7 +410,7 @@ A scan that is still queued when its profile is moved to another site is not sen
 
 ### Connecting to a discovered device's web UI
 
-Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. The same button is on each row with an address in the discovered assets list, in **Fleet → Network → Assets** and in the printer list. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
+Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. In the discovered assets list, a row has the same button when the network scan found a web page on that asset. **Fleet → Network → Assets** and the printer list do not know the pages, so there the button is on each row with an address, and tells you after you click if no web page was found. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
 
 ### Approving and Dismissing Assets
 

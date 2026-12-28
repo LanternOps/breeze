@@ -17,7 +17,8 @@ import { encodeAlertsHash } from '../alerts/alertsHash';
 import type { AlertSeverity, AlertStatus } from '../alerts/alertConfig';
 import { encodeVulnHash, type VulnHashInput } from '../vulnerabilities/vulnHash';
 import { encodeThreatsHash } from '../security/threatsHash';
-import { encodePatchesHash, type ComplianceStatusFilter } from '../patches/patchesHash';
+import { encodeListFilter } from '../shared/list/useListHashState';
+import { PATCH_LIST_HASH_PREFIX, encodePatchesHash, type ComplianceStatusFilter } from '../patches/patchesHash';
 import { canOpenDestination, type NavDestinationGate, type NavViewer } from '../../lib/navVisibility';
 import type { DeviceStats } from './types';
 
@@ -319,7 +320,16 @@ export const DASHBOARD_METRICS = {
   },
   'patch.unratedPending': {
     kind: 'exempt',
-    reason: 'No list filters on unrated severity.',
+    reason: 'Counts device×patch rows; the affected link "View the patches without a rating" carries the destination.',
+  },
+  'patch.viewUnratedPatches': {
+    kind: 'affected',
+    href: () => `/patches#patches&${PATCH_LIST_HASH_PREFIX}.filters=${encodeURIComponent(encodeListFilter({
+      operator: 'AND',
+      conditions: [{ field: 'severity', operator: 'equals', value: 'unrated' }],
+    }))}`,
+    visible: patchesGate,
+    testId: 'dashboard-patch-unrated-patches-link',
   },
   'patch.imagesNotChecked': {
     kind: 'exempt',

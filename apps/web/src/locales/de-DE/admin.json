@@ -1461,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Auditprotokolldetails",
       "subtitle": "{{action}} für {{resource}}",
-      "close": "Schließen",
       "activitySummary": "Aktivitätsübersicht",
       "changesSnapshot": "Momentaufnahme der Änderungen",
       "before": "Vorher",
@@ -1520,13 +1519,6 @@
         "fieldsUpdated_one": "{{count}} Feld aktualisiert",
         "fieldsUpdated_other": "{{count}} Felder aktualisiert",
         "reviewFullSnapshot": "Vollständige Momentaufnahme prüfen"
-      },
-      "pagination": {
-        "showingRange": "{{from}}-{{to}} werden angezeigt",
-        "showingOf": "{{from}}-{{to}} von {{total}} werden angezeigt",
-        "previous": "Zurück",
-        "page": "Seite {{page}}",
-        "next": "Weiter"
       },
       "results": {
         "success": "Erfolgreich",
