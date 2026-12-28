@@ -3576,6 +3576,14 @@
     "notConfigured": "Non configuré",
     "notLinked": "Pas encore lié à un appareil géré.",
     "openWebUi": "Ouvrir l'interface Web",
+    "webPages": {
+      "none": "Aucune page Web n'a été trouvée sur cet appareil",
+      "unchecked": "Les pages Web de cet appareil n'ont pas encore été recherchées",
+      "notConfirmed": "L'analyse n'a pas vérifié si une page Web répond sur ce port.",
+      "notVerified": "Le certificat de cet appareil n'a pas pu être vérifié pour cette adresse. Pour vous connecter, cochez la case ci-dessous.",
+      "otherPort": "Autre port",
+      "otherPortHint": "Ouvrir une page Web sur un port que l'analyse ne couvre pas"
+    },
     "ports": {
       "insecure": "Non chiffré",
       "insecureHint": "Ce service transmet les identifiants en clair. Désactivez-le sur l'appareil si possible.",

@@ -117,6 +117,7 @@ export default function ConnectionHealthPanel({
               </p>
             </div>
           ) : (
+            <>
             <ul className="mt-3 divide-y">
               {state.open.data.map((inc) => {
                 const permanent = inc.severity === "permanent";
@@ -187,6 +188,10 @@ export default function ConnectionHealthPanel({
                 );
               })}
             </ul>
+              <p data-testid="connection-health-next-check" className="mt-2 text-xs text-muted-foreground">
+                {t("connectionHealthPanel.nextCheck")}
+              </p>
+            </>
           )}
 
           {state.open.truncated ? (

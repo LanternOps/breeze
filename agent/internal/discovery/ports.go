@@ -2,10 +2,13 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sort"
+	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/netguard"
@@ -17,16 +20,17 @@ type PortRange struct {
 	End   int
 }
 
-// ScanPorts scans TCP ports for the provided targets.
-func ScanPorts(targets []net.IP, portRanges []PortRange, timeout time.Duration, workers int) map[string][]OpenPort {
+// ScanPorts scans TCP ports for the provided targets. It returns the open ports, and the
+// hosts on which a port could not be tried.
+func ScanPorts(targets []net.IP, portRanges []PortRange, timeout time.Duration, workers int) (map[string][]OpenPort, map[string]bool) {
 	return scanPortsWith(context.Background(), nil, targets, portRanges, timeout, workers)
 }
 
 // scanPortsWith stops when ctx is done; what it returns then is incomplete.
-func scanPortsWith(ctx context.Context, b *netguard.Binding, targets []net.IP, portRanges []PortRange, timeout time.Duration, workers int) map[string][]OpenPort {
-	results := make(map[string][]OpenPort)
+func scanPortsWith(ctx context.Context, b *netguard.Binding, targets []net.IP, portRanges []PortRange, timeout time.Duration, workers int) (map[string][]OpenPort, map[string]bool) {
+	results, missed := make(map[string][]OpenPort), make(map[string]bool)
 	if len(targets) == 0 || len(portRanges) == 0 {
-		return results
+		return results, missed
 	}
 	if timeout <= 0 {
 		timeout = 2 * time.Second
@@ -44,14 +48,18 @@ func scanPortsWith(ctx context.Context, b *netguard.Binding, targets []net.IP, p
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				open := false
+				open, known := false, false
 				runProbe("discovery.portWorker", b != nil, func() {
-					open = mayProbe(ctx, b, timeout) && scanPort(ctx, b, job.IP, job.Port, timeout)
+					open, known = tryPort(ctx, b, job.IP.String(), job.Port, timeout)
 				})
 				if open {
 					service := identifyService(job.Port)
 					mu.Lock()
 					results[job.IP.String()] = append(results[job.IP.String()], OpenPort{Port: job.Port, Service: service})
+					mu.Unlock()
+				} else if !known {
+					mu.Lock()
+					missed[job.IP.String()] = true
 					mu.Unlock()
 				}
 			}
@@ -81,7 +89,7 @@ produce:
 	}
 
 	fmt.Printf("[Discovery] Port scan completed: %d targets\n", len(targets))
-	return results
+	return results, missed
 }
 
 type portJob struct {
@@ -89,14 +97,43 @@ type portJob struct {
 	Port int
 }
 
-func scanPort(ctx context.Context, b *netguard.Binding, ip net.IP, port int, timeout time.Duration) bool {
-	address := net.JoinHostPort(ip.String(), fmt.Sprintf("%d", port))
-	conn, err := openers.dialTCP(ctx, b, address, timeout)
-	if err != nil {
-		return false
+// tryPort connects once. known is false when the port was not really tried: the end of
+// the pass, the guard or this computer is why there was no connection.
+func tryPort(ctx context.Context, b *netguard.Binding, ip string, port int, timeout time.Duration) (open, known bool) {
+	if !mayProbe(ctx, b, timeout) {
+		return false, false
 	}
-	conn.Close()
-	return true
+	var report context.Context
+	if b != nil {
+		_, report = b.Reported()
+	}
+	cut := false
+	if end, ok := ctx.Deadline(); ok && time.Until(end) < timeout {
+		timeout, cut = time.Until(end), true
+		if timeout <= 0 { // no timeout would be no limit
+			return false, false
+		}
+	}
+	conn, err := openers.dialTCP(ctx, b, net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
+	if err != nil {
+		return false, !cut && ctx.Err() == nil && (report == nil || report.Err() == nil) && saysClosed(err)
+	}
+	_ = conn.Close()
+	return true, true
+}
+
+// saysClosed tells what a closed port or an absent host gives from a failure of this
+// computer, such as no free socket or no network.
+func saysClosed(err error) bool {
+	if isTimeout(err) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EHOSTDOWN) {
+		return true
+	}
+	number, _ := errors.AsType[syscall.Errno](err)
+	switch number { // Windows: timed out, refused, host down, host unreachable
+	case 10060, 10061, 10064, 10065:
+		return true
+	}
+	return false
 }
 
 func identifyService(port int) string {

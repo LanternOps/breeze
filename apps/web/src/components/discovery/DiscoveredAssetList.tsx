@@ -19,6 +19,7 @@ import {
   type DiscoveredAssetLinkSource,
   type DiscoveredAssetTypeSource,
 } from './networkTypes';
+import { findWebPages, type WebPages } from '@breeze/shared';
 import { asList } from '@/lib/asList';
 import { cn } from '@/lib/utils';
 import { ipInSubnet, parseProfileSubnets, type SubnetCidr } from './topologySubnets';
@@ -65,6 +66,7 @@ export type DiscoveredAsset = {
   lastSeen?: string;
   reachability?: AssetReachability | null;
   openPorts?: OpenPortEntry[];
+  webPages?: WebPages;
   osFingerprint?: string;
   snmpData?: Record<string, string>;
   responseTimeMs?: number | null;
@@ -166,11 +168,14 @@ function formatLastSeen(value?: string, timezone?: string) {
   return formatDateTime(date, { timeZone: timezone });
 }
 
-function normalizeOpenPorts(raw: ApiDiscoveryAsset['openPorts']): OpenPortEntry[] {
-  if (!raw) return [];
-  return raw.map((p: any) =>
-    typeof p === 'number' ? { port: p, service: '' } : { port: p.port, service: p.service ?? '' }
-  );
+/** The column is untyped jsonb: an entry that is not a port is left out, as `findWebPages` does. */
+function normalizeOpenPorts(raw: unknown): OpenPortEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as unknown[]).flatMap((entry) => {
+    const { port, service } = (typeof entry === 'number' ? { port: entry } : entry ?? {}) as { port?: unknown; service?: unknown };
+    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return [];
+    return [{ port, service: typeof service === 'string' ? service : '' }];
+  });
 }
 
 export function mapAsset(asset: ApiDiscoveryAsset): DiscoveredAsset {
@@ -188,6 +193,7 @@ export function mapAsset(asset: ApiDiscoveryAsset): DiscoveredAsset {
     // Only a sighting: the time the record was changed or made is not one.
     lastSeen: asset.lastSeenAt ?? undefined,
     openPorts: normalizeOpenPorts(asset.openPorts),
+    webPages: findWebPages(asset.openPorts),
     osFingerprint: normalizeOsFingerprint(asset.osFingerprint) ?? undefined,
     snmpData: asset.snmpData ?? undefined,
     responseTimeMs: asset.responseTimeMs ?? null,
@@ -591,6 +597,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
   const renderActions = (asset: DiscoveredAsset) => (
     <NetworkAssetRowActions
       asset={{ id: asset.id, name: asset.label || asset.hostname || asset.ip, ipAddress: asset.ip === '—' ? null : asset.ip }}
+      webPages={asset.webPages?.pages}
       approvalStatus={asset.approvalStatus}
       onViewDetails={() => setSelectedAsset(toDetail(asset))}
       onChanged={() => refetchAssets.current()}
