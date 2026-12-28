@@ -3,10 +3,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { fetchWithAuth } from '@/stores/auth';
-import { ALPHA, BETA, GAMMA, flush, mockBoardApi, readinessFor, renderedRowIds } from './boardTestKit';
+import { ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
-vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('@/components/shared/Toast', () => ({ showToast }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn());
@@ -18,6 +19,8 @@ const store = vi.hoisted(() => ({
   organizations: [] as Array<{ id: string; name: string }>,
   serviceManagementMode: 'native' as 'native' | 'external' | 'off',
   fetchOrganizations: vi.fn().mockResolvedValue(undefined),
+  selectOrganization: vi.fn(),
+  selectAllOrgs: vi.fn(),
 }));
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: Object.assign((selector?: (s: typeof store) => unknown) => (selector ? selector(store) : undefined), {
@@ -58,6 +61,8 @@ beforeEach(() => {
   navigateTo.mockReset();
   applyOrgSwitchMock.mockReset();
   store.fetchOrganizations.mockClear();
+  store.selectOrganization.mockClear();
+  showToast.mockClear();
   window.location.hash = '';
   window.localStorage.clear();
   store.currentOrgId = null;
@@ -136,7 +141,7 @@ describe('OrganizationsBoardPage — row menu', () => {
     expect(ids).not.toContain('merge');
   });
 
-  it('Work in this org switches the workspace; Settings navigates to the org settings page', async () => {
+  it('Work in this organization switches the workspace; Settings navigates to the org settings page', async () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
@@ -201,5 +206,63 @@ describe('OrganizationsBoardPage — archive and merge dialogs', () => {
     fireEvent.click(screen.getByTestId('org-merge-close'));
     await flush();
     expect(screen.queryByTestId('org-merge-modal')).not.toBeInTheDocument();
+  });
+
+  async function mergeAlphaIntoBeta() {
+    render(<OrganizationsBoardPage />);
+    await flush();
+    store.fetchOrganizations.mockClear();
+    fireEvent.click(openMenu(ALPHA.id).getByTestId('org-board-menu-merge'));
+    fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: BETA.id } });
+    await flush();
+    fireEvent.change(screen.getByTestId('org-merge-confirm-input'), { target: { value: ALPHA.name } });
+    fireEvent.click(screen.getByTestId('org-merge-submit'));
+    await flush();
+    expect(screen.getByTestId('org-merge-done')).toBeInTheDocument();
+  }
+
+  it('a merge refreshes the header switcher, and leaves another selected organization alone', async () => {
+    store.currentOrgId = GAMMA.id;
+    mockBoardApi(fetchMock);
+    await mergeAlphaIntoBeta();
+    expect(store.fetchOrganizations).toHaveBeenCalledTimes(1);
+    expect(store.selectOrganization).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Switched') }));
+  });
+
+  it('when the merged organization was selected, the selection goes to the one it was merged into, before the switcher reads again', async () => {
+    store.currentOrgId = ALPHA.id;
+    mockBoardApi(fetchMock);
+    await mergeAlphaIntoBeta();
+    expect(store.selectOrganization).toHaveBeenCalledWith(BETA.id);
+    // The other way round the store would select the first organization of its new list.
+    expect(store.selectOrganization.mock.invocationCallOrder[0]).toBeLessThan(store.fetchOrganizations.mock.invocationCallOrder[0]!);
+    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: `Switched to ${BETA.name}` });
+  });
+
+  it('an import refreshes the header switcher along with the list', async () => {
+    mockBoardApi(fetchMock);
+    const route = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/orgs/import/preview') {
+        return jsonResponse({ rows: [{ index: 0, organization: 'New Co', annotation: 'create', slug: 'new-co', organizationId: null }] });
+      }
+      if (url === '/orgs/import') return jsonResponse({ imported: [{ index: 0 }], updated: [], skipped: [], errors: [] });
+      return route(input, init);
+    });
+    render(<OrganizationsBoardPage />);
+    await flush();
+    store.fetchOrganizations.mockClear();
+    fireEvent.click(screen.getByTestId('bulk-org-import-toggle'));
+    const file = new File(['organization\nNew Co\n'], 'orgs.csv', { type: 'text/csv' });
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve('organization\nNew Co\n') });
+    fireEvent.change(screen.getByTestId('bulk-org-import-file-input'), { target: { files: [file] } });
+    await flush();
+    fireEvent.click(screen.getByTestId('bulk-org-import-preview'));
+    await flush();
+    fireEvent.click(screen.getByTestId('bulk-org-import-submit'));
+    await flush();
+    expect(store.fetchOrganizations).toHaveBeenCalledTimes(1);
   });
 });

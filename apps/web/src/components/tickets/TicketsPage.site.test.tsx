@@ -22,10 +22,10 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector?: (s: { user: { id: string; permissions: unknown[] } }) => unknown) => {
-      const s = { user: { id: 'user-1', permissions: [] } };
+      const s = { user: { id: 'user-1', permissions: [{ resource: 'tickets', action: 'write' }] } };
       return selector ? selector(s) : s;
     },
-    { getState: () => ({ user: { id: 'user-1', permissions: [] } }) },
+    { getState: () => ({ user: { id: 'user-1', permissions: [{ resource: 'tickets', action: 'write' }] } }) },
   ),
 }));
 
@@ -349,6 +349,11 @@ describe('TicketsPage — tickets on this site\'s devices (#14528)', () => {
     await waitFor(() => expect(listUrls().some((u) => u.includes('search=T-9'))).toBe(true));
     const lookup = listUrls().find((u) => u.includes('search=T-9'))!;
     expect(lookup).toContain(`siteId=${SITE}`);
+    // It can be a ticket of another site: that is all that is said, with the way back.
+    const state = await screen.findByTestId('tickets-deeplink-not-found');
+    expect(state).toHaveTextContent('Ticket T-9 is not in this view.');
+    expect(state).not.toHaveTextContent('deleted');
+    expect(screen.getByTestId('tickets-deeplink-not-found-home')).toHaveAttribute('href', '/tickets');
   });
 
   it.each([

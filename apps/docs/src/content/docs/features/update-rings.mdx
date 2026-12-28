@@ -95,9 +95,9 @@ A patch with no severity at all is shown as **Unrated** rather than being filed 
 
 <Steps>
 
-1. **Open Update Rings.** With your scope set to **All orgs**, navigate to **Patches** and select the **Update Rings** tab. Rings are managed at the partner level, so you set them up once for every customer you manage. (Org-scoped users see a read-only view.)
+1. **Open Update Rings.** With your scope set to **All orgs**, navigate to **Fleet → Patches** and select the **Update Rings** tab. Rings are managed at the partner level, so you set them up once for every customer you manage. (Org-scoped users see a read-only view.)
 
-2. **Click Create Ring.** Enter a name (e.g., "Pilot"), ring order, and configure the deferral period, grace period, and deadline for the ring. Creating, editing, and deleting rings requires partner-level or system access and MFA.
+2. **Click New Ring.** The ring editor opens as a page with its own address, so you can bookmark a ring or send its link to a colleague. Enter a name (e.g., "Pilot"), ring order, and configure the deferral period, grace period, and deadline for the ring. Creating, editing, and deleting rings requires partner-level or system access and MFA.
 
 3. **Repeat for additional rings.** Create an "Early Adopters" ring with a 3-day deferral and a "Production" ring with a 7-day deferral. Set ring order values to control the deployment sequence.
 
@@ -256,7 +256,7 @@ A deferral period is counted from a patch's release date. Some Windows Update an
 
 Breeze shows how many patches are in this state in two places on the **Patches** page:
 
-- **Update Rings tab:** the **Held indefinitely** column shows the number for each ring. Select it to open the **Patches** tab with only those patches listed. A dash means the number is not available, not that nothing is held.
+- **Update Rings tab:** the **Held indefinitely** column shows the number for each ring. Select it to open the **Patches** tab with only those patches listed. The **Held indefinitely** chip above the list shows that it is narrowed; remove the chip to see all patches. A dash means the number is not available, not that nothing is held.
 - **Ring editor:** when you edit a ring that has a hold, a warning shows how many patches the settings on screen would hold this way, before you save them. A new ring shows no warning, because no devices use it yet.
 
 The number counts each patch once, however many devices are waiting for it, and gives the number of waiting devices beside it. It covers patches that are pending on the ring's devices and that the ring would approve automatically if the deferral period could end. It leaves out patches that are already approved, declined or blocked, and patches that wait for manual approval for another reason, such as a severity the ring does not auto-approve. You see only patches on devices you have access to.

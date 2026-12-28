@@ -28,6 +28,7 @@
       "partnerLevel": "Patch-Freigaben werden auf Partnerebene verwaltet",
       "chooseDeferUntil": "Zeitpunkt auswählen, bis zu dem der Patch zurückgestellt werden soll",
       "updateFailed": "Patch-Freigabe konnte nicht aktualisiert werden",
+      "updateFailedFor": "Die Freigabe von „{{patch}}“ konnte nicht aktualisiert werden.",
       "deferUntilPast": "Wählen Sie einen Zeitpunkt in der Zukunft. Bis dahin wird der Patch nicht installiert."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Patch-Freigabe bestätigen",
       "selectedRing": "(unbenannt)",
-      "messageRingOne": "Patch auf {{count}} Gerät in allen Organisationen im Ring {{ring}} freigeben?",
-      "messageRingMany": "Patch auf {{count}} Geräten in allen Organisationen im Ring {{ring}} freigeben?",
-      "messagePartnerWide": "Patch für alle Organisationen Ihres Partners freigeben?"
+      "messageRingOne": "„{{patch}}“ auf {{count}} Gerät in allen Organisationen im Ring {{ring}} freigeben?",
+      "messageRingMany": "„{{patch}}“ auf {{count}} Geräten in allen Organisationen im Ring {{ring}} freigeben?",
+      "messagePartnerWide": "„{{patch}}“ für alle Organisationen Ihres Partners freigeben?"
     },
     "checkingAccess": "Zugriff wird geprüft..."
   },
@@ -98,6 +99,7 @@
       "thirdParty": "Drittanbieter",
       "critical": "Kritisch",
       "lastActivity": "Letzte Aktivität",
+      "lastInstalled": "Letzte Patch-Installation",
       "reboot": "Neustart"
     },
     "status": {
@@ -119,6 +121,8 @@
       "daysAgo": "vor {{count}} T."
     },
     "activity": {
+      "never": "Nie",
+      "neverHint": "Keine Patch-Installation mit Datum erfasst",
       "noActivity": "Keine Aktivität erfasst",
       "installed": "Installiert {{time}}",
       "scanned": "Gescannt {{time}}",
@@ -269,7 +273,6 @@
   "patchList": {
     "title": "Patches",
     "summary": "{{shown}} von {{total}} Patches",
-    "searchPlaceholder": "Patches suchen...",
     "loading": "Patches werden geladen...",
     "emptyTitle": "Noch keine Patches",
     "emptyDescription": "Patches erscheinen hier, sobald ein Gerät auf Updates gescannt wurde.",
@@ -280,6 +283,8 @@
     "errors": {
       "approvePatches": "Patches konnten nicht freigegeben werden",
       "declinePatches": "Patches konnten nicht abgelehnt werden",
+      "bulkInRing": "Im Ring {{ring}}: {{message}}",
+      "bulkInAllRings": "Für alle Ringe: {{message}}",
       "loadFailed": "Die Patches konnten nicht geladen werden.",
       "staleList": "{{message}} Es wird die zuvor geladene Liste angezeigt, die möglicherweise veraltet ist."
     },
@@ -302,18 +307,6 @@
       "approvedByRingHint": "Die Regeln des Rings geben diesen Patch frei, und der nächste geplante Lauf installiert ihn. Niemand muss entscheiden.",
       "deferredUntil": "Zurückgestellt bis {{date}}",
       "deferredUndated": "Zurückgestellt, bis jemand entscheidet"
-    },
-    "filters": {
-      "allSeverities": "Alle Schweregrade",
-      "allStatus": "Alle Statuswerte",
-      "moreFilters": "Weitere Filter",
-      "lessFilters": "Weniger Filter",
-      "allSources": "Alle Quellen",
-      "allOs": "Alle Betriebssysteme",
-      "severityLabel": "Schweregrad",
-      "statusLabel": "Genehmigungsstatus",
-      "sourceLabel": "Quelle",
-      "osLabel": "Betriebssystem"
     },
     "actions": {
       "deploy": "Bereitstellen",
@@ -394,6 +387,35 @@
       "deferredUndated_other": "{{count}} dieser Patches sind zurückgestellt, mindestens einer davon ohne Enddatum. Die Freigabe beendet die Zurückstellung."
     }
   },
+  "patchFilters": {
+    "category": "Patch",
+    "search": "Nach Name, Paket-ID, KB oder CVE suchen",
+    "fields": {
+      "severity": "Schweregrad",
+      "status": "Genehmigungsstatus",
+      "os": "Betriebssystem",
+      "source": "Quelle"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Unbekannt"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "Drittanbieter",
+      "custom": "Benutzerdefiniert"
+    },
+    "held": "Unbegrenzt zurückgehalten",
+    "refused": {
+      "field": "Diesen Filter gibt es in der Patchliste nicht",
+      "operator": "Dieser Vergleich ist für diesen Filter nicht verfügbar",
+      "value": "Dieser Filter kennt diesen Wert nicht"
+    }
+  },
   "patchesPage": {
     "title": "Patch-Management",
     "description": "Updateringe, Freigaben, Compliance und Patch-Bereitstellungen verwalten.",
@@ -418,7 +440,6 @@
       "scanning": "Scan läuft...",
       "newRing": "Neuer Ring",
       "scan": "Scannen",
-      "close": "Schließen",
       "saving": "Wird gespeichert...",
       "creating": "Wird erstellt...",
       "saveChanges": "Änderungen speichern",
@@ -494,14 +515,14 @@
       "dismiss": "Ausgewählte Patches verwerfen"
     },
     "heldNotice": {
-      "message": "Es werden nur die ausstehenden Patches angezeigt, die dieser Ring unbegrenzt zurückhält: Sie haben kein Veröffentlichungsdatum, daher endet die Zurückstellung nie. Geben Sie sie manuell frei, um sie zu installieren.",
-      "showAll": "Alle Patches anzeigen"
+      "message": "Es werden nur die ausstehenden Patches angezeigt, die dieser Ring unbegrenzt zurückhält: Sie haben kein Veröffentlichungsdatum, daher endet die Zurückstellung nie. Geben Sie sie manuell frei, um sie zu installieren."
     }
   },
   "patchJobsList": {
     "empty": "Noch keine Patch-Aufträge. Aufträge, die durch Richtlinien, Update-Ringe oder Breeze AI erstellt werden, erscheinen hier.",
     "columns": {
       "name": "Job",
+      "organization": "Organisation",
       "status": "Status",
       "devices": "Geräte",
       "createdBy": "Erstellt von",
@@ -519,6 +540,7 @@
     "devicesSummary": "{{completed}}/{{total}} abgeschlossen",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} abgeschlossen, {{failed}} fehlgeschlagen",
     "createdBySystem": "System",
+    "unknownOrganization": "Unbekannte Organisation",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Zurück",
@@ -583,15 +605,6 @@
     "allRings": "Alle Ringe",
     "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)",
     "unknownRing": "Ausgewählter Ring (Name nicht geladen)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "Alle",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Drittanbieter"
-    }
   },
   "updateRingForm": {
     "discardChanges": {
@@ -725,7 +738,6 @@
       "deferral": "Zurückstellung",
       "deadline": "Frist",
       "devices": "Geräte",
-      "compliance": "Compliance",
       "updated": "Aktualisiert",
       "actions": "Aktionen",
       "autoApprove": "Automatisch genehmigen",

@@ -1,0 +1,125 @@
+name: Hide Lure Comments
+
+# Hides a comment that tells readers to download and run something (a PowerShell
+# or shell one-liner, a script-host URL, a password-protected archive) when the
+# author has no tie to the repository, then posts one short warning that pings
+# the maintainers. The text that opens an issue or discussion cannot be hidden
+# by the API, so it gets the warning only. If a comment cannot be hidden, no
+# warning is posted and the job fails.
+#
+# The comment text is read from the event file and the API and pattern-matched.
+# It is never passed through an expression, a shell, the log or the notice.
+# Logic + tests: .github/scripts/hide-lure-comments.mjs.
+#
+# These events always run the workflow and the script from the default branch,
+# so a pull request cannot change what runs here.
+
+on:
+  issue_comment:
+    types: [created, edited]
+  issues:
+    types: [opened, edited]
+  discussion_comment:
+    types: [created, edited]
+  discussion:
+    types: [created, edited]
+
+permissions:
+  contents: read
+
+# One job per kind of thread, so that a run can write to that kind only. The
+# token reads the thread, hides the comment and posts the notice. GitHub does
+# not document which permission hiding needs. If one of these is not enough,
+# the hide is refused and the job fails.
+#
+# Every job skips events sent by bots, which includes this workflow's notice.
+#
+# Two runs for one comment must not overlap, or both would post the notice. The
+# group is on the job, not the workflow: a run that is skipped because a bot sent
+# the event would otherwise replace a waiting run that has a comment to check.
+#
+# A failed run is the only signal when a comment stays visible, and GitHub may
+# send its email to the commenter, who triggered it, instead of a maintainer. The
+# sweep in the gh-queue skill is the backstop.
+jobs:
+  issue:
+    name: Check an issue
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (github.event_name == 'issues' ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: hide-lure-comments-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.discussion.node_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          sparse-checkout: .github/scripts/hide-lure-comments.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Hide and flag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LURE_NOTIFY: ToddHebebrand
+        run: node .github/scripts/hide-lure-comments.mjs
+
+  pull-request:
+    name: Check a pull request comment
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      github.event_name == 'issue_comment' && github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: hide-lure-comments-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.discussion.node_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          sparse-checkout: .github/scripts/hide-lure-comments.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Hide and flag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LURE_NOTIFY: ToddHebebrand
+        run: node .github/scripts/hide-lure-comments.mjs
+
+  discussion:
+    name: Check a discussion
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (github.event_name == 'discussion' || github.event_name == 'discussion_comment')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: hide-lure-comments-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.discussion.node_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      discussions: write
+    steps:
+      - name: Checkout script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          sparse-checkout: .github/scripts/hide-lure-comments.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Hide and flag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LURE_NOTIFY: ToddHebebrand
+        run: node .github/scripts/hide-lure-comments.mjs

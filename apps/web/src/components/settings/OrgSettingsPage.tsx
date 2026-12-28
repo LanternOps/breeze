@@ -47,7 +47,7 @@ import OrgEventLogSettings from './OrgEventLogSettings';
 import OrgModelDefaultsCard from './aiModels/OrgModelDefaultsCard';
 import OrgAiBudgetSettings from './OrgAiBudgetSettings';
 import OrgAiApprovalTimeoutCard from './OrgAiApprovalTimeoutCard';
-import type { AiApprovalSettings, ResolvedAiApprovalTimeout } from '@breeze/shared';
+import { resolveEnrollmentDefaults, type AiApprovalSettings, type ResolvedAiApprovalTimeout, type ResolvedEnrollmentDefaults } from '@breeze/shared';
 import OrgAuditRetentionSettings from './OrgAuditRetentionSettings';
 import OrgRemoteAccessSettings from './OrgRemoteAccessSettings';
 import { useOrgStore } from '../../stores/orgStore';
@@ -58,6 +58,8 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { formatDate, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
 import Pax8OrgTab from '../organizations/Pax8OrgTab';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { PageHeader } from '../shared/PageHeader';
 import ExtensionSlotHost from '../extensions/ExtensionSlotHost';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '@/lib/replaceUrl';
@@ -76,7 +78,7 @@ const TAB_GROUPS: (Omit<SettingsNavGroup, 'items'> & { items: (SettingsNavGroup[
     label: 'orgSettingsPage.nav.organization',
     items: [
       { key: 'general', hash: 'general', label: 'orgSettingsPage.nav.general', description: 'orgSettingsPage.nav.generalDescription', icon: Building2 },
-      { key: 'contacts', hash: 'contacts', label: 'orgSettingsPage.nav.contacts', description: 'orgSettingsPage.nav.contactsDescription', icon: Contact },
+      { key: 'contacts', hash: 'contacts', label: 'orgSettingsPage.nav.contacts', description: 'orgSettingsPage.nav.contactsDescription', icon: Contact, leavesPage: true },
       // Portal registration W5 (#11382, spec §5.4): the one home for an org's
       // customer email domains. Shown only to partner/system callers — the
       // ticket-config governance gate (plan D9) refuses org-scoped tokens.
@@ -91,7 +93,7 @@ const TAB_GROUPS: (Omit<SettingsNavGroup, 'items'> & { items: (SettingsNavGroup[
       // Navigation only (#9318): no settings live here. Activating it switches
       // the workspace to this org and opens /integrations#cloud-tenants — see
       // the redirect effect below (same hand-off shape as contacts).
-      { key: 'cloud-tenants', hash: 'cloud-tenants', label: 'orgSettingsPage.nav.cloudTenants', description: 'orgSettingsPage.nav.cloudTenantsDescription', icon: Cloud },
+      { key: 'cloud-tenants', hash: 'cloud-tenants', label: 'orgSettingsPage.nav.cloudTenants', description: 'orgSettingsPage.nav.cloudTenantsDescription', icon: Cloud, leavesPage: true },
       { key: 'extensions', hash: 'extensions', label: 'orgSettingsPage.nav.extensions', description: 'orgSettingsPage.nav.extensionsDescription', icon: Puzzle },
     ],
   },
@@ -292,6 +294,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // Issue #2776: the partner's enrollment-link lifetime cap, for the read-only
   // notice in the defaults editor. Partner-only — the org never edits it.
   const [partnerMaxEnrollmentTtl, setPartnerMaxEnrollmentTtl] = useState<number | undefined>(undefined);
+  // What a blank link lifetime or number of devices comes to. Undefined: not known.
+  const [inheritedEnrollment, setInheritedEnrollment] = useState<ResolvedEnrollmentDefaults | undefined>(undefined);
   // Issue #2752: the merged `defaults` category. OrgDefaultsEditor seeds its
   // partner-locked fields from this so a disabled control shows the value that is
   // actually in force.
@@ -339,19 +343,27 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // away from a dirty section genuinely discards the edits — never do that
   // silently. (Dirty state always belongs to the ACTIVE tab: onDirty only
   // fires from the mounted editor, and it is cleared here on a confirmed switch.)
-  const enterTab = (tab: TabKey): boolean => {
+  // The answer comes later, so `hash` keeps where the switch was going.
+  const [leavingTo, setLeavingTo] = useState<{ tab: TabKey; hash: string } | null>(null);
+  const enterTab = (tab: TabKey, hash = `#${tab}`): boolean => {
     if (tab === activeTab) return true;
-    const leavesPage = REDIRECT_TABS.has(tab);
-    if (hasUnsavedChanges || (leavesPage && overviewDirty)) {
-      if (!window.confirm(t('orgSettingsPage.confirmDiscard'))) return false;
-      setDirtyCards(NO_CARDS);
-      if (leavesPage) {
-        setNameDraft(orgDetails?.name ?? '');
-        setTypeDraft(orgDetails?.type ?? 'customer');
-      }
+    if (hasUnsavedChanges || (REDIRECT_TABS.has(tab) && overviewDirty)) {
+      setLeavingTo({ tab, hash });
+      return false;
     }
     setActiveTab(tab);
     return true;
+  };
+  const confirmLeavingTab = () => {
+    if (!leavingTo) return;
+    setLeavingTo(null);
+    setDirtyCards(NO_CARDS);
+    if (REDIRECT_TABS.has(leavingTo.tab)) {
+      setNameDraft(orgDetails?.name ?? '');
+      setTypeDraft(orgDetails?.type ?? 'customer');
+    }
+    setActiveTab(leavingTo.tab);
+    if (window.location.hash !== leavingTo.hash) window.location.hash = leavingTo.hash;
   };
   const latest = useRef({ activeTab, enterTab });
   latest.current = { activeTab, enterTab };
@@ -363,7 +375,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   useEffect(() => {
     const applyHash = () => {
       const tab = getTabFromHash();
-      if (!tab || latest.current.enterTab(tab)) return;
+      if (!tab || latest.current.enterTab(tab, window.location.hash)) return;
       replaceUrl(`${window.location.pathname}${window.location.search}#${latest.current.activeTab}`);
     };
     applyHash();
@@ -467,6 +479,14 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             ? effectiveCap
             : undefined,
         );
+        // `partnerDefaults` names the values that are the partner's; any other
+        // merged value is this organization's own and is not inherited.
+        const partnerEnrollment = Object.fromEntries(
+          ['defaultEnrollmentTtlMinutes', 'defaultEnrollmentDeviceCount', 'maxEnrollmentLinkTtlMinutes']
+            .filter((field) => partnerDefaultsList.includes(`defaults.${field}`) || lockedList.includes(`defaults.${field}`))
+            .map((field) => [field, effData.effective?.defaults?.[field]]),
+        );
+        setInheritedEnrollment(resolveEnrollmentDefaults(partnerEnrollment, {}));
       } else {
         console.warn('[OrgSettingsPage] Failed to fetch effective settings:', effRes.status);
       }
@@ -658,7 +678,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
     // Nothing can actually be saved on an archived org (see isArchived above),
     // so never let a child editor's edits show a false "unsaved changes" pill.
-    if (isArchived) return;
+    // Approval Security is the partner's rule, not this org's: it does save here.
+    if (isArchived && card !== 'approval-security') return;
     if (dirty === true) reportedCards.current.add(card);
     else editCounts.current.set(card, editCount(card) + 1);
     setDirtyCards(prev => (prev.has(card) ? prev : new Set(prev).add(card)));
@@ -802,7 +823,12 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           </>
         );
       case 'approval-security':
-        return <OrgApprovalSecurityTab />;
+        return (
+          <OrgApprovalSecurityTab
+            onDirty={handleDirty('approval-security')}
+            canOpenPartnerSettings={domainsAccess === 'allowed'}
+          />
+        );
       case 'ai':
         // Most of these cards save themselves. Their onDirty also says when a
         // card is clean again, so none can strand the page as unsaved (#3432).
@@ -985,18 +1011,23 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                       : t('orgSettingsPage.overview.unlimitedDevices')}
                   </p>
                 </div>
-                <div className="rounded-md border bg-muted/40 p-4">
+                <div className="rounded-md border bg-muted/40 p-4" data-testid="org-contract-dates">
                   <dt className="text-xs uppercase text-muted-foreground">{t('orgSettingsPage.overview.contract')}</dt>
                   <dd className="mt-2 text-base font-semibold">
                     {orgDetails?.contractEnd
                       ? formatDate(orgDetails.contractEnd)
-                      : t('orgSettingsPage.overview.noEndDate')}
+                      : orgDetails?.contractStart
+                        ? t('orgSettingsPage.overview.noEndDate')
+                        : t('orgSettingsPage.overview.noContractDates')}
                   </dd>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {orgDetails?.contractStart
-                      ? t('orgSettingsPage.overview.started', { date: formatDate(orgDetails.contractStart) })
-                      : t('orgSettingsPage.overview.noContractDates')}
-                  </p>
+                  {orgDetails?.contractStart && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('orgSettingsPage.overview.started', { date: formatDate(orgDetails.contractStart) })}
+                    </p>
+                  )}
+                  <a href={`/organizations/${displayOrg.id}#billing`} className="mt-1 inline-block text-xs text-primary hover:underline">
+                    {t('orgSettingsPage.overview.openContracts')}
+                  </a>
                 </div>
                 <div className="rounded-md border bg-muted/40 p-4 sm:col-span-2">
                   <dt className="text-xs uppercase text-muted-foreground">{t('orgSettingsPage.overview.organizationId')}</dt>
@@ -1032,6 +1063,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               partnerPins={partnerPins}
               locked={locked}
               partnerMaxEnrollmentTtlMinutes={partnerMaxEnrollmentTtl}
+              inheritedEnrollment={inheritedEnrollment}
               effectiveDefaults={effectiveDefaults}
             />
           </div>
@@ -1056,14 +1088,11 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           </a>
         </>
       )}
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('orgSettingsPage.title')}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t('orgSettingsPage.description', { organization: displayOrg.name })}
-          </p>
-        </div>
-        {statusLabel && (
+      <PageHeader
+        testId="org-settings-header"
+        title={t('orgSettingsPage.title')}
+        description={t('orgSettingsPage.description', { organization: displayOrg.name })}
+        actions={statusLabel && (
           <div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm">
             {hasUnsavedChanges ? (
               <AlertTriangle className="h-4 w-4 text-amber-500" />
@@ -1073,7 +1102,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             <span className="text-xs font-medium">{statusLabel}</span>
           </div>
         )}
-      </header>
+      />
 
       {isArchived && (
         <div
@@ -1132,6 +1161,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             label: t(/* i18n-dynamic */ group.label),
             items: group.items.filter(item => item.key !== 'domains' || domainsAccess === 'allowed').map(item => ({
               ...item,
+              href: item.key === 'contacts' ? `/organizations/${effectiveOrgId}#contacts` : undefined,
               label: t(/* i18n-dynamic */ item.label),
               description: t(/* i18n-dynamic */ item.description),
               dirty: hasUnsavedChanges && item.key === activeTab,
@@ -1145,6 +1175,17 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
 
         <div className="min-w-0 space-y-6">{renderContent()}</div>
       </div>
+      <ConfirmDialog
+        open={leavingTo !== null}
+        onClose={() => setLeavingTo(null)}
+        onConfirm={confirmLeavingTab}
+        variant="warning"
+        title={t('discardChanges.title')}
+        message={t('orgSettingsPage.confirmDiscard')}
+        confirmLabel={t('discardChanges.confirm')}
+        confirmTestId="org-settings-leave-tab-confirm"
+        dialogTestId="org-settings-leave-tab-dialog"
+      />
     </div>
   );
 }

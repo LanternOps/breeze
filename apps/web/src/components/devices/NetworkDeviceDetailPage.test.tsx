@@ -769,6 +769,77 @@ describe('NetworkDeviceDetailPage', () => {
     expect(await screen.findByTestId('network-settings-panel-monitoring')).toBeInTheDocument();
   });
 
+  // F2: what was saved in the dialog is what the page behind it shows.
+  it.each(['overview', 'monitoring'])('reads the monitoring again after a change in the settings dialog (%s)', async (tab) => {
+    window.location.hash = `#${tab}/settings/monitoring`;
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: baseAsset }));
+    let active = true;
+    const snmpDevice = () => ({
+      id: 'snmp-1', templateId: 'template-1', pollingInterval: 300, port: 161, snmpVersion: 'v2c',
+      isActive: active, lastPolled: null, lastStatus: null,
+    });
+    const ports = () => ({
+      baseOid: '1.3.6.1.2.1.2.2.1.8', name: 'ifOperStatus', mode: 'walk', cadence: 'fast', error: null,
+      state: active ? 'collecting' : 'stale', observedAt: baseCollection.lastPolledAt,
+      instances: ['1', active ? '1' : '2'].map((value, i) => ({ oid: `1.${i}`, instance: String(i), value, valueType: 'integer', observedAt: baseCollection.lastPolledAt })),
+    });
+    monitoringFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') { active = false; return Promise.resolve(makeJsonResponse({ success: true })); }
+      if (url === `/monitoring/assets/${ASSET_ID}`) {
+        return Promise.resolve(makeJsonResponse({ collection: { ...baseCollection, oids: [ports()] }, snmpDevice: snmpDevice() }));
+      }
+      return monitoringResponse(url);
+    });
+    const row = tab === 'overview' ? 'network-detail-health-row-1.3.6.1.2.1.2.2.1.8' : 'network-detail-oid-row-1.3.6.1.2.1.2.2.1.8';
+    try {
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await waitFor(() => expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('2 / 2'));
+      expect(await screen.findByTestId(row)).toHaveTextContent('Collecting');
+
+      fireEvent.click(await screen.findByTestId('network-settings-snmp-pause'));
+
+      await waitFor(() => expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('1 / 2'));
+      await waitFor(() => expect(screen.getByTestId(row)).toHaveTextContent('Stale'));
+    } finally {
+      monitoringFetchMock.mockImplementation(monitoringResponse);
+    }
+  });
+
+  it.each([
+    ['a save that changes monitoring', 'monitoring', 1],
+    ['a save that does not', 'identity', 0],
+  ])('reads the monitoring again after %s (%s): %i time', async (_name, section, times) => {
+    window.location.hash = `#monitoring/settings/${section}`;
+    fetchWithAuthMock.mockImplementation((url: string) => Promise.resolve(
+      makeJsonResponse(url === `/discovery/assets/${ASSET_ID}` ? { data: baseAsset } : { data: [] })));
+    monitoringFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return Promise.resolve(makeJsonResponse({ success: true }));
+      return url === `/monitoring/assets/${ASSET_ID}`
+        ? Promise.resolve(makeJsonResponse({ collection: baseCollection, snmpDevice: {
+          id: 'snmp-1', templateId: 'template-1', pollingInterval: 300, port: 161, snmpVersion: 'v2c', isActive: true, lastPolled: null, lastStatus: null } }))
+        : monitoringResponse(url);
+    });
+    // Only the page reads the thresholds; the dialog reads its own form.
+    const reads = () => monitoringFetchMock.mock.calls.filter(([url]) => url === `/monitoring/assets/${ASSET_ID}/thresholds`).length;
+    try {
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await screen.findByTestId('network-detail-oids');
+      const save = section === 'monitoring' ? await screen.findByTestId('network-settings-snmp-pause') : null;
+      const before = reads();
+      if (save) fireEvent.click(save);
+      else {
+        fireEvent.change(screen.getByTestId('network-settings-identity-type'), { target: { value: 'router' } });
+        fireEvent.click(screen.getByTestId('network-settings-identity-save'));
+      }
+      const assetReads = () => fetchWithAuthMock.mock.calls.filter(([url, init]) => url === `/discovery/assets/${ASSET_ID}` && !(init as RequestInit | undefined)?.method).length;
+      await waitFor(() => expect(assetReads()).toBeGreaterThan(1));
+      await screen.findByTestId('network-detail-oids');
+      expect(reads() - before).toBe(times);
+    } finally {
+      monitoringFetchMock.mockImplementation(monitoringResponse);
+    }
+  });
+
   it('closing the modal rewrites the hash back to the bare tab', async () => {
     window.location.hash = '#monitoring/settings/link';
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: baseAsset }));
@@ -1063,29 +1134,72 @@ describe('NetworkDeviceDetailPage', () => {
       openSpy.mockRestore();
     });
 
-    it('always renders a header "Open Web UI" action, even when no open ports were scanned (#proxy-entry)', async () => {
+    it.each([
+      ['none was found', [{ port: 443, service: 'https', web: null }], 'No web page was found on this device'],
+      ['no port is open', [], 'No web page was found on this device'],
+      ['the ports were not scanned', null, 'This device was not checked for web pages yet'],
+    ])('says in the header when %s, and offers only another port', async (_why, openPorts, message) => {
       fetchWithAuthMock
-        .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, openPorts: [] } }))
+        .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, openPorts } }))
         .mockResolvedValueOnce(devicesResponse([{ id: 'dev-42', displayName: 'Agent', status: 'online' }]));
 
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
       await screen.findByTestId('network-device-detail');
 
-      expect(screen.queryByTestId('network-detail-port-proxy-443')).toBeNull();
-      fireEvent.click(screen.getByTestId('network-detail-open-web-ui'));
-      const portInput = (await screen.findByTestId('proxy-popover-port')) as HTMLInputElement;
-      // No scanned web port → sensible default.
-      expect(portInput.value).toBe('443');
+      expect(screen.getByTestId('network-detail-no-web-page')).toHaveTextContent(message);
+      expect(screen.queryByRole('button', { name: 'Open Web UI' })).toBeNull();
+      fireEvent.click(screen.getByTestId('network-detail-other-port'));
+      expect(((await screen.findByTestId('proxy-popover-port')) as HTMLInputElement).value).toBe('');
     });
 
-    it('header action flags an out-of-range port and disables Connect', async () => {
+    it('offers the pages that the scan confirmed, in the header and on their ports', async () => {
+      const web = (scheme: string, tls?: string) => ({ scheme, tls, checkedAt: '2026-12-28T10:00:00Z' });
+      fetchWithAuthMock
+        .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, openPorts: [
+          { port: 80, service: 'http', web: null },
+          { port: 443, service: 'https', web: web('https', 'untrusted') },
+          { port: 631, service: 'ipp', web: web('http') },
+        ] } }))
+        .mockResolvedValueOnce(devicesResponse([{ id: 'dev-42', displayName: 'Agent', status: 'online' }]));
+
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await screen.findByTestId('network-device-detail');
+
+      expect(screen.queryByTestId('network-detail-no-web-page')).toBeNull();
+      expect(screen.queryByTestId('network-detail-port-proxy-80')).toBeNull();
+      expect(screen.getByTestId('network-detail-port-proxy-443')).toBeTruthy();
+      expect(screen.getByTestId('network-detail-port-proxy-631')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('network-detail-open-web-ui'));
+      const select = await screen.findByTestId('proxy-popover-page-select');
+      expect(Array.from(select.querySelectorAll('option')).map((o) => o.textContent)).toEqual(['443 · HTTPS', '631 · HTTP']);
+      // The last scan is months old, but SNMP answered two minutes ago.
+      await screen.findByTestId('proxy-popover-connect');
+      expect(screen.queryByTestId('proxy-popover-last-seen')).toBeNull();
+    });
+
+    it('says at Connect when the device was last seen, on every way in', async () => {
+      const lastSeenAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+      fetchWithAuthMock
+        .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, reachability: null, lastSeenAt } }))
+        .mockResolvedValueOnce(devicesResponse([{ id: 'dev-42', displayName: 'Agent', status: 'online' }]));
+
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await screen.findByTestId('network-device-detail');
+      for (const trigger of ['network-detail-open-web-ui', 'network-detail-other-port', 'network-detail-port-proxy-443']) {
+        fireEvent.click(screen.getByTestId(trigger));
+        expect(await screen.findByTestId('proxy-popover-last-seen')).toHaveTextContent('3 days ago');
+        fireEvent.click(screen.getByTestId(trigger));
+      }
+    });
+
+    it('Other port flags an out-of-range port and disables Connect', async () => {
       fetchWithAuthMock
         .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, openPorts: [] } }))
         .mockResolvedValueOnce(devicesResponse([{ id: 'dev-42', displayName: 'Agent', status: 'online' }]));
 
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
       await screen.findByTestId('network-device-detail');
-      fireEvent.click(screen.getByTestId('network-detail-open-web-ui'));
+      fireEvent.click(screen.getByTestId('network-detail-other-port'));
       const portInput = (await screen.findByTestId('proxy-popover-port')) as HTMLInputElement;
       await screen.findByTestId('proxy-popover-bridge-select');
 
@@ -1097,7 +1211,7 @@ describe('NetworkDeviceDetailPage', () => {
       expect(fetchWithAuthMock.mock.calls.some(([url]) => url === '/tunnels/proxy-connect')).toBe(false);
     });
 
-    it('header action defaults to the first scanned web port and lets the operator override it', async () => {
+    it('Other port opens a port that the scan does not cover', async () => {
       const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
       fetchWithAuthMock
         .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, suggestedBridgeDeviceId: 'dev-42' } }))
@@ -1107,9 +1221,9 @@ describe('NetworkDeviceDetailPage', () => {
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
       await screen.findByTestId('network-device-detail');
 
-      fireEvent.click(screen.getByTestId('network-detail-open-web-ui'));
+      fireEvent.click(screen.getByTestId('network-detail-other-port'));
       const portInput = (await screen.findByTestId('proxy-popover-port')) as HTMLInputElement;
-      expect(portInput.value).toBe('443');
+      expect(portInput.value).toBe('');
       const select = (await screen.findByTestId('proxy-popover-bridge-select')) as HTMLSelectElement;
       await waitFor(() => expect(select.value).toBe('dev-42'));
 
@@ -1133,31 +1247,29 @@ describe('NetworkDeviceDetailPage', () => {
       openSpy.mockRestore();
     });
 
-    // #reviewFix5: the header popover's port field used to reseed from
-    // `initialPort` whenever it changed for ANY reason — including a
+    // #reviewFix5: the popover's port field used to reseed
+    // whenever the scanned web port changed for ANY reason — including a
     // background asset refresh landing while the operator has the popover
     // open and has already typed a custom port.
-    it('does not clobber a custom-typed port in the open header popover when initialPort changes from a background refresh', async () => {
+    it('does not change the page chosen in the open popover when a background refresh brings other pages', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       try {
         fetchWithAuthMock
-          .mockResolvedValueOnce(makeJsonResponse({ data: baseAsset })) // openPorts: 22, 443 -> defaultWebPort=443
+          .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, openPorts: [{ port: 80, service: 'http' }, { port: 443, service: 'https' }] } }))
           .mockResolvedValueOnce(devicesResponse([{ id: 'dev-1', displayName: 'Alpha', status: 'online' }]))
           .mockResolvedValueOnce(
             makeJsonResponse({
               data: { ...baseAsset, openPorts: [{ port: 22, service: 'ssh' }, { port: 8443, service: 'https-alt' }] },
             }),
-          ); // background refresh: default web port becomes 8443
+          ); // background refresh: the only page is 8443 now
 
         render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
         await screen.findByTestId('network-device-detail');
 
         fireEvent.click(screen.getByTestId('network-detail-open-web-ui'));
-        const portInput = (await screen.findByTestId('proxy-popover-port')) as HTMLInputElement;
-        expect(portInput.value).toBe('443');
-
-        fireEvent.change(portInput, { target: { value: '9000' } });
-        expect(portInput.value).toBe('9000');
+        const select = await screen.findByTestId('proxy-popover-page-select');
+        expect(select).toHaveDisplayValue('80 · HTTP');
+        fireEvent.change(select, { target: { value: '443/https' } });
 
         Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
         document.dispatchEvent(new Event('visibilitychange'));
@@ -1169,7 +1281,9 @@ describe('NetworkDeviceDetailPage', () => {
           expect(screen.getByTestId('network-detail-live').textContent).toBe('Device details refreshed'),
         );
 
-        expect((screen.getByTestId('proxy-popover-port') as HTMLInputElement).value).toBe('9000');
+        // The refresh did bring the other page, and the open choice did not follow it.
+        expect(screen.getByTestId('network-detail-port-proxy-8443')).toBeInTheDocument();
+        expect(screen.getByTestId('proxy-popover-page-select')).toHaveDisplayValue('443 · HTTPS');
       } finally {
         vi.useRealTimers();
       }
@@ -1291,7 +1405,7 @@ describe('NetworkDeviceDetailPage', () => {
       fireEvent.keyDown(document, { key: 'Escape' });
 
       await waitFor(() => expect(screen.queryByTestId('network-detail-proxy-popover-443')).toBeNull());
-      expect(document.activeElement).toBe(trigger);
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
     });
 

@@ -2042,6 +2042,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     baselineId: uuid.optional(),
     baselineResultId: uuid.optional(),
     checkIds: z.array(z.string().min(1).max(120)).min(1).max(100),
+    // `rollback` is offered nowhere; it stays valid here so that an approval filed
+    // earlier ends in the handler's refusal, not in a schema error (#15501).
     action: z.enum(['apply', 'rollback']).default('apply'),
     reason: z.string().max(1000).optional(),
   }),

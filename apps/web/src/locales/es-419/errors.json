@@ -114,5 +114,11 @@
   "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Esta persona es dueña de service principals activos. Desactívalos antes de mover a esta persona.",
   "USER_MOVE_NOT_ACTIVE": "Solo se puede mover una cuenta activa.",
   "USER_MOVE_NO_SIGN_IN": "Esta persona no tiene contraseña y la organización no tiene un proveedor de SSO activo, así que no podría iniciar sesión después del cambio.",
-  "USER_MOVE_OUTRANKED": "No puedes mover a alguien con un rol superior al tuyo."
+  "USER_MOVE_OUTRANKED": "No puedes mover a alguien con un rol superior al tuyo.",
+  "ALREADY_EMAILED": "Esta factura ya se envió por correo. Usa la opción de reenviar para enviarla otra vez.",
+  "EMAIL_IN_PROGRESS": "Breeze está enviando esta factura por correo en este momento. No se envió nada de nuevo. Vuelve a mirar en un minuto.",
+  "EMAIL_REFUSED": "El servidor de correo rechazó el mensaje. No se envió nada.",
+  "EMAIL_REFUSED_RETRYING": "El servidor de correo rechazó el mensaje. No se envió nada. Breeze sigue intentando enviarla al contacto de facturación.",
+  "EMAIL_UNCONFIRMED": "El servidor de correo no confirmó el mensaje. Es posible que el cliente lo haya recibido, así que verifícalo antes de enviarlo otra vez.",
+  "EMAIL_NOT_RECORDED": "El correo se envió, pero Breeze no pudo registrarlo. No lo envíes de nuevo."
 }

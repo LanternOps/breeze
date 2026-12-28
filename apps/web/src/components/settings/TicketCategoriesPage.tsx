@@ -164,6 +164,9 @@ export default function TicketCategoriesPage() {
       await runAction({
         request: () => fetchWithAuth(`/ticket-categories/${cat.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !cat.isActive }) }),
         errorFallback: t('ticketCategoriesPage.updateFailedRetry'),
+        successMessage: cat.isActive
+          ? t('ticketCategoriesPage.categoryDeactivated', { name: cat.name })
+          : t('ticketCategoriesPage.categoryActivated', { name: cat.name }),
         onUnauthorized: UNAUTHORIZED
       });
       void load();
@@ -231,6 +234,7 @@ export default function TicketCategoriesPage() {
       await runAction({
         request: () => fetchWithAuth('/ticket-categories/reorder', { method: 'PUT', body: JSON.stringify({ ids: order }) }),
         errorFallback: t('ticketCategoriesPage.reorderFailedRetry'),
+        successMessage: t('ticketCategoriesPage.orderSaved'),
         onUnauthorized: UNAUTHORIZED
       });
     } catch (err) {
@@ -255,9 +259,9 @@ export default function TicketCategoriesPage() {
 
   return (
     <div className="max-w-3xl" data-testid="ticket-categories-page">
-      <h1 className="text-xl font-semibold" data-testid="ticket-categories-heading">{t('ticketCategoriesPage.ticketing')}</h1>
+      <h2 className="text-lg font-semibold" data-testid="ticket-categories-heading">{t('ticketingSettingsTabs.categories')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        {t('ticketCategoriesPage.categoriesOrganizeTheQueueAndCarrySLAAndBillingDefaultsS')}</p>
+        {t('ticketCategoriesPage.intro')}</p>
 
       <div className="mt-4 flex items-end gap-2">
         <div className="flex-1">

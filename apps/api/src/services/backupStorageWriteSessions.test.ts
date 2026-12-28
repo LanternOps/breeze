@@ -7,6 +7,7 @@ import {
   STORAGE_HEAD_CONCURRENCY,
   STORAGE_HEAD_OBJECTS_PER_SECOND,
   STORAGE_SESSION_OBJECT_BURST,
+  STORAGE_SESSION_OBJECT_MAX_RATE,
   evaluateStorageSessionBudget,
   STORAGE_SESSION_CALLS_PER_MINUTE,
   STORAGE_SESSION_CALL_BURST,
@@ -24,6 +25,7 @@ import { BACKUP_ORPHAN_MANIFEST_MAX_AGE_MS_DEFAULT } from './backupGcKnobs';
 import { MAX_WRITE_URL_TTL_SECONDS } from './backupStoragePresign';
 import { SNAPSHOT_TAKEOVER_MAX_AGE_MS } from './backupSnapshotIdReservations';
 import {
+  STORAGE_WRITE_SESSION_DEADLINE_MS,
   STORAGE_WRITE_SESSION_MAX_CALLS,
   STORAGE_WRITE_SESSION_MAX_OBJECTS,
   STORAGE_WRITE_CAPABILITIES,
@@ -601,7 +603,7 @@ describe('buildWriteEnvelope', () => {
     expect(STORAGE_WRITE_PART_SIZE_BYTES).toBe(64 * 1024 * 1024);
   });
 
-  it('offers both lifetime ceilings to a seed slice', () => {
+  it('tells a seed slice what it may spend', () => {
     const envelope = buildWriteEnvelope({
       manifestSegments: false,
       sessionId: '11111111-1111-4111-8111-111111111111',
@@ -725,6 +727,7 @@ describe('decideResumeTarget', () => {
     state: 'abandoned', currentJobId: 'job-old', publishedSnapshotDbId: null,
     uploadsSweptAt: new Date('2026-11-09T00:00:00Z'), createdAt: new Date('2026-11-08T00:00:00Z'),
   };
+  const tooOld = { createdAt: new Date(now.getTime() - SNAPSHOT_TAKEOVER_MAX_AGE_MS - 1) };
   const prior: { status: string; baseSnapshotId: string | null } = { status: 'failed', baseSnapshotId: 'snapshot-base' };
   const own: { status: string; baseSnapshotId: string | null } = { status: 'running', baseSnapshotId: 'snapshot-base' };
   const decide = (t: Partial<ResumeTargetView> = {}, p: Partial<typeof prior> | null = {}, o: Partial<typeof own> = {}, s: Partial<typeof session> = {}) =>
@@ -746,9 +749,17 @@ describe('decideResumeTarget', () => {
     ['an id given up by a resume (no job)', { currentJobId: null }],
     ['an id that already has a snapshot row', { publishedSnapshotDbId: 'snap-row' }],
     ['a retired id', { state: 'retired' }],
-    ['an id older than the takeover limit', { createdAt: new Date(now.getTime() - SNAPSHOT_TAKEOVER_MAX_AGE_MS - 1) }],
   ])('refuses %s', (_label, patch) => {
     expect(decide(patch as Partial<ResumeTargetView>)).toEqual({ kind: 'refuse' });
+    // Also when it is too old: only an id that age alone stops gets the reason.
+    expect(decide({ ...tooOld, ...patch } as Partial<ResumeTargetView>)).toEqual({ kind: 'refuse' });
+  });
+
+  it('refuses an id older than the takeover limit, and says that its age is the reason', () => {
+    expect(decide(tooOld)).toEqual({ kind: 'refuse', reason: 'too_old' });
+    expect(decide({ ...tooOld, state: 'reserved' })).toEqual({ kind: 'refuse', reason: 'too_old' });
+    expect(decide({ createdAt: new Date(now.getTime() - SNAPSHOT_TAKEOVER_MAX_AGE_MS) })).toEqual({ kind: 'write', takeover: true });
+    expect(decide(tooOld, { baseSnapshotId: 'snapshot-other' })).toEqual({ kind: 'refuse' });
   });
 
   it('refuses another dispatched base, and an earlier job whose base cannot be read', () => {
@@ -956,5 +967,27 @@ describe('pilot re-check capacity', () => {
     };
     expect(simulate(false)).toBe(2_437_960);
     expect(simulate(true)).toBe(244_720);
+  });
+});
+
+describe('lifetime ceilings of a write session', () => {
+  it('lets the deadline end a session that spends everything the rate limit allows', () => {
+    // An ordinary first backup of 2 million files used to end as failed here.
+    let budget = {
+      callCount: 0, resolvedObjectCount: 0, rateRefilledAt: new Date(0),
+      maxCalls: STORAGE_WRITE_SESSION_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SESSION_MAX_OBJECTS,
+      rateCallsAvailable: STORAGE_SESSION_CALL_BURST, rateObjectsAvailable: STORAGE_SESSION_OBJECT_BURST,
+    };
+    const spend = (calls: number, objects: number, seconds: number) => {
+      const result = evaluateStorageSessionBudget(budget, { calls, objects }, new Date(seconds * 1000), STORAGE_SESSION_OBJECT_MAX_RATE);
+      if (result.kind !== 'granted') throw new Error(`${result.kind} after ${seconds} s, ${budget.resolvedObjectCount} objects`);
+      budget = { ...budget, ...result.next };
+    };
+    spend(STORAGE_SESSION_CALL_BURST, STORAGE_SESSION_OBJECT_BURST, 0);
+    for (let s = 1; s <= STORAGE_WRITE_SESSION_DEADLINE_MS / 1000; s++) {
+      spend(STORAGE_SESSION_CALLS_PER_MINUTE / 60, STORAGE_SESSION_OBJECT_MAX_RATE, s);
+    }
+    expect(budget.resolvedObjectCount).toBeGreaterThan(86_000_000);
+    expect(STORAGE_WRITE_SESSION_MAX_OBJECTS).toBeLessThan(2 ** 31); // integer columns
   });
 });

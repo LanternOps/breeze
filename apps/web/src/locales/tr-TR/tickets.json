@@ -37,7 +37,7 @@
     "assist": "Breeze Assist üzerinden"
   },
   "timesheet": {
-    "workTypeColumn": "İş türü"
+    "workTypeOf": "İş türü: {{name}}"
   },
   "workType": {
     "label": "İş türü",
@@ -81,6 +81,7 @@
     "loading": "Biletler yükleniyor...",
     "loadFailed": "Biletler yüklenemedi.",
     "empty": "Bu cihaz için bilet yok.",
+    "newestShown": "{{count}} biletten en yeni {{shown}} tanesi gösteriliyor.",
     "status": {
       "new": "Yeni",
       "open": "Aç",
@@ -105,16 +106,14 @@
     "clearFilters": "Filtreleri temizle",
     "ariaLabel": "Bilet kuyruğu",
     "selectTicket": "{{ticket}} seçeneğini seçin",
-    "timeAgo": {
-      "minutes": "{{count}}m önce",
-      "minutes_one": "{{count}}m önce",
-      "minutes_other": "{{count}}m önce",
-      "hours": "{{count}}h önce",
-      "hours_one": "{{count}}h önce",
-      "hours_other": "{{count}}h önce",
-      "days": "{{count}}d önce",
-      "days_one": "{{count}}d önce",
-      "days_other": "{{count}}d önce"
+    "menu": {
+      "open": "Bileti aç",
+      "reply": "Yanıtla",
+      "assignToMe": "Bana ata",
+      "resolve": "Çöz",
+      "openOrg": "{{name}} kuruluşunu aç",
+      "openDevice": "{{name}} cihazını aç",
+      "delete": "Bileti sil"
     },
     "status": {
       "new": "Yeni",
@@ -143,32 +142,7 @@
     "ariaLabel": "Arşivlenmiş biletler",
     "deleted": "silindi {{relative}}",
     "restore": "Geri Yükle",
-    "restoring": "Geri yükleniyor…",
-    "timeAgo": {
-      "minutes": "{{count}}m önce",
-      "minutes_one": "{{count}}m önce",
-      "minutes_other": "{{count}}m önce",
-      "hours": "{{count}}h önce",
-      "hours_one": "{{count}}h önce",
-      "hours_other": "{{count}}h önce",
-      "days": "{{count}}d önce",
-      "days_one": "{{count}}d önce",
-      "days_other": "{{count}}d önce"
-    },
-    "status": {
-      "new": "Yeni",
-      "open": "Aç",
-      "pending": "Beklemede",
-      "on_hold": "Beklemede",
-      "resolved": "Çözüldü",
-      "closed": "Kapalı"
-    },
-    "priority": {
-      "urgent": "Acil",
-      "high": "Yüksek",
-      "normal": "Normal",
-      "low": "Düşük"
-    }
+    "restoring": "Geri yükleniyor…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -415,6 +389,16 @@
     "title": "Bilet oluştur",
     "orgsLoadFailed": "Kuruluşlar yüklenemedi.",
     "selectOrganization": "Kuruluşu seçin",
+    "orgChange": {
+      "title": "Kuruluş {{org}} olarak değiştirilsin mi?",
+      "titleNone": "Kuruluş kaldırılsın mı?",
+      "message": "Mevcut kuruluşa ait olanlar temizlenir: {{items}}. Biletin geri kalanı korunur.",
+      "device": "{{name}} cihazı",
+      "requester": "istek sahibi {{name}}",
+      "form": "{{name}} formu ve yanıtları",
+      "confirm": "Kuruluşu değiştir",
+      "keep": "Kuruluşu koru"
+    },
     "subject": "Konu",
     "requesterOptional": "İstek Sahibi (isteğe bağlı)",
     "defaultYou": "Varsayılan (siz)",
@@ -423,6 +407,10 @@
     "emailOptional": "E-posta (isteğe bağlı)",
     "requesterEmail": "Talep sahibinin e-postası",
     "deviceOptional": "Cihaz (isteğe bağlı)",
+    "deviceChecking": "Cihaz hâlâ denetleniyor.",
+    "deviceUnread": "Seçilen cihaz denetlenemedi. Tekrar deneyin veya cihazı kaldırın.",
+    "linkedDeviceLost": "Bağlantılı cihaz bu kuruluş için yüklenemedi. Siz bir cihaz bağlayana kadar bilette cihaz olmaz.",
+    "removeDevice": "Cihazı kaldır",
     "category": "Kategori",
     "categoriesFailed": "Kategoriler yüklenemedi.",
     "priority": "Öncelik",
@@ -433,6 +421,14 @@
     "startFromForm": "Bir formdan başlayın (isteğe bağlı)",
     "formsFailed": "Başvuru formları yüklenemedi.",
     "blankTicketOption": "Boş bilet",
+    "answerErrors": {
+      "required": "Bu alan zorunludur.",
+      "tooLong": "En fazla {{max}} karakter.",
+      "number": "Bir sayı girin.",
+      "date": "Bir tarih girin.",
+      "choice": "Seçeneklerden birini seçin.",
+      "form": "Bazı yanıtlar geçerli değil. Formu denetleyip tekrar deneyin."
+    },
     "priorityOptions": {
       "low": "Düşük",
       "normal": "Normal",
@@ -451,10 +447,18 @@
       "description": "Filtreniz de atanan bir kişi belirtiyor, bu yüzden hiçbir şey yüklenmedi. Listeyi yüklemek için bu koşulu kaldırın. Diğer filtreleriniz ve arama korunur.",
       "remove": "Atanan filtresini kaldır"
     },
+    "statusHeld": {
+      "title": "Bu sekmede bu durumda bilet yok",
+      "description": "Filtreniz bu sekmenin listelemediği bir durumu belirtiyor, bu yüzden hiçbir şey yüklenmedi. Listeyi yüklemek için bu koşulu kaldırın veya başka bir sekme seçin. Diğer filtreleriniz ve aramanız korunur.",
+      "remove": "Durum filtresini kaldır"
+    },
+    "status": "Durum",
+    "device": "Cihaz",
     "nameNotKnown": "{{field}}: ad bilinmiyor",
     "refused": {
       "nested": "Biletlerle ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
       "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "statusNotInTab": "Bu sekme bu durumdaki biletleri listelemez",
       "notHere": "Bilet listesi buna göre filtrelenemez"
     }
   },
@@ -572,6 +576,10 @@
       "message": "Bu, onları tüm kuyruklardan gizler; bir yönetici bunları Arşivlenmiş'ten geri yükleyebilir.",
       "confirm": "Biletleri sil"
     },
+    "rowDeleteDialog": {
+      "title": "{{number}} numaralı bilet silinsin mi?",
+      "message": "“{{subject}}” tüm kuyruklardan gizlenir. Bir yönetici onu Arşivlendi kuyruğundan geri yükleyebilir."
+    },
     "showMerged": "Birleştirilenleri göster",
     "shortcutsButton": "Kısayollar",
     "announce": {
@@ -588,9 +596,6 @@
     "importedOnly": "Yalnızca içe aktarılanlar"
   },
   "ticketWorkbench": {
-    "notFound": "Bilet bulunamadı. Silinmiş olabilir veya erişiminiz olmayabilir.",
-    "loadFailed": "Bilet yüklenemedi.",
-    "backToQueue": "Sıraya geri dön",
     "ticketSubject": "Bilet konusu",
     "subjectEditButton": "Konuyu düzenle",
     "openFullPage": "Tam sayfayı aç",
@@ -831,6 +836,7 @@
     },
     "requester": {
       "label": "İstek Sahibi",
+      "contactsOf": "{{org}} kişileri",
       "someoneElse": "Başka biri…",
       "nameAria": "Talep edenin adı",
       "emailPlaceholder": "E-posta (isteğe bağlı)",
@@ -864,6 +870,7 @@
     },
     "delete": {
       "failed": "Silinemedi. Tekrar dene.",
+      "notKnown": "Yanıt gelmedi, bu yüzden biletin silinip silinmediği bilinmiyor. Liste yeniden yükleniyor.",
       "deleted": "Bilet silindi"
     },
     "deleteDialog": {
@@ -1107,6 +1114,16 @@
       "LINK_GONE": "Bu bağlantı zaten kaldırılmış."
     }
   },
+  "ticketRecord": {
+    "object": "bilet",
+    "heading": "Bilet {{number}}",
+    "message": "Bilet {{number}}: {{message}}",
+    "errorTitle": "Bilet okunamadı",
+    "notFoundDetail": "Silinmiş olabilir veya erişiminiz olmayabilir.",
+    "backToQueue": "Sıraya geri dön",
+    "number": "Numara",
+    "requester": "Talep eden"
+  },
   "ticketFocus": {
     "navLabel": "Bilet gezintisi",
     "backTo": "{{tab}} listesine dön",
@@ -1115,7 +1132,6 @@
     "next": "Sonraki bilet",
     "firstOnPage": "Bu sayfadaki ilk bilet",
     "lastOnPage": "Bu sayfadaki son bilet",
-    "more": "Diğer işlemler",
     "sections": "Bilet bölümleri",
     "tabs": {
       "conversation": "Yazışma",

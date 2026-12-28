@@ -1,6 +1,6 @@
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { phaseWithWait, translateSeedLog } from './backupJobProgress';
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -19,6 +19,7 @@ import { OverdueDeviceRow } from './OverdueDeviceRow';
 import { OverdueDevicesDialog } from './OverdueDevicesDialog';
 import type { OverdueRun } from './useOverdueRun';
 import { ErrorState } from '../shared/states/ErrorState';
+import { TabIntro } from '../shared/TabIntro';
 import BackupRunResult, { type BackupRunOutcome, groupDevices, NotStartedList, type RunAllPreview } from './BackupRunResult';
 import {
   type AttentionItem,
@@ -182,6 +183,8 @@ export type BackupOverviewContentProps = {
   nothingBackedUp: boolean;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
+  /** Called with the card of the full list once that list was read and has its height. */
+  onJobsFirstRead: (card: HTMLElement) => void;
   error?: string;
   runAllResult?: BackupRunOutcome;
   runAllLoading: boolean;
@@ -227,12 +230,13 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   const { t } = useTranslation('backup');
   const {
     stats, recentJobs, overdueDevices, storageProviders, usageHistory,
-    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, error,
+    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, onJobsFirstRead, error,
     runAllResult, runAllLoading, runAllPreview, overdueRun, runAllDialogRef,
     handleRunAllClick, handleRunAllConfirm, handleRunAllCancel,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
     fetchOverview, healthOrgId, readAgain, overdueTotal, attentionTotal
   } = props;
+  const jobsCard = useRef<HTMLDivElement>(null);
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const { question } = overdueRun;
   const runAllLeftOut = runAllPreview?.leftOut && runAllPreview.leftOut.length > 0 && (
@@ -243,23 +247,19 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   );
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">{t('backupOverviewContent.backupOverview')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('backupOverviewContent.monitorProtectionCoverageStorageTrendsAndRecentActivity')} </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleRunAllClick}
-            disabled={runAllLoading}
-            className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium shadow-xs hover:bg-accent disabled:opacity-50"
-          >
-            {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-            {t('backupOverviewContent.runAllBackups')} </button>
-        </div>
-      </div>
+      <TabIntro actions={(
+        <button
+          type="button"
+          onClick={handleRunAllClick}
+          disabled={runAllLoading}
+          className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium shadow-xs hover:bg-accent disabled:opacity-50"
+        >
+          {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+          {t('backupOverviewContent.runAllBackups')}
+        </button>
+      )}>
+        {t('backupOverviewContent.monitorProtectionCoverageStorageTrendsAndRecentActivity')}
+      </TabIntro>
 
       {runAllResult && <BackupRunResult outcome={runAllResult} testId="backup-run-all-result" />}
 
@@ -345,6 +345,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       <div className="grid gap-6 lg:grid-cols-3">
         {/* The full list has eight columns and takes the whole row. */}
         <div
+          ref={jobsCard}
           data-testid="backup-jobs-card"
           className={cn('min-w-0 rounded-lg border bg-card p-5 shadow-xs', showAllJobs ? 'lg:col-span-3' : 'lg:col-span-2')}
         >
@@ -362,7 +363,10 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           </div>
           {showAllJobs ? (
             <div className="mt-4">
-              <BackupJobList readAgain={readAgain} />
+              <BackupJobList
+                readAgain={readAgain}
+                onFirstRead={() => { if (jobsCard.current) onJobsFirstRead(jobsCard.current); }}
+              />
             </div>
           ) : (
           <div className="mt-4 space-y-3">

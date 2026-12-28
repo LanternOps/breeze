@@ -35,7 +35,7 @@ A live feed of the latest backup activity. Each job card shows:
 - Status: **Success** (green), **Partial** (amber), **Running** (blue), **Failed** (red), **Queued** (gray), **Canceled**
 - Start time, duration, and data size
 
-Click **View all** to see the full job history with filters for status, device, and date range. The list names the kind of each backup (files, system image, system state, SQL Server or Hyper-V) and refreshes by itself while a job is queued or running. Stopping jobs from the list asks for confirmation first.
+Click **View all** to see the full job history and search it by device or configuration. A filter bar narrows it by status and by configuration, and the address of the page keeps the filter, so you can share or bookmark it. The list names the kind of each backup (files, system image, system state, SQL Server or Hyper-V) and refreshes by itself while a job is queued or running. Stopping jobs from the list asks for confirmation first.
 
 An organization that has no backup yet shows **Nothing is backed up yet** with a link to set one up, instead of the health summary.
 
@@ -46,6 +46,14 @@ A breakdown of storage usage per provider (S3, Local) with usage bars and a 14-d
 ### Devices Needing Backup
 
 Cards highlighting devices with overdue backups, showing the device name, when it was last backed up, and how many days overdue it is. Address these first.
+
+From v0.134.0, **Run overdue backups** starts a backup on the overdue devices that are online:
+
+1. Choose **Run overdue backups**. The question says how many devices can start, and how many are left out because they are offline, already run a backup, or have no usable backup configuration.
+2. Confirm. Breeze starts them at a steady pace, the longest overdue first, at most 500 in one run.
+3. Keep the browser tab open and in view until the run has ended. It shows how far it is, and **Stop** ends it. A run also ends after ten minutes.
+
+At the end you see how many devices started, were refused or were not sent. If some are left, run it again.
 
 ### Attention Items
 

@@ -7,6 +7,7 @@ import '@/lib/i18n';
 
 // The page with its real form: what an edit sends, for a profile made through
 // the API (several communities, a schedule the form has no fields for).
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 const orgStoreState = {
@@ -117,7 +118,15 @@ describe('DiscoveryPage: an edit sends only what was edited', () => {
 
   it('shows a stored time zone that is not in the list', async () => {
     await openEditor({ schedule: { type: 'cron', cron: '30 6 * * *', timezone: 'Asia/Tokyo' } });
-    expect(screen.getByLabelText('Timezone')).toHaveValue('Asia/Tokyo');
+    expect(screen.getByRole('button', { name: 'Timezone: Asia/Tokyo' })).toBeInTheDocument();
+  });
+
+  it('offers every time zone, and saves the one that was chosen', async () => {
+    await openEditor({ schedule: { type: 'cron', cron: '30 6 * * *', timezone: 'UTC' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Timezone: UTC' }));
+    fireEvent.change(screen.getByTestId('discovery-profile-timezone-search'), { target: { value: 'Berlin' } });
+    fireEvent.click(await screen.findByTestId('discovery-profile-timezone-option-Europe/Berlin'));
+    expect(await save()).toEqual({ schedule: { type: 'cron', cron: '30 06 * * *', timezone: 'Europe/Berlin' } });
   });
 
   it('a manual profile gets a schedule only when one is chosen', async () => {
@@ -253,5 +262,34 @@ describe('DiscoveryPage: an edit sends only what was edited', () => {
     expect(screen.getByLabelText(/communit/i)).toHaveFocus();
     fireEvent.click(screen.getByTestId('discovery-profile-community-keep'));
     expect(screen.getByTestId('discovery-profile-community-replace')).toHaveFocus();
+  });
+});
+
+describe('DiscoveryPage: a half-filled profile form', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    patches = [];
+    window.history.pushState({}, '', '/discovery#profiles');
+  });
+  const form = () => screen.queryByLabelText('Profile name');
+
+  it('closes at once when nothing was changed', async () => {
+    await openEditor();
+    fireEvent.keyDown(form()!, { key: 'Escape' });
+    expect(form()).toBeNull();
+  });
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(form()!, { key: 'Escape' })],
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ])('asks before %s throws changes away', async (_way, leave) => {
+    await openEditor();
+    rename();
+    leave();
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(form()).toHaveValue('Renamed');
+    leave();
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    expect(form()).toBeNull();
   });
 });

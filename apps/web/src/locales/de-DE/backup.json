@@ -42,6 +42,13 @@
     "entry_mismatch": "Die Dateianzahl stimmt nicht mit dem vorherigen Wiederherstellungspunkt überein. Wiederholen Sie die Sicherung, um einen Wiederherstellungspunkt zu erstellen.",
     "newer_backup": "Eine neuere Sicherung wurde zuerst fertig. Breeze hat das neuere Ergebnis behalten. Sie müssen nichts tun."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Von vorn begonnen",
+    "startedOver": "Die frühere, nicht abgeschlossene Sicherung war älter als 4,5 Tage und konnte nicht fortgesetzt werden. Diese Sicherung hat wieder von vorn begonnen.",
+    "startedOverHelp": "Was hilft: die nächste Ausführung früher starten (häufigerer Zeitplan oder „{{button}}“), weniger Daten sichern, eine schnellere Verbindung nutzen, das Gerät seltener neu starten.",
+    "willNotFinishLabel": "Die Zeit reicht nicht aus",
+    "willNotFinish": "Bei der jetzigen Geschwindigkeit braucht diese Sicherung noch etwa {{need}}. Die letzte Ausführung, die sie fortsetzen kann, muss innerhalb dieser Zeit beginnen: {{left}}. Sie kann höchstens 24 Stunden dauern."
+  },
   "seedJobs": {
     "checkpointed": "Prüfpunkt hochgeladen",
     "uploading": "Hochladen",
@@ -129,10 +136,6 @@
     "tryAgain": "Versuchen Sie es erneut",
     "backupJobs": "Backup-Jobs",
     "trackJobExecutionStatusAndTroubleshootErrors": "Verfolgen Sie den Status der Auftragsausführung und beheben Sie Fehler.",
-    "searchDevice": "Gerät suchen",
-    "searchDevice2": "Gerät suchen...",
-    "filterByStatus": "Nach Status filtern",
-    "allStatus": "Alle Status",
     "running": "Wird ausgeführt",
     "failed": "Fehlgeschlagen",
     "completed": "Abgeschlossen",
@@ -140,8 +143,6 @@
     "partial": "Teilweise",
     "queued": "In der Warteschlange",
     "cancelled": "Abgebrochen",
-    "filterByConfig": "Nach Konfiguration filtern",
-    "allConfigs": "Alle Konfigurationen",
     "device": "Gerät",
     "config": "Konfiguration",
     "type": "Typ",
@@ -151,7 +152,6 @@
     "size": "Größe",
     "errors": "Fehler",
     "actions": "Aktionen",
-    "noBackupJobsMatchYourFilters": "Keine Sicherungsjobs entsprechen Ihren Filtern.",
     "cancel": "Abbrechen",
     "stop": "Stoppen",
     "failedToCancelJob": "Auftrag konnte nicht abgebrochen werden",
@@ -210,12 +210,16 @@
     "alreadyStopped": "Bereits gestoppt",
     "linkedJobNotFound": "Der Backup-Auftrag dieses Links wurde nicht gefunden. Möglicherweise wurde er gelöscht oder er gehört zu einer anderen Organisation."
   },
+  "backupJobFilters": {
+    "category": "Backup-Job",
+    "search": "Nach Gerät oder Konfiguration suchen",
+    "notHere": "Die Liste der Backup-Jobs kann hiernach nicht gefiltert werden"
+  },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Noch keine Anbieter-Zeitleiste verfügbar.",
     "storageUsageTrendByProviderOverTime": "Trend der Speichernutzung nach Anbieter im Zeitverlauf",
     "providerUsageHistoryChart": "Diagramm zum Verlauf der Anbieternutzung",
     "total": "Insgesamt",
-    "backupOverview": "Backup-Übersicht",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Überwachen Sie Schutzabdeckung, Speichertrends und aktuelle Aktivitäten.",
     "runAllBackups": "Führen Sie alle Backups durch",
     "noBackupMetricsYetConfigureABackupPolicy": "Noch keine Backup-Metriken. Konfigurieren Sie eine Sicherungsrichtlinie, um mit der Verfolgung der Schutzabdeckung zu beginnen.",

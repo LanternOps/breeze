@@ -39,9 +39,8 @@ describe('PartnerSettingsPage MFA banner placement (#9171)', () => {
     render(<PartnerSettingsPage />);
     const banner = await screen.findByTestId('mfa-policy-off-banner');
     expect(banner).toHaveAttribute('data-placement', 'page');
-    const header = screen.getByRole('heading', { level: 1 }).closest('header');
-    expect(header).not.toBeNull();
+    const header = screen.getByTestId('partner-settings-header');
     expect(banner.previousElementSibling).toBe(header);
-    expect(banner.parentElement).toBe(header?.parentElement);
+    expect(banner.parentElement).toBe(header.parentElement);
   });
 });

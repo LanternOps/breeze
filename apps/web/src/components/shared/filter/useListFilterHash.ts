@@ -49,8 +49,12 @@ export function useListFilterHash(opts: ListFilterHashOptions): ListFilterHashSt
   useIsomorphicLayoutEffect(() => setReady(true), []);
 
   // Old keys leave the URL each time the hash is adopted (on load, Back, an organization switch).
+  // Not that of another page, which Back shows before this list is gone: its `status` is its own.
+  const pageRef = useRef<string | null>(null);
   useIsomorphicLayoutEffect(() => {
     if (typeof window === 'undefined') return;
+    pageRef.current ??= window.location.pathname;
+    if (window.location.pathname !== pageRef.current) return;
     const next = translateLegacyFilterKeys(window.location.hash, optsRef.current);
     if (next !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + next);
   }, [state]);

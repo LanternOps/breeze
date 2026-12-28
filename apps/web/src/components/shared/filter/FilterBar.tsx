@@ -76,6 +76,7 @@ export function FilterBar({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
   const filtersRef = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<number | FilterCondition | null>(null);
   const focusFallback = useCallback(() => (addRef.current ?? filtersRef.current)?.focus(), []);
 
   // Keyed on each message, so the same words said twice are read twice.
@@ -97,8 +98,13 @@ export function FilterBar({
     setDrawerOpen(false);
     const condition = defaultConditionForField(field);
     // Yes on a yes/no field, the first status: applied as they stand. A text waits for its value.
-    if (conditionIsReady(condition, field)) add(condition);
-    else setStarted({ condition, on: filterKey });
+    if (conditionIsReady(condition, field)) {
+      // The menu goes, and what had the focus with it.
+      focusNext.current = condition;
+      add(condition);
+    } else {
+      setStarted({ condition, on: filterKey });
+    }
   };
   const toggle = (chip: QuickFilter) => {
     const next = toggleQuickFilter(filter, chip, quickFilters, lookup.holdsOne);
@@ -115,7 +121,7 @@ export function FilterBar({
   };
 
   const activeCount = (filter?.conditions.length ?? 0) + (state.unreadable ? 1 : 0);
-  const clearable = activeCount > 0 || state.search !== '';
+  const clearable = activeCount > 0 || state.search !== '' || presetChip?.clearedWithFilters === true;
 
   // A dialog the page opens from here must not have the drawer over it.
   const closingDrawer = (run: () => void) => () => {
@@ -255,6 +261,7 @@ export function FilterBar({
                 }
               : undefined
           }
+          focusNext={focusNext}
           focusFallback={focusFallback}
           onClear={clearable ? clear : undefined}
           idOf={idOf}

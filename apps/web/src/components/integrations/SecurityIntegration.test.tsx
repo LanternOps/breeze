@@ -1,5 +1,5 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
@@ -31,6 +31,7 @@ vi.mock("@/lib/navigation", () => ({
   navigateTo: (...args: unknown[]) => navigateTo(...args),
 }));
 
+import { formatDateTime } from "@/lib/dateTimeFormat";
 import SecurityIntegration from "./SecurityIntegration";
 import { useOrgStore } from "../../stores/orgStore";
 
@@ -361,6 +362,196 @@ describe("SecurityIntegration", () => {
     // Not the amber "unmapped" notice — the partner has no integration at all.
     expect(screen.queryByTestId("s1-org-unmapped")).not.toBeInTheDocument();
     expect(screen.queryByText("Partner connection")).not.toBeInTheDocument();
+  });
+
+  it("counts coverage for all organizations on the partner tab, whatever the header selects, and says so", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+
+    expect(await screen.findByTestId("s1-coverage-scope")).toHaveTextContent("Numbers for all organizations");
+    expect(fetchWithAuth).toHaveBeenCalledWith("/s1/status", { orgIdOverride: null });
+    // The answer counts threats of any status.
+    expect(screen.getByTestId("s1-coverage")).toHaveTextContent("High/critical threats, including resolved");
+  });
+
+  it("keeps the numbers of all organizations when the answer for one organization arrives late", async () => {
+    asOrgUser(); // the token is not known yet
+    mockPartnerLoad({ integration: existingIntegration });
+    const base = fetchWithAuth.getMockImplementation()!;
+    let releaseOne: (r: Response) => void = () => undefined;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit & { orgIdOverride?: null }) => {
+      if (url !== "/s1/status") return base(url, init);
+      if (init?.orgIdOverride === null) return jsonResponse({ summary: { ...summary, totalAgents: 4321 }, mapped: true });
+      return new Promise<Response>((resolve) => { releaseOne = resolve; });
+    });
+    const { rerender } = render(<SecurityIntegration />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith("/s1/status"));
+    asPartnerAdmin();
+    rerender(<SecurityIntegration />);
+    await waitFor(() => expect(screen.getByTestId("s1-coverage")).toHaveTextContent("4321"));
+
+    await act(async () => releaseOne(jsonResponse({ summary: { ...summary, totalAgents: 17 }, mapped: true })));
+    expect(screen.getByTestId("s1-coverage")).toHaveTextContent("4321");
+  });
+
+  it("does not promise all organizations to an organization user", async () => {
+    asOrgUser();
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+
+    await screen.findByTestId("s1-coverage");
+    expect(screen.queryByTestId("s1-coverage-scope")).toBeNull();
+    expect(fetchWithAuth).toHaveBeenCalledWith("/s1/status");
+  });
+
+  describe("sync now", () => {
+    let server: Partial<Omit<typeof existingIntegration, "lastSyncError">> & { lastSyncError?: string | null };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      asPartnerAdmin();
+      mockPartnerLoad({ integration: existingIntegration });
+      server = {};
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+        url === "/s1/integration" && !init?.method
+          ? jsonResponse({ data: { ...existingIntegration, ...server } })
+          : base(url, init),
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const startSync = async () => {
+      render(<SecurityIntegration />);
+      await screen.findByTestId("s1-name");
+      fireEvent.change(screen.getByTestId("s1-name"), { target: { value: "Typed name" } });
+      fireEvent.change(screen.getByTestId("s1-api-token"), { target: { value: "typed-token" } });
+      fireEvent.click(screen.getByTestId("s1-sync"));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })));
+    };
+    const syncEnds = async (next: typeof server) => {
+      server = next;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+    };
+
+    const wait = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const ended = (iso: string) => `A SentinelOne sync ended at ${formatDateTime(iso)}`;
+
+    it("keeps the panel and the typed fields, and says when a sync ended, not that the requested one did", async () => {
+      await startSync();
+      await syncEnds({});
+      expect(screen.queryByTestId("s1-loading")).toBeNull();
+      expect(screen.getByTestId("s1-sync")).toBeDisabled();
+
+      await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:00.000Z"));
+      expect(screen.getByTestId("s1-sync-message")).not.toHaveTextContent("finished");
+      expect(screen.queryByTestId("s1-loading")).toBeNull();
+      expect(screen.getByTestId("s1-name")).toHaveValue("Typed name");
+      expect(screen.getByTestId("s1-api-token")).toHaveValue("typed-token");
+      expect(screen.getByTestId("s1-sync")).toBeEnabled();
+    });
+
+    it("says that a failed try is tried again, and calls the sync failed only when the wait is over", async () => {
+      await startSync();
+      await syncEnds({ lastSyncStatus: "error", lastSyncError: "Token expired", updatedAt: "2026-06-19T12:00:00.000Z" });
+      await wait(60_000);
+      expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("The last try failed: Token expired. Breeze tries again.");
+      expect(screen.getByTestId("s1-sync")).toBeDisabled();
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+
+      await wait(60_000);
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync failed: Token expired");
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "SentinelOne sync failed: Token expired" }));
+      expect(screen.getByTestId("s1-sync")).toBeEnabled();
+    });
+
+    it("does not call a sync failed whose second try runs for 20 seconds and succeeds", async () => {
+      await startSync();
+      await syncEnds({ lastSyncStatus: "error", lastSyncError: "Upstream busy", updatedAt: "2026-06-19T12:00:00.000Z" });
+      await wait(20_000);
+      await syncEnds({ lastSyncAt: "2026-06-19T12:00:25.000Z" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:25.000Z"));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+    });
+
+    it("does not report an old failure as the new one when the connection is saved meanwhile", async () => {
+      const old = { lastSyncStatus: "error", lastSyncError: "Token expired" };
+      server = old;
+      const saved = { ...existingIntegration, ...old, updatedAt: "2026-06-19T12:00:00.000Z" };
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === "/s1/integration" && init?.method === "POST") {
+          server = saved; // a save moves updatedAt and leaves the old error
+          return jsonResponse({ data: saved });
+        }
+        return base(url, init);
+      });
+      await startSync();
+      fireEvent.click(screen.getByTestId("s1-save"));
+      await screen.findByTestId("s1-save-message");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByTestId("s1-sync-message")).not.toHaveTextContent("failed");
+      await syncEnds({ lastSyncAt: "2026-06-19T12:01:00.000Z" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:01:00.000Z"));
+    });
+
+    it("says that a sync was only partly read", async () => {
+      await startSync();
+      await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z", lastSyncStatus: "partial", lastSyncError: "Results were truncated" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(
+        `${ended("2026-06-19T12:00:00.000Z")}, with gaps: Results were truncated`,
+      );
+    });
+
+    it.each([["answers", false], ["fails", true]])(
+      "does not take a sync that ended before the click for the new one when the read before the click %s",
+      async (_label, fails) => {
+        render(<SecurityIntegration />);
+        await screen.findByTestId("s1-name");
+        server = { lastSyncAt: "2026-06-18T18:00:00.000Z" }; // a scheduled sync, since the page was opened
+        if (fails) fetchWithAuth.mockImplementationOnce(async () => jsonResponse({ error: "busy" }, 503));
+        fireEvent.click(screen.getByTestId("s1-sync"));
+        await waitFor(() => expect(showToast).toHaveBeenCalled());
+        await wait(6100);
+        expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Sync triggered");
+
+        await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z" });
+        expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:00.000Z"));
+      },
+    );
+
+    it("stops and says so when somebody else disconnected SentinelOne", async () => {
+      await startSync();
+      mockPartnerLoad({ integration: null });
+      await wait(3100);
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne is not connected any more.");
+      expect(screen.queryByTestId("s1-sync")).toBeNull();
+      const reads = fetchWithAuth.mock.calls.length;
+      await wait(9000);
+      expect(fetchWithAuth.mock.calls).toHaveLength(reads);
+    });
+  });
+
+  it("keeps typed fields when the header changes the organization", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    fireEvent.change(await screen.findByTestId("s1-name"), { target: { value: "Typed name" } });
+    await act(async () => {
+      useOrgStore.setState({ currentOrgId: "00000000-0000-4000-8000-000000000099" });
+    });
+    expect(screen.getByTestId("s1-name")).toHaveValue("Typed name");
   });
 
   it("saves credentials via runAction with the right body", async () => {

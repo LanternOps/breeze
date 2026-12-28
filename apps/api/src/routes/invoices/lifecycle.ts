@@ -17,6 +17,7 @@ import { sendInvoiceEmail, resendInvoiceEmail, type SendInvoiceEmailOptions } fr
 import { writeRouteAudit } from '../../services/auditEvents';
 import { assertInvoiceBillingEnabled, assertInvoiceBillingEnabledById } from '../../services/invoiceBillingGate';
 import { invoiceActorFrom, handleServiceError } from './invoices';
+import { sendInsteadOfPass } from '../../services/invoiceStaffSend';
 
 export const invoiceLifecycleRoutes = new Hono();
 const scopes = requireScope('partner', 'system');
@@ -53,9 +54,10 @@ invoiceLifecycleRoutes.post('/:id/send', scopes, sendPerm, zValidator('param', i
     // The appendix choice travels with the issue, which writes it on the row it
     // locks. Never update the invoice here first: issue locks it on its own
     // connection, and this request's transaction would still hold it.
-    return c.json({ data: await sendInvoiceEmail(id, invoiceActorFrom(c), composerOptions(parsed.data), {
+    const actor = invoiceActorFrom(c);
+    return c.json({ data: await sendInsteadOfPass(id, actor, () => sendInvoiceEmail(id, actor, composerOptions(parsed.data), {
       deviceAppendix: parsed.data.includeDeviceAppendix,
-    }) });
+    })) });
   } catch (err) { return handleServiceError(c, err); }
 });
 
@@ -70,7 +72,8 @@ invoiceLifecycleRoutes.post('/:id/resend', scopes, sendPerm, zValidator('param',
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   try {
     await assertInvoiceBillingEnabledById(id);
-    const result = await resendInvoiceEmail(id, invoiceActorFrom(c), composerOptions(parsed.data));
+    const actor = invoiceActorFrom(c);
+    const result = await sendInsteadOfPass(id, actor, () => resendInvoiceEmail(id, actor, composerOptions(parsed.data)));
     writeRouteAudit(c, {
       orgId: result.invoice.orgId,
       action: 'invoice.resend',

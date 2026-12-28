@@ -717,8 +717,12 @@ func (h *Heartbeat) sendSessionNotifyTitled(title, body, targetWinSession string
 // consent prompt / start notice, not wherever the machine-global preference
 // now points.
 func (h *Heartbeat) handleConsentSessionEnd(sessionID string) {
-	targetWinSession := h.takeDesktopTarget(sessionID)
+	h.endConsentSession(sessionID, h.takeDesktopTarget(sessionID))
+}
 
+// endConsentSession is handleConsentSessionEnd for a caller that already knows
+// which Windows session was viewed.
+func (h *Heartbeat) endConsentSession(sessionID, targetWinSession string) {
 	indicatorLifecycleMu.Lock()
 	prompt, startedAt := takeDesktopPromptWithStart(sessionID)
 	if prompt != nil && prompt.ShowIndicator {

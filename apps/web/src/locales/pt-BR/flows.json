@@ -16,6 +16,12 @@
     "trigger": "Gatilho",
     "updated": "Atualizado"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "A lista de fluxos aceita um único status por vez",
+      "notHere": "A lista de fluxos não pode ser filtrada por isto"
+    }
+  },
   "bulk": {
     "tableLabel": "Fluxos",
     "open": "Abrir",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Desativar fluxo",
     "title_other": "Desativar {{count}} fluxos",
+    "titleNamed": "Desativar \"{{name}}\"",
     "message_one": "Desativar interrompe novas execuções e cancela as que estão em andamento. Você pode ativar o fluxo novamente depois.",
     "message_other": "Desativar interrompe novas execuções destes fluxos e cancela as que estão em andamento. Você pode ativar os fluxos novamente depois.",
     "leftOut_one": "{{count}} dos fluxos selecionados fica de fora porque não está ativado.",
@@ -888,6 +895,11 @@
     "limits": "Cada execução alcança no máximo {{devices}} dispositivos e envia no máximo {{notices}} notificações. Um fluxo tem no máximo {{steps}} etapas.",
     "save": "Salvar",
     "saveAndEnable": "Salvar e ativar",
+    "firstSave": {
+      "eventLimit": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, os eventos iniciam no máximo {{runs}} execuções por minuto em cada organização.",
+      "eventLimitAndRunNow": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, os eventos iniciam no máximo {{runs}} execuções por minuto em cada organização, e \"Executar agora\" fica disponível.",
+      "runNow": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, \"Executar agora\" fica disponível."
+    },
     "shadow": {
       "title": "Redefinir a comparação?",
       "message": "Este fluxo foi movido de um job e ainda está sendo comparado com ele. Salvar uma alteração redefine as evidências da comparação, e a comparação recomeça."
@@ -1051,6 +1063,8 @@
       "quietPeriod": "Informe um período de silêncio de 0 a 1440 minutos.",
       "triggers": "Um fluxo pode ter até 5 gatilhos: no máximo 3 agendamentos, um webhook e um gatilho por evento."
     },
-    "enableOpenFailed": "O rascunho foi salvo, mas não foi possível abrir a caixa de diálogo de ativação. Abra o fluxo para ativá-lo."
+    "enableOpenFailed": "O rascunho foi salvo, mas não foi possível abrir a caixa de diálogo de ativação. Abra o fluxo para ativá-lo.",
+    "nothingChanged": "Nada mudou, portanto não havia nada para salvar.",
+    "enableNotOpened": "Não foi possível abrir a janela de ativação. Tente novamente."
   }
 }

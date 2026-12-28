@@ -32,6 +32,9 @@ type runState struct {
 	// snapshot's system state, so a resumed run (which skips restore) can
 	// still satisfy Options.ExpectSystemState in validate (#5412).
 	StateApplied bool `json:"stateApplied,omitempty"`
+	// Clashed are the entries a completed restore phase left out because
+	// another one has their place, for the validate phase of a resumed run.
+	Clashed []string `json:"clashed,omitempty"`
 	// Platform/HostOS record what wrote this state file (Global Constraint
 	// "Platform table, not a second engine" — a resume from a different
 	// platform/host is refused, never silently reinterpreted).
@@ -95,8 +98,8 @@ type run struct {
 	manifest   *backup.Snapshot
 	warnings   []string
 	// failedFiles are source paths the restore phase could not place (only
-	// populated under AllowPartialRestore); validate must not sample them —
-	// they were already reported as a warning.
+	// populated under AllowPartialRestore, or when they all clash); validate
+	// must not sample them — they were already reported as a warning.
 	failedFiles map[string]bool
 }
 
@@ -466,6 +469,7 @@ func (r *run) loadState() {
 		r.result.Plan = s.Plan
 		if s.Completed[PhaseRestore] {
 			r.result.StateApplied = s.StateApplied
+			r.leaveOutClashed(s.Clashed)
 		}
 		// r.disk is deliberately NOT restored from persisted state: a
 		// TargetImage's loop device does not survive across Run() calls

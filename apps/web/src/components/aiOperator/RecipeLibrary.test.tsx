@@ -2,7 +2,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiOperatorWorkflowDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (sel: (s: { user: null }) => unknown) => sel({ user: null }),
+}));
 
 import { fetchWithAuth } from '../../stores/auth';
 import RecipeLibrary from './RecipeLibrary';

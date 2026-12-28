@@ -2,6 +2,7 @@ import type { AdmissionRuntime } from './admission/admissionRuntime';
 import { recordStorageRateGrant } from './backupMetrics';
 import {
   evaluateStorageSessionBudget, STORAGE_SESSION_OBJECT_BURST, STORAGE_SESSION_OBJECT_FLOOR,
+  STORAGE_SESSION_OBJECT_MAX_RATE,
   type StorageSessionBudgetState,
 } from './backupStorageSessionBudget';
 
@@ -19,7 +20,7 @@ export function storageObjectCeiling(raw?: string): number {
     console.warn('BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND must be a whole number. Breeze will use 500 objects per second. Set a value from 100 to 1000 to change it.');
     return DEFAULT_CEILING;
   }
-  return Math.min(1000, Math.max(STORAGE_SESSION_OBJECT_FLOOR, Number(value)));
+  return Math.min(STORAGE_SESSION_OBJECT_MAX_RATE, Math.max(STORAGE_SESSION_OBJECT_FLOOR, Number(value)));
 }
 
 // One rolling second per API process. No session reservations. Only credits

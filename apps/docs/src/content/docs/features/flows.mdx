@@ -36,6 +36,8 @@ If a document contains something the form cannot fully represent (custom timeout
 
 Save sends the version you loaded. If someone else saved first, you keep your changes and can reload. An unchanged document is never saved again.
 
+A change saved from the **Form** tab to a flow stored as version 1 stores it as version 2, and before that save the editor says what it adds: once the flow is enabled, events start at most 60 runs a minute for each organization, and **Run now** is available whatever its triggers.
+
 **Save and enable** opens the enable dialog, which names the number of devices a run started now would reach. It names none for a flow that runs on the device that raised the event, or for a document the form can't show. If you tick pre-approval on a script step, you must enter a maximum number of target devices (1 to 500) before **Confirm** is active.
 
 If your access is limited to some sites, a draft can name only devices and device groups at those sites. A group that has no site is outside them. This applies when you save a draft and when you check one, in the editor, over the API and from Breeze AI. When an AI agent run that is limited to specific devices checks a draft, the draft can name only those devices, and no device group.

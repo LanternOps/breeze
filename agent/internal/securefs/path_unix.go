@@ -314,7 +314,7 @@ func ensureDir(path string, mode os.FileMode, private bool) error {
 // winAttrs is accepted and ignored here: Windows file attributes have no
 // Unix equivalent, so a Windows manifest restored onto Linux/macOS simply
 // drops them (the same way Owner is dropped in the other direction).
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader, at *Placement) ([]error, error) {
 	baseFD, err := openAbsoluteDir(base, true, 0o755)
 	if err != nil {
 		return nil, fmt.Errorf("open target base: %w", err)
@@ -326,6 +326,9 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		return nil, fmt.Errorf("open target parent: %w", err)
 	}
 	defer func() { _ = unix.Close(parentFD) }()
+	if err := at.check(itemAt(parentFD, filepath.Base(relative))); err != nil {
+		return nil, err
+	}
 
 	src, err := openInstallSource(source, input)
 	if err != nil {
@@ -415,6 +418,7 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		return nil, fmt.Errorf("publish target file: %w", err)
 	}
 	committed = true
+	at.placed(itemAt(parentFD, filepath.Base(relative)))
 	if removeSource {
 		if err := os.Remove(source); err != nil && !os.IsNotExist(err) {
 			warnings = append(warnings, fmt.Errorf("remove staging file: %w", err))
@@ -470,7 +474,7 @@ func applyOwnerAt(parentFD int, name string, owner *Owner) error {
 	return unix.Fchownat(parentFD, name, owner.UID, owner.GID, unix.AT_SYMLINK_NOFOLLOW)
 }
 
-func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, error) {
+func installSymlink(base, relative, linkTarget string, owner *Owner, at *Placement) ([]error, error) {
 	baseFD, err := openAbsoluteDir(base, true, 0o755)
 	if err != nil {
 		return nil, fmt.Errorf("open target base: %w", err)
@@ -483,6 +487,9 @@ func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, e
 	defer func() { _ = unix.Close(parentFD) }()
 
 	name := filepath.Base(relative)
+	if err := at.check(itemAt(parentFD, name)); err != nil {
+		return nil, err
+	}
 	var existing unix.Stat_t
 	if err := unix.Fstatat(parentFD, name, &existing, unix.AT_SYMLINK_NOFOLLOW); err == nil {
 		if existing.Mode&unix.S_IFMT != unix.S_IFLNK {
@@ -499,10 +506,11 @@ func installSymlink(base, relative, linkTarget string, owner *Owner) ([]error, e
 	if err := unix.Symlinkat(linkTarget, parentFD, name); err != nil {
 		return nil, err
 	}
+	at.placed(itemAt(parentFD, name))
 	return nil, applyOwnerAt(parentFD, name, owner)
 }
 
-func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *Owner, modTime time.Time) error {
+func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *Owner, modTime time.Time, at *Placement) error {
 	baseFD, err := openAbsoluteDir(base, true, 0o755)
 	if err != nil {
 		return fmt.Errorf("open target base: %w", err)
@@ -516,6 +524,9 @@ func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 		return fmt.Errorf("open target directory: %w", err)
 	}
 	defer func() { _ = unix.Close(dirFD) }()
+	if err := at.check(itemOfDir(dirFD)); err != nil {
+		return err
+	}
 
 	// Owner before mode, for the same reason as installFile: chown clears
 	// setuid/setgid, and darwin clears them on directories too.
@@ -535,6 +546,7 @@ func installDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 			return fmt.Errorf("apply directory modification time: %w", err)
 		}
 	}
+	at.placed(itemOfDir(dirFD))
 	return nil
 }
 

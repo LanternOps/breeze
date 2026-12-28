@@ -13,9 +13,9 @@ import { portalTicketOwnership } from './ticketOwnership';
  * on the survivor's, and only through a one-hop `merged_into_ticket_id`
  * (merge compresses paths, so a tombstone always names a live ticket).
  *
- * WHAT THIS DOES NOT WIDEN. Portal reads still show public comments only, so
- * internal notes — including the merge's copy of the source description —
- * stay hidden. Writes keep portalTicketOwnership; the one exception is the
+ * WHAT THIS DOES NOT WIDEN. Portal reads still show public comments and a
+ * resolution note marked for the portal only, so internal notes — including
+ * the merge's copy of the source description — stay hidden. Writes keep portalTicketOwnership; the one exception is the
  * public comment POST, which D1(b) grants explicitly. Comment edit/delete keep
  * their author check (ticket_comments.portal_user_id) and approvals their own
  * approver checks.

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from './organizationTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { groupMergeTables, type MergeGroupCount } from '@/lib/orgMergeGroups';
+import { formatNumber } from '@/lib/i18n/format';
 import { Dialog } from '../shared/Dialog';
 import { ErrorState, StateRegion } from '../shared/states';
 
@@ -82,7 +85,7 @@ export interface MergeOrgModalProps {
    * can see the result summary; closing it is a separate, explicit action
    * (see `onDoneClose`).
    */
-  onMerged: (loserId: string) => void;
+  onMerged: (loserId: string, survivorId: string) => void;
   /**
    * The done phase's explicit Close button. Unlike `onClose`, the caller
    * knows the merge actually completed here, so `loserOrg` now refers to a
@@ -117,6 +120,19 @@ export function eligibleSurvivors(orgs: Organization[], loserOrg: Organization):
       org.type !== 'quick_support' &&
       (org.status === 'active' || org.status === 'trial'),
   );
+}
+
+/** "1,205 will move, 2 of them will not be kept; 6 will be permanently deleted" */
+function mergeOutcome(t: TFunction<'settings'>, { moves, notKept, stays, deleted }: MergeGroupCount): string {
+  const parts: string[] = [];
+  if (notKept > 0) {
+    parts.push(t('organizationsPage.merge.outcome.movesNotAll', { count: moves, records: formatNumber(moves), notKept: formatNumber(notKept) }));
+  } else if (moves > 0) {
+    parts.push(t('organizationsPage.merge.outcome.moves', { count: moves, records: formatNumber(moves) }));
+  }
+  if (stays > 0) parts.push(t('organizationsPage.merge.outcome.stays', { count: stays, records: formatNumber(stays) }));
+  if (deleted > 0) parts.push(t('organizationsPage.merge.outcome.deleted', { count: deleted, records: formatNumber(deleted) }));
+  return parts.join('; ');
 }
 
 function sumMergeResult(tables: Record<string, { moved: number; dropped: number }>): {
@@ -302,7 +318,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
         invalidatePolling(); // terminal — no further ticks, no late overwrite
         setResult(data.result);
         setPhase('done');
-        onMerged(loserOrg.id);
+        onMerged(loserOrg.id, survivorId);
         return;
       }
       if (data.state === 'completed' && !data.result) {
@@ -327,7 +343,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
       // 'waiting' | 'active' — keep polling.
       scheduleNextTick();
     },
-    [invalidatePolling, loserOrg.id, onMerged, t],
+    [invalidatePolling, loserOrg.id, survivorId, onMerged, t],
   );
 
   const startPolling = useCallback(
@@ -505,12 +521,11 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
                     <div>
                       <p className="font-medium">{t('organizationsPage.merge.tablesHeading')}</p>
                       <ul data-testid="org-merge-tables-list" className="mt-1 list-disc space-y-0.5 pl-4">
-                        {preview.tables.map((row) => (
-                          <li key={row.table} data-testid={`org-merge-table-row-${row.table}`}>
+                        {groupMergeTables(preview.tables).map((row) => (
+                          <li key={row.group} data-testid={`org-merge-group-${row.group}`}>
                             {t('organizationsPage.merge.tableRowSummary', {
-                              table: row.table,
-                              loserRows: row.loserRows,
-                              wouldDrop: row.wouldDrop,
+                              group: t(/* i18n-dynamic */ `organizationsPage.merge.groups.${row.group}`),
+                              outcome: mergeOutcome(t, row),
                             })}
                           </li>
                         ))}

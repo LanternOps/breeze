@@ -293,10 +293,19 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       .fetchOrganizations()
       .catch((err: unknown) => console.warn(`[OrganizationRecordPage] org store refresh failed after ${after}`, err));
 
-  /** The merge removes this organization. The store would select its first one instead, which is another customer. */
-  const leaveMergedOrg = () => {
+  /**
+   * The merge removes this organization, so the selection goes to the one it
+   * was merged into, as in the organizations list. It moves before the store
+   * reads again: the store would select its first one, which is another customer.
+   */
+  const leaveMergedOrg = (survivor: { id: string; name: string } | undefined) => {
     const store = useOrgStore.getState();
-    if (store.currentOrgId === orgId) store.selectAllOrgs();
+    if (store.currentOrgId === orgId) {
+      if (survivor) {
+        store.selectOrganization(survivor.id);
+        showToast({ type: 'success', message: t('common:layout.org.toast.switched', { name: survivor.name }) });
+      } else store.selectAllOrgs();
+    }
     void refreshStore('merge');
   };
 
@@ -452,9 +461,9 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
           loserOrg={modal.org}
           orgs={allOrgs}
           onClose={() => setModal(null)}
-          onMerged={leaveMergedOrg}
+          onMerged={(_loserId, survivorId) => leaveMergedOrg(allOrgs.find((o) => o.id === survivorId))}
           // It goes on on the server, so the list may have changed as well.
-          onProgressUnknown={leaveMergedOrg}
+          onProgressUnknown={(merge) => leaveMergedOrg(merge.survivor)}
           onDoneClose={() => {
             setModal(null);
             void navigateTo(ORGS_HREF);

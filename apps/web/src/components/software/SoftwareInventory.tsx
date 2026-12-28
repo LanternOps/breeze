@@ -1,9 +1,8 @@
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DeviceDrawer from "./DeviceDrawer";
 import {
   closeDrawerHash,
-  inventorySiteHash,
+  inventoryHashAcrossOrgSwitch,
   readDrawerHash,
   readSiteHash,
   withoutSiteHash,
@@ -12,6 +11,7 @@ import {
 import SiteScopeChip from "../shared/SiteScopeChip";
 import { EmptyState } from "../shared/EmptyState";
 import { ObjectList } from "../shared/list";
+import { useListFocus } from "../shared/list/useListFocus";
 import {
   useSiteFromHash,
   type SiteFromHashOptions,
@@ -29,19 +29,17 @@ import {
 import { SOFTWARE_TITLE_DEFAULT_COLUMNS, softwareTitleColumns } from "./titles/columns";
 import { createSoftwareTitleSource, DEFAULT_SOFTWARE_TITLE_SORT } from "./titles/source";
 import { titleRowId, type SoftwareTitleQuery, type SoftwareTitleRow } from "./titles/types";
-import { StatusFilter } from "./titles/StatusFilter";
+import { TitleFilterBar } from "./titles/TitleFilterBar";
 import { preflightSoftwareTitleTargets } from "./titles/targets";
-import { TitleRemovalNotice, TitleRemovalSiteContext, useTitleRemovalPolling } from "./removal/TitleRemovalStatus";
+import { TitleRemovalNotice, TitleRemovalSiteContext, TitleRowsCurrentContext, useTitleRemovalPolling } from "./removal/TitleRemovalStatus";
 import type { ActionTargets, ObjectAction } from "../shared/list/types";
 
 // The site key in `#inventory&site=<id>` (#14521), resolved before any read.
 const SITE_FROM_HASH: SiteFromHashOptions = {
   parse: readSiteHash,
   withoutSite: withoutSiteHash,
-  keepAcrossOrgSwitch: (hash) => {
-    const site = readSiteHash(hash);
-    return site ? inventorySiteHash(site) : null;
-  },
+  keepAcrossOrgSwitch: inventoryHashAcrossOrgSwitch,
+  keepWithoutSite: true,
 };
 
 type DrawerState = {
@@ -55,6 +53,8 @@ type SoftwareInventoryProps = {
     vendor?: string;
     mode?: string;
   }) => void;
+  /** The organization a site in the hash belongs to, once it is read; null for a site that cannot be read. */
+  onSiteRead?: (siteId: string, orgId: string | null) => void;
 };
 
 const titleLabel = (row: SoftwareTitleRow) => row.name;
@@ -67,12 +67,18 @@ const titleLabel = (row: SoftwareTitleRow) => row.name;
  */
 export default function SoftwareInventory({
   onSwitchToPolicies,
+  onSiteRead,
 }: SoftwareInventoryProps = {}) {
   const { t, i18n } = useTranslation("policies");
   // A site in the hash holds every read until it resolves under its own
   // organization; an unreadable site shows the chip's state and no rows.
   const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
   const { canRead, siteId } = siteFromHash;
+  const siteScope = siteFromHash.scope;
+  useEffect(() => {
+    if (siteScope.status === "resolved" || siteScope.status === "mismatch") onSiteRead?.(siteScope.siteId, siteScope.site.orgId);
+    else if (siteScope.status === "forbidden" || siteScope.status === "notFound") onSiteRead?.(siteScope.siteId, null);
+  }, [onSiteRead, siteScope]);
   const orgScope = useOrgScope();
   const scope: "all" | "org" = orgScope.scope === "org" ? "org" : "all";
   const orgId = orgScope.scope === "org" ? orgScope.orgId : null;
@@ -108,6 +114,9 @@ export default function SoftwareInventory({
   // A change reloads the list by mounting it again: its page, sort and search
   // are in the hash, so it comes back on the same view with fresh rows.
   const [reloadKey, setReloadKey] = useState(0);
+  // Here and not in the list alone, which goes with its key.
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t("software.softwareInventory.tableLabel"));
   const refresh = useCallback(() => setReloadKey((n) => n + 1), []);
 
   // A removal under way changes the rows too (fewer devices): read in place, so ticks and scroll stay.
@@ -137,6 +146,10 @@ export default function SoftwareInventory({
   const provided: ReturnType<(typeof SOFTWARE_TITLE_ACTION_PROVIDERS)[number]>[] = [];
   for (const provider of SOFTWARE_TITLE_ACTION_PROVIDERS) provided.push(provider(actionContext));
 
+  // Rows of an earlier filter or search stay on screen until the new ones are there: nothing acts on them meanwhile.
+  const [rowsCurrent, setRowsCurrent] = useState(false);
+  const staleReason = rowsCurrent ? undefined : t("inventoryFilters.rowsLoading");
+
   // The rows the list has drawn, by row id, so a bulk action gets only the
   // ticked titles it applies to (the bar counts the others as skipped). A
   // ticked row stays ticked across pages, so rows are kept until a load for
@@ -144,7 +157,8 @@ export default function SoftwareInventory({
   const seenRows = useRef<{ key: string; rows: Map<string, SoftwareTitleRow> }>({ key: "", rows: new Map() });
   const actions: ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>[] = provided
     .flatMap((p) => p.actions)
-    .map((action) => {
+    .map((provided) => {
+      const action = { ...provided, blockedReason: provided.blockedReason ?? staleReason };
       if (!action.surfaces.includes("bulk")) return action;
       const run = (targets: ActionTargets<SoftwareTitleQuery>) => {
         if (targets.mode !== "ids") return action.run(targets);
@@ -169,6 +183,8 @@ export default function SoftwareInventory({
       ...base,
       async load(q: SoftwareTitleQuery, signal: AbortSignal) {
         const page = await base.load(q, signal);
+        // An older answer: the list drops it, and it says nothing about the titles.
+        if (signal.aborted) return page;
         if (seenRows.current.key !== key) seenRows.current = { key, rows: new Map() };
         for (const row of page.rows) seenRows.current.rows.set(titleRowId(row), row);
         return page;
@@ -188,18 +204,20 @@ export default function SoftwareInventory({
       onRetry={siteFromHash.retry}
     />
   );
-  if (!canRead) return <div className="space-y-6">{chip}</div>;
+  if (!canRead) return <div ref={focusRoot} className="space-y-6">{chip}</div>;
   return (
-    <div className="space-y-6">
+    <div ref={focusRoot} className="space-y-6">
       {chip}
       {/* The status line under each title counts the site in view (#14786). */}
       <TitleRemovalSiteContext.Provider value={siteId ?? null}>
+      <TitleRowsCurrentContext.Provider value={rowsCurrent}>
       <TitleRemovalNotice />
       <ObjectList<SoftwareTitleRow, SoftwareTitleQuery>
         key={reloadKey}
         refreshToken={refreshToken}
         listId="software-titles"
         label={t("software.softwareInventory.tableLabel")}
+        object={t('common:stateParts.objects.applications')}
         columns={columns}
         defaultColumns={SOFTWARE_TITLE_DEFAULT_COLUMNS}
         source={source}
@@ -210,26 +228,7 @@ export default function SoftwareInventory({
         onMatchingPreflight={onMatchingPreflight}
         defaultSort={DEFAULT_SOFTWARE_TITLE_SORT}
         sourceKey={JSON.stringify([orgId, siteId ?? null])}
-        toolbar={(api) => (
-          <>
-          <div className="relative w-full max-w-md">
-            <Search
-              className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label={t("software.softwareInventory.filterByName")}
-              placeholder={t("software.softwareInventory.filterByName")}
-              value={api.search}
-              onChange={(e) => api.setSearch(e.target.value)}
-              className="h-10 w-full rounded-md border bg-background pl-10 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              data-testid="software-titles-search"
-            />
-          </div>
-          <StatusFilter api={api} />
-          </>
-        )}
+        toolbar={(api) => <TitleFilterBar api={api} onRowsCurrent={setRowsCurrent} />}
         states={{
           empty: (
             <EmptyState
@@ -243,6 +242,7 @@ export default function SoftwareInventory({
         }}
         testId="software-titles"
       />
+      </TitleRowsCurrentContext.Provider>
       </TitleRemovalSiteContext.Provider>
       {provided.map((p, i) =>
         p.element ? <Fragment key={i}>{p.element}</Fragment> : null,

@@ -9,7 +9,7 @@ import { ALPHA, BETA, GAMMA, ALL_CAPS, readinessFor, jsonResponse } from './boar
 // Same mocking convention as W02's page tests. If W02's boardTestKit.ts exports a
 // fetch router (`mockBoardApi` or similar), use it instead of `mockApi` below so
 // the org-list and readiness fixtures have one definition.
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
 // orgStore.ts calls registerOrgIdProvider() from '@/stores/auth' at import time; the
 // mock above has no such export, so the real store must never load (same pattern as
 // OrganizationsBoardPage.render.test.tsx).
@@ -86,11 +86,11 @@ it('labels partner options with shortened ids and organization counts and explai
   render(<OrganizationsBoardPage />);
   const select = await screen.findByTestId('board-partner-select') as HTMLSelectElement;
   expect(Array.from(select.options, (option) => option.textContent)).toEqual([
-    '11111111… (2 orgs)',
-    '22222222… (1 org)',
+    '11111111… (2 organizations)',
+    '22222222… (1 organization)',
   ]);
   expect(screen.getByTestId('board-partner-scope-hint')).toHaveTextContent(
-    "Showing one partner's accounts; totals below are for this partner only",
+    "Showing one partner's organizations; totals below are for this partner only",
   );
 });
 it('selects the first partner and refetches only the selected partner organizations on change', async () => {

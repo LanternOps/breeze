@@ -1,10 +1,6 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import {
-  useCallback, useEffect, useId, useMemo, useRef, useState,
-  type KeyboardEvent, type MouseEvent,
-} from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
@@ -29,13 +25,14 @@ import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { Drawer } from '../shared/Drawer';
+import { formatMoney } from '../billing/shared/format';
 import CatalogEnrichButton from '../catalog/CatalogEnrichButton';
 import PolishButton from '../catalog/PolishButton';
+import { useUnsavedForm } from './unsavedForms';
+import { useDiscardGuard } from './useDiscardGuard';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
-
-const FOCUSABLE =
-  'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 // A bundle component as edited in the form (quantity kept as a string for free typing).
 interface ComponentDraft {
@@ -84,6 +81,17 @@ const NEW_ITEM_TAXABLE = true;
 
 const samePrices = (rows: PriceDraft[], base: PriceBookEntry[]) =>
   rows.length === base.length && rows.every((r, i) => r.currencyCode === base[i]?.currencyCode && r.unitPrice === base[i]?.unitPrice);
+
+/** The same amounts for the same currencies, however they are written and in whatever order. */
+const sameAmounts = (rows: PriceDraft[], base: PriceBookEntry[]) =>
+  rows.length === base.length && rows.every((r) => {
+    const stored = base.find((p) => p.currencyCode === r.currencyCode);
+    return !!stored && r.unitPrice.trim() !== '' && Number(r.unitPrice) === Number(stored.unitPrice);
+  });
+
+const sameComponents = (a: ComponentDraft[], b: ComponentDraft[]) =>
+  a.length === b.length && a.every((c, i) => c.componentItemId === b[i]?.componentItemId
+    && c.quantity === b[i]?.quantity && c.showOnInvoice === b[i]?.showOnInvoice);
 
 interface ComponentChoices { items: CatalogItem[]; error: LoadError | null; unauthorized: boolean }
 
@@ -163,6 +171,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   const taxableTouched = useRef(false);
   const itemSaved = useRef(false);
   const [components, setComponents] = useState<ComponentDraft[]>([]);
+  // What the server has, to tell an edited bundle from an untouched one.
+  const [baseComponents, setBaseComponents] = useState<ComponentDraft[]>([]);
   const [componentNames, setComponentNames] = useState<Record<string, string>>({});
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<LoadError | null>(null);
@@ -195,10 +205,6 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   const [imageUrl, setImageUrl] = useState('');
   const imageInputRef = useRef<HTMLInputElement>(null);
 
-  const panelRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<Element | null>(null);
-  const titleId = useId();
-
   // Bundle components + per-org prices of a saved item. Until they are read,
   // nothing is said about them: "no own prices" and "empty bundle" are answers.
   const detailSeq = useRef(0);
@@ -219,11 +225,13 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       if (!current()) return;
       if (!res.ok || !body?.data) return fail(loadErrorFromStatus(res.ok ? 500 : res.status, body));
       const rows = body.data.components ?? [];
-      setComponents(rows.map((r) => ({
+      const stored = rows.map((r) => ({
         componentItemId: r.componentItemId,
         quantity: r.quantity,
         showOnInvoice: r.showOnInvoice,
-      })));
+      }));
+      setComponents(stored);
+      setBaseComponents(stored);
       setComponentNames(Object.fromEntries(rows.flatMap((r) => (r.componentName ? [[r.componentItemId, r.componentName]] : []))));
       setOverrides(body.data.overrides ?? []);
       const detailPrices = (body.data.prices ?? []).map((p) => ({ currencyCode: p.currencyCode, unitPrice: p.unitPrice }));
@@ -256,6 +264,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
     setNewOverrideOrgId('');
     setNewOverridePrice('');
     setNewOverrideCurrency('');
+    setImageUrl('');
+    setBaseComponents([]);
     setDetailLoadFailed(false);
     setDetailError(null);
     if (item) {
@@ -314,37 +324,29 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
     setCostCurrency((cur) => cur || partnerCurrency);
   }, [open, item, partnerCurrency]);
 
-  // ---- a11y: focus, scroll-lock, escape, focus-trap -----------------------
-  useEffect(() => {
-    if (!open) return;
-    triggerRef.current = document.activeElement;
-    const raf = requestAnimationFrame(() => {
-      const first = panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
-      (first ?? panelRef.current)?.focus();
-    });
-    document.body.style.overflow = 'hidden';
-    return () => {
-      cancelAnimationFrame(raf);
-      document.body.style.overflow = '';
-      if (triggerRef.current instanceof HTMLElement) triggerRef.current.focus();
-    };
-  }, [open]);
-
-  const handleKeyDown = useCallback((e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
-    if (e.key === 'Tab' && panelRef.current) {
-      const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-      if (nodes.length === 0) return;
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    }
-  }, [onClose]);
-
-  const handleBackdropClick = useCallback((e: MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget && !saving) onClose();
-  }, [onClose, saving]);
+  // ---- unsaved changes -----------------------------------------------------
+  const pricesEdited = effectiveId
+    ? !sameAmounts(priceRows, basePrices)
+    : priceRows.length > 1 || priceRows.some((r) => r.unitPrice.trim() !== '');
+  const dirty = open && canWrite && (
+    itemType !== (item?.itemType ?? 'service')
+    || billingType !== (item?.billingType ?? 'one_time')
+    || billingFrequency !== (item?.billingFrequency ?? 'monthly')
+    || commitmentTermMonths !== String(item?.commitmentTermMonths ?? '')
+    || name !== (item?.name ?? '')
+    || description !== (item?.description ?? '')
+    || sku !== (item?.sku ?? '')
+    || costBasis !== (item?.costBasis ?? '')
+    || costCurrency !== (item?.costCurrency || (costCurrency && partnerCurrency) || '')
+    || isBundle !== (item?.isBundle ?? false)
+    || taxable !== baseTaxable
+    || pricesEdited
+    || !sameComponents(components, baseComponents)
+    || newOverrideOrgId !== '' || newOverridePrice.trim() !== ''
+    || imageUrl.trim() !== ''
+  );
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose });
 
   // ---- bundle component editing -------------------------------------------
   const selectedIds = useMemo(() => new Set(components.map((c) => c.componentItemId)), [components]);
@@ -704,46 +706,19 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
     setEnrichment(result.provenance);
   }, []);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!open) return null;
 
   const fieldCls = 'w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring';
 
-  return createPortal(
-    <div
-      className="dialog-backdrop fixed inset-0 z-50 flex justify-end bg-background/80"
-      style={{ animation: 'dialog-backdrop-in 150ms ease-out' }}
-      onClick={handleBackdropClick}
-      onKeyDown={handleKeyDown}
-      data-testid="catalog-editor-backdrop"
-    >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="drawer-panel flex h-full w-full max-w-md flex-col border-l bg-card shadow-xl focus:outline-hidden"
-        style={{ animation: 'slide-in-from-right 220ms cubic-bezier(0.22, 1, 0.36, 1)' }}
-        data-testid="catalog-item-editor"
+  return (
+    <>
+      <Drawer
+        open
+        onClose={requestClose}
+        title={editId ? t('catalogItemEditorDrawer.editItem') : t('catalogItemEditorDrawer.newItem')}
+        dataTestId="catalog-item-editor"
+        closeDisabled={saving}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b px-5 py-4">
-          <h2 id={titleId} className="text-base font-semibold">
-            {editId ? t('catalogItemEditorDrawer.editItem') : t('catalogItemEditorDrawer.newItem')}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label={t('catalogItemEditorDrawer.close')}
-            data-testid="catalog-form-close"
-          >
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-
         {/* Body (scrolls) */}
         <StateRegion className="flex-1 space-y-4 overflow-y-auto px-5 py-5" label={t('catalogItemEditorDrawer.itemDetails')}>
           {detailLoadFailed && item && (
@@ -1046,6 +1021,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
               <span className="text-xs font-medium text-muted-foreground">{t('catalogItemEditorDrawer.productImage')}</span>
               {effectiveId ? (
                 <>
+                  <p className="text-xs text-muted-foreground">{t('catalogItemEditorDrawer.savedAtOnce')}</p>
                   <CatalogImagePreview itemId={effectiveId} version={imageVersion} />
                   <div className="flex items-center gap-2">
                     <input
@@ -1212,7 +1188,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             <div className="space-y-2 rounded-md border p-3" data-testid="catalog-org-pricing">
               <span className="text-xs font-medium text-muted-foreground">{t('catalogItemEditorDrawer.perOrganizationPricing')}</span>
               <p className="text-xs text-muted-foreground">
-                {t('catalogItemEditorDrawer.overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse')}</p>
+                {t('catalogItemEditorDrawer.overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse')}{' '}
+                {t('catalogItemEditorDrawer.savedAtOnce')}</p>
 
               {detailLoading ? (
                 <LoadingState layout="block" rows={2} testId="catalog-org-pricing-loading" />
@@ -1230,8 +1207,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                       className="flex items-center gap-2 rounded-md border bg-background p-2 text-sm"
                       data-testid={`catalog-override-row-${o.orgId}`}
                     >
-                      <span className="flex-1 truncate">{orgNameFor(o.orgId)}</span>
-                      <span className="tabular-nums" data-testid={`catalog-override-price-${o.orgId}`}>{o.currencyCode} {o.unitPrice}</span>
+                      <a href={`/organizations/${o.orgId}`} className="min-w-0 flex-1 truncate text-primary hover:underline">{orgNameFor(o.orgId)}</a>
+                      <span className="tabular-nums" data-testid={`catalog-override-price-${o.orgId}`}>{formatMoney(o.unitPrice, o.currencyCode)}</span>
                       <button
                         type="button"
                         onClick={() => void deleteOverride(o.orgId)}
@@ -1304,7 +1281,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
         <div className="flex items-center justify-end gap-2 border-t px-5 py-4">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
             className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             data-testid="catalog-form-cancel"
@@ -1322,9 +1299,9 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             </button>
           )}
         </div>
-      </div>
-    </div>,
-    document.body,
+      </Drawer>
+      {discardDialog}
+    </>
   );
 }
 

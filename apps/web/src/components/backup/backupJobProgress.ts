@@ -95,6 +95,7 @@ type CheckPassFields = {
   status?: string;
   transferredSize?: number | null;
   verifiedSize?: number | null;
+  verifiedFiles?: number | null;
 };
 
 export type JobPhaseFields = CheckPassFields & {
@@ -132,16 +133,26 @@ export function writerWaitLabel(ms: number, t: TFunction<'backup'>): string {
 
 export function phaseFileLabel(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
   if (job.phaseFiles == null) return null;
-  const files = formatNumber(job.phaseFiles);
+  // The check against the previous backup counts from 1, after the files an
+  // interrupted run uploaded were counted apart. Never show it going back.
+  const uploaded = job.phase === 'checking' && checkPassBytes(job) != null ? job.verifiedFiles ?? 0 : 0;
+  const files = formatNumber(Math.max(job.phaseFiles, uploaded));
   if (job.phase === 'scanning') return t('backup:deviceBackupTab.filesScanned', { files });
   if (job.phase === 'checking') return t('backup:deviceBackupTab.filesChecked', { files });
   return null;
 }
 
 export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
-  const label = reportedPhaseLabel(reportedPhase(job), t);
+  // Agents up to v0.133.0 check earlier uploads without reporting a phase.
+  const phase = reportedPhase(job) ?? (checkPassBytes(job) != null ? 'recovering' : null);
+  const label = reportedPhaseLabel(phase, t);
   const count = phaseFileLabel(job, t);
   if (count) return count;
+  // A resumed run checks what an earlier one uploaded, for hours on a large
+  // selection. The device counts those files apart from the phase.
+  if ((phase === 'recovering' || phase === 'checking') && job.verifiedFiles && checkPassBytes(job) != null) {
+    return `${label} · ${t('backup:deviceBackupTab.filesChecked', { files: formatNumber(job.verifiedFiles) })}`;
+  }
   if (job.phase !== 'waiting_for_previous_writer') return label;
   const wait = writerWaitRemainingMs({ status: 'running', writerWaitUntil: job.writerWaitUntil });
   return wait == null ? label : `${label} · ${writerWaitLabel(wait, t)}`;

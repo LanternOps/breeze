@@ -16,6 +16,12 @@
     "trigger": "Tetikleyici",
     "updated": "Güncellenme"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "Akış listesi aynı anda tek bir durum kabul eder",
+      "notHere": "Akış listesi buna göre filtrelenemez"
+    }
+  },
   "bulk": {
     "tableLabel": "Akışlar",
     "open": "Aç",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Akışı devre dışı bırak",
     "title_other": "{{count}} akışı devre dışı bırak",
+    "titleNamed": "\"{{name}}\" akışını devre dışı bırak",
     "message_one": "Devre dışı bırakmak yeni çalıştırmaları durdurur ve devam edenleri iptal eder. Akışı daha sonra yeniden etkinleştirebilirsiniz.",
     "message_other": "Devre dışı bırakmak bu akışların yeni çalıştırmalarını durdurur ve devam edenleri iptal eder. Akışları daha sonra yeniden etkinleştirebilirsiniz.",
     "leftOut_one": "Seçilen akışlardan {{count}} tanesi etkin olmadığı için dışarıda bırakılıyor.",
@@ -888,6 +895,11 @@
     "limits": "Her çalıştırma en fazla {{devices}} cihaza ulaşır ve en fazla {{notices}} bildirim gönderir. Bir akışta en fazla {{steps}} adım olabilir.",
     "save": "Kaydet",
     "saveAndEnable": "Kaydet ve etkinleştir",
+    "firstSave": {
+      "eventLimit": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde olaylar her kuruluş için dakikada en fazla {{runs}} çalıştırma başlatır.",
+      "eventLimitAndRunNow": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde olaylar her kuruluş için dakikada en fazla {{runs}} çalıştırma başlatır ve \"Şimdi çalıştır\" seçeneği kullanılabilir olur.",
+      "runNow": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde \"Şimdi çalıştır\" seçeneği kullanılabilir olur."
+    },
     "shadow": {
       "title": "Karşılaştırma sıfırlansın mı?",
       "message": "Bu akış bir işten taşındı ve hâlâ onunla karşılaştırılıyor. Bir değişikliği kaydetmek karşılaştırma kanıtlarını sıfırlar ve karşılaştırma yeniden başlar."
@@ -1051,6 +1063,8 @@
       "quietPeriod": "0 ile 1440 arasında dakika olarak bir bekleme süresi girin.",
       "triggers": "Bir akışta en fazla 5 tetikleyici olabilir: en çok 3 zamanlama, bir webhook ve olay başına bir tetikleyici."
     },
-    "enableOpenFailed": "Taslak kaydedildi, ancak etkinleştirme penceresi açılamadı. Etkinleştirmek için akışı açın."
+    "enableOpenFailed": "Taslak kaydedildi, ancak etkinleştirme penceresi açılamadı. Etkinleştirmek için akışı açın.",
+    "nothingChanged": "Hiçbir şey değişmedi, bu yüzden kaydedilecek bir şey yoktu.",
+    "enableNotOpened": "Etkinleştirme penceresi açılamadı. Yeniden deneyin."
   }
 }

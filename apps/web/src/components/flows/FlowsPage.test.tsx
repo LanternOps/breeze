@@ -30,7 +30,6 @@ vi.mock('@/lib/permissions', () => ({
 import { useAuthStore } from '../../stores/auth';
 import { ActionError } from '@/lib/runAction';
 
-import { encodeListFilter } from '../shared/list/useListHashState';
 import FlowsPage from './FlowsPage';
 
 function flow(overrides: Record<string, unknown> = {}) {
@@ -68,14 +67,6 @@ describe('FlowsPage', () => {
     expect(row.querySelector('a')?.getAttribute('href')).toBe('/flows/9f1c0f4e-0000-4000-8000-000000000001');
     expect(screen.queryByTestId('flow-preview-notice')).toBeNull();
     expect(screen.queryByTestId('flow-empty')).toBeNull();
-  });
-
-  it('a filter in the link holds the list: its request takes none', async () => {
-    window.history.replaceState(null, '', `/flows#filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'draft' }] })}`);
-    render(<FlowsPage />);
-    expect(await screen.findByTestId('flow-state-unreadable')).toBeInTheDocument();
-    expect(api.listFlows).not.toHaveBeenCalled();
-    window.history.replaceState(null, '', '/flows');
   });
 
   it('shows the shared partner-wide ("All orgs") scope badge for a partner-wide flow', async () => {
@@ -117,16 +108,6 @@ describe('FlowsPage', () => {
     expect(empty.textContent).toMatch(/ask Breeze AI to draft it/i);
     expect(empty.textContent).toMatch(/move an existing job/i);
     expect(empty.querySelector('a[data-testid="flow-empty-jobs-link"]')?.getAttribute('href')).toBe('/jobs');
-  });
-
-  it.each([
-    ['with flows', [flow()], 'flow-table-row-9f1c0f4e-0000-4000-8000-000000000001'],
-    ['with none', [], 'flow-empty'],
-  ] as const)('marks the page as a preview %s', async (_label, flows, settled) => {
-    api.listFlows.mockResolvedValue({ flows: [...flows], total: flows.length });
-    render(<FlowsPage />);
-    await screen.findByTestId(settled);
-    expect(screen.getByTestId('flows-preview-tag').textContent).toBe('Preview');
   });
 
   it('New automation links /flows/new with write access only', async () => {

@@ -28,6 +28,7 @@
       "partnerLevel": "Las aprobaciones de parches se gestionan a nivel de socio",
       "chooseDeferUntil": "Elija cuándo se debe aplazar el parche hasta",
       "updateFailed": "No se pudo actualizar la aprobación del parche",
+      "updateFailedFor": "No se pudo actualizar la aprobación de “{{patch}}”.",
       "deferUntilPast": "Elija un momento futuro. Hasta entonces el parche no se instala."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Confirmar la aprobación del parche",
       "selectedRing": "(sin nombre)",
-      "messageRingOne": "¿Aprobar el parche en {{count}} dispositivo de todas las organizaciones en el anillo {{ring}}?",
-      "messageRingMany": "¿Aprobar el parche en {{count}} dispositivos de todas las organizaciones en el anillo {{ring}}?",
-      "messagePartnerWide": "¿Aprobar el parche para todas las organizaciones de su partner?"
+      "messageRingOne": "¿Aprobar “{{patch}}” en {{count}} dispositivo de todas las organizaciones en el anillo {{ring}}?",
+      "messageRingMany": "¿Aprobar “{{patch}}” en {{count}} dispositivos de todas las organizaciones en el anillo {{ring}}?",
+      "messagePartnerWide": "¿Aprobar “{{patch}}” para todas las organizaciones de su partner?"
     },
     "checkingAccess": "Verificando tu acceso..."
   },
@@ -98,6 +99,7 @@
       "thirdParty": "Tercero",
       "critical": "Crítico",
       "lastActivity": "Última actividad",
+      "lastInstalled": "Última instalación de parches",
       "reboot": "Reiniciar"
     },
     "status": {
@@ -119,6 +121,8 @@
       "daysAgo": "hace {{count}}d"
     },
     "activity": {
+      "never": "Nunca",
+      "neverHint": "No hay ninguna instalación de parches con fecha registrada",
       "noActivity": "Ninguna actividad registrada",
       "installed": "Instalado {{time}}",
       "scanned": "Escaneado {{time}}",
@@ -269,7 +273,6 @@
   "patchList": {
     "title": "Parches",
     "summary": "{{shown}} de parches {{total}}",
-    "searchPlaceholder": "Buscar parches...",
     "loading": "Cargando parches...",
     "emptyTitle": "Aún no hay parches",
     "emptyDescription": "Los parches aparecen aquí cuando se analiza un dispositivo en busca de actualizaciones.",
@@ -280,6 +283,8 @@
     "errors": {
       "approvePatches": "No se pudieron aprobar los parches",
       "declinePatches": "No se pudieron rechazar los parches",
+      "bulkInRing": "En el anillo {{ring}}: {{message}}",
+      "bulkInAllRings": "Para todos los anillos: {{message}}",
       "loadFailed": "No se pudieron cargar los parches.",
       "staleList": "{{message}} Se muestra la lista cargada anteriormente, que puede estar desactualizada."
     },
@@ -302,18 +307,6 @@
       "approvedByRingHint": "Las reglas del anillo aprueban este parche y la próxima ejecución programada lo instala. Nadie tiene que decidir.",
       "deferredUntil": "Diferido hasta {{date}}",
       "deferredUndated": "Diferido hasta que alguien decida"
-    },
-    "filters": {
-      "allSeverities": "Todas las gravedades",
-      "allStatus": "Todo el estado",
-      "moreFilters": "Más filtros",
-      "lessFilters": "Menos filtros",
-      "allSources": "Todas las fuentes",
-      "allOs": "Todo OS",
-      "severityLabel": "Gravedad",
-      "statusLabel": "Estado de aprobación",
-      "sourceLabel": "Fuente",
-      "osLabel": "Sistema operativo"
     },
     "actions": {
       "deploy": "Desplegar",
@@ -394,6 +387,35 @@
       "deferredUndated_other": "{{count}} de estos parches están diferidos, al menos uno sin fecha de fin. Al aprobarlos termina el aplazamiento."
     }
   },
+  "patchFilters": {
+    "category": "Parche",
+    "search": "Buscar por nombre, ID de paquete, KB o CVE",
+    "fields": {
+      "severity": "Gravedad",
+      "status": "Estado de aprobación",
+      "os": "Sistema operativo",
+      "source": "Fuente"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Desconocido"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "De terceros",
+      "custom": "Personalizada"
+    },
+    "held": "Retenidos indefinidamente",
+    "refused": {
+      "field": "La lista de parches no tiene este filtro",
+      "operator": "Esta comparación no está disponible para este filtro",
+      "value": "Este filtro no reconoce este valor"
+    }
+  },
   "patchesPage": {
     "title": "Gestión de parches",
     "description": "Administre anillos de actualización, aprobaciones, cumplimiento e implementaciones de parches.",
@@ -418,7 +440,6 @@
       "scanning": "Analizando...",
       "newRing": "Nuevo anillo",
       "scan": "Escanear",
-      "close": "Cerrar",
       "saving": "Guardando...",
       "creating": "Creando...",
       "saveChanges": "Guardar cambios",
@@ -494,14 +515,14 @@
       "dismiss": "Descartar los parches elegidos"
     },
     "heldNotice": {
-      "message": "Se muestran solo los parches pendientes que este anillo retiene indefinidamente: no tienen fecha de lanzamiento, por lo que el aplazamiento nunca termina. Apruébelos manualmente para liberarlos.",
-      "showAll": "Mostrar todos los parches"
+      "message": "Se muestran solo los parches pendientes que este anillo retiene indefinidamente: no tienen fecha de lanzamiento, por lo que el aplazamiento nunca termina. Apruébelos manualmente para liberarlos."
     }
   },
   "patchJobsList": {
     "empty": "Aún no hay trabajos de parches. Los trabajos creados por políticas, anillos de actualización o Breeze AI aparecerán aquí.",
     "columns": {
       "name": "Trabajo",
+      "organization": "Organización",
       "status": "Estado",
       "devices": "Dispositivos",
       "createdBy": "Creado por",
@@ -519,6 +540,7 @@
     "devicesSummary": "{{completed}}/{{total}} completados",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completados, {{failed}} fallidos",
     "createdBySystem": "Sistema",
+    "unknownOrganization": "Organización desconocida",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Anterior",
@@ -583,15 +605,6 @@
     "allRings": "Todos los anillos",
     "ringOption": "{{name}} (Orden {{order}}, +{{days}}d)",
     "unknownRing": "Anillo seleccionado (nombre no cargado)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "Todo",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Tercero"
-    }
   },
   "updateRingForm": {
     "discardChanges": {
@@ -725,7 +738,6 @@
       "deferral": "Aplazamiento",
       "deadline": "Fecha límite",
       "devices": "Dispositivos",
-      "compliance": "Cumplimiento",
       "updated": "Actualizado",
       "actions": "Acciones",
       "autoApprove": "Aprobación automática",

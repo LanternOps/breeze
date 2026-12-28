@@ -9,7 +9,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { orgConfigPolicies } from '@/lib/orgLinks';
 import { ALL_CAPS, ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds, type BoardApiOptions } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
@@ -22,6 +22,8 @@ const store = vi.hoisted(() => ({
   organizations: [] as Array<{ id: string; name: string }>,
   serviceManagementMode: 'native' as 'native' | 'external' | 'off',
   fetchOrganizations: vi.fn().mockResolvedValue(undefined),
+  selectOrganization: vi.fn(),
+  selectAllOrgs: vi.fn(),
 }));
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: Object.assign((selector?: (s: typeof store) => unknown) => (selector ? selector(store) : undefined), {
@@ -73,6 +75,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-09-13T12:00:00.000Z'));
   fetchMock.mockReset();
   applyOrgSwitchMock.mockReset();
+  store.currentOrgId = null;
+  store.selectOrganization.mockReset();
   navigateTo.mockReset();
   store.currentOrgId = null;
   window.location.hash = '';
@@ -200,11 +204,11 @@ describe('OrganizationsBoardPage: organizations that could not be checked', () =
 });
 
 describe('OrganizationsBoardPage: footer and repair links', () => {
-  it('"active accounts" counts the active ones', async () => {
+  it('"active organizations" counts the active ones', async () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
-    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active accounts');
+    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active organizations');
   });
 
   it('No policy assigned opens the policies of that organization, No backup configured switches to it first', async () => {
@@ -280,6 +284,72 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
     expect(screen.queryByTestId('org-board-merge-notice-refresh')).toBeNull();
     fireEvent.click(screen.getByTestId('org-board-merge-notice-dismiss'));
     expect(screen.queryByTestId('org-board-merge-notice')).toBeNull();
+  });
+
+  it('keeps the selection while the merged organization is still in the list', async () => {
+    store.currentOrgId = ALPHA.id;
+    const { run, check } = await closeWithUnknownProgress();
+    run.answer = { state: 'failed', failedReason: 'x' };
+    await check();
+    expect(store.selectOrganization).not.toHaveBeenCalled();
+  });
+
+  it('moves the selection to the surviving organization once the merged one has left the list', async () => {
+    store.currentOrgId = ALPHA.id;
+    const { api, run, check } = await closeWithUnknownProgress();
+    api.state.orgs = [BETA, GAMMA];
+    run.answer = { state: 'active' };
+    store.fetchOrganizations.mockClear();
+    await check();
+    expect(store.selectOrganization).toHaveBeenCalledWith(BETA.id);
+    expect(store.selectOrganization.mock.invocationCallOrder[0]).toBeLessThan(store.fetchOrganizations.mock.invocationCallOrder[0]!);
+  });
+
+  it.each([
+    ['failed', { state: 'failed', failedReason: 'The surviving organization was archived' }, `${ALPHA.name} was not merged into ${BETA.name}.`],
+    ['has no run any more', null, 'is not known'],
+  ])('a merge that ran, moved the selection and then %s: says that the organization is back and where the selection went', async (_name, answer, text) => {
+    store.currentOrgId = ALPHA.id;
+    store.selectOrganization.mockImplementation((id: string) => { store.currentOrgId = id; });
+    const { api, run, notice, check } = await closeWithUnknownProgress();
+    const before = api.state.orgs;
+    api.state.orgs = [BETA, GAMMA];
+    run.answer = { state: 'active' };
+    await check();
+    expect(store.currentOrgId).toBe(BETA.id);
+    expect(notice()).not.toHaveTextContent('list again');
+
+    api.state.orgs = before;
+    run.answer = answer;
+    run.status = 404;
+    await check();
+    expect(renderedRowIds()).toContain(ALPHA.id);
+    expect(notice()).toHaveTextContent(text);
+    expect(notice()).toHaveTextContent(`${ALPHA.name} is in the organization list again. Your selection moved to ${BETA.name} while the merge ran.`);
+    expect(notice()).not.toHaveTextContent('was merged into');
+    // The person keeps the selection they have now.
+    expect(store.currentOrgId).toBe(BETA.id);
+  });
+
+  it('says only that the organization is back when the selection was another one', async () => {
+    store.currentOrgId = GAMMA.id;
+    const { api, run, notice, check } = await closeWithUnknownProgress();
+    const before = api.state.orgs;
+    api.state.orgs = [BETA, GAMMA];
+    run.answer = { state: 'active' };
+    await check();
+    api.state.orgs = before;
+    run.answer = { state: 'failed' };
+    await check();
+    expect(notice()).toHaveTextContent(`${ALPHA.name} is in the organization list again.`);
+    expect(notice()).not.toHaveTextContent('selection');
+  });
+
+  it('does not say "again" for an organization that never left the list', async () => {
+    const { run, notice, check } = await closeWithUnknownProgress();
+    run.answer = { state: 'failed' };
+    await check();
+    expect(notice()).not.toHaveTextContent('again');
   });
 
   it('says that the merge failed, and why, instead of "goes on"', async () => {

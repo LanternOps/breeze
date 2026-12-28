@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPartnerCurrencyCache } from '../../lib/usePartnerCurrency';
 
@@ -8,6 +8,7 @@ import * as catalogApi from '../../lib/api/catalog';
 import * as authScope from '../../lib/authScope';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 // Keep the real presentation helpers + constants; stub only the network calls.
 vi.mock('../../lib/api/catalog', async (importActual) => {
@@ -113,7 +114,8 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
     await waitFor(() => expect(screen.getByTestId('catalog-org-pricing')).toBeInTheDocument());
     const row = await screen.findByTestId('catalog-override-row-org-1');
     expect(row).toHaveTextContent('Acme');
-    expect(screen.getByTestId('catalog-override-price-org-1')).toHaveTextContent('EUR 80.00');
+    expect(screen.getByTestId('catalog-override-price-org-1')).toHaveTextContent('€80.00');
+    expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
   });
 
   it('sets a new override (PUT with a numeric price + currency) and a removable existing one (DELETE)', async () => {
@@ -735,5 +737,91 @@ describe('CatalogItemEditorDrawer — taxable', () => {
     fireEvent.click(screen.getByTestId('ai-fill'));
     expect(screen.getByTestId('catalog-form-name')).toHaveValue('Laptop');
     expect(box.checked).toBe(taxable);
+  });
+});
+
+describe('CatalogItemEditorDrawer — closing with unsaved changes', () => {
+  beforeEach(() => {
+    resetPartnerCurrencyCache();
+    vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
+    seedPartner('EUR');
+    claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    getMock.mockResolvedValue(detail([]));
+  });
+
+  const open = async (edited: CatalogItem | null = item()) => {
+    const onClose = vi.fn();
+    render(<PageWithGuard><CatalogItemEditorDrawer open item={edited} onClose={onClose} onSaved={vi.fn()} /></PageWithGuard>);
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    if (edited) await screen.findByTestId('catalog-override-org');
+    return onClose;
+  };
+  const question = () => screen.queryByTestId('settings-discard-dialog');
+
+  const ways: Array<[string, () => void]> = [
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('catalog-form-name'), { key: 'Escape' })],
+    ['Cancel', () => fireEvent.click(screen.getByTestId('catalog-form-cancel'))],
+    ['the close button', () => fireEvent.click(screen.getByTestId('catalog-item-editor-close'))],
+    ['a click outside', () => fireEvent.click(screen.getByTestId('catalog-item-editor-backdrop'))],
+  ];
+
+  it.each(ways)('%s asks before a typed name is dropped', async (_way, close) => {
+    const onClose = await open();
+    fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Renamed' } });
+    close();
+    expect(question()).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('catalog-form-name')).toHaveValue('Renamed');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(ways)('%s closes an item nobody changed at once', async (_way, close) => {
+    const onClose = await open();
+    close();
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a new item nobody typed in at once, although its currency was filled in', async () => {
+    const onClose = await open(null);
+    fireEvent.click(screen.getByTestId('catalog-form-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a price', 'catalog-form-price-0', '55'],
+    ['a cost', 'catalog-form-cost', '20'],
+    ['an organization price that was not set yet', 'catalog-override-price-input', '70'],
+    ['an image address that was not imported yet', 'catalog-form-image-url', 'https://example.com/a.png'],
+  ])('asks for %s, and not once it is put back', async (_what, field, value) => {
+    const onClose = await open();
+    const before = (screen.getByTestId(field) as HTMLInputElement).value;
+    fireEvent.change(screen.getByTestId(field), { target: { value } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.click(screen.getByTestId('catalog-form-cancel'));
+    expect(question()).toBeInTheDocument();
+    fireEvent.click(within(question()!.closest('[role="dialog"]') as HTMLElement).getByRole('button', { name: 'Cancel' }));
+    fireEvent.change(screen.getByTestId(field), { target: { value: before } });
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.click(screen.getByTestId('catalog-form-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask after a save', async () => {
+    vi.mocked(catalogApi.updateCatalogItem).mockResolvedValue(json({ data: item({ name: 'Renamed' }) }));
+    const onClose = await open();
+    fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('catalog-form-save'));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(question()).toBeNull();
+  });
+
+  it('says that organization prices and the image do not wait for Save', async () => {
+    await open();
+    for (const section of ['catalog-org-pricing', 'catalog-form-image']) {
+      expect(screen.getByTestId(section)).toHaveTextContent('Saved at once, not with “Save changes”.');
+    }
   });
 });

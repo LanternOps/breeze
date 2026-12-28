@@ -102,13 +102,13 @@ export interface VulnerabilityStats {
   lastDetectedAt: string | null;
 }
 
-/** GET /devices?status=offline rows (fields the fleet card uses) */
+/** Offline rows of POST /devices/query (fields the fleet card uses) */
 export interface OfflineDevice {
   id: string;
-  name?: string | null;
+  displayName?: string | null;
   hostname?: string | null;
-  lastSeen?: string | null;
-  lastHeartbeat?: string | null;
+  lastSeenAt?: string | null;
+  orgId?: string | null;
   maintenanceUntil?: string | null;
 }
 
@@ -116,13 +116,15 @@ export interface OfflineDevice {
 export interface AuditLogEntry {
   id: string;
   userName?: string;
-  user?: { id: string; name: string; email: string };
+  /** `role` is the kind of actor: `user`, `agent`, `api_key`, `system`. */
+  user?: { id: string; name: string; email: string; role?: string };
   action: string;
   resourceType?: string;
   targetType?: string;
   target?: string;
   targetName?: string;
   resource?: { type?: string; id?: string; name?: string };
+  details?: Record<string, unknown>;
   timestamp: string;
   createdAt?: string;
 }

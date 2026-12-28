@@ -9,6 +9,7 @@ import (
 	"path"
 	pathpkg "path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -580,11 +581,19 @@ type failingDigester struct {
 	failAfter int
 	err       error
 	calls     int
+	failKey   string // fail for this object only, whatever is read first
+	mu        sync.Mutex
 }
 
 func (d *failingDigester) StoredObjectDigest(ctx context.Context, key string) (providers.UploadDigest, error) {
+	d.mu.Lock()
 	d.calls++
-	if d.calls > d.failAfter {
+	fail := d.calls > d.failAfter
+	d.mu.Unlock()
+	if d.failKey != "" {
+		fail = key == d.failKey
+	}
+	if fail {
 		return providers.UploadDigest{}, d.err
 	}
 	return d.fakeIssuer.StoredObjectDigest(ctx, key)
@@ -605,7 +614,7 @@ func TestResumeVerify_AnInterruptedPassKeepsWhatItVerified(t *testing.T) {
 	seedVerifiedJournal(t, staging, identity, brokeredJournalID, brokeredOtherJob,
 		journalEntryLine{SnapshotFile: ea}, journalEntryLine{SnapshotFile: eb})
 
-	p := &failingDigester{fakeIssuer: backing, failAfter: 1, err: errors.New("session expired")}
+	p := &failingDigester{fakeIssuer: backing, failKey: eb.BackupPath, err: errors.New("session expired")}
 	// Everything after the failed read-back fails too: nothing gets published,
 	// and the journal is left behind as the resume state.
 	p.digestErr = errors.New("session expired")

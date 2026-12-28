@@ -16,6 +16,8 @@ import { approvalRequests } from '../db/schema/approvals';
 import { devices } from '../db/schema/devices';
 import { organizationUsers } from '../db/schema/users';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
+import { ACTION_INTENTS_QUEUE_NAME } from './actionIntentsQueue';
 import { isToolMaturityHidden, toolMaturityFeature } from '../services/aiToolEnvGates';
 import { captureException } from '../services/sentry';
 import {
@@ -140,7 +142,6 @@ import { releaseArgumentsForStoredIntent } from './intentReleaseLegacyArgs';
  * without calling `executeTool` a second time.
  */
 
-const ACTION_INTENTS_QUEUE_NAME = 'action-intents';
 // MAX_RESULT_BYTES (spec §5 step 4) is imported from secretBearingTools.ts,
 // shared with the inline (chat-session) completion path in aiAgentSdk.ts, so
 // the two paths that persist to the same action_intents.result column
@@ -1048,9 +1049,10 @@ const USER_OWNED_RELEASE_ACTIONS: ReadonlySet<string> = new Set([
   // cis_remediation_actions.approved_by / .requested_by
   // (db/schema/cisBenchmark.ts) — apply_cis_remediation is a whole-tool
   // TIER3_SUPERVISED_TOOLS member. It has no dispatch multiplexing, but its
-  // OWN input_schema still accepts an `action` field ('apply'/'rollback',
-  // defaulting to 'apply' when omitted) that the worker's release key is
-  // keyed on regardless of dispatch — all three forms reach the same write.
+  // input accepts an `action` field ('apply' when omitted) that the worker's
+  // release key is keyed on regardless of dispatch. `rollback` is refused by the
+  // handler before the write (#15501); its key stays so that an approval filed
+  // before that still runs as its approver and ends in that refusal.
   'apply_cis_remediation:',
   'apply_cis_remediation:apply',
   'apply_cis_remediation:rollback',
@@ -3194,6 +3196,7 @@ function createWorker(): Worker<IntentReleaseJobData> {
     },
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       // Unlike the reapers (concurrency: 1 — cheap, purely-DB sweeps), this
       // worker's executeTool step can block on slow external calls (M365/
       // Google APIs, agent command round-trips, ticketing systems). Modest

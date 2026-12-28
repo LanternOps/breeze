@@ -51,9 +51,9 @@
       "devices_other": "Devices ({{count}} findings)"
     },
     "selection": {
-      "selectAll": "Select all",
-      "selectAllAria": "Select all findings",
-      "deselectAllAria": "Deselect all findings",
+      "selectAll": "Select all open",
+      "selectAllAria": "Select all open findings",
+      "deselectAllAria": "Deselect all open findings",
       "selectFindingAria": "Select finding on {{deviceName}}",
       "selected": "{{count}} selected",
       "selected_one": "{{count}} selected",
@@ -84,6 +84,43 @@
       "accepted": "accepted",
       "mitigated": "mitigated",
       "patched": "patched"
+    }
+  },
+  "outcome": {
+    "nothingScheduled": "Nothing scheduled",
+    "scheduled_one": "Scheduled {{count}} install covering {{findings}}",
+    "scheduled_other": "Scheduled {{count}} installs covering {{findings}}",
+    "findings_one": "{{count}} finding",
+    "findings_other": "{{count}} findings",
+    "withQueued": "{{text}} ({{count}} already queued)",
+    "withSkipped": "{{text}}; {{count}} skipped — {{reasons}}",
+    "installsWait": "Each install waits on the Patches tab of its device.",
+    "openInstalls": "Open the installs of this device",
+    "partialRemediate": "Stopped after {{done}} of {{total}} findings. At least {{scheduled}} scheduled — some in the failed batch may also have been scheduled. Retrying the selection will not queue a second install for any that are already queued.",
+    "partialAccepted": "Stopped after {{done}} of {{total}} findings. At least {{succeeded}} accepted; the rest were not attempted. Reload to see the current state before retrying.",
+    "partialMitigated": "Stopped after {{done}} of {{total}} findings. At least {{succeeded}} mitigated; the rest were not attempted. Reload to see the current state before retrying.",
+    "accepted": "{{count}} accepted",
+    "mitigated": "{{count}} mitigated",
+    "riskAccepted": "Risk accepted",
+    "markedMitigated": "Marked as mitigated",
+    "reopened": "Finding reopened",
+    "tooManyForTicket": "Select at most {{limit}} findings per ticket ({{count}} selected). A ticket is created per organization, so splitting the request would create duplicates.",
+    "ticketsCreated_one": "Ticket created",
+    "ticketsCreated_other": "{{count}} tickets created (one per organization)",
+    "skipReasons": {
+      "not_found": "finding not found",
+      "device_not_found": "device not found",
+      "site_access_denied": "site access denied",
+      "org_access_denied": "access to organization denied",
+      "not_open": "not an open vulnerability",
+      "no_available_patch": "no available patch",
+      "patch_not_approved": "patch not approved",
+      "queue_failed": "failed to queue install command",
+      "tenant_inactive": "organization or partner is not active",
+      "restore_point_policy_failed": "could not resolve the System Restore checkpoint policy",
+      "held_version": "version held",
+      "ticket_create_failed": "failed to create ticket",
+      "unknown": "unknown"
     }
   },
   "kevBadge": {

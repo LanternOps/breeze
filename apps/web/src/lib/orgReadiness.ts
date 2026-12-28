@@ -1,3 +1,4 @@
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import type { Organization } from '@/components/settings/organizationTypes';
 import type { ServiceManagementMode } from '@/stores/orgStore';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
@@ -465,6 +466,30 @@ export const CONNECTOR_SETTINGS_HREF: Record<ConnectorSystem, string> = {
   edr: '/integrations#edr',
 };
 
+/** The page where an integration is set up, and what opens it. */
+export interface IntegrationPage {
+  href: string;
+  permission: { resource: PermissionResource; action: PermissionAction };
+  /** The page also asks for a member who manages every organization of the partner. */
+  partnerWide?: true;
+}
+
+/**
+ * Where a badge leads. Microsoft 365 and DNS filter have no entry: their pages
+ * show the header's organization and an address cannot name another one, so a
+ * new tab would open them for another customer. An `external` row is an
+ * identity of another system, which has no page.
+ */
+export const INTEGRATION_PAGES: Partial<Record<IntegrationSystem, IntegrationPage>> = {
+  quickbooks: { href: CONNECTOR_SETTINGS_HREF.quickbooks, permission: { resource: 'accounting', action: 'read' }, partnerWide: true },
+  xero: { href: CONNECTOR_SETTINGS_HREF.xero, permission: { resource: 'accounting', action: 'read' }, partnerWide: true },
+  psa: { href: CONNECTOR_SETTINGS_HREF.psa, permission: { resource: 'organizations', action: 'read' } },
+  pax8: { href: CONNECTOR_SETTINGS_HREF.pax8, permission: { resource: 'billing', action: 'manage' }, partnerWide: true },
+  huntress: { href: CONNECTOR_SETTINGS_HREF.huntress, permission: { resource: 'organizations', action: 'read' }, partnerWide: true },
+  sentinelone: { href: CONNECTOR_SETTINGS_HREF.sentinelone, permission: { resource: 'devices', action: 'read' }, partnerWide: true },
+  edr: { href: CONNECTOR_SETTINGS_HREF.edr, permission: { resource: 'organizations', action: 'read' } },
+};
+
 /** Connectors that imply a per-org mapping (a dashed "not linked" is meaningful). M365 / DNS / external have no partner connector. */
 export const NOT_LINKED_CONNECTOR_SYSTEMS: readonly ConnectorSystem[] = ['quickbooks', 'xero', 'psa', 'pax8', 'huntress', 'sentinelone', 'edr'];
 
@@ -516,13 +541,15 @@ export function connectorRepairs(connectors: ReadinessConnector[] | null | undef
 export interface BoardHashState {
   lens?: BoardLens;
   filter?: BoardFilter;
+  sort?: BoardSort;
+  search?: string;
   /** A bare `#<uuid>`: scroll to and briefly highlight that row. */
   highlightOrgId?: string;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** `lens=setup&filter=all` → state; a bare uuid → row highlight; anything else → undefined (useHashState's default). */
+/** `lens=setup&filter=all&sort=name&q=acme` → state; a bare uuid → row highlight; anything else → undefined (useHashState's default). */
 export function parseBoardHash(hash: string): BoardHashState | undefined {
   const raw = hash.replace(/^#/, '');
   if (!raw) return undefined;
@@ -533,10 +560,15 @@ export function parseBoardHash(hash: string): BoardHashState | undefined {
   const state: BoardHashState = {};
   if (lens && isBoardLens(lens)) state.lens = lens;
   if (filter && isBoardFilter(filter)) state.filter = filter;
+  const sort = params.get('sort');
+  if (sort && isBoardSort(sort)) state.sort = sort;
+  const search = params.get('q');
+  if (search) state.search = search;
   return Object.keys(state).length > 0 ? state : undefined;
 }
 
-/** Always both keys: the hash must win over the localStorage default for BOTH values once the user has chosen. */
-export function serializeBoardHash(state: { lens: BoardLens; filter: BoardFilter }): string {
-  return `lens=${state.lens}&filter=${state.filter}`;
+/** Always lens, filter and sort: the hash must win over the localStorage defaults once the user has chosen, also in another browser. */
+export function serializeBoardHash(state: { lens: BoardLens; filter: BoardFilter; sort: BoardSort; search: string }): string {
+  const search = state.search ? `&q=${encodeURIComponent(state.search)}` : '';
+  return `lens=${state.lens}&filter=${state.filter}&sort=${state.sort}${search}`;
 }

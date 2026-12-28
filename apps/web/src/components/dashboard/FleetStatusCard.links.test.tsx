@@ -48,8 +48,8 @@ const stats: DeviceStats = {
 };
 const offlineRows: OfflineDevice[] = Array.from({ length: 6 }, (_, i) => ({
   id: `d${i}`,
-  name: `host-${String.fromCharCode(97 + i)}`,
-  lastSeen: '2026-10-01T00:00:00Z',
+  hostname: `host-${String.fromCharCode(97 + i)}`,
+  lastSeenAt: '2026-10-01T00:00:00Z',
 }));
 
 const hashOf = (href: string | null) => href!.slice(href!.indexOf('#'));
@@ -60,7 +60,7 @@ beforeEach(() => {
 
 describe('FleetStatusCard links', () => {
   const renderCard = () =>
-    render(<FleetStatusCard devices={loaded(stats)} offline={loaded(offlineRows)} alerts={loaded(openAlerts({}))} />);
+    render(<FleetStatusCard devices={loaded(stats)} offline={loaded(offlineRows)} alerts={loaded(openAlerts({}))} showOrg={false} onChanged={() => {}} />);
 
   it('title links to agent devices with data-testid', () => {
     renderCard();
@@ -95,8 +95,10 @@ describe('FleetStatusCard links', () => {
     const at = (ms: number) => new Date(Date.now() + ms).toISOString();
     render(<FleetStatusCard
       devices={loaded(stats)}
-      offline={loaded([{ id: 'm', name: 'in-maintenance', maintenanceUntil: at(3_600_000) }, { id: 'o', name: 'plain-offline', maintenanceUntil: at(-1000) }])}
+      offline={loaded([{ id: 'm', hostname: 'in-maintenance', maintenanceUntil: at(3_600_000) }, { id: 'o', hostname: 'plain-offline', maintenanceUntil: at(-1000) }])}
       alerts={loaded(openAlerts({}))}
+      showOrg={false}
+      onChanged={() => {}}
     />);
     expect(screen.queryByText('in-maintenance')).toBeNull();
     expect(screen.getByText('plain-offline')).toBeInTheDocument();
@@ -133,7 +135,7 @@ describe('FleetStatusCard links', () => {
 describe('"Your fleet is healthy" (all devices online)', () => {
   const allOnline: DeviceStats = { ...stats, total: 3, online: 3, offline: 0, byStatus: { online: 3 } };
   const renderCard = (alerts: DashboardQueryState<AlertsSummary>) =>
-    render(<FleetStatusCard devices={loaded(allOnline)} offline={loaded<OfflineDevice[]>([])} alerts={alerts} />);
+    render(<FleetStatusCard devices={loaded(allOnline)} offline={loaded<OfflineDevice[]>([])} alerts={alerts} showOrg={false} onChanged={() => {}} />);
 
   it('is said when no critical or high alert is open', () => {
     renderCard(loaded(openAlerts({ medium: 2, low: 1 })));

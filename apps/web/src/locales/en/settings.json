@@ -14,7 +14,9 @@
       },
       "showCost": "Show cost",
       "hideCost": "Hide cost",
-      "notStarted": "Not started"
+      "notStarted": "Not started",
+      "refreshFailed": "The list could not be updated. It shows the runs as of {{time}}.",
+      "agentsFailed": "The agents could not be read, so this filter is not complete."
     },
     "detail": {
       "notFoundDescription": "This run may have been deleted, or the link may be out of date.",
@@ -101,7 +103,8 @@
         "evidence": "The data it needed could not be read.",
         "unexpected": "It ended with an unexpected error.",
         "other": "Error code: {{code}}"
-      }
+      },
+      "refreshFailed": "The run could not be updated. This page shows it as of {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Fix memory",
@@ -121,6 +124,32 @@
       "reasons": {
         "stoppedByUser": "Stopped by a person",
         "agentDisabled": "Stopped because the agent was switched off"
+      }
+    },
+    "again": {
+      "action": "Run again",
+      "confirmTitle": "Run this agent again?",
+      "confirmBody": "{{agent}} starts a new run on {{device}} now, with the agent's current settings, including what it may change by itself.",
+      "confirmBodyNoName": "{{agent}} starts a new run on the same device now, with the agent's current settings, including what it may change by itself.",
+      "confirmBodyAlone": "The new run does not carry over an alert or an AI task that started this one.",
+      "started": "New run started.",
+      "failed": "Could not start a new run.",
+      "gone": "This agent or its device is no longer available to you, so no run was started.",
+      "cooldown": "This agent waits between two runs on the same device, and the last run was too recent. The failed run counts too. The waiting time is set on the agent.",
+      "openAgent": "Open the agent",
+      "unsure": "No clear answer came back, so it is not known whether the run started. Look at the list of runs before you start another one.",
+      "openRuns": "Open the list of runs",
+      "skipped": {
+        "platformOff": "AI agents are turned off platform-wide right now, so no run was started.",
+        "agentOff": "This agent is turned off for this organization, so no run was started.",
+        "maintenance": "The device is in a maintenance window, so no run was started.",
+        "notCovered": "The agent's settings do not cover this device, so no run was started.",
+        "tooOften": "This agent has already started as many runs as it may in one hour. Try again later.",
+        "tooMany": "This agent already has as many runs as it may have at once. Try again when one has finished.",
+        "budget": "The AI budget is used up, so no run was started.",
+        "model": "The AI model of this agent is not available, so no run was started. An administrator must choose another one.",
+        "deviceElsewhere": "The device does not belong to this organization any more, so no run was started.",
+        "other": "The run was not started."
       }
     }
   },
@@ -189,15 +218,38 @@
     "principalDescription": "Description",
     "scopes": "Scopes",
     "noScopes": "No scopes granted",
+    "statuses": {
+      "active": "Active",
+      "disabled": "Disabled",
+      "expired": "Expired"
+    },
+    "keyStatuses": {
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked"
+    },
+    "expiresOn": "Expires {{date}}",
+    "expiredOn": "Expired {{date}}. Its keys no longer work, and no new key can be issued.",
+    "neverExpires": "Never expires",
     "sourceCidrs": "Source IPs or CIDRs (one per line)",
     "writeScopeRestrictionsRequired": "The enrollment-keys:write scope requires an expiry date and at least one source IP or CIDR.",
     "expiresAt": "Expires at",
+    "expiryIncomplete": "Pick a full date and time, or clear the field.",
     "save": "Save",
     "cancel": "Cancel",
     "issueKey": "Issue key",
     "issue": "Issue",
+    "keyExpiresAt": "Expires at (leave empty for a key that never expires)",
+    "keyExpiryInvalid": "Pick a full date and time in the future.",
+    "keyRateLimit": "Rate limit in requests per hour (leave empty for the default)",
+    "keyRateLimitInvalid": "Enter a whole number from {{min}} to {{max}}.",
     "keyName": "Key name",
     "prefix": "Masked prefix",
+    "expiry": "Expires",
+    "lastUsed": "Last used",
+    "neverUsed": "Never used",
+    "rateLimit": "Rate limit",
+    "perHour": "{{limit}} per hour",
     "status": "Status",
     "actions": "Actions",
     "rotate": "Rotate",
@@ -211,11 +263,15 @@
     "copyNow": "Copy this key now",
     "copy": "Copy",
     "copied": "Copied",
+    "copyFailed": "The key was not copied. Select it above and copy it by hand before you close this window.",
     "oneTimeWarning": "This plaintext key is shown once and cannot be retrieved later.",
     "done": "Done",
     "owner": "Owner",
     "unknownOwner": "Unknown user",
     "ownerOnlyTooltip": "Only {{owner}} can issue or rotate keys",
+    "principalExpiredTooltip": "This service principal has expired. It needs a later expiry first.",
+    "principalDisabledTooltip": "This service principal is disabled. It has to be enabled first.",
+    "keyExpiredTooltip": "An expired key cannot be rotated.",
     "ownerOnlyScopeTooltip": "Only {{owner}} can add scopes",
     "ownerOnlyEditNotice": "You can rename, narrow or shorten this principal. Only {{owner}} can add scopes, extend its expiry or loosen its source IPs.",
     "ownerOnlyWidening": "Only {{owner}} can extend the expiry or loosen the source IPs. Undo those changes to save.",
@@ -313,6 +369,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Time Format",
+      "formatScope": "Used in report PDFs and in the emails that send reports.",
       "twelveHour": "12-hour",
       "twentyFourHour": "24-hour",
       "language": "Language",
@@ -334,6 +391,7 @@
     "offConfirmAction": "Turn off AI",
     "monthlyBudget": "Monthly Budget ($)",
     "dailyBudget": "Daily Budget ($)",
+    "amountInvalid": "Enter an amount of 0 or more.",
     "approvalMode": "Approval Mode",
     "maxTurns": "Max Turns per Session",
     "messagesPerMinute": "Messages per Minute per User",
@@ -568,7 +626,7 @@
       "disableTitle": "Disable {{name}}?",
       "disableMessage": "These features use this model as their default. They will have no model until you choose another:",
       "disableAnyway": "Disable anyway",
-      "orgOverrides": "Organization overrides affected: {{count}}",
+      "orgOverrides": "Organizations with this model as their own default: {{count}}",
       "verification": {
         "verified": "Verified",
         "unverified": "Not verified",
@@ -586,7 +644,7 @@
         "modelIdHelp": "Exactly as the endpoint expects it, e.g. qwen2.5-coder:7b.",
         "modelIdInvalid": "Use letters, digits and . _ : / @ + - only, with no spaces.",
         "displayName": "Display name (optional)",
-        "pricesHint": "Optional. Cents per 1M tokens. Fill in all four, or leave all blank and set a price before enabling.",
+        "pricesHint": "Optional. US dollars per 1M tokens. Fill in all four, or leave all blank and set a price before enabling.",
         "added": "Model added",
         "failed": "Couldn't add the model."
       }
@@ -596,7 +654,7 @@
       "displayNameHint": "Leave blank to use the provider’s name. Model id: {{modelId}}",
       "envManaged": "This model is managed by the MCP_LLM_* environment variables. Its name and price are set there and can’t be changed here.",
       "pricesTitle": "Price",
-      "pricesHint": "Cents per 1M tokens. Fill in all four, or leave all blank for no price (the model then cannot be enabled).",
+      "pricesHint": "US dollars per 1M tokens. Fill in all four, or leave all blank for no price (the model then cannot be enabled).",
       "prices": {
         "input": "Input",
         "output": "Output",
@@ -639,7 +697,8 @@
       "refusalFallback": "Refusal fallback",
       "refusalNone": "None",
       "refusalHint": "Another enabled model on the same connection to try when this one refuses a request.",
-      "invalidPrices": "Enter all four prices as non-negative numbers, or leave all four blank.",
+      "invalidPrices": "Enter all four prices as numbers from 0 to 10000, or leave all four blank. Write decimals as 2.50 or 2,50. A comma before three digits can mean thousands: type 10000 for ten thousand, and 1.234 for decimals.",
+      "priceTooSmall": "A price above 0 must be at least 0.00000001. Type 0 for a free model.",
       "saved": "Model saved",
       "saveFailed": "Couldn’t save the model. Try again.",
       "verify": "Verify",
@@ -738,6 +797,8 @@
       "modelDefault": "Model default",
       "orgOverrides_one": "{{count}} organization override",
       "orgOverrides_other": "{{count}} organization overrides",
+      "orgsNotListed_one": "{{count}} organization that is not in your list",
+      "orgsNotListed_other": "{{count}} organizations that are not in your list",
       "changedElsewhere": "Changed elsewhere; saving overwrites it",
       "unsaved": "Unsaved changes",
       "discard": "Discard",
@@ -1169,7 +1230,9 @@
     "errors": {
       "schemeRequired": "URL template must start with a scheme followed by a colon (e.g. rustdesk:, https:)",
       "schemeBlocked": "That URL scheme is not permitted — javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: and filesystem: are blocked.",
-      "idRequired": "URL template must include the {id} placeholder for the per-device value."
+      "idRequired": "URL template must include the {id} placeholder for the per-device value.",
+      "required": "Required. Settings cannot be saved while this field is empty.",
+      "tooLong": "Use at most {{max}} characters."
     },
     "networkProxy": {
       "title": "Network Proxy",
@@ -1300,6 +1363,8 @@
     "genericError": "An error occurred",
     "confirmIpNotCovered": "Your current IP is not in this allowlist. Saving may lock you out of the dashboard. Continue?",
     "confirmIpUnknown": "Couldn’t verify your current IP against this allowlist. If your IP isn’t covered, saving may lock you out. Continue?",
+    "confirmIpTitle": "Save this IP allowlist?",
+    "confirmIpSave": "Save anyway",
     "loading": "Loading partner settings...",
     "accessRequired": "Partner Access Required",
     "accessDescription": "Partner settings are only available to partner-level users.",
@@ -1320,7 +1385,6 @@
       "offConfirmAction": "Turn off",
       "externalNote": "This partner runs an external PSA. Changing that is not available here yet.",
       "topologyTitle": "Network Topology",
-      "topologyBeta": "Beta",
       "topologyDescription": "Builds a live map of each site's network from agent and SNMP data and adds a Topology tab to devices. Off by default while in beta.",
       "topologyOnLabel": "Enable network topology",
       "topologyPhysicalLabel": "Physical topology",
@@ -1503,6 +1567,7 @@
     "recordsValue": "Value",
     "recordsPriority": "Priority",
     "recordsCopied": "Copied to the clipboard",
+    "recordsCopyFailed": "Could not copy. Select the value and copy it by hand.",
     "checkNow": "Check now",
     "checkStarted": "Checking DNS now.",
     "atRiskBanner": "We can no longer see the {{type}} record at {{fqdn}}. Mail still goes out from this domain, but publish that record again within 72 hours or the domain fails.",
@@ -1664,6 +1729,7 @@
     "saveNow": "Save this enrollment key now. It will not be shown again.",
     "copied": "Copied",
     "copyKey": "Copy key",
+    "copyFailed": "The key was not copied. Select it above and copy it by hand before you dismiss this message: it is shown only once.",
     "dismiss": "Dismiss",
     "hideExpired": "Hide expired",
     "deleteExpired": "Delete expired",
@@ -1675,7 +1741,9 @@
     "usage": "Usage",
     "expires": "Expires",
     "empty": "No enrollment keys found. Create one to get started.",
+    "emptyExpiredHidden": "No valid enrollment keys. Expired keys are hidden.",
     "copyShortCode": "Copy short code",
+    "shortCodeCopyFailed": "The short code was not copied. Select it in the list and copy it by hand.",
     "never": "Never",
     "downloadInstaller": "Download pre-configured installer",
     "downloading": "Downloading...",
@@ -1701,7 +1769,9 @@
     "createASite": "Create a site",
     "maxUsage": "Max Usage (optional)",
     "defaultDeviceLimit": "{{count}} (org default)",
+    "defaultDeviceLimitUnread": "Default of the organization, or 1 device",
     "expiresAtHelp": "Leave blank for {{duration}} (org default).",
+    "expiresAtHelpUnread": "Leave blank for the default of the organization, or of this server if it has none.",
     "usageFromDefault": "default",
     "usageFromDefaultTitle": "Device limit came from the organization default.",
     "maxUsageHelp": "Maximum number of agents that can enroll with this key.",
@@ -1710,7 +1780,6 @@
     "deleteTitle": "Delete Enrollment Key",
     "deleteConfirm": "Are you sure you want to delete <name>{{name}}</name>? This action cannot be undone.",
     "deleteWarning": "Agents will no longer be able to enroll using this key.",
-    "deleting": "Deleting...",
     "deleteKey": "Delete Key",
     "rotateTitle": "Rotate Enrollment Key",
     "rotateConfirm": "Rotate \"{{name}}\" now? Devices that are already enrolled are not affected. For everything else:",
@@ -1846,6 +1915,7 @@
     "changeAddressConfirm": "Customers using {{current}} will still reach you. New replies will be sent from {{next}}.",
     "addressUpdated": "Inbound address updated",
     "addressCopied": "Inbound address copied",
+    "addressNotCopied": "The address was not copied. Select it and copy it yourself.",
     "loadFailed": "Inbound email settings failed to load.",
     "title": "Inbound email",
     "description": "Turn email addressed to your inbound address into tickets.",
@@ -1917,10 +1987,15 @@
     "connectionFailed": "M365 connection failed",
     "consentFailed": "Could not start M365 consent.",
     "retestFailed": "Re-test failed.",
+    "retestPassed": "Re-test passed: {{address}} is connected.",
+    "retestFailedBecause": "Re-test of {{address}} failed: {{reason}}",
     "disconnectFailed": "Disconnect failed.",
     "disconnected": "Mailbox disconnected",
+    "disconnectTitle": "Disconnect mailbox?",
+    "disconnectMessage": "Email sent to {{address}} no longer becomes tickets, and ticket replies are no longer sent from it. Existing tickets stay. To use the mailbox again, you have to connect it again.",
     "title": "Microsoft 365 support mailbox",
     "description": "Connect your shared support mailbox so customer email becomes tickets and replies are sent from it. No MX or forwarding changes required.",
+    "changeNeedsPartnerWide": "Connecting, re-testing, changing or disconnecting a mailbox requires full partner org access.",
     "status": {
       "pending_consent": "Pending consent",
       "connected": "Connected",
@@ -1958,6 +2033,7 @@
   "imapMailbox": {
     "title": "IMAP mailboxes",
     "description": "Verify and save a self-hosted support mailbox. Mail import is not enabled in this build.",
+    "changeNeedsPartnerWide": "Adding, changing or disabling a mailbox requires full partner org access.",
     "unavailable": "IMAP setup is disabled by the server operator.",
     "loadFailed": "Could not load IMAP mailboxes.",
     "verified": "Connection verified",
@@ -1980,6 +2056,7 @@
   "gmailMailbox": {
     "title": "Google Workspace support mailbox",
     "description": "Connect a Google Workspace mailbox so customer email becomes tickets. Domain-wide delegation is used, so there are no MX or forwarding changes and no OAuth redirect.",
+    "changeNeedsPartnerWide": "Connecting, changing or disconnecting a mailbox requires full partner org access.",
     "connectHint": "The mailbox is read with the selected organization's Google Workspace service-account connection, so that organization holds its credential. For a partner-owned mailbox (such as your own help@), pick the organization whose Workspace contains the mailbox. Enter the shared support mailbox to connect it.",
     "status": {
       "pending_consent": "Pending",
@@ -1993,6 +2070,8 @@
     "reconnectNoOrg": "This connection is missing its organization and cannot be reconnected from here.",
     "disconnect": "Disconnect",
     "disconnected": "Mailbox disconnected",
+    "disconnectTitle": "Disconnect mailbox?",
+    "disconnectMessage": "Email sent to {{address}} no longer becomes tickets. Existing tickets stay. To use the mailbox again, you have to connect it again.",
     "disconnectFailed": "Disconnect failed.",
     "connected": "Mailbox connected",
     "connectFailed": "Could not connect the Gmail mailbox.",
@@ -2059,14 +2138,15 @@
     "enforceFrom": "Enforce from (grace window cutoff)",
     "enforceFromHint": "Leave blank to enforce immediately.",
     "toasts": {
-      "saved": "Approval-security policy saved."
+      "saved": "Approval Security saved for every organization under your partner account."
     },
     "errors": {
       "load": "Failed to load approval-security policy.",
       "save": "Could not save the approval-security policy.",
       "unavailable": "No policy available."
     },
-    "scopeNote": "These settings apply to every organization under your partner account."
+    "scopeNote": "These settings apply to every organization under your partner account, not only this one.",
+    "partnerSettingsLink": "Open the security section of Partner Settings"
   },
   "orgAuditRetentionSettings": {
     "title": "Audit Log Retention",
@@ -2195,7 +2275,10 @@
       "ttl": "Default link expiry",
       "deviceCount": "Default devices per link",
       "inherit": "Inherit from partner",
-      "description": "Pre-selects the expiry and device count in the Add Device dialog. Leave a field on “Inherit from partner” to follow your partner’s default.",
+      "inheritValue": "Inherit from partner: {{value}}",
+      "productValue": "Breeze default: {{value}}",
+      "cappedValue": "Limited by partner: {{value}}",
+      "description": "Pre-selects the expiry and device count in the Add Device dialog. Unless you choose a value here, your partner’s default applies, or the Breeze default when your partner has none.",
       "capNotice": "Your partner caps enrollment link lifetime at {{value}}. Links, MCP deployment invites, and installer-issued credentials all stop working once that elapses, so a machine also has to finish enrolling inside that window.",
       "capNoticeUnknown": "Your partner sets a maximum enrollment link lifetime. Links and installer-issued credentials stop working once it elapses, so a machine also has to finish enrolling inside that window.",
       "capMinutes": "{{minutes}} minutes"
@@ -2734,10 +2817,11 @@
     "user": "User",
     "role": "Role",
     "permissions": "Permissions",
-    "lastActive": "Last Active",
+    "lastLogin": "Last login",
     "decision": "Decision",
     "reason": "Reason",
     "more": "more",
+    "showFewer": "Show fewer",
     "reasonOptional": "Reason (optional)",
     "approve": "Approve",
     "revoke": "Revoke",
@@ -2763,6 +2847,8 @@
     "completeWithRevocations_one": "This will complete the review and revoke access for {{count}} user. Continue?",
     "completeWithRevocations_other": "This will complete the review and revoke access for {{count}} users. Continue?",
     "completeConfirm": "This will complete the review. Continue?",
+    "completeLosesReasons": "A reason that you typed is not saved and will be lost.",
+    "completeTitle": "Complete {{name}}?",
     "selectUser": "Select {{name}}",
     "completeWithRevocations": "This will complete the review and revoke access for {{count}} user(s). Continue?",
     "failedToFetchAccessReviews": "Failed to fetch access reviews",
@@ -2778,6 +2864,7 @@
     "fallbackRequestFailed": "The notification request failed.",
     "failedToCreateAccessReview": "Failed to create access review",
     "failedToUpdateDecision": "Failed to update decision",
+    "savedButNotReadAgain": "The decision was saved, but the review could not be read again. What others decided since may be missing.",
     "failedToFetchReviewForReport": "Failed to fetch review for report",
     "failedToFetchReviewDetailsForReport": "Failed to fetch review details for report",
     "failedToCompleteReview": "Failed to complete review",
@@ -2874,7 +2961,13 @@
     "usageLoadFailed": "The AI usage could not be loaded",
     "sessionsLoadFailed": "The AI sessions could not be loaded",
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
-    "noFlaggedSessions": "No flagged AI sessions"
+    "noFlaggedSessions": "No flagged AI sessions",
+    "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
+    "sessionStatus": {
+      "active": "Active",
+      "closed": "Closed",
+      "expired": "Expired"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3081,7 +3174,8 @@
       "confirmDisable": "Confirm disable",
       "reenable": "Re-enable",
       "runs": "Runs",
-      "runNow": "Run now"
+      "runNow": "Run now",
+      "openRun": "Open run"
     },
     "toasts": {
       "saved": "Agent saved",
@@ -3529,7 +3623,14 @@
           "attachedToTicket": "Attached to the ticket as an internal note",
           "attachFailed": "Could not attach the file to that ticket",
           "attachedButCommentFailed": "The file was attached, but the ticket note could not be added",
-          "downloadExpired": "This file has expired and is no longer available to download."
+          "downloadExpired": "This file has expired and is no longer available to download.",
+          "kinds": {
+            "input_capture": "Input",
+            "step_script": "Step script",
+            "step_stdout": "Step output",
+            "output": "Output",
+            "report": "Report"
+          }
         },
         "workspace": {
           "title": "What ran in the workspace",
@@ -3542,7 +3643,14 @@
           "exitCode": "exit",
           "timedOut": "timed out",
           "noExitCode": "no exit code",
-          "artifactExpired": "expired"
+          "artifactExpired": "expired",
+          "statuses": {
+            "creating": "Starting",
+            "ready": "Ready",
+            "destroying": "Being removed",
+            "destroyed": "Removed",
+            "destroy_failed": "Could not be removed"
+          }
         },
         "progress": {
           "title": "Progress"
@@ -3815,9 +3923,14 @@
         "minutesToDecision": "Median minutes to a decision",
         "expiredUndecided": "Expired without a decision",
         "agentFallback": "Helpdesk agent",
+        "profiles": {
+          "ticketWork": "Ticket work",
+          "full": "Investigation"
+        },
         "omittedSiteRestricted": "Hidden because your access is limited to some sites.",
         "empty": "No AI drafts or ticket approvals in this period.",
-        "truncated": "Showing the 100 busiest rows."
+        "truncated": "Showing the 100 busiest rows.",
+        "unknownOrganization": "Unknown organization"
       }
     },
     "wispTrust": {
@@ -5526,6 +5639,10 @@
       "discardNewTitle": "Discard this new agent?",
       "discardNewMessage": "The agent has not been created yet. Leaving discards everything you entered.",
       "leaveConfirm": "This agent has unsaved changes. Leave this page and discard them?"
+    },
+    "linkedAgent": {
+      "disabled": "The linked agent “{{name}}” is disabled. You can re-enable it below.",
+      "gone": "The linked agent no longer exists, or you cannot see it."
     }
   },
   "apiKeyForm": {
@@ -5539,18 +5656,20 @@
     "executeCommandsAndScriptsViaAIMCP": "Execute commands and scripts via AI/MCP",
     "aPIKeyCreated": "API Key Created",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Your new API key has been created successfully.",
+    "aPIKeyRotated": "API Key Rotated",
+    "keyHasANewValue": "\"{{name}}\" has a new key. The old one no longer works.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "This key will only be shown once. Please copy and store it securely.",
     "yourAPIKey": "Your API Key",
     "copied": "Copied",
     "copy": "Copy",
+    "copyFailed": "The key was not copied. Select it above and copy it by hand before you close this window.",
     "done": "Done",
     "name": "Name",
     "myAPIKey": "My API Key",
     "expiration": "Expiration",
     "neverExpires": "Never expires",
     "rateLimitRequestsPerHour": "Rate Limit (requests per hour)",
-    "leaveEmptyForDefault": "Leave empty for default",
-    "optionalLeaveEmptyToUseTheDefaultRateLimit": "Optional. Leave empty to use the default rate limit.",
+    "rateLimitHint": "Optional. Left empty, the key may make {{limit}} requests an hour.",
     "scopes": "Scopes",
     "selectAll": "Select all",
     "clearAll": "Clear all",
@@ -5608,6 +5727,7 @@
     "status": "Status",
     "scopes": "Scopes",
     "created": "Created",
+    "createdBy": "Created by",
     "lastUsed": "Last Used",
     "expires": "Expires",
     "rateLimit": "Rate Limit",
@@ -5709,6 +5829,8 @@
     "noCannedResponsesYetCreateOneToSpeedUpReplies": "No canned responses yet. Create one to speed up replies.",
     "edit": "Edit",
     "delete": "Delete",
+    "deleteTitle": "Delete canned response?",
+    "deleteMessage": "\"{{name}}\" can no longer be inserted in replies, by anyone on your team. It can't be restored.",
     "saving": "Saving",
     "save": "Save"
   },
@@ -5735,7 +5857,6 @@
     "thisBundleSComponentsCouldNotBeLoadedReopenTheItemToRetr": "This bundle’s components could not be loaded. Reopen the item to retry before saving.",
     "pickAnItemForEveryBundleComponent": "Pick an item for every bundle component.",
     "componentQuantityMustBeGreaterThan0": "Component quantity must be greater than 0.",
-    "close": "Close",
     "autoFillANewItemFromTheWeb": "Auto-fill a new item from the web",
     "type": "Type",
     "itemType": "Item type",
@@ -5771,7 +5892,8 @@
     "removeComponent": "Remove component",
     "showThisLineOnTheInvoice": "Show this line on the invoice",
     "perOrganizationPricing": "Per-organization pricing",
-    "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Override the base unit price for a specific customer. Everyone else is billed the catalog price.",
+    "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Override the base unit price for one organization. Every other organization is billed the catalog price.",
+    "savedAtOnce": "Saved at once, not with “Save changes”.",
     "noOverridesEveryOrganizationIsBilledTheBasePrice": "No overrides — every organization is billed the base price.",
     "selectOrganization": "Select organization…",
     "overridePrice": "Override price",
@@ -5893,7 +6015,7 @@
   },
   "changePasswordForm": {
     "currentPasswordIsRequired": "Current password is required",
-    "passwordMustBeAtLeast8Characters": "Password must be at least 8 characters",
+    "passwordRule": "Use 8 to 128 characters, with a lowercase letter, an uppercase letter and a number.",
     "confirmYourNewPassword": "Confirm your new password",
     "passwordsDoNotMatch": "Passwords do not match",
     "newPasswordMustBeDifferentFromCurrentPassword": "New password must be different from current password",
@@ -5904,7 +6026,7 @@
     "strong": "Strong",
     "enterAPassword": "Enter a password",
     "changePassword": "Change password",
-    "updateYourPasswordToKeepYourAccountSecure": "Update your password to keep your account secure.",
+    "signsYouOut": "Changing your password signs you out everywhere, here too, and closes your live remote sessions.",
     "currentPassword": "Current password",
     "enterYourCurrentPassword": "Enter your current password",
     "newPassword": "New password",
@@ -5940,10 +6062,11 @@
     "loadingConnectedApps": "Loading connected apps…",
     "redirectingToSignIn": "Redirecting to sign in…",
     "noConnectedAppsYet": "No connected apps yet",
-    "whenSomeoneAuthorizesAnMCPClientClaudeAiChatGPTCursorAga": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) against your tenant, it will appear here so you can revoke access at any time.",
+    "emptyHint": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) to access your partner's data, it will appear here so you can revoke access at any time.",
     "app": "App",
     "registered": "Registered",
     "lastUsed": "Last used",
+    "never": "Never",
     "actions": "Actions",
     "requestFailed": "Request failed ({{status}})",
     "notEnabledTitle": "Connected apps are not enabled on this server",
@@ -6067,6 +6190,7 @@
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import from Pax8",
+    "taxableHint": "For items that are new in your catalog. Pax8 products are software, so “{{setting}}” does not apply to them.",
     "searchThePax8CatalogPickATermSetYourSellPriceAndAddItToT": "Search the Pax8 catalog, pick a term, set your sell price, and add it to the catalog.",
     "close": "Close",
     "imported": "Imported \"{{name}}\" to the catalog",
@@ -6093,11 +6217,12 @@
     "name": "Name",
     "yourName": "Your name",
     "email": "Email",
-    "emailCannotBeChangedContactSupportForAssistance": "Email cannot be changed. Contact support for assistance.",
+    "emailCannotBeChangedHere": "Your email address cannot be changed on this page.",
     "passkeys": "Passkeys",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Manage passkeys that can be used as multi-factor authentication for your account.",
     "loadingPasskeys": "Loading passkeys...",
     "lastUsedAt": "Last used: {{date}}",
+    "neverUsed": "Never used",
     "rename": "Rename",
     "noPasskeysAreRegisteredForThisAccount": "No passkeys are registered for this account.",
     "addPasskey": "Add passkey",
@@ -6111,7 +6236,7 @@
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
-    "passwordChangedSuccessfully": "Password changed successfully",
+    "passwordChanged": "Password changed. You are signed out everywhere, here too. Sign in with the new password.",
     "multiFactorAuthenticationEnabledSuccessfully": "Multi-factor authentication enabled successfully",
     "multiFactorAuthenticationDisabled": "Multi-factor authentication disabled",
     "newRecoveryCodesGenerated": "New recovery codes generated",
@@ -6287,6 +6412,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Loading roles...",
+    "accessDenied": "You don't have permission to manage roles.",
     "tryAgain": "Try again",
     "roles": "Roles",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Manage user roles and permissions. System roles cannot be modified.",
@@ -6302,6 +6428,8 @@
     "failedToCreateRole": "Failed to create role",
     "failedToUpdateRole": "Failed to update role",
     "failedToCloneRole": "Failed to clone role",
+    "cannotCloneWildcard": "\"{{name}}\" cannot be cloned: it holds permissions for everything (*), and a custom role lists each permission. Create a new role instead.",
+    "cannotCloneNotHeld": "You cannot clone \"{{name}}\": it has permissions that you do not have ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Role cloned, but applying the edited permissions failed. Edit the new role to retry.",
     "failedToDeleteRole": "Failed to delete role",
     "anErrorOccurred": "An error occurred",
@@ -6651,6 +6779,9 @@
     "qty": "Qty",
     "uSD": "USD",
     "noPriceRowsYetRunASyncOnceTDSYNNEXHasGeneratedTheFile": "No price rows yet. Run a sync once TD SYNNEX has generated your file.",
+    "noProductMatches": "No product in the price file matches “{{term}}”.",
+    "typeToSearchThePriceFile": "Type a SKU, part number or name to search the price file.",
+    "onlyFirstMatchesShown": "Only the first {{limit}} matches are shown. Narrow the search to see the others.",
     "tDSYNNEXPriceFileSettingsSaved": "TD SYNNEX Price File settings saved",
     "tDSYNNEXPriceFileSettingsFailedToLoad": "TD SYNNEX Price File settings failed to load.",
     "tDSYNNEXPriceFileSettingsFailedToSave": "TD SYNNEX Price File settings failed to save.",
@@ -6697,8 +6828,10 @@
     "defaultTimeEntryMinutes": "Default time entry (minutes)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA minutes and hourly rate must be numbers.",
     "categoryUpdated": "Category updated",
-    "ticketing": "Ticketing",
-    "categoriesOrganizeTheQueueAndCarrySLAAndBillingDefaultsS": "Categories organize the queue and carry SLA and billing defaults (SLA enforcement arrives with the SLA engine).",
+    "categoryActivated": "Category \"{{name}}\" is active again",
+    "categoryDeactivated": "Category \"{{name}}\" is now inactive",
+    "orderSaved": "Order saved",
+    "intro": "Categories organize the queue and set SLA targets and billing defaults. The SLA targets of a category count for its tickets, ahead of those of the organization.",
     "newCategory": "New category",
     "categoryColor": "Category color",
     "parentCategory": "Parent category",
@@ -6756,6 +6889,9 @@
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status updated",
+    "statusActivated": "Status \"{{name}}\" is active again",
+    "statusDeactivated": "Status \"{{name}}\" is now inactive",
+    "orderSaved": "Order saved",
     "ticketStatuses": "Ticket Statuses",
     "manageTheStatusesAvailableInYourTicketingQueueBuiltInSta": "Manage the statuses available in your ticketing queue. Built-in statuses are required and cannot be removed.",
     "name": "Name",
@@ -6982,7 +7118,7 @@
       "general": "General",
       "generalDescription": "Profile and defaults",
       "contacts": "Contacts",
-      "contactsDescription": "People to reach at this customer, by site or organization-wide",
+      "contactsDescription": "Opens the contacts of this organization",
       "domains": "Domains",
       "domainsDescription": "Customer email domains and proof of ownership",
       "contracts": "Contracts",
@@ -6992,7 +7128,7 @@
       "pax8": "Pax8",
       "pax8Description": "Subscriptions and ordering",
       "cloudTenants": "Cloud tenants",
-      "cloudTenantsDescription": "Microsoft 365 and Google Workspace",
+      "cloudTenantsDescription": "Opens Integrations and switches the header to this organization",
       "extensions": "Extensions",
       "extensionsDescription": "Third-party extension sections",
       "portalBranding": "Portal & Branding",
@@ -7031,10 +7167,11 @@
       },
       "maxDevices": "Max {{count}} devices",
       "unlimitedDevices": "Unlimited devices",
-      "contract": "Contract",
+      "contract": "Contract dates in the profile",
       "noEndDate": "No end date",
       "started": "Started {{date}}",
-      "noContractDates": "No contract dates set",
+      "noContractDates": "None entered",
+      "openContracts": "Open contracts and billing",
       "organizationId": "Organization ID",
       "copyOrganizationId": "Copy Organization ID",
       "organizationIdHelp": "Use this ID when inviting users or configuring integrations."
@@ -7103,13 +7240,15 @@
     "description": "Review billable quantities, stage changes, and submit Pax8 orders.",
     "actions": {
       "newOrder": "New order",
+      "showMore": "Show more",
       "retry": "Try again"
     },
     "states": {
       "loadingProduct": "Loading product requirements…"
     },
     "products": {
-      "emptyReason": "Map active catalog products to Pax8 before ordering."
+      "emptyReason": "Map active catalog products to Pax8 before ordering.",
+      "shown": "Only the first {{shown}} products by name are listed."
     },
     "enums": {
       "orderStatus": {
@@ -7158,6 +7297,7 @@
       "title": "Subscription ledger",
       "description": "Breeze quantities are authoritative for billing. Pax8 values are last-known observations.",
       "empty": "No Pax8 subscriptions have been observed for this organization.",
+      "shown": "{{shown}} of {{total}} subscriptions shown",
       "product": "Product",
       "breeze": "Breeze quantity",
       "pax8": "Pax8 reported",
@@ -7187,6 +7327,7 @@
       "title": "Orders",
       "description": "Open staged work and order history for this organization.",
       "empty": "No Pax8 orders yet.",
+      "shown": "Only the {{shown}} most recent orders are shown.",
       "quoteOrder": "Quote fulfillment order",
       "directOrder": "Direct order"
     },
@@ -7383,7 +7524,9 @@
       "externalId": "External ID",
       "externalSystem": "External system",
       "timezone": "Timezone",
-      "organizationRequired": "Map the organization column to continue."
+      "organizationRequired": "Map the organization column to continue.",
+      "leftOut_one": "{{count}} row without an organization name is left out.",
+      "leftOut_other": "{{count}} rows without an organization name are left out."
     },
     "mode": {
       "label": "Existing organizations",
@@ -7405,7 +7548,7 @@
       "create": "New",
       "linkMatch": "Already linked",
       "nameMatch": "Name match — confirm",
-      "softDeleted": "Deleted org match",
+      "softDeleted": "Deleted organization match",
       "conflict": "Conflict"
     },
     "summary": {
@@ -7472,11 +7615,41 @@
       "survivorPlaceholder": "Select a surviving organization...",
       "noEligibleSurvivors": "No eligible organizations to merge into.",
       "previewLoading": "Calculating what would move...",
-      "totalMovableRows": "{{count}} rows will move",
-      "tablesHeading": "Affected tables",
-      "tableRowSummary": "{{table}}: {{loserRows}} row(s), {{wouldDrop}} would be dropped",
+      "totalMovableRows": "{{count}} records will move",
+      "tablesHeading": "Records of this organization",
+      "tableRowSummary": "{{group}}: {{outcome}}",
+      "outcome": {
+        "moves_one": "{{records}} will move",
+        "moves_other": "{{records}} will move",
+        "movesNotAll_one": "{{records}} will move, but will not be kept",
+        "movesNotAll_other": "{{records}} will move, {{notKept}} of them will not be kept",
+        "stays_one": "{{records}} will stay with the old organization",
+        "stays_other": "{{records}} will stay with the old organization",
+        "deleted_one": "{{records}} will be permanently deleted",
+        "deleted_other": "{{records}} will be permanently deleted"
+      },
+      "groups": {
+        "devices": "Devices",
+        "sites": "Sites",
+        "people": "Contacts, users and access",
+        "tickets": "Tickets and service",
+        "assets": "Manual assets and checkouts",
+        "billing": "Billing and contracts",
+        "documents": "Documents and reports",
+        "settings": "Custom fields, variables and saved filters",
+        "monitoring": "Alerts and monitoring",
+        "network": "Network",
+        "software": "Software and patches",
+        "automation": "Scripts, policies and automations",
+        "backups": "Backups",
+        "security": "Security",
+        "integrations": "Integrations",
+        "ai": "AI",
+        "audit": "Audit history",
+        "other": "Other records"
+      },
       "warningsHeading": "Warnings",
-      "tooLarge": "This merge would move too many rows to run automatically. Contact support to schedule a manual merge.",
+      "tooLarge": "This merge would move too many records to run automatically. Contact support to schedule a manual merge.",
       "confirmLabel": "Type \"{{name}}\" to confirm",
       "cancel": "Cancel",
       "confirmButton": "Merge organization",
@@ -7484,7 +7657,7 @@
       "progressTitle": "Merge in progress",
       "progressDescription": "This can take a few minutes.",
       "doneTitle": "Merge complete",
-      "resultSummary": "{{moved}} row(s) moved, {{dropped}} row(s) dropped",
+      "resultSummary": "Records moved: {{moved}}. Not kept: {{dropped}}.",
       "close": "Close",
       "failedTitle": "Merge failed",
       "retry": "Retry merge",
@@ -7580,7 +7753,8 @@
       "devices": "Devices"
     },
     "details": {
-      "title": "Site Information"
+      "title": "Site Information",
+      "readOnly": "You can view this site but not change it."
     },
     "address": {
       "title": "Address"
@@ -7602,6 +7776,8 @@
       "remove": "Remove policy assignment",
       "allOrgPolicies": "All policies for {{organization}}",
       "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level.",
+      "assignedToast": "“{{policy}}” is assigned to this site.",
+      "removedToast": "“{{policy}}” is no longer assigned to this site.",
       "appliedTitle": "Also applies here",
       "appliedHelp": "For most features the closest level wins. Open a device to see what is in effect on it, including policies assigned to that device alone.",
       "appliedEmpty": "No other configuration policies apply here.",
@@ -7711,15 +7887,16 @@
   },
   "siteList": {
     "title": "Sites",
-    "count": "{{filtered}} of {{total}} sites",
-    "searchPlaceholder": "Search sites",
+    "searchPlaceholder": "Search name, address or contact",
+    "searchWithOrganization": "Search name, organization, address or contact",
+    "removedDevices_one": "{{count}} removed",
+    "removedDevices_other": "{{count}} removed",
+    "viewRemovedDevicesAt": "view removed devices at {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} removed device still belongs to this site. Delete it permanently first.",
+    "deleteBlockedByRemoved_other": "{{count}} removed devices still belong to this site. Delete them permanently first.",
     "actions": {
       "add": "Add site",
-      "open": "Open",
-      "openSite": "Open {{name}}",
-      "rowMenu": "Actions for {{name}}",
-      "editSite": "Edit {{name}}",
-      "deleteSite": "Delete {{name}}"
+      "open": "Open"
     },
     "columns": {
       "timezone": "Timezone",
@@ -7900,7 +8077,7 @@
       "deleted": "Custom field deleted"
     },
     "title": "Custom Fields",
-    "description": "Define custom attributes to track additional information on devices.",
+    "description": "Define custom fields to track additional information on devices.",
     "searchPlaceholder": "Search fields...",
     "allTypes": "All Types",
     "allOrganizations": "All organizations",
@@ -7918,7 +8095,6 @@
       "addChoice": "Add Choice",
       "createField": "Create Field",
       "saveChanges": "Save Changes",
-      "deleting": "Deleting...",
       "deleteField": "Delete Field"
     },
     "errors": {
@@ -7935,7 +8111,7 @@
     },
     "empty": {
       "filtered": "No custom fields match your filters",
-      "none": "No custom fields defined yet. Add one to start tracking custom device attributes."
+      "none": "No custom fields defined yet. Add one to track more information on your devices."
     },
     "columns": {
       "key": "Key",
@@ -7972,7 +8148,7 @@
     "modal": {
       "addTitle": "Add Custom Field",
       "editTitle": "Edit Custom Field",
-      "addDescription": "Define a new custom attribute for devices.",
+      "addDescription": "Define a new custom field for devices.",
       "editDescription": "Update the custom field configuration."
     },
     "form": {
@@ -8001,8 +8177,7 @@
     },
     "delete": {
       "title": "Delete Custom Field",
-      "messagePrefix": "Are you sure you want to delete",
-      "messageSuffix": " This will remove the field definition and all stored values on devices."
+      "message": "Delete {{name}}? This removes the field and every value stored in it on devices."
     },
     "typeFilterLabel": "Field type"
   },
@@ -8087,7 +8262,7 @@
       "invite": "Invite user",
       "resendInvite": "Resend invite",
       "manageMobileDevices": "Manage this user's mobile devices",
-      "devices": "Devices",
+      "mobileDevices": "Mobile devices",
       "resetMfa": "Reset MFA"
     },
     "searchLabel": "Search users",
@@ -8097,6 +8272,12 @@
       "all": "All sites",
       "count_one": "{{count}} site",
       "count_other": "{{count}} sites"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organization",
+      "count_other": "{{count}} organizations",
+      "unnamed_one": "{{count}} that is not in your list",
+      "unnamed_other": "{{count}} that are not in your list"
     },
     "columns": {
       "siteAccess": "Site access",
@@ -8108,8 +8289,7 @@
     "status": {
       "active": "Active",
       "invited": "Invited",
-      "suspended": "Suspended",
-      "pending": "Pending"
+      "disabled": "Disabled"
     },
     "mfaStatus": {
       "enrolled": "Enrolled",
@@ -8134,9 +8314,7 @@
     "never": "Never",
     "actions": {
       "tryAgain": "Try again",
-      "saveChanges": "Save changes",
-      "removing": "Removing...",
-      "resetting": "Resetting..."
+      "saveChanges": "Save changes"
     },
     "errors": {
       "fetchUsers": "Failed to fetch users",
@@ -8164,8 +8342,7 @@
     },
     "remove": {
       "title": "Remove User",
-      "messagePrefix": "Are you sure you want to remove",
-      "messageSuffix": " They will lose access immediately."
+      "message": "Remove {{name}} ({{email}})? They lose access immediately."
     },
     "toasts": {
       "noInviteLink": "{{email}} was not sent an invitation: no invite link could be created. Resend the invite later.",
@@ -8182,8 +8359,7 @@
     },
     "resetMfa": {
       "title": "Reset MFA?",
-      "messagePrefix": "This removes the second factor for",
-      "messageSuffix": " They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
+      "message": "This removes the second factor for {{name}} ({{email}}). They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
       "confirm": "Reset MFA"
     }
   },
@@ -8251,6 +8427,8 @@
     "title": "Variables",
     "description": "Define a value once — a vendor site token, an internal repo URL — and reference it from scripts instead of hardcoding it per customer.",
     "loading": "Loading variables…",
+    "valueUnreadable": "The stored value cannot be read. Enter it again.",
+    "replacedByOwn": "Not used for {{organization}}, which has its own value.",
     "actions": {
       "add": "New variable",
       "save": "Save",
@@ -8275,13 +8453,14 @@
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "Available to every customer you manage.",
-      "thisOrg": "This organization"
+      "thisOrg": "This organization",
+      "oneOrg": "One organization"
     },
     "issues": {
       "key": "Enter a key of lowercase letters, digits and underscores, starting with a letter.",
       "value": "Enter a value.",
       "unsecret": "Enter a replacement value to stop treating this variable as a secret.",
-      "org": "Select an organization before creating an organization-scoped variable."
+      "org": "Choose the organization the variable is for."
     },
     "empty": {
       "title": "No variables yet",
@@ -8302,6 +8481,7 @@
     },
     "toasts": {
       "saved": "Variable saved",
+      "savedForOrg": "Variable saved for {{organization}}. Select that organization to see it in the list.",
       "saveFailed": "Could not save the variable",
       "deleted": "Variable deleted",
       "deleteFailed": "Could not delete the variable"
@@ -8477,6 +8657,7 @@
     "description": "The people your team reaches at this customer. One contact can be pinned to a site or belong to the organization as a whole.",
     "organizationLevel": "Organization",
     "unknownSite": "Site unavailable",
+    "objectPlural": "contacts",
     "empty": "No contacts yet. Add one, or import a CSV from your previous tool.",
     "loading": "Loading contacts…",
     "deleteTitle": "Delete contact?",
@@ -8716,9 +8897,14 @@
     "newName": "New work type",
     "create": "Add work type",
     "archive": "Archive",
+    "archiveTitle": "Archive work type?",
+    "archiveMessage": "“{{name}}” can no longer be chosen for time entries, and ticket categories that have it as their default lose that default. Existing time entries keep it. Restoring it later does not bring the category defaults back.",
     "archived": "Archived",
+    "archivedToast": "“{{name}}” is archived.",
     "archivedClearedDefaults_one": "Archived. Cleared as the default on {{count}} category.",
     "archivedClearedDefaults_other": "Archived. Cleared as the default on {{count}} categories.",
+    "restore": "Restore",
+    "restored": "“{{name}}” is restored.",
     "saveError": "Could not save the work type. Please try again.",
     "saveSuccess": "Work type saved.",
     "nameTaken": "A work type with this name already exists.",
@@ -8971,6 +9157,7 @@
     "graceWarning": "Expired {{expiresAt}} — grace until {{graceUntil}}",
     "noExpiry": "Never",
     "noLimits": "—",
+    "noCap": "No limit",
     "reason": "Reason: {{reason}}",
     "features": {
       "onboarding_supervisor": {
@@ -9030,6 +9217,7 @@
     "reorderFailed": "Could not save the new order. Try again.",
     "dragHandle": "Drag to reorder {{name}}, or press the up or down arrow key to move it.",
     "readOnly": "You can view this rule but not change it.",
+    "readOnlyNotice": "Changing routing rules requires permission to edit tickets. You have view-only access.",
     "chips": {
       "add": "Add",
       "remove": "Remove {{value}}"
@@ -9065,7 +9253,6 @@
     "drawer": {
       "titleCreate": "New routing rule",
       "titleEdit": "Edit routing rule",
-      "close": "Close",
       "owner": "Owner",
       "ownerOrg": "This organization only",
       "ownerPartner": "All organizations (partner-wide)",
@@ -9142,6 +9329,9 @@
       "description": "Every new ticket created from inbound email is assigned to this person when no routing rule assigns it. If they cannot access the ticket's organization, the ticket stays unassigned.",
       "label": "Default assignee",
       "unavailable": "Unavailable user",
+      "nameNotShown": "A person is chosen (name not shown)",
+      "changeNeedsPartnerWide": "Changing the default assignee requires full partner org access.",
+      "changeNeedsPermission": "You do not have permission to change the default assignee.",
       "saveFailed": "Could not save the fallback assignee. Try again.",
       "saved": "Fallback assignee saved",
       "loadFailed": "Could not load the fallback assignee."

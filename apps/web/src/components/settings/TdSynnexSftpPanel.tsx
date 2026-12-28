@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Plug, RefreshCw, Search } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
@@ -101,6 +101,9 @@ function configFromStatus(status: SftpStatus | null): ConfigForm {
   };
 }
 
+/** Rows drawn for one search. */
+const SHOWN_PRODUCTS = 50;
+
 function toNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined || value === '') return null;
   const parsed = typeof value === 'number' ? value : Number(value);
@@ -128,7 +131,10 @@ function TdSynnexSftpPanel() {
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [products, setProducts] = useState<SftpProduct[]>([]);
-  const [searched, setSearched] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  // The text the shown answer is for; null until the first search.
+  const [searchedTerm, setSearchedTerm] = useState<string | null>(null);
+  const searchSeq = useRef(0);
 
   // `quiet` refreshes only the status beside a form that is already filled: it
   // keeps unsaved edits, and a failure leaves what was read before.
@@ -162,11 +168,21 @@ function TdSynnexSftpPanel() {
 
   useEffect(() => { void loadStatus(); }, [loadStatus]);
 
-  const loadProducts = useCallback(async (term: string) => {
+  const loadProducts = useCallback(async (rawTerm: string) => {
+    const seq = ++searchSeq.current;
+    const term = rawTerm.trim();
+    if (!term) {
+      // The server answers an empty search with no rows: say what to type.
+      setProducts([]);
+      setHasMore(false);
+      setSearchedTerm('');
+      setSearching(false);
+      return;
+    }
     setSearching(true);
     try {
-      const params = new URLSearchParams({ limit: '50', offset: '0' });
-      if (term.trim()) params.set('q', term.trim());
+      // One row more than is shown: the answer has no total.
+      const params = new URLSearchParams({ limit: String(SHOWN_PRODUCTS + 1), offset: '0', q: term });
       const res = await fetchWithAuth(`/catalog/distributors/td-synnex-sftp/products?${params.toString()}`);
       if (res.status === 401) {
         UNAUTHORIZED();
@@ -181,17 +197,23 @@ function TdSynnexSftpPanel() {
       if (isApiFailure(body, res.status)) {
         throw new Error(extractApiError(body, t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed')));
       }
-      setProducts(body?.data ?? []);
-      setSearched(true);
+      const rows = body.data ?? [];
+      // Nothing found: a sync may have loaded the file since the page was opened.
+      if (rows.length === 0) await loadStatus(true);
+      if (seq !== searchSeq.current) return;
+      setProducts(rows.slice(0, SHOWN_PRODUCTS));
+      setHasMore(rows.length > SHOWN_PRODUCTS);
+      setSearchedTerm(term);
     } catch (err) {
+      if (seq !== searchSeq.current) return;
       showToast({
         message: err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSearchFailed'),
         type: 'error',
       });
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
-  }, []);
+  }, [loadStatus]);
 
   const connectionLabel = useMemo(() => {
     // The service persists 'ok' / 'error' (not the EC panel's 'success'/'failed').
@@ -602,11 +624,20 @@ function TdSynnexSftpPanel() {
                 })}
               </tbody>
             </table>
+            {hasMore && (
+              <p className="px-2 py-2 text-xs text-muted-foreground" data-testid="td-synnex-sftp-products-more">
+                {t('tdSynnexSftpPanel.onlyFirstMatchesShown', { limit: SHOWN_PRODUCTS })}
+              </p>
+            )}
           </div>
         ) : (
-          searched && !searching && (
-            <p className="text-sm text-muted-foreground" data-testid="td-synnex-sftp-products-empty">
-              {t('tdSynnexSftpPanel.noPriceRowsYetRunASyncOnceTDSYNNEXHasGeneratedTheFile')}
+          searchedTerm !== null && !searching && (
+            <p className="break-words text-sm text-muted-foreground" data-testid="td-synnex-sftp-products-empty">
+              {searchedTerm === ''
+                ? t('tdSynnexSftpPanel.typeToSearchThePriceFile')
+                : (status?.lastRowCount ?? 0) > 0
+                  ? t('tdSynnexSftpPanel.noProductMatches', { term: searchedTerm })
+                  : t('tdSynnexSftpPanel.noPriceRowsYetRunASyncOnceTDSYNNEXHasGeneratedTheFile')}
             </p>
           )
         )}

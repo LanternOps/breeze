@@ -1,8 +1,6 @@
 components/admin/ThirdPartyCatalog.tsx
 components/ai-risk/RejectionDenialLog.tsx
-components/aiAgents/FixMemoryPage.tsx
 components/automations/AutomationList.tsx
-components/backup/BackupJobList.tsx
 components/backup/HypervDashboard.tsx
 components/backup/MssqlDashboard.tsx
 components/backup/RecoveryBootstrapTab.tsx
@@ -22,7 +20,6 @@ components/integrations/HuntressIntegration.tsx
 components/integrations/Pax8Integration.tsx
 components/logs/LogSearch.tsx
 components/partner/PartnerDashboard.tsx
-components/patches/PatchList.tsx
 components/patches/UpdateRingList.tsx
 components/psa/PsaConnectionList.tsx
 components/psa/PsaTicketList.tsx
@@ -34,12 +31,8 @@ components/remote/ScheduledTasks.tsx
 components/remote/ServicesManager.tsx
 components/remote/SessionHistory.tsx
 components/scripts/ExecutionHistory.tsx
-components/scripts/ScriptList.tsx
-components/security/AdminAuditPage.tsx
 components/security/HuntressIncidentList.tsx
 components/security/S1ThreatList.tsx
-components/security/ThreatList.tsx
-components/security/VulnerabilitiesPage.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/AccessReviewList.tsx
 components/settings/ApiKeyList.tsx
@@ -47,11 +40,9 @@ components/settings/CatalogItemsTab.tsx
 components/settings/CustomFieldsPage.tsx
 components/settings/OrgRemoteAccessSettings.tsx
 components/settings/RoleManager.tsx
-components/settings/SiteList.tsx
 components/settings/SsoProviderList.tsx
 components/settings/TdSynnexCatalogPanel.tsx
 components/settings/TdSynnexSftpPanel.tsx
 components/settings/TenantVariablesPage.tsx
 components/settings/UserList.tsx
-components/software/SoftwareInventory.tsx
 components/webhooks/WebhookList.tsx

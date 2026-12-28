@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
@@ -8,7 +8,8 @@ import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import type { MigrationWindowOpenStepUpResource } from '@breeze/shared';
 import { PARTNER_WIDE, mappedOrgIds, type ImportSourceDetail, type MigrationWindow } from './ticketImportApi';
-import { Notice, Panel, buttonPrimary, buttonSecondary, formatCount, importFriendly, inputClass, labelClass } from './importUi';
+import { formatNumber } from '../../lib/i18n/format';
+import { Notice, OrgNames, Panel, buttonPrimary, buttonSecondary, importFriendly, inputClass, labelClass } from './importUi';
 
 /**
  * Step 5, Window (#8313 W6; spec 2026-10-19 §5.11 step 5; windows spec
@@ -206,9 +207,11 @@ export default function WindowStep({ source, openWindow, otherOpenWindow, partne
     return (
       <Panel title={t('window.title')} testId="ticket-import-window">
         <Notice tone="success" testId="ticket-import-window-open">
-          {t('window.isOpen', { ends: formatDateTime(openWindow.endsAt), rate: formatCount(openWindow.writesPerHour) })}
+          {t('window.isOpen', { ends: formatDateTime(openWindow.endsAt), rate: formatNumber(openWindow.writesPerHour) })}
         </Notice>
-        <p className="mt-3 text-sm">{t('window.orgs', { list: openWindow.orgIds.map(nameOfOrg).join(', ') })}</p>
+        <p className="mt-3 text-sm">
+          <Trans t={t} i18nKey="window.orgs" components={{ orgList: <OrgNames orgIds={openWindow.orgIds} nameOf={nameOfOrg} /> }} />
+        </p>
         <button type="button" className={`${buttonPrimary} mt-4`} onClick={onContinue} data-testid="ticket-import-window-continue">
           {t('common.continue')}
         </button>
@@ -234,7 +237,7 @@ export default function WindowStep({ source, openWindow, otherOpenWindow, partne
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
         <div className="sm:col-span-2">
           <p className={labelClass}>{t('window.orgsLabel')}</p>
-          <p className="mt-1 text-sm" data-testid="ticket-import-window-orgs">{orgIds.map(nameOfOrg).join(', ') || '—'}</p>
+          <p className="mt-1 text-sm" data-testid="ticket-import-window-orgs">{orgIds.length > 0 ? <OrgNames orgIds={orgIds} nameOf={nameOfOrg} /> : '—'}</p>
         </div>
         <label className={labelClass}>
           {t('window.endsAt')}

@@ -20,7 +20,7 @@
       "workingHere": "Trabajando aquí",
       "workingHereLabel": "Trabajando en {{orgName}}",
       "scopeLine": "Trabajando en {{currentOrg}} · este registro es {{orgName}}",
-      "created": "Cliente desde {{date}}"
+      "created": "Agregada el {{date}}"
     },
     "actions": {
       "workHere": "Trabajar en esta organización",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Cuenta",
-        "invoices": "Facturas pendientes"
+        "invoices": "Facturas pendientes",
+        "invoicesFailed": "No se pudo cargar el importe"
       }
     },
     "archived": {
@@ -190,8 +191,7 @@
       },
       "newTicket": "Nuevo ticket",
       "loadFailed": "Los tickets no se pudieron cargar.",
-      "forbidden": "No tiene permiso para ver tickets.",
-      "truncated": "Mostrando {{shown}} de {{total}} tickets."
+      "forbidden": "No tiene permiso para ver tickets."
     },
     "billing": {
       "sections": {
@@ -715,7 +715,7 @@
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organizaciones)",
     "partnerOption_one": "{{id}}… ({{count}} organización)",
-    "partnerScopeHint": "Se muestran las cuentas de un solo socio; los totales de abajo corresponden únicamente a este socio",
+    "partnerScopeHint": "Se muestran las organizaciones de un solo socio; los totales de abajo corresponden únicamente a este socio",
     "title": "Organizaciones",
     "description": "Cada cliente, lo que aún le falta y lo que está abierto.",
     "loading": "Cargando organizaciones…",
@@ -749,8 +749,8 @@
     "sort": { "label": "Ordenar", "manual": "Orden manual", "name": "De la A a la Z", "tickets": "Tickets abiertos" },
     "columns": { "organization": "Organización", "setup": "Configuración", "account": "Datos de la cuenta", "tickets": "Tickets abiertos", "actions": "Acciones de fila", "integrations": "Integraciones" },
     "band": {
-      "label": "Preparación de cuentas",
-      "all": "Cuentas",
+      "label": "Preparación de las organizaciones",
+      "all": "Organizaciones",
       "allSub": "{{trial}} en prueba · {{suspended}} suspendidas",
       "setupIncomplete": "Configuración incompleta",
       "accountMissing": "Faltan datos de la cuenta",
@@ -847,8 +847,8 @@
       "moved": "{{name}} se movió a la posición {{position}} de {{total}}"
     },
     "footer": {
-      "summary": "{{accounts}} cuentas activas · {{devices}} dispositivos",
-      "summaryWithTickets": "{{accounts}} cuentas activas · {{devices}} dispositivos · {{tickets}} tickets abiertos",
+      "summary": "{{organizations}} organizaciones activas · {{devices}} dispositivos",
+      "summaryWithTickets": "{{organizations}} organizaciones activas · {{devices}} dispositivos · {{tickets}} tickets abiertos",
       "manualHint": "Orden manual: arrastre una fila o use las flechas sobre su control."
     },
     "empty": {
@@ -884,8 +884,7 @@
       "fetchOrganizations": "No se han podido recuperar las organizaciones",
       "generic": "Se produjo un error",
       "saveOrder": "No se pudo guardar el orden de la organización",
-      "saveOrganization": "No se pudo guardar la organización",
-      "readiness": "No se pudo verificar la preparación de algunas organizaciones."
+      "saveOrganization": "No se pudo guardar la organización"
     },
     "unchecked": {
       "title_one": "No se pudo verificar {{count}} organización",
@@ -898,6 +897,8 @@
       "running": "{{loser}} todavía se está fusionando con {{survivor}}.",
       "done": "{{loser}} se fusionó con {{survivor}}.",
       "failed": "{{loser}} no se fusionó con {{survivor}}.",
+      "back": "{{loser}} vuelve a estar en la lista de organizaciones.",
+      "selectionMoved": "Su selección cambió a {{name}} durante la fusión.",
       "check": "Volver a comprobar",
       "notFound": "No se conoce el resultado de la fusión de {{loser}} con {{survivor}}: el servidor ya no tiene ningún registro de ella. Revise la lista de organizaciones a continuación."
     }

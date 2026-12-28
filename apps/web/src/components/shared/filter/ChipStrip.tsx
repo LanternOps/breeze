@@ -55,7 +55,7 @@ export function ChipStrip({
   };
 
   return (
-    <div className="relative flex min-w-0 flex-1 items-center">
+    <div className="relative flex min-w-0 flex-auto items-center">
       <div
         ref={ref}
         role="group"

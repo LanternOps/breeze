@@ -853,7 +853,9 @@ updateRingRoutes.get(
         // Catalog identity — the web's PatchList shows version/externalId as
         // the disambiguator when titles collide (#9533, #9930), same as GET /patches.
         externalId: patches.externalId,
+        packageId: identity.packageId,
         version: identity.version,
+        cveIds: patches.cveIds,
         severity: effectiveSeveritySql,
         severitySource: effectiveSeveritySourceSql,
         category: effectiveCategorySql,

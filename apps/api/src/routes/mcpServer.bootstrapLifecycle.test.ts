@@ -464,20 +464,20 @@ describe('bootstrap Tier 3 interactive-approval boundary', () => {
 // ---------------------------------------------------------------------------
 
 describe('bootstrap tool RBAC (MCP-OAUTH-11)', () => {
-  it('send_deployment_invites: low-priv member (no devices.write) is DENIED even with execute-admin OFF + tool allowlisted', async () => {
+  it('send_deployment_invites: member without organizations.write is DENIED even with execute-admin OFF + tool allowlisted', async () => {
     const body = await dispatchBootstrap('send_deployment_invites', {
-      perms: [{ resource: 'devices', action: 'read' }],
+      perms: [{ resource: 'devices', action: 'write' }],
     });
     expect(body.error?.code).toBe(-32603);
-    expect(body.error?.message).toContain('devices.write');
+    expect(body.error?.message).toContain('organizations.write');
     // Reject precedes ledger: no ledger row, handler never ran.
     expect(mocks.ledgerBegin).not.toHaveBeenCalled();
     expect(mocks.sendHandler).not.toHaveBeenCalled();
   });
 
-  it('send_deployment_invites: role WITH devices.write succeeds', async () => {
+  it('send_deployment_invites: role WITH organizations.write succeeds', async () => {
     const body = await dispatchBootstrap('send_deployment_invites', {
-      perms: [{ resource: 'devices', action: 'write' }],
+      perms: [{ resource: 'organizations', action: 'write' }],
       args: { emails: ['a@b.com'] },
     });
     expect(body.error).toBeUndefined();

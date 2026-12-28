@@ -312,15 +312,18 @@ export interface SendQuoteOptions {
  *  - `no_email_service`   — email isn't configured on this server
  *  - `pdf_render_failed`  — the PDF attachment couldn't be generated
  *  - `send_failed`        — the transport itself rejected/failed the message
+ *  - `send_unconfirmed`   — the server stopped during the email step, so nobody
+ *    knows whether the email went out
  *  On a DRAFT, only:
- *  - `schedule_failed`    — a scheduled send was rejected at fire time; nothing
- *    was sent and the quote is still a draft. */
+ *  - `schedule_failed`    — a scheduled send was rejected at fire time or never
+ *    ran; nothing was sent and the quote is still a draft. */
 export type QuoteSendEmailReason =
   | 'no_billing_contact'
   | 'no_email_service'
   | 'pdf_render_failed'
   | 'send_failed'
-  | 'schedule_failed';
+  | 'schedule_failed'
+  | 'send_unconfirmed';
 
 /** Issue + send a draft quote (POST /quotes/:id/send). Gated server-side on
  *  quotes:send. Only non-empty / non-default fields are POSTed, so a bare

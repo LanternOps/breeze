@@ -23,6 +23,10 @@ describe('entityHref', () => {
     ['flow', '/flows/x-1'],
     ['incident', '/incidents/x-1'],
     ['script', '/scripts/x-1'],
+    ['contract', '/contracts/x-1'],
+    ['quote', '/billing/quotes/x-1'],
+    ['invoice', '/billing/invoices/x-1'],
+    ['agreementTemplate', '/agreements/templates/x-1'],
     // No record of its own: the page where channels are set up.
     ['notificationChannel', '/alerts/delivery'],
   ])('maps %s to %s', (kind, href) => {

@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiOperatorTaskListItemDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import OperatorTaskList from './OperatorTaskList';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -27,7 +28,10 @@ function item(id: string, overrides: Partial<AiOperatorTaskListItemDto> = {}): A
   };
 }
 
-beforeEach(() => fetchMock.mockReset());
+beforeEach(() => {
+  fetchMock.mockReset();
+  window.location.hash = '';
+});
 afterEach(() => vi.clearAllMocks());
 
 describe('OperatorTaskList', () => {
@@ -69,5 +73,224 @@ describe('OperatorTaskList', () => {
     fetchMock.mockResolvedValueOnce(json({ data: 'nope' }));
     render(<OperatorTaskList />);
     await waitFor(() => expect(screen.getByTestId('operator-task-list-error')).toBeInTheDocument());
+  });
+});
+
+describe('OperatorTaskList rows', () => {
+  it('names and links the device and the agent, and says what the task waits for', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [
+      item('t1', { target: { deviceId: 'd1', label: 'WKS-042', detachedAt: null, detachedReason: null } }),
+      item('t2', { state: 'completed', waitReason: null, target: { deviceId: null, label: 'Dana Example', detachedAt: null, detachedReason: null } }),
+    ], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const first = await screen.findByTestId('operator-task-list-item-t1');
+    expect(within(first).getByRole('link', { name: 'WKS-042' })).toHaveAttribute('href', '/devices/d1');
+    expect(within(first).getByRole('link', { name: 'Helpdesk' })).toHaveAttribute('href', '/settings/ai-agents#agent=a');
+    expect(first).toHaveTextContent('Waiting on: Approval');
+    // Links beside each other, never one inside the other.
+    expect(first.querySelector('a a')).toBeNull();
+
+    const second = screen.getByTestId('operator-task-list-item-t2');
+    expect(second).toHaveTextContent('Dana Example');
+    expect(within(second).queryByRole('link', { name: 'Dana Example' })).not.toBeInTheDocument();
+    expect(second).not.toHaveTextContent('Waiting on');
+  });
+});
+
+describe('OperatorTaskList device without a stored name', () => {
+  it('links it with a word, not with its id', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [
+      item('t1', { target: { deviceId: 'd1', label: null, detachedAt: null, detachedReason: null } }),
+    ], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const row = await screen.findByTestId('operator-task-list-item-t1');
+    expect(within(row).getByRole('link', { name: 'Device' })).toHaveAttribute('href', '/devices/d1');
+    expect(row).not.toHaveTextContent('d1');
+  });
+});
+
+describe('OperatorTaskList organization', () => {
+  it('names and links the organization of a task, and leaves an unknown one out', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never });
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1'), item('t2', { orgId: 'org-9' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const first = await screen.findByTestId('operator-task-list-item-t1');
+    expect(within(first).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByTestId('operator-task-list-item-t2')).not.toHaveTextContent('org-9');
+  });
+});
+
+describe('OperatorTaskList state filter', () => {
+  const choose = (value: string) => fireEvent.change(screen.getByTestId('operator-task-list-state'), { target: { value } });
+  const lastUrl = () => String(fetchMock.mock.calls.at(-1)![0]);
+
+  it('asks the server for the chosen state, keeps it in the address beside the open tab, and pages with it', async () => {
+    window.location.hash = '#tab=tasks';
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1'), item('t2', { state: 'completed' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await screen.findByTestId('operator-task-list-row-t2');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: 'CUR1' }));
+    choose('waiting');
+    await waitFor(() => expect(screen.queryByTestId('operator-task-list-row-t2')).not.toBeInTheDocument());
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25&state=waiting');
+    expect(window.location.hash).toBe('#tab=tasks&state=waiting');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t3')], nextCursor: null }));
+    fireEvent.click(await screen.findByTestId('operator-task-list-more'));
+    await screen.findByTestId('operator-task-list-row-t3');
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25&cursor=CUR1&state=waiting');
+  });
+
+  it('opens with the state a link names, and with every task when it names none that exists', async () => {
+    window.location.hash = '#state=failed';
+    fetchMock.mockResolvedValue(json({ data: [], nextCursor: null }));
+    const { unmount } = render(<OperatorTaskList />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(lastUrl()).toContain('state=failed');
+    expect(screen.getByTestId('operator-task-list-state')).toHaveValue('failed');
+    unmount();
+    window.location.hash = '#state=nonsense';
+    render(<OperatorTaskList />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
+  });
+
+  it('says that no task matches, not that there are none, and shows all again', async () => {
+    window.location.hash = '#state=failed';
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const clear = await screen.findByTestId('operator-task-list-no-match-clear-filters');
+    expect(screen.queryByTestId('operator-task-list-empty')).not.toBeInTheDocument();
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    fireEvent.click(clear);
+    expect(await screen.findByTestId('operator-task-list-row-t1')).toBeInTheDocument();
+    expect(window.location.hash).not.toContain('state');
+  });
+
+  it('drops the answer for the previous state', async () => {
+    let answer!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    render(<OperatorTaskList />);
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'failed' })], nextCursor: null }));
+    choose('failed');
+    await screen.findByTestId('operator-task-list-row-t1');
+    await act(async () => answer(json({ data: [item('t2')], nextCursor: null })));
+    expect(screen.queryByTestId('operator-task-list-row-t2')).not.toBeInTheDocument();
+  });
+});
+
+describe('OperatorTaskList live updates', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+  const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+  const tick = async () => { await act(async () => { vi.advanceTimersByTime(10_000); }); await settle(); };
+
+  it('reads the list again while a task is not finished, and stops once all are', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toHaveTextContent('Running');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'completed', waitReason: null })], nextCursor: null }));
+    await tick();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toHaveTextContent('Completed');
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks for new tasks at a slower pace when none is unfinished, also when there are none yet', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'completed', waitReason: null })], nextCursor: null }));
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await tick();
+    await tick();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toBeInTheDocument();
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t2', { state: 'running' })], nextCursor: null }));
+    await tick(); await tick(); await tick();
+    expect(screen.getByTestId('operator-task-list-item-t2')).toHaveTextContent('Running');
+  });
+
+  it('goes on updating after the state is changed while more tasks were loading', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: 'CUR1' }));
+    render(<OperatorTaskList />);
+    await settle();
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => {}));
+    fireEvent.click(screen.getByTestId('operator-task-list-more'));
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: 'CUR1' }));
+    fireEvent.change(screen.getByTestId('operator-task-list-state'), { target: { value: 'waiting' } });
+    await settle();
+    expect(screen.getByTestId('operator-task-list-more')).toBeEnabled();
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t4')], nextCursor: null }));
+    await tick();
+    expect(screen.getByTestId('operator-task-list-item-t4')).toBeInTheDocument();
+  });
+
+  it('lets a slow update finish instead of starting over at every tick', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    let answer!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await tick();
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    answer(json({ data: [item('t1', { state: 'completed', waitReason: null })], nextCursor: null }));
+    await settle();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toHaveTextContent('Completed');
+  });
+
+  it('does not read while it is behind another tab of the page', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList active={false} />);
+    await settle();
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read while the browser tab is hidden', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the rows and says how old they are when an update fails, until one works again', async () => {
+    vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    fetchMock.mockResolvedValueOnce(json({ error: 'x' }, 500));
+    await tick();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toBeInTheDocument();
+    const note = screen.getByTestId('operator-task-list-refresh-failed');
+    expect(note).toHaveTextContent('could not be updated');
+    expect(note).toHaveTextContent('2026');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    fireEvent.click(screen.getByTestId('operator-task-list-refresh-retry'));
+    await settle();
+    expect(screen.queryByTestId('operator-task-list-refresh-failed')).not.toBeInTheDocument();
+  });
+
+  it('keeps the pages that were loaded', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: 'CUR1' }))
+      .mockResolvedValueOnce(json({ data: [item('t2')], nextCursor: 'CUR2' }));
+    render(<OperatorTaskList />);
+    await settle();
+    fireEvent.click(screen.getByTestId('operator-task-list-more'));
+    await settle();
+    fetchMock
+      .mockResolvedValueOnce(json({ data: [item('t0', { state: 'running' })], nextCursor: 'CURA' }))
+      .mockResolvedValueOnce(json({ data: [item('t1'), item('t2')], nextCursor: 'CURB' }));
+    await tick();
+    expect(['t0', 't1', 't2'].map((id) => screen.queryByTestId(`operator-task-list-item-${id}`) !== null)).toEqual([true, true, true]);
+    expect(String(fetchMock.mock.calls[3]![0])).toContain('cursor=CURA');
+    expect(screen.getByTestId('operator-task-list-more')).toBeInTheDocument();
   });
 });

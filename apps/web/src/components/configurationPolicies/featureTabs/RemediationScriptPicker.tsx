@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { X, Search, FileCode, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Dialog } from "@/components/shared/Dialog";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
@@ -135,17 +136,19 @@ export default function RemediationScriptPicker({
     });
     onClose();
   };
-  if (!isOpen) return null;
   return (
-    <div
-      data-feature-dirty-ignore
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8"
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      title={i18n.t("policies:configurationPolicies.featureTabs.remediationScriptPicker.selectRemediationScript")}
+      labelledBy="remediation-script-picker-title"
+      maxWidth="2xl"
+      className="flex max-h-[80vh] flex-col overflow-hidden"
     >
-      <div className="w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-lg border bg-card shadow-lg flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between border-b px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold">
+            <h2 id="remediation-script-picker-title" className="text-lg font-semibold">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.remediationScriptPicker.selectRemediationScript",
               )}
@@ -159,6 +162,7 @@ export default function RemediationScriptPicker({
           <button
             type="button"
             onClick={onClose}
+            aria-label={i18n.t("common:actions.close")}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
           >
             <X className="h-5 w-5" />
@@ -287,7 +291,6 @@ export default function RemediationScriptPicker({
             {i18n.t("common:actions.cancel")}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

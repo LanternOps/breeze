@@ -133,8 +133,8 @@ export const listPax8Orders = (orgId: string) =>
   fetchWithAuth(`/pax8/orders?orgId=${encodeURIComponent(orgId)}`);
 export const getPax8Order = (orderId: string) =>
   fetchWithAuth(`/pax8/orders/${encodeURIComponent(orderId)}`);
-export const listPax8Subscriptions = (orgId: string) =>
-  fetchWithAuth(`/pax8/subscriptions?orgId=${encodeURIComponent(orgId)}&limit=100`);
+export const listPax8Subscriptions = (orgId: string, page = 1) =>
+  fetchWithAuth(`/pax8/subscriptions?orgId=${encodeURIComponent(orgId)}&limit=100&page=${page}`);
 export const getProvisionDetails = (productId: string) =>
   fetchWithAuth(`/pax8/products/${encodeURIComponent(productId)}/provision-details`);
 export const getProductDependencies = (productId: string) =>

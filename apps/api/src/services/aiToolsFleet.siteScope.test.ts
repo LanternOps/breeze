@@ -878,6 +878,7 @@ describe('manage_maintenance_windows — site-axis read scoping (#3654)', () => 
     expect(body.count).toBe(1);
     expect(raw).not.toContain('site-FORBIDDEN');
     expect(body.activeWindows[0]).not.toHaveProperty('siteIds');
+    expect(body.note).toMatch(/standalone windows.*suppress nothing/i); // #15483
   });
 
   it('narrows a spanning window to the caller\u2019s own sites on get', async () => {

@@ -423,7 +423,7 @@ describe('DevicesPage: the choices of the filter bar that cannot be read', () =>
       fireEvent.click(retry);
       fireEvent.click(retry);
       await waitFor(() => expect(reads()).toEqual([path]));
-      expect(retry).toHaveFocus();
+      await waitFor(() => expect(retry).toHaveFocus());
       await act(async () => { answer(); });
       await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull());
       expect(options()[option]).toHaveLength(1);
@@ -541,9 +541,8 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(shortLabel).toHaveClass('xl:hidden');
     expect(fullLabel).toHaveClass('hidden', 'xl:inline');
     expect(fullLabel).not.toHaveClass('sm:inline');
-    const titleBlock = screen.getByTestId('devices-heading').parentElement!;
-    expect(titleBlock).toHaveClass('min-w-0', 'flex-1');
-    expect(importButton.parentElement).toHaveClass('shrink-0');
+    // PageHeader wraps the actions beside the title.
+    expect(importButton.parentElement).toHaveClass('flex-wrap');
   });
 
   // #14309: POST /devices/manual, POST /devices/network and both custom-field
@@ -665,6 +664,22 @@ describe('DevicesPage — device_list_v2 on', () => {
       await listView.props!.onMatchingTargets!('reboot', { deviceIds: [DEV_1, OFF_PAGE], knownRows: [row] });
     });
     expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1, OFF_PAGE], 'reboot');
+  });
+
+  it('an "all matching" reboot that already waits on one device never shown does not name it by its id', async () => {
+    vi.mocked(sendBulkCommand).mockResolvedValueOnce({
+      commands: [], failed: [], skipped: [{ deviceId: OFF_PAGE, code: 'ALREADY_PENDING', commandId: 'c1' }],
+    } as never);
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('reboot', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: "A reboot is already waiting for 1 device; you can cancel it under Queued actions on the device's Overview tab.",
+    });
   });
 
   // #13204: the list's matching confirm carries the BitLocker box; its answer

@@ -41,7 +41,6 @@ export class FlowEditorPage extends BasePage {
 
   // ── list + tab strip ──────────────────────────────────────────────────────
   newButton() { return this.page.getByTestId('flows-new'); }
-  previewTag() { return this.page.getByTestId('flows-preview-tag'); }
   flowRow(id: string) { return this.page.getByTestId(`flow-row-${id}`); }
   tabFlows() { return this.page.getByTestId('automations-tab-flows'); }
   tabJobs() { return this.page.getByTestId('automations-tab-jobs'); }

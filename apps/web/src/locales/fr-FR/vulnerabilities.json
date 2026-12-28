@@ -51,9 +51,9 @@
       "devices_other": "Appareils ({{count}} constats)"
     },
     "selection": {
-      "selectAll": "Sélectionner tout",
-      "selectAllAria": "Sélectionner tous les constats",
-      "deselectAllAria": "Désélectionner tous les constats",
+      "selectAll": "Sélectionner tous les constats ouverts",
+      "selectAllAria": "Sélectionner tous les constats encore ouverts",
+      "deselectAllAria": "Désélectionner tous les constats ouverts",
       "selectFindingAria": "Sélectionner le constat sur {{deviceName}}",
       "selected": "{{count}} sélectionné",
       "selected_one": "{{count}} sélectionné",
@@ -84,6 +84,43 @@
       "accepted": "Accepté",
       "mitigated": "Atténué",
       "patched": "Correctif appliqué"
+    }
+  },
+  "outcome": {
+    "nothingScheduled": "Rien n’a été planifié",
+    "scheduled_one": "{{count}} installation planifiée pour {{findings}}",
+    "scheduled_other": "{{count}} installations planifiées pour {{findings}}",
+    "findings_one": "{{count}} constat",
+    "findings_other": "{{count}} constats",
+    "withQueued": "{{text}} ({{count}} déjà en file d’attente)",
+    "withSkipped": "{{text}} ; {{count}} ignorés : {{reasons}}",
+    "installsWait": "Chaque installation attend dans l’onglet Correctifs de son appareil.",
+    "openInstalls": "Ouvrir les installations de cet appareil",
+    "partialRemediate": "Arrêt après {{done}} constats sur {{total}}. Au moins {{scheduled}} ont été planifiés, peut-être aussi certains du lot en échec. Réessayer ne met pas en file une seconde installation lorsqu’il y en a déjà une.",
+    "partialAccepted": "Arrêt après {{done}} constats sur {{total}}. Au moins {{succeeded}} ont été acceptés ; les autres n’ont pas été traités. Rechargez la page avant de réessayer.",
+    "partialMitigated": "Arrêt après {{done}} constats sur {{total}}. Au moins {{succeeded}} ont été atténués ; les autres n’ont pas été traités. Rechargez la page avant de réessayer.",
+    "accepted": "{{count}} acceptés",
+    "mitigated": "{{count}} atténués",
+    "riskAccepted": "Risque accepté",
+    "markedMitigated": "Marqué comme atténué",
+    "reopened": "Constat rouvert",
+    "tooManyForTicket": "Sélectionnez au plus {{limit}} constats par ticket ({{count}} sélectionnés). Un ticket est créé par organisation ; diviser la demande créerait des doublons.",
+    "ticketsCreated_one": "Ticket créé",
+    "ticketsCreated_other": "{{count}} tickets créés (un par organisation)",
+    "skipReasons": {
+      "not_found": "constat introuvable",
+      "device_not_found": "appareil introuvable",
+      "site_access_denied": "accès au site refusé",
+      "org_access_denied": "accès à l’organisation refusé",
+      "not_open": "vulnérabilité non ouverte",
+      "no_available_patch": "aucun correctif disponible",
+      "patch_not_approved": "correctif non approuvé",
+      "queue_failed": "échec de la mise en file de l’installation",
+      "tenant_inactive": "organisation ou partenaire inactif",
+      "restore_point_policy_failed": "impossible de déterminer la politique de points de restauration du système",
+      "held_version": "version retenue",
+      "ticket_create_failed": "échec de la création du ticket",
+      "unknown": "inconnu"
     }
   },
   "kevBadge": {

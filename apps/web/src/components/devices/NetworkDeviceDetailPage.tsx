@@ -19,9 +19,11 @@ import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
 import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '../shared/OverflowTabs';
 import { assetTypeIcons } from '../discovery/assetTypeIcon';
-import { isWebPort, sortPorts } from '../discovery/portCatalog';
+import { findWebPages } from '@breeze/shared';
+import { sortPorts } from '../discovery/portCatalog';
 import { typeConfig, approvalStatusConfig } from '../discovery/DiscoveredAssetList';
 import type { NetworkDeviceDetailPageProps, Tab } from './networkDevice/types';
+import { latestSighting } from './networkDevice/lastSeen';
 import { useNetworkAsset } from './networkDevice/useNetworkAsset';
 import { IdentityCard } from './networkDevice/IdentityCard';
 import PhysicalPlacementCard from './PhysicalPlacementCard';
@@ -43,6 +45,8 @@ import { NetworkAssetSettingsModal } from './networkDevice/settings/NetworkAsset
 import { buildDetailHash, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
 import { usePageItemName } from '../layout/usePageItemName';
 
+const NOT_CHECKED = findWebPages(null);
+
 export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetailPageProps) {
   usePageHistory();
   const { t } = useTranslation('devices');
@@ -61,9 +65,10 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     fetchDevices,
   } = useNetworkAsset(assetId);
 
+  const monitoring = useAssetMonitoring(assetId);
   const {
     collection, snmpDevice, loaded: monitoringLoaded, loadError: monitoringError, reload: reloadMonitoring,
-  } = useAssetMonitoring(assetId);
+  } = monitoring;
   usePageItemName(asset ? asset.label || asset.hostname || asset.ip : undefined);
   const probeState = useAssetProbe({
     assetId,
@@ -88,7 +93,11 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     setSettingsSection(section);
   }, [setActiveTab, setSettingsSection]);
 
-  const switchTab = useCallback((tab: Tab) => goTo(tab, null), [goTo]);
+  const switchTab = useCallback((tab: Tab) => {
+    // The tab opens on what is collected now, not on what was when the page opened.
+    if (tab === 'monitoring' && activeTab !== 'monitoring') void reloadMonitoring();
+    goTo(tab, null);
+  }, [goTo, activeTab, reloadMonitoring]);
   const openSettings = useCallback((section: SettingsSection) => goTo(activeTab, section), [goTo, activeTab]);
   const closeSettings = useCallback(() => goTo(activeTab, null), [goTo, activeTab]);
 
@@ -171,9 +180,8 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
 
   const displayName = asset.label || asset.hostname || asset.ip;
   const openPorts = sortPorts(asset.openPorts ?? []);
-  // Page-level proxy entry point: default to the first scanned web-ish port,
-  // else 443 — so the action exists even when the scan recorded no ports.
-  const defaultWebPort = openPorts.find((p) => isWebPort(p.port, p.service));
+  const webPages = asset.webPages ?? NOT_CHECKED;
+  const lastSeenAt = latestSighting(asset.lastSeen, extras.reachability ?? null);
   const snmpData = asset.snmpData ?? {};
   const timezone = resolveAssetTimezone(extras.siteTimezone);
   const HealthCard = resolveHealthCard({ assetType: asset.type, collection, snmpEnabled: !!extras.snmpMonitoringEnabled });
@@ -263,7 +271,8 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         approvalMeta={approvalMeta}
         approvalLabel={approvalLabel}
         TypeIcon={TypeIcon}
-        defaultWebPort={defaultWebPort}
+        webPages={webPages}
+        lastSeenAt={lastSeenAt}
         suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
         devices={devices}
         devicesError={devicesError}
@@ -276,6 +285,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         asset={asset}
         reachability={extras.reachability ?? null}
         collection={collection}
+        timezone={timezone}
         onViewPorts={handleViewPorts}
       />
 
@@ -380,6 +390,9 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
             <OpenPortsSection
               sectionRef={portsSectionRef}
               openPorts={openPorts}
+              webPages={webPages.pages}
+              lastSeenAt={lastSeenAt}
+              timezone={timezone}
               assetId={asset.id}
               assetIp={asset.ip}
               suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
@@ -406,6 +419,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         >
           <MonitoringTab
             assetId={asset.id}
+            monitoring={monitoring}
             timezone={timezone}
             onOpenMonitoringSettings={() => openSettings('monitoring')}
           />
@@ -433,7 +447,11 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         onClose={closeSettings}
         // `background: true`: a save must not flip `loading` and swap the whole
         // page for the skeleton under an open modal.
-        onSaved={() => fetchAsset({ background: true })}
+        onSaved={(change) => {
+          // The health card, the top figures and the Monitoring tab show what was just saved.
+          if (change?.monitoring) void reloadMonitoring();
+          return fetchAsset({ background: true });
+        }}
         onAnnounce={announce}
       />
     </div>

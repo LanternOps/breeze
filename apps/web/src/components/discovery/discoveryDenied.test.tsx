@@ -10,6 +10,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // A role without the permission is told so: trying again would be refused again.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(() => undefined, { getState: () => ({ tokens: null }) }),
 }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => false }) }));

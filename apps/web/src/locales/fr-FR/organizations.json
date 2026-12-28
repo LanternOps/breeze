@@ -20,7 +20,7 @@
       "workingHere": "Vous travaillez ici",
       "workingHereLabel": "Vous travaillez dans {{orgName}}",
       "scopeLine": "Vous travaillez dans {{currentOrg}} · cette fiche est {{orgName}}",
-      "created": "Client depuis {{date}}"
+      "created": "Ajoutée le {{date}}"
     },
     "actions": {
       "workHere": "Travailler dans cette organisation",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Compte",
-        "invoices": "Factures impayées"
+        "invoices": "Factures impayées",
+        "invoicesFailed": "Impossible de charger le montant"
       }
     },
     "archived": {
@@ -190,8 +191,7 @@
       },
       "newTicket": "Nouveau ticket",
       "loadFailed": "Les tickets n’ont pas été chargés.",
-      "forbidden": "Vous n'avez pas l'autorisation de consulter les tickets.",
-      "truncated": "Affichage de {{shown}} tickets sur {{total}}."
+      "forbidden": "Vous n'avez pas l'autorisation de consulter les tickets."
     },
     "billing": {
       "sections": {
@@ -715,7 +715,7 @@
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organisations)",
     "partnerOption_one": "{{id}}… ({{count}} organisation)",
-    "partnerScopeHint": "Les comptes d’un seul partenaire sont affichés ; les totaux ci-dessous concernent uniquement ce partenaire",
+    "partnerScopeHint": "Les organisations d’un seul partenaire sont affichées ; les totaux ci-dessous concernent uniquement ce partenaire",
     "title": "Organisations",
     "description": "Chaque client, ce qu'il lui manque encore et ce qui est en cours.",
     "loading": "Chargement des organisations…",
@@ -749,8 +749,8 @@
     "sort": { "label": "Trier", "manual": "Ordre manuel", "name": "De A à Z", "tickets": "Tickets ouverts" },
     "columns": { "organization": "Organisation", "setup": "Configuration", "account": "Données du compte", "tickets": "Tickets ouverts", "actions": "Actions sur la ligne", "integrations": "Intégrations" },
     "band": {
-      "label": "Préparation des comptes",
-      "all": "Comptes",
+      "label": "Préparation des organisations",
+      "all": "Organisations",
       "allSub": "{{trial}} en essai · {{suspended}} suspendues",
       "setupIncomplete": "Configuration incomplète",
       "accountMissing": "Données du compte manquantes",
@@ -847,8 +847,8 @@
       "moved": "{{name}} déplacée en position {{position}} sur {{total}}"
     },
     "footer": {
-      "summary": "{{accounts}} comptes actifs · {{devices}} appareils",
-      "summaryWithTickets": "{{accounts}} comptes actifs · {{devices}} appareils · {{tickets}} tickets ouverts",
+      "summary": "{{organizations}} organisations actives · {{devices}} appareils",
+      "summaryWithTickets": "{{organizations}} organisations actives · {{devices}} appareils · {{tickets}} tickets ouverts",
       "manualHint": "Ordre manuel : faites glisser une ligne ou utilisez les flèches sur sa poignée."
     },
     "empty": {
@@ -884,8 +884,7 @@
       "fetchOrganizations": "Impossible de récupérer des organisations",
       "generic": "Une erreur s’est produite",
       "saveOrder": "Impossible d’enregistrer l’ordre organisationnel",
-      "saveOrganization": "Impossible d’enregistrer l’organisation",
-      "readiness": "Impossible de vérifier la préparation de certaines organisations."
+      "saveOrganization": "Impossible d’enregistrer l’organisation"
     },
     "unchecked": {
       "title_one": "{{count}} organisation n’a pas pu être vérifiée",
@@ -898,6 +897,8 @@
       "running": "La fusion de {{loser}} avec {{survivor}} est toujours en cours.",
       "done": "{{loser}} a été fusionnée avec {{survivor}}.",
       "failed": "{{loser}} n’a pas été fusionnée avec {{survivor}}.",
+      "back": "{{loser}} figure à nouveau dans la liste des organisations.",
+      "selectionMoved": "Votre sélection a basculé vers {{name}} pendant la fusion.",
       "check": "Vérifier à nouveau",
       "notFound": "Le résultat de la fusion de {{loser}} avec {{survivor}} n’est pas connu : le serveur n’en a plus aucune trace. Consultez la liste des organisations ci-dessous."
     }

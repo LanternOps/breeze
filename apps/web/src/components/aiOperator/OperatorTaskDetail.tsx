@@ -15,7 +15,6 @@ import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { EmptyState } from '../shared/EmptyState';
-import { cn } from '@/lib/utils';
 import type {
   AiOperatorOperationDispatchState,
   AiOperatorOperationResultState,
@@ -24,9 +23,14 @@ import type {
   AiOperatorTaskOriginKind,
   AiOperatorTaskOutcome,
   AiOperatorTaskPhase,
-  AiOperatorWaitReason,
 } from '@breeze/shared';
-import { taskStateLabel } from './operatorTaskLabels';
+import { usePermissions } from '@/lib/permissions';
+import { OrgNameLink } from '../aiAgents/OrgNameLink';
+import { EntityLink } from '../shared/EntityLink';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
+import { isTaskUnfinished, taskAgentHref, taskStateLabel, TASK_REFRESH_MS, waitReasonLabel } from './operatorTaskLabels';
 import { usePageItemName } from '../layout/usePageItemName';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
 import { useHashState } from '@/lib/useHashState';
@@ -43,6 +47,7 @@ import { readHashParam, writeHashParam } from './operatorHash';
  */
 const PANELS = ['steps', 'plan', 'events', 'accounts'] as const;
 type Panel = (typeof PANELS)[number];
+const TAB_PREFIX = 'task-panel-tab-';
 
 interface OperatorTaskDetailProps {
   taskId: string;
@@ -76,18 +81,6 @@ function phaseLabel(t: Translator, phase: AiOperatorTaskPhase): string {
     case 'verify': return t('operatorTaskDetail.phase.verify');
     case 'document': return t('operatorTaskDetail.phase.document');
     default: return phase;
-  }
-}
-
-function waitReasonLabel(t: Translator, reason: AiOperatorWaitReason): string {
-  switch (reason) {
-    case 'approval': return t('operatorTaskDetail.waitReason.approval');
-    case 'information': return t('operatorTaskDetail.waitReason.information');
-    case 'execution': return t('operatorTaskDetail.waitReason.execution');
-    case 'device': return t('operatorTaskDetail.waitReason.device');
-    case 'maintenance_window': return t('operatorTaskDetail.waitReason.maintenanceWindow');
-    case 'verification_window': return t('operatorTaskDetail.waitReason.verificationWindow');
-    default: return reason;
   }
 }
 
@@ -167,6 +160,10 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
   // OperatorTaskActivityFeed's `error` state shape.
   const [error, setError] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  // When the shown task was read, and whether an update failed since.
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const { can } = usePermissions();
   const [panel, setPanel] = useHashState<Panel>('steps', (hash) => {
     const v = readHashParam(hash, 'panel');
     return (PANELS as readonly string[]).includes(v ?? '') ? (v as Panel) : undefined;
@@ -180,6 +177,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
   // `load()`/`requestIdRef`/`mountedRef`.
   const requestIdRef = useRef(0);
   const mountedRef = useRef(true);
+  const updatingRef = useRef<string | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -187,35 +185,46 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
     };
   }, []);
 
-  const load = useCallback(async (id: string) => {
+  /** `silent`: an update of the shown task, which stays on screen when it fails. */
+  const load = useCallback(async (id: string, silent = false) => {
+    // One at a time: a slow update would otherwise be dropped at every tick.
+    if (silent && updatingRef.current === id) return;
+    updatingRef.current = silent ? id : null;
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
-    setLoading(true);
-    setError(false);
-    setNotFound(false);
+    const fail = () => (silent ? setRefreshFailed(true) : setError(true));
+    if (!silent) {
+      setLoading(true);
+      setError(false);
+      setNotFound(false);
+    }
     try {
       const response = await fetchWithAuth(`/ai/operator/tasks/${id}`);
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       if (response.status === 404) {
         setNotFound(true);
+        setTask(null);
         return;
       }
       if (!response.ok) {
-        setError(true);
+        fail();
         return;
       }
       const body = (await response.json()) as { data?: AiOperatorTaskDto };
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       if (!body.data) {
-        setError(true);
+        fail();
         return;
       }
       setTask(body.data);
+      setReadAt(new Date().toISOString());
+      setRefreshFailed(false);
     } catch (err) {
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       console.error('[operator-task-detail] load failed', id, err);
-      setError(true);
+      fail();
     } finally {
+      if (requestId === requestIdRef.current) updatingRef.current = null;
       if (mountedRef.current && requestId === requestIdRef.current) setLoading(false);
     }
   }, []);
@@ -223,6 +232,15 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
   useEffect(() => {
     void load(taskId);
   }, [taskId, load]);
+
+  const unfinished = task !== null && isTaskUnfinished(task.state);
+  useEffect(() => {
+    if (!unfinished) return undefined;
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') void load(taskId, true);
+    }, TASK_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [unfinished, taskId, load]);
 
   usePageItemName(task?.objective);
 
@@ -261,9 +279,12 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
 
   // A contact-targeted task (W06) has no inline device target; name its contact.
   const contactTarget = task.targets.find((x) => x.targetKind === 'contact');
-  const targetText = task.target.deviceId
-    ? (task.target.label ?? task.target.deviceId)
+  const target = task.target.deviceId
+    ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? t('common:labels.device')} />
     : contactTarget?.label ?? t('operatorTaskDetail.target.none');
+  const ticket = can('tickets', 'read')
+    ? task.targets.find((x) => x.targetKind === 'ticket' && x.ticketId && !x.detachedAt)
+    : undefined;
   const panelLabel = (p: Panel) => (p === 'steps'
     ? t('taskPanels.tabs.steps')
     : p === 'plan' ? t('taskPanels.tabs.plan')
@@ -277,22 +298,45 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-lg font-semibold">{task.objective}</p>
-        <p className="text-sm text-muted-foreground">
-          {t('operatorTaskDetail.agent', { name: task.agent.name })}
-        </p>
-      </div>
+      {refreshFailed && readAt && (
+        <ReadFailed
+          variant="warning"
+          message={t('operatorTaskDetail.refreshFailed', { time: formatDateTime(readAt) })}
+          onRetry={() => load(taskId, true)}
+          testId="operator-task-refresh-failed"
+          retryTestId="operator-task-refresh-retry"
+        />
+      )}
+      <PageHeader
+        title={task.objective}
+        description={(
+          <a href={taskAgentHref(task.agent.id)} className="text-sm underline underline-offset-4 decoration-border hover:decoration-current">
+            {t('operatorTaskDetail.agent', { name: task.agent.name })}
+          </a>
+        )}
+      />
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
         <div>
           <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.target.label')}</dt>
-          <dd data-testid="operator-task-target">{targetText}</dd>
+          <dd data-testid="operator-task-target">{target}</dd>
+        </div>
+        <div>
+          <dt className="text-xs uppercase text-muted-foreground">{t('common:labels.organization')}</dt>
+          <dd data-testid="operator-task-org"><OrgNameLink orgId={task.orgId} /></dd>
         </div>
         <div>
           <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.origin.label')}</dt>
           <dd>{originKindLabel(t, task.originKind)}</dd>
         </div>
+        {ticket?.ticketId && (
+          <div>
+            <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.origin.ticket')}</dt>
+            <dd data-testid="operator-task-ticket">
+              <EntityLink kind="ticket" id={ticket.ticketId} name={ticket.label || t('taskPanels.steps.openTicket')} />
+            </dd>
+          </div>
+        )}
         {wispProvenance && (
           <div>
             <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.requestedBy')}</dt>
@@ -306,7 +350,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
           <dd>
             <span
               data-testid="operator-task-state"
-              className={cn('inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium')}
+              className="inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium"
             >
               {taskStateLabel(t, task.state)}
             </span>
@@ -356,30 +400,17 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
       )}
 
       <div className="space-y-3">
-        <div role="tablist" aria-label={t('taskPanels.tabsLabel')} className="flex gap-1 border-b">
-          {panels.map((p) => (
-            <button
-              key={p}
-              id={`task-panel-tab-${p}`}
-              type="button"
-              role="tab"
-              aria-selected={shownPanel === p}
-              aria-controls={shownPanel === p ? `task-panel-${p}` : undefined}
-              data-testid={`task-panel-tab-${p}`}
-              onClick={() => selectPanel(p)}
-              className={cn(
-                '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
-                shownPanel === p ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {panelLabel(p)}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" id={`task-panel-${shownPanel}`} aria-labelledby={`task-panel-tab-${shownPanel}`}>
+        <OverflowTabs
+          tabs={panels.map((p) => ({ id: p, label: panelLabel(p), icon: null }))}
+          activeTab={shownPanel}
+          onTabChange={(id) => selectPanel(id as Panel)}
+          ariaLabel={t('taskPanels.tabsLabel')}
+          testIdPrefix={TAB_PREFIX}
+        />
+        <div role="tabpanel" id={overflowPanelId(shownPanel, TAB_PREFIX)} aria-labelledby={overflowTabId(shownPanel, TAB_PREFIX)}>
           {shownPanel === 'steps' && <OperatorTaskSteps task={task} />}
           {shownPanel === 'plan' && <OperatorTaskPlan plan={task.plan} />}
-          {shownPanel === 'events' && <OperatorTaskEvents events={task.events} />}
+          {shownPanel === 'events' && <OperatorTaskEvents events={task.events} workflowKey={task.workflowKey} />}
           {shownPanel === 'accounts' && <OperatorTaskAccounts accounts={accounts} />}
         </div>
       </div>
@@ -416,15 +447,16 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
           </p>
         ) : (
           <ul className="divide-y rounded-md border" data-testid="operator-task-runs-list">
-            {task.runs.map((run) => (
+            {task.runs.map((run, i) => (
               <li key={run.id}>
                 <a
                   href={`/ai-agents/runs/${run.id}`}
                   data-testid={`operator-task-run-${run.id}`}
                   className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50"
                 >
-                  <span className="font-mono text-xs text-muted-foreground">{run.id}</span>
-                  <span>{run.status}</span>
+                  {/* The server sends the newest first. */}
+                  <span className="font-medium">{t('operatorTaskDetail.runs.numbered', { number: task.runs.length - i })}</span>
+                  <span>{t(/* i18n-dynamic */ `settings:aiAgentsPage.runs.statuses.${run.status}`, { defaultValue: run.status })}</span>
                 </a>
               </li>
             ))}

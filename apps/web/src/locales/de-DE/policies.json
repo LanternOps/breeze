@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Vom Server wurde eine ungültige Antwort erhalten.",
       "breezeDefaults": "Breeze-Standardeinstellungen",
       "howDevicesBehaveOutOfTheBox": "Wie sich Geräte sofort verhalten, wenn keine Konfigurationsrichtlinie zugewiesen ist. Diese sind schreibgeschützt. Erstellen Sie eine Richtlinie, um sie zu überschreiben.",
+      "searchFeatures": "Funktionen suchen",
+      "features": "Funktionen",
       "createOverridePolicy": "Erstellen Sie eine Außerkraftsetzungsrichtlinie",
       "activeDefault": "Aktiver Standard",
+      "offByDefault": "Standardmäßig aus",
       "notEnforced": "Nicht durchgesetzt"
     },
     "complianceStatusTab": {
@@ -89,9 +92,10 @@
       "archived2": "Archiviert",
       "features": "Funktionen",
       "noPoliciesYet": "Noch keine Konfigurationsrichtlinien. Erstellen Sie eine und legen Sie dann fest, wo sie gilt.",
-      "page": "Seite",
-      "of2": "von",
-      "itsOwningOrganization": "seine Eigentümerorganisation",
+      "noPolicyAppliesToOrg": "Für {{organization}} gilt keine Richtlinie",
+      "noPolicyAppliesToThisOrg": "Für diese Organisation gilt keine Richtlinie",
+      "noPolicyAppliesHint": "Richtlinien anderer Organisationen und Richtlinien Ihres MSP, die nur für andere Organisationen gelten, stehen nicht in dieser Liste.",
+      "showAllPolicies": "Alle Richtlinien anzeigen",
       "rangeSummary": "{{from}}-{{to}} von {{total}} Richtlinien",
       "deviceCountsFailed": "Die Anzahl der Geräte pro Richtlinie konnte nicht gelesen werden.",
       "organizationFilterLabel": "Organisation",
@@ -100,8 +104,12 @@
       "inheritsBadge": "Erbt",
       "statusFilterLabel": "Status",
       "appliesToHeader": "Gilt für",
-      "managedByOrganization": "Verwaltet von {{organization}}",
+      "managedByHeader": "Verwaltet von",
+      "managedByYourMsp": "Ihr MSP",
       "notAppliedChip": "Nicht angewendet",
+      "moreActionsFor": "Weitere Aktionen für {{name}}",
+      "openToActivate": "Zum Aktivieren öffnen",
+      "openToActivateHint": "Sie gilt noch nirgends. Wählen Sie auf ihrer Seite aus, wo sie gelten soll, und aktivieren Sie sie dann.",
       "inUseChip_one": "In Verwendung über {{count}} Richtlinie",
       "inUseChip_other": "In Verwendung über {{count}} Richtlinien"
     },
@@ -116,10 +124,6 @@
       "newPolicy": "Neue Richtlinie",
       "totalPolicies": "Gesamtrichtlinien",
       "deletePolicy": "Richtlinie löschen",
-      "areYouSureYouWantToDelete": "Sind Sie sicher, dass Sie löschen möchten?",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Dadurch werden auch alle Funktionsverknüpfungen und Zuweisungen entfernt. Diese Aktion kann nicht rückgängig gemacht werden.",
-      "delete": "löschen",
-      "deleting": "Löschen...",
       "deleteBlockedByChildren": "Löschen Sie zuerst die Richtlinien, die von dieser erben:"
     },
     "featureTabs": {
@@ -582,7 +586,6 @@
         "automaticallyRemediateNonCompliance": "Beheben Sie automatisch Verstöße.",
         "exact": "= (genau)",
         "minimum": ">= (Minimum)",
-        "above": "> (oben)",
         "maximum": "<= (maximal)",
         "complianceRuleSets": "Compliance-Regelsätze",
         "addComplianceRule": "Compliance-Regel hinzufügen",
@@ -674,6 +677,7 @@
         "rateLimitPerHour": "Ratenlimit pro Stunde",
         "aPISidePerDeviceRateLimitEvents": "API-seitiges Ratenlimit pro Gerät (Ereignisse/Stunde).",
         "collectCategories": "Kategorien erfassen",
+        "lastCategoryKept": "Mindestens eine Kategorie muss ausgewählt bleiben.",
         "retentionDays2": "Aufbewahrungstage",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "MinimumLevel",
@@ -843,6 +847,7 @@
         "noMonitorsAttached": "Dieser Richtlinie sind noch keine Überwachungen zugeordnet.",
         "inherited": "Geerbt",
         "overrideValue": "Überschreibungswert",
+        "overrideIgnored": "Diese Art von Monitor verwendet keinen Überschreibungswert. Leeren Sie das Feld, um ihn zu entfernen.",
         "overridesLabel": "Überschreibungen:",
         "failedToLoadMonitors": "Überwachungen konnten nicht geladen werden",
         "monitorsUnread": "Die auswählbaren Überwachungen konnten nicht geladen werden.",
@@ -994,6 +999,7 @@
         "loadingPolicies": "Richtlinien werden geladen...",
         "noExistingPoliciesFound": "Keine vorhandenen Richtlinien gefunden.",
         "selectAPolicy": "Wählen Sie eine Richtlinie aus...",
+        "chooseFirst": "Wählen Sie zuerst eine Richtlinie zum Verknüpfen aus.",
         "clearSelection": "Auswahl aufheben",
         "allOrgs": "Alle Orgs",
         "otherOrg": "andere Organisation",
@@ -1098,7 +1104,7 @@
         "dayOfWeek": "Wochentag",
         "exclusions": "Ausschlüsse",
         "skipTrustedLocationsDuringScans": "Überspringen Sie vertrauenswürdige Speicherorte bei Scans.",
-        "addPathOrProcess": "Pfad oder Prozess hinzufügen",
+        "addPath": "Datei- oder Ordnerpfad hinzufügen",
         "autoQuarantine": "Automatische Quarantäne",
         "moveThreatsToQuarantineImmediately": "Verschieben Sie Bedrohungen sofort in die Quarantäne.",
         "autoQuarantineReapproval": "Die automatische Quarantäne ist pausiert: Scans laufen nur zur Erkennung, bis ein Benutzer mit der Berechtigung devices:execute diese Einstellungen erneut speichert.",
@@ -1148,6 +1154,7 @@
         "financial": "Finanziell",
         "bankAccountsRoutingNumbers": "Bankkonten, Bankleitzahlen",
         "detectionClasses": "Erkennungsklassen",
+        "lastClassKept": "Mindestens eine Erkennungsklasse muss ausgewählt bleiben.",
         "selectWhichTypesOfSensitiveDataTo": "Wählen Sie aus, nach welchen Arten sensibler Daten gescannt werden soll.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1482,7 +1489,10 @@
       },
       "removedDone": "Aus dieser Richtlinie entfernt",
       "resetToParentDone": "Zurückgesetzt: Es gelten wieder die Einstellungen der übergeordneten Richtlinie",
-      "linkedPolicyFailed": "Die verknüpfte Richtlinie konnte nicht geladen werden."
+      "linkedPolicyFailed": "Die verknüpfte Richtlinie konnte nicht geladen werden.",
+      "numberInput": {
+        "corrected": "{{typed}} wurde in {{to}} geändert. Zulässig: ganze Zahlen von {{min}} bis {{max}}."
+      }
     },
     "featureNames": {
       "patch": {
@@ -1672,6 +1682,7 @@
       "loading": "Wird geladen…",
       "loadFailed": "Ziele konnten nicht geladen werden",
       "noResults": "Keine Treffer",
+      "moreExist": "Nur die ersten {{shown}} werden aufgeführt. Suchen Sie, um die anderen zu finden.",
       "alreadyListed": "Bereits aufgeführt",
       "changeOrganization": "Organisation ändern",
       "chooseOrganizationFirst": "Wählen Sie zuerst die Organisation aus.",
@@ -1778,6 +1789,7 @@
       "restoreAction": "Wiederherstellen",
       "restoreHint": "Stellt die Richtlinie als Inaktiv wieder her.",
       "deactivateConfirmTitle": "Diese Richtlinie deaktivieren?",
+      "deactivateNamedTitle": "„{{name}}“ deaktivieren?",
       "deactivateConfirmMessage": "Sie wendet ihre Einstellungen nicht mehr auf die Geräte an, die sie direkt anvisiert. Sie können sie später wieder aktivieren.",
       "deactivateImpactDirect": "Sie gilt direkt für {{devices}}: Diese erhalten ihre Einstellungen nicht mehr.",
       "deactivateImpactNoneVisible": "Sie richtet sich direkt an keine Geräte, die Sie sehen können.",
@@ -1789,6 +1801,12 @@
       "deactivatedToast": "Richtlinie deaktiviert",
       "archivedToast": "Richtlinie archiviert",
       "restoredToast": "Richtlinie als Inaktiv wiederhergestellt"
+    },
+    "deletePolicy": {
+      "message": "„{{name}}“ löschen? Dabei werden auch die Funktionseinstellungen und die Zuordnungen gelöscht. Dies kann nicht rückgängig gemacht werden.",
+      "deleted": "Richtlinie „{{name}}“ gelöscht.",
+      "notActive": "Sie ist nicht aktiv, daher verwendet derzeit kein Gerät ihre Einstellungen über sie.",
+      "devicesUnknown": "Die Anzahl der Geräte, für die sie gilt, konnte nicht gelesen werden."
     },
     "policyCreate": {
       "title": "Neue Konfigurationsrichtlinie",
@@ -2247,6 +2265,8 @@
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es ist unter Quarantäne gestellt.",
       "preselectedQuarantinedLeftOut_other": "{{count}} vorausgewählte Geräte wurden ausgelassen: Sie sind unter Quarantäne gestellt.",
+      "preselectedNotFoundLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es wurde in dieser Organisation nicht gefunden.",
+      "preselectedNotFoundLeftOut_other": "{{count}} vorausgewählte Geräte wurden ausgelassen: Sie wurden in dieser Organisation nicht gefunden.",
       "selectSoftware": "Wählen Sie Software",
       "selectTargets": "Wählen Sie Ziele aus",
       "configure": "Konfigurieren",
@@ -2385,7 +2405,10 @@
       "windowTargetNote": "Die Bereitstellung geht an die in diesem Assistenten ausgewählten Geräte; vom Wartungsfenster werden nur die Zeiten verwendet.",
       "organization": "Organisation",
       "allTargetsBelongToThisOrganization": "Alle ausgewählten Ziele gehören zu dieser Organisation.",
-      "allOrgsSelectOrganization": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter eine Organisation aus, um diese Bereitstellung zu adressieren.",
+      "allOrgsSelectOrganization": "Eine Bereitstellung gilt für eine Organisation. Wählen Sie sie aus, bevor Sie Software und Geräte auswählen. Die Auswahl oben auf der Seite wechselt ebenfalls dorthin.",
+      "allOrgsDevicesChosen": "Eine Bereitstellung gilt für eine Organisation. Von den ausgewählten Geräten bleiben nur die dieser Organisation ausgewählt. Die Auswahl oben auf der Seite wechselt ebenfalls dorthin.",
+      "organizationOwnsPackage": "{{name}} gehört zu {{organization}} und kann daher nur dort bereitgestellt werden. Die Auswahl oben auf der Seite wechselt ebenfalls dorthin.",
+      "continueWithOrganization": "Weiter",
       "selectDevicesForDeployment": "Wählen Sie Geräte für die Bereitstellung aus.",
       "tipGroupsInAdvanced": "Tipp: Um an eine Gruppe bereitzustellen, wählen Sie „Erweitert“.",
       "chosen": {
@@ -2534,11 +2557,13 @@
       "deploy": "Bereitstellen",
       "details": "Details",
       "versions": "Versionen",
+      "packageGone": "Dieses Paket ist nicht in der Bibliothek",
+      "packageGoneInOrganization": "Dieses Paket ist nicht in der Bibliothek von {{organization}}. Gehört es zu einer anderen Organisation, wählen Sie diese oben auf der Seite aus und öffnen Sie den Link erneut.",
+      "packageNotLoaded": "Das Paket konnte nicht geladen werden",
       "deploy2": "Bereitstellen",
       "deletePackage": "Paket löschen?",
-      "deletePackage2": "Paket löschen?",
-      "thisRemoves": "Dadurch wird entfernt",
-      "fromTheSoftwareLibraryAlongWithAll": "aus der Softwarebibliothek zusammen mit allen Versionen und gespeicherten Installationsreferenzen. Dies kann nicht rückgängig gemacht werden.",
+      "deletePackageMeaning": "„{{name}}“ wird mit allen Versionen und gespeicherten Installationsreferenzen aus der Softwarebibliothek entfernt. Dies kann nicht rückgängig gemacht werden.",
+      "packageDeleted": "„{{name}}“ wurde gelöscht",
       "softwareDeployment": "Softwarebereitstellung",
       "noSoftwarePackagesYetAddOneTo": "Noch keine Softwarepakete. Fügen Sie eines hinzu, um loszulegen.",
       "details2": "Details",
@@ -2551,7 +2576,6 @@
       "versions2": "Versionen",
       "deletePackageTitle": "delete-package-title",
       "md": "md",
-      "deleting": "Löschen...",
       "deployWizardTitle": "deploy-wizard-title",
       "deploySoftware": "Software bereitstellen",
       "bulkSoftwareDeployment": "Massensoftwarebereitstellung",
@@ -2579,7 +2603,6 @@
       "failedToApprove": "Genehmigung fehlgeschlagen",
       "failedToDeny": "Ablehnen fehlgeschlagen",
       "failedToClearStatus": "Status konnte nicht zurückgesetzt werden",
-      "searchSoftware": "Software suchen...",
       "uniqueSoftwareSummary": "{{total}} einzigartige Software",
       "vendor": "Anbieter",
       "devices": "Geräte",
@@ -2617,7 +2640,6 @@
       "clearKeepRemovingTitleMany": "Status von {{formatted}} Anwendungen zurücksetzen?",
       "clearKeepRemovingMessage": "„Weiter entfernen“ endet, und automatische Deinstallationen, die noch kein Gerät übernommen hat, werden abgebrochen. Ein Gerät, das die Deinstallation bereits ausführt, schließt sie ab.",
       "chooseOrganizationToChange": "Wählen Sie eine Organisation, um ihre Softwarelisten zu ändern",
-      "filterByName": "Diese Liste nach Softwarename filtern...",
       "tableLabel": "Softwaretitel",
       "bulk": {
         "codeNotFound": "nicht im Inventar dieser Organisation",
@@ -2716,6 +2738,20 @@
       "uploadSave": "Hochladen und speichern",
       "saveVersion": "Version speichern",
       "setAsLatest": "Als aktuell festlegen",
+      "setLatestQuestion": "Version {{version}} als aktuell festlegen?",
+      "setLatestMeaning": "Version {{version}} von {{name}} wird anstelle von {{current}} zur aktuellen Version. Neue Bereitstellungen schlagen sie dann zuerst vor, und Richtlinien und Automatisierungen, die die aktuelle Version dieses Pakets installieren, installieren diese. Bereits vorhandene Bereitstellungen behalten ihre Version.",
+      "setLatestManaged": "Wo {{managers}} dieses Paket installiert, richten sich Richtlinien danach und nicht nach dieser Markierung.",
+      "versionMayBeAdded": "Version {{version}} wurde möglicherweise trotzdem hinzugefügt und ist dann die aktuelle Version. Prüfen Sie die Liste, bevor Sie sie erneut hinzufügen.",
+      "checkVersionsAgain": "Erneut prüfen",
+      "leaveQuestion": "Verlassen, während eine Version gesendet wird?",
+      "leaveMeaning": "Eine Version wird noch hochgeladen oder gespeichert. Ein Upload endet, wenn Sie die Ansicht verlassen; eine fast fertige Version wird möglicherweise trotzdem hinzugefügt.",
+      "leave": "Verlassen",
+      "stay": "Bleiben",
+      "latestChanged": "Version {{version}} ist jetzt die aktuelle Version",
+      "failedToSetLatest": "Die aktuelle Version konnte nicht geändert werden",
+      "versionAdded": "Version {{version}} wurde hinzugefügt und ist jetzt die aktuelle Version",
+      "versionSaved": "Version {{version}} wurde gespeichert",
+      "failedToUploadVersion": "Version konnte nicht hochgeladen werden",
       "installerType": "Installationstyp",
       "autoDetectFromUrl": "Automatisch aus URL erkennen",
       "autoDetectedType": "Automatisch erkannt ({{type}})",
@@ -3027,6 +3063,16 @@
       "requesterInactive": "Das Benutzerkonto, das die Bereitstellung erstellt hat, ist nicht mehr aktiv, daher wurde dem Gerät nichts gesendet."
     }
   },
+  "inventoryFilters": {
+    "category": "Software",
+    "search": "Softwarenamen suchen",
+    "rowsLoading": "Erst verfügbar, wenn die Liste geladen ist.",
+    "refused": {
+      "notHere": "Die Softwareliste kann hiernach nicht gefiltert werden",
+      "twice": "Die Liste akzeptiert nur eine Bedingung für den Richtlinienstatus",
+      "value": "Der Richtlinienstatus akzeptiert einen oder mehrere Status aus der Liste"
+    }
+  },
   "policyRecord": {
     "object": "Konfigurationsrichtlinie",
     "changingState": "Der Richtlinienstatus wird gerade geändert.",
@@ -3035,6 +3081,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Die Microsoft 365-Verbindung konnte nicht gelesen werden.",
     "librariesFailed": "Die SharePoint-Bibliotheken konnten nicht gelesen werden.",
-    "label": "SharePoint-Bibliotheken"
+    "label": "SharePoint-Bibliotheken",
+    "siteLimit": "Es werden Bibliotheken von höchstens 100 SharePoint-Websites aufgeführt. Fügen Sie die Bibliotheks-ID ein, um eine von einer anderen Website hinzuzufügen."
   }
 }

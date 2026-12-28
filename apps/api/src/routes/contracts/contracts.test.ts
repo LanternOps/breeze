@@ -78,7 +78,8 @@ vi.mock('../../middleware/auth', () => ({
     await next();
   },
   requireScope: () => async (_c: any, next: any) => next(),
-  requirePermission: () => async (_c: any, next: any) => next()
+  requirePermission: () => async (_c: any, next: any) => next(),
+  withAuthDbAccessContext: (_auth: any, fn: any) => fn(),
 }));
 
 import { contractRoutes } from './index';

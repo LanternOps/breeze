@@ -297,7 +297,7 @@ describe('FlowEditorPage', () => {
       render(<FlowEditorPage flowId={ID} />);
       await screen.findByTestId('mock-form');
       fireEvent.click(screen.getByTestId('flow-editor-save'));
-      await screen.findByTestId('flow-editor-saved');
+      await screen.findByTestId('flow-editor-unchanged');
       expect(api.updateFlowDraft).not.toHaveBeenCalled();
     });
 
@@ -936,7 +936,7 @@ describe('FlowEditorPage: a new flow with all organizations in view', () => {
     await fill();
     save();
     expect(await screen.findByTestId('flow-editor-org-unset')).toHaveTextContent(/choose the organization/i);
-    expect(screen.getByTestId('flow-editor-org')).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('flow-editor-org')).toHaveFocus());
     expect(api.createFlowDraft).not.toHaveBeenCalled();
     choose('org-1');
     expect(screen.queryByTestId('flow-editor-org-unset')).toBeNull();

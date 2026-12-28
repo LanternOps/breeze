@@ -59,7 +59,7 @@ export const COMPACT_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Objec
   manage_processes: 'List processes with CPU and memory use, or kill one. Before kill, restate the evidence tying the PID to the problem (verified or inferred). Actions: list, kill.',
   manage_services: 'List, start, stop or restart system services on a device. Actions: list, start, stop, restart.',
   manage_tickets: 'Tickets and time entries. Common actions: list, get, create, comment, assign, update_status, update_fields, log_time_entry, start_timer, stop_timer, link_alert, link_device.',
-  query_audit_log: 'Search the audit log for recent actions: what happened on devices and who made changes.',
+  query_audit_log: 'Search the audit log for recent actions: what happened on devices and who made changes. A correction on an entry means its request did not save its changes, or may not have.',
   query_device_workloads: 'Containers and VMs (Docker, Podman, Hyper-V, Proxmox) on one device with per-runtime status and counts, capped. Off until a configuration policy enables it.',
   query_devices: 'Search and filter devices: hostname, OS, status, IP and last seen, sorted by hostname.',
   resolve_device_context: 'Mark a device memory entry resolved when the issue is fixed or the follow-up is done. It stays in history.',

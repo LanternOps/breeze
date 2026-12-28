@@ -558,6 +558,14 @@ export default function IntegrationsPage({
   // Open incidents per nav entry, from the same fix links the overview's Fix
   // buttons use. Incidents fixed outside this page only count on the overview.
   const health = useConnectionHealth(!isOrgScoped);
+  // Moving between entries is when somebody comes from a repair.
+  const refreshHealth = health.refresh;
+  const healthReadForRef = useRef(activeNavHash);
+  useEffect(() => {
+    if (healthReadForRef.current === activeNavHash) return;
+    healthReadForRef.current = activeNavHash;
+    refreshHealth();
+  }, [activeNavHash, refreshHealth]);
   const navStatus = new Map<string, NavStatus>();
   if (health.state.kind === "ready") {
     for (const incident of health.state.open.data) {

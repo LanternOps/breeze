@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 import BackupDashboard from './BackupDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -19,6 +20,8 @@ vi.mock('@/hooks/useOrgScope', () => ({
     ? { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null }
     : { ready: true, status: 'resolved', scope: 'org', orgId: scopeState.orgId, org: null, error: null }),
 }));
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/scrollWithin')>()), scrollWithinNearest }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub-health-overview" /> }));
 /** What the role of the signed-in person allows; undefined until it is known. */
 const person = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
@@ -453,6 +456,115 @@ describe('BackupDashboard usage history chart', () => {
     expect(window.location.hash).not.toContain('job=');
     act(() => { window.location.hash = 'overview&job=job-7'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
     expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Server 01');
+  });
+
+  describe('a link opens the jobs, with the filter set and the job open', () => {
+    const JOBS = [
+      { id: 'job-7', deviceName: 'Server 01', configName: 'Primary', status: 'failed', createdAt: '2026-02-01T00:00:00.000Z' },
+      { id: 'job-8', deviceName: 'Server 02', configName: 'Second', status: 'completed', createdAt: '2026-02-01T00:00:00.000Z' },
+    ];
+    const onlyFailed = `filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'failed' }] })}`;
+    const rows = () => screen.queryAllByTestId(/^backup-jobs-table-row-/).map((el) => el.getAttribute('data-testid')!.slice('backup-jobs-table-row-'.length));
+    beforeEach(() => {
+      fetchWithAuthMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/jobs') return makeJsonResponse({ data: JOBS });
+        const found = JOBS.find((j) => url === `/backup/jobs/${j.id}`);
+        return makeJsonResponse(found ?? { data: {} });
+      });
+    });
+
+    it.each([
+      ['job=job-7', ['job-7', 'job-8'], 'Server 01'],
+      ['overview&job=job-7', ['job-7', 'job-8'], 'Server 01'],
+      ['class=failed', ['job-7'], null],
+      ['overview&class=failed', ['job-7'], null],
+      ['config=Second', ['job-8'], null],
+      ['overview&config=Second&job=job-8', ['job-8'], 'Server 02'],
+      [onlyFailed, ['job-7'], null],
+      [`overview&${onlyFailed}&job=job-7`, ['job-7'], 'Server 01'],
+      ['q=02', ['job-8'], null],
+    ])('#%s', async (hash, ids, open) => {
+      window.location.hash = hash;
+      render(<BackupDashboard />);
+      await waitFor(() => expect(rows()).toEqual(ids));
+      if (open) expect(await screen.findByTestId('backup-job-details')).toHaveTextContent(open);
+      else expect(screen.queryByTestId('backup-job-details')).toBeNull();
+    });
+
+    it('a link with a filter brings the list into view, once', async () => {
+      scrollWithinNearest.mockClear();
+      window.location.hash = 'class=failed';
+      render(<BackupDashboard />);
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('backup-jobs-card'), { block: 'start' });
+      // The filter changes in the address while the person is at the list: the page stays where it is.
+      act(() => { window.location.hash = 'class=completed'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await waitFor(() => expect(rows()).toEqual(['job-8']));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    });
+
+    it('the button of the overview opens the list where the person is', async () => {
+      scrollWithinNearest.mockClear();
+      window.location.hash = '';
+      render(<BackupDashboard />);
+      fireEvent.click(await screen.findByText('View all'));
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      expect(scrollWithinNearest).not.toHaveBeenCalled();
+    });
+
+    const goTo = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+
+    it('a link opened after the button was used brings the list into view', async () => {
+      scrollWithinNearest.mockClear();
+      window.location.hash = '';
+      render(<BackupDashboard />);
+      fireEvent.click(await screen.findByText('View all'));
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      goTo('verification');
+      await waitFor(() => expect(screen.queryByTestId('backup-job-filter')).toBeNull());
+      goTo('class=failed');
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    });
+
+    it('Back to the same link leaves the page where it is', async () => {
+      scrollWithinNearest.mockClear();
+      window.location.hash = 'class=failed';
+      render(<BackupDashboard />);
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+      // The list wrote the filter in its own form, which is what Back returns to.
+      const left = window.location.hash;
+      goTo('verification');
+      await waitFor(() => expect(screen.queryByTestId('backup-job-filter')).toBeNull());
+      goTo(left);
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    });
+
+    it('from another tab too', async () => {
+      window.location.hash = 'verification';
+      render(<BackupDashboard />);
+      await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('verification'))).toBe(true));
+      expect(screen.queryByTestId('backup-job-filter')).toBeNull();
+      act(() => { window.location.hash = 'class=failed'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+    });
+
+    it('a filter that cannot be read opens the list, which says so', async () => {
+      window.location.hash = 'class=exploded';
+      render(<BackupDashboard />);
+      expect(await screen.findByTestId('backup-jobs-state-unreadable')).toBeInTheDocument();
+      expect(rows()).toEqual([]);
+    });
+
+    it.each(['', 'overview'])('plain #%s stays the overview with the recent jobs', async (hash) => {
+      window.location.hash = hash;
+      render(<BackupDashboard />);
+      expect(await screen.findByText('View all')).toBeInTheDocument();
+      expect(screen.queryByTestId('backup-job-filter')).toBeNull();
+    });
   });
 
   it.each(['class=failed', 'q=Server', 'config=cfg-1', 'page=2'])('opens the full list when the address holds %s', async (key) => {

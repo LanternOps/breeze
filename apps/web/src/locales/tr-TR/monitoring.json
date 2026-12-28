@@ -27,10 +27,15 @@
       "owner": "Sorumlu"
     },
     "allOrgs": "Tüm kuruluşlar",
-    "policiesCount_one": "{{count}} politika",
-    "policiesCount_other": "{{count}} politika",
+    "policiesCount_one": "{{count}} yapılandırma politikası",
+    "policiesCount_other": "{{count}} yapılandırma politikası",
+    "policiesTitle": "“{{name}}” içeren yapılandırma politikaları",
+    "policiesHidden": "Burada listelenmeyen: {{total}}",
     "notDeployed": "Dağıtılmadı",
     "toggleEnabled": "Etkin: {{name}}",
+    "switchedOn": "{{name}} monitörü etkinleştirildi",
+    "switchedOff": "{{name}} monitörü devre dışı bırakıldı",
+    "deleted": "{{name}} monitörü silindi",
     "errors": {
       "fetch": "Monitörler yüklenemedi",
       "delete": "Monitör silinemedi",
@@ -48,21 +53,36 @@
       "disableTitle_one": "Bu monitör devre dışı bırakılsın mı?",
       "disableTitle_other": "{{formatted}} monitör devre dışı bırakılsın mı?",
       "disableMessage": "Devre dışı bırakılan bir monitör yeniden etkinleştirilene kadar uyarı oluşturmaz.",
-      "attached_one": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur.",
-      "attached_other": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur.",
+      "attached_one": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
+      "attached_other": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
       "disableTitle": "{{formatted}} monitör devre dışı bırakılsın mı?",
-      "attached": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur."
+      "attached": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur."
     },
     "builtIn": "Yerleşik",
     "builtInHint": "Breeze tarafından sağlandı. Eşikleri düzenleyin, devre dışı bırakın veya silin; geri gelmez.",
     "recommended": {
       "title": "Önerilenler",
-      "description": "Yerleşik monitörleri bir ilkeye ekleyin."
+      "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin."
     },
-    "attachedOne_one": "{{formatted}} politikaya bağlı: uyarıları bu politikanın cihazlarında durur.",
-    "attachedOne_other": "{{formatted}} politikaya bağlı: uyarıları bu politikaların cihazlarında durur.",
+    "attachedOne_one": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikanın cihazlarında durur.",
+    "attachedOne_other": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur.",
     "readOnly": "Monitörleri değiştirme izniniz yok.",
-    "attachedOne": "{{formatted}} politikaya bağlı: uyarıları bu politikaların cihazlarında durur."
+    "attachedOne": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur."
+  },
+  "monitorFilters": {
+    "searchScope": "Monitörleri ada, türe, öneme, dağıtıma veya sorumluya göre ara",
+    "disabled": "Devre dışı",
+    "notHere": "Monitörler listesi buna göre filtrelenemez",
+    "ownerNotKnown": "Kuruluş bilinmiyor",
+    "leftEnabled": "{{name}} artık etkin ve filtreyle eşleşmiyor",
+    "leftDisabled": "{{name}} artık devre dışı ve filtreyle eşleşmiyor",
+    "noOrgNames": "Kuruluş adları kullanılamıyor; bu nedenle arama, monitörleri kuruluşlarına göre bulamaz.",
+    "attachesHidden_one": "Filtrenin gizlediği {{formatted}} monitörü ekler.",
+    "attachesHidden_other": "Hepsi filtre tarafından gizlenen {{formatted}} monitörü ekler.",
+    "attachesHidden": "Hepsi filtre tarafından gizlenen {{formatted}} monitörü ekler.",
+    "attachesSomeHidden_one": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
+    "attachesSomeHidden_other": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
+    "attachesSomeHidden": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor."
   },
   "lifecycle": {
     "autoResolveOn": "Açık",
@@ -133,6 +153,7 @@
       "settings": "Ayarlar",
       "activity": "Etkinlik"
     },
+    "kindFixed": "Tür, monitör oluşturulurken belirlenir. Başka bir şeyi izlemek için yeni bir monitör oluşturun.",
     "fields": {
       "match": "Eşleşme",
       "name": "Ad",
@@ -168,8 +189,7 @@
       "create": "Monitör oluştur",
       "test": "Bir cihazda test et",
       "deploy": "Şuraya dağıt…",
-      "delete": "Sil",
-      "backToMonitors": "Monitörlere Dön"
+      "delete": "Sil"
     },
     "errors": {
       "load": "Monitör yüklenemedi",
@@ -186,7 +206,7 @@
     "deleted": "Monitör silindi",
     "detached": "Monitör kaldırıldı",
     "loading": "Monitör yükleniyor…",
-    "noAttachments": "Henüz herhangi bir politikaya dağıtılmadı.",
+    "noAttachments": "Henüz hiçbir yapılandırma politikasına eklenmedi.",
     "testResult": {
       "triggered": "{{device}} üzerinde koşul karşılandı",
       "notTriggered": "{{device}} üzerinde koşul karşılanmadı"
@@ -221,7 +241,8 @@
       "sitesFailed": "Siteler yüklenemedi.",
       "manage": "Teslimatı yönet",
       "draft": "Önizleme düzenleyicideki güncel değerleri kullanır.",
-      "skipped": "Atlandı {{id}}: {{reason}}",
+      "skipped": "Atlandı {{name}}: {{reason}}",
+      "skippedUnknown": "Bu listede olmayan bir kanal atlandı: {{reason}}",
       "skipReasons": {
         "disabled": "devre dışı",
         "unavailable": "kullanılamıyor"
@@ -430,27 +451,33 @@
     "noMonitorsForOrganizationGroup": "Bu grubu hiçbir monitör izleyemez. Bir kuruluş grubu yalnızca o kuruluşun monitörlerini ve iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
     "partnerWideMonitorsHidden": "İş ortağı genelindeki monitörler listelenmez: Birini dağıtmak için tam iş ortağı erişimi gerekir.",
     "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
-    "newPolicy": "Şunun için bir politika oluştur:",
+    "newPolicy": "Şunun için bir yapılandırma politikası oluştur:",
     "levels": {
       "organization": "bu kuruluş",
       "site": "bir site",
       "device_group": "bir cihaz grubu"
     },
     "selectPolicy": "Yapılandırma politikası",
-    "attachToPolicy": "Politikaya ekle…",
+    "attachToPolicy": "Yapılandırma politikasına ekle…",
     "selectTarget": "Hedef",
     "noOrgSelected": "Dağıtılacak bir kuruluş seçin.",
-    "policyName": "Politika adı",
+    "unknownOrganization": "Bilinmeyen kuruluş",
+    "policyName": "Yapılandırma politikasının adı",
+    "defaultName": "Monitörler – {{target}}",
     "attach": "Ekle",
     "attached": "Monitör eklendi",
     "cancel": "İptal",
     "detachConfirm": "{{policy}} politikasından kaldırılsın mı?",
+    "detach": "Kaldır",
+    "detachFrom": "{{policy}} politikasından kaldır",
+    "detachMessage": "“{{name}}” monitörü, onu “{{policy}}” üzerinden alan cihazları artık izlemez: başka bir yapılandırma politikası onu hâlâ eklemiyorsa uyarıları orada durur.",
     "errors": {
       "loadGroups": "Cihaz grupları yüklenemedi.",
       "loadSites": "Konumlar yüklenemedi.",
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
       "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
+      "notAttachable": "Bu monitör o yapılandırma politikasına eklenemez. Tüm kuruluşlara yönelik bir politika yalnızca tüm kuruluşlara yönelik monitörleri, bir kuruluşun politikası ise başka bir kuruluşun monitörünü kabul etmez.",
       "loadMonitors": "Monitörler yüklenemedi.",
       "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
@@ -491,6 +518,12 @@
       "owner": "Sorumlu",
       "active": "Aktif"
     },
+    "targets": {
+      "all": "Tüm cihazlar",
+      "org": "Kuruluş",
+      "group": "Cihaz grubu",
+      "device": "Cihaz"
+    },
     "convert": "Monitöre dönüştür",
     "converted": "Dönüştürüldü",
     "notConvertible": "Bu kuralın koşulları tek bir monitör olarak ifade edilemez.",
@@ -530,6 +563,7 @@
       "source": "Kaynak politika"
     },
     "empty": "Bu monitör tarafından henüz kapsanan bir cihaz yok.",
+    "openPolicy": "Politikayı aç",
     "errors": {
       "fetch": "Cihazlar yüklenemedi"
     }
@@ -568,6 +602,8 @@
       "title": "Olaylar",
       "empty": "Bu cihazda henüz olay yok.",
       "loadFailed": "Bu cihazın olayları yüklenemedi.",
+      "openAlert": "Uyarıyı aç",
+      "noAlert": "Uyarı yok",
       "endReason": {
         "recovered": "Düzeldi",
         "monitorDetached": "İzleyici ayrıldı"
@@ -585,12 +621,12 @@
     "banner": {
       "rowsCount_one": "{{count}} eski kural",
       "rowsCount_other": "{{count}} eski kural",
-      "policiesCount_one": "{{count}} ilke",
-      "policiesCount_other": "{{count}} ilke",
+      "policiesCount_one": "{{count}} yapılandırma politikası",
+      "policiesCount_other": "{{count}} yapılandırma politikası",
       "text": "{{policies}}deki {{rows}} henüz monitöre dönüştürülmedi.",
       "review": "İncele",
       "convertEverything": "Tümünü dönüştür…",
-      "confirmTitle": "Tüm ilkelerinizdeki her eski kural, izleme ve uyarıyla tetiklenen otomasyon dönüştürülsün mü?",
+      "confirmTitle": "Tüm yapılandırma politikalarınızdaki her eski kural, izleme ve uyarıyla tetiklenen otomasyon dönüştürülsün mü?",
       "confirmBody": "İş ortağının tümünde {{policies}}de {{rows}}. Dönüştürülen satırlar yerinde emekliye ayrılır. Diğerleri şimdi inceleme veya elle emekliye ayırma için kalır; gelecekteki bir sürüm kalanları dönüştürür ve dönüştürülemeyenleri emekliye ayırır.",
       "confirmRun": "Tümünü dönüştür",
       "convertedAll": "{{policies}}de {{rows}} dönüştürüldü; {{unconvertible}} dönüştürülemedi.",
@@ -844,7 +880,7 @@
       "failing": "Sorgulama başarısız oluyor",
       "noAgent": "Hiçbir ajan erişemiyor",
       "noTemplate": "SNMP şablonu yok",
-      "assetMoved": "Cihaz taşındı",
+      "assetMoved": "Yazıcı taşındı",
       "neverPolled": "Henüz sorgulanmadı"
     },
     "supply": {
@@ -853,6 +889,7 @@
       "spaceLeft": "%{{percent}} boş alan",
       "level": "{{label}}: %{{percent}} kaldı"
     },
+    "asOf": "{{date}} itibarıyla",
     "flags": {
       "lowToner": "Toner az",
       "noToner": "Toner bitti"
@@ -877,7 +914,11 @@
       "noMatch": "Bu filtrelerle eşleşen yazıcı yok",
       "runsOutUnknown": "Hangi yazıcıların 14 gün içinde tükeneceği bilinmiyor"
     },
-    "truncated": "İlk {{count}} yazıcı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
+    "truncated": "İlk {{count}} yazıcı gösteriliyor ve yukarıdaki sayılar yalnızca bunları kapsıyor.",
+    "narrow": {
+      "orgOrSite": "Tümünü görmek için bir kuruluş veya konum seçin.",
+      "site": "Tümünü görmek için bir konum seçin."
+    },
     "error": "Yazıcılar yüklenemedi",
     "errors": {
       "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
@@ -921,13 +962,17 @@
       },
       "coverage": "{{days}} günün {{covered}} günü",
       "partial": "Okumalar {{date}} tarihinde başlıyor",
+      "withoutReadings_one": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyor.",
+      "withoutReadings_other": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyorlar.",
+      "withoutReadings_many": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyorlar.",
       "break": {
         "reset": "Sayaç {{date}} tarihinde sıfırlandı",
         "implausibleJump": "Sayaç {{date}} tarihinde sıçradı, sayılmadı"
       },
       "empty": "Bu dönemde okuma yok",
-      "truncated": "Bu raporun bir kısmı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
-      "error": "Kullanım raporu yüklenemedi"
+      "truncated": "Bu raporun bir kısmı gösteriliyor.",
+      "error": "Kullanım raporu yüklenemedi",
+      "tooLarge": "Bu rapor çok büyük. Daha kısa bir dönem seçin (en fazla 366 gün) veya raporu tek bir kuruluş ya da konumla sınırlayın."
     },
     "csv": {
       "organization": "Kuruluş",
@@ -951,6 +996,6 @@
       "replaced": "Değiştirilen sarf malzemeleri",
       "notes": "Sayaç notları"
     },
-    "estimatesMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tahmini gösterilmiyor. Azalan sarf malzemeleri yalnızca seviyelerine göre sayılır. Tahminleri görmek için bir kuruluş veya site seçin."
+    "estimatesMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tahmini gösterilmiyor. Azalan sarf malzemeleri yalnızca seviyelerine göre sayılır."
   }
 }
