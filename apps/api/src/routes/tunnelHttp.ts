@@ -24,7 +24,7 @@ import {
   runTunnelRequestGates, signTunnelCookie, upstreamHeaderValue, nextTunnelCookie, readTunnelCookie,
 } from './tunnelHttpCore';
 import { isNullBodyStatus, isPassedPathModeDeviceResponseHeader, parseDeviceSetCookie } from './tunnelDeviceResponse';
-import { isEmbeddedFrameRequest, isMainPageRequest, tunnelFailureCsp, tunnelFailureResponse } from './tunnelTargetFailure';
+import { isEmbeddedFrameRequest, isMainPageRequest, tunnelFailureCsp, tunnelFailureResponse, tunnelRefusalResponse } from './tunnelTargetFailure';
 
 // Re-exported: tunnels.ts and tunnelHttp.test.ts import these from here.
 export {
@@ -508,10 +508,12 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   const requestBasePath = `${tunnelRootPath}${candidateToken}/`;
 
   // 2. Authz — shared core (identical gates/order/responses in both modes).
+  const mainPage = isMainPageRequest(c.req.method, (name) => c.req.header(name));
+  const page = { mainPage, frameRules: PROXY_RESPONSE_CSP };
   const gate = await runTunnelRequestGates(tunnelId, userId);
   if (!gate.ok) {
     recordTunnelHttpOutcome('path', 'gate_denied');
-    return c.text(gate.message, gate.status);
+    return tunnelRefusalResponse(gate, page);
   }
   const { session } = gate;
 
@@ -560,7 +562,6 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
     bodyB64 = buf.toString('base64');
   }
 
-  const mainPage = isMainPageRequest(method, (name) => c.req.header(name));
   const firstPage = (authCookie?.first ?? false) && isEmbeddedFrameRequest(method, (name) => c.req.header(name));
   const outcome = await dispatchTunnelHttpRequest(tunnelId, session, {
     method, path, headers, bodyB64, firstPage, signal: c.req.raw.signal,
@@ -568,7 +569,7 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   if (!outcome.ok) {
     recordTunnelHttpOutcome('path', 'dispatch_failed');
     console.warn(`[tunnel-http] dispatch failed tunnel=${tunnelId} reason=${outcome.reason}`);
-    return tunnelFailureResponse(outcome, { mainPage, frameRules: PROXY_RESPONSE_CSP });
+    return tunnelFailureResponse(outcome, page);
   }
 
   const upstream = outcome.upstream;
@@ -645,7 +646,7 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   if (isHtml || contentType.toLowerCase().includes('text/css')) {
     const decoded = await decodeUpstreamBody(body as Buffer, respHeaders.get('content-encoding'));
     if (!decoded.ok) {
-      return c.text('Malformed upstream content encoding', 502);
+      return tunnelRefusalResponse({ status: 502, message: 'Malformed upstream content encoding' }, page);
     }
     if (decoded.decoded) {
       const rewrite = rewriteTunnelBody(decoded.body, isHtml ? 'html' : 'css', rewriteOptions);
@@ -659,7 +660,9 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
         const status = noteTunnelRewriteOversize('path', tunnelId, rewrite);
         if (rewrite.action === 'refuse') {
           recordTunnelHttpOutcome('path', 'dispatch_failed');
-          return c.text(tunnelRewriteRefusalMessage(rewrite), 502, { [TUNNEL_REWRITE_STATUS_HEADER]: status });
+          return tunnelRefusalResponse(
+            { status: 502, message: tunnelRewriteRefusalMessage(rewrite), headers: { [TUNNEL_REWRITE_STATUS_HEADER]: status } }, page,
+          );
         }
         respHeaders.set(TUNNEL_REWRITE_STATUS_HEADER, status);
       }

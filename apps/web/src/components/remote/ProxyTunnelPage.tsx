@@ -139,23 +139,27 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   }, []);
   // The device is asked again while the row still holds the code from before.
   const [askingAgain, setAskingAgain] = useState(false);
-  // A poll speaks for the attempt it was started in, once that attempt has an
-  // outcome (`loadsLeft` 0), and never over a poll that was started after it.
-  const attemptRef = useRef({ loadsLeft: 0 });
+  // The API stores a code before it sends the page, so once the frame has loaded
+  // (`loadsLeft` 0) the row is final: the first poll started after that decides
+  // the attempt. A code stored later is about another window or an old load.
+  const attemptRef = useRef({ loadsLeft: 0, decided: false });
   const attemptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const pollOrderRef = useRef({ started: 0, applied: 0 });
+  // A new session took this one's place, and the page is on its way to it: how
+  // this one ends is no news.
+  const leavingRef = useRef(false);
 
   // Poll GET /tunnels/:id — authoritative for both a server-side
   // failure/teardown AND honest idle detection (server-computed `idleSeconds`,
   // never diffed against the browser's own clock).
   const pollStatus = useCallback(async () => {
-    const order = ++pollOrderRef.current.started;
     const attempt = attemptRef.current;
     const settled = attempt.loadsLeft === 0;
     try {
       const res = await fetchWithAuth(`/tunnels/${tunnelId}`);
+      if (leavingRef.current) return;
       if (res.ok) {
         const data = await res.json();
+        if (leavingRef.current) return;
         if (typeof data.deviceId === 'string') {
           setSessionFields({
             deviceId: data.deviceId,
@@ -175,10 +179,11 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           const next = data.status === 'active' ? 'active' : 'connecting';
           setStatus((s) => (s === 'failed' || s === 'disconnected' ? s : next));
           const code = isProxyTargetCode(data.errorMessage) ? data.errorMessage : null;
-          if (!settled && code) {
-            if (attempt === attemptRef.current && attempt.loadsLeft > 0) setAskingAgain(true);
-          } else if (settled && attempt === attemptRef.current && order > pollOrderRef.current.applied) {
-            pollOrderRef.current.applied = order;
+          if (attempt !== attemptRef.current || attempt.decided) return;
+          if (!settled) {
+            if (code && attempt.loadsLeft > 0) setAskingAgain(true);
+          } else {
+            attempt.decided = true;
             setAskingAgain(false);
             // An error stays until this page asks again: the frame's ticket is
             // used up, and a row cleared elsewhere says nothing about it.
@@ -189,7 +194,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
         setStatusUnread(true);
       }
     } catch {
-      setStatusUnread(true);
+      if (!leavingRef.current) setStatusUnread(true);
     }
   }, [tunnelId, showTargetCode]);
 
@@ -197,7 +202,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // Host mode loads its own entry page first, then the device's.
   const startAttempt = useCallback((loadsLeft: number) => {
     clearTimeout(attemptTimerRef.current);
-    const attempt = { loadsLeft };
+    const attempt = { loadsLeft, decided: false };
     attemptRef.current = attempt;
     if (loadsLeft > 0) {
       attemptTimerRef.current = setTimeout(() => { attempt.loadsLeft = 0; }, ATTEMPT_SETTLED_AFTER_MS);
@@ -213,7 +218,18 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   useEffect(() => {
     pollStatus();
     const interval = setInterval(pollStatus, 5000);
-    return () => clearInterval(interval);
+    // Back from the page of the new session, out of the browser's own copy.
+    const onShow = (event: PageTransitionEvent) => {
+      if (!event.persisted || !leavingRef.current) return;
+      leavingRef.current = false;
+      setReconnecting(false);
+      void pollStatus();
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('pageshow', onShow);
+    };
   }, [pollStatus]);
 
   // Tickets are one-time: every navigation that enters the proxy (the iframe,
@@ -316,7 +332,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       setBlockedReason(msg.reason === 'storage' ? 'storage' : 'cookie');
       // This frame never asks the device, so no code on the row is about it.
       clearTimeout(attemptTimerRef.current);
-      attemptRef.current = { loadsLeft: Infinity };
+      attemptRef.current = { loadsLeft: Infinity, decided: false };
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -351,6 +367,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       throw statusError(extractApiError(body, t('proxyTunnelPage.errors.tunnelFailed')), res.status);
     }
     const newSession = await res.json();
+    leavingRef.current = true;
     if (port) {
       // This session has no use any more. Best effort: the new one waits only briefly.
       const closed = fetchWithAuth(`/tunnels/${tunnelId}`, { method: 'DELETE' }).catch((err) => {

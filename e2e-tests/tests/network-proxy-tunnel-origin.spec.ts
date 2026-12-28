@@ -3,8 +3,8 @@
 // global setup turns host mode on and opts the seeded partner in.
 //
 // The seeded device has no connected agent, so an AUTHENTICATED device request
-// ends at the bridge gate (502 "Bridge agent offline") — never 401. That 502
-// is the proof the host-mode cookie stuck and every auth step passed.
+// ends at the bridge gate ("Bridge agent offline") — never 401. A page gets it
+// as the proxy's own failure page, sent with 503. That 503 is the proof the host-mode cookie stuck and every auth step passed.
 import type { Page, Response } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import {
@@ -48,9 +48,9 @@ test('the iframe loads from the tunnel origin with the host-mode sandbox and aut
   expect((await ping).status()).toBe(204);
   // ...and the device page passed auth, admission and every gate up to the bridge.
   const device = await root;
-  expect(device.status()).toBe(502);
-  expect(await device.text()).toBe('Bridge agent offline');
-  expect(device.headers()['content-security-policy']).toMatch(/^frame-ancestors http:\/\/app\.localhost:\d+ 'self'$/);
+  expect(device.status()).toBe(503);
+  expect(await device.text()).toContain('<h1>Bridge agent offline</h1>');
+  expect(device.headers()['content-security-policy']).toMatch(/^default-src 'none'; .*; frame-ancestors http:\/\/app\.localhost:\d+ 'self'$/);
   // The exchange activated the session; nothing told the user to open a tab.
   expect(tunnelStatus(id)).toBe('active');
   await expect(page.getByTestId('proxy-cookie-blocked-notice')).toHaveCount(0);
@@ -76,7 +76,7 @@ test('Open in New Tab opens a top-level tunnel tab with its own tab ticket and n
 
   const root = await rootPromise;
   expect(root.frame().page()).toBe(popup);
-  expect(root.status()).toBe(502);
+  expect(root.status()).toBe(503);
   // The bootstrap page navigates to `/` itself; wait for that commit before evaluating.
   await popup.waitForURL((u) => u.hostname === tunnelHost(id) && u.pathname === '/');
   await popup.waitForLoadState('domcontentloaded');
@@ -174,6 +174,6 @@ test('a browser that refuses the iframe cookie gets the new-tab notice @3pc-bloc
   const popup = await popupPromise;
   const root = await rootPromise;
   expect(root.frame().page()).toBe(popup);
-  expect(root.status()).toBe(502);
+  expect(root.status()).toBe(503);
   await popup.close();
 });

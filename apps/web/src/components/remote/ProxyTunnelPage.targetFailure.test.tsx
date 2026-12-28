@@ -93,10 +93,9 @@ afterEach(() => {
 describe('ProxyTunnelPage: the device did not serve its page', () => {
   it('says so in place of the frame, and does not say "Connected"', async () => {
     await open();
-    await loadFrame();
     expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected');
     row.errorMessage = 'target_timeout';
-    await flush(5000);
+    await loadFrame();
     expect(failure()).toHaveTextContent('The device did not answer on port 443');
     expect(failure()).toHaveTextContent('The bridge computer srv-01 is online and tried to connect.');
     expect(frame()).toBeNull();
@@ -303,20 +302,71 @@ describe('ProxyTunnelPage: the device did not serve its page', () => {
     expect(mints()).toHaveLength(2);
   });
 
-  it('a slower, older poll does not take a newer code away', async () => {
-    await open();
-    await loadFrame();
-    let answer!: (res: Response) => void;
-    nextPoll = () => new Promise((resolve) => { answer = resolve; });
-    await flush(5000);
-    const old = makeResponse({ ...row });
-    row.errorMessage = 'target_timeout';
-    await flush(5000);
-    expect(failure()).not.toBeNull();
-    await act(async () => answer(old));
-    await flush();
-    expect(failure()).not.toBeNull();
-    expect(mints()).toHaveLength(1);
+  describe('a page that opened stays, whatever is stored later', () => {
+    const kept = () => {
+      expect(failure()).toBeNull();
+      expect(frame()).not.toBeNull();
+      expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected');
+      expect(mints()).toHaveLength(1);
+    };
+
+    it('a second Breeze window of the same session fails a minute later', async () => {
+      await open();
+      await loadFrame();
+      await flush(60_000);
+      row.errorMessage = 'target_timeout';
+      await flush(10_000);
+      kept();
+      // Also when the person follows a link in the frame.
+      await loadFrame();
+      kept();
+    });
+
+    it('an abandoned earlier load fails after this one was answered', async () => {
+      await openFailed('target_refused');
+      fireEvent.click(screen.getByTestId('proxy-target-error-retry'));
+      await flush();
+      row.errorMessage = null;
+      await loadFrame();
+      row.errorMessage = 'target_timeout';
+      await flush(10_000);
+      expect(failure()).toBeNull();
+      expect(frame()!.getAttribute('src')).toContain('__bzt=TKT-2');
+    });
+
+    it('a poll that fails decides nothing: the next one does', async () => {
+      await open();
+      nextPoll = async () => makeResponse({ error: 'no' }, 500);
+      row.errorMessage = 'target_timeout';
+      await loadFrame();
+      expect(failure()).toBeNull();
+      await flush(5000);
+      expect(failure()).not.toBeNull();
+    });
+
+    it('a new attempt decides again, and a session that ended is still shown', async () => {
+      await open();
+      await loadFrame();
+      row = { ...row, idleSeconds: 400, errorMessage: 'target_timeout' };
+      await flush(5000);
+      expect(screen.getByTestId('proxy-session-expired-overlay')).toBeInTheDocument();
+      row.idleSeconds = 0;
+      fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+      await flush();
+      await loadFrame();
+      expect(failure()).not.toBeNull();
+      row = { ...row, status: 'disconnected', errorMessage: 'session_expired' };
+      await flush(5000);
+      expect(screen.getByTestId('proxy-session-expired-overlay')).toBeInTheDocument();
+    });
+
+    it('a working page whose session ends shows it', async () => {
+      await open();
+      await loadFrame();
+      row = { ...row, status: 'disconnected', errorMessage: 'session_expired' };
+      await flush(5000);
+      expect(screen.getByTestId('proxy-session-expired-overlay')).toHaveTextContent('Session expired');
+    });
   });
 
   describe('the other port', () => {
@@ -387,6 +437,48 @@ describe('ProxyTunnelPage: the device did not serve its page', () => {
       await flush(3000);
       expect(hrefs).toEqual(['/remote/proxy/tunnel-456?target=10.1.2.209%3A80']);
       quiet.mockRestore();
+    });
+
+    describe('while the old session closes', () => {
+      let closed!: (res: Response) => void;
+      const press = async () => {
+        await openFailed('target_refused');
+        const usual = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation((url, opts) => (opts?.method === 'DELETE'
+          ? new Promise<Response>((resolve) => { closed = resolve; }) : usual(url, opts)));
+        // A poll that is on its way when the port is chosen.
+        let answer!: (res: Response) => void;
+        nextPoll = () => new Promise((resolve) => { answer = resolve; });
+        await flush(4500);
+        await flush(500);
+        fireEvent.click(screen.getByTestId(HTTP));
+        await flush();
+        expect(closes()).toHaveLength(1);
+        row = { ...row, status: 'disconnected', errorMessage: null };
+        await act(async () => answer(makeResponse({ ...row })));
+        await flush();
+      };
+
+      it('a poll that reads it as ended shows nothing of that', async () => {
+        await press();
+        expect(screen.queryByTestId('proxy-session-expired-overlay')).toBeNull();
+        expect(failure()).not.toBeNull();
+        await act(async () => closed(makeResponse({})));
+        await flush();
+        expect(hrefs).toHaveLength(1);
+      });
+
+      it('the page tells it again when the browser brings it back from its history', async () => {
+        await press();
+        await act(async () => closed(makeResponse({})));
+        await flush(5000);
+        expect(screen.queryByTestId('proxy-session-expired-overlay')).toBeNull();
+        const back = Object.assign(new Event('pageshow'), { persisted: true });
+        await act(async () => { window.dispatchEvent(back); });
+        await flush();
+        expect(screen.getByTestId('proxy-session-expired-overlay')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Reconnect' })).toBeEnabled();
+      });
     });
 
     it('goes nowhere when the person has left the page meanwhile, and closes the new session too', async () => {

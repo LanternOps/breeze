@@ -33,7 +33,7 @@ import {
 } from './tunnelHttpCore';
 import { TUNNEL_ENTER_PATH, admitTunnelHostRequest, isReservedTunnelPath } from './tunnelHostAdmission';
 import { isNullBodyStatus } from './tunnelDeviceResponse';
-import { isEmbeddedFrameRequest, isMainPageRequest, tunnelFailureResponse } from './tunnelTargetFailure';
+import { isEmbeddedFrameRequest, isMainPageRequest, tunnelFailureResponse, tunnelRefusalResponse } from './tunnelTargetFailure';
 import {
   TUNNEL_FRAME_COOKIE, TUNNEL_TAB_COOKIE, buildHostModeResponseHeaders, buildHostModeUpstreamHeaders, hostModeCsp,
 } from './tunnelHostHeaders';
@@ -218,8 +218,13 @@ tunnelHostRoutes.all('*', async (c) => {
   if (isReservedTunnelPath(url.pathname)) return c.text('Not found', 404);
   if (!auth) return authFailed(c);
 
+  const mainPage = isMainPageRequest(c.req.method, (name) => c.req.header(name));
+  const page = { mainPage, frameRules: hostModeCsp(config.frameAncestor) };
   const gate = await runTunnelRequestGates(tunnelId, auth.userId);
-  if (!gate.ok) return gateDenied(c, gate.message, gate.status);
+  if (!gate.ok) {
+    recordTunnelHttpOutcome('host', 'gate_denied');
+    return tunnelRefusalResponse(gate, page);
+  }
   const { session } = gate;
   const targetOrigin = deviceTargetOrigin(session);
 
@@ -259,7 +264,6 @@ tunnelHostRoutes.all('*', async (c) => {
     recordTunnelHttpOutcome('host', 'client_aborted');
     return c.body(null, CLIENT_CLOSED_REQUEST);
   }
-  const mainPage = isMainPageRequest(c.req.method, (name) => c.req.header(name));
   const firstPage = auth.first && auth.context === 'frame' && isEmbeddedFrameRequest(c.req.method, (name) => c.req.header(name));
   let outcome: TunnelDispatchOutcome;
   try {
@@ -281,14 +285,14 @@ tunnelHostRoutes.all('*', async (c) => {
   if (!outcome.ok) {
     recordTunnelHttpOutcome('host', 'dispatch_failed');
     console.warn(`[tunnel-host] dispatch failed tunnel=${tunnelId} reason=${outcome.reason}`);
-    return tunnelFailureResponse(outcome, { mainPage, frameRules: hostModeCsp(config.frameAncestor) });
+    return tunnelFailureResponse(outcome, page);
   }
 
   const { upstream } = outcome;
   if (!isServableStatus(upstream.status)) {
     recordTunnelHttpOutcome('host', 'dispatch_failed');
     console.warn(`[tunnel-host] dispatch failed tunnel=${tunnelId} reason=unservable_status status=${String(upstream.status).slice(0, 16)}`);
-    return c.text('Malformed upstream response', 502);
+    return tunnelRefusalResponse({ status: 502, message: 'Malformed upstream response' }, page);
   }
   const { headers, contentType } = buildHostModeResponseHeaders(upstream.headers ?? {}, {
     context: auth.context, targetOrigin, frameAncestor: config.frameAncestor,
@@ -313,7 +317,7 @@ tunnelHostRoutes.all('*', async (c) => {
     if (!decoded.ok) {
       recordTunnelHttpOutcome('host', 'dispatch_failed');
       console.warn(`[tunnel-host] dispatch failed tunnel=${tunnelId} reason=content_encoding`);
-      return c.text('Malformed upstream content encoding', 502);
+      return tunnelRefusalResponse({ status: 502, message: 'Malformed upstream content encoding' }, page);
     }
     if (decoded.decoded) {
       // Host mode: the device owns the origin; only absolute device-origin URLs are mapped.
@@ -329,7 +333,9 @@ tunnelHostRoutes.all('*', async (c) => {
         const status = noteTunnelRewriteOversize('host', tunnelId, rewrite);
         if (rewrite.action === 'refuse') {
           recordTunnelHttpOutcome('host', 'dispatch_failed');
-          return c.text(tunnelRewriteRefusalMessage(rewrite), 502, { [TUNNEL_REWRITE_STATUS_HEADER]: status });
+          return tunnelRefusalResponse(
+            { status: 502, message: tunnelRewriteRefusalMessage(rewrite), headers: { [TUNNEL_REWRITE_STATUS_HEADER]: status } }, page,
+          );
         }
         headers.set(TUNNEL_REWRITE_STATUS_HEADER, status);
       }

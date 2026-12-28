@@ -7,6 +7,7 @@
  * sent, stored and logged is the code or its fixed message.
  */
 import { createHash } from 'node:crypto';
+import { CLOUDFLARE_SWALLOWED_STATUSES } from '../lib/cdnSwallowedStatuses';
 
 /** What the device did. A newer agent sends these as the whole `error` text. */
 export const TUNNEL_TARGET_CODES = [
@@ -153,21 +154,34 @@ export function tunnelFailureCsp(frameRules: string): string {
   return `default-src 'none'; style-src 'sha256-${PAGE_STYLE_HASH}'; base-uri 'none'; form-action 'none'; ${frameRules}`;
 }
 
+interface TunnelFailure {
+  status: number;
+  message: string;
+  /** Headers of this failure's own. */
+  headers?: Record<string, string>;
+}
+
 /** The answer to a failed request: the page for a main page, plain text for a part of one. */
-export function tunnelFailureResponse(
-  failure: { status: number; message: string },
-  opts: { mainPage: boolean; frameRules: string },
-): Response {
+export function tunnelFailureResponse(failure: TunnelFailure, opts: { mainPage: boolean; frameRules: string }): Response {
   if (!opts.mainPage) {
-    return new Response(failure.message, { status: failure.status, headers: { 'content-type': 'text/plain; charset=UTF-8' } });
+    return new Response(failure.message, {
+      status: failure.status, headers: { ...failure.headers, 'content-type': 'text/plain; charset=UTF-8' },
+    });
   }
   return new Response(tunnelFailurePage(failure.message), {
     status: FAILURE_PAGE_STATUS,
     headers: {
+      ...failure.headers,
       'content-type': 'text/html; charset=utf-8',
       'content-security-policy': tunnelFailureCsp(opts.frameRules),
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
     },
   });
+}
+
+/** A refusal of the proxy itself. It is the failure page only where a page would lose its text on the way. */
+export function tunnelRefusalResponse(refusal: TunnelFailure, opts: { mainPage: boolean; frameRules: string }): Response {
+  const lost = (CLOUDFLARE_SWALLOWED_STATUSES as readonly number[]).includes(refusal.status);
+  return tunnelFailureResponse(refusal, { ...opts, mainPage: opts.mainPage && lost });
 }

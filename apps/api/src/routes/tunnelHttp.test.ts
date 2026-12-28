@@ -2016,3 +2016,50 @@ describe('only the first page of the embedded frame stores what the device did',
     expect(notes()).toEqual([]);
   });
 });
+
+describe('a page that is refused, or whose answer cannot be passed on', () => {
+  const app = makeApp();
+  const ask = (cookie: string, dest: string) => app.request(`${TOKEN_BASE}/`, { headers: { cookie, 'sec-fetch-dest': dest } });
+  const answer = (headers: Record<string, string[]>, text: string) => okAgentResult({ headers, bodyB64: Buffer.from(text).toString('base64') });
+  /** What is refused, with the text a person has to be able to read. */
+  const cases: Array<[string, () => void, string]> = [
+    ['the bridge agent is offline', () => { setJoinRow(defaultJoinRow({ deviceStatus: 'offline' })); }, 'Bridge agent offline'],
+    ['the content encoding is broken', () => {
+      sendCommandMock.mockResolvedValueOnce(answer({ 'content-type': ['text/html'], 'content-encoding': ['gzip'] }, 'not gzip'));
+    }, 'Malformed upstream content encoding'],
+    ['the page is too large to rewrite', () => {
+      vi.stubEnv('TUNNEL_REWRITE_MAX_BYTES', '65536');
+      vi.stubEnv('TUNNEL_REWRITE_OVERSIZE', 'refuse');
+      sendCommandMock.mockResolvedValueOnce(answer({ 'content-type': ['text/html'] }, 'x'.repeat(70 * 1024)));
+    }, 'Device page too large for the network proxy to rewrite'],
+  ];
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  it.each(cases)('%s: a page is told so with a status a CDN passes on, a part of one keeps 502', async (name, arrange, message) => {
+    const cookie = await mintCookie(app);
+    for (const dest of ['iframe', 'document', 'frame']) {
+      arrange();
+      const page = await ask(cookie, dest);
+      expect(page.status).toBe(503);
+      expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(page.headers.get('content-security-policy')).toMatch(/^default-src 'none'; .*frame-ancestors /);
+      expect(page.headers.get('cache-control')).toBe('no-store');
+      expect(page.headers.get('x-breeze-tunnel-rewrite')).toBe(name.includes('too large') ? 'refused; reason=size' : null);
+      expect(await page.text()).toContain(`<h1>${message}`);
+    }
+    arrange();
+    const part = await ask(cookie, 'empty');
+    expect(part.status).toBe(502);
+    expect(part.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(await part.text()).toContain(message);
+  });
+
+  it('a refusal with another status keeps it, also for a page', async () => {
+    const cookie = await mintCookie(app);
+    authorizeContinuationMock.mockResolvedValueOnce({ ok: false, status: 403, reason: 'permission_denied' });
+    const res = await ask(cookie, 'iframe');
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe('Access denied');
+  });
+});
