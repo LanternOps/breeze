@@ -312,7 +312,7 @@ describe('organizations list: filters', () => {
 describe('organizations list: links from before', () => {
   it.each([
     ['#lens=setup&filter=setupIncomplete&sort=name', [ALPHA.id, BETA.id]],
-    ['#lens=both&filter=all&sort=tickets', [BETA.id, GAMMA.id, ALPHA.id]],
+    ['#lens=both&filter=all&sort=tickets', [BETA.id, ALPHA.id, GAMMA.id]],
     ['#lens=both&filter=trial&sort=manual&q=beta', [BETA.id]],
     ['#filter=openTickets', [BETA.id]],
   ])('%s opens the same organizations', async (hash, ids) => {

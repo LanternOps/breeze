@@ -83,6 +83,7 @@ function meets(row: BoardRow, entry: Entry): boolean | null {
     return entry.operator === 'OR' ? not(every(answers.map(not))) : every(answers);
   }
   if (isChecked(entry.field)) {
+    if (row.org.archived === true) return false; // never checked, so neither yes nor no
     const answer = checkedAnswer(entry.field, row);
     return answer === null ? null : answer === yesNoValue(entry.value);
   }
@@ -104,11 +105,13 @@ export function boardVerdict(row: BoardRow, { filter, search }: Query): boolean 
   return every([found(row, search), filter === null ? true : meets(row, filter)]);
 }
 
-/** Whether the filter asks for archived organizations, which are read only then. */
+/** Whether the filter takes archived organizations in, also by leaving others out. They are read only then. */
 export function wantsArchived(entry: Entry | null): boolean {
   if (entry === null) return false;
   if (isGroup(entry)) return entry.conditions.some(wantsArchived);
-  return entry.field === 'status' && (entry.operator === 'equals' || entry.operator === 'in') && valuesOf(entry).includes('archived');
+  if (entry.field !== 'status') return false;
+  const without = entry.operator === 'notEquals' || entry.operator === 'notIn';
+  return valuesOf(entry).includes('archived') !== without;
 }
 
 // ---- links from before the list had the shared address form ----

@@ -114,6 +114,8 @@ test.describe('organizations board', () => {
       });
       await board.goto();
       await expect(board.columnIntegrations()).toBeVisible();
+      // New organizations come last: with more than one page they are only found by a search. Both names hold the stamp.
+      await board.search().fill(stamp);
       const dns = board.badge(org.id, 'dns_filter');
       await expect(dns).toBeVisible();
       await expect(dns).toHaveAttribute('title', 'Never synced');

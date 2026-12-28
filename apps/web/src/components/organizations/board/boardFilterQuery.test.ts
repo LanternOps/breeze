@@ -39,7 +39,18 @@ describe('boardVerdict', () => {
   });
 });
 
-it('asks for the archive only when a condition names it', () => {
+it('a check that never ran for an archived organization answers neither yes nor no', () => {
+  const archived = row({ org: ARCHIVED_ORG, readiness: undefined, chips: null, badges: null });
+  for (const field of ['setupIncomplete', 'accountMissing', 'unlinked', 'openTickets']) {
+    expect(verdict(archived, group('AND', is(field, true)))).toBe(false);
+    expect(verdict(archived, group('AND', is(field, false)))).toBe(false);
+  }
+});
+
+it('asks for the archive when a condition takes archived organizations in', () => {
+  expect(wantsArchived(group('AND', is('status', 'active', 'notEquals')))).toBe(true);
+  expect(wantsArchived(group('AND', is('status', ['active', 'archived'], 'notIn')))).toBe(false);
+  expect(wantsArchived(group('AND', is('setupIncomplete', false)))).toBe(false);
   expect(wantsArchived(group('AND', is('status', ['trial', 'archived'], 'in')))).toBe(true);
   expect(wantsArchived(group('AND', group('OR', is('status', 'archived'))))).toBe(true);
   expect(wantsArchived(group('AND', is('status', 'archived', 'notEquals')))).toBe(false);

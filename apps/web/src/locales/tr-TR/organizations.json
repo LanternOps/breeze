@@ -835,14 +835,15 @@
     },
     "reorder": {
       "handle": "{{name}} sırasını değiştir",
-      "hint": "Bu kuruluşu taşımak için yukarı ve aşağı ok tuşlarını kullanın.",
+      "hint": "Bu kuruluşu taşımak için yukarı ve aşağı ok tuşlarını kullanın; sonraki veya önceki sayfaya da taşıyabilirsiniz.",
       "dragToReorder": "Yeniden sıralamak için sürükleyin",
-      "moved": "{{name}}, {{total}} kuruluş içinde {{position}}. sıraya taşındı"
+      "moved": "{{name}}, {{total}} kuruluş içinde {{position}}. sıraya taşındı",
+      "notSaved": "{{name}} taşınmadı: yeni sıralama kaydedilmedi."
     },
     "footer": {
       "summary": "{{organizations}} etkin kuruluş · {{devices}} cihaz",
       "summaryWithTickets": "{{organizations}} etkin kuruluş · {{devices}} cihaz · {{tickets}} açık bilet",
-      "manualHint": "Elle sıralama: bir satırı sürükleyin veya tutamacında ok tuşlarını kullanın."
+      "manualHint": "Elle sıralama: bir satırı kendi sayfası içinde sürükleyin veya tutamacında ok tuşlarını kullanın; başka bir sayfaya da böyle geçirebilirsiniz."
     },
     "empty": {
       "title": "Henüz kuruluş yok",

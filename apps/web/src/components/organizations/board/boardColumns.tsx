@@ -42,7 +42,8 @@ function NameCell({ marks, children }: { marks: RowMarks; children: ReactNode })
       if (on) row.dataset[name] = 'true';
       else delete row.dataset[name];
     }
-    if (draggable === undefined) row.removeAttribute('draggable');
+    // Only a row of the table: a phone card has no place to drop it.
+    if (draggable === undefined || row.tagName !== 'TR') row.removeAttribute('draggable');
     else row.draggable = draggable;
   }, [highlighted, archived, dragging, dropTarget, draggable]);
   useEffect(() => {
