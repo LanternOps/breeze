@@ -19,7 +19,8 @@ vi.mock('postgres', async (importOriginal) => {
     return original(url, {
       ...options,
       debug: (_connection: number, query: string) => {
-        if (recorder.recording) recorder.statements.push(query);
+        // postgres.js 4 also reports its own array-type lookup, once per pool.
+        if (recorder.recording && !query.includes('typelem')) recorder.statements.push(query);
       },
     });
   };
