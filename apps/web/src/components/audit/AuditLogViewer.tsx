@@ -613,7 +613,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                         )}
                       </td>
                       <td className="px-4 py-4 text-sm">
-                        {/* A correcting entry is stored as a failure, but no action of a person failed. */}
+                        {/* The stored `failure` of a correcting entry is about the entry it corrects. */}
                         {entry.corrects ? (
                           <AuditCorrectsNote corrects={entry.corrects} className="max-w-32" />
                         ) : (

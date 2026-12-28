@@ -63,7 +63,7 @@ describe('the result column of the audit log table', () => {
     expect(within(tr).queryByTestId('audit-result')).toBeNull();
     expect(tr).not.toHaveTextContent('Failed');
     // A width of its own: a table cell without one grows to hold the note on one line.
-    expect(note.className).toMatch(/\bmax-w-/);
+    expect(note.className).toMatch(/\bmax-w-\d/);
   });
 
   it('keeps the result of a corrected first entry', async () => {

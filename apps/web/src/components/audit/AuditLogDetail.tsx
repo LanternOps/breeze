@@ -125,7 +125,7 @@ export default function AuditLogDetail({ entry, isOpen, onClose, onOpenEntry, ti
             </p>
             <p data-testid="audit-detail-result">
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.result')}</span>{' '}
-              {/* A correcting entry is stored as a failure, but no action of a person failed. */}
+              {/* The stored `failure` of a correcting entry is about the entry it corrects. */}
               {corrects ? correctionText.label(corrects.outcome) : <AuditResultChip result={entry.result} />}
             </p>
             <p>
