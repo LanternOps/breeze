@@ -1,7 +1,7 @@
 import '../../__tests__/integration/setup';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { TimeSyncDomainRole, TimeSyncFindingCode } from '@breeze/shared';
 import { withDbAccessContext, type DbAccessContext } from '../../db';
 import { devices, deviceTimeStatus } from '../../db/schema';
@@ -19,8 +19,16 @@ import {
   type FleetTimeFilters,
 } from './fleet';
 import { listFleetTimeDomains } from './fleetDomains';
+import { getDeviceTimeStatusView } from './view';
+
+// The real view, counted.
+vi.mock('./view', async (original) => {
+  const real = await original<typeof import('./view')>();
+  return { ...real, getDeviceTimeStatusView: vi.fn(real.getDeviceTimeStatusView) };
+});
 
 interface Seed {
+  id?: string;
   hostname: string;
   displayName?: string;
   removed?: boolean;
@@ -39,6 +47,7 @@ async function addDevices(orgId: string, siteId: string, seeds: Seed[]) {
     const [device] = await getTestDb()
       .insert(devices)
       .values({
+        ...(seed.id ? { id: seed.id } : {}),
         orgId,
         siteId,
         agentId: randomUUID(),
@@ -110,7 +119,7 @@ async function fixture() {
     orgCondition: (column: never) => eq(column, a.id),
     canAccessOrg: (id: string) => id === a.id,
   } as unknown as AuthContext;
-  return { a, b, near, context, auth, orgContext, siteAuth };
+  return { a, b, near, other, context, auth, orgContext, siteAuth };
 }
 
 const hosts = async (filters: FleetTimeFilters, auth: AuthContext) => {
@@ -180,21 +189,82 @@ it('sorts by organization, then site', async () => {
   });
 });
 
-it('gives every device once over the pages, whatever the sort and the filters', async () => {
+it('gives every device once over the pages, in the written order, whatever the sort and the filters', async () => {
   const f = await fixture();
+  const order: Record<(typeof FLEET_TIME_SORT_KEYS)[number], string[]> = {
+    device: ['pc-2', 'pc-far', 'pc-b', 'pc-3', 'pc-10', 'pc-old', 'pc-silent'],
+    organization: ['pc-far', 'pc-2', 'pc-3', 'pc-10', 'pc-old', 'pc-silent', 'pc-b'],
+    health: ['pc-2', 'pc-b', 'pc-old', 'pc-10', 'pc-3', 'pc-far', 'pc-silent'],
+    role: ['pc-old', 'pc-3', 'pc-far', 'pc-2', 'pc-b', 'pc-10', 'pc-silent'],
+    source: ['pc-2', 'pc-far', 'pc-b', 'pc-old', 'pc-10', 'pc-3', 'pc-silent'],
+    received: ['pc-old', 'pc-10', 'pc-3', 'pc-2', 'pc-far', 'pc-b', 'pc-silent'],
+  };
+  const chosen: Array<[FleetTimeFilters, string[]]> = [
+    [{}, order.device],
+    [{ health: 'healthy' }, ['pc-2', 'pc-b', 'pc-old']],
+    [{ finding: 'sync_stale' }, ['pc-10']],
+  ];
   await withDbAccessContext(f.context, async () => {
     for (const sort of FLEET_TIME_SORT_KEYS)
-      for (const filters of [{}, { health: 'healthy' }, { finding: 'sync_stale' }] as FleetTimeFilters[]) {
-        const all = await hosts({ ...filters, sort }, f.auth);
+      for (const [filters, devicesOfFilter] of chosen) {
+        const expected = order[sort].filter((host) => devicesOfFilter.includes(host));
         const paged: string[] = [];
-        for (let page = 1; page <= all.total; page++) {
+        for (let page = 1; page <= expected.length + 1; page++) {
           const one = await hosts({ ...filters, sort, page, limit: 1 }, f.auth);
-          expect(one.total).toBe(all.total);
+          expect(one.total).toBe(expected.length);
           paged.push(...one.hosts);
         }
-        expect(paged, `${sort} ${JSON.stringify(filters)}`).toEqual(all.hosts);
-        expect(new Set(paged).size).toBe(all.total);
+        expect(paged, `${sort} ${JSON.stringify(filters)}`).toEqual(expected);
       }
+  });
+});
+
+it('puts devices of the same health in the order of the names on screen, in both directions', async () => {
+  const f = await fixture();
+  // Their ids stand the other way round.
+  await addDevices(f.a.id, f.near.id, [
+    { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', hostname: 'pc-1', displayName: '  ', status: {} },
+    { id: '00000000-0000-4000-8000-000000000001', hostname: 'pc-11', status: {} },
+  ]);
+  await withDbAccessContext(f.orgContext, async () => {
+    const read = (sortDir: 'asc' | 'desc') => hosts({ sort: 'health', sortDir, includeDecommissioned: false }, f.siteAuth);
+    // Healthy: "Front desk 100%", pc-1 (its display name is blank), pc-11.
+    expect(await read('asc')).toEqual({ total: 6, hosts: ['pc-2', 'pc-1', 'pc-11', 'pc-10', 'pc-3', 'pc-silent'] });
+    expect(await read('desc')).toEqual({ total: 6, hosts: ['pc-3', 'pc-10', 'pc-2', 'pc-1', 'pc-11', 'pc-silent'] });
+  });
+});
+
+it('sorts by health what a health and a finding select', async () => {
+  const f = await fixture();
+  await addDevices(f.a.id, f.near.id, [
+    { hostname: 'pc-0', status: { findings: ['sync_stale', 'source_local_clock'] } },
+    { hostname: 'pc-1', status: {} },
+  ]);
+  await withDbAccessContext(f.orgContext, async () => {
+    const read = (filters: FleetTimeFilters) =>
+      hosts({ sort: 'health', includeDecommissioned: false, ...filters }, f.siteAuth);
+    expect(await read({ health: 'healthy' })).toEqual({ total: 2, hosts: ['pc-2', 'pc-1'] });
+    expect(await read({ finding: 'sync_stale' })).toEqual({ total: 2, hosts: ['pc-10', 'pc-0'] });
+    expect(await read({ finding: 'sync_stale', sortDir: 'desc' })).toEqual({ total: 2, hosts: ['pc-0', 'pc-10'] });
+    expect(await read({ finding: 'sync_stale', limit: 1, page: 2 })).toEqual({ total: 2, hosts: ['pc-0'] });
+    expect(await read({ finding: 'sync_stale', health: 'critical' })).toEqual({ total: 1, hosts: ['pc-0'] });
+    expect(await read({ finding: 'sync_stale', health: 'healthy' })).toEqual({ total: 0, hosts: [] });
+  });
+});
+
+it('reads the view of a device once for the choice by finding, and again only for the page', async () => {
+  const f = await fixture();
+  // Only the view knows the health of a report whose status could not be read.
+  await addDevices(f.b.id, f.other.id, ['x-1', 'x-2', 'x-3', 'x-4'].map((hostname) => ({ hostname, status: { unavailable: true } })));
+  await addDevices(f.b.id, f.other.id, ['x-5', 'x-6'].map((hostname) => ({ hostname, status: { findings: ['sync_stale'] } })));
+  await withDbAccessContext(f.context, async () => {
+    const view = vi.mocked(getDeviceTimeStatusView);
+    for (const [finding, matches] of [['sync_stale', 2], ['source_local_clock', 0]] as const) {
+      view.mockClear();
+      const { total } = await hosts({ search: 'x-', sort: 'health', finding, limit: 1 }, f.auth);
+      expect(total).toBe(matches);
+      expect(view.mock.calls.length, finding).toBe(6 + Math.min(matches, 1));
+    }
   });
 });
 

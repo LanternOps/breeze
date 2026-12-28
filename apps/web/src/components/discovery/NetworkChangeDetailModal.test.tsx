@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
@@ -43,6 +43,19 @@ describe('NetworkChangeDetailModal', () => {
     show();
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('prn-1');
     expect(screen.queryByRole('link', { name: 'prn-1' })).not.toBeInTheDocument();
+  });
+
+  it('starts on Close and not on the link of the asset, and gives the focus back', async () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const { unmount } = show({ assetId: 'asset-1' });
+    // The dialog places its first focus a frame after it opens.
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
   });
 
   it('offers no link to a person who may not open alerts', () => {

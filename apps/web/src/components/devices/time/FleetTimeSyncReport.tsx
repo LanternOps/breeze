@@ -10,6 +10,7 @@ import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { useHashState } from '../../../lib/useHashState';
+import { replaceUrl } from '../../../lib/replaceUrl';
 import { fetchAllSites } from '../../../lib/fetchAllSites';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import {
@@ -38,6 +39,8 @@ type Loaded = { filters: string } & (
   | { view: 'list'; result: FleetTimeResult }
   | { view: 'domain'; result: FleetTimeDomainsResult }
 );
+// `aria-disabled`, never `disabled`: the pressed button keeps the focus while its page is read.
+const pagerButton = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const rowId = (row: FleetTimeRow) => row.deviceId;
 export default function FleetTimeSyncReport() {
   usePageHistory();
@@ -92,13 +95,14 @@ export default function FleetTimeSyncReport() {
   const previousOrg = useRef<string | null | undefined>(undefined);
   // Counts the switches: the search box starts anew at each, also without its unsent text.
   const [switches, setSwitches] = useState(0);
-  const change = (patch: Partial<FleetState>) => {
+  const change = (patch: Partial<FleetState>, { inPlace = false } = {}) => {
     // The address, not `state`: a search sends itself a moment after the last key, from an older render.
     const address = readFleetHash(window.location.hash.replace(/^#/, ''));
     // It names its organization, so that its filters are not taken for those of another.
     const next = { ...address, orgId: previousOrg.current || address.orgId, ...patch };
     setState(next);
-    window.location.hash = fleetHash(next);
+    if (inPlace) replaceUrl(`${window.location.pathname}${window.location.search}#${fleetHash(next)}`);
+    else window.location.hash = fleetHash(next);
   };
   useEffect(() => {
     // Until the store is filled, "no organization" says nothing.
@@ -213,6 +217,8 @@ export default function FleetTimeSyncReport() {
     }
   }
   const current = loaded?.filters === filters;
+  const atStart = state.page <= 1;
+  const atEnd = !loaded || loaded.result.page * loaded.result.limit >= loaded.result.total;
   return (
     <div className="space-y-4" data-testid="fleet-time-sync">
       <PageHeader title={t('timeFleet.title')} description={t('timeFleet.subtitle')} />
@@ -221,7 +227,8 @@ export default function FleetTimeSyncReport() {
           <SearchBox
             key={switches}
             value={state.q}
-            onChange={(q) => change({ q, page: 1 })}
+            // In place: each pause while typing would add a Back step.
+            onChange={(q) => change({ q, page: 1 }, { inPlace: true })}
             scope={t('timeFleet.searchPlaceholder')}
             maxLength={SEARCH_MAX_LENGTH}
             testId="time-search"
@@ -453,6 +460,7 @@ export default function FleetTimeSyncReport() {
           ) : (
             <DomainGroupView
               domains={loaded.result.data}
+              busy={loading}
               // The other filters stay: they are in view above the list.
               devicesHref={({ orgId, domainDns }, health) =>
                 `#${fleetHash({
@@ -471,8 +479,9 @@ export default function FleetTimeSyncReport() {
             <button
               type="button"
               data-testid="time-previous"
-              disabled={loading || state.page <= 1}
-              onClick={() => change({ page: state.page - 1 })}
+              className={pagerButton}
+              aria-disabled={loading || atStart}
+              onClick={() => { if (!loading && !atStart) change({ page: state.page - 1 }); }}
             >
               {t('timeFleet.previous')}
             </button>
@@ -480,8 +489,9 @@ export default function FleetTimeSyncReport() {
             <button
               type="button"
               data-testid="time-next"
-              disabled={loading || loaded.result.page * loaded.result.limit >= loaded.result.total}
-              onClick={() => change({ page: state.page + 1 })}
+              className={pagerButton}
+              aria-disabled={loading || atEnd}
+              onClick={() => { if (!loading && !atEnd) change({ page: state.page + 1 }); }}
             >
               {t('timeFleet.next')}
             </button>
