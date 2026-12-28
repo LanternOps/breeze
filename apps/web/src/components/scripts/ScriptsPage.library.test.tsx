@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import ScriptsPage from './ScriptsPage';
@@ -30,6 +31,9 @@ const script = {
 // #9563 — LAST RUN read `lastRun`, a field GET /scripts never returned, so
 // every row said "Never" even for scripts with completed runs. The API now
 // returns `lastRunAt`; this renders the real ScriptList (not mocked here).
+// An open dialog of the page is in the address.
+beforeEach(() => window.history.replaceState(null, '', '/scripts'));
+
 describe('ScriptsPage LAST RUN column', () => {
   it('renders the latest run time from lastRunAt and "Never" for a script that never ran', async () => {
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
@@ -188,5 +192,34 @@ describe('system library that could not be read', () => {
     const dialog = await open(() => new Response(JSON.stringify({ data: [] }), { status: 200 }));
     await waitFor(() => expect(dialog).toHaveTextContent('No system scripts available'));
     expect(screen.queryByTestId('scripts-library-error')).toBeNull();
+  });
+});
+
+describe('the library window and the keyboard', () => {
+  it('takes the focus, keeps Tab inside, and gives the focus back on Escape', async () => {
+    state.scope = 'organization';
+    state.currentOrgId = 'org-a';
+    vi.mocked(fetchWithAuth).mockImplementation(async (input) => new Response(JSON.stringify({
+      data: String(input).startsWith('/scripts?') ? [script]
+        : String(input) === '/scripts/system-library' ? [{ ...script, id: 'built-in', name: 'Built-in cleanup' }] : [],
+    }), { status: 200 }));
+    const user = userEvent.setup();
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-custom');
+    const opener = screen.getByRole('button', { name: 'Import from Library' });
+    opener.focus();
+    await user.keyboard('{Enter}');
+
+    const dialog = await screen.findByRole('dialog', { name: 'System Script Library' });
+    await screen.findByTestId('scripts-library-import-built-in');
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    for (let i = 0; i < 8; i += 1) {
+      await user.tab();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    }
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
   });
 });

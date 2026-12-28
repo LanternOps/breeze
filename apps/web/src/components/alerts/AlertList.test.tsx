@@ -189,7 +189,7 @@ describe('AlertList e2e hooks (#10040)', () => {
     expect(screen.getByText('No alerts match your filters.')).toBeInTheDocument();
     // The same region, so the change is read out.
     expect(screen.getByTestId('alert-list-live')).toBe(live);
-    expect(live).toHaveTextContent('No results match');
+    expect(live).toHaveTextContent('No alerts match');
   });
 
   it('Clear filters is offered only while something narrows the list', () => {

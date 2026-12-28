@@ -60,13 +60,14 @@ describe('SoftwareVersionManager install scripts (#6958)', () => {
     expect(await screen.findByTestId('builtin-versions-readonly')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add version/i })).toBeNull();
     expect(screen.queryByTestId('version-edit-v-active')).toBeNull();
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /set as latest/i })).toBeNull();
   });
 
   it('an ordinary package keeps its add, edit and promote controls', async () => {
     await renderLoaded();
     expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument();
     expect(screen.getByTestId('version-edit-v-active')).toBeInTheDocument();
-    expect(screen.getAllByRole('checkbox').length).toBe(3);
+    // Offered on every version but the latest one.
+    expect(screen.getAllByRole('button', { name: /set as latest/i })).toHaveLength(2);
   });
 });

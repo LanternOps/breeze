@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
 import { DeviceCell } from '../shared/list';
+import { useListFocus } from '../shared/list/useListFocus';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -125,6 +126,11 @@ export default function NetworkChangesPanel({
   const [linkRefused, setLinkRefused] = useState(false);
   const canLinkDevice = can('devices', 'write') && !linkRefused;
   const [detailEventId, setDetailEventId] = useState<string | null>(null);
+  const [startAtLink, setStartAtLink] = useState(false);
+  const openEvent = (id: string, atLink = false) => {
+    setStartAtLink(atLink);
+    setDetailEventId(id);
+  };
   const linkedDeviceIds = useMemo(
     () => [...new Set(changes.map((change) => change.linkedDeviceId).filter((id): id is string => !!id))],
     [changes]
@@ -499,7 +505,7 @@ export default function NetworkChangesPanel({
     <div className="flex items-center justify-end gap-2">
       <button
         type="button"
-        onClick={() => setDetailEventId(change.id)}
+        onClick={() => openEvent(change.id)}
         className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
       >
         <Info className="h-3.5 w-3.5" />
@@ -522,7 +528,7 @@ export default function NetworkChangesPanel({
       {canLinkDevice && (
         <button
           type="button"
-          onClick={() => setDetailEventId(change.id)}
+          onClick={() => openEvent(change.id, true)}
           className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
         >
           <Link2 className="h-3.5 w-3.5" />
@@ -544,20 +550,35 @@ export default function NetworkChangesPanel({
     if (onSiteChange && siteId) onSiteChange(null, true);
     else setFilters({ profile: undefined, type: undefined, ack: undefined, since: undefined, baseline: undefined });
   };
-  const isFiltered = siteFilter !== 'all' || profileFilter !== 'all' || eventType !== 'all'
-    || acknowledged !== 'false' || since !== '' || baselineFilter !== null;
-  const genericEmptyState = (
+  const isNarrowed = siteFilter !== 'all' || profileFilter !== 'all' || eventType !== 'all' || since !== '' || baselineFilter !== null;
+  const isFiltered = isNarrowed || acknowledged !== 'false';
+  // Without a filter the list leaves out the acknowledged ones, so only "all" may say that there are none.
+  const showAcknowledgedButton = (
+    <button
+      type="button"
+      onClick={() => setFilters({ ack: 'all' })}
+      className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+    >
+      {t('networkChangesPanel.actions.showAcknowledged')}
+    </button>
+  );
+  const genericEmptyState = !isNarrowed && acknowledged === 'all' ? (
+    <p className="text-sm font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
+  ) : !isFiltered ? (
+    <div className="space-y-3 text-sm">
+      <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noneUnacknowledged')}</p>
+      {showAcknowledgedButton}
+    </div>
+  ) : (
     <div className="space-y-3 text-sm text-muted-foreground">
       <p>{t('networkChangesPanel.empty.filtered')}</p>
-      {isFiltered && (
-        <button
-          type="button"
-          onClick={resetFilters}
-          className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-        >
-          {t('networkChangesPanel.actions.clearFilters')}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={resetFilters}
+        className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+      >
+        {t('networkChangesPanel.actions.clearFilters')}
+      </button>
     </div>
   );
 
@@ -601,13 +622,13 @@ export default function NetworkChangesPanel({
           data-testid="changes-create-profile"
         >
           {t('networkChangesPanel.actions.goToProfiles')}
-        </button>
+        </button>{' '}
+        {/* Changes stay when their profile is deleted. */}
+        {showAcknowledgedButton}
       </div>
     ) : profilesLoaded && alertingPrerequisite ? (
       <div className="mx-auto max-w-xl space-y-3 text-sm text-muted-foreground" data-testid="changes-alerting-hint">
-        {isFiltered ? genericEmptyState : (
-          <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
-        )}
+        {genericEmptyState}
         <p>
           {alertingPrerequisite.state === 'profile-disabled'
             ? t('networkChangesPanel.empty.profileAlertingDisabled', { profile: alertingPrerequisite.profileName })
@@ -618,9 +639,12 @@ export default function NetworkChangesPanel({
       </div>
     ) : genericEmptyState;
 
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('networkChangesPanel.title'));
+
   return (
     <div className="space-y-6">
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={focusRoot} className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-center gap-3">
           <div>
             <h2 className="text-lg font-semibold">{t('networkChangesPanel.title')}</h2>
@@ -873,7 +897,7 @@ export default function NetworkChangesPanel({
                     const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
 
                     return (
-                      <tr key={change.id} className="transition hover:bg-muted/40">
+                      <tr key={change.id} data-focus-row={change.id} className="transition hover:bg-muted/40">
                         {mayAcknowledge && <td className="px-4 py-3">{renderSelectCheckbox(change)}</td>}
                         <td className="px-4 py-3">{renderEventInfo(change)}</td>
                         <td className="px-4 py-3 text-sm">{profileName}</td>
@@ -902,7 +926,7 @@ export default function NetworkChangesPanel({
                 const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
 
                 return (
-                  <DataCard key={change.id}>
+                  <DataCard key={change.id} rowId={change.id}>
                     <div className="flex items-start gap-3">
                       {mayAcknowledge && <div className="mt-0.5 shrink-0">{renderSelectCheckbox(change)}</div>}
                       <div className="min-w-0 flex-1">{renderEventInfo(change)}</div>
@@ -953,6 +977,7 @@ export default function NetworkChangesPanel({
       <NetworkChangeDetailModal
         open={detailEvent !== null}
         event={detailEvent}
+        startAtLink={startAtLink}
         timezone={timezone}
         currentOrgId={currentOrgId}
         canAcknowledge={canAcknowledge}

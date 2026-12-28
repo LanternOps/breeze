@@ -18,7 +18,9 @@ import {
 } from '../db/schema';
 import { eq, and, desc, sql, inArray, gte, lte, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
-import type { AiTool } from './aiTools';
+import type { AiTool, PreFilingVerdict } from './aiTools';
+import { inToolDbPhase } from './aiToolDbContext';
+import { CIS_ROLLBACK_NOT_AVAILABLE_CODE, CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE } from './cisRollback';
 import { scheduleCisRemediationWithResult } from '../jobs/cisJobs';
 import { extractFailedCheckIds } from './cisHardening';
 import { cisDeviceScore, cisMeasuredSql, cisScanFailure } from './cisScore';
@@ -61,6 +63,18 @@ async function verifyDeviceAccess(
       error: `Device ${device.hostname} is not online (status: ${device.status}). This tool needs a live connection; to run when the device reconnects use the Run Script / deployment tools instead.`,
     };
   return { device };
+}
+
+/**
+ * `precheckBeforeFiling` for apply_cis_remediation (#15501): a rollback can only
+ * be refused, so no person is asked to approve one. Same order as the handler:
+ * the device access refusal first.
+ */
+async function precheckCisRollback(input: Record<string, unknown>, auth: AuthContext): Promise<PreFilingVerdict> {
+  if (input.action !== 'rollback') return { ok: true };
+  const access = await inToolDbPhase(auth, () => verifyDeviceAccess(input.deviceId as string, auth));
+  if ('error' in access) return { ok: false, error: access.error };
+  return { ok: false, error: `${CIS_ROLLBACK_NOT_AVAILABLE_CODE}: ${CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE}` };
 }
 
 export function registerCisBenchmarkTools(aiTools: Map<string, AiTool>): void {
@@ -381,11 +395,11 @@ registerTool({
 registerTool({
   tier: 3,
   domain: 'security',
-  searchHint: 'CIS failed checks: apply or roll back remediation on one device',
+  searchHint: 'CIS failed checks: apply remediation on one device',
   deviceArgs: ['deviceId'],
   definition: {
     name: 'apply_cis_remediation',
-    description: 'Queue approved CIS remediation actions for one device and one or more failed checks. Actions: apply, rollback.',
+    description: 'Queue approved CIS remediation actions for one device and one or more failed checks. Actions: apply.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -393,12 +407,13 @@ registerTool({
         baselineId: { type: 'string', description: 'Optional baseline UUID (uses latest result for that baseline)' },
         baselineResultId: { type: 'string', description: 'Optional explicit baseline result UUID' },
         checkIds: { type: 'array', items: { type: 'string' }, description: 'CIS check IDs to remediate' },
-        action: { type: 'string', enum: ['apply', 'rollback'], description: 'Remediation action type' },
+        action: { type: 'string', enum: ['apply'], description: 'Remediation action type' },
         reason: { type: 'string', description: 'Optional reason/justification for audit trail' },
       },
       required: ['deviceId', 'checkIds'],
     },
   },
+  precheckBeforeFiling: precheckCisRollback,
   handler: async (input, auth, context) => {
     // #6911: user-owned on release — see approverReleaseMismatch.
     if (approverReleaseMismatch(auth, context)) {
@@ -414,6 +429,16 @@ registerTool({
     const access = await verifyDeviceAccess(deviceId, auth);
     if ('error' in access) {
       return JSON.stringify({ error: access.error });
+    }
+
+    // #15501: an approval filed before `rollback` was withdrawn still arrives
+    // here with it, and must not become an apply. Neither may any other value.
+    const action = input.action ?? 'apply';
+    if (action === 'rollback') {
+      return JSON.stringify({ error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE, code: CIS_ROLLBACK_NOT_AVAILABLE_CODE });
+    }
+    if (action !== 'apply') {
+      return JSON.stringify({ error: 'action must be apply' });
     }
 
     const orgId = access.device.orgId;
@@ -509,7 +534,6 @@ registerTool({
       return JSON.stringify({ error: 'Baseline is not compatible with the selected device' });
     }
 
-    const action = input.action === 'rollback' ? 'rollback' : 'apply';
     const remediationRows: Array<typeof cisRemediationActions.$inferInsert> = checkIds.map((checkId) => ({
       orgId,
       deviceId,

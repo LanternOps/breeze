@@ -30,6 +30,7 @@
       },
       "lastUpdated": "Mise à jour {{time}}",
       "subtitle": "Analyses sur votre flotte et vos services",
+      "tilesAsOfNow": "Seules les sessions à distance suivent la plage de dates. Les autres chiffres indiquent la situation actuelle.",
       "title": "Analytique",
       "trend": {
         "operationalHealth": "Santé opérationnelle",
@@ -37,6 +38,7 @@
       },
       "widgets": {
         "alertTable": {
+          "asOfNow": "Alertes ouvertes en ce moment. La plage de dates ne change pas ces chiffres.",
           "count": "Comte",
           "severity": "Gravité",
           "title": "Statistiques d’alerte"
@@ -110,6 +112,9 @@
         "sum": "Somme"
       },
       "coverageNote": "Les requêtes ne couvrent que les {{count}} premiers appareils en ligne. Les appareils hors ligne et le reste d’un parc plus important ne sont pas inclus.",
+      "coverageNone": "Aucun appareil n’est en ligne en ce moment, il n’y a donc rien à interroger. Les appareils hors ligne ne sont pas inclus.",
+      "coverageOnline_one": "La requête couvre le {{count}} appareil en ligne en ce moment. Les appareils hors ligne ne sont pas inclus.",
+      "coverageOnline_other": "La requête couvre les {{count}} appareils en ligne en ce moment. Les appareils hors ligne ne sont pas inclus.",
       "customRangeIncomplete": "Choisissez une date de début et une date de fin, le début d'abord, pour lancer la requête.",
       "description": "Choisissez une métrique et une agrégation pour interroger vos appareils en ligne",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "Utilisation du processeur",
         "diskUsage": "Utilisation du disque",
         "memoryUtilization": "Utilisation de la mémoire",
-        "networkThroughput": "Débit réseau"
+        "networkThroughput": "Débit réseau, entrant uniquement"
       },
       "metricTypes": {
         "performance": "Performances"
@@ -154,7 +159,7 @@
       "defaultPeriodLabel": "30 derniers jours",
       "downtime": "Temps mort {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Fenêtres de maintenance exclues",
+        "maintenanceApplied": "Fenêtres de maintenance des politiques de configuration exclues",
         "maintenanceSkipped": "Fenêtres de maintenance non exclues : trop d'appareils à vérifier",
         "maintenanceUnavailable": "Fenêtres de maintenance non exclues : état indisponible",
         "none": "Aucune exclusion",
@@ -180,7 +185,7 @@
       },
       "form": {
         "cancel": "Annuler",
-        "excludeMaintenance": "Exclure les appareils en fenêtre de maintenance",
+        "excludeMaintenance": "Exclure les appareils en fenêtre de maintenance d'une politique de configuration",
         "excludeWeekends": "Exclure les week-ends",
         "measurementWindow": "Période de mesure",
         "name": "Nom",
@@ -632,7 +637,12 @@
       "shownOfTotal": "{{shown}} affichés sur {{total}}.",
       "loadMore": "Charger plus",
       "filterOnShown": "Le filtre ne porte que sur les rapports affichés.",
-      "runsAllOrganizations": "Exécutions de toutes les organisations, pas seulement de celle sélectionnée en haut."
+      "runsAllOrganizations": "Exécutions de toutes les organisations, pas seulement de celle sélectionnée en haut.",
+      "oneReport": {
+        "note": "Uniquement les exécutions d’un rapport.",
+        "showAll": "Afficher toutes les exécutions",
+        "notShown": "L’exécution que vous avez ouverte ne figure pas parmi celles affichées."
+      }
     },
     "reportBuilder": {
       "actions": {

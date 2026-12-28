@@ -21,13 +21,17 @@ export function deviceSecondaryHostname(shown: string, hostname: string | null |
   return host && host !== shown.trim() ? host : null;
 }
 
-/** One line of running text: the name shown, with the hostname in brackets where it is something else. */
+/**
+ * One line of running text: the name shown, with the hostname in brackets where
+ * it is something else, and the organization where devices of several are in view.
+ */
 export function deviceLabelWithHostname(
   displayName: string | null | undefined,
   hostname: string | null | undefined,
   fallback = '',
+  organization?: string | null,
 ): string {
   const shown = deviceDisplayLabel(displayName, hostname, fallback);
-  const host = deviceSecondaryHostname(shown, hostname);
-  return host ? `${shown} (${host})` : shown;
+  const more = [deviceSecondaryHostname(shown, hostname), organization?.trim()].filter(Boolean);
+  return more.length > 0 ? `${shown} (${more.join(', ')})` : shown;
 }

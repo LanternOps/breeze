@@ -37,7 +37,7 @@
     "assist": "Pelo Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Tipo de trabalho"
+    "workTypeOf": "Tipo de trabalho: {{name}}"
   },
   "workType": {
     "label": "Tipo de trabalho",
@@ -81,6 +81,7 @@
     "loading": "Carregando chamados...",
     "loadFailed": "Falha ao carregar chamados.",
     "empty": "Nenhum chamado para este dispositivo.",
+    "newestShown": "São exibidos os {{shown}} tickets mais recentes de {{count}}.",
     "status": {
       "new": "Novo",
       "open": "Aberto",
@@ -105,16 +106,14 @@
     "clearFilters": "Limpar filtros",
     "ariaLabel": "Fila de chamados",
     "selectTicket": "Selecionar {{ticket}}",
-    "timeAgo": {
-      "minutes": "há {{count}}min",
-      "minutes_one": "há {{count}}min",
-      "minutes_other": "há {{count}}min",
-      "hours": "há {{count}}h",
-      "hours_one": "há {{count}}h",
-      "hours_other": "há {{count}}h",
-      "days": "há {{count}}d",
-      "days_one": "há {{count}}d",
-      "days_other": "há {{count}}d"
+    "menu": {
+      "open": "Abrir chamado",
+      "reply": "Responder",
+      "assignToMe": "Atribuir a mim",
+      "resolve": "Resolver",
+      "openOrg": "Abrir organização {{name}}",
+      "openDevice": "Abrir dispositivo {{name}}",
+      "delete": "Excluir chamado"
     },
     "status": {
       "new": "Novo",
@@ -143,32 +142,7 @@
     "ariaLabel": "Chamados arquivados",
     "deleted": "excluído {{relative}}",
     "restore": "Restaurar",
-    "restoring": "Restaurando…",
-    "timeAgo": {
-      "minutes": "há {{count}}min",
-      "minutes_one": "há {{count}}min",
-      "minutes_other": "há {{count}}min",
-      "hours": "há {{count}}h",
-      "hours_one": "há {{count}}h",
-      "hours_other": "há {{count}}h",
-      "days": "há {{count}}d",
-      "days_one": "há {{count}}d",
-      "days_other": "há {{count}}d"
-    },
-    "status": {
-      "new": "Novo",
-      "open": "Aberto",
-      "pending": "Pendente",
-      "on_hold": "Em espera",
-      "resolved": "Resolvido",
-      "closed": "Fechado"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "normal": "Normal",
-      "low": "Baixa"
-    }
+    "restoring": "Restaurando…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -415,6 +389,16 @@
     "title": "Criar chamado",
     "orgsLoadFailed": "Falha ao carregar organizações.",
     "selectOrganization": "Selecionar organização",
+    "orgChange": {
+      "title": "Mudar a organização para {{org}}?",
+      "titleNone": "Remover a organização?",
+      "message": "Isto apaga o que pertence à organização atual: {{items}}. O restante do chamado é mantido.",
+      "device": "dispositivo {{name}}",
+      "requester": "solicitante {{name}}",
+      "form": "formulário {{name}} com as respostas",
+      "confirm": "Mudar organização",
+      "keep": "Manter organização"
+    },
     "subject": "Assunto",
     "requesterOptional": "Solicitante (opcional)",
     "defaultYou": "Padrão (você)",
@@ -423,6 +407,10 @@
     "emailOptional": "E-mail (opcional)",
     "requesterEmail": "E-mail do solicitante",
     "deviceOptional": "Dispositivo (opcional)",
+    "deviceChecking": "O dispositivo ainda está sendo verificado.",
+    "deviceUnread": "Não foi possível verificar o dispositivo escolhido. Tente novamente ou remova o dispositivo.",
+    "linkedDeviceLost": "Não foi possível carregar o dispositivo vinculado para esta organização. O chamado fica sem dispositivo até você vincular um.",
+    "removeDevice": "Remover dispositivo",
     "category": "Categoria",
     "categoriesFailed": "Não foi possível carregar as categorias.",
     "priority": "Prioridade",
@@ -433,6 +421,14 @@
     "startFromForm": "Começar a partir de um formulário (opcional)",
     "formsFailed": "Não foi possível carregar os formulários de abertura.",
     "blankTicketOption": "Chamado em branco",
+    "answerErrors": {
+      "required": "Este campo é obrigatório.",
+      "tooLong": "No máximo {{max}} caracteres.",
+      "number": "Insira um número.",
+      "date": "Insira uma data.",
+      "choice": "Escolha uma das opções.",
+      "form": "Algumas respostas não são válidas. Verifique o formulário e tente novamente."
+    },
     "priorityOptions": {
       "low": "Baixa",
       "normal": "Normal",
@@ -451,10 +447,18 @@
       "description": "Seu filtro também indica um responsável, por isso nada foi carregado. Remova essa condição para carregar a lista. Os outros filtros e a busca são mantidos.",
       "remove": "Remover filtro de responsável"
     },
+    "statusHeld": {
+      "title": "Esta aba não tem chamados com esse status",
+      "description": "Seu filtro indica um status que esta aba não lista, então nada foi carregado. Remova essa condição para carregar a lista ou escolha outra aba. Os outros filtros e a busca permanecem.",
+      "remove": "Remover filtro de status"
+    },
+    "status": "Status",
+    "device": "Dispositivo",
     "nameNotKnown": "{{field}}: nome desconhecido",
     "refused": {
       "nested": "As condições sobre os chamados só podem ser unidas com E, fora de um grupo",
       "twice": "A lista aceita uma única condição neste campo",
+      "statusNotInTab": "Esta aba não lista chamados com este status",
       "notHere": "A lista de chamados não pode ser filtrada por isto"
     }
   },
@@ -571,6 +575,10 @@
       "title_other": "Excluir {{count}} chamados?",
       "message": "Isso os oculta de todas as filas; um administrador pode restaurá-los em Arquivados.",
       "confirm": "Excluir chamados"
+    },
+    "rowDeleteDialog": {
+      "title": "Excluir o chamado {{number}}?",
+      "message": "“{{subject}}” fica oculto em todas as filas. Um administrador pode restaurá-lo pela fila Arquivados."
     },
     "showMerged": "Mostrar mesclados",
     "shortcutsButton": "Atalhos",
@@ -828,6 +836,7 @@
     },
     "requester": {
       "label": "Solicitante",
+      "contactsOf": "Contatos de {{org}}",
       "someoneElse": "Outra pessoa…",
       "nameAria": "Nome do solicitante",
       "emailPlaceholder": "E-mail (opcional)",
@@ -861,6 +870,7 @@
     },
     "delete": {
       "failed": "Falha ao excluir. Tente novamente.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi excluído. A lista é carregada novamente.",
       "deleted": "Chamado excluído"
     },
     "deleteDialog": {

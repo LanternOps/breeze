@@ -43,10 +43,11 @@ interface CategoryOption {
   isActive?: boolean;
 }
 
-// Editor field row: `key` is DERIVED from the label (admins never hand-author
-// keys), so the draft stores label/type/options-as-text and we compute keys at
-// build time.
+// Editor field row: admins never hand-author keys. A stored field keeps the key
+// it has (title templates and answers refer to it); a new one gets its key from
+// the label at build time.
 interface DraftField {
+  key?: string;
   label: string;
   type: TicketFormFieldType;
   required: boolean;
@@ -100,10 +101,11 @@ function slugifyKey(label: string): string {
     .slice(0, 50);
 }
 
-/** Derive unique field keys from labels; collisions get a `_2`, `_3`… suffix. */
-function deriveKeys(labels: string[]): string[] {
-  const used = new Set<string>();
-  return labels.map((label) => {
+/** Stored keys as they are, else unique ones from the labels; collisions get a `_2`, `_3`… suffix. */
+function fieldKeys(fields: DraftField[]): string[] {
+  const used = new Set(fields.flatMap((f) => f.key ?? []));
+  return fields.map(({ key: stored, label }) => {
+    if (stored) return stored;
     const base = slugifyKey(label) || 'field';
     let key = base;
     let n = 2;
@@ -118,7 +120,7 @@ function deriveKeys(labels: string[]): string[] {
 
 /** Build the shared TicketFormField[] (with derived keys) from the draft rows. */
 function buildFields(fields: DraftField[]): TicketFormField[] {
-  const keys = deriveKeys(fields.map((f) => f.label));
+  const keys = fieldKeys(fields);
   return fields.map((f, i) => {
     const field: TicketFormField = {
       key: keys[i],
@@ -150,6 +152,7 @@ function draftFromForm(form: TicketForm): FormDraft {
     limitOrgs: form.visibleOrgIds != null,
     visibleOrgIds: form.visibleOrgIds ?? [],
     fields: form.fields.map((f) => ({
+      key: f.key,
       label: f.label,
       type: f.type,
       required: f.required,
@@ -297,9 +300,9 @@ export default function TicketFormsCard() {
       return { ...e, draft: { ...e.draft, visibleOrgIds: next } };
     });
 
-  // Derived keys + built fields for the current draft (drives read-only key labels + preview).
+  // Field keys + built fields for the current draft (drives read-only key labels + preview).
   const draft = editing?.draft;
-  const derivedKeys = useMemo(() => (draft ? deriveKeys(draft.fields.map((f) => f.label)) : []), [draft]);
+  const derivedKeys = useMemo(() => (draft ? fieldKeys(draft.fields) : []), [draft]);
   const previewFields = useMemo(() => (draft ? buildFields(draft.fields) : []), [draft]);
 
   const save = useCallback(async () => {

@@ -15,7 +15,7 @@ The Security module provides continuous visibility into the security posture of 
 
 ## Admin IP Allowlist
 
-Partner admins can restrict dashboard access to specific source IP addresses or CIDR ranges from **Settings -> Security -> IP Allowlist**. The allowlist is partner-level: once configured, authenticated dashboard requests and password login attempts for that partner are checked before access continues. Agent endpoints use separate agent authentication and are not affected.
+Partner admins can restrict dashboard access to specific source IP addresses or CIDR ranges from **Settings → Partner → Security → IP Allowlist**. The allowlist is partner-level: once configured, authenticated dashboard requests and password login attempts for that partner are checked before access continues. Agent endpoints use separate agent authentication and are not affected.
 
 The allowlist requires working proxy trust. In production, set `TRUST_PROXY_HEADERS=true` and configure `TRUSTED_PROXY_CIDRS` so the API trusts only your reverse proxy hop, such as Caddy behind [Cloudflare Tunnel](/deploy/cloudflare-tunnel/). If Breeze cannot determine a trusted client IP, the allowlist fails open and reports inactive status instead of creating a false lockout guarantee. See [Environment Variables](/deploy/environment/) for the proxy trust and `IP_ALLOWLIST_ENFORCEMENT_MODE` settings.
 
@@ -243,7 +243,7 @@ A scan counts as degraded when it completed or timed out on the legacy engine, o
 
 ### AI assistant and MCP
 
-The AI assistant and MCP clients use the `ioc_hunt` tool: listing rule sets, previewing, listing and checking sweeps are Tier 1 and need no approval; cancelling a sweep is Tier 2; starting a sweep and importing IOCs are Tier 3 and need an approved action (see [AI features](/features/ai/) and [MCP server](/features/mcp-server/)). A sweep started by the assistant is supervised up to 25 expected devices, and above 25 it needs a second approver. An assistant sweep covers one organization at a time. Importing IOCs adds them to a rule set and publishes it; importing into a set that has auto-quarantine turned on is refused. `ioc_hunt` is not part of any AI agent's tool catalog.
+The AI assistant and MCP clients use the `ioc_hunt` tool: listing rule sets, previewing, listing and checking sweeps are Tier 1 and need no approval; cancelling a sweep is Tier 2; starting a sweep and importing IOCs are Tier 3 and need an approved action (see [AI features](/features/ai/) and [MCP server](/features/mcp-server/)). As in the dashboard, previewing, starting and cancelling a sweep need the `devices:execute` permission. A sweep started by the assistant is supervised up to 25 expected devices, and above 25 it needs a second approver. An assistant sweep covers one organization at a time. Importing IOCs adds them to a rule set and publishes it; importing into a set that has auto-quarantine turned on is refused. `ioc_hunt` is not part of any AI agent's tool catalog.
 
 ### Audit events
 
@@ -472,7 +472,7 @@ The admin audit identifies three categories of risk in local administrator accou
 | Issue Type | Description |
 |------------|-------------|
 | **`default_account`** | Built-in administrator accounts that are still enabled |
-| **`weak_password`** | Admin accounts with passwords older than 180 days |
+| **`weak_password`** | Admin accounts with passwords older than 180 days. While no device sends the age of a password, the page shows **Not reported** |
 | **`stale_account`** | Admin accounts with no login activity in 90+ days |
 
 A device that never sent its administrator list is **Not reported**, in the row, the summary and the filter (`issue=not_reported`). It is not counted as a device without issues.
@@ -536,6 +536,8 @@ Each recommendation can be in one of three states:
 | **`open`** | Active recommendation requiring attention |
 | **`completed`** | Marked as resolved by an administrator |
 | **`dismissed`** | Acknowledged but not acted upon |
+
+A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.
 
 Completing or dismissing a recommendation creates an audit log entry. To mark a recommendation:
 

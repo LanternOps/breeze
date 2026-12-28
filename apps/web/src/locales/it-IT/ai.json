@@ -184,7 +184,9 @@
       "session": "Sessione diretta",
       "sessionHint": "Lavoraci tu stesso. Breeze AI agisce in questa chat e chiede qui ogni approvazione necessaria.",
       "wispHint": "Il tuo assistente permanente. Wisp affida i lavori più lunghi agli specialisti e ti aggiorna."
-    }
+    },
+    "listTruncated": "Qui vengono lette solo le {{count}} conversazioni più recenti. Usa la ricerca per trovare quelle precedenti.",
+    "searchTruncated": "Potrebbero esserci altri risultati. Digita altro testo per restringere la ricerca."
   },
   "aiConversationMove": {
     "openInAssistant": "Apri in Breeze AI",
@@ -549,11 +551,26 @@
       "autoDraft": "Impossibile generare automaticamente una bozza da questa conversazione — puoi compilare il ticket manualmente.",
       "createTicket": "Impossibile creare il ticket.",
       "restore": "Impossibile caricare questa conversazione.",
-      "restoreHint": "I messaggi sono ancora salvati. Riprova per leggerli."
+      "restoreHint": "I messaggi sono ancora salvati. Riprova per leggerli.",
+      "rename": "Impossibile rinominare la chat.",
+      "start": "Impossibile avviare la conversazione.",
+      "send": "Impossibile inviare il messaggio.",
+      "abortPlan": "Impossibile interrompere il piano.",
+      "pause": "Impossibile mettere in pausa l’IA.",
+      "interrupt": "Impossibile interrompere la risposta.",
+      "flag": "Impossibile contrassegnare la conversazione.",
+      "unflag": "Impossibile rimuovere il contrassegno dalla conversazione."
     },
     "createTicket": "Crea ticket",
     "dismiss": "Ignora",
-    "conversation": "Conversazione"
+    "conversation": "Conversazione",
+    "sessionClosed": "La conversazione di questa scheda è stata chiusa. Il prossimo messaggio ne avvia una nuova.",
+    "openTicket": "Apri ticket",
+    "ticketCreated": "Ticket {{number}} creato",
+    "ticketCreatedResolved": "Ticket {{number}} creato e risolto",
+    "ticketNotResolved": "Il ticket è stato creato, ma non è stato possibile risolverlo automaticamente. Risolvilo manualmente.",
+    "ticketTimeNotLogged": "Il ticket è stato creato, ma non è stato possibile registrare il tempo.",
+    "newChat": "Nuova chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

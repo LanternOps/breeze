@@ -1,19 +1,21 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
 import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
 import { CircleDashed, CircleHelp, KeyRound } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
-import type { DeviceAction } from "../devices/list/deviceActions";
 import AccessDenied from "../shared/AccessDenied";
 import { ErrorState, StateRegion } from "../shared/states";
-import { showToast } from "../shared/Toast";
 import type { ListColumn } from "../shared/list/types";
 import PasswordPolicyDetailsDrawer from "./PasswordPolicyDetailsDrawer";
+import { passwordRuleLabel } from "./passwordPolicyLabels";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import DeviceNotListedDrawer from "./DeviceNotListedDrawer";
+import { securityListHref } from "./securityListHref";
+import { useDeviceDetails } from "./useDeviceDetails";
 import {
   Blank,
   NotReported,
@@ -153,17 +155,13 @@ export default function PasswordPolicyPage() {
   const commonFailures = failures.summary ?? [];
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
-  const [details, setDetails] = useState<DeviceRow | null>(null);
   const refresh = useCallback(() => {
     reload();
     setListKey((key) => key + 1);
   }, [reload]);
 
-  // Every row the list has shown, by row id, for the row action.
-  const seenRows = useRef(new Map<string, DeviceRow>());
-  const onRowsLoaded = useCallback((rows: DeviceRow[]) => {
-    for (const row of rows) seenRows.current.set(row.rowId, row);
-  }, []);
+  const details = useDeviceDetails(t("securityPasswordPolicyPage.details"));
+  const pageActions = useMemo(() => [details.action], [details.action]);
 
   const columns = useMemo(() => passwordPolicyColumns(t), [t]);
   const filterFields = useMemo(() => passwordPolicyFilterFields(t), [t]);
@@ -191,31 +189,6 @@ export default function PasswordPolicyPage() {
     ],
     [t],
   );
-  const pageActions = useMemo<DeviceAction[]>(
-    () => [
-      {
-        id: "security-details",
-        label: t("securityPasswordPolicyPage.details"),
-        appliesTo: () => true,
-        visibleFor: (row) => row.class === "agent",
-        surfaces: ["row"],
-        primary: true,
-        run: async (targets) => {
-          if (targets.mode !== "ids") return;
-          const row = seenRows.current.get(targets.ids[0] ?? "");
-          if (row) {
-            setDetails(row);
-            return;
-          }
-          // Every row the list offers the action on was read by this page.
-          console.error("[security] details could not resolve its row", { ticked: targets.ids.length });
-          showToast({ type: "error", message: t("common:list.actionFailed") });
-        },
-      },
-    ],
-    [t],
-  );
-
   const header = (withRefresh: boolean) => (
     <SecurityPageHeader
       title={t("securityPasswordPolicyPage.passwordPolicy")}
@@ -236,6 +209,8 @@ export default function PasswordPolicyPage() {
     );
   }
 
+  // A number that was read leads to its devices in the list below.
+  const listHref = (key: keyof typeof PASSWORD_POLICY_TILES) => (summary ? securityListHref("/security/password-policy", PASSWORD_POLICY_TILES[key]) : undefined);
   // Until the tiles load, and after they fail, a tile shows an em dash,
   // never a fabricated 0 (#2485).
   const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
@@ -253,12 +228,14 @@ export default function PasswordPolicyPage() {
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.totalDevices")}
           testId="password-stat-total"
+          href={listHref("total")}
           value={stat(summary?.total)}
         />
         <SecurityStatCard
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.compliant")}
           testId="password-stat-compliant"
+          href={listHref("compliant")}
           value={stat(summary?.compliant)}
           variant={summary ? "success" : "default"}
         />
@@ -266,6 +243,7 @@ export default function PasswordPolicyPage() {
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.nonCompliant")}
           testId="password-stat-noncompliant"
+          href={listHref("nonCompliant")}
           value={stat(summary?.nonCompliant)}
           variant={summary ? "danger" : "default"}
         />
@@ -273,12 +251,14 @@ export default function PasswordPolicyPage() {
           icon={CircleHelp}
           label={t("securityPasswordPolicyPage.unknown")}
           testId="password-stat-unknown"
+          href={listHref("unknown")}
           value={stat(summary?.unknown)}
         />
         <SecurityStatCard
           icon={CircleDashed}
           label={t("security:securityDeviceList.notReported")}
           testId="password-stat-not-reported"
+          href={listHref("notReported")}
           value={stat(summary?.notReported)}
         />
         <SecurityStatCard
@@ -311,8 +291,8 @@ export default function PasswordPolicyPage() {
           <div className="space-y-2">
             {commonFailures.map((f) => (
               <div key={f.rule} className="flex items-center justify-between text-sm">
-                <span>{f.rule}</span>
-                <span className="font-medium text-destructive-ink">{f.count} devices</span>
+                <span>{passwordRuleLabel(f.rule, t)}</span>
+                <span className="font-medium text-destructive-ink">{t("securityPasswordPolicyPage.failingDevices", { count: f.count, countLabel: formatNumber(f.count) })}</span>
               </div>
             ))}
           </div>
@@ -331,17 +311,21 @@ export default function PasswordPolicyPage() {
         refreshKey={listKey}
         onDevicesChanged={reload}
         onAccessDenied={setListDenied}
-        onRowsLoaded={onRowsLoaded}
+        onRowsLoaded={details.onRowsLoaded}
         emptyText={t("securityPasswordPolicyPage.noDevicesFound")}
         testId={LIST_TEST_ID}
       />
 
-      {details && (
+      {details.row && (
         <PasswordPolicyDetailsDrawer
-          deviceName={details.displayName || details.hostname}
-          checks={securityStatusOf(details)?.passwordPolicyChecks ?? []}
-          onClose={() => setDetails(null)}
+          deviceId={details.row.id}
+          deviceName={details.row.displayName || details.row.hostname}
+          checks={securityStatusOf(details.row)?.passwordPolicyChecks ?? []}
+          onClose={details.close}
         />
+      )}
+      {details.notListed && details.openId && (
+        <DeviceNotListedDrawer deviceId={details.openId} title={t("securityPasswordPolicyPage.details")} onClose={details.close} />
       )}
     </div>
   );

@@ -396,7 +396,9 @@
         "bulkFailed": "Toplu {{verb}} başarısız oldu. Tekrar dene.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
         "failedSuffix": ", {{failed}} başarısız oldu",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "iptal edildi",
+        "deletedVerb": "silindi"
       },
       "cancelConfirm": {
         "title": "Sözleşmeleri iptal et",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Sözleşme"
       },
-      "viewContract": "Sözleşmeyi görüntüle",
       "notLinked": "Bağlanmamış",
       "rowSubtitle": "{{date}} tarihinde {{signer}} tarafından {{quoteNumber}} numaralı fiyat teklifiyle kabul edildi",
       "rowSubtitleNoQuote": "{{date}} tarihinde {{signer}} tarafından imzalandı",
@@ -769,7 +770,8 @@
         "closed": "Reddedilen / iptal edilen / süresi dolan"
       },
       "downloadOriginal": "Orijinal",
-      "certifiedUnavailable": "Bu sözleşme için onaylı kopya oluşturulamadı; bunun yerine özgün dosya indirildi."
+      "certifiedUnavailable": "Bu sözleşme için onaylı kopya oluşturulamadı; bunun yerine özgün dosya indirildi.",
+      "linked": "Bir sözleşmeye bağlı"
     },
     "templateEditor": {
       "usage": "{{quotes}} fiyat teklifinde · {{signed}} imzalı anlaşmada kullanılıyor",
@@ -1521,6 +1523,7 @@
         "noEmailService": "Teklif Gönderildi olarak işaretlendi ancak e-posta teslim edilmedi — e-posta bu sunucuda yapılandırılmadı.",
         "pdfRenderFailed": "Teklif Gönderildi olarak işaretlendi, ancak PDF oluşturulamadığı için e-posta teslim edilmedi. Ekteki sözleşme dosyalarını kontrol edin ve yeniden gönderin.",
         "sendFailed": "Teklif Gönderildi olarak işaretlendi, ancak e-posta teslim edilemedi. Adresi kontrol edin ve yeniden gönderin.",
+        "sendUnconfirmed": "Teklif Gönderildi olarak işaretlendi, ancak Breeze e-postanın gönderildiğini doğrulayamadı. Müşteriye ulaşıp ulaşmadığını sorun veya yeniden gönderin.",
         "shareLinkHint": "Bağlantıyı kopyalayıp kendiniz göndermek için bu teklifte \"{{action}}\" seçeneğini kullanın."
       },
       "sendError": "Teklif gönderilemedi.",
@@ -1666,7 +1669,10 @@
             "success": "Sipariş kaydedildi",
             "title": "Sipariş edilen ürünleri işaretleyin",
             "tracking": "Takip numarası",
-            "vendor": "Satıcı"
+            "vendor": "Satıcı",
+            "qtyWrong": "{{items}} için 0'dan büyük bir miktar girin.",
+            "leftOut_one": "Seçilen {{count}} satır zaten siparişte olduğu için dışarıda bırakıldı.",
+            "leftOut_other": "Seçilen {{count}} satır zaten siparişte olduğu için dışarıda bırakıldı."
           },
           "markOrdered": "İşaretleme emri verildi",
           "receive": "İşaret alındı",
@@ -1679,6 +1685,11 @@
             "ordered": "Sipariş verildi",
             "partiallyReceived": "Kısmen alındı",
             "received": "Alındı"
+          },
+          "cancelConfirm": {
+            "title": "Bu sipariş satırı iptal edilsin mi?",
+            "message": "{{qty}} × {{item}} siparişi iptal edildi olarak işaretlenecek. Satır daha sonra yeniden sipariş edilebilir.",
+            "keep": "Satırı koru"
           }
         },
         "itemCount_one": "{{count}} öğe",
@@ -1821,7 +1832,8 @@
       "syncedMinutesAgo": "{{count}} dakika önce senkronize edildi",
       "syncedUnknown": "senkronizasyon zamanı bilinmiyor",
       "toBeDiscontinued": "Üretimi durdurulacak",
-      "warehouses": "Depolar: {{list}}"
+      "warehouses": "Depolar: {{list}}",
+      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın."
     },
     "document": {
       "deviceSet": {
@@ -1842,7 +1854,8 @@
         "loadError": "Bu teklifin müşteri görünümü yüklenemedi.",
         "retry": "Yeniden dene",
         "signatureInert": "Müşteriniz burada imzalar"
-      }
+      },
+      "downloadError": "Teklif PDF'si indirilemedi."
     },
     "page": {
       "accessDenied": "Alıntıları görüntüleme izniniz yok.",
@@ -1854,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
         "send": "Gönder",
         "sentVerb": "gönderildi",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} başarısız oldu"
       },
       "bulkDelete": {
         "message_one": "Seçilen alıntı silinsin mi? Yalnızca TASLAK teklifleri silinir; bu geri alınamaz.",
@@ -2425,7 +2439,35 @@
       "pushed": "Fatura {{provider}} hizmetine gönderildi.",
       "pushFailed": "Fatura {{provider}} hizmetine gönderilemedi.",
       "voidedHint": "Bu fatura iptal edildi — {{provider}} hizmetine gönderilecek bir şey yok.",
-      "remoteDeletedHint": "Bu fatura {{provider}} tarafında silindi. Yeniden göndermek bir kopya oluşturur — önce {{provider}} tarafında çözün."
+      "remoteDeletedHint": "Bu fatura {{provider}} tarafında silindi. Yeniden göndermek bir kopya oluşturur — önce {{provider}} tarafında çözün.",
+      "question": {
+        "title": "Bu fatura {{provider}} içinde zaten var mı?",
+        "differs": "{{provider}} içinde bu müşteri için {{number}} numaralı bir fatura var, ancak tutarı veya para birimi aynı değil.",
+        "several": "{{provider}} içinde bu müşteri için birden fazla {{number}} numaralı fatura var.",
+        "takenByCustomer": "{{provider}} içindeki {{number}} numaralı fatura başka bir müşteriye ait. Bu fatura orada başka bir numarayla bulunuyor olabilir.",
+        "takenByInvoice": "{{provider}} içindeki {{number}} numaralı fatura başka bir fatura. Bu fatura orada başka bir numarayla bulunuyor olabilir.",
+        "otherNumber": "{{provider}} içinde {{number}} numaralı fatura yok, ancak bu müşteri için aynı tarih ve tutarda bir fatura var.",
+        "absent": "Breeze bu faturayı {{provider}} içinde bulamadı. Önceki bir gönderim hiç onaylanmadı, bu nedenle fatura yine de orada olabilir.",
+        "nothingSent": "Hiçbir şey gönderilmedi.",
+        "inBreeze": "Breeze içindeki bu fatura",
+        "remoteId": "Kimlik {{id}}",
+        "roleSameCustomer": "Aynı müşteri.",
+        "roleOtherCurrency": "Aynı müşteri, farklı para birimi.",
+        "roleOtherCustomer": "Başka bir müşteriye ait.",
+        "roleOtherInvoice": "Breeze içindeki başka bir faturaya ait.",
+        "link": "Bu faturayı bağla",
+        "linkHint": "Bağlama işlemi {{provider}} içinde hiçbir şeyi değiştirmez. Bundan sonra bu faturanın değişiklikleri ve ödemeleri bağlanan faturaya gider.",
+        "create": "Yeni bir tane oluştur",
+        "createHint": "Yalnızca {{provider}} içinde baktıysanız ve bu fatura orada yoksa yeni bir tane oluşturun.",
+        "noCreateHint": "Breeze bu müşteri için ikinci bir {{number}} numaralı fatura oluşturmaz. {{provider}} içindeki fatura farklı bir faturaysa numarasını orada değiştirin, sonra yeniden arayın.",
+        "later": "Daha sonra karar ver",
+        "decide": "Karşılaştır ve karar ver",
+        "linked": "Fatura {{provider}} içinde bağlandı.",
+        "stale": "Buna zaten karar verildi veya {{provider}} içindeki fatura değişti. Hiçbir şey gönderilmedi. Henüz eşitlenmediyse yeniden arayın.",
+        "ownOtherCustomer": "{{provider}} içinde bu fatura var, ancak orada başka bir müşteriye ait.",
+        "fixCustomerHint": "Müşteriyi {{provider}} içinde düzeltin veya bu kuruluşu Breeze içinde o müşteriye bağlayın. Ardından yeniden arayın.",
+        "lookAgain": "Yeniden ara"
+      }
     }
   },
   "invoiceDocument": {
@@ -2458,7 +2500,8 @@
     "stale": {
       "done": "Değişikliğiniz yapıldı, ancak bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir.",
       "unknown": "Bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir."
-    }
+    },
+    "fromContract": "{{name}} sözleşmesinden"
   },
   "invoicesPage": {
     "accessDenied": "Faturaları görüntüleme izniniz yok.",
@@ -2477,7 +2520,8 @@
       "providerQueued": "{{enqueued}} kayıt {{provider}} kuyruğunda",
       "providerQueuedPartial": "{{enqueued}} kayıt {{provider}} kuyruğunda, {{skipped}} atlandı",
       "providerQueuedFailed": "{{enqueued}} kayıt {{provider}} kuyruğunda, {{skipped}} atlandı, {{failed}} kuyruğa alınamadı",
-      "providerFailed": "{{provider}} gönderimi kuyruğa alınamadı. Yeniden deneyin."
+      "providerFailed": "{{provider}} gönderimi kuyruğa alınamadı. Yeniden deneyin.",
+      "failedSuffix": ", {{failed}} başarısız oldu"
     },
     "bulkDelete": {
       "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
@@ -2594,7 +2638,7 @@
       "label": "Faturalama para birimi",
       "partnerDefault": "Devralınmaz: her kuruluş kendi faturalandırma para birimini korur. İş ortağı varsayılanı ({{currency}}) yalnızca bundan sonra oluşturulan kuruluşlara uygulanır.",
       "loading": "{{currency}} birimine geçişin neleri etkileyeceği kontrol ediliyor…",
-      "error": "Para birimi değişikliği özeti yüklenemedi.",
+      "error": "Bu değişikliğin etkisi okunamadı. Yeniden deneyin veya etkiyi görmeden para birimini değiştirin.",
       "panelTitle": "Faturalama para birimi {{currency}} olarak değiştirilsin mi?",
       "none": "Bu organizasyonda başka bir para birimiyle damgalanmış hiçbir kayıt yok.",
       "groupTitle": "{{currency}} ile damgalanmış",
@@ -2628,6 +2672,7 @@
       "changeSuccess": "Organizasyonun faturalama para birimi güncellendi"
     },
     "loadError": "Faturalandırma ayarları yüklenemedi.",
+    "paymentsError": "Ödeme hatırlatmaları ve otomatik ödeme yüklenemedi veya bunlara erişiminiz yok. Bu sayfadaki diğer ayarlar yine de kaydedilebilir.",
     "loading": "Faturalandırma ayarları yükleniyor…",
     "saveButton": "Faturalandırma ayarlarını kaydet",
     "saveError": "Kuruluşun faturalandırma ayarları kaydedilemedi.",
@@ -2799,6 +2844,9 @@
     "loadError": "Faturalandırma profilleri yüklenemedi. Tekrar deneyin.",
     "saveError": "Faturalandırma profili kaydedilemedi.",
     "saved": "Faturalandırma profili kaydedildi.",
+    "archived": "“{{name}}” arşivlendi.",
+    "defaultSet": "“{{name}}” artık {{currency}} için varsayılan.",
+    "restored": "“{{name}}” geri yüklendi.",
     "empty": "İşçilik ücretlerini yapılandırmak için bir faturalandırma profili ekleyin.",
     "profile": "Faturalandırma profili",
     "allOtherWork": "Diğer tüm işler",
@@ -2807,7 +2855,11 @@
     "clone": "Faturalandırma profilini kopyala",
     "setDefault": "Varsayılan olarak ayarla",
     "archive": "Arşivle",
-    "usageUnavailable": "Kuruluşların kullanım bilgisi mevcut değil.",
+    "defaultNoArchive": "Bu, {{currency}} için varsayılan profildir. Arşivlemeden önce başka bir {{currency}} profilini varsayılan yapın.",
+    "usedBy_one": "{{count}} kuruluş bunu kullanıyor:",
+    "usedBy_other": "{{count}} kuruluş bunu kullanıyor:",
+    "usageFailed": "Bunu kullanan kuruluşlar okunamadı.",
+    "usageDefault": "Kendi profili olmayan tüm {{currency}} kuruluşları için de geçerlidir.",
     "readOnlyNotice": "Faturalandırma ücretlerine yalnızca görüntüleme erişiminiz var. Değiştirmek için bir yöneticiden yardım isteyin.",
     "readOnlyNoPartnerWideNotice": "Faturalandırma ücretleri tüm kuruluşlar için geçerlidir; değiştirmek için iş ortağı kuruluşlarına tam erişim gerekir. Yalnızca görüntüleme erişiminiz var.",
     "edit": "Faturalandırma profilini düzenle",
@@ -2872,7 +2924,13 @@
     "archiveUsedBy_other": "{{count}} kuruluş bunu kullanıyor ve varsayılan ücretlere geçecek:",
     "archiveUnnamed": "{{count}} kuruluş burada adıyla gösterilmiyor, örneğin askıya alınmış olanlar",
     "archiveUnnamed_one": "{{count}} kuruluş burada adıyla gösterilmiyor, örneğin askıya alınmış bir kuruluş",
-    "archiveUnnamed_other": "{{count}} kuruluş burada adıyla gösterilmiyor, örneğin askıya alınmış olanlar"
+    "archiveUnnamed_other": "{{count}} kuruluş burada adıyla gösterilmiyor, örneğin askıya alınmış olanlar",
+    "archivedTitle": "Arşivlenmiş faturalandırma profilleri",
+    "restore": "Geri yükle",
+    "restoreTitle": "Faturalandırma profili geri yüklensin mi?",
+    "restoreConfirm": "“{{name}}” yeniden seçilebilir.",
+    "restoreUsedBy_one": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:",
+    "restoreUsedBy_other": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:"
   },
   "autopay": {
     "chargeConfirmTitle": "Otomatik ödemeyi onayla",
@@ -2931,18 +2989,18 @@
     "turnOff": "Kapat",
     "cancel": "İptal",
     "processingWarning": "Gelecekteki otomatik ödemeler durdurulacaktır. İşlenmekte olan bir banka ödemesi geri çağrılamaz.",
-    "unasked_one": "Henüz istek gönderilmemiş {{count}} müşteri",
-    "unasked_other": "Henüz istek gönderilmemiş {{count}} müşteri",
+    "unasked_one": "Henüz istek gönderilmemiş {{count}} kuruluş",
+    "unasked_other": "Henüz istek gönderilmemiş {{count}} kuruluş",
     "sendNow": "Şimdi gönder",
     "dismiss": "Gizle",
     "select": "Seç",
-    "client": "Müşteri",
+    "client": "Kuruluş",
     "statusLabel": "Durum",
     "method": "Ödeme yöntemi",
     "selectClient": "{{name}} seç",
-    "empty": "Müşteri bulunamadı.",
-    "requestedCount_one": "{{count}} müşteriye istek gönderildi.",
-    "requestedCount_other": "{{count}} müşteriye istek gönderildi.",
+    "empty": "Kuruluş bulunamadı.",
+    "requestedCount_one": "{{count}} kuruluşa istek gönderildi.",
+    "requestedCount_other": "{{count}} kuruluşa istek gönderildi.",
     "chargeDate": "{{date}} tarihinde veya yakınında tahsil edilir",
     "excludeInvoice": "Bu faturayı otomatik ödemelerden hariç tut",
     "excludeRefusedProcessing": "Bu faturanın ödemesi zaten işleniyor ve durdurulamaz. Ödeme tamamlandığında veya başarısız olduğunda faturayı hariç tutabilirsiniz.",
@@ -3029,15 +3087,15 @@
     },
     "fees": {
       "title": "İşlem ücretleri",
-      "cardBps": "Kredi kartı ücreti (baz puan, 0–300)",
+      "cardBps": "Kredi kartı ücreti (%, 0–3)",
       "ach": "Banka ödemesi ücreti (USD, 0.00–25.00)",
       "inactive": "İş ortağı yöneticiniz aşağıdaki iki beyanı da onaylayana kadar kart ücretleri uygulanmaz.",
       "notified": "Üye işyeri hizmet sağlayıcımı (Stripe) ve kart ağlarını en az 30 gün önce bilgilendirdim",
       "cost": "Bu ücret, kart kabul maliyetimi aşmıyor",
       "rules": "Yalnızca kredi kartları. CA, CT, ME veya MA’da kart ücreti uygulanmaz; Colorado’da üst sınır %2’dir. Ücretler yalnızca USD cinsinden uygun ABD otomatik ödemelerine uygulanır. Tek seferlik ödeme bağlantılarında ücret yoktur.",
       "legal": "Breeze hukuki danışmanlık sağlamaz. Ek ücret uygunluğu, bildirimler ve vergi uygulamalarından siz sorumlusunuz.",
-      "lowerAuthorization": "Daha düşük koşullara yetki veren müşteriler: {{count}}. Yeni koşulları kabul edene kadar mevcut yetkilendirmeleri geçerli kalır.",
-      "authorizedCard": "Yetkilendirilen: {{accepted}} baz puan; yapılandırılan: {{configured}}",
+      "lowerAuthorization": "Daha düşük koşullara yetki veren kuruluşlar: {{count}}. Yeni koşulları kabul edene kadar mevcut yetkilendirmeleri geçerli kalır.",
+      "authorizedCard": "Yetkilendirilen: {{accepted}}; yapılandırılan: {{configured}}",
       "authorizedAch": "Yetkilendirilen: USD {{accepted}}; yapılandırılan: USD {{configured}}",
       "authorizedCap": "Yetkilendirilen limit: {{accepted}}; yapılandırılan: {{configured}}",
       "noCap": "limit yok",
@@ -3046,15 +3104,15 @@
       "requested": "Güncel yetkilendirme istendi. Mevcut yetkilendirme geçerliliğini korur.",
       "attestationOnFile": "Kayıtlı beyan: {{name}}, {{date}} tarihinde iki beyanı da onayladı.",
       "attestationOnFileUnknown": "Kayıtlı beyan: İki beyan da {{date}} tarihinde onaylandı.",
-      "reattestHelp": "Yeniden beyan etmek için iki beyanı da işaretleyip kaydedin. Bu, adınıza ve güncel tarihe yeni bir beyan kaydeder ve kayıtlı olanın yerini alır. Hiçbir müşterinin yetkilendirdiği ücret değişmez.",
-      "authorizedCardNone": "Kayıtlı yetkilendirme yok; yapılandırılan: {{configured}} baz puan",
+      "reattestHelp": "Yeniden beyan etmek için iki beyanı da işaretleyip kaydedin. Bu, adınıza ve güncel tarihe yeni bir beyan kaydeder ve kayıtlı olanın yerini alır. Hiçbir kuruluşun yetkilendirdiği ücret değişmez.",
+      "authorizedCardNone": "Kayıtlı yetkilendirme yok; yapılandırılan: {{configured}}",
       "authorizedAchNone": "Kayıtlı yetkilendirme yok; yapılandırılan: USD {{configured}}",
-      "lowerAuthorizationOrg": "Bu müşteri yapılandırılan koşullara yetki vermedi. Mevcut yetkilendirmesi, yeni koşulları kabul edene kadar geçerli kalır.",
-      "blankPartner": "Boş bırakılırsa Breeze varsayılanı kullanılır (ücret yok). Tek bir müşteriyi muaf tutmak için o müşterinin Faturalandırma sayfasında ücretini 0 yapın.",
-      "blankOrg": "Boş bırakılırsa iş ortağı varsayılanı kullanılır. Bu müşteriyi muaf tutmak için 0 girin.",
+      "lowerAuthorizationOrg": "Bu kuruluş yapılandırılan koşullara yetki vermedi. Mevcut yetkilendirmesi, yeni koşulları kabul edene kadar geçerli kalır.",
+      "blankPartner": "Boş bırakılırsa Breeze varsayılanı kullanılır (ücret yok). Tek bir kuruluşu muaf tutmak için o kuruluşun Faturalandırma sayfasında ücretini 0 yapın.",
+      "blankOrg": "Boş bırakılırsa iş ortağı varsayılanı kullanılır. Bu kuruluşu muaf tutmak için 0 girin.",
       "inactiveOrg": "Bir iş ortağı yöneticisi, iş ortağı Faturalandırma ayarlarının Payments sekmesinde iki ücret beyanını da onaylayana kadar kart ücretleri uygulanmaz.",
-      "missingAuthorization": "Kayıtlı yetkilendirme yok: {{count}}. Bu müşteriler kayıtlı ödeme yöntemlerini yetkilendirene kadar otomatik ödemeyle tahsilat yapılamaz.",
-      "missingAuthorizationOrg": "Bu müşterinin kayıtlı ödeme yöntemi için kayıtlı bir yetkilendirmesi yok. Müşteri yetkilendirene kadar otomatik ödemeyle tahsilat yapılamaz.",
+      "missingAuthorization": "Kayıtlı yetkilendirme yok: {{count}}. Bu kuruluşlar kayıtlı ödeme yöntemlerini yetkilendirene kadar otomatik ödemeyle tahsilat yapılamaz.",
+      "missingAuthorizationOrg": "Bu kuruluşun kayıtlı ödeme yöntemi için kayıtlı bir yetkilendirmesi yok. Kuruluş yetkilendirene kadar otomatik ödemeyle tahsilat yapılamaz.",
       "requestMissingAuthorization": "Yetkilendirme iste"
     },
     "enrollmentTitle": "Otomatik ödeme kaydı",
@@ -3066,7 +3124,7 @@
     },
     "needsAttention": {
       "method_unusable": "Kayıtlı ödeme yönteminden tahsilat yapılamıyor.",
-      "stripe_account_changed": "Bu müşteri kaydolduktan sonra bağlı Stripe hesabı değişti.",
+      "stripe_account_changed": "Bu kuruluş kaydolduktan sonra bağlı Stripe hesabı değişti.",
       "key_missing_permissions": "Stripe anahtarında otomatik ödemelerin ihtiyaç duyduğu izinler eksik.",
       "verification_failed": "Banka hesabı doğrulaması başarısız oldu."
     },
@@ -3115,21 +3173,22 @@
     },
     "notEnabled": {
       "title": "Hesabınız için otomatik ödemeler etkin değil",
-      "hint": "Otomatik ödemeler henüz açılmadı. Breeze yöneticinizden etkinleştirmesini isteyin, ardından müşterilerinizden kayıt talep etmek için geri dönün."
+      "hint": "Otomatik ödemeler henüz açılmadı. Breeze yöneticinizden etkinleştirmesini isteyin, ardından kuruluşlarınızdan kayıt talep etmek için geri dönün."
     },
     "invalidOffsetDays": "0 ile 60 arasında tam bir gün sayısı girin veya devralmak için boş bırakın.",
     "invalidCapAmount": "Sıfırdan büyük ve en fazla iki ondalık basamaklı bir tutar girin.",
     "invalidCapCurrency": "Üç harfli bir para birimi kodu girin.",
-    "invalidCardFee": "0 ile 300 arasında tam baz puan girin veya devralmak için boş bırakın.",
+    "invalidCardFee": "0 ile 3 arasında, en çok iki ondalık basamaklı bir yüzde girin veya devralmak için boş bırakın.",
     "invalidAchFee": "0.00 ile 25.00 arasında iki ondalık basamaklı bir tutar girin veya devralmak için boş bırakın.",
     "invalidAttestation": "Her iki beyanı da işaretleyin veya hiçbirini işaretlemeyin.",
     "listUnread": "Liste okunamadı.",
     "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
     "sendNowConfirm": {
       "title": "İstekler şimdi gönderilsin mi?",
-      "message_one": "{{count}} müşteri, otomatik ödeme isteyen bir e-posta alacak:",
-      "message_other": "{{count}} müşteri, otomatik ödeme isteyen bir e-posta alacak:"
-    }
+      "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
+      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:"
+    },
+    "selectFirst": "En az bir kuruluş seçin."
   },
   "reminders": {
     "title": "Ödeme hatırlatmaları",
@@ -3153,8 +3212,8 @@
     },
     "save": "Ödeme ayarlarını kaydet",
     "saving": "Kaydediliyor…",
-    "saved": "Hatırlatma ayarları kaydedildi",
-    "saveFailed": "Hatırlatma ayarları kaydedilemedi",
+    "saved": "Ödeme ayarları kaydedildi",
+    "saveFailed": "Ödeme ayarları kaydedilemedi",
     "loadFailed": "Hatırlatma ayarları yüklenemedi",
     "retry": "Yeniden dene",
     "loading": "Ödeme ayarları yükleniyor…"

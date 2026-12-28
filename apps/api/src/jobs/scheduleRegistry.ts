@@ -62,7 +62,7 @@
  * guarantees hold, but absolute times move.)
  */
 
-import { isStructurallyValidCron } from '@breeze/shared';
+import { CRON_FIELD_RANGES, CRON_MAX_LENGTH, isStructurallyValidCron, parseFiveFieldCron, readCronItem } from '@breeze/shared';
 import { captureException } from '../services/sentry';
 
 /** A repeatable interval at or above this is epoch-aligned enough to matter. */
@@ -436,10 +436,55 @@ export function dailySlotOn(key: JobScheduleKey, at: Date): Date {
 export { isStructurallyValidCron };
 
 /**
+ * The same schedule with no value listed twice in a field. cron-parser 5 throws
+ * on `0,7` (Sunday twice) or `0-30/10,30`; version 4 accepted them. A field
+ * without a repeat stays as written.
+ */
+function withoutRepeatedCronValues(pattern: string): string {
+  const fields = pattern.trim().split(/\s+/);
+  return fields.map((field, index) => {
+    if (!field.includes(',')) return field;
+    // The optional leading seconds field reads like the minutes.
+    const position = Math.max(index - (fields.length - 5), 0);
+    const values: number[] = [];
+    for (const listItem of field.split(',')) {
+      const item = readCronItem(listItem, position);
+      if (!item) return field;
+      for (let value = item.from; value <= item.to; value += item.step) {
+        // 7 and 0 are both Sunday.
+        values.push(position === 4 ? value % 7 : value);
+      }
+    }
+    const unique = [...new Set(values)].sort((a, b) => a - b);
+    if (unique.length === values.length) return field;
+    // A day of month that lists every day is no restriction, like `*`. A day of
+    // the week that does so stays a list (0-6 never fills the range 0-7): with a
+    // day of month set too, cron runs on a match of either field.
+    const [min, max] = CRON_FIELD_RANGES[position]!;
+    return unique.length === max - min + 1 ? '*' : unique.join(',');
+  }).join(' ');
+}
+
+/** Days in each month, January first, with 29 for February. */
+const LONGEST_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * False for a date that no year has: 30 February, or the 31st of April and
+ * June. cron-parser throws on these. With a day of the week set too, cron runs
+ * on a match of either field, so the pattern does have runs.
+ */
+function namesPossibleDate(pattern: string): boolean {
+  const fields = parseFiveFieldCron(pattern.trim().split(/\s+/).slice(-5).join(' '));
+  if (!fields || fields.dowRestricted) return true;
+  const longestMonth = Math.max(...[...fields.months].map((month) => LONGEST_MONTH_DAYS[month - 1]!));
+  return Math.min(...fields.daysOfMonth) <= longestMonth;
+}
+
+/**
  * Read an operator cron override, falling back LOUDLY to the allocated slot.
  *
- * Why the fallback rather than a throw: BullMQ's `getNextMillis` calls
- * `parseExpression` outside its try/catch, so an invalid pattern rejects
+ * Why the fallback rather than a throw: BullMQ's `getNextMillis` parses
+ * the pattern outside its try/catch, so an invalid pattern rejects
  * `queue.add`, which propagates to the initializer catch in `index.ts` — and
  * that pins `/ready` to not-ready for the process lifetime. A self-hoster
  * typo'ing a two-field `USER_RISK_SCAN_CRON` would boot an API that serves 503s to
@@ -468,16 +513,18 @@ export function cronFromEnv(
   const override = process.env[envName];
   if (!override) return fallback;
 
-  if (!isStructurallyValidCron(override)) {
-    const error = new Error(
-      `[ScheduleRegistry] ${envName}='${override}' is not a valid cron pattern; `
-      + `falling back to '${fallback}'. A cron pattern has 5 fields `
-      + `(minute hour day-of-month month day-of-week), e.g. '*/5 * * * *'.`,
-    );
+  const problem = override.trim().length > CRON_MAX_LENGTH || !isStructurallyValidCron(override)
+    ? `is not a valid cron pattern; falling back to '${fallback}'. A cron pattern has 5 fields `
+      + `(minute hour day-of-month month day-of-week), e.g. '*/5 * * * *', and at most ${CRON_MAX_LENGTH} characters.`
+    : !namesPossibleDate(override)
+      ? `is a date that never exists; falling back to '${fallback}'.`
+      : null;
+  if (problem) {
+    const error = new Error(`[ScheduleRegistry] ${envName}='${override}' ${problem}`);
     console.error(error.message);
     captureException(error);
     return fallback;
   }
 
-  return override;
+  return withoutRepeatedCronValues(override);
 }

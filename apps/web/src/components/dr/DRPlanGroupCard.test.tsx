@@ -251,3 +251,42 @@ describe('DRPlanGroupCard step types of hidden features', () => {
     },
   );
 });
+
+// React may run a change function after it has put the old text back into the
+// field, for example when an error banner takes the focus at that moment.
+describe('DRPlanGroupCard field changes', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [],
+      page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' },
+    }));
+  });
+
+  it.each([
+    ['name', () => screen.getByPlaceholderText('Core services'), 'Databases', { name: 'Databases' }],
+    ['estimated duration', () => screen.getByPlaceholderText('45'), '90', { estimatedDurationMinutes: '90' }],
+    ['dependency', () => screen.getAllByRole('combobox').find((select) => select.querySelector('option[value="g-0"]'))!, 'g-0', { dependsOnGroupKey: 'g-0' }],
+  ] as const)('keeps the new %s when the field shows the old one again', (_field, find, value, expected) => {
+    const group = makeGroup({ name: 'Tier 1', estimatedDurationMinutes: '30' });
+    const onChange = vi.fn();
+    render(
+      <DRPlanGroupCard
+        group={group}
+        index={1}
+        total={2}
+        dependencyOptions={[makeGroup({ localId: 'g-0', name: 'Tier 0' })]}
+        onChange={onChange}
+        onMove={vi.fn()}
+        onRemove={vi.fn()}
+        onCanSubmitChange={vi.fn()}
+      />
+    );
+    onChange.mockClear();
+    const field = find() as HTMLInputElement;
+    fireEvent.change(field, { target: { value } });
+    expect(field.value).not.toBe(value);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0](group)).toEqual({ ...group, ...expected });
+  });
+});

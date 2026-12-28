@@ -4,6 +4,7 @@ import { assertCollectionAmountAvailable, assertNoActiveCollection } from './aut
 import { randomUUID } from 'node:crypto';
 import { and, eq, desc, lt, inArray, notInArray, or, sql, count, getTableColumns, isNull } from 'drizzle-orm';
 import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import type { AccountingPushQuestion } from '@breeze/shared';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 import {
   invoiceCollectionAttempts, invoices, invoiceLines, invoiceLineDevices, invoicePayments, invoiceStripePayments, organizations, partners,
@@ -35,6 +36,7 @@ import {
 import type { MappingSyncStatus } from './accounting/accountingMappingService';
 import { requestPaymentPush, requestPaymentDelete, fanOutOwedPayments } from './accounting/accountingPaymentPush';
 import { resolveActiveConnectionFor } from './accounting/accountingConnectionService';
+import { oweInvoicePush, oweInvoiceVoid } from './accounting/accountingInvoiceOutbox';
 import { captureException } from './sentry';
 import type { DbContextRunner } from './accounting/dbContextGuard';
 import { isInvoiceRemoteDeletedMarker, type AccountingProviderId } from './accounting/types';
@@ -907,6 +909,8 @@ export interface InvoiceAccountingSync {
    * string-match `lastError` to decide whether re-pushing is safe.
    */
   remoteDeleted: boolean;
+  /** An invoice in the books may be this one, and a person has to decide (#15344). */
+  question: AccountingPushQuestion | null;
 }
 
 /**
@@ -922,7 +926,7 @@ export interface InvoiceAccountingSync {
  * which the schema's uniqueness constraints make impossible anyway, but the
  * join keeps the read self-contained).
  */
-async function getInvoiceAccountingSync(invoiceId: string, partnerId: string): Promise<InvoiceAccountingSync | null> {
+async function getInvoiceAccountingSync(invoiceId: string, partnerId: string, partnerWide: boolean): Promise<InvoiceAccountingSync | null> {
   const rows = await db
     .select({
       provider: accountingConnections.provider,
@@ -930,6 +934,8 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string): P
       lastSyncedAt: accountingEntityMappings.lastSyncedAt,
       lastError: accountingEntityMappings.lastError,
       remoteDocNumber: accountingEntityMappings.remoteDocNumber,
+      remoteEntityId: accountingEntityMappings.remoteEntityId,
+      pushQuestion: accountingEntityMappings.pushQuestion,
     })
     .from(accountingEntityMappings)
     .innerJoin(accountingConnections, and(
@@ -951,7 +957,15 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string): P
     lastError: row.lastError,
     remoteDocNumber: row.remoteDocNumber,
     remoteDeleted: isInvoiceRemoteDeletedMarker(row.lastError),
+    // An API version without questions can finish the push and leave one behind.
+    question: row.remoteEntityId || !row.pushQuestion ? null : visibleQuestion(row.pushQuestion, partnerWide),
   };
+}
+
+/** The money of another customer is for people who see every organization of the partner. The others learn only that the number is taken. */
+function visibleQuestion(question: AccountingPushQuestion, partnerWide: boolean): AccountingPushQuestion {
+  if (partnerWide) return question;
+  return { ...question, found: question.found.map((f) => (f.role === 'candidate' ? f : { ...f, total: null, date: null })) };
 }
 
 export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
@@ -991,7 +1005,7 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   // Best-effort, same fail-closed rationale as the Stripe lookup above: a
   // lookup failure (e.g. no accounting connection row) must never fail the
   // whole invoice detail load.
-  const accountingSync = await getInvoiceAccountingSync(invoiceId, inv.partnerId).catch(() => null);
+  const accountingSync = await getInvoiceAccountingSync(invoiceId, inv.partnerId, actor.partnerWide === true).catch(() => null);
   // Draft BILL TO fallback (sweep paper cut #16): a draft has no bill-to
   // snapshot yet (billToName/billToAddress/billToTaxId are stamped only at
   // issue — issueInvoice below), so the detail card would otherwise show "No
@@ -1654,6 +1668,11 @@ export interface IssueInvoiceOptions {
    *  write of your own beforehand: issue locks the row on its own connection,
    *  so a caller whose open transaction already wrote it would wait for itself. */
   deviceAppendix?: boolean;
+  /** Runs inside the issue transaction, right after the draft is locked and
+   *  checked. What it writes commits or rolls back with the issue, and an error
+   *  from it refuses the issue. Automatic contract issue marks its own issue
+   *  here (services/contractAutoIssue.ts). */
+  underDraftLock?: () => Promise<void>;
 }
 
 export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts: IssueInvoiceOptions = {}) {
@@ -1690,6 +1709,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts:
     assertAppendixChoosable(inv, opts.deviceAppendix);
     assertDraft(inv); // a concurrent issue that won the lock leaves 'sent' → NOT_A_DRAFT
     requireInvoiceAccess(actor, inv);
+    await opts.underDraftLock?.();
 
     // 2. Lock the lines. ONLY these locked rows feed source-id collection AND
     //    totals — a pre-tx snapshot would let a line added/removed mid-flight
@@ -1953,6 +1973,8 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts:
       }
     }
     await planAutopayForInvoice(db, invoiceId);
+    // The accounting push is owed from here on; the job below is only a nudge.
+    await oweInvoicePush(db, invoiceId, inv.partnerId);
     return inv;
   }));
 
@@ -2812,6 +2834,8 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
     if (timeIds.length) await db.update(timeEntries).set({ billingStatus: 'not_billed', updatedAt: now }).where(inArray(timeEntries.id, timeIds));
     if (partIds.length) await db.update(ticketParts).set({ billingStatus: 'not_billed', updatedAt: now }).where(inArray(ticketParts.id, partIds));
     if (aiChargeIds.length) await db.update(aiUsageCharges).set({ billingStatus: 'not_billed', updatedAt: now }).where(inArray(aiUsageCharges.id, aiChargeIds));
+    // The accounting void is owed from here on; the job after the commit is only a nudge.
+    await oweInvoiceVoid(db, invoiceId, voidedPartnerId);
 
     if (!opts.reissue) return;
     // Clone source-backed lines into a fresh draft (released rows are not_billed

@@ -396,7 +396,9 @@
         "bulkFailed": "{{verb}} in blocco non riuscito. Riprova.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorati{{failedText}}",
         "failedSuffix": ", {{failed}} non riusciti",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "annullati",
+        "deletedVerb": "eliminati"
       },
       "cancelConfirm": {
         "title": "Annulla contratti",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Contratto"
       },
-      "viewContract": "Vedi contratto",
       "notLinked": "Non collegato",
       "rowSubtitle": "Accettato con il preventivo {{quoteNumber}} da {{signer}} il {{date}}",
       "rowSubtitleNoQuote": "Firmato da {{signer}} il {{date}}",
@@ -769,7 +770,8 @@
         "closed": "Rifiutati / annullati / scaduti"
       },
       "downloadOriginal": "Originale",
-      "certifiedUnavailable": "Non è stato possibile generare la copia certificata di questo accordo: è stato scaricato il file originale."
+      "certifiedUnavailable": "Non è stato possibile generare la copia certificata di questo accordo: è stato scaricato il file originale.",
+      "linked": "Collegato a un contratto"
     },
     "templateEditor": {
       "usage": "Usato su {{quotes}} preventivi · {{signed}} accordi firmati",
@@ -1521,6 +1523,7 @@
         "noEmailService": "Proposta contrassegnata come Inviata, ma nessuna email è stata consegnata: l'email non è configurata su questo server.",
         "pdfRenderFailed": "Proposta contrassegnata come Inviata, ma non è stato possibile generare il PDF, quindi nessuna email è stata consegnata. Controlla i file di contratto allegati, poi invia di nuovo.",
         "sendFailed": "Proposta contrassegnata come Inviata, ma l'email non è stata consegnata. Controlla l'indirizzo, poi invia di nuovo.",
+        "sendUnconfirmed": "Proposta contrassegnata come Inviata, ma Breeze non ha potuto confermare l'invio dell'email. Chiedi al cliente se è arrivata, oppure invia di nuovo.",
         "shareLinkHint": "Usa «{{action}}» su questa proposta per copiare il link e inviarlo tu stesso."
       },
       "sendError": "Impossibile inviare la proposta.",
@@ -1666,7 +1669,10 @@
             "success": "Ordine registrato",
             "title": "Segna gli articoli come ordinati",
             "tracking": "Numero di tracciamento",
-            "vendor": "Fornitore"
+            "vendor": "Fornitore",
+            "qtyWrong": "Inserisci una quantità maggiore di 0 per {{items}}.",
+            "leftOut_one": "{{count}} riga selezionata è stata esclusa perché è già ordinata.",
+            "leftOut_other": "{{count}} righe selezionate sono state escluse perché sono già ordinate."
           },
           "markOrdered": "Segna come ordinato",
           "receive": "Segna come ricevuto",
@@ -1679,6 +1685,11 @@
             "ordered": "Ordinato",
             "partiallyReceived": "Ricevuto in parte",
             "received": "Ricevuto"
+          },
+          "cancelConfirm": {
+            "title": "Annullare questa riga d'ordine?",
+            "message": "L'ordine di {{qty}} × {{item}} sarà segnato come annullato. La riga potrà poi essere ordinata di nuovo.",
+            "keep": "Mantieni riga"
           }
         },
         "itemCount_one": "{{count}} articolo",
@@ -1821,7 +1832,8 @@
       "syncedMinutesAgo": "sincronizzato {{count}}m fa",
       "syncedUnknown": "ora di sincronizzazione sconosciuta",
       "toBeDiscontinued": "In dismissione",
-      "warehouses": "Magazzini: {{list}}"
+      "warehouses": "Magazzini: {{list}}",
+      "limitReached": "Sono mostrati i primi {{shown}} prodotti. Restringi la ricerca per trovarne altri."
     },
     "document": {
       "deviceSet": {
@@ -1842,7 +1854,8 @@
         "loadError": "Impossibile caricare la vista cliente di questa proposta.",
         "retry": "Riprova",
         "signatureInert": "Qui firma il cliente"
-      }
+      },
+      "downloadError": "Impossibile scaricare il PDF del preventivo."
     },
     "page": {
       "accessDenied": "Non hai l'autorizzazione per visualizzare i preventivi.",
@@ -1854,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignorati{{failedText}}",
         "send": "Invia",
         "sentVerb": "inviati",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} non riusciti"
       },
       "bulkDelete": {
         "message_one": "Eliminare il preventivo selezionato? Vengono eliminati solo i preventivi in stato DRAFT; l'operazione non può essere annullata.",
@@ -2425,7 +2439,35 @@
       "pushed": "Fattura inviata a {{provider}}.",
       "pushFailed": "Impossibile inviare la fattura a {{provider}}.",
       "voidedHint": "Questa fattura è annullata — non c'è nulla da inviare a {{provider}}.",
-      "remoteDeletedHint": "Questa fattura è stata eliminata in {{provider}}. Inviarla di nuovo creerebbe un duplicato — risolvi prima la situazione in {{provider}}."
+      "remoteDeletedHint": "Questa fattura è stata eliminata in {{provider}}. Inviarla di nuovo creerebbe un duplicato — risolvi prima la situazione in {{provider}}.",
+      "question": {
+        "title": "Questa fattura è già in {{provider}}?",
+        "differs": "{{provider}} contiene una fattura {{number}} per questo cliente, ma l'importo o la valuta non coincidono.",
+        "several": "{{provider}} contiene più di una fattura {{number}} per questo cliente.",
+        "takenByCustomer": "La fattura {{number}} in {{provider}} è di un altro cliente. Questa fattura può trovarsi lì con un altro numero.",
+        "takenByInvoice": "La fattura {{number}} in {{provider}} è un'altra fattura. Questa fattura può trovarsi lì con un altro numero.",
+        "otherNumber": "{{provider}} non contiene una fattura {{number}}, ma ne contiene una per questo cliente con la stessa data e lo stesso importo.",
+        "absent": "Breeze non ha trovato questa fattura in {{provider}}. Un invio precedente non è mai stato confermato, quindi può comunque trovarsi lì.",
+        "nothingSent": "Non è stato inviato nulla.",
+        "inBreeze": "Questa fattura in Breeze",
+        "remoteId": "ID {{id}}",
+        "roleSameCustomer": "Stesso cliente.",
+        "roleOtherCurrency": "Stesso cliente, altra valuta.",
+        "roleOtherCustomer": "È di un altro cliente.",
+        "roleOtherInvoice": "È di un'altra fattura in Breeze.",
+        "link": "Collega questa fattura",
+        "linkHint": "Il collegamento non cambia nulla in {{provider}}. Da quel momento, modifiche e pagamenti di questa fattura vanno a quella collegata.",
+        "create": "Creane una nuova",
+        "createHint": "Creane una nuova solo se hai controllato in {{provider}} e questa fattura non c'è.",
+        "noCreateHint": "Breeze non crea una seconda fattura {{number}} per questo cliente. Se la fattura in {{provider}} è un'altra, cambia lì il suo numero, poi cerca di nuovo.",
+        "later": "Decidi più tardi",
+        "decide": "Confronta e decidi",
+        "linked": "Fattura collegata in {{provider}}.",
+        "stale": "La decisione è già stata presa, oppure la fattura in {{provider}} è cambiata. Non è stato inviato nulla. Se non è ancora sincronizzata, cerca di nuovo.",
+        "ownOtherCustomer": "{{provider}} contiene questa fattura, ma lì è di un altro cliente.",
+        "fixCustomerHint": "Correggi il cliente in {{provider}}, oppure collega questa organizzazione a quel cliente in Breeze. Poi cerca di nuovo.",
+        "lookAgain": "Cerca di nuovo"
+      }
     }
   },
   "invoiceDocument": {
@@ -2458,7 +2500,8 @@
     "stale": {
       "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati.",
       "unknown": "Non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati."
-    }
+    },
+    "fromContract": "Dal contratto {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Non hai l'autorizzazione per visualizzare le fatture.",
@@ -2477,7 +2520,8 @@
       "providerQueued": "{{enqueued}} in coda per {{provider}}",
       "providerQueuedPartial": "{{enqueued}} in coda per {{provider}}, {{skipped}} ignorate",
       "providerQueuedFailed": "{{enqueued}} in coda per {{provider}}, {{skipped}} ignorate, {{failed}} non accodate",
-      "providerFailed": "Impossibile accodare l'invio a {{provider}}. Riprova."
+      "providerFailed": "Impossibile accodare l'invio a {{provider}}. Riprova.",
+      "failedSuffix": ", {{failed}} non riusciti"
     },
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
@@ -2594,7 +2638,7 @@
       "label": "Valuta di fatturazione",
       "partnerDefault": "Non ereditata: ogni organizzazione mantiene la propria valuta di fatturazione. Il predefinito partner ({{currency}}) si applica solo alle organizzazioni create da ora in poi.",
       "loading": "Verifica di cosa comporterebbe il passaggio a {{currency}}…",
-      "error": "Impossibile caricare il riepilogo del cambio valuta.",
+      "error": "Impossibile leggere l’effetto di questa modifica. Riprova oppure cambia la valuta senza vederlo.",
       "panelTitle": "Cambiare la valuta di fatturazione in {{currency}}?",
       "none": "Nulla in questa organizzazione è marcato in un'altra valuta.",
       "groupTitle": "Marcato in {{currency}}",
@@ -2628,6 +2672,7 @@
       "changeSuccess": "Valuta di fatturazione dell'organizzazione aggiornata"
     },
     "loadError": "Impossibile caricare le impostazioni di fatturazione.",
+    "paymentsError": "I promemoria di pagamento e il pagamento automatico non sono stati caricati, oppure non hai accesso. Le altre impostazioni di questa pagina si possono comunque salvare.",
     "loading": "Caricamento impostazioni di fatturazione…",
     "saveButton": "Salva impostazioni di fatturazione",
     "saveError": "Impossibile salvare le impostazioni di fatturazione dell'organizzazione.",
@@ -2799,6 +2844,9 @@
     "loadError": "Impossibile caricare i profili di fatturazione. Riprova.",
     "saveError": "Impossibile salvare il profilo di fatturazione.",
     "saved": "Profilo di fatturazione salvato.",
+    "archived": "“{{name}}” è archiviato.",
+    "defaultSet": "“{{name}}” è ora il profilo predefinito per {{currency}}.",
+    "restored": "“{{name}}” è ripristinato.",
     "empty": "Aggiungi un profilo di fatturazione per configurare le tariffe della manodopera.",
     "profile": "Profilo di fatturazione",
     "allOtherWork": "Tutti gli altri lavori",
@@ -2807,7 +2855,11 @@
     "clone": "Duplica profilo di fatturazione",
     "setDefault": "Imposta come predefinito",
     "archive": "Archivia",
-    "usageUnavailable": "L’utilizzo da parte delle organizzazioni non è disponibile.",
+    "defaultNoArchive": "È il profilo predefinito per {{currency}}. Imposta un altro profilo in {{currency}} come predefinito prima di archiviarlo.",
+    "usedBy_one": "{{count}} organizzazione lo usa:",
+    "usedBy_other": "{{count}} organizzazioni lo usano:",
+    "usageFailed": "Impossibile leggere le organizzazioni che lo usano.",
+    "usageDefault": "Vale anche per ogni organizzazione in {{currency}} senza un profilo proprio.",
     "readOnlyNotice": "Hai accesso in sola lettura alle tariffe di fatturazione. Chiedi a un amministratore di modificarle.",
     "readOnlyNoPartnerWideNotice": "Le tariffe di fatturazione si applicano a tutte le organizzazioni, quindi modificarle richiede l'accesso completo alle organizzazioni del partner. Hai accesso in sola lettura.",
     "edit": "Modifica profilo di fatturazione",
@@ -2872,7 +2924,13 @@
     "archiveUsedBy_other": "{{count}} organizzazioni lo usano e passano alle tariffe predefinite:",
     "archiveUnnamed": "{{count}} organizzazioni non indicate qui, ad esempio sospese",
     "archiveUnnamed_one": "{{count}} organizzazione non indicata qui, ad esempio una sospesa",
-    "archiveUnnamed_other": "{{count}} organizzazioni non indicate qui, ad esempio sospese"
+    "archiveUnnamed_other": "{{count}} organizzazioni non indicate qui, ad esempio sospese",
+    "archivedTitle": "Profili di fatturazione archiviati",
+    "restore": "Ripristina",
+    "restoreTitle": "Ripristinare il profilo di fatturazione?",
+    "restoreConfirm": "“{{name}}” può essere scelto di nuovo.",
+    "restoreUsedBy_one": "{{count}} organizzazione lo ha ancora assegnato e torna alle sue tariffe:",
+    "restoreUsedBy_other": "{{count}} organizzazioni lo hanno ancora assegnato e tornano alle sue tariffe:"
   },
   "autopay": {
     "chargeConfirmTitle": "Conferma pagamento automatico",
@@ -2931,18 +2989,18 @@
     "turnOff": "Disattiva",
     "cancel": "Annulla",
     "processingWarning": "I pagamenti automatici futuri verranno interrotti. Un pagamento bancario già in elaborazione non può essere richiamato.",
-    "unasked_one": "{{count}} cliente non ancora contattato",
-    "unasked_other": "{{count}} clienti non ancora contattati",
+    "unasked_one": "{{count}} organizzazione non ancora contattata",
+    "unasked_other": "{{count}} organizzazioni non ancora contattate",
     "sendNow": "Invia ora",
     "dismiss": "Nascondi",
     "select": "Seleziona",
-    "client": "Cliente",
+    "client": "Organizzazione",
     "statusLabel": "Stato",
     "method": "Metodo di pagamento",
     "selectClient": "Seleziona {{name}}",
-    "empty": "Nessun cliente trovato.",
-    "requestedCount_one": "Richiesta inviata a {{count}} cliente.",
-    "requestedCount_other": "Richieste inviate a {{count}} clienti.",
+    "empty": "Nessuna organizzazione trovata.",
+    "requestedCount_one": "Richiesta inviata a {{count}} organizzazione.",
+    "requestedCount_other": "Richieste inviate a {{count}} organizzazioni.",
     "chargeDate": "Addebito intorno al {{date}}",
     "excludeInvoice": "Escludi questa fattura dai pagamenti automatici",
     "excludeRefusedProcessing": "Il pagamento di questa fattura è già in elaborazione e non può essere interrotto. Puoi escludere la fattura quando il pagamento sarà completato o non riuscito.",
@@ -3029,15 +3087,15 @@
     },
     "fees": {
       "title": "Commissioni di elaborazione",
-      "cardBps": "Commissione carta di credito (punti base, 0–300)",
+      "cardBps": "Commissione carta di credito (%, 0–3)",
       "ach": "Commissione pagamento bancario (USD, 0.00–25.00)",
       "inactive": "Le commissioni sulle carte restano inattive finché l’amministratore del partner non conferma entrambe le dichiarazioni seguenti.",
       "notified": "Ho informato il mio acquirer (Stripe) e i circuiti delle carte almeno 30 giorni fa",
       "cost": "Questa commissione non supera il mio costo di accettazione delle carte",
       "rules": "Solo carte di credito. Nessuna commissione sulle carte in CA, CT, ME o MA; in Colorado il limite è del 2%. Le commissioni si applicano solo ai pagamenti automatici statunitensi idonei in USD. I link di pagamento una tantum non prevedono commissioni.",
       "legal": "Breeze non fornisce consulenza legale. Sei responsabile dell’ammissibilità dei supplementi, delle comunicazioni e del trattamento fiscale.",
-      "lowerAuthorization": "Clienti con termini autorizzati inferiori: {{count}}. L’autorizzazione attuale resta valida fino all’accettazione dei nuovi termini.",
-      "authorizedCard": "Autorizzati: {{accepted}} punti base; configurati: {{configured}}",
+      "lowerAuthorization": "Organizzazioni con termini autorizzati inferiori: {{count}}. L’autorizzazione attuale resta valida fino all’accettazione dei nuovi termini.",
+      "authorizedCard": "Autorizzata: {{accepted}}; configurata: {{configured}}",
       "authorizedAch": "Autorizzato: USD {{accepted}}; configurato: USD {{configured}}",
       "authorizedCap": "Limite autorizzato: {{accepted}}; configurato: {{configured}}",
       "noCap": "nessun limite",
@@ -3046,15 +3104,15 @@
       "requested": "Autorizzazione aggiornata richiesta. L’autorizzazione attuale resta valida.",
       "attestationOnFile": "Attestazione registrata: {{name}} ha confermato entrambe le dichiarazioni il {{date}}.",
       "attestationOnFileUnknown": "Attestazione registrata: entrambe le dichiarazioni sono state confermate il {{date}}.",
-      "reattestHelp": "Per attestare di nuovo, seleziona entrambe le dichiarazioni e salva. Viene registrata una nuova attestazione a tuo nome con la data corrente, che sostituisce quella registrata. Le commissioni autorizzate dai clienti non cambiano.",
-      "authorizedCardNone": "Nessuna autorizzazione registrata; configurati: {{configured}} punti base",
+      "reattestHelp": "Per attestare di nuovo, seleziona entrambe le dichiarazioni e salva. Viene registrata una nuova attestazione a tuo nome con la data corrente, che sostituisce quella registrata. Le commissioni autorizzate dalle organizzazioni non cambiano.",
+      "authorizedCardNone": "Nessuna autorizzazione registrata; configurata: {{configured}}",
       "authorizedAchNone": "Nessuna autorizzazione registrata; configurato: USD {{configured}}",
-      "lowerAuthorizationOrg": "Questo cliente non ha autorizzato i termini configurati. Qualsiasi autorizzazione esistente resta valida fino all’accettazione dei nuovi termini.",
-      "blankPartner": "Se vuoto, si usa il valore predefinito di Breeze (nessuna commissione). Per esentare un cliente, imposta la sua commissione a 0 nella pagina Fatturazione del cliente.",
-      "blankOrg": "Se vuoto, si usa il valore predefinito del partner. Inserisci 0 per esentare questo cliente.",
+      "lowerAuthorizationOrg": "Questa organizzazione non ha autorizzato i termini configurati. Qualsiasi autorizzazione esistente resta valida fino all’accettazione dei nuovi termini.",
+      "blankPartner": "Se vuoto, si usa il valore predefinito di Breeze (nessuna commissione). Per esentare un’organizzazione, imposta la sua commissione a 0 nella pagina Fatturazione dell’organizzazione.",
+      "blankOrg": "Se vuoto, si usa il valore predefinito del partner. Inserisci 0 per esentare questa organizzazione.",
       "inactiveOrg": "Le commissioni sulle carte restano inattive finché un amministratore del partner non conferma entrambe le dichiarazioni sulle commissioni nella scheda Payments delle impostazioni di fatturazione del partner.",
-      "missingAuthorization": "Nessuna autorizzazione registrata: {{count}}. I pagamenti automatici non possono addebitare questi clienti finché non autorizzano il metodo di pagamento salvato.",
-      "missingAuthorizationOrg": "Questo cliente non ha un’autorizzazione registrata per il metodo di pagamento salvato. I pagamenti automatici non possono addebitarlo finché il cliente non lo autorizza.",
+      "missingAuthorization": "Nessuna autorizzazione registrata: {{count}}. I pagamenti automatici non possono addebitare queste organizzazioni finché non autorizzano il metodo di pagamento salvato.",
+      "missingAuthorizationOrg": "Questa organizzazione non ha un’autorizzazione registrata per il metodo di pagamento salvato. I pagamenti automatici non possono addebitarla finché non lo autorizza.",
       "requestMissingAuthorization": "Richiedi autorizzazione"
     },
     "enrollmentTitle": "Adesione al pagamento automatico",
@@ -3066,7 +3124,7 @@
     },
     "needsAttention": {
       "method_unusable": "Non è possibile addebitare il metodo di pagamento salvato.",
-      "stripe_account_changed": "L’account Stripe collegato è cambiato dopo l’adesione di questo cliente.",
+      "stripe_account_changed": "L’account Stripe collegato è cambiato dopo l’adesione di questa organizzazione.",
       "key_missing_permissions": "Alla chiave Stripe mancano autorizzazioni necessarie per i pagamenti automatici.",
       "verification_failed": "La verifica del conto bancario non è riuscita."
     },
@@ -3115,21 +3173,22 @@
     },
     "notEnabled": {
       "title": "I pagamenti automatici non sono abilitati per il tuo account",
-      "hint": "I pagamenti automatici non sono ancora stati attivati. Chiedi al tuo amministratore Breeze di abilitarli, poi torna qui per richiedere l'adesione ai tuoi clienti."
+      "hint": "I pagamenti automatici non sono ancora stati attivati. Chiedi al tuo amministratore Breeze di abilitarli, poi torna qui per richiedere l'adesione alle tue organizzazioni."
     },
     "invalidOffsetDays": "Inserisci un numero intero di giorni da 0 a 60 oppure lascia vuoto per ereditare.",
     "invalidCapAmount": "Inserisci un importo maggiore di zero, con al massimo due decimali.",
     "invalidCapCurrency": "Inserisci un codice valuta di tre lettere.",
-    "invalidCardFee": "Inserisci punti base interi da 0 a 300 oppure lascia vuoto per ereditare.",
+    "invalidCardFee": "Inserisci una percentuale da 0 a 3 con al massimo due decimali oppure lascia vuoto per ereditare.",
     "invalidAchFee": "Inserisci un importo da 0.00 a 25.00 con due decimali oppure lascia vuoto per ereditare.",
     "invalidAttestation": "Seleziona entrambe le dichiarazioni oppure nessuna.",
     "listUnread": "Non è stato possibile leggere l'elenco.",
     "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
     "sendNowConfirm": {
       "title": "Inviare ora le richieste?",
-      "message_one": "{{count}} cliente riceverà un'e-mail con la richiesta di pagamento automatico:",
-      "message_other": "{{count}} clienti riceveranno un'e-mail con la richiesta di pagamento automatico:"
-    }
+      "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
+      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:"
+    },
+    "selectFirst": "Seleziona almeno un'organizzazione."
   },
   "reminders": {
     "title": "Promemoria di pagamento",
@@ -3153,8 +3212,8 @@
     },
     "save": "Salva impostazioni di pagamento",
     "saving": "Salvataggio…",
-    "saved": "Impostazioni dei promemoria salvate",
-    "saveFailed": "Impossibile salvare le impostazioni dei promemoria",
+    "saved": "Impostazioni di pagamento salvate",
+    "saveFailed": "Impossibile salvare le impostazioni di pagamento",
     "loadFailed": "Impossibile caricare le impostazioni dei promemoria",
     "retry": "Riprova",
     "loading": "Caricamento delle impostazioni di pagamento…"

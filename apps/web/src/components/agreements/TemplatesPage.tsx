@@ -10,6 +10,7 @@ import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import ReadFailed from '../shared/ReadFailed';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import { StatusPill } from '../billing/shared/StatusPill';
 import {
   listContractTemplates,
@@ -207,10 +208,10 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
 
   return (
     <div className="space-y-4" data-testid="contract-templates-tab">
-      {/* No title/description block: AgreementsShell renders the relationship
-          sentence and DashboardLayout owns the page title (spec §6). */}
-      <div className="flex items-start justify-end gap-3">
-        <div className="flex items-center gap-3">
+      {/* No description: AgreementsShell renders the relationship sentence (spec §6). */}
+      <PageHeader
+        title={t('agreements.tabs.templates')}
+        actions={<>
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <input
               type="checkbox"
@@ -230,8 +231,8 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
             <Plus className="h-4 w-4" />
             {t('contracts.templatesTab.newTemplate')}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {loading ? (
         <div className="flex items-center justify-center py-16" data-testid="contract-templates-loading">

@@ -151,6 +151,8 @@
     "locked": "Bir çalıştırma sürerken eşlemeler kilitlidir.",
     "orgsTitle": "Kuruluşlar",
     "orgsHelp": "{{total}} kuruluştan {{mapped}} tanesi eşlendi. Atlanan bir kuruluşun biletleri, yedek kuruluş ayarlanmadıkça içe aktarılmaz.",
+    "searchOrgs": "Kuruluş ara",
+    "noOrgMatch": "Bu aramayla eşleşen kuruluş yok.",
     "skip": "Atla",
     "inactive": "etkin değil",
     "fallback": "Yedek kuruluş",
@@ -194,6 +196,8 @@
     "saving": "Kaydediliyor…",
     "saved": "Eşlemeler kaydedildi.",
     "saveFailed": "Eşlemeler kaydedilemedi.",
+    "replacedText": "Kayıtlı eşlemeler siz açtıktan sonra değiştirildi. Şimdi kaydederseniz seçimleriniz onların yerine geçer.",
+    "loadStored": "Seçimlerimi sil ve kayıtlı eşlemeleri yükle",
     "goneOrg": "artık kaynakta değil",
     "goneOrgsHelp": "Kaynağın artık listelemediği kuruluşların kayıtlı eşlemeleri. Kaldırmadıkça korunurlar.",
     "removeMap": "Bu eşlemeyi kaldır"
@@ -314,8 +318,8 @@
     "contactsToCreateTitle_one": "Oluşturulacak kişiler: {{count}}",
     "contactsToCreateTitle_other": "Oluşturulacak kişiler: {{count}}",
     "contactsToCreateNone": "Yok. Oluşturmak için \"Eksik talep sahibi kişilerini oluştur\" seçeneğini açın.",
-    "contactsToCreateOrg_one": "{{org}}: {{count}} kişi",
-    "contactsToCreateOrg_other": "{{org}}: {{count}} kişi",
+    "contactsToCreateOrg_one": "<org/>: {{count}} kişi",
+    "contactsToCreateOrg_other": "<org/>: {{count}} kişi",
     "contactsOverCap": "5.000 farklı adresin üzerinde sayım artık tekrarları ayıklamaz: {{count}} adres ayıklanmadan sayıldı, bu yüzden bu sayılar bir üst sınırdır.",
     "customAttributes": "Değeri olan özel öznitelikler (aktarılmaz)",
     "issuesDropped": "{{count}} sorun daha sayıldı ama listelenmedi."
@@ -386,7 +390,7 @@
     "opened": "Taşıma penceresi açıldı.",
     "openFailed": "Taşıma penceresi açılamadı.",
     "isOpen": "Pencere {{ends}} tarihine kadar, saatte {{rate}} yazma ile açık.",
-    "orgs": "Kuruluşlar: {{list}}",
+    "orgs": "Kuruluşlar: <orgList/>",
     "stepUp": {
       "heading": "İkinci faktörünüzle onaylayın",
       "intro": "Taşıma penceresi açmak, aktarımın bu kuruluşlara bilet yazmasına izin verir.",

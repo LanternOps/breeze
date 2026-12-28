@@ -120,10 +120,10 @@ describe('audit export line limit', () => {
     const res = await request(app);
     expect(res.status).toBe(200);
     const lines = (await res.text()).split('\n');
-    expect(lines[0]).toBe('"id","action"');
+    expect(lines[0]).toBe('"id","action","correction"');
     // Header, the rows, the note.
     expect(lines).toHaveLength(1 + AUDIT_EXPORT_MAX_ROWS + 1);
-    expect(lines.at(-2)).toBe(`"audit-${AUDIT_EXPORT_MAX_ROWS - 1}","user.login"`);
+    expect(lines.at(-2)).toBe(`"audit-${AUDIT_EXPORT_MAX_ROWS - 1}","user.login",""`);
     expect(lines.at(-1)).toContain('newest 10000 of 12345 matching lines');
     // The total covers exactly the lines the export reads.
     expect(state.countWheres[0]).toBe(state.rowWheres[0]);
@@ -167,10 +167,10 @@ describe('audit export line limit', () => {
   });
 
   it.each([
-    ['the default columns', undefined, true, 14],
-    ['no details', undefined, false, 13],
-    ['three columns', ['id', 'result', 'details'], true, 3],
-    ['a column that is left out', ['id', 'action', 'details'], false, 2],
+    ['the default columns', undefined, true, 15],
+    ['no details', undefined, false, 14],
+    ['three columns, and the correction that follows a result', ['id', 'result', 'details'], true, 4],
+    ['a column that is left out', ['id', 'action', 'details'], false, 3],
     ['one column', ['id'], true, 1],
   ])('the note has as many cells as the header: %s', async (_name, columns, includeDetails, width) => {
     state.stored = AUDIT_EXPORT_MAX_ROWS + 1;

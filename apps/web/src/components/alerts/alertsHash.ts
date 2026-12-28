@@ -130,6 +130,12 @@ export function withoutAlertId(hash: string): string {
   return rest ? `#${rest}` : '';
 }
 
+/** The hash with this alert as the opened one, in place of another. */
+export function withAlertId(hash: string, alertId: string): string {
+  const rest = withoutAlertId(hash).replace(/^#/, '');
+  return rest ? `#${alertId}&${rest}` : `#${alertId}`;
+}
+
 /**
  * What of the hash means the same in another organization (no leading `#`), or
  * null: the site, whose organization is then named beside it, and the alert's

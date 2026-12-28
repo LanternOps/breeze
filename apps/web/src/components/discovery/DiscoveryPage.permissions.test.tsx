@@ -2,7 +2,7 @@
  * Who is offered what in Discovery. Each action asks for the permission of its
  * route: profiles and baselines devices:write, a scan and its cancel
  * devices:execute, acknowledging a change alerts:acknowledge, linking it
- * devices:write. Reading all of it asks for devices:read.
+ * devices:write, approving and dismissing an asset devices:write. Reading all of it asks for devices:read.
  */
 import '@/lib/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
@@ -37,6 +37,10 @@ const ROWS: Record<string, unknown[]> = {
     id: 'b-1', orgId: 'org-1', siteId: SITE, subnet: '10.9.0.0/24', knownDevices: [],
     scanSchedule: { enabled: true, intervalHours: 24, nextScanAt: null }, alertSettings: {},
     createdAt: '2026-09-01T00:00:00.000Z', updatedAt: '2026-09-01T00:00:00.000Z',
+  }],
+  '/discovery/assets': [{
+    id: 'a-1', hostname: 'printer-9', ipAddress: '10.0.0.9', assetType: 'printer', approvalStatus: 'pending', isOnline: true,
+    profileId: 'p-1', profileName: 'HQ sweep', profileSubnets: ['10.0.0.0/24'],
   }],
   '/network/changes': [{
     id: 'c-1', orgId: 'org-1', siteId: SITE, baselineId: 'b-1', profileId: 'p-1', eventType: 'new_device', ipAddress: '10.9.0.7',
@@ -77,6 +81,16 @@ const TABS: Array<{ tab: string; row: string; actions: Array<[name: string, perm
   {
     tab: 'jobs', row: 'HQ sweep',
     actions: [['Cancel scan', 'devices:execute', () => table().queryByRole('button', { name: 'Cancel the scan of HQ sweep' })]],
+  },
+  {
+    tab: 'assets', row: 'printer-9',
+    actions: [
+      ['Select all', 'devices:write', () => screen.queryByRole('button', { name: 'Select all visible' })],
+      ['Approve selected', 'devices:write', () => screen.queryByRole('button', { name: /^Approve selected/ })],
+      ['Dismiss selected', 'devices:write', () => screen.queryByRole('button', { name: /^Dismiss selected/ })],
+      ['the tick boxes', 'devices:write', () => table().queryAllByRole('checkbox')[0] ?? null],
+      ['the tick boxes of the cards', 'devices:write', () => within(screen.getByTestId('responsive-table-cards')).queryAllByRole('checkbox')[0] ?? null],
+    ],
   },
   {
     tab: 'baselines', row: '10.9.0.0/24',
@@ -126,4 +140,21 @@ it('a reader opens the details of a change', async () => {
   const dialog = within(await screen.findByRole('dialog'));
   expect(dialog.getAllByText(/10\.9\.0\.7/).length).toBeGreaterThan(0);
   expect(dialog.queryByRole('button', { name: /acknowledge|link/i })).toBeNull();
+});
+
+describe('a network change', () => {
+  it('Link starts at the choice of the device, Details does not', async () => {
+    signIn(['devices:read', 'devices:write']);
+    window.history.replaceState(null, '', '/discovery#changes');
+    render(<DiscoveryPage />);
+    const row = within(await screen.findByTestId('responsive-table-desktop'));
+    fireEvent.click(await row.findByRole('button', { name: 'Details' }));
+    const part = () => within(screen.getByRole('dialog')).getByTestId('network-change-link');
+    expect(part()).not.toContainElement(document.activeElement as HTMLElement);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(row.getByRole('button', { name: 'Link' }));
+    expect(part()).toContainElement(document.activeElement as HTMLElement);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(part()).toContainElement(document.activeElement as HTMLElement);
+  });
 });

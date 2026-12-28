@@ -365,6 +365,8 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
   const handleTabKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      // With a modifier the key is the browser's: Alt+Left is Back.
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
       if (disabled) return;
       const count = visibleTabs.length;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ArrowRight, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
+import { EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDiscoveryHash } from './discoveryHash';
@@ -101,6 +102,7 @@ export default function NetworkBaselinesPanel({
     () => new Map(siteOptions.map((site) => [site.id, site.name])),
     [siteOptions]
   );
+  const renderSite = (id: string) => <EntityLink kind="site" id={id} name={siteNameById.get(id) ?? id} />;
 
   const editingBaseline = useMemo(
     () => baselines.find((baseline) => baseline.id === editingId) ?? null,
@@ -438,7 +440,8 @@ export default function NetworkBaselinesPanel({
   return (
     <>
     <div className={mayManage ? 'grid gap-6 xl:grid-cols-[2fr_1fr]' : 'grid gap-6'}>
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      {/* min-w-0: a column does not grow to its content, so a wide table scrolls in its own box. */}
+      <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold">{t('networkBaselinesPanel.title')}</h2>
@@ -511,7 +514,7 @@ export default function NetworkBaselinesPanel({
                   baselines.map((baseline) => (
                     <tr key={baseline.id} className="transition hover:bg-muted/40">
                       <td className="px-4 py-3">{renderSubnet(baseline)}</td>
-                      <td className="px-4 py-3 text-sm">{siteNameById.get(baseline.siteId) ?? baseline.siteId}</td>
+                      <td className="px-4 py-3 text-sm">{renderSite(baseline.siteId)}</td>
                       <td className="px-4 py-3">{renderSchedule(baseline)}</td>
                       <td className="px-4 py-3 text-sm">{formatDateTime(baseline.lastScanAt, timezone)}</td>
                       <td className="px-4 py-3 text-sm">{baseline.knownDevices.length}</td>
@@ -540,7 +543,7 @@ export default function NetworkBaselinesPanel({
                   </div>
                   <div className="mt-3 space-y-2 border-t pt-3">
                     <CardField label={t('common:labels.site')}>
-                      <span className="text-sm">{siteNameById.get(baseline.siteId) ?? baseline.siteId}</span>
+                      <span className="text-sm">{renderSite(baseline.siteId)}</span>
                     </CardField>
                     <div>
                       <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('networkBaselinesPanel.columns.schedule')}</span>

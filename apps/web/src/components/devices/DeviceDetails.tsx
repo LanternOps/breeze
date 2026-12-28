@@ -99,6 +99,8 @@ import DeviceStorageCard from "./storage/DeviceStorageCard";
 import { useMlFeatureFlags } from "@/hooks/useMlFeatureFlags";
 import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import type { DeviceTabCounts } from "./deviceTabCounts";
+import { connectionStatus } from "./deviceConnection";
+import { TAB_FILTER_KEYS } from "./useTabFilters";
 import DeviceReliabilityPanel from "./DeviceReliabilityPanel";
 import DeviceMonitoringTab from "./DeviceMonitoringTab";
 import DeviceComplianceTab from "./DeviceComplianceTab";
@@ -492,6 +494,7 @@ export default function DeviceDetails({
     },
     {
       id: "alerts",
+      hashKeys: TAB_FILTER_KEYS.alerts,
       primary: true,
       group: groups.monitoring,
       count: tabCounts?.alerts,
@@ -593,6 +596,7 @@ export default function DeviceDetails({
     },
     {
       id: "vulnerabilities",
+      hashKeys: TAB_FILTER_KEYS.vulnerabilities,
       group: groups.inventory,
       label: t("deviceDetails.vulnerabilities"),
       icon: <Bug className="h-4 w-4" />,
@@ -781,6 +785,7 @@ export default function DeviceDetails({
     };
   }, [device.id, activeTab, tabCountsNonce]);
 
+  const offline = connectionStatus(device) === "offline";
   const renderPanel = (tab: string): ReactNode => (
     <>
       {tab === "overview" && (
@@ -908,6 +913,7 @@ export default function DeviceDetails({
       {tab === "patches" && (
         <DevicePatchStatusTab
           deviceId={device.id}
+          offline={offline}
           timezone={effectiveTimezone}
           osType={device.os}
         />
@@ -916,6 +922,7 @@ export default function DeviceDetails({
       {tab === "vulnerabilities" && (
         <DeviceVulnerabilitiesTab
           deviceId={device.id}
+          offline={offline}
           timezone={effectiveTimezone}
         />
       )}

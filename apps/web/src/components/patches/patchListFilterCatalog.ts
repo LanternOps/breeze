@@ -14,7 +14,9 @@ const choice = (values: readonly string[], label: (value: string) => string) => 
   enumLabels: Object.fromEntries(values.map((value) => [value, label(value)])),
 });
 
-const sourceLabel = (t: T, source: string): string => t(/* i18n-dynamic */ `patches:patchFilters.sources.${source}`);
+/** A source in words; one this page has no word for is shown as it came. */
+export const sourceLabel = (t: T, source: string): string =>
+  (PATCH_SOURCES as readonly string[]).includes(source) ? t(/* i18n-dynamic */ `patches:patchFilters.sources.${source}`) : source;
 
 /** What the patches list can be filtered by. */
 export function patchListFilterFields(t: T): FilterFieldDefinition[] {

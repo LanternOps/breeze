@@ -17,7 +17,7 @@ import { fieldBaseKey } from '../filters/fieldBaseKey';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { conditionText } from '../shared/filter/conditionText';
 import type { FilterBarProps, FilterBarState, FilterSupports } from '../shared/filter/types';
-import { AlertDevicePicker } from './AlertDevicePicker';
+import { DeviceConditionPicker } from '../shared/DeviceConditionPicker';
 import { alertDeviceFields, alertFilterFields, alertQuickFilters } from './alertFilterCatalog';
 import { alertConditionsOf, bareDeviceCondition, DEVICE_PREFIX, devicePartOf, withDevicePart } from './alertFilterQuery';
 import { useAlertSites } from './useAlertSites';
@@ -107,7 +107,7 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
       if (field.key === 'deviceId') {
         return (
           <>
-            <AlertDevicePicker
+            <DeviceConditionPicker
               value={String(condition.value ?? '')}
               onChange={(value) => onChange({ ...condition, value })}
               orgId={orgId}

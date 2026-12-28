@@ -151,6 +151,8 @@
     "locked": "Les correspondances sont verrouillées pendant une exécution.",
     "orgsTitle": "Organisations",
     "orgsHelp": "{{mapped}} sur {{total}} associées. Les tickets d'une organisation ignorée ne sont pas importés, sauf si une organisation de repli est définie.",
+    "searchOrgs": "Rechercher des organisations",
+    "noOrgMatch": "Aucune organisation ne correspond à cette recherche.",
     "skip": "Ignorer",
     "inactive": "inactive",
     "fallback": "Organisation de repli",
@@ -194,6 +196,8 @@
     "saving": "Enregistrement…",
     "saved": "Correspondances enregistrées.",
     "saveFailed": "Impossible d'enregistrer les correspondances.",
+    "replacedText": "Les correspondances enregistrées ont été modifiées après que vous les avez ouvertes. Si vous enregistrez maintenant, vos choix les remplacent.",
+    "loadStored": "Abandonner mes choix et charger les correspondances enregistrées",
     "goneOrg": "n'est plus dans la source",
     "goneOrgsHelp": "Correspondances enregistrées d'organisations que la source ne liste plus. Elles sont conservées sauf si vous les retirez.",
     "removeMap": "Retirer cette correspondance"
@@ -314,8 +318,8 @@
     "contactsToCreateTitle_one": "Contacts qui seraient créés : {{count}}",
     "contactsToCreateTitle_other": "Contacts qui seraient créés : {{count}}",
     "contactsToCreateNone": "Aucun. Activez « Créer les contacts demandeurs manquants » pour les créer.",
-    "contactsToCreateOrg_one": "{{org}} : {{count}} contact",
-    "contactsToCreateOrg_other": "{{org}} : {{count}} contacts",
+    "contactsToCreateOrg_one": "<org/> : {{count}} contact",
+    "contactsToCreateOrg_other": "<org/> : {{count}} contacts",
     "contactsOverCap": "Au-delà de 5 000 adresses distinctes, le décompte n'élimine plus les doublons : {{count}} adresses ont été comptées sans cela, ces chiffres sont donc un plafond.",
     "customAttributes": "Attributs personnalisés renseignés (non importés)",
     "issuesDropped": "{{count}} anomalies supplémentaires ont été comptées mais non listées."
@@ -386,7 +390,7 @@
     "opened": "Fenêtre de migration ouverte.",
     "openFailed": "Impossible d'ouvrir la fenêtre de migration.",
     "isOpen": "La fenêtre est ouverte jusqu'au {{ends}}, à {{rate}} écritures par heure.",
-    "orgs": "Organisations : {{list}}",
+    "orgs": "Organisations : <orgList/>",
     "stepUp": {
       "heading": "Confirmez avec votre second facteur",
       "intro": "Ouvrir une fenêtre de migration permet à l'import d'écrire des tickets dans ces organisations.",

@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Bağlı çalıştırmalar",
-      "empty": "Henüz bağlı çalıştırma yok."
+      "empty": "Henüz bağlı çalıştırma yok.",
+      "numbered": "{{number}}. çalıştırma"
     },
     "notFound": {
       "title": "Görev bulunamadı",
@@ -111,7 +112,8 @@
     },
     "errors": {
       "load": "Görev yüklenemedi."
-    }
+    },
+    "refreshFailed": "Görev güncellenemedi. Bu sayfa, {{time}} itibarıyla durumunu gösteriyor."
   },
   "operatorTaskFeed": {
     "loading": "Yapay zekâ görevleri yükleniyor…",
@@ -170,8 +172,10 @@
     "loadFailed": "Görevler yüklenemedi.",
     "empty": "Henüz yapay zekâ görevi yok.",
     "emptyHint": "Kitaplıktan, bir talepten, bir kişiden veya bir uyarıdan başlattığınız görevler burada görünür.",
+    "allStates": "Tüm durumlar",
     "loadMore": "Daha fazla yükle",
-    "loadMoreFailed": "Daha fazla görev yüklenemedi."
+    "loadMoreFailed": "Daha fazla görev yüklenemedi.",
+    "refreshFailed": "Görevler güncellenemedi. Liste, {{time}} itibarıyla durumlarını gösteriyor."
   },
   "recipeLibrary": {
     "loading": "Tarifler yükleniyor...",
@@ -218,6 +222,8 @@
       "offboard": "Bir kişinin ayrılış işlemlerini yap",
       "notEnabled": "Bu tarif bu dağıtım için etkin değil.",
       "fromDeviceOrAlert": "Bu tarifi bir cihazdan veya bir uyarıdan başlatın.",
+      "openDevices": "Cihazları aç",
+      "openAlerts": "Uyarıları aç",
       "onboard": "Bir kişinin işe giriş işlemlerini yap"
     },
     "recipe": {
@@ -233,6 +239,8 @@
   "startRecipe": {
     "title": "Bir kişinin ayrılış işlemlerini yap",
     "close": "Kapat",
+    "unnamedContact": "Adsız kişi",
+    "unnamedSite": "Adsız site",
     "person": {
       "label": "Ayrılan kişi",
       "hintLabel": "Ad veya e-posta",
@@ -425,6 +433,7 @@
         "effects": "Onayla ve değişiklikleri yap",
         "manualWork": "Kontrol listesi işi",
         "verifyOutcome": "Sonucu doğrula",
+        "observe": "Gözlemle",
         "document": "Kaydı yaz",
         "confirmDetails": "Yeni kişinin bilgilerini onayla",
         "createAccounts": "Hesapları onayla ve oluştur",

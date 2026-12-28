@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '../../lib/navigation';
 import { showToast } from '../shared/Toast';
 import HashLink from '../shared/HashLink';
+import { giveTabsRoom } from '../../testUtils/tabWidths';
 import { applyOrgSwitch } from '../../lib/orgSwitch';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
@@ -207,6 +208,8 @@ const editFormValues = {
   alertSettings: { enabled: false, alertOnNew: true, alertOnDisappeared: true, alertOnChanged: true, changeRetentionDays: 90 }
 };
 
+giveTabsRoom();
+
 describe('DiscoveryPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -260,7 +263,7 @@ describe('DiscoveryPage', () => {
 
       await waitFor(() => {
         expect(showToastMock).toHaveBeenCalledWith({
-          message: 'Profile moved to Branch. 12 network devices moved; 1 agent link removed; 2 topology policies disabled.',
+          message: 'Profile moved to Branch. 12 network assets moved; 1 agent link removed; 2 topology policies disabled.',
           type: 'success'
         });
       });
@@ -366,9 +369,9 @@ describe('DiscoveryPage', () => {
   it('only the topology tab carries the topology_map Beta tag', async () => {
     render(<DiscoveryPage />);
     const tag = await screen.findByTestId('maturity-badge-topology_map');
-    const topology = tag.closest('button');
-    expect(topology).toHaveAccessibleName('Topology (Beta)');
-    const others = Array.from(topology!.parentElement!.children).filter((el) => el !== topology);
+    const topology = screen.getByRole('tab', { name: /^Topology.*Beta/ });
+    expect(topology).toContainElement(tag);
+    const others = screen.getAllByRole('tab').filter((el) => el !== topology);
     expect(others).toHaveLength(5);
     for (const tab of others) expect(tab.querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
   });
@@ -398,7 +401,7 @@ describe('DiscoveryPage', () => {
     render(<DiscoveryPage />);
     await screen.findByText('Assets tab');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Topology (Beta)' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Topology/ }));
 
     expect(window.location.hash).toBe('#topology');
     expect(await screen.findByText('Topology tab')).toBeInTheDocument();
@@ -411,7 +414,7 @@ describe('DiscoveryPage', () => {
     render(<DiscoveryPage />);
 
     expect(await screen.findByText('Baselines tab')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Baselines' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Baselines' })).toBeInTheDocument();
   });
 
   it('hands off "view changes" from a baseline to the Changes tab (#5433)', async () => {
@@ -852,7 +855,7 @@ describe('DiscoveryPage — a site in the hash (#14519)', () => {
 
     render(<DiscoveryPage />);
     await screen.findByText(`Assets tab site:${SITE}`);
-    fireEvent.click(screen.getByRole('button', { name: 'Profiles' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Profiles' }));
     expect(window.location.hash).toBe('#profiles');
     await waitFor(() => expect(screen.queryByTestId('site-scope-chip')).not.toBeInTheDocument());
   });
