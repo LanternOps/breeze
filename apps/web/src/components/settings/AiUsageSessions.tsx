@@ -10,6 +10,8 @@ import { formatCurrency } from '@/lib/i18n/format';
 import ReadFailed from '../shared/ReadFailed';
 import { MissingValue, readBody, useRead } from '../shared/states';
 import { UserLink } from '../remote/UserLink';
+import ConversationDrawer, { type ConversationRef } from '../ai-risk/ConversationDrawer';
+import { ConversationName } from '../ai-risk/useConversations';
 
 export interface SessionRow {
   id: string;
@@ -99,6 +101,10 @@ export default function AiUsageSessions({ first, flaggedOnly }: { first: Session
     return <span className="text-muted-foreground">{people.loading ? t('common:states.loading') : t('aiUsagePage.personUnknown')}</span>;
   };
 
+  // `GET /ai/sessions/:id` answers only the person who held the conversation.
+  const [opened, setOpened] = useState<ConversationRef | null>(null);
+  const isOwn = (s: SessionRow) => viewer?.id !== undefined && s.userId === viewer.id && can('ai_sessions', 'use');
+
   const titleOf = (s: SessionRow) => {
     if (s.title) return s.title;
     if (s.transcriptPurgedAt) return t('ai:transcriptRetention.removedLabel');
@@ -130,8 +136,14 @@ export default function AiUsageSessions({ first, flaggedOnly }: { first: Session
           <tbody>
             {rows.map((s) => (
               <tr key={s.id} className={`border-b last:border-0 hover:bg-muted/20 ${s.flaggedAt ? 'border-l-2 border-l-amber-500' : ''}`}>
-                <td className="px-4 py-2.5 truncate max-w-[200px]" data-testid={`ai-usage-session-title-${s.id}`}>
-                  {titleOf(s)}
+                <td className="px-4 py-2.5 max-w-[200px]" data-testid={`ai-usage-session-title-${s.id}`}>
+                  <ConversationName
+                    className="block max-w-full truncate"
+                    conversation={{ open: isOwn(s) ? () => setOpened({ id: s.id, title: titleOf(s) }) : undefined }}
+                    testId={`ai-usage-session-open-${s.id}`}
+                  >
+                    {titleOf(s)}
+                  </ConversationName>
                 </td>
                 <td className="px-4 py-2.5 max-w-[180px]" data-testid={`ai-usage-session-person-${s.id}`}>{person(s.userId)}</td>
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">{s.model.split('-').slice(0, 2).join(' ')}</td>
@@ -146,16 +158,16 @@ export default function AiUsageSessions({ first, flaggedOnly }: { first: Session
                     {t(/* i18n-dynamic */ `aiUsagePage.sessionStatus.${s.status}`, { defaultValue: s.status })}
                   </span>
                 </td>
-                <td className="px-4 py-2.5">
+                <td className="max-w-[200px] px-4 py-2.5">
                   {s.flaggedAt ? (
                     <span
                       className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400"
                       data-testid={`ai-usage-session-flag-${s.id}`}
-                      title={s.flagReason || undefined}
                     >
                       <Flag className="h-3 w-3" />
                       {t('aiUsagePage.flagged')}</span>
                   ) : null}
+                  {s.flaggedAt && s.flagReason && <p className="mt-1 break-words text-xs text-muted-foreground">{s.flagReason}</p>}
                 </td>
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">
                   {formatDateTime(s.createdAt)}
@@ -183,6 +195,7 @@ export default function AiUsageSessions({ first, flaggedOnly }: { first: Session
           )}
         </div>
       )}
+      {opened && <ConversationDrawer conversation={opened} onClose={() => setOpened(null)} />}
     </>
   );
 }

@@ -58,10 +58,15 @@ export function useConversations(sessionIds: readonly string[]): { conversationO
 }
 
 /** A conversation's name: a button when it can be opened, else plain text. */
-export function ConversationName({ conversation, testId, children }: { conversation?: KnownConversation; testId: string; children: ReactNode }): JSX.Element {
-  if (!conversation?.open) return <span data-testid={testId}>{children}</span>;
+export function ConversationName({ conversation, testId, className = 'break-words', children }: {
+  conversation?: Pick<KnownConversation, 'open'>;
+  testId: string;
+  className?: string;
+  children: ReactNode;
+}): JSX.Element {
+  if (!conversation?.open) return <span className={className} data-testid={testId}>{children}</span>;
   return (
-    <button type="button" onClick={conversation.open} className="break-words text-left text-primary hover:underline" data-testid={testId}>
+    <button type="button" onClick={conversation.open} className={`${className} text-left text-primary hover:underline`} data-testid={testId}>
       {children}
     </button>
   );
