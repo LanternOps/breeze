@@ -613,6 +613,21 @@
     "errors": {
       "noLongerCancellable": "Esta ejecución ya terminó y ya no se puede detener.",
       "cancelFailed": "No se pudo detener la ejecución."
+    },
+    "stopMany": {
+      "action": "Detener ejecuciones",
+      "title_one": "¿Detener {{count}} ejecución?",
+      "title_other": "¿Detener {{count}} ejecuciones?",
+      "message": "Breeze le pedirá a cada dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza los procesos de inmediato.",
+      "states": "En ejecución: {{running}}. Sin iniciar: {{waiting}}. Dispositivo sin conexión: {{offline}}.",
+      "hasEnded": "Esta ejecución ha terminado.",
+      "noneOpen": "Ninguna ejecución de esta página se puede detener ya.",
+      "asked_one": "Detención solicitada para {{count}} ejecución.",
+      "asked_other": "Detención solicitada para {{count}} ejecuciones.",
+      "ended_one": "{{count}} ya había terminado.",
+      "ended_other": "{{count}} ya habían terminado.",
+      "failed_one": "{{count}} no se pudo detener: {{reason}}",
+      "failed_other": "{{count}} no se pudieron detener: {{reason}}"
     }
   },
   "scriptAiInput": {

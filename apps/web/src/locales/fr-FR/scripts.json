@@ -613,6 +613,21 @@
     "errors": {
       "noLongerCancellable": "Cette exécution est déjà terminée et ne peut plus être arrêtée.",
       "cancelFailed": "Impossible d'arrêter l'exécution."
+    },
+    "stopMany": {
+      "action": "Arrêter les exécutions",
+      "title_one": "Arrêter {{count}} exécution ?",
+      "title_other": "Arrêter {{count}} exécutions ?",
+      "message": "Breeze demandera à chaque appareil d’arrêter {{script}}. Cela peut prendre quelques secondes. « Arrêter immédiatement » ignore le délai de grâce et met fin aux processus sur-le-champ.",
+      "states": "En cours : {{running}}. Pas encore démarrées : {{waiting}}. Appareil hors ligne : {{offline}}.",
+      "hasEnded": "Cette exécution est terminée.",
+      "noneOpen": "Aucune exécution de cette page ne peut plus être arrêtée.",
+      "asked_one": "Arrêt demandé pour {{count}} exécution.",
+      "asked_other": "Arrêt demandé pour {{count}} exécutions.",
+      "ended_one": "{{count}} était déjà terminée.",
+      "ended_other": "{{count}} étaient déjà terminées.",
+      "failed_one": "{{count}} n’a pas pu être arrêtée : {{reason}}",
+      "failed_other": "{{count}} n’ont pas pu être arrêtées : {{reason}}"
     }
   },
   "scriptAiInput": {

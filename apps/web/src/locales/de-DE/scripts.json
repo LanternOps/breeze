@@ -613,6 +613,21 @@
     "errors": {
       "noLongerCancellable": "Diese Ausführung ist bereits abgeschlossen und kann nicht mehr gestoppt werden.",
       "cancelFailed": "Der Stopp der Ausführung ist fehlgeschlagen."
+    },
+    "stopMany": {
+      "action": "Ausführungen stoppen",
+      "title_one": "{{count}} Ausführung stoppen?",
+      "title_other": "{{count}} Ausführungen stoppen?",
+      "message": "Breeze bittet jedes Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern. „Sofort stoppen“ überspringt die Karenzzeit und beendet die Prozesse sofort.",
+      "states": "Laufend: {{running}}. Noch nicht gestartet: {{waiting}}. Gerät offline: {{offline}}.",
+      "hasEnded": "Diese Ausführung ist beendet.",
+      "noneOpen": "Auf dieser Seite kann keine Ausführung mehr gestoppt werden.",
+      "asked_one": "Stopp für {{count}} Ausführung angefordert.",
+      "asked_other": "Stopp für {{count}} Ausführungen angefordert.",
+      "ended_one": "{{count}} war bereits beendet.",
+      "ended_other": "{{count}} waren bereits beendet.",
+      "failed_one": "{{count}} konnte nicht gestoppt werden: {{reason}}",
+      "failed_other": "{{count}} konnten nicht gestoppt werden: {{reason}}"
     }
   },
   "scriptAiInput": {

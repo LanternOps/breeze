@@ -605,6 +605,21 @@
       "noLongerCancellable": "This execution already finished and can no longer be stopped.",
       "cancelFailed": "Failed to stop the execution."
     },
+    "stopMany": {
+      "action": "Stop runs",
+      "title_one": "Stop {{count}} run?",
+      "title_other": "Stop {{count}} runs?",
+      "message": "Breeze will ask each device to stop {{script}}. This can take a few seconds. Force stop skips the grace period and kills the processes immediately.",
+      "states": "Running: {{running}}. Not started yet: {{waiting}}. Device offline: {{offline}}.",
+      "hasEnded": "This run has ended.",
+      "noneOpen": "No run on this page can still be stopped.",
+      "asked_one": "Stop requested for {{count}} run.",
+      "asked_other": "Stop requested for {{count}} runs.",
+      "ended_one": "{{count}} had already ended.",
+      "ended_other": "{{count}} had already ended.",
+      "failed_one": "{{count}} could not be stopped: {{reason}}",
+      "failed_other": "{{count}} could not be stopped: {{reason}}"
+    },
     "actions": {
       "viewDetails": "View details",
       "runAgainOn": "Run again on {{device}}",

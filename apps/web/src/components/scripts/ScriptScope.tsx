@@ -1,6 +1,6 @@
 import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
-import { entityHref } from '../shared/EntityLink';
+import { EntityLink, entityHref } from '../shared/EntityLink';
 import { ScopeBadge } from '../shared/ScopeBadge';
 
 type ScriptScopeProps = {
@@ -9,14 +9,28 @@ type ScriptScopeProps = {
   isSystem: boolean;
 };
 
+export function useOrgName(orgId: string | null | undefined): string | undefined {
+  const { organizations } = useOrgStore();
+  return orgId ? organizations.find((o) => o.id === orgId)?.name : undefined;
+}
+
+/** The organization record refuses an organization user: its name is plain text for them. */
+function useOpensOrganizations(): boolean {
+  const claims = useJwtClaims();
+  return claims.status === 'resolved' && claims.claims.scope !== 'organization';
+}
+
+/** The name of an organization, with a link to its record where the viewer can open it. */
+export function OrgName({ orgId, name }: { orgId: string; name: string }) {
+  return useOpensOrganizations() ? <EntityLink kind="org" id={orgId} name={name} /> : <>{name}</>;
+}
+
 /** Whose script it is. The badge of one organization leads to its record. */
 export function ScriptScope({ orgId, partnerId, isSystem }: ScriptScopeProps) {
-  const claims = useJwtClaims();
-  const { organizations } = useOrgStore();
-  const orgName = organizations.find((o) => o.id === orgId)?.name;
+  const orgName = useOrgName(orgId);
+  const opensOrgs = useOpensOrganizations();
   const badge = <ScopeBadge orgId={orgId} partnerId={partnerId} isSystem={isSystem} orgName={orgName} />;
-  // The organization record refuses an organization user: plain text for them.
-  if (isSystem || !orgId || claims.status !== 'resolved' || claims.claims.scope === 'organization') return badge;
+  if (isSystem || !orgId || !opensOrgs) return badge;
   return (
     <a
       href={entityHref('org', orgId)}

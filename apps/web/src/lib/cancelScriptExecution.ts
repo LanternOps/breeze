@@ -1,5 +1,5 @@
 import { fetchForOrg } from './orgFetch';
-import { runAction } from './runAction';
+import { ActionError, runAction } from './runAction';
 
 /**
  * Single client-side path for stopping a script execution (#4767, #5318).
@@ -26,6 +26,8 @@ export type CancelScriptExecutionOptions = {
   onUnauthorized?: () => void;
   /** The organization of the record the run is shown on; without it the header's applies. */
   orgId?: string;
+  /** The caller reports the failure itself: no toast for it here. */
+  quiet?: boolean;
 };
 
 export function requestScriptExecutionCancel({
@@ -35,6 +37,7 @@ export function requestScriptExecutionCancel({
   noLongerCancellableMessage,
   onUnauthorized,
   orgId,
+  quiet = false,
 }: CancelScriptExecutionOptions): Promise<unknown> {
   return runAction({
     request: () =>
@@ -51,5 +54,38 @@ export function requestScriptExecutionCancel({
         ? noLongerCancellableMessage
         : undefined,
     onUnauthorized,
+    suppressErrorToast: () => quiet,
   });
+}
+
+/** What became of the stop requests of several runs. Their sum is the number of runs, unless the session ended. */
+export type CancelManyResult = { asked: number; ended: number; failed: number; reason: string | null; unauthorized: boolean };
+
+const CANCELS_AT_ONCE = 5;
+
+/** Asks for each run on its own, and shows nothing: the caller says in one message what became of them. */
+export async function requestScriptExecutionCancels(
+  executionIds: readonly string[],
+  options: Omit<CancelScriptExecutionOptions, 'executionId' | 'quiet'>,
+): Promise<CancelManyResult> {
+  const result: CancelManyResult = { asked: 0, ended: 0, failed: 0, reason: null, unauthorized: false };
+  const waiting = [...executionIds];
+  const work = async () => {
+    for (let id = waiting.shift(); id !== undefined && !result.unauthorized; id = waiting.shift()) {
+      try {
+        await requestScriptExecutionCancel({ ...options, executionId: id, quiet: true });
+        result.asked += 1;
+      } catch (err) {
+        const message = err instanceof ActionError ? err.message : options.errorFallback;
+        if (err instanceof ActionError && err.status === 401) result.unauthorized = true;
+        else if (message === options.noLongerCancellableMessage) result.ended += 1;
+        else {
+          result.failed += 1;
+          result.reason ??= message;
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: CANCELS_AT_ONCE }, work));
+  return result;
 }

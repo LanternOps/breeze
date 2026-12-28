@@ -613,6 +613,21 @@
     "errors": {
       "noLongerCancellable": "Questa esecuzione è già terminata e non può più essere interrotta.",
       "cancelFailed": "Impossibile interrompere l'esecuzione."
+    },
+    "stopMany": {
+      "action": "Interrompi esecuzioni",
+      "title_one": "Interrompere {{count}} esecuzione?",
+      "title_other": "Interrompere {{count}} esecuzioni?",
+      "message": "Breeze chiederà a ogni dispositivo di interrompere {{script}}. L’operazione può richiedere alcuni secondi. “Interrompi immediatamente” salta il periodo di tolleranza e termina i processi all’istante.",
+      "states": "In corso: {{running}}. Non ancora avviate: {{waiting}}. Dispositivo offline: {{offline}}.",
+      "hasEnded": "Questa esecuzione è terminata.",
+      "noneOpen": "Nessuna esecuzione in questa pagina può più essere interrotta.",
+      "asked_one": "Interruzione richiesta per {{count}} esecuzione.",
+      "asked_other": "Interruzione richiesta per {{count}} esecuzioni.",
+      "ended_one": "{{count}} era già terminata.",
+      "ended_other": "{{count}} erano già terminate.",
+      "failed_one": "{{count}} non è stata interrotta: {{reason}}",
+      "failed_other": "{{count}} non sono state interrotte: {{reason}}"
     }
   },
   "scriptAiInput": {

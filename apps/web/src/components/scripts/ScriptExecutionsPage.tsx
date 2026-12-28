@@ -6,6 +6,7 @@ import ExecutionHistory, { EXECUTION_STATUS_FILTERS, type ExecutionStatusFilter,
 import ExecutionDetails, { type ExecutionOutputState } from './ExecutionDetails';
 import { FINISHED_STATUSES, isExecutionFinished } from './executionStatus';
 import ScriptExecutionModal from './ScriptExecutionModal';
+import { ScriptScope } from './ScriptScope';
 import { useRunSites } from './useRunSites';
 import { followRun } from './followRun';
 import type { Script } from './ScriptList';
@@ -21,9 +22,10 @@ import { LIST_PAGE_SIZES, type ListPageSize } from '@breeze/shared';
 import ReadFailed from '../shared/ReadFailed';
 import { PageHeader } from '../shared/PageHeader';
 import { RecordState } from '../shared/record';
+import { showToast } from '../shared/Toast';
 import { LoadErrorState, loadErrorFromThrown, LoadingState, readBody, StateRegion, type LoadError } from '../shared/states';
 import { handleActionError } from '@/lib/runAction';
-import { requestScriptExecutionCancel } from '@/lib/cancelScriptExecution';
+import { requestScriptExecutionCancel, requestScriptExecutionCancels } from '@/lib/cancelScriptExecution';
 import { usePermissions } from '@/lib/permissions';
 import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -326,6 +328,24 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
     }
   }, [t, fetchExecutions]);
 
+  const handleCancelMany = useCallback(async (toStop: ScriptExecution[], graceSeconds: number, alreadyEnded: number) => {
+    const result = await requestScriptExecutionCancels(toStop.map((run) => run.id), {
+      graceSeconds,
+      errorFallback: t('executionHistory.errors.cancelFailed'),
+      noLongerCancellableMessage: t('executionHistory.errors.noLongerCancellable'),
+      onUnauthorized: () => void navigateTo('/login', { replace: true }),
+    });
+    if (result.unauthorized) return;
+    const ended = result.ended + alreadyEnded;
+    const message = [
+      result.asked > 0 && t('executionHistory.stopMany.asked', { count: result.asked }),
+      ended > 0 && t('executionHistory.stopMany.ended', { count: ended }),
+      result.failed > 0 && t('executionHistory.stopMany.failed', { count: result.failed, reason: result.reason }),
+    ].filter(Boolean).join(' ');
+    showToast({ type: ended + result.failed === 0 ? 'success' : result.asked + ended === 0 ? 'error' : 'warning', message });
+    await fetchExecutions();
+  }, [t, fetchExecutions]);
+
   // The list omits stdout/stderr to keep its payload small, so the details
   // window reads the full record itself. A background read leaves what the
   // window shows alone until it has an answer.
@@ -512,6 +532,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
       ]} />
       <PageHeader
         title={t('scriptExecutionsPage.title')}
+        badge={script && <ScriptScope orgId={script.orgId ?? null} partnerId={script.partnerId ?? null} isSystem={script.isSystem ?? false} />}
         description={script?.name || (scriptRead === 'loading' ? t('common:states.loading') : undefined)}
         actions={script && canRun && (
           <button
@@ -585,6 +606,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
         executions={executions}
         onViewDetails={handleViewDetails}
         onCancel={handleCancel}
+        onCancelMany={handleCancelMany}
         onRunAgain={canRun && script ? handleRunAgain : undefined}
         permissions={permissions}
         showScriptName={false}

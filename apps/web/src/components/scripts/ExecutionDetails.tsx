@@ -4,6 +4,7 @@ import { X, ChevronDown, ChevronUp, Copy, Check, Loader2, Terminal, AlertOctagon
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import type { ScriptExecution, ScriptCustomFieldWriteResult } from './ExecutionHistory';
+import { OrgName, useOrgName } from './ScriptScope';
 import { computeDurationSeconds, executionDeviceName, executionReason, formatDuration } from './ExecutionHistory';
 import { executionDetailStatusConfig as statusConfig, resolveExecutionStatusDescription, resolveExecutionStatusLabel, isExecutionFinished } from './executionStatus';
 import { RunContextChip } from '@/components/common/RunContext';
@@ -276,6 +277,7 @@ export default function ExecutionDetails({
   const { t } = useTranslation('scripts');
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const deviceOrgName = useOrgName(execution.deviceOrgId);
   if (!isOpen) return null;
 
   const StatusIcon = statusConfig[execution.status].icon;
@@ -382,6 +384,12 @@ export default function ExecutionDetails({
                 showOrg={false}
               />
             </div>
+            {execution.deviceOrgId && deviceOrgName && (
+              <div className="rounded-md border bg-muted/20 p-4">
+                <p className="text-xs font-medium text-muted-foreground">{t('common:labels.organization')}</p>
+                <p className="mt-1 text-sm font-medium"><OrgName orgId={execution.deviceOrgId} name={deviceOrgName} /></p>
+              </div>
+            )}
             <div className="rounded-md border bg-muted/20 p-4">
               <p className="text-xs font-medium text-muted-foreground">{t('executionDetails.fields.startedAt')}</p>
               <p className="text-sm font-medium mt-1">
@@ -410,8 +418,8 @@ export default function ExecutionDetails({
                   <span className={cn(
                     'inline-flex items-center rounded px-2 py-0.5 font-mono',
                     execution.exitCode === 0
-                      ? 'bg-success/15 text-success'
-                      : 'bg-destructive/15 text-destructive'
+                      ? 'bg-success/15 text-success-ink'
+                      : 'bg-destructive/15 text-destructive-ink'
                   )}>
                     {execution.exitCode}
                   </span>
