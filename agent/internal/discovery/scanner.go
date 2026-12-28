@@ -30,6 +30,10 @@ type ScanConfig struct {
 	DeepScan         bool
 	IdentifyOS       bool
 	ResolveHostnames bool
+	// WebCheck asks the open ports of webPorts whether a web server answers. It is
+	// only for a server that knows the answer (#15481): OpenPort.Web, and an empty
+	// OpenPorts for a host whose ports were scanned and are all closed.
+	WebCheck bool
 	// Bind holds a guarded scan to one proven interface. ScanContext and
 	// CredentialedPassContext need it, and Scan refuses it.
 	Bind *netguard.Binding
@@ -39,6 +43,8 @@ type ScanConfig struct {
 type OpenPort struct {
 	Port    int    `json:"port"`
 	Service string `json:"service"`
+	// Web is absent, null or an object; see WebCheck.
+	Web WebCheck `json:"web,omitzero"`
 }
 
 // SNMPInfo captures basic SNMP system identifiers.

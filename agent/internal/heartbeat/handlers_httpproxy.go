@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -128,6 +129,13 @@ func fetchAndEncodeHttp(ctx context.Context, req tunnel.FetchRequest, start time
 		// token intact for the API's string match.
 		if errors.Is(err, tunnel.ErrTLSCertUntrusted) {
 			errStr = "tls_cert_untrusted"
+		}
+		// The API matches the bare code. The detail stays here, at debug level: a page
+		// may have hundreds of files that fail alike.
+		var target *tunnel.TargetError
+		if errors.As(err, &target) {
+			errStr = target.Code
+			slog.Debug("http_request failed", "code", target.Code, "targetHost", req.Host, "targetPort", req.Port, "error", target.Err)
 		}
 		return tools.CommandResult{
 			Status:     "failed",
