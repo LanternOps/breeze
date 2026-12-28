@@ -15,13 +15,19 @@ import { downloadBlob } from '../../../lib/downloadBlob';
 import {
   fleetHash,
   fleetQuery,
+  nextFleetSort,
+  SEARCH_MAX_LENGTH,
   INITIAL_FLEET_STATE,
+  parseFleetSort,
   readFleetHash,
   type FleetState,
 } from './fleetState';
 import type { FleetTimeDomainsResult, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 import { usePermissions } from '@/lib/permissions';
 import { PageHeader } from '../../shared/PageHeader';
+import { FilterToggle } from '../../shared/FilterToggle';
+import { SearchBox } from '../../shared/filter/SearchBox';
+import { deviceDisplayLabel } from '../../../lib/deviceDisplayLabel';
 import { useListSelection } from '../../shared/list/useListSelection';
 import DomainGroupView, { TimeRows } from './DomainGroupView';
 import TimeSyncActions from './TimeSyncActions';
@@ -59,25 +65,29 @@ export default function FleetTimeSyncReport() {
   const canRunCommands = usePermissions().can('devices', 'execute');
   const isSelectable = useCallback(
     (row: FleetTimeRow): true | { reason: string } =>
-      row.view.state === 'reported' ? true : { reason: t('timeFleet.noData') },
+      row.status === 'decommissioned'
+        ? { reason: t('timeFleet.removedNoCommands') }
+        : row.view.state === 'reported' ? true : { reason: t('timeFleet.noData') },
     [t],
   );
   const selection = useListSelection<FleetTimeRow>({
     getRowId: rowId,
     isSelectable,
-    // Ticks survive paging; other filters or another organization show other devices,
+    // Ticks survive paging and sorting; other filters or another organization show other devices,
     // and a refresh can take a ticked device off the list.
     resetKey: useMemo(
-      () => `${refresh}|${fleetQuery({ ...state, page: 1 }, currentOrgId).toString()}`,
+      () => `${refresh}|${fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString()}`,
       [state, currentOrgId, refresh],
     ),
   });
-  const targets = [...selection.tickedRows().values()].map(({ row }) => ({ deviceId: row.deviceId, name: row.hostname }));
+  const targets = [...selection.tickedRows().values()].map(({ row }) => ({ deviceId: row.deviceId, name: deviceDisplayLabel(row.displayName, row.hostname) }));
   // The organization of the header; undefined until the store knows it.
   const previousOrg = useRef<string | null | undefined>(undefined);
   const change = (patch: Partial<FleetState>) => {
-    // The address names its organization, so that its filters are not taken for those of another.
-    const next = { ...state, orgId: org, ...patch };
+    // The address, not `state`: a search sends itself a moment after the last key, from an older render.
+    const address = readFleetHash(window.location.hash.replace(/^#/, ''));
+    // It names its organization, so that its filters are not taken for those of another.
+    const next = { ...address, orgId: previousOrg.current || address.orgId, ...patch };
     setState(next);
     window.location.hash = fleetHash(next);
   };
@@ -164,7 +174,8 @@ export default function FleetTimeSyncReport() {
     setExporting(true);
     setExportError(false);
     try {
-      const params = new URLSearchParams(query);
+      // The files hold devices, in the order of the list, also from the view of the domains.
+      const params = fleetQuery({ ...state, view: 'list' }, currentOrgId);
       params.delete('page');
       params.delete('limit');
       if (history) {
@@ -190,6 +201,15 @@ export default function FleetTimeSyncReport() {
     <div className="space-y-4" data-testid="fleet-time-sync">
       <PageHeader title={t('timeFleet.title')} description={t('timeFleet.subtitle')} />
       <div className="flex flex-wrap items-end gap-3">
+        <div className="flex h-10 items-center rounded-md border bg-background px-3">
+          <SearchBox
+            value={state.q}
+            onChange={(q) => change({ q, page: 1 })}
+            scope={t('timeFleet.searchPlaceholder')}
+            maxLength={SEARCH_MAX_LENGTH}
+            testId="time-search"
+          />
+        </div>
         <label className="text-sm">
           {t('timeFleet.view')}
           <select
@@ -250,6 +270,13 @@ export default function FleetTimeSyncReport() {
             ))}
           </select>
         </label>
+        <FilterToggle
+          label={t('devicesPage.listOptions.showRemoved')}
+          checked={state.removed === '1'}
+          onChange={(on) => change({ removed: on ? '1' : '', page: 1 })}
+          className="h-10"
+          data-testid="time-filter-removed"
+        />
         {/* The header chooses the organization; this is one that the address names. */}
         {!currentOrgId && state.orgId && (
           <p className="text-sm" data-testid="time-filter-org">
@@ -399,7 +426,12 @@ export default function FleetTimeSyncReport() {
           {loaded.result.data.length === 0 ? (
             <p data-testid="time-empty">{t('timeFleet.empty')}</p>
           ) : loaded.view === 'list' ? (
-            <TimeRows rows={loaded.result.data} selection={canRunCommands ? selection : undefined} />
+            <TimeRows
+              rows={loaded.result.data}
+              selection={canRunCommands ? selection : undefined}
+              sort={parseFleetSort(state.sort)}
+              onSort={(key) => change({ sort: nextFleetSort(state.sort, key), page: 1 })}
+            />
           ) : (
             <DomainGroupView
               domains={loaded.result.data}

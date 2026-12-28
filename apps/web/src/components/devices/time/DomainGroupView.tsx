@@ -5,6 +5,10 @@ import type { TimeSyncHealth } from '@breeze/shared';
 import { formatNumber } from '../../../lib/i18n/format';
 import { EntityLink } from '../../shared/EntityLink';
 import { MissingValue } from '../../shared/states/MissingValue';
+import { DeviceCell } from '../../shared/list';
+import { SortableTh } from '../../shared/SortableTh';
+import { deviceDisplayLabel, deviceLabelWithHostname } from '../../../lib/deviceDisplayLabel';
+import { FLEET_SORT_KEYS, type FleetSortKey } from './fleetState';
 import type { FleetTimeDomainSummary, FleetTimeRow } from './fleetTypes';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 const colors = {
@@ -13,10 +17,16 @@ const colors = {
   critical: 'bg-destructive/15 text-destructive border-destructive/30',
   unknown: 'bg-muted text-muted-foreground border-border',
 };
-export function TimeRows({ rows, selection }: {
+/** The columns in their order; the findings of a device are a set, which has no order. */
+const COLUMNS = ['device', 'organization', 'health', 'findings', 'role', 'source', 'received'] as const;
+const isSortKey = (key: string): key is FleetSortKey => (FLEET_SORT_KEYS as readonly string[]).includes(key);
+export function TimeRows({ rows, selection, sort, onSort }: {
   rows: FleetTimeRow[];
   /** The ticked devices; absent for a reader who cannot act on them. */
   selection?: ListSelectionApi<FleetTimeRow, unknown>;
+  /** The order the server gave; null: its own. */
+  sort: { key: FleetSortKey; dir: 'asc' | 'desc' } | null;
+  onSort: (key: FleetSortKey) => void;
 }) {
   const { t } = useTranslation('devices');
   const pageState = selection?.pageState(rows);
@@ -24,7 +34,7 @@ export function TimeRows({ rows, selection }: {
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr>
+          <tr className="text-left">
             {selection && (
               <th scope="col" className="w-10 p-3">
                 <input
@@ -39,23 +49,29 @@ export function TimeRows({ rows, selection }: {
                 />
               </th>
             )}
-            {[
-              'device',
-              'organization',
-              'health',
-              'findings',
-              'role',
-              'source',
-              'received',
-            ].map((key) => (
-              <th key={key} className="p-3 text-left font-medium">
+            {COLUMNS.map((key) => isSortKey(key) ? (
+              <SortableTh
+                key={key}
+                label={t(/* i18n-dynamic */ `timeFleet.${key}`)}
+                sortKey={key}
+                activeSort={sort?.key}
+                direction={sort?.dir ?? 'asc'}
+                onSort={onSort}
+                namespace="common"
+                testId={`time-sort-${key}`}
+              />
+            ) : (
+              <th key={key} scope="col" className="p-3 font-medium">
                 {t(/* i18n-dynamic */ `timeFleet.${key}`)}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
+          {rows.map((r) => {
+            const name = deviceDisplayLabel(r.displayName, r.hostname);
+            const removed = r.status === 'decommissioned';
+            return (
             <tr
               key={r.deviceId}
               data-testid={`time-row-${r.deviceId}`}
@@ -66,7 +82,7 @@ export function TimeRows({ rows, selection }: {
                   <input
                     type="checkbox"
                     data-testid={`time-sync-select-${r.deviceId}`}
-                    aria-label={t('common:list.selection.selectRow', { name: r.hostname })}
+                    aria-label={t('common:list.selection.selectRow', { name })}
                     title={selection.selectableReason(r) ?? undefined}
                     disabled={selection.selectableReason(r) !== null}
                     checked={selection.isSelected(r.deviceId)}
@@ -78,7 +94,19 @@ export function TimeRows({ rows, selection }: {
                 </td>
               )}
               <td className="p-3">
-                <EntityLink kind="device" id={r.deviceId} name={r.hostname} />
+                {/* A removed device says so in words, so it needs no dot. */}
+                <DeviceCell
+                  device={{ id: r.deviceId, name, hostname: r.hostname, status: removed ? null : r.status }}
+                  showOrg={false}
+                />
+                {removed && (
+                  <span
+                    data-testid={`time-removed-${r.deviceId}`}
+                    className={`mt-1 inline-block rounded border px-2 py-0.5 text-xs ${colors.unknown}`}
+                  >
+                    {t('deviceList.statuses.full.decommissioned')}
+                  </span>
+                )}
               </td>
               <td className="p-3">
                 <EntityLink kind="org" id={r.orgId} name={r.orgName} tone="muted" />
@@ -126,7 +154,8 @@ export function TimeRows({ rows, selection }: {
                   : t('timeFleet.never')}
               </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -196,7 +225,7 @@ export default function DomainGroupView({
                     <div className="text-xs text-muted-foreground">
                       {t('timeFleet.readFromPdc')}{' '}
                       <a className="text-primary underline" href={`/devices/${domain.pdc.deviceId}`}>
-                        {domain.pdc.hostname}
+                        {deviceLabelWithHostname(domain.pdc.displayName, domain.pdc.hostname)}
                       </a>
                     </div>
                   </>

@@ -15,7 +15,7 @@ const B = '22222222-2222-4222-8222-222222222222';
 const SITE = '33333333-3333-4333-8333-333333333333';
 const FILTERS = `view=list&domain=example.com&siteId=${SITE}&page=3`;
 
-const lastQuery = () => Object.fromEntries(new URLSearchParams(String(m.fetch.mock.calls.at(-1)![0]).split('?')[1]));
+const lastQuery = () => Object.fromEntries([...new URLSearchParams(String(m.fetch.mock.calls.at(-1)![0]).split('?')[1])].filter(([key]) => key !== 'includeDecommissioned'));
 const choose = (state: { currentOrgId: string | null; allOrgs?: boolean }) =>
   act(async () => useOrgStore.setState({ allOrgs: false, ...state }));
 
