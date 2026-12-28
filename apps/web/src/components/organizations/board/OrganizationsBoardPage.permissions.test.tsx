@@ -72,6 +72,19 @@ describe('organizations board: who is offered what', () => {
     expect(screen.queryAllByRole('button', { name: 'Add organization' })).toHaveLength(buttons);
   });
 
+  it.each([
+    ['organizations:write and full partner access', [...READ, 'organizations:write'], true, 3],
+    ['organizations:write without full partner access', [...READ, 'organizations:write'], false, 0],
+    ['the read permission alone', READ, true, 0],
+  ] as const)('the order can be changed with %s: %s', async (_name, permissions, full, handles) => {
+    signIn([...permissions], full);
+    mockBoardApi(fetchMock, {});
+    render(<OrganizationsBoardPage />);
+    await settle();
+    expect(screen.queryAllByTestId('org-board-drag-handle')).toHaveLength(handles);
+    expect(screen.queryByText(/drag a row/) !== null).toBe(handles > 0);
+  });
+
   const menuOf = (orgId: string) => {
     const row = within(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-table-row-${orgId}`));
     fireEvent.click(row.getByRole('button', { name: /actions/i }));

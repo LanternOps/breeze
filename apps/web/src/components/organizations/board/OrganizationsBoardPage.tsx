@@ -98,6 +98,8 @@ export default function OrganizationsBoardPage() {
   // The import creates organizations and their sites, for the whole partner.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
   const canImportOrgs = mayWriteOrgs && can('sites', 'write') && canManagePartnerWide;
+  // The order is the partner's: it asks for the same reach, and for partner scope.
+  const mayReorder = canMergeOrgs && canManagePartnerWide;
   const workspaceOrgId = useOrgStore((s) => s.currentOrgId);
   const storeMode = useOrgStore((s) => s.serviceManagementMode);
 
@@ -217,9 +219,9 @@ export default function OrganizationsBoardPage() {
     return [...rows.filter((row) => !gone.has(row.org.id)), ...archivedRows];
   }, [rows, archivedRows, archivedAsked]);
 
-  /** By the partner's own order, all of it: only then does moving a row mean something. */
+  /** By the partner's own order, all of it: only then does moving a row mean something, for a person who may. */
   const manualOrderActive =
-    !isSystem && !held && query.filter === null && query.search === '' && query.sort?.key === PARTNER_ORDER.key && query.sort.dir === PARTNER_ORDER.dir;
+    mayReorder && !held && query.filter === null && query.search === '' && query.sort?.key === PARTNER_ORDER.key && query.sort.dir === PARTNER_ORDER.dir;
   const uncheckedCount = useMemo(() => rows.filter((row) => row.state === 'failed').length, [rows]);
   // Not a single answer is no number at all, and never a zero.
   const readinessKnown = (readiness.status === 'ready' || readiness.status === 'partial') && uncheckedCount < rows.length;
