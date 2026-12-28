@@ -86,7 +86,7 @@ export function DeploymentDevicePicker({ orgId, chosen, onAdd, onRemove, onTicke
       },
       {
         id: "deployment-remove-row",
-        label: t("common:actions.remove"),
+        label: t("software.deploymentWizard.removeDevice"),
         appliesTo: () => true,
         visibleFor: isChosen,
         primary: true,
@@ -120,6 +120,17 @@ export function DeploymentDevicePicker({ orgId, chosen, onAdd, onRemove, onTicke
                   }),
                 });
                 return;
+              }
+              if (answer.eligibleIds.length === 0) {
+                showToast({ type: "error", message: t("common:list.bulk.noneEligible", { action: addLabel }) });
+                return;
+              }
+              const skipped = Object.values(answer.skipped).reduce((sum, n) => sum + (n ?? 0), 0);
+              if (skipped > 0) {
+                showToast({
+                  type: "warning",
+                  message: t("common:list.bulkResult.skipped", { count: skipped, formatted: formatNumber(skipped) }),
+                });
               }
               ids = answer.eligibleIds;
             } catch (err) {

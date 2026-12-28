@@ -14,7 +14,7 @@ export function ChosenDevices({ ids, result, onChange }: {
   result: UseDeviceOptionsResult;
   onChange: (ids: Set<string>) => void;
 }) {
-  const { t } = useTranslation(["policies", "devices", "common"]);
+  const { t } = useTranslation(["policies", "devices"]);
   const named = result.options.filter((device) => ids.has(device.id));
   const names = new Set(named.map((device) => device.id));
   const unnamed = [...ids].filter((id) => !names.has(id));
@@ -77,7 +77,7 @@ export function ChosenDevices({ ids, result, onChange }: {
             onClick={() => onChange(new Set(names))}
             className="font-medium underline underline-offset-4"
           >
-            {t("common:actions.remove")}
+            {t("policies:software.deploymentWizard.removeDevice")}
           </button>
         </p>
       )}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatNumber } from '@/lib/i18n/format';
 import { useHashState } from '@/lib/useHashState';
+import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import ReadFailed from '../shared/ReadFailed';
@@ -60,7 +61,13 @@ export default function DeploymentSummaryCards({ refreshToken = 0 }: { refreshTo
   const firstDay = dayBefore(RECENT_DAYS - 1);
   const key = `${scopeKey}|${firstDay}`;
   const [answer, setAnswer] = useState<{ key: string; totals: Record<CardStatus, number> | null; error: LoadError | null } | null>(null);
-  const [shown] = useHashState<DeploymentListView>(FIRST_DEPLOYMENT_LIST_VIEW, parseDeploymentListView);
+  const [shown, setShown] = useHashState<DeploymentListView>(FIRST_DEPLOYMENT_LIST_VIEW, parseDeploymentListView);
+  // The list writes a changed filter with replaceUrl, which is no hashchange.
+  useEffect(() => {
+    const read = () => setShown(parseDeploymentListView(window.location.hash.replace(/^#/, '')));
+    window.addEventListener(URL_CHANGE_EVENT, read);
+    return () => window.removeEventListener(URL_CHANGE_EVENT, read);
+  }, [setShown]);
   const seq = useRef(0);
   // The failure stays until the next answer, so that its Retry keeps focus.
   const load = useCallback(async () => {

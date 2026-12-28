@@ -16,6 +16,7 @@ import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Dialog } from "../shared/Dialog";
 import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
+import { withoutPickerHash } from "./deploymentWizard/DeploymentDevicePicker";
 import { PageHeader } from "../shared/PageHeader";
 import { ScopeBadge } from "../shared/ScopeBadge";
 import { FilterSelect } from "../shared/FilterSelect";
@@ -352,10 +353,13 @@ export default function SoftwareCatalog() {
   };
   // A deployment that was begun is lost with the window: closing it, or leaving the page, asks first.
   const [wizardUnfinished, setWizardUnfinished] = useState(false);
+  // While it is being created closing would not stop it, so the window stays until the answer.
+  const [wizardCreating, setWizardCreating] = useState(false);
   const discardQuestion = i18n.t("policies:software.deploymentWizard.discardMessage");
   useUnsavedGuard(wizardUnfinished, discardQuestion);
   const { requestClose: requestCloseWizard, discardDialog: discardWizardDialog } = useDiscardGuard({
     dirty: wizardUnfinished,
+    busy: wizardCreating,
     onClose: closeDeployWizard,
     question: {
       title: i18n.t("policies:software.deploymentWizard.discardTitle"),
@@ -375,7 +379,8 @@ export default function SoftwareCatalog() {
   // The list as it was left, with its filters and page: Back returns to it.
   const listHash = useRef<string>(DEPLOYMENT_LIST_TAB);
   const keepListHash = () => {
-    const hash = window.location.hash.replace(/^#/, "");
+    // The wizard is still open here: the filter of its device list is not the deployments'.
+    const hash = withoutPickerHash(window.location.hash).replace(/^#/, "");
     if (hash.split("&")[0] === DEPLOYMENT_LIST_TAB) listHash.current = hash;
   };
   const openDeploymentDetail = (id: string, orgId?: string, fleetRequestId?: string) => {
@@ -1388,6 +1393,7 @@ export default function SoftwareCatalog() {
             <button
               type="button"
               onClick={requestCloseWizard}
+              disabled={wizardCreating}
               aria-label={i18n.t("common:actions.close")}
               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             >
@@ -1405,6 +1411,7 @@ export default function SoftwareCatalog() {
               onViewFleetRequest={handleViewFleetRequest}
               onOrganizationChosen={rereadLibrary}
               onUnfinishedChange={setWizardUnfinished}
+              onCreatingChange={setWizardCreating}
             />
           </div>
         </Dialog>

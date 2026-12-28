@@ -80,6 +80,15 @@ describe('the numbers above the deployments', () => {
     expect(screen.getByTestId('deployment-summary-failed')).not.toHaveAttribute('aria-current');
   });
 
+  it('is no longer marked once the filter of the list is changed', async () => {
+    window.history.replaceState(null, '', '/software#deployments&status=pending');
+    render(<><DeploymentSummaryCards /><DeploymentList /></>);
+    const card = await screen.findByTestId('deployment-summary-pending');
+    expect(card).toHaveAttribute('aria-current', 'true');
+    fireEvent.change(screen.getByTestId('deployment-status-filter'), { target: { value: 'all' } });
+    await waitFor(() => expect(card).not.toHaveAttribute('aria-current'));
+  });
+
   it('are read again when a deployment was cancelled in the list, and stay meanwhile', async () => {
     const { rerender } = render(<DeploymentSummaryCards refreshToken={0} />);
     await screen.findByTestId('deployment-summary-pending');

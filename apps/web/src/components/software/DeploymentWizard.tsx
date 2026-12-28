@@ -290,6 +290,8 @@ interface DeploymentWizardProps {
   onOrganizationChosen?: () => void;
   /** Whether closing now loses a deployment that was begun and not created. */
   onUnfinishedChange?: (unfinished: boolean) => void;
+  /** Whether the request that creates it is on its way: closing now would not stop it. */
+  onCreatingChange?: (creating: boolean) => void;
 }
 
 /** The 200 body of a fleet create that made nothing, or a 201 body: both carry the per-organization outcomes. */
@@ -334,6 +336,7 @@ function DeploymentWizardSteps({
   onViewDeployment,
   onViewFleetRequest,
   onUnfinishedChange,
+  onCreatingChange,
   fleetActive,
 }: Omit<DeploymentWizardProps, "onOrganizationChosen" | "initialCatalogOrgId"> & {
   /** Fleet mode (#13183): a full-access partner user on "All organizations" deploys one partner-owned package to
@@ -490,14 +493,17 @@ function DeploymentWizardSteps({
     setNotFoundDeviceIds(new Set());
     setActiveStepIndex((step) => Math.min(step, TARGETS_STEP_INDEX));
   }, [targetOrgId, deploymentComplete]);
-  // The list's filter stays in the address between the steps and goes with the wizard.
+  // The list's filter stays in the address between the steps and goes with the
+  // wizard. One that Back brought into the address is not for this deployment.
   useEffect(() => {
     const { pathname } = window.location;
-    return () => {
+    const clear = () => {
       const { pathname: now, search, hash } = window.location;
       const left = withoutPickerHash(hash);
       if (now === pathname && left !== hash) replaceUrl(now + search + left);
     };
+    clear();
+    return clear;
   }, []);
   // Ticked in the list, and not added to the deployment.
   const [ticked, setTicked] = useState<ListToolbarSelection | null>(null);
@@ -506,11 +512,19 @@ function DeploymentWizardSteps({
   const [notAddedAsked, setNotAddedAsked] = useState(false);
   // Begun: a step was finished, or a version typed. A created deployment is no longer lost by closing.
   const [begun, setBegun] = useState(false);
-  const unfinished = (begun || requestedVersion.trim() !== "") && !deploymentComplete && !fleetOutcome;
+  // A request to several organizations that made nothing can still be sent again.
+  const fleetMadeSome = Boolean(fleetOutcome?.organizations.some((org) => org.outcome !== "not_created"));
+  const unfinished = (begun || requestedVersion.trim() !== "") && !deploymentComplete && !fleetMadeSome;
   const onUnfinishedChangeRef = useRef(onUnfinishedChange);
   onUnfinishedChangeRef.current = onUnfinishedChange;
   useEffect(() => onUnfinishedChangeRef.current?.(unfinished), [unfinished]);
-  useEffect(() => () => onUnfinishedChangeRef.current?.(false), []);
+  const onCreatingChangeRef = useRef(onCreatingChange);
+  onCreatingChangeRef.current = onCreatingChange;
+  useEffect(() => onCreatingChangeRef.current?.(deploying), [deploying]);
+  useEffect(() => () => {
+    onUnfinishedChangeRef.current?.(false);
+    onCreatingChangeRef.current?.(false);
+  }, []);
   const deviceOsById = useMemo(
     () => new Map(deviceOptions.options.map((device) => [device.id, device.osType])),
     [deviceOptions.options],
@@ -1785,7 +1799,9 @@ function DeploymentWizardSteps({
                 data-testid="deployment-ticks-not-added"
                 className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
               >
-                {i18n.t("policies:software.deploymentWizard.ticksNotAdded", { count: notAdded })}
+                {ticked?.mode === "matching"
+                  ? i18n.t("policies:software.deploymentWizard.allMatchingNotAdded")
+                  : i18n.t("policies:software.deploymentWizard.ticksNotAdded", { count: notAdded })}
               </p>
             )}
           </div>
