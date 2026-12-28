@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { fetchEdrTenants, mapEdrTenant, type EdrTenantList } from "@/lib/edrProviders";
 import { formatDate, formatRelativeTime } from "@/lib/dateTimeFormat";
 import { handleActionError } from "@/lib/runAction";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import "@/lib/i18n";
 
 export type EdrMappingOrg = { id: string; name: string };
@@ -31,6 +32,15 @@ const INSTALLER_ERROR_COPY: Record<string, string> = {
   vendor_error: "edrProviders.installer.vendorError",
 };
 
+/** The change the question was opened for: it stays the same when the list is read again. */
+interface Remap {
+  tenantId: string;
+  tenant: string;
+  from: string;
+  to: string;
+  orgId: string | null;
+}
+
 export default function EdrTenantMapping({
   connectionId,
   orgs,
@@ -47,6 +57,8 @@ export default function EdrTenantMapping({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState<Record<string, boolean>>({});
+
+  const [remap, setRemap] = useState<Remap | null>(null);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -80,6 +92,7 @@ export default function EdrTenantMapping({
             : undefined;
         },
       });
+      setRemap(null);
       onChanged();
       await load();
     } catch (err) {
@@ -93,17 +106,17 @@ export default function EdrTenantMapping({
     if (value === "") return; // inert placeholder
     const next = value === UNMAPPED ? null : value;
     // Re-mapping an already-mapped tenant is destructive server-side (the old
-    // org's endpoints are deleted, detections detached), so confirm first. A
-    // declined confirm leaves the controlled select on its old value.
+    // org's endpoints are deleted, detections detached), so ask first. The
+    // controlled select stays on its old value until then.
     if (row.orgId && next !== row.orgId) {
-      const ok = window.confirm(
-        t("edrProviders.tenantRemapConfirm", {
-          tenant: row.vendorTenantName ?? row.vendorTenantId,
-          from: row.orgName ?? orgName(row.orgId),
-          to: next ? orgName(next) : t("edrProviders.keepUnmapped"),
-        }),
-      );
-      if (!ok) return;
+      setRemap({
+        tenantId: row.id,
+        tenant: row.vendorTenantName ?? row.vendorTenantId,
+        from: row.orgName ?? orgName(row.orgId),
+        to: next ? orgName(next) : t("edrProviders.keepUnmapped"),
+        orgId: next,
+      });
+      return;
     }
     void handleMap(row.id, next);
   };
@@ -259,6 +272,19 @@ export default function EdrTenantMapping({
             </div>
           )}
         </>
+      )}
+
+      {remap && (
+        <ConfirmDialog
+          open
+          onClose={() => { if (!saving[remap.tenantId]) setRemap(null); }}
+          onConfirm={() => void handleMap(remap.tenantId, remap.orgId)}
+          title={t("edrProviders.tenantRemapTitle", { tenant: remap.tenant })}
+          message={t("edrProviders.tenantRemapConfirm", { tenant: remap.tenant, from: remap.from, to: remap.to })}
+          confirmLabel={t("edrProviders.tenantRemapAction")}
+          isLoading={saving[remap.tenantId]}
+          confirmTestId="edr-tenant-remap-confirm"
+        />
       )}
     </div>
   );

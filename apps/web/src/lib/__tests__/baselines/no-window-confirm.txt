@@ -5,6 +5,5 @@ components/backup/ExternalBackupCard.tsx
 components/backup/RecoveryBootstrapTab.tsx
 components/backup/SnapshotBrowser.tsx
 components/devices/DeviceMonitoringTab.tsx
-components/integrations/EdrTenantMapping.tsx
 components/reports/ReportsList.tsx
 lib/unsavedWork.ts

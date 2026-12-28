@@ -1497,6 +1497,8 @@
     "errorLoadTenants": "Não foi possível carregar os locatários do provedor. Tente novamente.",
     "errorLoadEndpoints": "Não foi possível carregar os endpoints. Tente novamente.",
     "tenantRemapConfirm": "Alterar o mapeamento de {{tenant}} de {{from}} para {{to}} remove os endpoints sincronizados deste locatário de {{from}} e desvincula suas detecções. Eles serão sincronizados novamente com o novo mapeamento. Continuar?",
+    "tenantRemapTitle": "Alterar a organização de {{tenant}}?",
+    "tenantRemapAction": "Alterar organização",
     "createdToast": "Conexão adicionada",
     "savedToast": "Conexão salva",
     "deletedToast": "Conexão excluída",
