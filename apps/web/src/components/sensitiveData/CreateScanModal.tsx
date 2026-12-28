@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { useUnsavedForm } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { rowsIn } from '../security/readListBody';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -40,6 +42,10 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
   const [detectionClasses, setDetectionClasses] = useState<string[]>(['credential']);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+
+  const dirty = deviceIds.length > 0;
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose });
 
   const policyRead = useRead('/sensitive-data/policies', async (url, signal) => {
     const json = await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }));
@@ -115,7 +121,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
   return (
     <Dialog
       open={true}
-      onClose={onClose}
+      onClose={requestClose}
       title={t('sensitiveDataCreateScanModal.title', { defaultValue: 'Create Scan' })}
       className="p-6"
     >
@@ -123,7 +129,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
           <h2 className="text-lg font-semibold">
             {t('sensitiveDataCreateScanModal.title', { defaultValue: 'Create Scan' })}
           </h2>
-          <button type="button" onClick={onClose} className="rounded-md p-1 hover:bg-muted">
+          <button type="button" onClick={requestClose} className="rounded-md p-1 hover:bg-muted">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -222,7 +228,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
           )}
 
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="h-10 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+            <button type="button" onClick={requestClose} className="h-10 rounded-md border px-4 text-sm font-medium hover:bg-muted">
               {t('common:actions.cancel', { defaultValue: 'Cancel' })}
             </button>
             <button
@@ -241,6 +247,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
             </button>
           </div>
         </div>
+      {discardDialog}
     </Dialog>
   );
 }

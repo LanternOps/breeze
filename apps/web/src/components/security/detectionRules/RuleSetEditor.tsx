@@ -8,6 +8,7 @@ import { friendlyFetchError } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
 import { NotFoundState } from "../../shared/states";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
+import { useUnsavedForm } from "../../settings/unsavedForms";
 import { showToast } from "../../shared/Toast";
 import RuleSetBadges from "./RuleSetBadges";
 import { useOwnerLabel } from "./RuleSetList";
@@ -54,12 +55,16 @@ export default function RuleSetEditor({
   setId,
   tab,
   onTabChange,
+  onImported,
   onChanged,
   onDeleted,
 }: {
   setId: string;
   tab: EditorTab;
+  /** Asked for by the person: what was typed asks first. */
   onTabChange: (tab: EditorTab) => void;
+  /** The indicators were saved as rules. */
+  onImported: () => void;
   onChanged: () => void;
   onDeleted: () => void;
 }) {
@@ -73,6 +78,7 @@ export default function RuleSetEditor({
   const [confirm, setConfirm] = useState<{ kind: "set" } | { kind: "rule"; rule: YaraRuleRow } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
+  useUnsavedForm(renaming && nameDraft.trim() !== set?.name);
   const [busy, setBusy] = useState(false);
   const [sweeping, setSweeping] = useState(false);
 
@@ -468,7 +474,7 @@ export default function RuleSetEditor({
         <IocImportPanel
           set={set}
           onImported={(body) => {
-            onTabChange("rules");
+            onImported();
             void afterRuleMutation(body, set);
           }}
         />

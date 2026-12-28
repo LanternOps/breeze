@@ -9,6 +9,7 @@ import { navigateTo } from '@/lib/navigation';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { domainsProblem, parseDomains, providerLabel } from './dnsView';
 
@@ -43,8 +44,10 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const dirty = [name, description, domainsText].some((text) => text.trim() !== '');
+  useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: [name, description, domainsText].some((text) => text.trim() !== ''),
+    dirty,
     busy: submitting,
     onClose,
   });

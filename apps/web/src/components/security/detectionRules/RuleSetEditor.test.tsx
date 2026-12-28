@@ -80,7 +80,7 @@ const noop = () => {};
 
 function renderEditor() {
   return render(
-    <RuleSetEditor setId={current.id} tab="rules" onTabChange={noop} onChanged={noop} onDeleted={noop} />,
+    <RuleSetEditor setId={current.id} tab="rules" onTabChange={noop} onImported={() => {}} onChanged={noop} onDeleted={noop} />,
   );
 }
 
