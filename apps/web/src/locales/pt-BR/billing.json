@@ -2638,7 +2638,7 @@
       "label": "Moeda de faturamento",
       "partnerDefault": "Não herdada: cada organização mantém sua própria moeda de faturamento. O padrão do parceiro ({{currency}}) só se aplica às organizações criadas daqui em diante.",
       "loading": "Verificando o que uma mudança para {{currency}} afetaria…",
-      "error": "Não foi possível carregar o resumo da mudança de moeda.",
+      "error": "Não foi possível ler o efeito desta mudança. Tente novamente ou altere a moeda sem vê-lo.",
       "panelTitle": "Alterar a moeda de faturamento para {{currency}}?",
       "none": "Nada nesta organização está carimbado em outra moeda.",
       "groupTitle": "Carimbado em {{currency}}",

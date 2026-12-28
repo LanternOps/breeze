@@ -2638,7 +2638,7 @@
       "label": "Moneda de facturación",
       "partnerDefault": "No se hereda: cada organización conserva su propia moneda de facturación. El valor predeterminado del socio ({{currency}}) solo se aplica a las organizaciones creadas de ahora en adelante.",
       "loading": "Verificando qué afectaría un cambio a {{currency}}…",
-      "error": "No se pudo cargar el resumen del cambio de moneda.",
+      "error": "No se pudo leer el efecto de este cambio. Inténtelo de nuevo o cambie la moneda sin verlo.",
       "panelTitle": "¿Cambiar la moneda de facturación a {{currency}}?",
       "none": "Nada en esta organización está sellado en otra moneda.",
       "groupTitle": "Sellado en {{currency}}",

@@ -678,7 +678,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
     // Nothing can actually be saved on an archived org (see isArchived above),
     // so never let a child editor's edits show a false "unsaved changes" pill.
-    if (isArchived) return;
+    // Approval Security is the partner's rule, not this org's: it does save here.
+    if (isArchived && card !== 'approval-security') return;
     if (dirty === true) reportedCards.current.add(card);
     else editCounts.current.set(card, editCount(card) + 1);
     setDirtyCards(prev => (prev.has(card) ? prev : new Set(prev).add(card)));

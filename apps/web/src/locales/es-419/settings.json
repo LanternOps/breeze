@@ -343,7 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Formato de hora",
-      "formatScope": "Se usa solo en los PDF de informes. Las páginas y los correos no siguen este formato.",
+      "formatScope": "Se usa en los PDF de informes y en los correos que envían informes.",
       "twelveHour": "12 horas",
       "twentyFourHour": "24 horas",
       "language": "Idioma",
@@ -671,7 +671,8 @@
       "refusalFallback": "Alternativa ante rechazo",
       "refusalNone": "Ninguno",
       "refusalHint": "Otro modelo activado en la misma conexión para probar cuando este rechace una solicitud.",
-      "invalidPrices": "Introduce los cuatro precios como números de 0 a 10,000 o déjalos todos en blanco.",
+      "invalidPrices": "Introduce los cuatro precios como números de 0 a 10000 o déjalos todos en blanco. Escribe los decimales como 2.50 o 2,50. Una coma antes de tres dígitos puede indicar miles: escribe 10000 para diez mil y 1.234 para decimales.",
+      "priceTooSmall": "Un precio mayor que 0 debe ser de al menos 0.00000001. Escribe 0 para un modelo gratuito.",
       "saved": "Modelo guardado",
       "saveFailed": "No se pudo guardar el modelo. Inténtalo de nuevo.",
       "verify": "Verificar",

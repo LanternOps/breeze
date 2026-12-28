@@ -343,7 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Time Format",
-      "formatScope": "Used in report PDFs only. Pages and emails do not follow it.",
+      "formatScope": "Used in report PDFs and in the emails that send reports.",
       "twelveHour": "12-hour",
       "twentyFourHour": "24-hour",
       "language": "Language",
@@ -671,7 +671,8 @@
       "refusalFallback": "Refusal fallback",
       "refusalNone": "None",
       "refusalHint": "Another enabled model on the same connection to try when this one refuses a request.",
-      "invalidPrices": "Enter all four prices as numbers from 0 to 10,000, or leave all four blank.",
+      "invalidPrices": "Enter all four prices as numbers from 0 to 10000, or leave all four blank. Write decimals as 2.50 or 2,50. A comma before three digits can mean thousands: type 10000 for ten thousand, and 1.234 for decimals.",
+      "priceTooSmall": "A price above 0 must be at least 0.00000001. Type 0 for a free model.",
       "saved": "Model saved",
       "saveFailed": "Couldn’t save the model. Try again.",
       "verify": "Verify",

@@ -56,6 +56,16 @@ describe('ManualModelForm', () => {
     });
   });
 
+  it('takes a decimal comma, and says how to type 10,000 instead of taking it for 10', () => {
+    render(<ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={vi.fn()} />);
+    fill('ai-manual-model-id', 'm1');
+    for (const field of ['input', 'output', 'cache-read', 'cache-write']) fill(`ai-manual-model-price-${field}`, '2,50');
+    expect(screen.getByTestId('ai-manual-model-save')).toBeEnabled();
+    fill('ai-manual-model-price-input', '10,000');
+    expect(screen.getByRole('alert')).toHaveTextContent('type 10000 for ten thousand');
+    expect(screen.getByTestId('ai-manual-model-save')).toBeDisabled();
+  });
+
   it('tells the page that something is typed, so that leaving the section asks too', () => {
     const register = vi.fn();
     render(<UnsavedFormsContext.Provider value={register}><ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={vi.fn()} /></UnsavedFormsContext.Provider>);

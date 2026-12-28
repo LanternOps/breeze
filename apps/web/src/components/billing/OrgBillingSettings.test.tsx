@@ -325,7 +325,7 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     });
   });
 
-  it('cannot be confirmed before the summary is there, and offers to read it again when that failed', async () => {
+  it('cannot be confirmed while the effect is read; when that failed it says so, offers Retry and lets the person confirm', async () => {
     mockCurrencyFlow();
     const answers: Array<(r: Response) => void> = [];
     const base = fetchMock.getMockImplementation()!;
@@ -336,12 +336,26 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     selectCurrency('EUR');
     expect(await screen.findByTestId('org-billing-currency-confirm')).toBeDisabled();
     await act(async () => { answers[0]!(json({}, false)); });
-    expect(screen.getByTestId('org-billing-currency-error')).toBeInTheDocument();
-    expect(screen.getByTestId('org-billing-currency-confirm')).toBeDisabled();
+    expect(screen.getByTestId('org-billing-currency-error')).toHaveTextContent('The effect of this change could not be read.');
+    expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled();
     fireEvent.click(screen.getByTestId('org-billing-currency-retry'));
+    expect(screen.getByTestId('org-billing-currency-confirm')).toBeDisabled();
     await act(async () => { answers[1]!(json({ data: impactPayload() })); });
     expect(screen.queryByTestId('org-billing-currency-error')).not.toBeInTheDocument();
     expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled();
+  });
+
+  it('changes the currency after a preview that failed', async () => {
+    mockCurrencyFlow();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: string, init?: RequestInit) => input === IMPACT_URL
+      ? Promise.resolve(json({}, false)) : base(input, init));
+    render(<OrgBillingSettings orgId="org-1" />);
+    await screen.findByTestId('org-billing-settings');
+    selectCurrency('EUR');
+    await screen.findByTestId('org-billing-currency-error');
+    fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
+    await waitFor(() => expect(JSON.parse((findPatch()![1] as RequestInit).body as string)).toMatchObject({ currencyCode: 'EUR', expectedCurrentCurrencyCode: 'USD' }));
   });
 
   it('no other currency can be chosen while a change is on its way', async () => {

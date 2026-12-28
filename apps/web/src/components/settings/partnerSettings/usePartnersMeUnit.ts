@@ -341,7 +341,7 @@ export function partnersMeValidity(
       ...(changed('defaults') && !isEnrollmentDeviceCountValid(state.defaults.defaultEnrollmentDeviceCount) ? [PARTNERS_ME_FIELD_IDS.enrollmentDeviceCount] : []),
     ]),
     remoteAccess: tabValidity(changed('remoteAccess')
-      ? (state.remoteAccess.providers ?? []).flatMap(p => invalidProviderFields(p).map(field => providerFieldId(p.id, field)))
+      ? (state.remoteAccess.providers ?? []).flatMap(p => invalidProviderFields(p, baseline?.remoteAccess.providers?.find(was => was.id === p.id)).map(field => providerFieldId(p.id, field)))
       : []),
     // The box always renders (#9666: the caps no longer hide behind the AI switch).
     aiBudgets: tabValidity([

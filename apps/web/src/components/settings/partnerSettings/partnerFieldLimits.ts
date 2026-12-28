@@ -51,11 +51,16 @@ export const isEnrollmentDeviceCountValid = (value: InheritableDefaultSettings['
 export type ProviderField = 'name' | 'url' | 'field';
 export const providerFieldId = (providerId: string, field: ProviderField | 'password') => `partner-remote-provider-${providerId}-${field}`;
 
-/** The fields of one remote tool that the server would refuse, in form order. */
-export function invalidProviderFields(provider: RemoteAccessProvider): ProviderField[] {
+/**
+ * The fields of one remote tool that stop Save, in form order: what the server
+ * would refuse, and a name or key of only spaces. The server takes those, so one
+ * that `stored` already holds is left alone until it is changed.
+ */
+export function invalidProviderFields(provider: RemoteAccessProvider, stored?: RemoteAccessProvider): ProviderField[] {
   const wrong: ProviderField[] = [];
-  if (provider.name.trim() === '' || provider.name.length > 100) wrong.push('name');
+  const badText = (value: string, was: string | undefined) => value === '' || value.length > 100 || (value.trim() === '' && value !== was);
+  if (badText(provider.name, stored?.name)) wrong.push('name');
   if (!provider.urlTemplate.includes('{id}') || provider.urlTemplate.length > 2000 || !isAllowedLauncherScheme(provider.urlTemplate)) wrong.push('url');
-  if (provider.customFieldKey.trim() === '' || provider.customFieldKey.length > 100) wrong.push('field');
+  if (badText(provider.customFieldKey, stored?.customFieldKey)) wrong.push('field');
   return wrong;
 }

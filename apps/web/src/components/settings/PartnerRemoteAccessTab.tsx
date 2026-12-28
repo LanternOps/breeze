@@ -38,6 +38,8 @@ export function urlTemplateError(template: string, translate?: (key: string) => 
 
 type Props = {
   data: InheritableRemoteAccessSettings;
+  /** What is stored now, to tell a changed field from an old one. */
+  saved?: InheritableRemoteAccessSettings;
   onChange: (data: InheritableRemoteAccessSettings) => void;
   /** `settings.networkProxy` (#8155). Partner-only; saved by the page Save. */
   networkProxy: PartnerNetworkProxySettings;
@@ -62,7 +64,7 @@ function emptyProvider(): RemoteAccessProvider {
   };
 }
 
-export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, onNetworkProxyChange }: Props) {
+export default function PartnerRemoteAccessTab({ data, saved, onChange, networkProxy, onNetworkProxyChange }: Props) {
   const { t } = useTranslation('settings');
   // Same resolver as the API (isTunnelOriginEnabledForOrg), so an unset value
   // shows the platform default the server actually applies.
@@ -102,9 +104,9 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
             <MonitorPlay className="h-5 w-5 text-muted-foreground" />
             <h3 className="text-sm font-semibold">{t('partnerRemoteAccess.title')}</h3>
             <SettingBadge fieldId="remoteAccessProviders.providers" />
@@ -156,7 +158,7 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
             const templateError = urlTemplateError(p.urlTemplate, t);
             const isDefault = p.id === defaultProviderId;
             // An empty field names what is missing; the page cannot save until it is filled.
-            const wrong = invalidProviderFields(p);
+            const wrong = invalidProviderFields(p, saved?.providers?.find((was) => was.id === p.id));
             const urlError = templateError ?? (wrong.includes('url')
               ? (p.urlTemplate === '' ? t('partnerRemoteAccess.errors.required') : t('partnerRemoteAccess.errors.tooLong', { max: 2000 }))
               : null);
@@ -301,7 +303,7 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
           every session of this partner is served, so no org overrides it. It
           only takes effect where the region offers a dedicated origin. */}
       <div className="border-t pt-6">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Globe className="h-4 w-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">{t('partnerRemoteAccess.networkProxy.title')}</h3>
           <SettingBadge fieldId="networkProxy.dedicatedTunnelOrigin" />

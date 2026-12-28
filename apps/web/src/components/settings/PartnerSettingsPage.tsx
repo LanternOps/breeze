@@ -468,6 +468,7 @@ export default function PartnerSettingsPage() {
             {activeTab === 'remoteAccess' && card(
               <PartnerRemoteAccessTab
                 data={state.remoteAccess}
+                saved={me.baseline?.remoteAccess}
                 onChange={v => update('remoteAccess', v)}
                 networkProxy={state.networkProxy}
                 onNetworkProxyChange={v => update('networkProxy', v)}

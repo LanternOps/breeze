@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, type LucideIcon } from 'lucide-react';
 import { featureLabel, type FeatureKey } from '@breeze/shared';
+import { navigateTo } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { usePreviewFeatures } from '@/lib/featureMaturity';
 import MaturityBadge from '@/components/shared/MaturityBadge';
@@ -29,7 +30,8 @@ export type SettingsNavItem = {
    */
   href?: string;
   /**
-   * The item opens another page (through `onNavigate`, or its own `href`): it
+   * A section of the page that opens another page. The phone select always goes
+   * through `onNavigate`; the rail link uses its own `href` if there is one. It
    * carries the link-out icon, and its name includes where it leads.
    */
   leavesPage?: boolean;
@@ -136,9 +138,11 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
           value={activeKey}
           onChange={e => {
             const picked = groups.flatMap(g => g.items).find(i => i.key === e.target.value);
-            if (picked?.href) {
-              // Controlled select: leave the value alone and navigate away.
-              window.location.assign(picked.href);
+            // Controlled select: the value stays, whatever the person answers.
+            // `navigateTo` asks for unsaved work as a click on the link does. A
+            // section that leaves the page is left through the page and its question.
+            if (picked?.href && !picked.leavesPage) {
+              void navigateTo(picked.href);
               return;
             }
             onNavigate(e.target.value);

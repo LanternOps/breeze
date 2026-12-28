@@ -2638,7 +2638,7 @@
       "label": "Devise de facturation",
       "partnerDefault": "Non hérité : chaque organisation conserve sa propre devise de facturation. La valeur par défaut du partenaire ({{currency}}) ne s'applique qu'aux organisations créées à partir de maintenant.",
       "loading": "Vérification de l'impact d'un passage à {{currency}}…",
-      "error": "Le résumé du changement de devise n'a pas pu être chargé.",
+      "error": "L’effet de ce changement n’a pas pu être lu. Réessayez ou changez la devise sans le voir.",
       "panelTitle": "Changer la devise de facturation pour {{currency}} ?",
       "none": "Rien dans cette organisation n'est enregistré dans une autre devise.",
       "groupTitle": "Enregistré en {{currency}}",

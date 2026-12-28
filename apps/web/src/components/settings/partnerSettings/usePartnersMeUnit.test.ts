@@ -216,6 +216,16 @@ describe('company name', () => {
         .toEqual({ isValid: false, invalidCount: 3, firstInvalidFieldId: 'partner-remote-provider-p2-name' });
     });
 
+    it('a stored name or field key of only spaces, which the server takes, stops nothing until it is changed', () => {
+      const tool = { id: 'p1', name: ' ', urlTemplate: 'rustdesk://{id}', customFieldKey: '  ', enabled: true };
+      const stored = { ...base(), remoteAccess: { providers: [tool] } };
+      const check = (providers: object[]) => partnersMeValidity({ ...stored, remoteAccess: { providers } } as typeof stored, {}, stored).remoteAccess;
+      expect(check([{ ...tool, enabled: false }])?.isValid).toBe(true);
+      expect(check([{ ...tool, name: '   ' }])).toEqual({ isValid: false, invalidCount: 1, firstInvalidFieldId: 'partner-remote-provider-p1-name' });
+      expect(check([{ ...tool, customFieldKey: ' ' }])).toEqual({ isValid: false, invalidCount: 1, firstInvalidFieldId: 'partner-remote-provider-p1-field' });
+      expect(check([tool, { ...tool, id: 'p2' }])?.invalidCount).toBe(2);
+    });
+
     it('a wrong value that was already stored does not stop the save of another tab', () => {
       const stored = { ...base(), aiBudgets: { maxTurnsPerSession: 500 }, defaults: { defaultEnrollmentDeviceCount: 5000 }, remoteAccess: { providers: [{ id: 'p', name: '', urlTemplate: '', customFieldKey: '', enabled: true }] } };
       const validity = partnersMeValidity({ ...stored, companyName: 'New' }, {}, stored);

@@ -343,7 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Zaman Formatı",
-      "formatScope": "Yalnızca rapor PDF'lerinde kullanılır. Sayfalar ve e-postalar bu biçimi izlemez.",
+      "formatScope": "Rapor PDF'lerinde ve raporları gönderen e-postalarda kullanılır.",
       "twelveHour": "12 saat",
       "twentyFourHour": "24 saat",
       "language": "Dil",
@@ -671,7 +671,8 @@
       "refusalFallback": "Ret durumunda yedek",
       "refusalNone": "Yok",
       "refusalHint": "Bu model bir isteği reddettiğinde denenecek, aynı bağlantıdaki başka bir etkin model.",
-      "invalidPrices": "Dört fiyatı da 0 ile 10.000 arasında sayılar olarak girin veya dördünü de boş bırakın.",
+      "invalidPrices": "Dört fiyatı da 0 ile 10000 arasında sayılar olarak girin veya dördünü de boş bırakın. Ondalıkları 2.50 veya 2,50 olarak yazın. Üç basamaktan önceki virgül binlik anlamına gelebilir: on bin için 10000, ondalık için 1.234 yazın.",
+      "priceTooSmall": "0'ın üzerindeki bir fiyat en az 0.00000001 olmalıdır. Ücretsiz bir model için 0 yazın.",
       "saved": "Model kaydedildi",
       "saveFailed": "Model kaydedilemedi. Tekrar deneyin.",
       "verify": "Doğrula",

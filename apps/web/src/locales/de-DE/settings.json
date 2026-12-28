@@ -343,7 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Zeitformat",
-      "formatScope": "Gilt nur für Berichts-PDFs. Seiten und E-Mails richten sich nicht danach.",
+      "formatScope": "Gilt für Berichts-PDFs und für die E-Mails, mit denen Berichte verschickt werden.",
       "twelveHour": "12 Stunden",
       "twentyFourHour": "24 Stunden",
       "language": "Sprache",
@@ -671,7 +671,8 @@
       "refusalFallback": "Ausweichmodell bei Ablehnung",
       "refusalNone": "Keines",
       "refusalHint": "Ein anderes aktiviertes Modell derselben Verbindung, das verwendet wird, wenn dieses eine Anfrage ablehnt.",
-      "invalidPrices": "Geben Sie alle vier Preise als Zahlen von 0 bis 10.000 ein oder lassen Sie alle vier leer.",
+      "invalidPrices": "Geben Sie alle vier Preise als Zahlen von 0 bis 10000 ein oder lassen Sie alle vier leer. Schreiben Sie Dezimalstellen als 2.50 oder 2,50. Ein Komma vor drei Ziffern kann Tausender bedeuten: Geben Sie 10000 für zehntausend und 1.234 für Dezimalstellen ein.",
+      "priceTooSmall": "Ein Preis über 0 muss mindestens 0.00000001 betragen. Geben Sie 0 für ein kostenloses Modell ein.",
       "saved": "Modell gespeichert",
       "saveFailed": "Das Modell konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "verify": "Prüfen",

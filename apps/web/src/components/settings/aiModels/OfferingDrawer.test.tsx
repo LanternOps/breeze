@@ -126,6 +126,69 @@ describe('OfferingDrawer', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  describe('stored defaults', () => {
+    const support = { effort: ['low', 'medium', 'high'], thinkingDisplay: ['omitted', 'summarized'], speed: ['standard', 'fast'], inferenceGeo: [] } as AiOfferingDto['optionSupport'];
+
+    it.each<[string, AiOfferingDto['defaultOptions']]>([
+      ['with the keys in another order', { speed: 'standard', effort: 'high' }],
+      ['with an option this drawer does not show', { budgetThinking: 'on', effort: 'high' }],
+    ])('%s are not a change: Escape closes at once', (_case, defaultOptions) => {
+      const onClose = vi.fn();
+      render(<OfferingDrawer offering={row({ id: OFF, optionSupport: support, defaultOptions })} offerings={[]} onClose={onClose} onSaved={vi.fn()} />);
+      expect(screen.getByTestId('ai-offering-save')).toBeDisabled();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('an option this drawer does not show goes along when another default is saved', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
+      render(<OfferingDrawer offering={row({ id: OFF, optionSupport: support, defaultOptions: { budgetThinking: 'on', effort: 'high' } })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+      fireEvent.change(screen.getByTestId('ai-offering-default-effort'), { target: { value: 'low' } });
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      await waitFor(() => expect(body().defaultOptions).toEqual({ budgetThinking: 'on', effort: 'low' }));
+    });
+  });
+
+  describe('exact prices', () => {
+    const exact = { inputCentsPerM: 1.234567, outputCentsPerM: 0.000001, cacheReadCentsPerM: 0, cacheWriteCentsPerM: 375 };
+    const open = () => render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key', pricesEditable: true, priceSource: 'offering', rates: exact, ownPrices: exact })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const price = (field: string, value: string) => fireEvent.change(screen.getByTestId(`ai-offering-price-${field}`), { target: { value } });
+
+    it('a rename does not send prices that nobody touched', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
+      open();
+      expect(screen.getByTestId('ai-offering-save')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('ai-offering-display-name'), { target: { value: 'Renamed' } });
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      await waitFor(() => expect(body()).toEqual({ expectedUpdatedAt: '2026-10-01T00:00:00.000Z', displayName: 'Renamed' }));
+    });
+
+    it('one changed price leaves the other three exactly as stored', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
+      open();
+      price('cacheWrite', '2,50');
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      await waitFor(() => expect(body().prices).toEqual({ ...exact, cacheWriteCentsPerM: 250 }));
+    });
+
+    it('says how to type a price beside the prices when a thousands separator is typed', () => {
+      open();
+      price('input', '10,000');
+      expect(screen.getByRole('alert')).toHaveTextContent('type 10000 for ten thousand');
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+
+    it('refuses a price above 0 that would be stored as free', () => {
+      open();
+      price('input', '0.000000001');
+      expect(screen.getByRole('alert')).toHaveTextContent('at least 0.00000001');
+      fireEvent.click(screen.getByTestId('ai-offering-save'));
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+  });
+
   it('blocks a partly filled price set', () => {
     render(<OfferingDrawer offering={row({ id: OFF, pricesEditable: true, ownPrices: RATES, priceSource: 'offering' })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
     fireEvent.change(screen.getByTestId('ai-offering-price-output'), { target: { value: '' } });

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makePolicyView } from './portalAccess/viewFixture';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
 
 import OrgSettingsPage, { runOrgNameSave } from './OrgSettingsPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -806,6 +807,28 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     expect(storeSelectOrganization.mock.invocationCallOrder[0]).toBeLessThan(navigateToMock.mock.invocationCallOrder[0]!);
   });
 
+  it('the phone picker asks once before Contacts drops an edit; Cancel keeps it, Discard leaves', async () => {
+    const browserQuestion = vi.spyOn(window, 'confirm');
+    window.location.hash = '#approval-security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    const picker = screen.getByLabelText('Settings section');
+    fireEvent.change(picker, { target: { value: 'contacts' } });
+    await screen.findByTestId('org-settings-leave-tab-dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
+    expect(navigateToMock).not.toHaveBeenCalled();
+
+    // The site's own guard must be satisfied when the page leaves: no second question.
+    let asksAgain: boolean | null = null;
+    navigateToMock.mockImplementation(async () => { asksAgain = asksBeforeLeaving(); return 'soft'; });
+    fireEvent.change(picker, { target: { value: 'contacts' } });
+    await userEvent.click(await screen.findByTestId('org-settings-leave-tab-confirm'));
+    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/organizations/org-1#contacts', { replace: true }));
+    expect(asksAgain).toBe(false);
+    browserQuestion.mockRestore();
+  });
+
   it('says that Contacts and Cloud tenants leave this page, and that Cloud tenants switches the header', async () => {
     render(<OrgSettingsPage orgId="org-1" />);
     await screen.findByTestId('org-name-input');
@@ -1028,6 +1051,18 @@ describe('OrgSettingsPage — archived organization (2026-08-28 pre-release swee
     render(<OrgSettingsPage orgId="org-1" />);
     await screen.findByTestId('branding-editor');
     expect(brandingProps.at(-1)!.saveBlockedMessage).toMatch(/archived/i);
+  });
+
+  it('asks before unsaved Approval Security edits are lost: that rule counts for the whole partner', async () => {
+    window.location.hash = '#approval-security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('org-archived-banner');
+    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    await userEvent.click(screen.getByTestId('org-settings-tab-general'));
+    await screen.findByTestId('org-settings-leave-tab-dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
   });
 
   it('disables the name and type Save controls so the page cannot 404 on save', async () => {

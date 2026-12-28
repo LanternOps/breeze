@@ -414,7 +414,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
             {impactError && (
               <p className="mt-2 text-sm text-destructive" data-testid="org-billing-currency-error">
                 {t('orgBillingSettings.currency.error')}{' '}
-                <button type="button" onClick={() => void previewCurrency(selectedCurrency)} data-testid="org-billing-currency-retry" className="underline hover:no-underline">
+                <button type="button" onClick={() => void previewCurrency(selectedCurrency)} disabled={changingCurrency} data-testid="org-billing-currency-retry" className="underline hover:no-underline disabled:opacity-50">
                   {t('common:actions.retry')}
                 </button>
               </p>
@@ -509,7 +509,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
                 {t('orgBillingSettings.currency.cancel')}
               </button>
               <button
-                type="button" onClick={requestCurrencyChange} disabled={changingCurrency || !impact}
+                type="button" onClick={requestCurrencyChange} disabled={changingCurrency || !(impact || impactError)}
                 data-testid="org-billing-currency-confirm"
                 className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >

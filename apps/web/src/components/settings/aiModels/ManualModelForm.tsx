@@ -10,7 +10,7 @@ import { Drawer } from '../../shared/Drawer';
 import { useUnsavedForm } from '../unsavedForms';
 import { useDiscardGuard } from '../useDiscardGuard';
 import { registryFriendly } from './surfaceLabels';
-import { draftToRates, EMPTY_PRICES, type PriceDraft } from './modelPrices';
+import { draftToRates, EMPTY_PRICES, PRICE_ERROR_KEYS, type PriceDraft } from './modelPrices';
 
 const onUnauthorized = () => { void navigateTo('/login', { replace: true }); };
 
@@ -38,8 +38,9 @@ export default function ManualModelForm({
   const friendly = registryFriendly(t);
 
   const parsedPrices = draftToRates(prices);
+  const priceError = typeof parsedPrices === 'string' ? parsedPrices : null;
   const idOk = BYO_MODEL_ID_PATTERN.test(modelId.trim());
-  const canSave = idOk && parsedPrices !== 'invalid' && displayName.length <= 120;
+  const canSave = idOk && priceError === null && displayName.length <= 120;
   const dirty = [modelId, displayName, ...Object.values(prices)].some((text) => text.trim() !== '');
   useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({
@@ -104,8 +105,8 @@ export default function ManualModelForm({
               </label>
             ))}
           </div>
-          {parsedPrices === 'invalid' && (
-            <p role="alert" className="text-xs text-destructive">{t('aiModels.offering.invalidPrices')}</p>
+          {priceError && (
+            <p role="alert" className="text-xs text-destructive">{t(/* i18n-dynamic */ PRICE_ERROR_KEYS[priceError])}</p>
           )}
         </fieldset>
       </div>

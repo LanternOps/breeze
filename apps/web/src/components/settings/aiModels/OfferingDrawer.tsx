@@ -23,7 +23,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { registryFriendly } from './surfaceLabels';
 import { useUnsavedForm } from '../unsavedForms';
 import { useDiscardGuard } from '../useDiscardGuard';
-import { draftToRates, ratesToDraft, sameRates, type PriceDraft, type RateKey } from './modelPrices';
+import { draftToRates, PRICE_ERROR_KEYS, ratesToDraft, sameRates, type PriceDraft, type PriceError, type RateKey } from './modelPrices';
 import OfferingToolsSection, { buildToolsPatch, toolsDraftFrom, type ToolGaps, type ToolsDraft } from './OfferingToolsSection';
 
 const PREMIUM_PERMISSION = AI_MODEL_REQUIRED_PERMISSION_CHOICES[0];
@@ -101,14 +101,14 @@ const compact = <T extends object>(obj: T): T | null => {
  * edit must never drop a stored restriction such as speed: ['standard'] or
  * thinkingDisplay (Codex review finding 7).
  */
-function buildPatch(o: AiOfferingDto, d: Draft, initial: Draft): Record<string, unknown> | 'invalid_prices' {
+function buildPatch(o: AiOfferingDto, d: Draft, initial: Draft): Record<string, unknown> | PriceError {
   const patch: Record<string, unknown> = { expectedUpdatedAt: o.updatedAt };
   const name = d.displayName.trim() || null;
   if (name !== o.displayNameOverride) patch.displayName = name;
 
   if (o.pricesEditable) {
-    const prices = draftToRates(d.prices);
-    if (prices === 'invalid') return 'invalid_prices';
+    const prices = draftToRates(d.prices, o.ownPrices);
+    if (typeof prices === 'string') return prices;
     if (!sameRates(prices, o.ownPrices)) patch.prices = prices;
   }
 
@@ -124,12 +124,17 @@ function buildPatch(o: AiOfferingDto, d: Draft, initial: Draft): Record<string, 
   const allowed = compact(merged);
   if (JSON.stringify(allowed) !== JSON.stringify(o.allowedOptions ?? null)) patch.allowedOptions = allowed;
 
-  const defaults = compact<OfferingOptions>({
-    effort: d.defaultEffort || undefined,
-    thinkingDisplay: d.defaultDisplay || undefined,
-    speed: d.defaultSpeed || undefined,
-  });
-  if (JSON.stringify(defaults) !== JSON.stringify(o.defaultOptions ?? null)) patch.defaultOptions = defaults;
+  // Key by key: the database gives the keys back in its own order, and a stored
+  // value can hold options that this drawer does not show (budgetThinking).
+  // Those are no change, and they go along when one of the three does change.
+  if (d.defaultEffort !== initial.defaultEffort || d.defaultDisplay !== initial.defaultDisplay || d.defaultSpeed !== initial.defaultSpeed) {
+    patch.defaultOptions = compact<OfferingOptions>({
+      ...(o.defaultOptions ?? {}),
+      effort: d.defaultEffort || undefined,
+      thinkingDisplay: d.defaultDisplay || undefined,
+      speed: d.defaultSpeed || undefined,
+    });
+  }
 
   // Only when the admin changed premium/allowFast, compared with the drawer's
   // initial EFFECTIVE value. A legacy platform row (allowedOptions null,
@@ -191,10 +196,11 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
   const fallbackCandidates = offerings.filter((x) => x.id !== null && x.id !== offering.id && x.enabled && x.connectionId === offering.connectionId);
 
   const patchOrInvalid = buildPatch(offering, draft, initial);
+  const priceError = typeof patchOrInvalid === 'string' ? patchOrInvalid : null;
   // #11398: tool profile / allow-list / window override (only on a stored row).
   const toolsPatch = offering.id !== null ? buildToolsPatch(offering, tools) : {};
   const toolsDirty = typeof toolsPatch === 'string' || Object.keys(toolsPatch).length > 0;
-  const dirty = patchOrInvalid === 'invalid_prices' || Object.keys(patchOrInvalid).length > 1 || toolsDirty;
+  const dirty = priceError !== null || Object.keys(patchOrInvalid).length > 1 || toolsDirty;
 
   useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving || removing, onClose });
@@ -266,8 +272,8 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
 
   const handleSave = async () => {
     if (saving || !dirty) return;
-    if (patchOrInvalid === 'invalid_prices') {
-      showToast({ type: 'error', message: t('aiModels.offering.invalidPrices') });
+    if (typeof patchOrInvalid === 'string') {
+      showToast({ type: 'error', message: t(/* i18n-dynamic */ PRICE_ERROR_KEYS[patchOrInvalid]) });
       return;
     }
     if (toolsPatch === 'invalid_custom') {
@@ -346,6 +352,7 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
                   </label>
                 ))}
               </div>
+              {priceError && <p role="alert" className="text-xs text-destructive">{t(/* i18n-dynamic */ PRICE_ERROR_KEYS[priceError])}</p>}
             </>
           ) : (
             <div data-testid="ai-offering-price-readonly" className="space-y-1 text-sm">

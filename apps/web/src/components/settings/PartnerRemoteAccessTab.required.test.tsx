@@ -15,4 +15,20 @@ describe('PartnerRemoteAccessTab', () => {
       expect(field).toHaveAccessibleDescription(/^Required/);
     }
   });
+
+  it('does not call a stored name of only spaces wrong while nobody changed it', () => {
+    const stored = { providers: [{ id: 'p1', name: ' ', urlTemplate: 'rustdesk://{id}', customFieldKey: 'id', enabled: true }] };
+    const props = { networkProxy: {}, onNetworkProxyChange: vi.fn(), onChange: vi.fn(), saved: stored };
+    const { rerender } = render(<PartnerRemoteAccessTab {...props} data={stored} />);
+    expect(screen.getByLabelText('Display name')).toBeValid();
+    rerender(<PartnerRemoteAccessTab {...props} data={{ providers: [{ ...stored.providers[0]!, name: '  ' }] }} />);
+    expect(screen.getByLabelText('Display name')).toBeInvalid();
+  });
+
+  // Text and button share a row only from `sm`: at 390 px the button ran past the page.
+  it('puts "Add provider" below the heading on a narrow screen', () => {
+    render(<PartnerRemoteAccessTab networkProxy={{}} onNetworkProxyChange={vi.fn()} onChange={vi.fn()} data={{}} />);
+    const row = screen.getByRole('button', { name: 'Add provider' }).parentElement!;
+    expect(row).toHaveClass('flex-col', 'sm:flex-row');
+  });
 });

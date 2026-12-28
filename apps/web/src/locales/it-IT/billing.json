@@ -2638,7 +2638,7 @@
       "label": "Valuta di fatturazione",
       "partnerDefault": "Non ereditata: ogni organizzazione mantiene la propria valuta di fatturazione. Il predefinito partner ({{currency}}) si applica solo alle organizzazioni create da ora in poi.",
       "loading": "Verifica di cosa comporterebbe il passaggio a {{currency}}…",
-      "error": "Impossibile caricare il riepilogo del cambio valuta.",
+      "error": "Impossibile leggere l’effetto di questa modifica. Riprova oppure cambia la valuta senza vederlo.",
       "panelTitle": "Cambiare la valuta di fatturazione in {{currency}}?",
       "none": "Nulla in questa organizzazione è marcato in un'altra valuta.",
       "groupTitle": "Marcato in {{currency}}",
