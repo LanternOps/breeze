@@ -1,5 +1,29 @@
 # Flows: the record and the page of a run
 
+## Round 3: newest state
+
+New head of `fix/flow-record-and-run-pages`: `cd932a7127b77d5eeb4b332e7e77f4b6636e0f18`
+
+**Merge order: #15644 and #15649 first, then #15648.** It contains the commits of both, and `main`. Not merged.
+
+| Check on this head | Result |
+|---|---|
+| `components/flows`, `components/shared`, `components/scripts`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales`, `pageFilterFieldLabels` | 302 files, 5387 passed, 1 todo, 0 failed |
+| `pnpm pre-pr` | 61 passed, 0 failed, 0 skipped |
+
+| File | How both sides were kept |
+|---|---|
+| `shared/ConfirmDialog.tsx` | Both props, `startOnCancel` and `scrollBody` |
+| `flows/FlowRunDialog.tsx` | One mechanism, `onSendingChange`, locked until the page of the new run is there. Kept from #15644: the name of the flow, its own organization, the two codes of the monthly limit. Its Cancel button is `aria-disabled` while sending, not `disabled` |
+| `flows/flowListActions.tsx` | The run dialog's caller uses `onSendingChange`. `onBusyChange` of `FlowEnableDialog` is unchanged |
+| `flows/FlowRunDialog.test.tsx` | All tests of both sides; the one that used `onBusyChange` now uses `onSendingChange` |
+| `src/lib/__tests__/baselines/*.txt` | No conflict. The two PRs only take out three lines, and those stay out |
+| `pageFilterFieldLabels.test.tsx` | No conflict, same as on `main` |
+
+Not verified: this merged state was not opened in a browser, CI was not waited for, and no new Strix review was asked for.
+
+The sections below are of the earlier rounds.
+
 | # | page | finding | result | note |
 |---|---|---|---|---|
 | 1 | `/flows/runs/[runId]` | F1 approver shown as an id | fixed | By name; "you" for the reader; without a name "another user (name not available)", id on hover |
