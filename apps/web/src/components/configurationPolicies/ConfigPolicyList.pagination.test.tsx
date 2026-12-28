@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import ConfigPolicyList, { type ConfigPolicy, type ListViewFilters } from './ConfigPolicyList';
+import { inTable, ROW } from './policyListTestUtils';
 
 function policies(count: number, prefix = 'Policy'): ConfigPolicy[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -17,8 +18,7 @@ function policies(count: number, prefix = 'Policy'): ConfigPolicy[] {
 const noFilters: ListViewFilters = { search: '', status: 'all', notApplied: false, org: 'all' };
 
 function rowNames(): string[] {
-  return screen
-    .getAllByTestId('config-policy-row')
+  return inTable.getAllByTestId(ROW)
     .map((row) => row.querySelector('td')?.textContent ?? '');
 }
 
@@ -89,7 +89,7 @@ describe('ConfigPolicyList server paging', () => {
     const onFiltersChange = vi.fn();
     render(<ConfigPolicyList policies={[]} total={0} filters={noFilters} onFiltersChange={onFiltersChange} />);
 
-    const box = screen.getByRole('searchbox');
+    const box = screen.getByRole('textbox', { name: 'Search policies...' });
     fireEvent.change(box, { target: { value: 'z' } });
     fireEvent.change(box, { target: { value: 'ze' } });
     fireEvent.change(box, { target: { value: 'zeta' } });

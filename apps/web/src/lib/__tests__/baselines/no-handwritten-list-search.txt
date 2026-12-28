@@ -9,7 +9,6 @@ components/billing/InvoicesPage.tsx
 components/billing/quotes/QuotesPage.tsx
 components/c2c/C2CItemsTab.tsx
 components/c2c/C2CRestoreDialog.tsx
-components/configurationPolicies/ConfigPolicyList.tsx
 components/contracts/ContractsList.tsx
 components/devices/DeviceCompare.tsx
 components/devices/DeviceIpHistoryTab.tsx
