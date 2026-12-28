@@ -148,6 +148,62 @@ describe('the details of a finding', () => {
     expect(table().getByTestId('huntress-row-h1')).toBeInTheDocument();
   });
 
+  it('the Back button closes them, on the same list', async () => {
+    await open('#huntress');
+    fireEvent.click(table().getByTestId('huntress-row-h1'));
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.hash).toBe('#huntress');
+    expect(table().getByTestId('huntress-row-h1')).toBeInTheDocument();
+  });
+
+  it('closing twice at once takes back one step, not two', async () => {
+    window.history.replaceState(null, '', '/before');
+    window.history.pushState(null, '', '/security/edr#huntress');
+    render(<EdrPage />);
+    await settle();
+    fireEvent.click(table().getByTestId('huntress-row-h1'));
+    const close = screen.getByTestId('huntress-details-close');
+    act(() => { close.click(); close.click(); });
+    await waitFor(() => expect(window.location.hash).toBe('#huntress'));
+    await settle();
+    expect(window.location.pathname).toBe('/security/edr');
+    // The entry before the list is the next one back.
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe('/before'));
+  });
+
+  it('say that the list could not be read, with Retry, rather than load for ever', async () => {
+    routes['/s1/threats'] = () => answer({}, 500);
+    await open('#sentinelone&open=vendor-1');
+    const drawer = within(screen.getByRole('dialog'));
+    expect(drawer.queryByTestId('s1-details-loading')).toBeNull();
+    routes['/s1/threats'] = list(() => threats);
+    fireEvent.click(within(drawer.getByTestId('s1-details-error')).getByRole('button', { name: /retry/i }));
+    await settle();
+    expect(screen.getByRole('dialog', { name: 'Threat 1' })).toBeInTheDocument();
+  });
+
+  it('say why nothing can be done when the read after an action fails', async () => {
+    await open();
+    fireEvent.click(table().getByTestId('s1-row-t1'));
+    routes['/s1/threats'] = () => answer({}, 500);
+    fireEvent.click(screen.getByTestId('s1-refresh'));
+    await settle();
+    const drawer = within(screen.getByRole('dialog', { name: 'Threat 1' }));
+    expect(drawer.queryByTestId('s1-threat-kill-t1')).toBeNull();
+    routes['/s1/threats'] = list(() => threats);
+    fireEvent.click(drawer.getByTestId('s1-details-stale-retry'));
+    await settle();
+    expect(drawer.getByTestId('s1-threat-kill-t1')).toBeInTheDocument();
+  });
+
+  it('a link finds a finding whose provider renamed it since', async () => {
+    routes['/huntress/incidents'] = (url) => (new URL(url, 'http://x').searchParams.get('search') ? answer({ data: [], total: 0, pagination: { total: 0 } }) : list(() => [huntress(1), huntress(2)])(url));
+    await open('#huntress&q=Former%20name&open=hv-2');
+    expect(screen.getByRole('dialog', { name: 'Foothold 2' })).toBeInTheDocument();
+  });
+
   it('a link finds a finding of another page, by the id its provider gave it', async () => {
     threats = Array.from({ length: 130 }, (_, i) => threat(i + 1, { detectedAt: '2026-06-20T00:00:00Z' }));
     await open('#sentinelone&open=vendor-120');
@@ -222,8 +278,12 @@ describe('the filters', () => {
   it('an address that cannot be read loads nothing, says so and can be cleared', async () => {
     await open('#huntress&filters=nonsense');
     expect(asked('/huntress/incidents')).toEqual([]);
-    fireEvent.click(within(screen.getByTestId('huntress-list')).getByTestId('huntress-held-clear'));
+    const clear = within(screen.getByTestId('huntress-list')).getByTestId('huntress-held-clear');
+    clear.focus();
+    fireEvent.click(clear);
     await settle();
+    // The button is gone; the keyboard goes on from the list, not from the top of the page.
+    expect(screen.getByTestId('huntress-list')).toContainElement(document.activeElement as HTMLElement);
     expect(table().getByTestId('huntress-row-h1')).toBeInTheDocument();
   });
 
@@ -305,17 +365,33 @@ describe('quarantine of several threats', () => {
     expect(screen.queryByTestId('s1-bulk')).toBeNull();
   });
 
-  it('names the threats that were not requested, with the reason', async () => {
-    routes['/s1/threat-action'] = (_url, init) => (String(init?.body).includes('t1') ? answer({ error: 'SentinelOne refused it' }, 502) : answer({ data: {} }));
+  it('lists every threat that was not requested, with the reason, and keeps those ticked', async () => {
+    threats = Array.from({ length: 7 }, (_, i) => threat(i + 1));
+    routes['/s1/threat-action'] = (_url, init) => (String(init?.body).includes('t2"') ? answer({ data: {} }) : answer({ error: 'SentinelOne refused it' }, 502));
     await open();
-    tick('t1', 't2');
+    tick('t1', 't2', 't3', 't4', 't5', 't6');
     press();
     fireEvent.click(screen.getByTestId('s1-quarantine-confirm'));
     await settle();
-    expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast.mock.calls[0]![0]).toMatchObject({ type: 'error', message: 'Quarantine was requested for 1 of 2 threats' });
-    expect(showToast.mock.calls[0]![0].detail).toMatch(/Threat 1.*SentinelOne refused it/);
-    expect(showToast.mock.calls[0]![0].detail).not.toMatch(/Threat 2/);
+    expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: 'error', message: 'Quarantine was requested for 1 of 6 threats' })]]);
+    const refused = within(screen.getByTestId('s1-quarantine-refused'));
+    expect(refused.getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+      [1, 3, 4, 5, 6].map((n) => expect.stringMatching(new RegExp(`Threat ${n}”.*WS-${n}.*SentinelOne refused it`))),
+    );
+    expect(screen.getByTestId('s1-bulk-count')).toHaveTextContent('5 selected');
+    expect(table().getByTestId('s1-select-t2')).not.toBeChecked();
+    fireEvent.click(refused.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('s1-quarantine-refused')).toBeNull();
+  });
+
+  it('leaves what was ticked for something else', async () => {
+    await open();
+    tick('t1', 't2');
+    fireEvent.click(table().getByTestId('s1-threat-kill-t3'));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await settle();
+    expect(sent()).toEqual([{ orgId: ORG, action: 'kill', threatIds: ['t3'] }]);
+    expect(screen.getByTestId('s1-bulk-count')).toHaveTextContent('2 selected');
   });
 
   it('holds back while a request for the only ticked device is under way', async () => {

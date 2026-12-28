@@ -50,8 +50,9 @@ export default function S1ThreatList() {
     isSelectable,
     resetKey: `${list.listKey}/${list.page}/${list.pageSize}`,
   });
-  const quarantine = useS1Quarantine(() => {
-    selection.clear();
+  const quarantine = useS1Quarantine((requested) => {
+    // Only these: others can have been ticked meanwhile, and the refused ones stay for another try.
+    selection.untickRows(requested);
     reload.current();
   });
   // Only what is on screen, and as it is now: a tick can be older than the last read.
@@ -153,6 +154,7 @@ export default function S1ThreatList() {
           reloadIncidents();
         }}
         selection={canAct ? selection : undefined}
+        notes={quarantine.notice}
         bulkBar={ticked.length > 0 && (
           <BulkBar
             selectedLabel={t("common:list.selection.announceSelected", { count: ticked.length, formatted: formatNumber(ticked.length) })}
@@ -187,7 +189,7 @@ export default function S1ThreatList() {
           onConfirm={() => {
             setQuestion(null);
             void sendS1ThreatRequest(t, question, async () => {
-              selection.clear();
+              selection.untickRows(question.targets as S1Threat[]);
               reload.current();
             });
           }}

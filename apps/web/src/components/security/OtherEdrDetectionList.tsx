@@ -7,6 +7,8 @@ import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import {
   fetchEdrDetections,
   type EdrDetectionDto,
+  type EdrDetectionPage,
+  type EdrDetectionQuery,
   type EdrStatusProviderSummary,
   type EdrStatusSummary,
 } from "../../lib/edrProviders";
@@ -20,9 +22,13 @@ import { useEdrList, type EdrListRequest } from "./edr/useEdrList";
 import { threatCategoryLabel } from "./securityLabels";
 import { usePromotion } from "./usePromotion";
 
-/** Without a status the route leaves the closed ones out. */
-const load = ({ severity, status, orgId, provider, limit, offset }: EdrListRequest) =>
-  fetchEdrDetections({ severity: severity ? [severity] : undefined, status: status ?? "open", orgId, provider, limit, offset });
+/** Without a status the route leaves the closed ones out. The filter let only values through that the route knows. */
+const load = ({ severity, status = "open", orgId, provider, limit, offset }: EdrListRequest) =>
+  fetchEdrDetections({
+    severity: severity ? [severity as EdrDetectionDto["severity"]] : undefined,
+    status: status as EdrDetectionQuery["status"],
+    orgId, provider, limit, offset,
+  });
 
 /** `alone`: the provider has no second connection, so its number is that of the list with the provider chosen. */
 function StatusStrip({ p, alone }: { p: EdrStatusProviderSummary; alone: boolean }) {
@@ -122,7 +128,7 @@ function StatusStrip({ p, alone }: { p: EdrStatusProviderSummary; alone: boolean
 
 export default function OtherEdrDetectionList({ status, onRefresh }: { status: EdrStatusSummary; onRefresh?: () => void }) {
   const { t } = useTranslation(["security", "common"]);
-  const list = useEdrList({ tab: "other-edr", defaultPageSize: 50, load });
+  const list = useEdrList<EdrDetectionDto, EdrDetectionPage>({ tab: "other-edr", defaultPageSize: 50, load });
   const promotion = usePromotion("other-edr");
   const providers = useMemo(() => new Map(status.providers.map((p) => [p.provider, p.label])), [status.providers]);
   const coverage = list.read.data?.coverage ?? status.coverage;

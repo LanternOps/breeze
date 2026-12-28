@@ -24,7 +24,7 @@ export interface OpenFinding<Row> {
   row: Row | null;
   /** False once the finding left the rows: what is shown is what it was, and nothing acts on it. */
   current: boolean;
-  /** The search through the other pages of the list. */
+  /** The search through the other pages of the list, or the failure of the list itself. */
   lookup: Read<{ row: Row | null }>;
 }
 
@@ -144,11 +144,14 @@ export function useEdrList<Row extends { id: string }, Page extends EdrPage<Row>
   const lookup = useRead<{ row: Row | null }>(
     openId && request && read.data && !inRows ? JSON.stringify([listKey, openId]) : null,
     async (_key, signal) => {
-      for (let n = 0; n < LOOKUP_PAGES && !signal.aborted; n += 1) {
-        const found = await load({ ...request!, limit: LOOKUP_PAGE, offset: n * LOOKUP_PAGE });
-        const row = found.rows.find(isOpen);
-        if (row) return { row };
-        if ((n + 1) * LOOKUP_PAGE >= found.total) break;
+      // A link can search for the name that the finding had when it was made: then once more without it.
+      for (const search of request!.search ? [request!.search, undefined] : [undefined]) {
+        for (let n = 0; n < LOOKUP_PAGES && !signal.aborted; n += 1) {
+          const found = await load({ ...request!, search, limit: LOOKUP_PAGE, offset: n * LOOKUP_PAGE });
+          const row = found.rows.find(isOpen);
+          if (row) return { row };
+          if ((n + 1) * LOOKUP_PAGE >= found.total) break;
+        }
       }
       return { row: null };
     },
@@ -159,6 +162,9 @@ export function useEdrList<Row extends { id: string }, Page extends EdrPage<Row>
   const seenKey = JSON.stringify([viewOrgId, openId]);
   if (present) seen.current = { key: seenKey, row: present };
   const kept = seen.current?.key === seenKey ? seen.current.row : null;
+
+  // Without the list nothing is looked up: its failure is then what the open finding has to say.
+  const listFailed: Read<{ row: Row | null }> | null = read.error && { data: null, error: read.error, loading: read.loading, loadedAt: null, reload: read.reload };
 
   const { reload: reloadList } = read;
   const { reload: reloadLookup } = lookup;
@@ -179,6 +185,6 @@ export function useEdrList<Row extends { id: string }, Page extends EdrPage<Row>
     reload: useCallback(() => { reloadList(); reloadLookup(); }, [reloadList, reloadLookup]),
     openRow,
     closeRow,
-    open: openId ? { row: present ?? kept, current: present !== null, lookup } : null,
+    open: openId ? { row: present ?? kept, current: present !== null, lookup: listFailed ?? lookup } : null,
   };
 }

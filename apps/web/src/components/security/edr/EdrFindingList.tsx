@@ -6,7 +6,7 @@ import { cn } from '../../../lib/utils';
 import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState';
 import { ListPager, type ListSelectionApi } from '../../shared/list';
 import { CardActions, CardField, DataCard, ResponsiveTable } from '../../shared/ResponsiveTable';
-import { ReadRegion } from '../../shared/states';
+import { ReadRegion, StateRegion } from '../../shared/states';
 import EdrFilterBar from './EdrFilterBar';
 import type { EdrTab } from './edrFilter';
 import { FindingDevice, SeverityChip, StatusChip, When, type Finding } from './finding';
@@ -33,7 +33,7 @@ export interface EdrFindingListProps<Row extends { id: string }, Page extends Ed
   /** What can be done with a finding; `details` in its drawer, else in its row. */
   renderActions: (row: Row, place: 'row' | 'details') => ReactNode;
   onRefresh: () => void;
-  selection?: ListSelectionApi<Row>;
+  selection?: ListSelectionApi<Row, unknown>;
   /** The bar of the ticked rows. */
   bulkBar?: ReactNode;
   /** Between the filters and the rows. */
@@ -185,13 +185,15 @@ export default function EdrFindingList<Row extends { id: string }, Page extends 
         </>
       )}
       {bulkBar}
-      {list.held ? (
-        <UnreadableFilterState onClear={list.bar.clearFilters} testId={`${id}-held`} />
-      ) : (
-        <ReadRegion read={read} label={title} errorTitle={errorTitle} layout="rows" testId={id}>
-          {() => (rows.length === 0 ? empty : table())}
-        </ReadRegion>
-      )}
+      <StateRegion label={title}>
+        {list.held ? (
+          <UnreadableFilterState onClear={list.bar.clearFilters} testId={`${id}-held`} />
+        ) : (
+          <ReadRegion read={read} label={title} errorTitle={errorTitle} layout="rows" testId={id}>
+            {() => (rows.length === 0 ? empty : table())}
+          </ReadRegion>
+        )}
+      </StateRegion>
       {!denied && !list.held && (
         <ListPager
           page={list.page}

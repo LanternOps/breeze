@@ -14,18 +14,21 @@ const NAMES_SHOWN = 5;
 /**
  * Quarantine of several SentinelOne threats: it asks first, naming the threats
  * and their devices, sends one request for each, one after the other, and says
- * once how it went.
+ * once how it went. `afterwards` gets the threats that were requested.
  */
-export function useS1Quarantine(afterwards: () => void): {
+export function useS1Quarantine(afterwards: (requested: S1Threat[]) => void): {
   ask: (threats: S1Threat[]) => void;
   sending: boolean;
   dialog: JSX.Element | null;
+  /** The threats that were not requested, each with its reason: more than a toast can hold. */
+  notice: JSX.Element | null;
 } {
   const { t } = useTranslation('security');
   const allOrganizations = useOrgScope().scope === 'all';
   const organizations = useOrgStore((s) => s.organizations);
   const [question, setQuestion] = useState<S1Threat[] | null>(null);
   const [sending, setSending] = useState(false);
+  const [refusals, setRefusals] = useState<{ message: string; lines: Array<{ id: string; text: string }> } | null>(null);
 
   const lineOf = (threat: S1Threat): string => {
     const names = {
@@ -38,15 +41,16 @@ export function useS1Quarantine(afterwards: () => void): {
 
   const send = async (threats: S1Threat[]) => {
     setSending(true);
+    setRefusals(null);
     // One device takes one request at a time, so its key is held for the whole batch.
     const held = claimThreatRequests([...new Set(threats.map(s1RequestKey))]);
-    const refused: string[] = [];
+    const refused: Array<{ id: string; text: string }> = [];
     const warnings: string[] = [];
-    let requested = 0;
+    const requested: S1Threat[] = [];
     try {
       for (const threat of threats) {
         if (!held.has(s1RequestKey(threat))) {
-          refused.push(`${lineOf(threat)}: ${t('threatActionDialog.deviceInFlight')}`);
+          refused.push({ id: threat.id, text: `${lineOf(threat)}: ${t('threatActionDialog.deviceInFlight')}` });
           continue;
         }
         try {
@@ -55,24 +59,26 @@ export function useS1Quarantine(afterwards: () => void): {
             // One message for all of them, below.
             suppressErrorToast: (status) => status !== 401,
           }));
-          requested += 1;
+          requested.push(threat);
         } catch (err) {
           // The redirect to the sign-in handles it, and the next one would be refused as well.
           if (err instanceof ActionError && err.status === 401) return;
-          refused.push(`${lineOf(threat)}: ${err instanceof Error ? err.message : String(err)}`);
+          refused.push({ id: threat.id, text: `${lineOf(threat)}: ${err instanceof Error ? err.message : String(err)}` });
         }
       }
     } finally {
       releaseThreatRequests(held);
       setSending(false);
     }
-    const detail = [...refused, ...new Set(warnings)].join('\n') || undefined;
+    const detail = [...new Set(warnings)].join('\n') || undefined;
     if (refused.length === 0) {
-      showToast({ type: detail ? 'warning' : 'success', message: t('edrFindings.quarantineRequested', { count: requested }), detail });
+      showToast({ type: detail ? 'warning' : 'success', message: t('edrFindings.quarantineRequested', { count: requested.length }), detail });
     } else {
-      showToast({ type: 'error', message: t('edrFindings.quarantineRequestedSome', { done: requested, total: threats.length }), detail });
+      const message = t('edrFindings.quarantineRequestedSome', { done: requested.length, total: threats.length });
+      showToast({ type: 'error', message, detail });
+      setRefusals({ message, lines: refused });
     }
-    afterwards();
+    afterwards(requested);
   };
 
   const devices = new Set(question?.map(s1RequestKey)).size;
@@ -99,5 +105,18 @@ export function useS1Quarantine(afterwards: () => void): {
       <p className="mt-2 text-sm text-muted-foreground">{t('threatActionDialog.devices', { count: devices })}</p>
     </ConfirmDialog>
   );
-  return { ask: setQuestion, sending, dialog };
+  const notice = refusals && (
+    <section className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm" data-testid="s1-quarantine-refused">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="font-medium">{refusals.message}</p>
+        <button type="button" onClick={() => setRefusals(null)} className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted">
+          {t('common:shared.toast.dismiss')}
+        </button>
+      </div>
+      <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">
+        {refusals.lines.map(({ id, text }) => <li key={id} className="wrap-break-word">{text}</li>)}
+      </ul>
+    </section>
+  );
+  return { ask: setQuestion, sending, dialog, notice };
 }
