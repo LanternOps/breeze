@@ -23,11 +23,18 @@ type NotificationsData = {
   preferences?: Record<string, Record<string, boolean>>;
 };
 
+/**
+ * Webhooks are saved as what was added and removed here, never as a whole
+ * list: another person may have added one since this page was loaded (#15074).
+ */
+type WebhookEdits = { add?: string[]; remove?: string[] };
+type NotificationsForm = Omit<NotificationsData, 'webhooks'> & { webhooks?: WebhookEdits };
+
 type OrgNotificationSettingsProps = {
   notifications?: NotificationsData;
   onDirty?: (dirty?: boolean) => void;
   /** Saves the edited fields; `false` when they were not stored. */
-  onSave?: (changes: SettingsPatch<NotificationsData>) => Promise<boolean> | boolean | void;
+  onSave?: (changes: SettingsPatch<NotificationsForm>) => Promise<boolean> | boolean | void;
   locked?: string[];
   /** The merged settings: for a locked field, the partner's value. */
   effective?: NotificationsData;
@@ -50,7 +57,7 @@ const channelOptions = [
 ];
 
 // Nothing applies where nothing is stored, so a setting nobody chose stays empty.
-const NO_DEFAULTS: NotificationsData = {};
+const NO_DEFAULTS: NotificationsForm = {};
 
 export default function OrgNotificationSettings({
   notifications,
@@ -61,37 +68,54 @@ export default function OrgNotificationSettings({
 }: OrgNotificationSettingsProps) {
   const { t } = useTranslation('settings');
   const isLocked = (field: string) => locked?.includes(`notifications.${field}`) ?? false;
-  const form = useSettingsDraft<NotificationsData>(notifications, NO_DEFAULTS, onDirty);
+  const { webhooks: savedWebhooks = [], ...stored } = notifications ?? {};
+  const form = useSettingsDraft<NotificationsForm>(stored, NO_DEFAULTS, onDirty);
   // A locked field shows the partner's value, which is the one that applies.
-  const value = <K extends keyof NotificationsData>(field: K): NotificationsData[K] =>
+  const value = <K extends Exclude<keyof NotificationsData, 'webhooks'>>(field: K): NotificationsData[K] =>
     isLocked(field) ? effective?.[field] : form.shown[field];
   const slackWebhookUrl = value('slackWebhookUrl');
   const slackChannel = value('slackChannel') ?? '';
-  const webhooks = value('webhooks') ?? [];
+  const addedWebhooks = form.shown.webhooks?.add ?? [];
+  const removedWebhooks = form.shown.webhooks?.remove ?? [];
+  const webhooks = isLocked('webhooks')
+    ? effective?.webhooks ?? []
+    : [...savedWebhooks.filter((entry) => !removedWebhooks.includes(entry)), ...addedWebhooks];
   const preferences = value('preferences') ?? {};
   // A stored channel may be any text (the partner types it), so keep it selectable.
   const channelChoices = slackChannel && !slackChannels.includes(slackChannel) ? [slackChannel, ...slackChannels] : slackChannels;
   const [newWebhook, setNewWebhook] = useState('');
+  // The list waits for a running save: an entry that is being stored must not be sent again.
+  const [saving, setSaving] = useState(false);
+  const webhooksFixed = isLocked('webhooks') || saving;
   useReportDirty(form.hasEdits || newWebhook.trim() !== '', onDirty);
 
   const handleAddWebhook = () => {
     if (!newWebhook.trim()) {
       return;
     }
-    form.edit({ webhooks: [...webhooks, newWebhook.trim()] });
+    form.edit({ webhooks: { add: [...addedWebhooks, newWebhook.trim()] } });
     setNewWebhook('');
   };
 
-  // Saved webhook URLs come back only as keyed markers. Sending a marker back
-  // keeps that saved entry and leaving it out removes it, so removal is just
-  // dropping the entry from the list.
+  // Saved webhook URLs come back only as keyed markers; a marker names the
+  // entry to remove. One that was only added here is dropped again.
   const handleRemoveWebhook = (index: number) => {
-    form.edit({ webhooks: webhooks.filter((_, i) => i !== index) });
+    const firstAdded = webhooks.length - addedWebhooks.length;
+    form.edit({ webhooks: index < firstAdded
+      ? { remove: [...removedWebhooks, webhooks[index]!] }
+      : { add: addedWebhooks.filter((_, i) => i !== index - firstAdded) } });
   };
 
-  const handleSave = () => form.save((changes) =>
-    // The partner can lock a field after it was edited here; its value applies then.
-    onSave?.(Object.fromEntries(Object.entries(changes).filter(([field]) => !isLocked(field)))));
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await form.save((changes) =>
+        // The partner can lock a field after it was edited here; its value applies then.
+        onSave?.(Object.fromEntries(Object.entries(changes).filter(([field]) => !isLocked(field)))));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const smtpFields = [
     { label: t('orgNotificationSettings.email.smtpHost'), field: 'smtpHost' },
@@ -293,7 +317,7 @@ export default function OrgNotificationSettings({
                 type="button"
                 data-testid="org-notifications-webhook-add"
                 onClick={handleAddWebhook}
-                disabled={isLocked('webhooks')}
+                disabled={webhooksFixed}
                 className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" />
@@ -314,7 +338,7 @@ export default function OrgNotificationSettings({
                     type="button"
                     data-testid="org-notifications-webhook-remove"
                     onClick={() => handleRemoveWebhook(index)}
-                    disabled={isLocked('webhooks')}
+                    disabled={webhooksFixed}
                     className="inline-flex items-center gap-1 text-muted-foreground transition hover:text-foreground disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

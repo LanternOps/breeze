@@ -58,7 +58,7 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
 
     fireEvent.click(screen.getAllByTestId('org-notifications-webhook-remove')[0]!);
     save();
-    expect(onSave).toHaveBeenLastCalledWith({ webhooks: [SAVED_B] });
+    expect(onSave).toHaveBeenLastCalledWith({ webhooks: { remove: [SAVED_A] } });
   });
 
   it('shows the Slack field as unset once a removal has been saved', () => {
@@ -100,7 +100,7 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ slackWebhookUrl: 'https://hooks.slack.example/new' }));
   });
 
-  it('lists saved webhooks without their URLs; removing one sends back only the markers of the rest', () => {
+  it('lists saved webhooks without their URLs; removing one sends only its marker', () => {
     const onSave = vi.fn();
     render(<OrgNotificationSettings notifications={savedNotifications} onSave={onSave} />);
 
@@ -118,7 +118,7 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     save();
 
     expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({
-      webhooks: [SAVED_B, 'https://hooks.example.com/new'],
+      webhooks: { remove: [SAVED_A], add: ['https://hooks.example.com/new'] },
     }));
   });
 
@@ -129,7 +129,7 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     fireEvent.change(screen.getByTestId('org-notifications-webhook-new'), { target: { value: 'https://c.example' } });
     fireEvent.click(screen.getByTestId('org-notifications-webhook-add'));
     save();
-    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ webhooks: [SAVED_A, SAVED_B, 'https://c.example'] }));
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ webhooks: { add: ['https://c.example'] } }));
 
     // The page re-reads the org after saving: the typed URL is now saved too.
     const savedC = '********:3333333333333333';
@@ -139,6 +139,37 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
 
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(screen.getAllByTestId('org-notifications-webhook-saved')).toHaveLength(3);
+  });
+
+  it('shows a webhook that someone else added meanwhile, and never sends it as removed (#15074)', () => {
+    const onSave = vi.fn();
+    const { rerender } = render(<OrgNotificationSettings notifications={savedNotifications} onSave={onSave} />);
+    fireEvent.click(screen.getAllByTestId('org-notifications-webhook-remove')[0]!);
+    const theirs = '********:4444444444444444';
+    rerender(<OrgNotificationSettings notifications={{ ...savedNotifications, webhooks: [SAVED_A, SAVED_B, theirs] }} onSave={onSave} />);
+    expect(screen.getAllByTestId('org-notifications-webhook-saved')).toHaveLength(2);
+    save();
+    expect(onSave).toHaveBeenLastCalledWith({ webhooks: { remove: [SAVED_A] } });
+  });
+
+  it('the list cannot be edited while a save runs, and nothing is unsaved when an added URL is dropped again', async () => {
+    let finish!: (ok: boolean) => void;
+    const onSave = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    render(<OrgNotificationSettings notifications={{ webhooks: [] }} onSave={onSave} />);
+    const add = (url: string) => {
+      fireEvent.change(screen.getByTestId('org-notifications-webhook-new'), { target: { value: url } });
+      fireEvent.click(screen.getByTestId('org-notifications-webhook-add'));
+    };
+    add('https://a.example');
+    fireEvent.click(screen.getByTestId('org-notifications-webhook-remove'));
+    save();
+    expect(onSave).not.toHaveBeenCalled();
+    add('https://a.example');
+    save();
+    expect(screen.getByTestId('org-notifications-webhook-add')).toBeDisabled();
+    expect(screen.getByTestId('org-notifications-webhook-remove')).toBeDisabled();
+    await act(async () => { finish(true); });
+    expect(screen.getByTestId('org-notifications-webhook-add')).toBeEnabled();
   });
 
   it('removes a webhook added in this session outright', () => {
@@ -152,7 +183,7 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     fireEvent.click(screen.getAllByTestId('org-notifications-webhook-remove')[0]!);
     save();
 
-    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ webhooks: ['https://b.example'] }));
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ webhooks: { add: ['https://b.example'] } }));
   });
 
   it('leaves partner-managed Slack and webhook fields out of the save', () => {

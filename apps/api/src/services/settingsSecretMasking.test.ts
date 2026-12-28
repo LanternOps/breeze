@@ -279,6 +279,22 @@ describe('notification channel secrets in settings', () => {
     }, stored)).toThrow(SettingsSecretInputError);
   });
 
+  it('applies an edit to the stored list, so an entry the page never saw stays (#15074)', () => {
+    const [maskedA] = maskedList([SEALED_A, SEALED_B]);
+    const next = restoreMaskedSettingsSecrets(
+      { notifications: { webhooks: { add: [EXTRA_A], remove: [maskedA] } } },
+      { notifications: { webhooks: [SEALED_A, SEALED_B, SEALED_C] } },
+    ) as { notifications: { webhooks: string[] } };
+    expect(next.notifications.webhooks).toEqual([SEALED_B, SEALED_C, EXTRA_A]);
+  });
+
+  it.each([
+    [{ remove: [EXTRA_A] }], [{ remove: [MASKED_SETTINGS_SECRET] }], [{ add: [MASKED_SETTINGS_SECRET] }],
+    [{ add: [SEALED_C] }], [{ add: EXTRA_A }], [{ add: [1] }],
+  ])('refuses the edit %j', (webhooks) => {
+    expect(() => restoreMaskedSettingsSecrets({ notifications: { webhooks } }, stored)).toThrow(SettingsSecretInputError);
+  });
+
   it('keeps the stored webhook list when the key is omitted from a present notifications object', () => {
     const next = restoreMaskedSettingsSecrets({ notifications: { slackChannel: '#ops' } }, stored) as {
       notifications: Record<string, unknown>;
