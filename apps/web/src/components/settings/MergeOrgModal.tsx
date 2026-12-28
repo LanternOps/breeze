@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from './organizationTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
-import { groupMergeTables } from '@/lib/orgMergeGroups';
+import { groupMergeTables, type MergeGroupCount } from '@/lib/orgMergeGroups';
 import { formatNumber } from '@/lib/i18n/format';
 import { Dialog } from '../shared/Dialog';
 import { ErrorState, StateRegion } from '../shared/states';
@@ -119,6 +120,19 @@ export function eligibleSurvivors(orgs: Organization[], loserOrg: Organization):
       org.type !== 'quick_support' &&
       (org.status === 'active' || org.status === 'trial'),
   );
+}
+
+/** "1,205 will move, 2 of them will not be kept; 6 will be permanently deleted" */
+function mergeOutcome(t: TFunction<'settings'>, { moves, notKept, stays, deleted }: MergeGroupCount): string {
+  const parts: string[] = [];
+  if (notKept > 0) {
+    parts.push(t('organizationsPage.merge.outcome.movesNotAll', { count: moves, records: formatNumber(moves), notKept: formatNumber(notKept) }));
+  } else if (moves > 0) {
+    parts.push(t('organizationsPage.merge.outcome.moves', { count: moves, records: formatNumber(moves) }));
+  }
+  if (stays > 0) parts.push(t('organizationsPage.merge.outcome.stays', { count: stays, records: formatNumber(stays) }));
+  if (deleted > 0) parts.push(t('organizationsPage.merge.outcome.deleted', { count: deleted, records: formatNumber(deleted) }));
+  return parts.join('; ');
 }
 
 function sumMergeResult(tables: Record<string, { moved: number; dropped: number }>): {
@@ -511,8 +525,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
                           <li key={row.group} data-testid={`org-merge-group-${row.group}`}>
                             {t('organizationsPage.merge.tableRowSummary', {
                               group: t(/* i18n-dynamic */ `organizationsPage.merge.groups.${row.group}`),
-                              records: formatNumber(row.records),
-                              notKept: formatNumber(row.notKept),
+                              outcome: mergeOutcome(t, row),
                             })}
                           </li>
                         ))}

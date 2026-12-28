@@ -10,7 +10,9 @@ export const MERGE_GROUPS = [
   'people',
   'tickets',
   'billing',
+  'assets',
   'documents',
+  'settings',
   'monitoring',
   'network',
   'software',
@@ -38,7 +40,9 @@ const RULES: ReadonlyArray<readonly [MergeGroup, RegExp]> = [
   ['network', /^(network_|topology_|discover|snmp_|learned_network|circuit|tunnel_)/],
   ['monitoring', /^(alert|monitor_|metric_|maintenance_windows|escalation_|notification_|log_|time_series|capacity_|connection_health|service_process_|hardware_alert)/],
   ['automation', /^(script|automation|flow|playbook_|config_policy_|configuration_policies|fleet_|onedrive_)/],
-  ['documents', /^(org_documents|report|executive_summaries|analytics_|trust_page|custom_field|manual_assets|asset_|saved_|organization_key_dates|tenant_variables)/],
+  ['assets', /^(manual_assets|asset_)/],
+  ['settings', /^(tenant_variables|custom_field|saved_)/],
+  ['documents', /^(org_documents|report|executive_summaries|analytics_|trust_page|organization_key_dates)/],
   ['sites', /^sites$/],
   ['devices', /^(device|agent_|endpoint_|remote_sessions|group_membership|diagnostic_access|installer_)/],
 ];
@@ -47,21 +51,38 @@ export function mergeGroupOf(table: string): MergeGroup {
   return RULES.find(([, pattern]) => pattern.test(table))?.[0] ?? 'other';
 }
 
+/** What the merge does with the records of one group. */
 export interface MergeGroupCount {
   group: MergeGroup;
-  records: number;
-  /** Records the merge does not carry over: they collide with one of the surviving organization, or are erased. */
+  /** Counted in the total the server names (`totalMovableRows`). */
+  moves: number;
+  /** Of `moves`: they collide with a record of the surviving organization, whose own is kept. */
   notKept: number;
+  /** Kept as evidence with the organization that is merged away. */
+  stays: number;
+  /** Erased together with the organization that is merged away. */
+  deleted: number;
+}
+
+/** The two policies whose records the server lists but leaves out of its total; every other one moves its records. */
+function outcomeOf(policy: string): 'moves' | 'stays' | 'deleted' {
+  if (policy === 'epoch-frozen') return 'stays';
+  if (policy === 'leave-for-erasure') return 'deleted';
+  return 'moves';
 }
 
 export function groupMergeTables(
-  tables: ReadonlyArray<{ table: string; loserRows: number; wouldDrop: number }>,
+  tables: ReadonlyArray<{ table: string; policy: string; loserRows: number; wouldDrop: number }>,
 ): MergeGroupCount[] {
   const sums = new Map<MergeGroup, MergeGroupCount>();
-  for (const { table, loserRows, wouldDrop } of tables) {
+  for (const { table, policy, loserRows, wouldDrop } of tables) {
     const group = mergeGroupOf(table);
-    const sum = sums.get(group) ?? { group, records: 0, notKept: 0 };
-    sums.set(group, { group, records: sum.records + loserRows, notKept: sum.notKept + wouldDrop });
+    const sum = sums.get(group) ?? { group, moves: 0, notKept: 0, stays: 0, deleted: 0 };
+    const outcome = outcomeOf(policy);
+    sum[outcome] += loserRows;
+    // For erased records the server repeats their number here: they are in `deleted` already.
+    if (outcome === 'moves') sum.notKept += wouldDrop;
+    sums.set(group, sum);
   }
   return MERGE_GROUPS.flatMap((group) => sums.get(group) ?? []);
 }
