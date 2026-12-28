@@ -1,3 +1,28 @@
 {
-  "details": "Dettagli"
+  "finding": "Minaccia",
+  "loadFailed": "Impossibile caricare la minaccia",
+  "goneTitle": "Questa minaccia non è qui",
+  "goneDescription": "Non esiste più oppure non è autorizzato a vederla.",
+  "path": "Percorso del file",
+  "process": "Processo",
+  "closed": "Chiusa",
+  "incident": "Incidente",
+  "openIncident": "Apri incidente",
+  "hasIncident": "Ha un incidente",
+  "techniques": "Tecniche (MITRE ATT&CK)",
+  "description": "Descrizione",
+  "recommendation": "Raccomandazione",
+  "lastActionFailed": "L’ultima azione non è riuscita",
+  "openVendor": "Apri in {{source}}",
+  "cannotAct": "Breeze non può intervenire sui rilevamenti di {{source}}. Lo gestisca in {{source}}.",
+  "actionsOff": "Le azioni EDR di Breeze sono disattivate. Gestisca il rilevamento in {{source}}.",
+  "moreDetails": "Regola, cronologia e minacce correlate",
+  "moreDetailsFailed": "Impossibile caricare la regola, la cronologia e le minacce correlate",
+  "sent": {
+    "quarantine": "Quarantena inviata",
+    "remove": "Rimozione inviata",
+    "restore": "Ripristino inviato",
+    "kill": "Arresto inviato",
+    "rollback": "Annullamento delle modifiche inviato"
+  }
 }

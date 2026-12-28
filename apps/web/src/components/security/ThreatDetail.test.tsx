@@ -71,6 +71,22 @@ beforeEach(() => {
 });
 
 describe('ThreatDetail', () => {
+  it('as a page has its heading, its actions and each part in a frame of its own', async () => {
+    route({
+      details: ok({ data: { threat: { ...quarantinedThreat, status: 'active' }, rule: yaraRule } }),
+      list: ok({ data: [quarantinedThreat], pagination: { total: 1 } }),
+    });
+    const { container } = render(<ThreatDetail threatId="t1" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Threat Detail' })).toBeInTheDocument();
+    const frames = [...container.querySelectorAll('.shadow-xs')];
+    expect(frames.map((frame) => frame.querySelector('h2, h3')?.textContent)).toEqual([
+      'Emotet', 'Timeline', 'Device Info', 'Detection rule', 'Related Threats',
+    ]);
+    for (const frame of frames) expect(frame).toHaveClass('rounded-lg', 'border', 'bg-card', 'p-6');
+    expect(screen.getByRole('button', { name: 'Quarantine' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+  });
+
   // #6685 -- status/severity rendered the raw lowercase enum value instead of
   // a human label.
   it('renders human-readable status and severity labels, not raw enum values', async () => {
