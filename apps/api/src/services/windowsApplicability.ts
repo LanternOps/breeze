@@ -84,17 +84,26 @@ export function parseMsrcWindowsProduct(productName: string, fixedVersion: strin
   return SERVER_PRODUCT.test(name) ? { family: 'server', buildMajor: fixed.buildMajor, arch: 'x64' } : null;
 }
 
-/** MSRC's `SubType`. Null: the build is not a build of Windows (a servicing stack update) or its meaning is not known. */
-export function windowsUpdateKind(subType: string | null): WindowsUpdateKind | null {
-  switch (subType) {
-    case 'Security Update':
-    case 'Monthly Rollup':
+/**
+ * MSRC's `SubType`, without spaces and case: the documents of 2023 to 2025 write
+ * the hotpatch as "SecurityHotpatchUpdate", "Security HotPatch Update" and
+ * "AzureHotpatch" too. `ignored`: the build is the version of the servicing
+ * stack, not of Windows. `unknown`: a value that is not in this list yet.
+ */
+export function windowsUpdateKind(subType: string | null): WindowsUpdateKind | 'ignored' | 'unknown' {
+  switch (subType?.toLowerCase().replace(/[^a-z]/g, '')) {
+    case 'securityupdate':
+    case 'monthlyrollup':
       return 'cumulative';
-    case 'Security Hotpatch Update':
-    case 'Security Only':
+    case 'securityhotpatchupdate':
+    case 'azurehotpatch':
+    case 'securityonly':
+    case 'standalonesecurityupdate':
       return 'standalone';
+    case 'servicingstackupdate':
+      return 'ignored';
     default:
-      return null;
+      return 'unknown';
   }
 }
 

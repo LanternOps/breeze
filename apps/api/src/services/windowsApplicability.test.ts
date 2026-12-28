@@ -48,10 +48,16 @@ describe('windowsUpdateKind', () => {
     ['Security Update', 'cumulative'],
     ['Security Hotpatch Update', 'standalone'],
     ['Security Only', 'standalone'],
+    // Other spellings in the documents of 2023 to 2025.
+    ['SecurityHotpatchUpdate', 'standalone'],
+    ['Security HotPatch Update', 'standalone'],
+    ['AzureHotpatch', 'standalone'],
+    ['Standalone Security Update', 'standalone'],
     // Its build is the version of the servicing stack, not of Windows.
-    ['Servicing Stack Update', null],
-    ['Something new', null],
-    [null, null],
+    ['Servicing Stack Update', 'ignored'],
+    ['ServicingStackUpdate', 'ignored'],
+    ['Something new', 'unknown'],
+    [null, 'unknown'],
   ])('%s -> %s', (subType, kind) => {
     expect(windowsUpdateKind(subType)).toBe(kind);
   });

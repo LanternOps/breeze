@@ -58,9 +58,12 @@ export default function NetworkChangeDetailModal({
   }, [event]);
 
   const linkPart = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const eventId = event?.id;
   useEffect(() => {
-    if (open && startAtLink && eventId) linkPart.current?.focus();
+    if (!open || !eventId) return;
+    // Not the asset link of the title, which comes first: Enter right after opening would leave the page.
+    (startAtLink ? linkPart : closeButton).current?.focus();
   }, [open, startAtLink, eventId]);
 
   const selectedDeviceLabel = useMemo(() => {
@@ -110,7 +113,11 @@ export default function NetworkChangeDetailModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold">{event.hostname || event.ipAddress}</h2>
+              <h2 className="text-lg font-semibold">
+                {event.assetId
+                  ? <EntityLink kind="networkDevice" id={event.assetId} name={event.hostname || event.ipAddress} />
+                  : event.hostname || event.ipAddress}
+              </h2>
               <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${typeInfo.color}`}>
                 {t(/* i18n-dynamic */ `networkEvents.type.${event.eventType}`)}
               </span>
@@ -133,6 +140,7 @@ export default function NetworkChangeDetailModal({
             </p>
           </div>
           <button
+            ref={closeButton}
             type="button"
             onClick={onClose}
             className="rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
