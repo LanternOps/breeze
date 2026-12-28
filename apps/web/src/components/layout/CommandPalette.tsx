@@ -679,7 +679,9 @@ export default function CommandPalette() {
   // Pages and settings results are built client-side (`paletteIndex`), gated
   // like the nav and matched instantly, so they never wait on (or depend on)
   // the server.
-  const { pageItems, settingsItems, settingsFirst } = useMemo(() => {
+  const { pageItems, settingsItems, settingsFirst } = useMemo<{ pageItems: CommandItem[]; settingsItems: CommandItem[]; settingsFirst: boolean }>(() => {
+    // Also while the server renders the header, where there is no location to read.
+    if (!trimmedQuery) return { pageItems: [], settingsItems: [], settingsFirst: false };
     const translate = (key: string, fallback: string) => t(/* i18n-dynamic */ key, { defaultValue: fallback }) as string;
     const found = searchPalette(trimmedQuery, gateCtx, translate, {
       // The open record's tabs. Read per search: the palette stays mounted while pages change.
