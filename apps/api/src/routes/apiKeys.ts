@@ -420,6 +420,7 @@ apiKeyRoutes.get(
         updatedAt: apiKeys.updatedAt,
         status: apiKeys.status,
         source: apiKeys.source,
+        principalType: apiKeys.principalType,
         mcpDomains: apiKeys.mcpDomains,
         mcpToolListMode: apiKeys.mcpToolListMode
       })
@@ -610,6 +611,7 @@ apiKeyRoutes.get(
         updatedAt: apiKeys.updatedAt,
         status: apiKeys.status,
         source: apiKeys.source,
+        principalType: apiKeys.principalType,
         mcpDomains: apiKeys.mcpDomains,
         mcpToolListMode: apiKeys.mcpToolListMode
       })
