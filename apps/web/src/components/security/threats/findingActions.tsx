@@ -7,6 +7,7 @@ import '@/lib/i18n';
 import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import type { ObjectAction } from '../../shared/list/types';
+import { Dialog } from '../../shared/Dialog';
 import { showToast } from '../../shared/Toast';
 import { ThreatActionDialog, threatActionLabel, type ThreatActionKind, type ThreatActionRequest } from '../ThreatActionDialog';
 import { useThreatRequests } from '../threatRequests';
@@ -24,7 +25,7 @@ export interface FindingActionsOptions {
 
 export interface FindingActions {
   actions: ObjectAction<FindingRow, string>[];
-  /** The open question; the page draws it once. */
+  /** The open question, or the whole of a result; the page draws it once. */
   dialog: ReactNode;
   /** The action that was sent for the finding and has not changed its state yet. */
   pendingOf(key: string): FindingActionName | null;
@@ -65,15 +66,19 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-function rememberSent(action: SentAction, rows: FindingRow[], { sent, refused }: SendResult) {
+/** Asked before the first request: a device can answer while the others still wait for theirs. */
+function wordsBefore(rows: FindingRow[]): ReadonlyMap<FindingKey, ReadonlySet<string>> {
+  return new Map(rows.map((row) => {
+    const shown = [...readers].flatMap((reader) => reader.current.rowOf(row.key) ?? []);
+    return [row.key, new Set([row, ...shown].map(wordOf))];
+  }));
+}
+
+function rememberSent(action: SentAction, words: ReadonlyMap<FindingKey, ReadonlySet<string>>, { sent, refused }: SendResult) {
   const next = new Map(sentEntries);
   const add = (key: FindingKey, unclear: boolean) => {
-    const words = new Set(rows.filter((row) => row.key === key).map(wordOf));
-    for (const reader of readers) {
-      const shown = reader.current.rowOf(key);
-      if (shown) words.add(wordOf(shown));
-    }
-    next.set(key, [...(next.get(key) ?? []).filter((entry) => entry.action !== action), { action, unclear, words }]);
+    const others = (next.get(key) ?? []).filter((entry) => entry.action !== action);
+    next.set(key, [...others, { action, unclear, words: words.get(key) ?? new Set() }]);
   };
   for (const key of sent) add(key, false);
   for (const { key, mayHaveHappened } of refused) if (mayHaveHappened) add(key, true);
@@ -89,6 +94,41 @@ interface Question {
   action: SentAction;
   rows: FindingRow[];
   selected: number;
+}
+
+/** All of a result, for one that a toast is too small for. */
+interface Report {
+  message: string;
+  groups: Array<[reason: string, names: string[]]>;
+  warnings: string[];
+}
+
+function ResultReport({ report, onClose }: { report: Report; onClose(): void }) {
+  const { t } = useTranslation('common');
+  return (
+    <Dialog open onClose={onClose} title={report.message} maxWidth="md" className="p-6">
+      <div data-testid="threat-action-report">
+        <h3 className="text-base font-semibold text-foreground">{report.message}</h3>
+        {/* Focusable, so that the keyboard can scroll it. */}
+        <div role="region" tabIndex={0} aria-label={report.message} className="mt-4 max-h-80 space-y-3 overflow-y-auto text-sm">
+          {report.groups.map(([reason, names]) => (
+            <section key={reason}>
+              <p className="font-medium wrap-break-word">{reason}</p>
+              <ul className="mt-1 space-y-1 text-muted-foreground">
+                {names.map((name, index) => <li key={index} className="wrap-break-word">{name}</li>)}
+              </ul>
+            </section>
+          ))}
+          {report.warnings.map((warning) => <p key={warning} className="wrap-break-word">{warning}</p>)}
+        </div>
+      </div>
+      <div className="mt-6 flex justify-end">
+        <button type="button" onClick={onClose} className="rounded-md border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted">
+          {t('actions.close')}
+        </button>
+      </div>
+    </Dialog>
+  );
 }
 
 function requestOf({ action, rows, selected }: Question): ThreatActionRequest {
@@ -118,6 +158,7 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
   const inFlight = useThreatRequests();
   const entries = useSyncExternalStore(subscribe, () => sentEntries, () => NONE_SENT);
   const [question, setQuestion] = useState<Question | null>(null);
+  const [report, setReport] = useState<Report | null>(null);
 
   const latest = useRef(options);
   latest.current = options;
@@ -132,10 +173,11 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
   }, []);
 
   // The source has answered: the finding stands differently now, and may come to stand as before.
+  // Not while another place still shows it as it was.
   useEffect(() => {
     const moved = (key: FindingKey, entry: SentEntry) => {
-      const row = latest.current.rowOf(key);
-      return row !== undefined && !entry.words.has(wordOf(row));
+      const shown = [...readers].flatMap((reader) => reader.current.rowOf(key) ?? []);
+      return shown.length > 0 && !shown.some((row) => entry.words.has(wordOf(row)));
     };
     if (![...sentEntries].some(([key, list]) => list.some((entry) => moved(key, entry)))) return;
     const kept = [...sentEntries].map(([key, list]) => [key, list.filter((entry) => !moved(key, entry))] as const);
@@ -167,19 +209,35 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
       const device = deviceDisplayLabel(row.device?.displayName, row.device?.hostname, t('security:threatActionDialog.unknownDevice'));
       return t('security:threatActionDialog.target', { threat: row.title, device });
     };
-    const byReason = new Map<string, FindingKey[]>();
-    for (const { key, reason } of [...refused, ...notSent]) byReason.set(reason, [...(byReason.get(reason) ?? []), key]);
-    const reasons = [...byReason].map(([reason, keys]) => {
-      const names = keys.slice(0, NAMES_SHOWN).map(nameOf).join(', ');
-      const more = keys.length - NAMES_SHOWN;
+    // Those that somebody has to look after come first: a toast shows only three lines.
+    const unclearFirst = [...refused.filter((each) => each.mayHaveHappened), ...refused.filter((each) => !each.mayHaveHappened), ...notSent];
+    const groups = new Map<string, string[]>();
+    for (const { key, reason } of unclearFirst) groups.set(reason, [...(groups.get(reason) ?? []), nameOf(key)]);
+    const lines = [...groups].map(([reason, all]) => {
+      const names = all.slice(0, NAMES_SHOWN).join(', ');
+      const more = all.length - NAMES_SHOWN;
       return `${reason} (${more > 0 ? t('common:list.bulkResult.namesMore', { names, more: formatNumber(more) }) : names})`;
     });
-    const detail = [...reasons, ...warnings].join(' · ');
-    const message = reasons.length === 0
+    const detail = [...lines, ...warnings].join(' · ');
+    const message = groups.size === 0
       ? t('threatActions:result.sent', { action: label, count: sent.length })
-      : t('threatActions:result.some', { action: label, sent: formatNumber(sent.length), total: formatNumber(rows.length) });
-    // What went wrong is not taken away before it is read.
-    showToast(detail === '' ? { type: 'success', message } : { type: 'warning', message, detail, duration: 0 });
+      : sent.length === 0
+        ? t('threatActions:result.none', { action: label, count: rows.length })
+        : t('threatActions:result.some', { action: label, sent: formatNumber(sent.length), total: formatNumber(rows.length) });
+    if (detail === '') {
+      showToast({ type: 'success', message });
+      return;
+    }
+    const whole: Report = { message, groups: [...groups], warnings };
+    const needsRoom = mounted.current && (unclearFirst.length > 1 || (lines.length > 0 && warnings.length > 0) || warnings.length > 1);
+    showToast({
+      type: 'warning',
+      message,
+      detail,
+      // What went wrong is not taken away before it is read.
+      duration: 0,
+      ...(needsRoom ? { action: { label: t('threatActions:result.showAll'), onClick: () => setReport(whole) } } : {}),
+    });
   };
 
   const send = async ({ action, rows }: Question) => {
@@ -190,17 +248,21 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
     });
     const heldKeys = new Set(held.map(({ key }) => key));
     const free = rows.filter((row) => !heldKeys.has(row.key));
+    const words = wordsBefore(free);
     try {
       const answer = await sendFindingAction(action, free);
       const result = { ...answer, notSent: [...held, ...answer.notSent] };
-      rememberSent(action, rows, result);
-      if (result.signedOut) return;
+      rememberSent(action, words, result);
+      // The sign-in redirect says the rest.
+      if (result.signedOut && result.sent.length + result.refused.length === 0) return;
       tell(action, rows, result);
     } catch (err) {
       console.error(`[threats] sending "${action}" failed`, err);
       showToast({ type: 'error', message: t('threatActions:send.failed') });
     }
+    // The drawer can be closed by now, and the list behind it still shows the rows.
     if (mounted.current) latest.current.onChanged();
+    else for (const reader of [...readers]) reader.current.onChanged();
   };
 
   const actions = ACTIONS.map((action): ObjectAction<FindingRow, string> => ({
@@ -236,15 +298,20 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
 
   return {
     actions,
-    dialog: question && (
-      <ThreatActionDialog
-        request={requestOf(question)}
-        onClose={() => setQuestion(null)}
-        onConfirm={() => {
-          setQuestion(null);
-          void send(question);
-        }}
-      />
+    dialog: (question || report) && (
+      <>
+        {report && <ResultReport report={report} onClose={() => setReport(null)} />}
+        {question && (
+          <ThreatActionDialog
+            request={requestOf(question)}
+            onClose={() => setQuestion(null)}
+            onConfirm={() => {
+              setQuestion(null);
+              void send(question);
+            }}
+          />
+        )}
+      </>
     ),
     pendingOf: (key) => {
       const row = options.rowOf(key);

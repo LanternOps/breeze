@@ -11,13 +11,16 @@
     "unmatched": "Breeze bu tehdidi bağlı SentinelOne hesabında bulamadı"
   },
   "held": {
-    "sent": "Bu istek zaten gönderildi",
+    "sent": "Zaten gönderildi. Cihazda bir şey değişmezse yeniden göndermek için sayfayı yenileyin.",
     "unclear": "Bu isteğe net bir yanıt gelmedi, bu yüzden gönderilmiş olabilir. Cihazı kontrol edin, ardından yeniden göndermek için sayfayı yenileyin."
   },
   "result": {
     "sent_one": "{{action}}: istek {{count}} tehdit için gönderildi",
     "sent_other": "{{action}}: istek {{count}} tehdit için gönderildi",
-    "some": "{{action}}: istek {{total}} tehditten {{sent}} tanesi için kabul edildi"
+    "some": "{{action}}: istek {{total}} tehditten {{sent}} tanesi için kabul edildi",
+    "none_one": "{{action}}: istek {{count}} tehdit için onaylanmadı",
+    "none_other": "{{action}}: istek {{count}} tehdit için onaylanmadı",
+    "showAll": "Tümünü göster"
   },
   "question": {
     "kill": {

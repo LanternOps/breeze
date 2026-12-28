@@ -17,6 +17,8 @@ const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/Toast', () => ({ showToast }));
 
 const calls: Call[] = [];
+/** `fetchWithAuth` renews the session after a 401: true sends again and gets no answer, false fails before that. */
+const replay = vi.hoisted(() => ({ after401: null as boolean | null }));
 /** The server: what it answers for a call. A thrown error is an answer that never came. */
 const server = vi.hoisted(() => ({ answer: (_call: unknown): unknown => undefined, beforeLeaving: null as Error | null }));
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -24,6 +26,11 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth: async (path: string, init: SendInit = {}) => {
     if (server.beforeLeaving) throw server.beforeLeaving;
     init.beforeSend?.();
+    if (replay.after401 !== null) {
+      init.onAnswer?.(401);
+      if (replay.after401) init.beforeSend?.();
+      throw new Error('no answer');
+    }
     const call: Call = { path, orgId: init.orgIdOverride, body: init.body ? JSON.parse(init.body) : null };
     calls.push(call);
     const res = (await server.answer(call)) as { status: number };
@@ -47,6 +54,7 @@ beforeEach(() => {
   calls.length = 0;
   flags.edr = true;
   server.beforeLeaving = null;
+  replay.after401 = null;
   showToast.mockReset();
   answer(fine);
 });
@@ -224,11 +232,8 @@ describe('what the server says', () => {
     expect(result.signedOut).toBe(true);
   });
 
-  it.each([
-    ['no answer', () => { throw new TypeError('Failed to fetch'); }],
-    ['an answer of a broken gateway', () => reply(502, null)],
-  ])('%s: says that it may have been sent, never that it was not', async (_name, to) => {
-    answer(to);
+  it('an answer of a broken gateway: says that it may have been sent, never that it was not', async () => {
+    answer(() => reply(502, null));
     const rows = [breeze(1), s1(2)];
     const result = await sendFindingAction('quarantine', rows);
     // One try each: it never sends again by itself.
@@ -237,6 +242,30 @@ describe('what the server says', () => {
       sent: [], notSent: [],
       refused: rows.map(({ key }) => ({ key, reason: expect.stringContaining('may have been sent'), mayHaveHappened: true })),
     });
+  });
+
+  it('no answer: that one may have been sent, and nothing after it is tried on a dead connection', async () => {
+    answer((call) => { if (calls.length === 2) throw new TypeError('Failed to fetch'); return fine(call); });
+    const rows = [breeze(1), breeze(2), breeze(3), s1(4)];
+    const result = await sendFindingAction('quarantine', rows);
+    expect(calls).toHaveLength(2);
+    expect(result).toEqual({
+      sent: [rows[0]!.key],
+      refused: [{ key: rows[1]!.key, reason: 'No answer came – the request may have been sent', mayHaveHappened: true }],
+      notSent: rows.slice(2).map(({ key }) => ({ key, reason: 'The request could not be sent. Try again in a moment.' })),
+    });
+  });
+
+  it.each([
+    ['the second one gets no answer: it may have been sent', true],
+    ['the session cannot be renewed: it was not sent', false],
+  ])('a 401 that is tried again with a new session, and %s', async (_name, again) => {
+    replay.after401 = again;
+    const row = breeze(1);
+    const result = await sendFindingAction('quarantine', [row]);
+    expect(result.refused.map(({ key }) => key)).toEqual(again ? [row.key] : []);
+    expect(result.notSent.map(({ key }) => key)).toEqual(again ? [] : [row.key]);
+    expect(result.signedOut).toBeUndefined();
   });
 
   it('a 5xx with a reason keeps it, and still may have been sent', async () => {

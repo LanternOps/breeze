@@ -169,6 +169,8 @@ export async function sendFindingAction(action: FindingActionName, rows: Finding
           if (err instanceof ActionError && err.status === 401) result.signedOut = true;
           notStarted();
         } else if (status === null) {
+          // The connection is gone: each further request would become as unclear.
+          stopped = true;
           unclear(i18n.t('threatActions:send.noAnswer'));
         } else {
           const reason = err instanceof Error ? err.message : i18n.t('threatActions:send.failed');

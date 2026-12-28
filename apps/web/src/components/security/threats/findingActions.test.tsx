@@ -268,7 +268,28 @@ describe('the result', () => {
     expect(showToast.mock.calls).toEqual([[{
       type: 'warning', duration: 0, message: 'Quarantine: request accepted for 1 of 4 threats',
       detail: 'Not yours (“Threat 2” on pc-02) · Not found (“Threat 3” on pc-03, “Threat 4” on pc-04) · No activity id',
+      action: { label: 'Show all', onClick: expect.any(Function) },
     }]]);
+  });
+
+  it('the toast holds three lines: those that may have been sent come first, and all of it opens beside it', async () => {
+    const rows = Array.from({ length: 7 }, (_, n) => breeze(n + 1));
+    send.mockResolvedValue({
+      sent: [], notSent: [], warnings: ['No activity id'],
+      refused: rows.map(({ key }, n) => (n === 6 ? { key, reason: 'Unclear', mayHaveHappened: true } : { key, reason: 'Not yours' })),
+    });
+    show(rows);
+    await ask('quarantine', rows.map(({ key }) => key));
+    await confirm();
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast.message).toBe('Quarantine: request not confirmed for 7 threats');
+    expect(toast.detail).toMatch(/^Unclear \(“Threat 7” on pc-07\) · Not yours \(.*“Threat 3” on pc-03 and 3 more\)/);
+    act(() => toast.action.onClick());
+    const report = screen.getByTestId('threat-action-report');
+    expect(within(report).getAllByRole('listitem').map((li) => li.textContent)).toEqual([7, 1, 2, 3, 4, 5, 6].map((n) => `“Threat ${n}” on pc-0${n}`));
+    expect(report).toHaveTextContent('No activity id');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('threat-action-report')).toBeNull();
   });
 
   it('a warning of the server is told although everything was sent', async () => {
@@ -308,6 +329,30 @@ describe('the result', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it('what was sent before the session ended is told', async () => {
+    const rows = [breeze(1), breeze(2)];
+    send.mockResolvedValue({ sent: [rows[0]!.key], refused: [], notSent: [{ key: rows[1]!.key, reason: 'x' }], signedOut: true });
+    show(rows);
+    await ask('quarantine', rows.map(({ key }) => key));
+    await confirm();
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('a drawer that is closed before the answer still has the list read again', async () => {
+    const row = breeze(1);
+    show([row]);
+    const drawerChanged = vi.fn();
+    let finish: (result: SendResult) => void = () => {};
+    send.mockImplementation(() => new Promise<SendResult>((resolve) => { finish = resolve; }));
+    const drawer = render(<Probe row={row} changed={drawerChanged} />);
+    await act(async () => { await probes.get(row)!.actions.find(({ id }) => id === 'quarantine')!.run({ mode: 'ids', ids: [row.key], facts: [] }); });
+    await confirm();
+    drawer.unmount();
+    await act(async () => finish({ sent: [row.key], refused: [], notSent: [] }));
+    expect(drawerChanged).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
   it('a failure nobody expected is told', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const row = breeze(1);
@@ -328,7 +373,7 @@ describe('not twice', () => {
     expect(hook.pendingOf(row.key)).toBeNull();
     await sendOne('quarantine', row);
     expect(hook.pendingOf(row.key)).toBe('quarantine');
-    expect(verdict('quarantine', row)).toEqual({ reason: 'This request was already sent' });
+    expect(verdict('quarantine', row)).toEqual({ reason: 'Already sent. If nothing changes on the device, reload the page to send it again.' });
     // The same state in a new read changes nothing.
     act(() => readAgain([breeze(1)]));
     expect(hook.pendingOf(row.key)).toBe('quarantine');
@@ -336,7 +381,7 @@ describe('not twice', () => {
     expect(hook.pendingOf(row.key)).toBeNull();
   });
 
-  it('an attempt that failed on the device can be repeated: the source has another word for it', async () => {
+  it('another word of the source ends it, also within one state', async () => {
     const row = breeze(1);
     show([row]);
     await sendOne('quarantine', row);
@@ -395,6 +440,26 @@ describe('not twice', () => {
     drawer.unmount();
   });
 
+  it('a state that a device reached while the batch still ran is not called sent', async () => {
+    const row = breeze(1);
+    let finish: (result: SendResult) => void = () => {};
+    send.mockImplementation(() => new Promise<SendResult>((resolve) => { finish = resolve; }));
+    show([row]);
+    await sendOne('quarantine', row);
+    act(() => readAgain([breeze(1, { state: 'contained' })]));
+    await act(async () => finish({ sent: [row.key], refused: [], notSent: [] }));
+    expect(hook.pendingOf(row.key)).toBeNull();
+  });
+
+  it('a newer read in the drawer does not free the older row of the list', async () => {
+    const row = s1(1);
+    show([row]);
+    await sendOne('kill', row);
+    const drawer = render(<Probe row={s1(1, { state: 'contained' })} />);
+    expect(verdict('kill', row)).not.toBe(true);
+    drawer.unmount();
+  });
+
   it('two open questions about one finding send once', async () => {
     const row = breeze(1);
     show([row]);
@@ -405,15 +470,15 @@ describe('not twice', () => {
     await act(async () => { fireEvent.click(first!); });
     await act(async () => { fireEvent.click(second!); });
     expect(send.mock.calls.filter(([, rows]) => (rows as FindingRow[]).length > 0)).toHaveLength(1);
-    expect(showToast.mock.calls[1]).toEqual([expect.objectContaining({ type: 'warning', message: 'Quarantine: request accepted for 0 of 1 threats' })]);
+    expect(showToast.mock.calls[1]).toEqual([expect.objectContaining({ type: 'warning', message: 'Quarantine: request not confirmed for 1 threat' })]);
     drawer.unmount();
   });
 });
 
 const probes = new Map<FindingRow, FindingActions>();
 /** A second place that offers the actions of one row, as the drawer does. */
-function Probe({ row }: { row: FindingRow }) {
-  const mine = useFindingActions({ rowOf: (key) => (key === row.key ? row : undefined), onChanged });
+function Probe({ row, changed = onChanged }: { row: FindingRow; changed?: () => void }) {
+  const mine = useFindingActions({ rowOf: (key) => (key === row.key ? row : undefined), onChanged: changed });
   probes.set(row, mine);
   return <>{mine.dialog}</>;
 }

@@ -11,13 +11,16 @@
     "unmatched": "Breeze did not find this threat in the connected SentinelOne account"
   },
   "held": {
-    "sent": "This request was already sent",
+    "sent": "Already sent. If nothing changes on the device, reload the page to send it again.",
     "unclear": "No clear answer came to this request, so it may have been sent. Check the device, then reload the page to send it again."
   },
   "result": {
     "sent_one": "{{action}}: request sent for {{count}} threat",
     "sent_other": "{{action}}: request sent for {{count}} threats",
-    "some": "{{action}}: request accepted for {{sent}} of {{total}} threats"
+    "some": "{{action}}: request accepted for {{sent}} of {{total}} threats",
+    "none_one": "{{action}}: request not confirmed for {{count}} threat",
+    "none_other": "{{action}}: request not confirmed for {{count}} threats",
+    "showAll": "Show all"
   },
   "question": {
     "kill": {

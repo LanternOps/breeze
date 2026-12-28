@@ -11,13 +11,16 @@
     "unmatched": "Breeze hat diese Bedrohung im verbundenen SentinelOne-Konto nicht gefunden"
   },
   "held": {
-    "sent": "Diese Anforderung wurde bereits gesendet",
+    "sent": "Bereits gesendet. Wenn sich auf dem Gerät nichts ändert, laden Sie die Seite neu, um es erneut zu senden.",
     "unclear": "Auf diese Anforderung kam keine klare Antwort, sie wurde möglicherweise gesendet. Prüfen Sie das Gerät und laden Sie dann die Seite neu, um sie erneut zu senden."
   },
   "result": {
     "sent_one": "{{action}}: Anforderung für {{count}} Bedrohung gesendet",
     "sent_other": "{{action}}: Anforderung für {{count}} Bedrohungen gesendet",
-    "some": "{{action}}: Anforderung für {{sent}} von {{total}} Bedrohungen angenommen"
+    "some": "{{action}}: Anforderung für {{sent}} von {{total}} Bedrohungen angenommen",
+    "none_one": "{{action}}: Anforderung für {{count}} Bedrohung nicht bestätigt",
+    "none_other": "{{action}}: Anforderung für {{count}} Bedrohungen nicht bestätigt",
+    "showAll": "Alle anzeigen"
   },
   "question": {
     "kill": {

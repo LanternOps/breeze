@@ -11,13 +11,16 @@
     "unmatched": "Breeze n’a pas trouvé cette menace dans le compte SentinelOne connecté"
   },
   "held": {
-    "sent": "Cette demande a déjà été envoyée",
+    "sent": "Déjà envoyé. Si rien ne change sur l’appareil, rechargez la page pour renvoyer la demande.",
     "unclear": "Aucune réponse claire n’est arrivée pour cette demande : elle a peut-être été envoyée. Vérifiez l’appareil, puis rechargez la page pour la renvoyer."
   },
   "result": {
     "sent_one": "{{action}} : demande envoyée pour {{count}} menace",
     "sent_other": "{{action}} : demande envoyée pour {{count}} menaces",
-    "some": "{{action}} : demande acceptée pour {{sent}} menaces sur {{total}}"
+    "some": "{{action}} : demande acceptée pour {{sent}} sur {{total}} menaces",
+    "none_one": "{{action}} : demande non confirmée pour {{count}} menace",
+    "none_other": "{{action}} : demande non confirmée pour {{count}} menaces",
+    "showAll": "Tout afficher"
   },
   "question": {
     "kill": {
