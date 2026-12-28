@@ -10,27 +10,37 @@ import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { useHashState } from '../../../lib/useHashState';
+import { replaceUrl } from '../../../lib/replaceUrl';
 import { fetchAllSites } from '../../../lib/fetchAllSites';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import {
   fleetHash,
   fleetQuery,
+  nextFleetSort,
+  SEARCH_MAX_LENGTH,
   INITIAL_FLEET_STATE,
+  parseFleetSort,
   readFleetHash,
   type FleetState,
 } from './fleetState';
 import type { FleetTimeDomainsResult, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 import { usePermissions } from '@/lib/permissions';
 import { PageHeader } from '../../shared/PageHeader';
+import { FilterToggle } from '../../shared/FilterToggle';
+import { SearchBox } from '../../shared/filter/SearchBox';
+import { deviceDisplayLabel } from '../../../lib/deviceDisplayLabel';
 import { useListSelection } from '../../shared/list/useListSelection';
 import DomainGroupView, { TimeRows } from './DomainGroupView';
 import TimeSyncActions from './TimeSyncActions';
 import { formatNumber } from '../../../lib/i18n/format';
 import { localDateInputValue } from '../../../lib/localDate';
 /** What a read gave, with the view it answers. */
-type Loaded =
+type Loaded = { filters: string } & (
   | { view: 'list'; result: FleetTimeResult }
-  | { view: 'domain'; result: FleetTimeDomainsResult };
+  | { view: 'domain'; result: FleetTimeDomainsResult }
+);
+// `aria-disabled`, never `disabled`: the pressed button keeps the focus while its page is read.
+const pagerButton = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const rowId = (row: FleetTimeRow) => row.deviceId;
 export default function FleetTimeSyncReport() {
   usePageHistory();
@@ -53,33 +63,46 @@ export default function FleetTimeSyncReport() {
     () => fleetQuery(state, currentOrgId).toString(),
     [state, currentOrgId],
   );
+  // All but the search, the order and the page. While only those change, the rows stay until the
+  // answer is here, so that the column or the button that was used keeps the focus.
+  const filters = useMemo(
+    () => `${refresh}|${state.view}|${fleetQuery({ ...state, q: '', sort: '', page: 1 }, currentOrgId).toString()}`,
+    [state, currentOrgId, refresh],
+  );
   const org = currentOrgId || state.orgId;
   const { view } = state;
   // The commands go through `POST /devices/:id/commands`.
   const canRunCommands = usePermissions().can('devices', 'execute');
   const isSelectable = useCallback(
     (row: FleetTimeRow): true | { reason: string } =>
-      row.view.state === 'reported' ? true : { reason: t('timeFleet.noData') },
+      row.status === 'decommissioned'
+        ? { reason: t('timeFleet.removedNoCommands') }
+        : row.view.state === 'reported' ? true : { reason: t('timeFleet.noData') },
     [t],
   );
   const selection = useListSelection<FleetTimeRow>({
     getRowId: rowId,
     isSelectable,
-    // Ticks survive paging; other filters or another organization show other devices,
+    // Ticks survive paging and sorting; other filters or another organization show other devices,
     // and a refresh can take a ticked device off the list.
     resetKey: useMemo(
-      () => `${refresh}|${fleetQuery({ ...state, page: 1 }, currentOrgId).toString()}`,
+      () => `${refresh}|${fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString()}`,
       [state, currentOrgId, refresh],
     ),
   });
-  const targets = [...selection.tickedRows().values()].map(({ row }) => ({ deviceId: row.deviceId, name: row.hostname }));
+  const targets = [...selection.tickedRows().values()].map(({ row }) => ({ deviceId: row.deviceId, name: deviceDisplayLabel(row.displayName, row.hostname) }));
   // The organization of the header; undefined until the store knows it.
   const previousOrg = useRef<string | null | undefined>(undefined);
-  const change = (patch: Partial<FleetState>) => {
-    // The address names its organization, so that its filters are not taken for those of another.
-    const next = { ...state, orgId: org, ...patch };
+  // Counts the switches: the search box starts anew at each, also without its unsent text.
+  const [switches, setSwitches] = useState(0);
+  const change = (patch: Partial<FleetState>, { inPlace = false } = {}) => {
+    // The address, not `state`: a search sends itself a moment after the last key, from an older render.
+    const address = readFleetHash(window.location.hash.replace(/^#/, ''));
+    // It names its organization, so that its filters are not taken for those of another.
+    const next = { ...address, orgId: previousOrg.current || address.orgId, ...patch };
     setState(next);
-    window.location.hash = fleetHash(next);
+    if (inPlace) replaceUrl(`${window.location.pathname}${window.location.search}#${fleetHash(next)}`);
+    else window.location.hash = fleetHash(next);
   };
   useEffect(() => {
     // Until the store is filled, "no organization" says nothing.
@@ -91,8 +114,9 @@ export default function FleetTimeSyncReport() {
     const address = readFleetHash(window.location.hash.replace(/^#/, ''));
     const foreign = !!currentOrgId && !!address.orgId && address.orgId !== currentOrgId;
     if (!switched && !foreign) return;
-    const next = { ...address, orgId: currentOrgId ?? '', siteId: '', domain: '', noDomain: '', page: 1 } as const;
+    const next = { ...address, orgId: currentOrgId ?? '', siteId: '', domain: '', noDomain: '', q: '', page: 1 } as const;
     setState(next);
+    setSwitches((n) => n + 1);
     // In place of the entry, or Back would bring the filters of the other organization back.
     window.history.replaceState(window.history.state, '', `#${fleetHash(next)}`);
     // `state.orgId`: Back and Forward can bring an address of another organization.
@@ -107,7 +131,7 @@ export default function FleetTimeSyncReport() {
     let active = true;
     setLoading(true);
     setError(false);
-    setLoaded(null);
+    setLoaded((shown) => (shown?.filters === filters ? shown : null));
     void (async () => {
       try {
         const response = await fetchWithAuth(`/time-status${view === 'domain' ? '/domains' : ''}?${query}`, {
@@ -115,9 +139,11 @@ export default function FleetTimeSyncReport() {
         });
         if (!response.ok) throw new Error('load failed');
         const result = await response.json();
-        if (active) setLoaded({ view, result } as Loaded);
+        if (active) setLoaded({ filters, view, result } as Loaded);
       } catch {
-        if (active) setError(true);
+        if (!active) return;
+        setLoaded(null);
+        setError(true);
       } finally {
         if (active) setLoading(false);
       }
@@ -126,7 +152,7 @@ export default function FleetTimeSyncReport() {
       active = false;
       controller.abort();
     };
-  }, [query, view, refresh]);
+  }, [query, view, filters]);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -161,10 +187,12 @@ export default function FleetTimeSyncReport() {
     rangeDays <= 400,
   );
   async function download(history: boolean) {
+    const askedFor = previousOrg.current;
     setExporting(true);
     setExportError(false);
     try {
-      const params = new URLSearchParams(query);
+      // The files hold devices, in the order of the list, also from the view of the domains.
+      const params = fleetQuery({ ...state, view: 'list' }, currentOrgId);
       params.delete('page');
       params.delete('limit');
       if (history) {
@@ -176,20 +204,36 @@ export default function FleetTimeSyncReport() {
       );
       if (!response.ok) throw new Error('export failed');
       const blob = await response.blob();
+      // The organization was switched meanwhile: the file would hold the devices of the former one.
+      if (previousOrg.current !== askedFor) return;
       downloadBlob(
         blob,
         history ? 'time-status-history.csv' : 'time-status.csv',
       );
     } catch {
-      setExportError(true);
+      if (previousOrg.current === askedFor) setExportError(true);
     } finally {
       setExporting(false);
     }
   }
+  const current = loaded?.filters === filters;
+  const atStart = state.page <= 1;
+  const atEnd = !loaded || loaded.result.page * loaded.result.limit >= loaded.result.total;
   return (
     <div className="space-y-4" data-testid="fleet-time-sync">
       <PageHeader title={t('timeFleet.title')} description={t('timeFleet.subtitle')} />
       <div className="flex flex-wrap items-end gap-3">
+        <div className="flex h-10 items-center rounded-md border bg-background px-3">
+          <SearchBox
+            key={switches}
+            value={state.q}
+            // In place: each pause while typing would add a Back step.
+            onChange={(q) => change({ q, page: 1 }, { inPlace: true })}
+            scope={t('timeFleet.searchPlaceholder')}
+            maxLength={SEARCH_MAX_LENGTH}
+            testId="time-search"
+          />
+        </div>
         <label className="text-sm">
           {t('timeFleet.view')}
           <select
@@ -250,6 +294,13 @@ export default function FleetTimeSyncReport() {
             ))}
           </select>
         </label>
+        <FilterToggle
+          label={t('devicesPage.listOptions.showRemoved')}
+          checked={state.removed === '1'}
+          onChange={(on) => change({ removed: on ? '1' : '', page: 1 })}
+          className="h-10"
+          data-testid="time-filter-removed"
+        />
         {/* The header chooses the organization; this is one that the address names. */}
         {!currentOrgId && state.orgId && (
           <p className="text-sm" data-testid="time-filter-org">
@@ -259,7 +310,7 @@ export default function FleetTimeSyncReport() {
               type="button"
               className="ml-2 rounded border border-border px-3 py-2"
               data-testid="time-clear-org"
-              onClick={() => change({ orgId: '', siteId: '', domain: '', noDomain: '', page: 1 })}
+              onClick={() => change({ orgId: '', siteId: '', domain: '', noDomain: '', q: '', page: 1 })}
             >
               {t('timeFleet.clearOrganization')}
             </button>
@@ -373,7 +424,7 @@ export default function FleetTimeSyncReport() {
         </div>
       )}
       {loading && (
-        <p role="status" data-testid="time-loading">
+        <p role="status" className={current ? 'sr-only' : undefined} data-testid="time-loading">
           {t('timeFleet.loading')}
         </p>
       )}
@@ -389,8 +440,8 @@ export default function FleetTimeSyncReport() {
           </button>
         </div>
       )}
-      {!loading && !error && loaded?.view === view && (
-        <>
+      {!error && loaded && current && (
+        <div className="space-y-4" data-testid="time-results" aria-busy={loading}>
           <p className="text-sm text-muted-foreground" data-testid="time-count">
             {loaded.view === 'list'
               ? t('timeFleet.count', { count: loaded.result.total })
@@ -399,10 +450,17 @@ export default function FleetTimeSyncReport() {
           {loaded.result.data.length === 0 ? (
             <p data-testid="time-empty">{t('timeFleet.empty')}</p>
           ) : loaded.view === 'list' ? (
-            <TimeRows rows={loaded.result.data} selection={canRunCommands ? selection : undefined} />
+            <TimeRows
+              rows={loaded.result.data}
+              selection={canRunCommands ? selection : undefined}
+              busy={loading}
+              sort={parseFleetSort(state.sort)}
+              onSort={(key) => change({ sort: nextFleetSort(state.sort, key), page: 1 })}
+            />
           ) : (
             <DomainGroupView
               domains={loaded.result.data}
+              busy={loading}
               // The other filters stay: they are in view above the list.
               devicesHref={({ orgId, domainDns }, health) =>
                 `#${fleetHash({
@@ -421,8 +479,9 @@ export default function FleetTimeSyncReport() {
             <button
               type="button"
               data-testid="time-previous"
-              disabled={state.page <= 1}
-              onClick={() => change({ page: state.page - 1 })}
+              className={pagerButton}
+              aria-disabled={loading || atStart}
+              onClick={() => { if (!loading && !atStart) change({ page: state.page - 1 }); }}
             >
               {t('timeFleet.previous')}
             </button>
@@ -430,13 +489,14 @@ export default function FleetTimeSyncReport() {
             <button
               type="button"
               data-testid="time-next"
-              disabled={loaded.result.page * loaded.result.limit >= loaded.result.total}
-              onClick={() => change({ page: state.page + 1 })}
+              className={pagerButton}
+              aria-disabled={loading || atEnd}
+              onClick={() => { if (!loading && !atEnd) change({ page: state.page + 1 }); }}
             >
               {t('timeFleet.next')}
             </button>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

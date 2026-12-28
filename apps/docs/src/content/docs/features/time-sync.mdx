@@ -73,21 +73,34 @@ alertable through its monitor.
 ## Evidence exports
 
 Open **Reports → Time Sync**, next to **Fleet Posture**, for the Windows fleet report. Filter by
-health, finding, role or site; the organization is the one chosen in the header. **By AD domain** lists the domains of all
+health, finding, role or site; the organization is the one chosen in the header. Search by
+display name or hostname, and select a column heading to sort by device, organization, health,
+role, time source or last report; select it again to turn the order round. Devices without a
+value, and devices with unknown health, stand last in both directions.
+
+Removed devices are left out of the list, the domains, the numbers and both exports. Turn on
+**Show removed devices** to include them. They are marked **Removed** in the list, and you
+cannot select them, because a removed device takes no commands.
+
+**By AD domain** lists the domains of all
 matching devices, not only of one page: worst health first, with the number of devices and
 the number for each health. Each number opens the list of exactly those devices. The devices
 of an organization that report no domain are one row, and the same domain name in two
 organizations is two rows. The time source is read from the domain's PDC emulator. A
 missing-PDC warning means no PDC is present in your accessible inventory; it may be
-unenrolled or outside your access. The PDC is looked up without the health, finding, role and
-site filters.
+unenrolled, outside your access or removed. The PDC is looked up without the search and the health,
+finding, role and site filters.
 
-**Export current CSV** includes all matching devices, not just the visible page.
+**Export current CSV** includes all matching devices, not just the visible page,
+in the order of the list. It names devices by hostname.
 Current expected timezone is recalculated from the site's current setting.
 **Export daily CSV** accepts an inclusive range of at most 400 UTC dates within the
-retained window, ending no later than today. Filters select the current device population;
+retained window, ending no later than today. The search and the filters select the current device population;
 the export then lists every requested day for each selected device. Days without a
 row have `evidence_state=gap`, an empty health value and `snapshot_count=0`.
+
+Removed devices are in the files only while **Show removed devices** is on. For evidence of a
+period in which a device was removed, turn it on before you export.
 
 Both exports begin with:
 
@@ -156,7 +169,7 @@ In a Windows device's **Info → Time** section:
 
 The fleet **Reports → Time Sync** page can resync selected devices or set each
 selected device to its own expected timezone. Tick the devices in the list; the
-selection holds over more than one page and is cleared when a filter changes or
+selection holds over more than one page and is cleared when the search or a filter changes or
 when you select **Refresh**, because the list can then hold other devices. Both
 commands take up to 500 devices at once, and **Set selected devices to their
 expected timezone** asks first, with the number of devices. The outcome list keeps a
