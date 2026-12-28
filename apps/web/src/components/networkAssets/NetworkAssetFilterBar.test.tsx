@@ -132,7 +132,12 @@ describe('a condition from a link', () => {
 
   it('names that are still being read are not called unknown', () => {
     open([where('site', 'equals', GONE)], { choices: { ...ONE_ORG, sites: [] }, namesState: 'loading' });
-    expect(byId('chip-site')).not.toHaveTextContent('Unknown');
+    expect(byId('chip-site')).toHaveTextContent('Loading…');
+  });
+
+  it('nor are names that could not be read', () => {
+    open([where('site', 'equals', GONE)], { choices: { ...ONE_ORG, sites: [] }, namesState: 'failed' });
+    expect(byId('chip-site')).toHaveTextContent('Name not available');
   });
 
   it('one the list cannot apply holds it, with the reason, until Clear', () => {
@@ -180,6 +185,7 @@ describe.each([['a wide window', 1280], ['390 px', 390]])('the network field at 
     type(editor, '10.0.0.0/99');
     expect(byId('chip-network-editor')).toHaveTextContent('"10.0.0.0/99": not a valid CIDR range or IP address');
     expect(byId('chip-network-apply')).toBeDisabled();
+    expect(editor.getByRole('textbox', { name: 'Subnet (CIDR)' })).toHaveAttribute('aria-invalid', 'true');
     expect(editor.getByLabelText('10.0.0.0/24')).toBeInTheDocument();
     type(editor, '10.0.0.0/8');
     expect(byId('chip-network-apply')).toBeEnabled();
@@ -208,6 +214,26 @@ describe.each([['a wide window', 1280], ['390 px', 390]])('the network field at 
     expect(applied()).toEqual([where('network', 'in', ['10.0.0.0/24'])]);
   });
 
+  it('ticking the range that is typed keeps it, once, and empties the box', () => {
+    open();
+    const editor = start();
+    type(editor, '10.1.0.0/16');
+    fireEvent.click(editor.getByLabelText('10.1.0.0/16'));
+    expect(editor.getByLabelText('10.1.0.0/16')).toBeChecked();
+    expect(editor.getByTestId('network-assets-filter-range')).toHaveValue('');
+    apply();
+    expect(applied()).toEqual([where('network', 'in', ['10.1.0.0/16'])]);
+  });
+
+  it('Escape leaves the filter as it was', () => {
+    open();
+    const editor = start();
+    type(editor, '10.7.0.0/16');
+    fireEvent.keyDown(editor.getByTestId('network-assets-filter-range'), { key: 'Escape' });
+    expect(applied()).toEqual([]);
+    expect(screen.queryByTestId('network-assets-filter-chip-network-editor')).toBeNull();
+  });
+
   it('a click outside keeps the typed range, as in every other field', async () => {
     open();
     type(start(), '10.7.0.0/16');
@@ -225,4 +251,47 @@ it('a typed range of a link stands in its editor and can be taken out', () => {
   fireEvent.click(editor.getByLabelText('10.0.0.0/24'));
   fireEvent.click(byId('chip-network-apply'));
   expect(applied()).toEqual([where('network', 'in', ['10.0.0.0/24'])]);
+});
+
+describe('the network field in Advanced', () => {
+  const panel = () => within(byId('advanced-panel'));
+  const boxes = () => panel().getAllByTestId('network-assets-filter-range');
+  const type = (box: HTMLElement, text: string) => fireEvent.change(box, { target: { value: text } });
+
+  it('applies a typed range once it can be read, and says why until then', () => {
+    open([where('network', 'in', ['none'])]);
+    fireEvent.click(byId('advanced'));
+    type(boxes()[0]!, '10.7.0.0/');
+    expect(byId('advanced-panel-held')).toHaveTextContent('"10.7.0.0/": not a valid CIDR range or IP address');
+    expect(applied()).toEqual([where('network', 'in', ['none'])]);
+    type(boxes()[0]!, '10.7.0.0/16');
+    expect(boxes()[0]).toHaveValue('10.7.0.0/16');
+    expect(applied()).toEqual([where('network', 'in', ['none', '10.7.0.0/16'])]);
+  });
+
+  it('a range that another control took off does not come back with the next choice', () => {
+    open([where('network', 'in', ['10.0.0.0/24'])]);
+    fireEvent.click(byId('advanced'));
+    type(boxes()[0]!, '10.7.0.0/16');
+    fireEvent.click(screen.getByRole('button', { name: 'Linked to a device' }));
+    fireEvent.click(screen.getByRole('button', { name: 'No address' }));
+    expect(boxes()[0]).toHaveValue('');
+    fireEvent.click(panel().getByLabelText('10.1.0.0/16'));
+    const network = applied().find((c) => 'field' in c && c.field === 'network') as FilterCondition;
+    expect(network.value).toEqual(['none', '10.1.0.0/16']);
+  });
+
+  it('the text of a removed row does not pass to the row that takes its place', () => {
+    const any: FilterConditionGroup = { operator: 'OR', conditions: [where('network', 'in', ['none']), where('network', 'in', ['10.0.0.0/24'])] };
+    window.location.hash = `filters=${encodeListFilter(any)}`;
+    render(<Page />);
+    fireEvent.click(byId('advanced'));
+    type(boxes()[0]!, '10.7.0.0/16');
+    // Both chips are of the network field; the first is the one typed into.
+    fireEvent.click(screen.getAllByTestId('network-assets-filter-chip-network-remove')[0]!);
+    expect(boxes()).toHaveLength(1);
+    expect(boxes()[0]).toHaveValue('');
+    fireEvent.click(panel().getByLabelText('10.1.0.0/16'));
+    expect(applied()).toEqual([where('network', 'in', ['10.0.0.0/24', '10.1.0.0/16'])]);
+  });
 });

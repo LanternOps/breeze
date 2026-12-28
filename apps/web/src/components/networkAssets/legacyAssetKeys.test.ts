@@ -160,6 +160,7 @@ const ASSETS: Sample[] = [
   sample('no-profile', { profileId: null, profileSubnets: [], ip: '192.168.9.9' }),
   sample('found-by-2', { profileId: P2!, profileSubnets: ['10.0.5.0/24', 'broken', '10.0.5.7'], ip: '10.0.5.7' }),
   sample('found-by-1-in-2', { ip: '10.0.5.9' }),
+  sample('outside-2', { profileId: P2!, profileSubnets: ['10.0.5.0/24'], ip: '172.16.9.9' }),
   sample('outside-both', { ip: '172.16.0.1' }),
   sample('snmp-online', { snmp: polled('online') }),
   sample('snmp-partial', { snmp: polled('warning') }),
@@ -247,8 +248,11 @@ describe('finds the assets it found before', () => {
     { 'assets.subnet': 'other', 'assets.profile': P2! },
     { 'assets.subnet': 'other', 'assets.profile': GONE! },
     { 'assets.status': 'pending', 'assets.type': 'nas', 'assets.subnet': '10.0.5.0/24' },
-  ])('Discovery %o', (old) => {
-    expect(ids(now(ASSETS, filterOf(DISCOVERY_LEGACY_KEYS, old)))).toEqual(ids(oldDiscovery(ASSETS, old)));
+  ])('Discovery %o', (old: Record<string, string>) => {
+    const found = ids(oldDiscovery(ASSETS, old));
+    // Only a profile that is gone finds nothing, as before.
+    expect(found.length > 0).toBe(old['assets.profile'] !== GONE);
+    expect(ids(now(ASSETS, filterOf(DISCOVERY_LEGACY_KEYS, old)))).toEqual(found);
   });
 
   it.each([...single(MONITORING), { state: 'attention', type: 'nas' }])('Monitoring %o', (old) => {
@@ -259,7 +263,7 @@ describe('finds the assets it found before', () => {
 
   it('the samples tell the networks apart', () => {
     const outside = (old: Record<string, string>) => ids(oldDiscovery(ASSETS, { 'assets.subnet': 'other', ...old }));
-    expect(outside({})).toEqual(['no-profile', 'outside-both']);
+    expect(outside({})).toEqual(['no-profile', 'outside-2', 'outside-both']);
     expect(outside({ 'assets.profile': P1! })).toEqual(['found-by-1-in-2', 'outside-both']);
   });
 });

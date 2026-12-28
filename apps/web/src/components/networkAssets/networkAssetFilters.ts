@@ -132,9 +132,10 @@ export function withHeldChoices(
   const conditions = filter ? conditionsIn(filter) : [];
   const nameless = (key: string): string => {
     if (names === 'loading') return t('common:states.loading');
+    if (names === 'failed') return key === 'profile' ? missingProfileName(names, t) : t('settings:aiUsagePage.personUnknown');
     if (key === 'organization') return t('monitoring:monitorFilters.ownerNotKnown');
     if (key === 'site') return t('common:filters.value.unknownSite');
-    return names === 'failed' ? missingProfileName(names, t) : t('networkAssets:filters.unknownProfile');
+    return t('networkAssets:filters.unknownProfile');
   };
   return fields.map((field) => {
     if (NETWORK_ASSET_FILTER_RULES[field.key as NetworkAssetFilterField]?.value !== 'id') return field;

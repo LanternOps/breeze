@@ -1,7 +1,7 @@
 // The shared filter bar with what the asset lists of Discovery and Monitoring
 // bring to it: the asset's own fields, with the choices of the summary.
 import '@/lib/i18n';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FilterCondition, FilterFieldDefinition } from '@breeze/shared';
 import type { ProfileNamesState } from '../discovery/profileNames';
@@ -23,23 +23,27 @@ export interface NetworkAssetFilterBarProps {
   /** The list's own rule for what it can apply; the same one its source carries. */
   supports: FilterSupports;
   choices: NetworkAssetFilterChoices;
-  /** Whether the choices were read. Until then a site or a profile without a name is not called unknown. */
+  /** Whether the choices were read. "Unknown" is said only of a site or a profile that is not in choices that were. */
   namesState?: ProfileNamesState;
 }
 
 /** The scanned ranges to choose from, and a box for any other range. The filter then holds a list. */
-function NetworkEditor({ field, condition, onChange }: {
+function NetworkEditor({ field, condition, supports, onChange }: {
   field: FilterFieldDefinition;
   condition: FilterCondition;
+  supports: FilterSupports;
   onChange(next: FilterCondition): void;
 }) {
-  const { t } = useTranslation('common');
-  const [typed, setTyped] = useState('');
-  /** The value the box holds in the list; null while it is empty or names one that was chosen already. */
-  const own = useRef<string | null>(null);
+  const { t } = useTranslation(['common', 'discovery']);
+  /** `added`: the box put its range into the list. It did not when that range was chosen already. */
+  const [box, setBox] = useState({ text: '', added: false });
   const values = [condition.value as unknown].flat().map(String).filter((v) => v !== '');
-  const chosen = values.filter((v) => v !== own.current);
+  // The list is the truth. A range that something else took out of it (a quick filter, a removed row) leaves the box too.
+  const typed = values.includes(box.text.trim()) ? box.text.trim() : null;
+  const text = typed === null ? '' : box.text;
+  const chosen = typed !== null && box.added ? values.filter((v) => v !== typed) : values;
   const put = (list: string[]) => onChange({ ...condition, operator: 'in', value: list });
+  const invalid = typed !== null && !supports({ operator: 'AND', conditions: [{ ...condition, operator: 'in', value: [typed] }] }).ok;
 
   return (
     <>
@@ -47,26 +51,31 @@ function NetworkEditor({ field, condition, onChange }: {
         field={{ ...field, enumLabels: { ...Object.fromEntries(values.map((v) => [v, v])), ...field.enumLabels } }}
         operator="in"
         value={chosen}
-        onChange={(next) => put([...(next as string[]), ...(own.current === null ? [] : [own.current])])}
+        onChange={(next) => {
+          const list = next as string[];
+          // Ticking the range in the box makes it a choice like the others.
+          if (typed !== null && list.includes(typed)) setBox({ text: '', added: false });
+          put(typed !== null && box.added && !list.includes(typed) ? [...list, typed] : list);
+        }}
       />
       {/* The list follows each key, so what is typed counts without a step of its own. */}
       <input
         type="text"
-        value={typed}
+        value={text}
         onChange={(event) => {
-          const text = event.target.value.trim();
-          setTyped(event.target.value);
-          own.current = text === '' || chosen.includes(text) ? null : text;
-          put(own.current === null ? chosen : [...chosen, own.current]);
+          const next = event.target.value.trim();
+          const added = next !== '' && !chosen.includes(next);
+          setBox({ text: event.target.value, added });
+          put(added ? [...chosen, next] : chosen);
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return;
           event.preventDefault();
-          own.current = null;
-          setTyped('');
+          setBox({ text: '', added: false });
         }}
-        placeholder={t('filters.value.enterValue')}
-        aria-label={field.label}
+        placeholder={t('discovery:networkBaselinesPanel.fields.subnetCidr')}
+        aria-label={t('discovery:networkBaselinesPanel.fields.subnetCidr')}
+        aria-invalid={invalid}
         data-testid={`${TEST_ID}-range`}
         className="w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       />
@@ -102,8 +111,10 @@ export default function NetworkAssetFilterBar({ state, supports, choices, namesS
   const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
     (field, condition, onChange) =>
       // The bar's own choices: while a range is typed the condition is refused, and the field it hands over has none left.
-      field.key === 'network' ? <NetworkEditor field={fields.find((f) => f.key === 'network')!} condition={condition} onChange={onChange} /> : undefined,
-    [fields],
+      field.key === 'network'
+        ? <NetworkEditor field={fields.find((f) => f.key === 'network')!} condition={condition} supports={supports} onChange={onChange} />
+        : undefined,
+    [fields, supports],
   );
 
   return (
