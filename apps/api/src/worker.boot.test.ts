@@ -80,7 +80,7 @@ const mocks = vi.hoisted(() => {
     declareExpectedConsumers: vi.fn<(input: DeclareExpectedConsumersInput) => void>(),
     consumersForInitializer: vi.fn((_name: string): readonly string[] => []),
     startRegisteredWorkers: vi.fn(
-      async (_role: string, hooks: { onResult: (n: string, ok: boolean, e?: unknown) => void }) => {
+      async (_role: string, hooks: { onResult: (n: string, ok: boolean, e?: unknown) => void; endProcess?: () => void }) => {
         hooks.onResult('fakeGlobalWorker', true);
       },
     ),
@@ -753,6 +753,19 @@ describe('worker.ts boot (#4086 Task 6)', () => {
     expect(mocks.clusterBus.stop).toHaveBeenCalledTimes(1);
     await waitFor(() => exitCalls.length > 0);
     expect(exitCalls).toEqual([0]);
+  });
+
+  it('ends itself through the same phases when recurring jobs cannot be registered again, with a failure code', async () => {
+    const worker = await importFreshWorker();
+    await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
+
+    mocks.startRegisteredWorkers.mock.calls[0]![1].endProcess!();
+    await waitFor(() => exitCalls.length > 0);
+
+    expect(mocks.shutdownPhaseCalls).toHaveLength(1);
+    expect(mocks.shutdownPhaseCalls[0]).toEqual(expect.arrayContaining(['drain', 'workers', 'redis', 'db']));
+    // Not 0, so that a supervisor that restarts only on failure starts it again.
+    expect(exitCalls).toEqual([1]);
   });
 
   it('a second SIGTERM during shutdown force-exits with 130', async () => {

@@ -51,6 +51,12 @@ describe('WakeStatusPanel', () => {
     m.toast.mockReset();
   });
 
+  it('each device opens its record', async () => {
+    load(page([row()]));
+    render(<WakeStatusPanel policyId="p1" />);
+    expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
+  });
+
   describe('a status that could not be read', () => {
     const fault = async () => ({ ok: false, status: 500, json: async () => ({}) });
     const EMPTY = 'No devices governed by this policy match.';

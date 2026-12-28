@@ -10,9 +10,9 @@ export const POWER_IDS: readonly DeviceRegistryActionId[] = ["reboot", "reboot-s
  * Destructive ones always come last, after a separator.
  */
 const MORE_ORDER: readonly DeviceRegistryActionId[] = [
-  "isolation", "run-script", "start-chat", "connect-desktop", "remote-tools", "refresh-inventory",
+  "isolation", "run-script", "start-chat", "send-message", "lock", "connect-desktop", "remote-tools", "refresh-inventory",
   "reboot", "reboot-safe-mode", "vendor-updates", "deploy-software", "install-homebrew", "clear-sessions",
-  "restart-agent", "move-org", "edit-details", "move-site", "maintenance-on", "maintenance-off",
+  "restart-agent", "move-org", "edit-details", "move-site", "add-to-group", "maintenance-on", "maintenance-off",
 ];
 const DESTRUCTIVE_ORDER: readonly DeviceRegistryActionId[] = ["force-reboot", "shutdown", "decommission", "permanent-delete"];
 

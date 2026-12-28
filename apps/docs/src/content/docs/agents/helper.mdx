@@ -723,7 +723,7 @@ On Windows, Assist gets its token only over IPC from the agent, and only in the 
 Assist enforces a rate limit of 30 messages per 60 seconds per device. Wait for the window to reset before sending another message. If multiple users share a device, they share the same rate limit.
 
 **AI chat returns "Unable to verify budget."**
-The organization's AI budget may be exhausted or the budget service is temporarily unavailable. Contact your IT administrator to check the org AI budget in **Settings > AI Configuration**.
+The organization's AI budget may be exhausted or the budget service is temporarily unavailable. Contact your IT administrator to check the org AI budget in **Organizations → (organization) → Settings → AI**.
 
 **Screenshot capture fails.**
 Screen capture requires display access. On Windows, DXGI requires Assist to be running in the user's desktop session (not Session 0). On Linux, Assist needs access to an X11 display; Wayland-only sessions cannot be captured yet -- the device page shows **Wayland Unsupported**, or, where XWayland is running, capture attaches to it and shows only X11 application windows (see [Supported Linux Distributions](/agents/installation/#supported-linux-distributions)). Check that `CanCapture` is `true` in the capabilities message logged at startup.

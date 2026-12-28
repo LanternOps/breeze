@@ -153,7 +153,7 @@ describe('DiscoveryProfileForm', () => {
       expect(screen.getByTestId('discovery-profile-site-move-notice')).toBeInTheDocument();
       const checkbox = screen.getByTestId('discovery-profile-move-assets');
       expect(checkbox).not.toBeChecked();
-      expect(await screen.findByText('Also move the 12 network devices this profile discovered to the new site')).toBeInTheDocument();
+      expect(await screen.findByText('Also move the 12 network assets this profile discovered to the new site')).toBeInTheDocument();
       expect(loadMovableAssetCount).toHaveBeenCalledTimes(1);
 
       // Unchecked by default: the site change alone never moves assets.
@@ -185,9 +185,9 @@ describe('DiscoveryProfileForm', () => {
 
       fireEvent.change(siteSelect(), { target: { value: 'site-2' } });
 
-      expect(screen.getByText('Also move the network devices this profile discovered to the new site')).toBeInTheDocument();
+      expect(screen.getByText('Also move the network assets this profile discovered to the new site')).toBeInTheDocument();
       await waitFor(() => expect(loadMovableAssetCount).toHaveBeenCalledTimes(1));
-      expect(screen.getByText('Also move the network devices this profile discovered to the new site')).toBeInTheDocument();
+      expect(screen.getByText('Also move the network assets this profile discovered to the new site')).toBeInTheDocument();
       expect(screen.getByTestId('discovery-profile-move-assets')).toBeInTheDocument();
     });
 
@@ -320,4 +320,13 @@ describe('DiscoveryProfileForm field labels (#12858)', () => {
       expect(screen.getByLabelText(name)).toBeInTheDocument();
     }
   });
+});
+
+it('keeps what was typed when the list of sites arrives later', () => {
+  const { rerender } = render(<DiscoveryProfileForm sites={[]} onSubmit={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Typed' } });
+  rerender(<DiscoveryProfileForm sites={[{ id: 'site-1', name: 'HQ' }]} onSubmit={vi.fn()} />);
+  expect(screen.getByLabelText('Profile name')).toHaveValue('Typed');
+  // The only site there is, is chosen.
+  expect(screen.getByLabelText('Site')).toHaveValue('site-1');
 });

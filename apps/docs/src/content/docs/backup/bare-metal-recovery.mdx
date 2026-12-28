@@ -36,7 +36,7 @@ This is the fully guided path. It needs a whole-machine snapshot that Breeze mar
 ### 1. Get the media
 
 <Steps>
-1. Open **Backup → Recovery Bootstrap**. The **Boot media** list shows the current release's `breeze-recovery-linux-amd64.iso` and `breeze-recovery-linux-arm64.iso` with their SHA-256 checksums. The same files are attached to each [GitHub release](https://github.com/LanternOps/breeze/releases) and served by your Breeze server at `/download/recovery-iso/linux/<arch>`.
+1. Open **Backup → Device Backup → Recovery Bootstrap**. The **Boot media** list shows the current release's `breeze-recovery-linux-amd64.iso` and `breeze-recovery-linux-arm64.iso` with their SHA-256 checksums. The same files are attached to each [GitHub release](https://github.com/LanternOps/breeze/releases) and served by your Breeze server at `/download/recovery-iso/linux/<arch>`.
 2. Write the ISO to a USB stick (`dd if=breeze-recovery-linux-amd64.iso of=/dev/sdX bs=4M status=progress`, Rufus in DD mode, or balenaEtcher), or attach it as a virtual DVD to a VM.
 3. Keep the media current. The server enforces a minimum media version at code exchange, so an ISO from an older release is refused with `This recovery media (vX) is older than the server requires (vY); download the current ISO.`
 </Steps>

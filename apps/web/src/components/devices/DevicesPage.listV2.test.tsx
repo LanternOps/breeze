@@ -541,9 +541,8 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(shortLabel).toHaveClass('xl:hidden');
     expect(fullLabel).toHaveClass('hidden', 'xl:inline');
     expect(fullLabel).not.toHaveClass('sm:inline');
-    const titleBlock = screen.getByTestId('devices-heading').parentElement!;
-    expect(titleBlock).toHaveClass('min-w-0', 'flex-1');
-    expect(importButton.parentElement).toHaveClass('shrink-0');
+    // PageHeader wraps the actions beside the title.
+    expect(importButton.parentElement).toHaveClass('flex-wrap');
   });
 
   // #14309: POST /devices/manual, POST /devices/network and both custom-field

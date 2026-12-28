@@ -31,7 +31,7 @@ Both connectors live in the organization's **Integrations** area as dedicated ca
 
     On save, Breeze makes a **live Directory API call** to confirm the key works and that domain-wide delegation is correctly authorized. The connection is only stored if that check succeeds.
 
-    Breeze repeats that check about every six hours (v0.124.0+). If Google later rejects the service account -- domain-wide delegation revoked, the admin account removed -- a **Verification failed** incident opens in the **Connection health** panel on **Integrations**; saving the connection again clears it. A rate limit or an outage at Google does not open one. See [Connection Health Checks](/features/notifications/#connection-health-checks).
+    Breeze repeats that check about every six hours (v0.124.0+). If Google later rejects the service account -- domain-wide delegation revoked, the admin account removed -- a **Verification failed** incident opens in the **Connection health** panel on **Settings → Integrations**; saving the connection again clears it. A rate limit or an outage at Google does not open one. See [Connection Health Checks](/features/notifications/#connection-health-checks).
   </TabItem>
   <TabItem label="Microsoft 365">
     To connect a Microsoft 365 tenant you provide:

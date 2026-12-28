@@ -3,6 +3,8 @@ import { AlertTriangle, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { EntityLink } from '../../shared/EntityLink';
 import { showToast } from '../../shared/Toast';
 import ReadFailed from '../../shared/ReadFailed';
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from '../../shared/states';
@@ -141,7 +143,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
   const attemptLabel = (a: NonNullable<WakeRow['lastAttempt']>) => {
     const base = t(/* i18n-dynamic */ `${PREFIX}.attempts.${a.outcome}`, { defaultValue: a.outcome });
     const withCode = a.refusalCode ? `${base} (${a.refusalCode})` : base;
-    return `${withCode} · ${new Date(a.at).toLocaleString()}`;
+    return `${withCode} · ${formatDateTime(a.at)}`;
   };
 
   return (
@@ -229,7 +231,9 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
                 const flagged = row.consecutiveTimeouts >= BLOCK_THRESHOLD;
                 return (
                   <tr key={row.deviceId} className="border-t align-top">
-                    <td className="py-2 pr-3 font-medium">{row.hostname}</td>
+                    <td className="py-2 pr-3 font-medium">
+                      <EntityLink kind="device" id={row.deviceId} name={row.hostname} />
+                    </td>
                     <td className="py-2 pr-3">{stateLabel(row.state)}</td>
                     <td className="py-2 pr-3 text-xs">
                       {row.reasonCodes.length === 0 ? '-' : row.reasonCodes.map(reasonLabel).join('; ')}

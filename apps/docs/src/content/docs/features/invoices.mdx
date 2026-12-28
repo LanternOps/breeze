@@ -7,11 +7,11 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Breeze's invoice engine turns the work you already track -- catalog items, time entries, and parts -- into invoices you can issue, send, and collect on without leaving the platform. Open **Billing → Invoices** to get started.
+Breeze's invoice engine turns the work you already track -- catalog items, time entries, and parts -- into invoices you can issue, send, and collect on without leaving the platform. Open **Service & Billing → Invoices** to get started.
 
 Invoices are **partner-scoped**: you can invoice any of your customer organizations from one place.
 
-The Billing section, including Invoices, is only available when the **Service Management** module is enabled for your account; see [Service Management mode](/reference/partner-management/#service-management-mode).
+The **Service & Billing** area, including Invoices, is only available when the **Service Management** module is enabled for your account; see [Service Management mode](/reference/partner-management/#service-management-mode).
 
 ## The Invoice List
 
@@ -31,7 +31,7 @@ The list shows every invoice with its number, organization, status, issue and du
 ## Creating an Invoice
 
 <Steps>
-1. Go to **Billing → Invoices** and click **New invoice**.
+1. Go to **Service & Billing → Invoices** and click **New invoice**.
 2. Choose **Assemble from work** to pull in tracked time and parts, or **Blank invoice** to start empty.
 3. Select the customer organization the invoice is for.
 4. When assembling from work, choose the draft's **Currency**. **Organization default** uses the currency the organization bills in today; pick an explicit currency only when you need to bill work that was priced in a currency the organization no longer uses.
@@ -143,7 +143,7 @@ When an invoice is created from an accepted [quote](/features/quotes/) that requ
 
 ## Per-Organization Tax & Billing Address
 
-Each customer organization has a **Billing** tab (**Settings → Organizations → [organization] → Billing**) that holds the details Breeze prints on and calculates for that customer's invoices:
+Each customer organization has a **Billing** tab (**Organizations → [organization] → Settings → Billing**) that holds the details Breeze prints on and calculates for that customer's invoices:
 
 - **Tax ID**, a **tax-exempt** flag, and a per-organization **tax rate**. When a rate is set here it applies to that customer's invoices; otherwise Breeze falls back to your partner default tax rate (**Settings → Billing**).
 - The **billing contact** — shown here, but managed in the organization's **Contacts** tab: it is the organization-level contact with the **Billing** role. Quotes and invoices are emailed to that contact by default (you can change the recipients on each send). If no contact has the role, nothing is emailed until one does.
@@ -190,7 +190,7 @@ Actions run per-item in isolation, so partial success is possible -- the bar rep
 
 ## Permissions
 
-Invoice access is governed by role permissions: viewing requires invoice read access, creating and editing drafts requires invoice write access, and issuing, sending, voiding, and recording payments require invoice send access. Assign these through **Settings → Users & Roles**.
+Invoice access is governed by role permissions: viewing requires invoice read access, creating and editing drafts requires invoice write access, and issuing, sending, voiding, and recording payments require invoice send access. Assign these through **Settings → Roles**.
 
 ## Related
 

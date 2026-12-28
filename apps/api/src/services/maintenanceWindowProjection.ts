@@ -76,7 +76,7 @@ type ProjectableMaintenanceSettings = Pick<
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Minutes east of UTC for `tz` at `instant`, via the same Intl rendering `maintenanceWallClock` uses. */
-function zoneOffsetMs(instant: Date, tz: string): number {
+export function zoneOffsetMs(instant: Date, tz: string): number {
   // `maintenanceWallClock` renders in UTC field space, so its epoch value IS
   // the wall digits read as UTC.
   return maintenanceWallClock(instant, tz).getTime() - instant.getTime();
@@ -177,7 +177,7 @@ export interface MaintenanceScheduleDescription {
   summary: string;
 }
 
-function isValidTimeZone(tz: string): boolean {
+export function isValidTimeZone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
     return true;
