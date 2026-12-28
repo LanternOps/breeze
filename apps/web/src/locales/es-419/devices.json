@@ -4389,6 +4389,8 @@
     "addTitle": "Agregar activo manual",
     "editTitle": "Editar activo manual",
     "cancel": "Cancelar",
+    "viewTitle": "Activo manual",
+    "close": "Cerrar",
     "create": "Crear",
     "save": "Guardar",
     "unlink": "Desvincular",
