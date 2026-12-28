@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import UserRiskPage from './UserRiskPage';
@@ -6,6 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
 const showToast = vi.fn();
+// The open person is in the address: each test starts without one.
+beforeEach(() => window.history.replaceState(null, '', '/security/user-risk'));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -108,6 +110,7 @@ function routeFetch(cfg: {
   scores?: Array<'ok' | 'fail' | 'empty'>;
   detail?: Array<'ok' | 'fail'>;
   save?: 'ok' | 'fail';
+  bands?: Record<string, number>;
 } = {}) {
   const flags = cfg.flags ?? true;
   const scoresQ = [...(cfg.scores ?? [])];
@@ -120,6 +123,8 @@ function routeFetch(cfg: {
       const okSave = cfg.save !== 'fail';
       return Promise.resolve(response(okSave ? { success: true } : { error: 'boom' }, okSave));
     }
+    // The bands' counts.
+    if (url.includes('/user-risk/scores?limit=1&')) return Promise.resolve(response({ data: [], pagination: { total: cfg.bands?.[/minScore=(\d+)/.exec(url)![1]!] } }));
     if (url.includes('/user-risk/scores')) {
       const s = nextOr(scoresQ, 'ok');
       if (s === 'fail') return Promise.resolve(response({ error: 'down' }, false, 500));
@@ -243,7 +248,7 @@ describe('UserRiskPage', () => {
     const routed = fetchWithAuthMock.getMockImplementation()!;
     let scoreCalls = 0;
     fetchWithAuthMock.mockImplementation((url: string, ...rest: unknown[]) => {
-      if (typeof url === 'string' && url.includes('/user-risk/scores')) {
+      if (typeof url === 'string' && url.includes('/user-risk/scores?limit=25')) {
         scoreCalls += 1;
         // The post-save refresh never resolves, so we observe the in-flight state.
         if (scoreCalls >= 2) return new Promise<Response>(() => {});
@@ -265,7 +270,7 @@ describe('UserRiskPage', () => {
     const routed = fetchWithAuthMock.getMockImplementation()!;
     let scoreCalls = 0;
     fetchWithAuthMock.mockImplementation((url: string, ...rest: unknown[]) => {
-      if (typeof url === 'string' && url.includes('/user-risk/scores')) {
+      if (typeof url === 'string' && url.includes('/user-risk/scores?limit=25')) {
         scoreCalls += 1;
         if (scoreCalls >= 2) return new Promise<Response>(() => {});
       }
@@ -287,7 +292,7 @@ describe('UserRiskPage', () => {
     const routed = fetchWithAuthMock.getMockImplementation()!;
     let scoreCalls = 0;
     fetchWithAuthMock.mockImplementation((url: string, ...rest: unknown[]) => {
-      if (typeof url === 'string' && url.includes('/user-risk/scores')) {
+      if (typeof url === 'string' && url.includes('/user-risk/scores?limit=25')) {
         scoreCalls += 1;
         if (scoreCalls >= 2) return Promise.resolve(response({ error: 'down' }, false, 500));
       }
@@ -520,5 +525,116 @@ describe('UserRiskPage shows one person at a time (F1)', () => {
     expect(heading()).toHaveTextContent('Bob Builder');
     expect(JSON.parse(String((fetchWithAuthMock.mock.calls.find(([u]) => String(u).includes('/feedback'))![1] as RequestInit).body)))
       .toEqual({ orgId: ORG, outcome: 'true_positive', score: 88 });
+  });
+});
+
+describe('UserRiskPage as a list of people', () => {
+  const ORG = scorePayload.data[0]!.orgId;
+  const ALICE = scorePayload.data[0]!.userId;
+  const BOB = '00000000-0000-4000-8000-000000000020';
+  const person = (over: Record<string, unknown>) => ({ ...scorePayload.data[0], ...over });
+  const events = (n: number) => Array.from({ length: n }, (_, i) => ({ ...detailPayload.data.recentEvents[0], id: `e${i}`, description: `Event ${i}` }));
+  const reads = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/user-risk/scores?limit=25'));
+  let held: Record<string, (r: Response) => void> = {};
+
+  function serve({ eventCount = 1, hold }: { eventCount?: number; hold?: string } = {}) {
+    held = {};
+    fetchWithAuthMock.mockImplementation((url: string) => {
+      if (url.includes('/config/ml-feature-flags')) return Promise.resolve(response(flagsPayload(true)));
+      if (url.includes('/user-risk/evaluation')) return Promise.resolve(response(evaluationPayload));
+      if (url.includes('limit=1&')) return Promise.resolve(response({ data: [], pagination: { total: ({ 85: 3, 70: 12, 50: 45 } as Record<string, number>)[/minScore=(\d+)/.exec(url)![1]!] } }));
+      if (url.includes('/user-risk/scores')) {
+        const search = new URL(url, 'http://x').searchParams.get('search');
+        const rows = search ? [person({ userId: BOB, userName: `Found ${search}` })] : [person({}), person({ userId: BOB, userName: 'Bob Builder' })];
+        const answer = response({ data: rows, pagination: { total: search ? 1 : 60, page: 1, limit: 25, totalPages: search ? 1 : 3 } });
+        return search !== null && search === hold ? new Promise<Response>((resolve) => { held[search] = () => resolve(answer); }) : Promise.resolve(answer);
+      }
+      const id = /\/user-risk\/users\/([^/?]+)/.exec(url)![1];
+      return Promise.resolve(response({ data: {
+        ...detailPayload.data,
+        user: { id, name: id === ALICE ? 'Alice Admin' : 'Bob Builder', email: 'x@example.com' },
+        recentEvents: events(eventCount),
+      } }));
+    });
+  }
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    window.history.replaceState(null, '', '/security/user-risk');
+    useOrgStore.setState({ currentOrgId: null, organizations: [{ id: ORG, name: 'Alpha Org' }] } as never);
+  });
+
+  it('says how many there are and leads to the next page', async () => {
+    serve();
+    render(<UserRiskPage />);
+    expect(await screen.findByTestId('user-risk-pager')).toHaveTextContent('60');
+    fireEvent.click(within(screen.getByTestId('user-risk-pager')).getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(reads().at(-1)).toContain('page=2'));
+    expect(window.location.hash).toBe('#page=2');
+  });
+
+  it('each tile opens the people it counts', async () => {
+    serve();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(screen.getByTestId('user-risk-band-70')).toHaveTextContent('Score 70 to 8412'));
+    expect(screen.getByTestId('user-risk-band-85')).toHaveTextContent('Score 85 to 1003');
+    expect(screen.getByTestId('user-risk-band-50')).toHaveTextContent('Score 50 to 6945');
+    fireEvent.click(screen.getByTestId('user-risk-band-70').closest('a')!);
+    await waitFor(() => expect(reads().at(-1)).toBe('/user-risk/scores?limit=25&minScore=70&maxScore=84'));
+    // The same bounds as the number was counted with.
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/user-risk/scores?limit=1&minScore=70&maxScore=84');
+  });
+
+  it('searches on the server, keeps the search in the address, and never shows an older answer over a newer one', async () => {
+    serve({ hold: 'slow' });
+    render(<UserRiskPage />);
+    const box = await screen.findByTestId('user-risk-search');
+    fireEvent.change(box, { target: { value: 'slow' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(held.slow).toBeDefined());
+    fireEvent.change(box, { target: { value: 'quick' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(await screen.findByText('Found quick')).toBeInTheDocument();
+    await act(async () => held.slow!(undefined as never));
+    expect(screen.getByText('Found quick')).toBeInTheDocument();
+    expect(screen.queryByText('Found slow')).toBeNull();
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('q')).toBe('quick');
+  });
+
+  it('names the organization of each person while all are in view, and leads to the user', async () => {
+    serve();
+    render(<UserRiskPage />);
+    expect(await screen.findByTestId(`user-risk-org-${BOB}`)).toHaveTextContent('Alpha Org');
+    expect(await screen.findByRole('link', { name: 'Alice Admin' })).toHaveAttribute('href', `/settings/users#${ALICE}`);
+  });
+
+  it('opens the person of a link, also one who is not on the page of the list', async () => {
+    const OTHER = '00000000-0000-4000-8000-000000000099';
+    window.history.replaceState(null, '', `/security/user-risk#user=${encodeURIComponent(`${ORG}:${OTHER}`)}`);
+    serve();
+    render(<UserRiskPage />);
+    expect(await screen.findByRole('link', { name: 'Bob Builder' })).toHaveAttribute('href', `/settings/users#${OTHER}`);
+    fireEvent.click(screen.getByRole('button', { name: /Alice Admin/ }));
+    expect(await screen.findByRole('link', { name: 'Alice Admin' })).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('user')).toBe(`${ORG}:${ALICE}`);
+  });
+
+  it('says that the evidence is cut, and shows all of it', async () => {
+    serve({ eventCount: 9 });
+    render(<UserRiskPage />);
+    expect(await screen.findByTestId('user-risk-events-shown')).toHaveTextContent('6 of 9 events shown.');
+    expect(screen.queryByText('Event 8')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getByText('Event 8')).toBeInTheDocument();
+    expect(screen.getByTestId('user-risk-events-shown')).toHaveTextContent('9 of 9 events shown.');
+  });
+
+  it('writes severities and events as words', async () => {
+    serve();
+    render(<UserRiskPage />);
+    expect(await screen.findByText('Many failed sign-ins')).toBeInTheDocument();
+    expect(screen.queryByText('auth_failure_burst')).toBeNull();
+    expect(screen.getByText('Critical 88')).toBeInTheDocument();
+    expect(screen.getByText('High')).toBeInTheDocument();
   });
 });

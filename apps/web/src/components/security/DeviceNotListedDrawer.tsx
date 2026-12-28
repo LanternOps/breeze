@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import { Drawer } from "../shared/Drawer";
 import { entityHref } from "../shared/EntityLink";
 
@@ -9,7 +10,7 @@ export default function DeviceNotListedDrawer({ deviceId, title, onClose }: { de
   return (
     <Drawer open onClose={onClose} title={title} dataTestId="security-details-not-listed">
       <p className="text-sm text-muted-foreground">{t("securityDeviceList.detailsNotListed")}</p>
-      <a href={entityHref("device", deviceId)} className="mt-3 inline-block text-sm text-primary hover:underline">
+      <a href={entityHref("device", deviceId)} onClick={(event) => claimSamePageHashClick(event)} className="mt-3 inline-block text-sm text-primary hover:underline">
         {t("securityDeviceList.openDevice")}
       </a>
     </Drawer>
