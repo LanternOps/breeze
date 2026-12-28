@@ -107,7 +107,8 @@ export default function AiUsageSessions({ first, flaggedOnly }: { first: Session
 
   return (
     <>
-      {people.error && (
+      {/* After a refusal Retry cannot help: the names then read "Name not available". */}
+      {people.error && people.error.kind !== 'forbidden' && (
         <div className="px-4 pt-3">
           <ReadFailed message={t('aiUsagePage.peopleLoadFailed')} onRetry={people.reload} testId="ai-usage-people-failed" />
         </div>
