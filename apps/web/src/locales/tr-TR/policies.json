@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Sunucudan geçersiz bir yanıt alındı.",
       "breezeDefaults": "Breeze Varsayılanlar",
       "howDevicesBehaveOutOfTheBox": "Cihazların herhangi bir yapılandırma ilkesi atanmadan kutudan çıktığı haliyle nasıl davrandığı. Bunlar salt okunurdur; herhangi birini geçersiz kılmak için bir politika oluşturun.",
+      "searchFeatures": "Özellik ara",
+      "features": "özellikler",
       "createOverridePolicy": "Geçersiz kılma politikası oluştur",
       "activeDefault": "Etkin varsayılan",
+      "offByDefault": "Varsayılan olarak kapalı",
       "notEnforced": "Zorunlu değil"
     },
     "complianceStatusTab": {
@@ -89,9 +92,6 @@
       "archived2": "Arşivlendi",
       "features": "Özellikler",
       "noPoliciesYet": "Henüz yapılandırma politikası yok. Bir tane oluşturun, ardından nereye uygulanacağını seçin.",
-      "page": "Sayfa",
-      "of2": "arasında",
-      "itsOwningOrganization": "kendi sahibi kuruluş",
       "rangeSummary": "{{from}}-{{to}} / {{total}} politika",
       "deviceCountsFailed": "Politika başına cihaz sayısı okunamadı.",
       "organizationFilterLabel": "Kuruluş",
@@ -100,8 +100,12 @@
       "inheritsBadge": "Devralıyor",
       "statusFilterLabel": "Durum",
       "appliesToHeader": "Uygulandığı yer",
-      "managedByOrganization": "Yöneten: {{organization}}",
+      "managedByHeader": "Yöneten",
+      "managedByYourMsp": "MSP’niz",
       "notAppliedChip": "Uygulanmıyor",
+      "moreActionsFor": "{{name}} için diğer işlemler",
+      "openToActivate": "Etkinleştirmek için aç",
+      "openToActivateHint": "Henüz hiçbir yere uygulanmıyor. Sayfasında nereye uygulanacağını seçin, ardından etkinleştirin.",
       "inUseChip_one": "{{count}} politika aracılığıyla kullanımda",
       "inUseChip_other": "{{count}} politika aracılığıyla kullanımda"
     },
@@ -116,10 +120,6 @@
       "newPolicy": "Yeni Politika",
       "totalPolicies": "Toplam Politikalar",
       "deletePolicy": "Politikayı Sil",
-      "areYouSureYouWantToDelete": "Silmek istediğinizden emin misiniz?",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Bu aynı zamanda tüm özellik bağlantılarını ve atamalarını da kaldıracaktır. Bu eylem geri alınamaz.",
-      "delete": "sil",
-      "deleting": "Siliniyor...",
       "deleteBlockedByChildren": "Önce bundan devralan politikaları silin:"
     },
     "featureTabs": {
@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Uyumsuzluğu otomatik olarak düzeltin.",
         "exact": "= (tam)",
         "minimum": ">= (minimum)",
-        "above": "> (yukarıda)",
         "maximum": "<= (maksimum)",
         "complianceRuleSets": "Uyumluluk Kural Setleri",
         "addComplianceRule": "Uyumluluk Kuralı Ekle",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Saat başına ücret sınırı",
         "aPISidePerDeviceRateLimitEvents": "API-taraflı cihaz başına hız sınırı (olay/saat).",
         "collectCategories": "Kategorileri Topla",
+        "lastCategoryKept": "En az bir kategori seçili kalmalıdır.",
         "retentionDays2": "saklamaGünleri",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumSeviye",
@@ -843,6 +843,7 @@
         "noMonitorsAttached": "Bu politikaya henüz izleyici eklenmedi.",
         "inherited": "Devralındı",
         "overrideValue": "Geçersiz kılma değeri",
+        "overrideIgnored": "Bu izleyici türü geçersiz kılma değeri kullanmaz. Kaldırmak için alanı temizleyin.",
         "overridesLabel": "Geçersiz kılmalar:",
         "failedToLoadMonitors": "İzleyiciler yüklenemedi",
         "monitorsUnread": "Seçilebilecek izleyiciler yüklenemedi.",
@@ -994,6 +995,7 @@
         "loadingPolicies": "Politikalar yükleniyor...",
         "noExistingPoliciesFound": "Mevcut politika bulunamadı.",
         "selectAPolicy": "Bir politika seçin...",
+        "chooseFirst": "Önce bağlanacak bir ilke seçin.",
         "clearSelection": "Seçimi temizle",
         "allOrgs": "Tüm kuruluşlar",
         "otherOrg": "başka bir kuruluş",
@@ -1098,7 +1100,7 @@
         "dayOfWeek": "Haftanın günü",
         "exclusions": "Hariç Tutulanlar",
         "skipTrustedLocationsDuringScans": "Taramalar sırasında güvenilen konumları atlayın.",
-        "addPathOrProcess": "Yol veya süreç ekle",
+        "addPath": "Dosya veya klasör yolu ekle",
         "autoQuarantine": "Otomatik karantina",
         "moveThreatsToQuarantineImmediately": "Tehditleri hemen karantinaya taşıyın.",
         "autoQuarantineReapproval": "Otomatik karantina duraklatıldı: devices:execute iznine sahip bir kullanıcı bu ayarları yeniden kaydedene kadar taramalar yalnızca algılama yapar.",
@@ -1148,6 +1150,7 @@
         "financial": "Finansal",
         "bankAccountsRoutingNumbers": "Banka hesapları, yönlendirme numaraları",
         "detectionClasses": "Algılama Sınıfları",
+        "lastClassKept": "En az bir algılama sınıfı seçili kalmalıdır.",
         "selectWhichTypesOfSensitiveDataTo": "Hangi tür hassas verilerin taranacağını seçin.",
         "homeVarData": "/ev, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1482,7 +1485,10 @@
       },
       "removedDone": "Bu politikadan kaldırıldı",
       "resetToParentDone": "Sıfırlandı: üst politikanın ayarları yeniden geçerli",
-      "linkedPolicyFailed": "Bağlı ilke yüklenemedi."
+      "linkedPolicyFailed": "Bağlı ilke yüklenemedi.",
+      "numberInput": {
+        "corrected": "{{typed}}, {{to}} olarak değiştirildi. İzin verilen: {{min}} ile {{max}} arasındaki tam sayılar."
+      }
     },
     "featureNames": {
       "patch": {
@@ -1672,6 +1678,7 @@
       "loading": "Yükleniyor…",
       "loadFailed": "Hedefler yüklenemedi",
       "noResults": "Eşleşme yok",
+      "moreExist": "Yalnızca ilk {{shown}} öğe listeleniyor. Diğerlerini bulmak için arama yapın.",
       "alreadyListed": "Zaten listede",
       "changeOrganization": "Kuruluşu değiştir",
       "chooseOrganizationFirst": "Önce kuruluşu seçin.",
@@ -1778,6 +1785,7 @@
       "restoreAction": "Geri yükle",
       "restoreHint": "Politikayı Etkin değil olarak geri yükler.",
       "deactivateConfirmTitle": "Bu politika devre dışı bırakılsın mı?",
+      "deactivateNamedTitle": "“{{name}}” devre dışı bırakılsın mı?",
       "deactivateConfirmMessage": "Doğrudan hedeflediği cihazlara ayarlarını uygulamayı durdurur. Daha sonra yeniden etkinleştirebilirsiniz.",
       "deactivateImpactDirect": "Doğrudan hedefi: {{devices}}. Bu cihazlar artık ayarlarını almaz.",
       "deactivateImpactNoneVisible": "Doğrudan görebileceğiniz hiçbir cihazı hedeflemiyor.",
@@ -1789,6 +1797,12 @@
       "deactivatedToast": "Politika devre dışı bırakıldı",
       "archivedToast": "Politika arşivlendi",
       "restoredToast": "Politika Etkin değil olarak geri yüklendi"
+    },
+    "deletePolicy": {
+      "message": "“{{name}}” silinsin mi? Özellik ayarları ve uygulandığı yerler de silinir. Bu işlem geri alınamaz.",
+      "deleted": "“{{name}}” ilkesi silindi.",
+      "notActive": "Etkin değil, bu nedenle şu anda hiçbir cihaz ayarlarını onun üzerinden kullanmıyor.",
+      "devicesUnknown": "Uygulandığı cihaz sayısı okunamadı."
     },
     "policyCreate": {
       "title": "Yeni yapılandırma politikası",
@@ -3043,6 +3057,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Microsoft 365 bağlantısı okunamadı.",
     "librariesFailed": "SharePoint kitaplıkları okunamadı.",
-    "label": "SharePoint kitaplıkları"
+    "label": "SharePoint kitaplıkları",
+    "siteLimit": "En fazla 100 SharePoint sitesinin kitaplıkları listelenir. Başka bir siteden eklemek için kitaplık kimliğini yapıştırın."
   }
 }

@@ -98,6 +98,10 @@ describe('DeviceLinkedProfilesTab', () => {
     await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('linked-profiles-unlink-self'));
+    // Two devices: without this one there is no group left.
+    expect(await screen.findByRole('dialog')).toHaveTextContent('the whole group is removed');
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('linked-profiles-unlink-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('linked-profiles-empty')).toBeInTheDocument());
     const patchCall = fetchWithAuthMock.mock.calls[1]!;
@@ -192,7 +196,7 @@ describe('DeviceLinkedProfilesTab', () => {
       await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
 
       expect(screen.getByText('VM host + guests')).toBeInTheDocument();
-      expect(screen.getByText('1 guests')).toBeInTheDocument();
+      expect(screen.getByText('1 guest')).toBeInTheDocument();
       expect(screen.getByTestId('linked-profile-dev-host-role')).toHaveTextContent('Host');
       expect(screen.getByTestId('linked-profile-dev-vm1-role')).toHaveTextContent('Guest');
       // Host row sorted above the guest despite arriving second from the API.
@@ -218,13 +222,17 @@ describe('DeviceLinkedProfilesTab', () => {
       expect(screen.getByText('2 profiles')).toBeInTheDocument();
     });
 
-    it('warns on the unlink button when the current device is the host', async () => {
+    it('asks before unlinking the host, and says that the whole group goes', async () => {
       fetchWithAuthMock.mockResolvedValue(jsonResponse(vmPayload));
       render(<DeviceLinkedProfilesTab deviceId="dev-host" />);
       await waitFor(() => expect(screen.getByTestId('linked-profiles-tab')).toBeInTheDocument());
 
-      const unlink = screen.getByTestId('linked-profiles-unlink-self');
-      expect(unlink.getAttribute('title')).toContain('host');
+      fireEvent.click(screen.getByTestId('linked-profiles-unlink-self'));
+      expect(await screen.findByRole('dialog')).toHaveTextContent('This device is the host');
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
     });
   });
 

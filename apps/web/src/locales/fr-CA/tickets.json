@@ -81,6 +81,7 @@
     "loading": "Chargement des billets...",
     "loadFailed": "Les billets n’ont pas été chargés.",
     "empty": "Aucun billet pour cet appareil.",
+    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
     "status": {
       "new": "Nouveau",
       "open": "Ouvert",

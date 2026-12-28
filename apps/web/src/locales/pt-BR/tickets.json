@@ -81,6 +81,7 @@
     "loading": "Carregando chamados...",
     "loadFailed": "Falha ao carregar chamados.",
     "empty": "Nenhum chamado para este dispositivo.",
+    "newestShown": "São exibidos os {{shown}} tickets mais recentes de {{count}}.",
     "status": {
       "new": "Novo",
       "open": "Aberto",

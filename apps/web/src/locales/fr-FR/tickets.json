@@ -81,6 +81,7 @@
     "loading": "Chargement des tickets...",
     "loadFailed": "Les tickets n’ont pas été chargés.",
     "empty": "Pas de contraventions pour cet appareil.",
+    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
     "status": {
       "new": "Nouveau",
       "open": "Ouvrir",

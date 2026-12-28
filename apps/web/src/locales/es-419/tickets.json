@@ -81,6 +81,7 @@
     "loading": "Cargando tickets...",
     "loadFailed": "Los tickets no se pudieron cargar.",
     "empty": "No hay entradas para este dispositivo.",
+    "newestShown": "Se muestran los {{shown}} tickets más recientes de {{count}}.",
     "status": {
       "new": "Nuevo",
       "open": "Abierto",

@@ -77,6 +77,7 @@ function serve(opts: { rows?: DeviceSummary[]; list?: Response; other?: Answer }
 
 const table = () => screen.findByTestId(`${LIST}-table`);
 const lastQuery = (server: ReturnType<typeof serve>): DeviceListQuery => server.queries[server.queries.length - 1]!;
+const tileButton = (tile: string) => screen.getByTestId(`onedrive-stat-${tile}`).closest('button')!;
 const rowOf = (t: HTMLElement, n: number) => within(within(t).getByText(`host-${n}`).closest('tr')!);
 
 beforeEach(() => {
@@ -166,8 +167,8 @@ describe('OneDriveFleetPage on the shared device list', () => {
   it.each([
     ['Signed in', { field: 'onedrive.signedIn', operator: 'equals', value: true }],
     ['Not signed in', { field: 'onedrive.signedIn', operator: 'equals', value: false }],
-    ['KFM protected', { field: 'onedrive.kfmProtected', operator: 'equals', value: true }],
-    ['KFM gap', { field: 'onedrive.kfmProtected', operator: 'equals', value: false }],
+    ['Known Folder Move: protected', { field: 'onedrive.kfmProtected', operator: 'equals', value: true }],
+    ['Known Folder Move: not protected', { field: 'onedrive.kfmProtected', operator: 'equals', value: false }],
     ['Has drift', { field: 'onedrive.driftCount', operator: 'greaterThan', value: 0 }],
   ])('the %s quick filter asks the server for the matching devices, the preset kept', async (label, condition) => {
     const server = serve();
@@ -211,7 +212,7 @@ describe('OneDriveFleetPage on the shared device list', () => {
     expect(request.counts[0]!.filter).toBeUndefined();
 
     // Each tile's condition is exactly what its quick filter adds to the list's query.
-    const tileFor: Record<string, string> = { signedIn: 'Signed in', kfmProtected: 'KFM protected', withDrift: 'Has drift' };
+    const tileFor: Record<string, string> = { signedIn: 'Signed in', kfmProtected: 'Known Folder Move: protected', withDrift: 'Has drift' };
     await table();
     for (const count of request.counts.slice(1)) {
       fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: tileFor[count.key] }));
@@ -328,5 +329,69 @@ describe('OneDriveFleetPage on the shared device list', () => {
       .map((el) => el.getAttribute('data-testid')!.slice(`${LIST}-bulk-action-`.length));
     expect(offered.length).toBeGreaterThan(0);
     for (const id of offered) expect(DEVICE_STANDARD_BULK_ACTION_IDS as readonly string[], id).toContain(id);
+  });
+
+  it('has its own translated heading, also where the list is denied', async () => {
+    serve({ list: json({ error: 'Forbidden' }, 403) });
+    render(<OneDriveFleetPage />);
+    await screen.findByTestId('onedrive-denied');
+    expect(screen.getByRole('heading', { level: 1, name: 'OneDrive' })).toBeInTheDocument();
+    expect(screen.getByText(/Known Folder Move protection/)).toBeInTheDocument();
+  });
+
+  it('with all organizations selected, each row says whose device it is; within one organization it does not', async () => {
+    serve();
+    const page = render(<OneDriveFleetPage />);
+    expect(rowOf(await table(), 1).getByText('Alpha Org')).toBeInTheDocument();
+    page.unmount();
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    render(<OneDriveFleetPage />);
+    expect(within(await table()).queryByText('Alpha Org')).toBeNull();
+  });
+
+  it.each([
+    ['signed-in', 'Signed in', { field: 'onedrive.signedIn', operator: 'equals', value: true }],
+    ['kfm', 'Known Folder Move: protected', { field: 'onedrive.kfmProtected', operator: 'equals', value: true }],
+    ['drift', 'Drift', { field: 'onedrive.driftCount', operator: 'greaterThan', value: 0 }],
+  ])('the %s tile lists exactly the devices it counts, and a second click lists all again', async (tile, name, condition) => {
+    const server = serve();
+    // A search and another filter would leave fewer rows than the tile counts.
+    window.history.replaceState(null, '', '/onedrive#q=host&class=network&sort=hostname.desc');
+    render(<OneDriveFleetPage />);
+    await table();
+    const button = tileButton(tile);
+    expect(button).toHaveAccessibleName(new RegExp(`^${name}`));
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(button);
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toEqual([REPORTED_PRESET, condition]));
+    expect(lastQuery(server).search).toBeUndefined();
+    expect(window.location.hash).not.toContain('class=');
+    // How the list is sorted stays the user's.
+    expect(lastQuery(server).sort).toEqual({ key: 'hostname', dir: 'desc' });
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(button);
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toEqual([REPORTED_PRESET]));
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('the total tile takes every filter off the list', async () => {
+    const server = serve();
+    render(<OneDriveFleetPage />);
+    await table();
+    fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Has drift' }));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toHaveLength(2));
+    // The quick filter chosen in the list is the tile's own set.
+    expect(tileButton('drift')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(tileButton('total'));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toEqual([REPORTED_PRESET]));
+  });
+
+  it('the empty page links to the configuration policies it names', async () => {
+    serve({ rows: [] });
+    render(<OneDriveFleetPage />);
+    const empty = await screen.findByTestId('onedrive-empty');
+    expect(within(empty).getByRole('link', { name: 'Open configuration policies' })).toHaveAttribute('href', '/configuration-policies');
   });
 });

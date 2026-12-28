@@ -141,3 +141,20 @@ it('a reader opens the details of a change', async () => {
   expect(dialog.getAllByText(/10\.9\.0\.7/).length).toBeGreaterThan(0);
   expect(dialog.queryByRole('button', { name: /acknowledge|link/i })).toBeNull();
 });
+
+describe('a network change', () => {
+  it('Link starts at the choice of the device, Details does not', async () => {
+    signIn(['devices:read', 'devices:write']);
+    window.history.replaceState(null, '', '/discovery#changes');
+    render(<DiscoveryPage />);
+    const row = within(await screen.findByTestId('responsive-table-desktop'));
+    fireEvent.click(await row.findByRole('button', { name: 'Details' }));
+    const part = () => within(screen.getByRole('dialog')).getByTestId('network-change-link');
+    expect(part()).not.toContainElement(document.activeElement as HTMLElement);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(row.getByRole('button', { name: 'Link' }));
+    expect(part()).toContainElement(document.activeElement as HTMLElement);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(part()).toContainElement(document.activeElement as HTMLElement);
+  });
+});

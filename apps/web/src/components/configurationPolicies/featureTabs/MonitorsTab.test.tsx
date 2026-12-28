@@ -636,3 +636,34 @@ describe('MonitorsTab — partner-owned policy (#8372)', () => {
     await waitFor(() => expect(screen.queryByTestId('monitors-tab-item-org-mon')).toBeNull());
   });
 });
+
+describe('MonitorsTab — override value', () => {
+  const link = (overrides?: Record<string, unknown>): NonNullable<FeatureTabProps['existingLink']> => ({
+    id: 'l', featureType: 'monitors', featurePolicyId: null,
+    inlineSettings: { items: [{ monitorId: 'm1', enabled: true }, { monitorId: 'm9', enabled: true, overrides }] },
+  });
+  beforeEach(() => {
+    fetchWithAuthMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({ data: [
+        { id: 'm1', name: 'High CPU', kind: 'cpu', severity: 'warning', enabled: true },
+        { id: 'm9', name: 'Offline', kind: 'offline', severity: 'critical', enabled: true },
+      ] }),
+    }));
+  });
+
+  it('is offered only for a kind of monitor that uses it', async () => {
+    render(<MonitorsTab {...baseProps} existingLink={link()} />);
+    expect(await screen.findByTestId('monitors-tab-item-override-m1')).toBeInTheDocument();
+    expect(screen.queryByTestId('monitors-tab-item-override-m9')).toBeNull();
+  });
+
+  it('a value stored on a kind that ignores it is said to have no effect and can be cleared', async () => {
+    render(<MonitorsTab {...baseProps} existingLink={link({ value: 5 })} />);
+    expect(await screen.findByTestId('monitors-tab-item-override-ignored-m9')).toHaveTextContent(
+      'This kind of monitor does not use an override value. Clear it to remove it.',
+    );
+    fireEvent.change(screen.getByTestId('monitors-tab-item-override-m9'), { target: { value: '' } });
+    expect(screen.queryByTestId('monitors-tab-item-override-m9')).toBeNull();
+  });
+});

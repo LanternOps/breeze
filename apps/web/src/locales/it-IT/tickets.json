@@ -81,6 +81,7 @@
     "loading": "Caricamento ticket...",
     "loadFailed": "Impossibile caricare i ticket.",
     "empty": "Nessun ticket per questo dispositivo.",
+    "newestShown": "Sono mostrati i {{shown}} ticket più recenti di {{count}}.",
     "status": {
       "new": "Nuovo",
       "open": "Aperto",
