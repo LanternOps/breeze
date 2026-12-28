@@ -49,6 +49,7 @@
     "inForce": {
       "unknown": "Impossible de vérifier quelles politiques s’appliquent aujourd’hui à {{device}}. Une autre politique bloque peut-être encore le périphérique.",
       "others": "D’autres politiques peuvent encore le bloquer sur {{device}} : {{policies}}. Une exception ici ne les modifie pas.",
+      "several": "Plusieurs politiques peuvent le bloquer aujourd’hui sur {{device}} : une pour les périphériques de stockage, une pour les autres périphériques USB. Choisissez où l’autoriser.",
       "notThisOne": "« {{policy}} » ne le bloque pas aujourd’hui sur {{device}}.",
       "these": "Ces politiques le peuvent :",
       "none": "Aucune politique ne l’y bloque aujourd’hui : il n’y a donc rien à autoriser. S’il est toujours bloqué, le dispositif n’a peut-être pas encore les politiques actuelles.",
@@ -166,6 +167,7 @@
         "product": "Sans fournisseur ni numéro de série, elle autorise tous les « {{product}} », pas seulement celui-ci, sur tous les dispositifs qui reçoivent cette politique.",
         "vendor": "Sans produit ni numéro de série, elle autorise tout ce qui vient de « {{vendor}} » sur tous les dispositifs qui reçoivent cette politique."
       },
+      "matches": "L’exception {{number}} autorise le périphérique de l’événement.",
       "noMatch": "Avec les champs actuels, aucune exception n’autorise le périphérique de l’événement.",
       "already": "L’exception {{number}} l’autorise déjà, aucune n’a donc été ajoutée. S’il est toujours bloqué, le dispositif n’a peut-être pas encore la politique actuelle."
     },

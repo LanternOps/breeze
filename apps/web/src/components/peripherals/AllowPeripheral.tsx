@@ -34,7 +34,10 @@ export default function AllowPeripheral({ event, onClose }: { event: BlockedPeri
 
   const nameOf = ({ id, name }: PolicyInForce) => name ?? id.slice(0, 8);
   const blockers = blockersOf(read.data, event.peripheralType);
-  const id = chosen ?? blockers.find((one) => one.id === event.policyId)?.id;
+  const current = blockers.some((one) => one.id === event.policyId);
+  // One device class has one policy in force. The event does not tell the class, so with two
+  // policies nobody but the person can say in which one the exception is needed.
+  const id = chosen ?? (current && blockers.length === 1 ? event.policyId : null);
   if (id) {
     const others = blockers.filter((one) => one.id !== id);
     const note = others.length > 0
@@ -46,8 +49,10 @@ export default function AllowPeripheral({ event, onClose }: { event: BlockedPeri
     <ClosableNote onClose={onClose}>
       <div role="status" className="space-y-2 text-sm">
         <p>
-          {t('peripheralActivityLog.inForce.notThisOne', { policy: event.policyName, device })}{' '}
-          {t(/* i18n-dynamic */ `peripheralActivityLog.inForce.${blockers.length > 0 ? 'these' : 'none'}`)}
+          {current ? t('peripheralActivityLog.inForce.several', { device }) : [
+            t('peripheralActivityLog.inForce.notThisOne', { policy: event.policyName, device }),
+            t(/* i18n-dynamic */ `peripheralActivityLog.inForce.${blockers.length > 0 ? 'these' : 'none'}`),
+          ].join(' ')}
         </p>
         {blockers.map((one) => (mayChange({ orgId: one.source === 'partner' ? null : undefined }) ? (
           <button

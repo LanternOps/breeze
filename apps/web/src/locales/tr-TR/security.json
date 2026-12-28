@@ -1704,6 +1704,8 @@
       "neverScannedDescription": "Cihazlarınızda hassas veri aramak için bir tarama başlatın.",
       "unfinishedTitle": "Henüz hiçbir tarama tamamlanmadı",
       "unfinishedDescription": "Bulgular bir tarama tamamlandığında görünür. Taramalar sekmesi neyin çalıştığını ve neyin başarısız olduğunu gösterir.",
+      "partlyTitle": "Okunan dosyalarda bir şey bulunamadı",
+      "partlyDescription": "Tamamlanan taramalardan en az biri hiç dosya okumadı, bazılarını atladı, erken durdu veya ne kadar okuduğunu bildirmedi. Sayılarını görmek için bir tarama açın.",
       "cleanTitle": "Hassas veri bulunamadı",
       "cleanDescription": "Tamamlanan taramalar, algılama sınıflarıyla eşleşen bir şey bulmadı.",
       "scansUnknown": "Bulgu yok ve Breeze bir taramanın çalışıp çalışmadığını kontrol edemedi",

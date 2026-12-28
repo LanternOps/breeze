@@ -407,6 +407,11 @@ describe('Allowing a blocked peripheral from its event', () => {
     fireEvent.click(await allow());
     expect(await screen.findByText(/Exception 1 allows it already/)).toBeInTheDocument();
     expect(screen.queryByTestId('peripheral-policy-exception-vendor-1')).toBeNull();
+    // Changed by hand, it is no longer the one that was there already.
+    fireEvent.change(screen.getByTestId('peripheral-policy-exception-vendor-0'), { target: { value: 'Acme' } });
+    fireEvent.change(screen.getByTestId('peripheral-policy-exception-serialNumber-0'), { target: { value: '' } });
+    expect(screen.queryByText(/allows it already/)).toBeNull();
+    expect(screen.getByText(/Exception 1 allows the peripheral from the event/)).toHaveTextContent('allows everything from “Acme”');
   });
 
   it.each([
@@ -447,6 +452,14 @@ describe('Allowing a blocked peripheral from its event', () => {
       expect(screen.getByText(/no exception allows the peripheral from the event/)).toBeInTheDocument();
     });
 
+    it('is said of another exception that takes its place', async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove exception 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add Exception' }));
+      await type('vendor', 'Acme');
+      expect(screen.getByText(/Exception 1 allows the peripheral from the event/)).toHaveTextContent('allows everything from “Acme”');
+      expect(screen.queryByText(/was filled in/)).toBeNull();
+    });
+
     it('is not said of an exception that was removed', async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Remove exception 1' }));
       expect(screen.queryByText(/was filled in from the event/)).toBeNull();
@@ -461,6 +474,12 @@ describe('Allowing a blocked peripheral from its event', () => {
     ] });
     openAt('#activity');
     fireEvent.click(await allow());
+    // The event does not say which of the two decides for this peripheral: the person chooses.
+    expect(await screen.findByText(/More than one policy can block it on WS-1 today/)).toBeInTheDocument();
+    expect(screen.queryByTestId('peripheral-policy-form')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Allow in “Block all USB”' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /headsets|Watch/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow in “Block sticks”' }));
     const note = await screen.findByText(/Other policies can still block it on WS-1/);
     expect(note).toHaveTextContent('Block all USB');
     expect(note).not.toHaveTextContent(/Block sticks|headsets|Watch/);

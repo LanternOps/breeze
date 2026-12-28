@@ -49,6 +49,7 @@
     "inForce": {
       "unknown": "Não foi possível verificar quais políticas se aplicam hoje a {{device}}. Outra política talvez ainda bloqueie o periférico.",
       "others": "Outras políticas ainda podem bloqueá-lo em {{device}}: {{policies}}. Uma exceção aqui não as altera.",
+      "several": "Hoje mais de uma política pode bloqueá-lo em {{device}}: uma para dispositivos de armazenamento e outra para outros dispositivos USB. Escolha onde permiti-lo.",
       "notThisOne": "“{{policy}}” não o bloqueia hoje em {{device}}.",
       "these": "Estas políticas podem:",
       "none": "Nenhuma política o bloqueia ali hoje, portanto não há nada a permitir. Se ele ainda estiver bloqueado, o dispositivo talvez ainda não tenha as políticas atuais.",
@@ -166,6 +167,7 @@
         "product": "Sem fabricante nem número de série, ela permite todos os “{{product}}”, não apenas este, em todos os dispositivos que recebem esta política.",
         "vendor": "Sem produto nem número de série, ela permite tudo de “{{vendor}}” em todos os dispositivos que recebem esta política."
       },
+      "matches": "A exceção {{number}} permite o periférico do evento.",
       "noMatch": "Com os campos como estão agora, nenhuma exceção permite o periférico do evento.",
       "already": "A exceção {{number}} já o permite, portanto nenhuma foi adicionada. Se ele ainda estiver bloqueado, o dispositivo talvez ainda não tenha a política atual."
     },

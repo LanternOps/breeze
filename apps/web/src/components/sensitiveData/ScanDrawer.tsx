@@ -13,7 +13,7 @@ import { EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import { MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
 import { RISK_COLORS, SCAN_STATUS_COLORS } from './constants';
-import { findingsHash, shortScanId } from './sensitiveDataView';
+import { findingsHash, outcomeOf, placesOf, shortScanId, stoppedShort, type ScanOutcome } from './sensitiveDataView';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 
 export interface Scan {
@@ -91,12 +91,6 @@ function OtherOrganization({ orgId }: { orgId: string }) {
   );
 }
 
-/** The places that the device could not scan, each with what it was told there. */
-function placesOf(scan: Scan) {
-  const errors = scan.summary?.agentSummary?.errors;
-  return Array.isArray(errors) ? errors.filter((one) => one?.path || one?.error) : [];
-}
-
 function UnreadPlaces({ scan }: { scan: Scan }) {
   const { t } = useTranslation('security');
   const places = placesOf(scan);
@@ -124,10 +118,7 @@ function ScanDetail({ scan, onRefresh }: { scan: Scan; onRefresh: () => void }) 
   const { scanStatusLabel } = useSensitiveDataLabels();
   const showOrg = useShowRowOrganization();
   const matched = scan.summary?.findings?.total;
-  const { timedOut, partial, filesScanned, filesSkipped } = scan.summary?.agentSummary ?? {};
-  const incomplete = Boolean(timedOut || partial) || placesOf(scan).length > 0;
-  // An all-clear needs files that were read, and none that were passed over.
-  const outcome = filesScanned === 0 ? 'readNothing' : filesScanned && filesSkipped === 0 && !incomplete ? 'nothing' : 'nothingSoFar';
+  const { filesScanned, filesSkipped } = scan.summary?.agentSummary ?? {};
   const count = (files: number | undefined) => (typeof files === 'number' ? formatNumber(files) : <MissingValue reason="notReported" />);
   const when = (iso: string | null) => (iso ? formatDateTime(iso) : <MissingValue reason="none" />);
   const facts: Array<[string, ReactNode]> = [
@@ -164,13 +155,13 @@ function ScanDetail({ scan, onRefresh }: { scan: Scan; onRefresh: () => void }) 
           </button>
         </div>
       )}
-      {scan.status === 'completed' && incomplete && (
+      {scan.status === 'completed' && stoppedShort(scan) && (
         <section className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
           <p className="font-semibold text-warning-ink">{t('sensitiveDataScansTab.detail.incomplete')}</p>
           <UnreadPlaces scan={scan} />
         </section>
       )}
-      {scan.status === 'completed' && <ScanFindings scanId={scan.id} matched={matched} outcome={outcome} />}
+      {scan.status === 'completed' && <ScanFindings scanId={scan.id} matched={matched} outcome={outcomeOf(scan)} />}
     </div>
   );
 }
@@ -195,7 +186,7 @@ function FailureReason({ scan }: { scan: Scan }) {
  * The findings whose record this scan made. A finding that was open already keeps the scan
  * that found it first, so there can be fewer than the scan matched: said below the list.
  */
-function ScanFindings({ scanId, matched, outcome }: { scanId: string; matched: number | undefined; /** What finding nothing means. */ outcome: 'nothing' | 'nothingSoFar' | 'readNothing' }) {
+function ScanFindings({ scanId, matched, outcome }: { scanId: string; matched: number | undefined; /** What finding nothing means. */ outcome: ScanOutcome }) {
   const { t } = useTranslation('security');
   const { riskLabel, findingStatusLabel, dataTypeLabel } = useSensitiveDataLabels();
   const read = useRead(`/sensitive-data/report?page=1&limit=${SHOWN}&scanId=${scanId}`, async (url, signal) => {

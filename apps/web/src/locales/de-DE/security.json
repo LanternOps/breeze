@@ -1704,6 +1704,8 @@
       "neverScannedDescription": "Starten Sie einen Scan, um auf Ihren Geräten nach sensiblen Daten zu suchen.",
       "unfinishedTitle": "Noch kein Scan ist abgeschlossen",
       "unfinishedDescription": "Befunde erscheinen, sobald ein Scan abgeschlossen ist. Der Tab „Scans“ zeigt, was läuft und was fehlgeschlagen ist.",
+      "partlyTitle": "In den gelesenen Dateien wurde nichts gefunden",
+      "partlyDescription": "Mindestens ein abgeschlossener Scan hat keine Dateien gelesen, einige übersprungen, vorzeitig aufgehört oder nicht gemeldet, wie viel er gelesen hat. Öffnen Sie einen Scan, um seine Zahlen zu sehen.",
       "cleanTitle": "Keine sensiblen Daten gefunden",
       "cleanDescription": "Die abgeschlossenen Scans haben nichts gefunden, das ihren Erkennungsklassen entspricht.",
       "scansUnknown": "Es gibt keine Befunde, und Breeze konnte nicht prüfen, ob ein Scan gelaufen ist",

@@ -1704,6 +1704,8 @@
       "neverScannedDescription": "Lancez une analyse pour rechercher des données sensibles sur vos appareils.",
       "unfinishedTitle": "Aucune analyse n'est encore terminée",
       "unfinishedDescription": "Les constats apparaissent à la fin d'une analyse. L'onglet des analyses montre ce qui est en cours et ce qui a échoué.",
+      "partlyTitle": "Rien trouvé dans les fichiers lus",
+      "partlyDescription": "Au moins une analyse terminée n’a lu aucun fichier, en a ignoré certains, s’est arrêtée trop tôt ou n’a pas indiqué ce qu’elle a lu. Ouvrez une analyse pour voir ses chiffres.",
       "cleanTitle": "Aucune donnée sensible trouvée",
       "cleanDescription": "Les analyses terminées n'ont rien trouvé qui corresponde à leurs classes de détection.",
       "scansUnknown": "Il n'y a aucun constat, et Breeze n'a pas pu vérifier si une analyse a été exécutée",

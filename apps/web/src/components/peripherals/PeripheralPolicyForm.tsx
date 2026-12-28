@@ -110,12 +110,16 @@ export default function PeripheralPolicyForm({
       ...ex, vendor: ex.vendor.trim() && ex.vendor, product: ex.product.trim() && ex.product, serialNumber: ex.serialNumber.trim() && ex.serialNumber,
     }));
     const allows = allowedBy(now, allow);
-    const at = now.findIndex((ex) => ex.fromEvent);
-    const lines = at === -1 ? [] : [t("peripheralPolicyForm.fromEvent.filled", { number: at + 1 })];
+    const filled = now.findIndex((ex) => ex.fromEvent);
+    const lines = filled === -1 ? [] : [t("peripheralPolicyForm.fromEvent.filled", { number: filled + 1 })];
     if (allows === -1) return [...lines, t("peripheralPolicyForm.fromEvent.noMatch")];
-    if (allowed !== -1) return [t("peripheralPolicyForm.fromEvent.already", { number: allows + 1 })];
-    if (at === -1 || allowedBy([now[at]!], allow) === -1) return lines;
-    const { vendor, product, serialNumber } = now[at]!;
+    // Said of the exception that was there, and only while nobody changed it.
+    if (allowed !== -1 && JSON.stringify(exceptions[allows]) === JSON.stringify(storedExceptions[allowed])) {
+      return [t("peripheralPolicyForm.fromEvent.already", { number: allows + 1 })];
+    }
+    const by = filled !== -1 && allowedBy([now[filled]!], allow) !== -1 ? filled : allows;
+    if (by !== filled) lines.push(t("peripheralPolicyForm.fromEvent.matches", { number: by + 1 }));
+    const { vendor, product, serialNumber } = now[by]!;
     const reach = serialNumber ? "one" : vendor && product ? "vendorProduct" : product ? "product" : "vendor";
     return [...lines, t(/* i18n-dynamic */ `peripheralPolicyForm.fromEvent.allows.${reach}`, { vendor, product })];
   };

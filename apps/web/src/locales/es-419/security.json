@@ -1704,6 +1704,8 @@
       "neverScannedDescription": "Inicie un escaneo para buscar datos confidenciales en sus dispositivos.",
       "unfinishedTitle": "Aún no ha terminado ningún escaneo",
       "unfinishedDescription": "Los hallazgos aparecen cuando termina un escaneo. La pestaña de escaneos muestra lo que está en curso y lo que falló.",
+      "partlyTitle": "No se encontró nada en los archivos leídos",
+      "partlyDescription": "Al menos un escaneo terminado no leyó archivos, omitió algunos, se detuvo antes de tiempo o no informó cuánto leyó. Abra un escaneo para ver sus cifras.",
       "cleanTitle": "No se encontraron datos confidenciales",
       "cleanDescription": "Los escaneos terminados no encontraron nada que coincida con sus clases de detección.",
       "scansUnknown": "No hay hallazgos y Breeze no pudo comprobar si se ha ejecutado un escaneo",

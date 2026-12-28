@@ -49,6 +49,7 @@
     "inForce": {
       "unknown": "Bugün {{device}} için hangi politikaların geçerli olduğu denetlenemedi. Başka bir politika çevre birimini hâlâ engelliyor olabilir.",
       "others": "Başka politikalar onu {{device}} üzerinde hâlâ engelleyebilir: {{policies}}. Buradaki bir istisna onları değiştirmez.",
+      "several": "Bugün birden fazla politika onu {{device}} üzerinde engelleyebilir: biri depolama cihazları, biri diğer USB cihazları için. Nerede izin vereceğinizi seçin.",
       "notThisOne": "“{{policy}}” bugün onu {{device}} üzerinde engellemiyor.",
       "these": "Şu politikalar engelleyebilir:",
       "none": "Bugün orada onu engelleyen bir politika yok, bu yüzden izin verilecek bir şey yok. Hâlâ engelleniyorsa cihaz güncel politikaları henüz almamış olabilir.",
@@ -166,6 +167,7 @@
         "product": "Üretici ve seri numarası olmadan yalnızca buna değil, tüm “{{product}}” ürünlerine, bu politikayı alan her cihazda izin verir.",
         "vendor": "Ürün ve seri numarası olmadan “{{vendor}}” üreticisinin her şeyine, bu politikayı alan her cihazda izin verir."
       },
+      "matches": "{{number}} numaralı istisna olaydaki çevre birimine izin veriyor.",
       "noMatch": "Alanların şu anki hâliyle hiçbir istisna olaydaki çevre birimine izin vermiyor.",
       "already": "{{number}} numaralı istisna buna zaten izin veriyor, bu yüzden yenisi eklenmedi. Hâlâ engelleniyorsa cihaz güncel politikayı henüz almamış olabilir."
     },

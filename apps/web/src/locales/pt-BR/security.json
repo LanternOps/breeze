@@ -1704,6 +1704,8 @@
       "neverScannedDescription": "Inicie uma varredura para procurar dados sensíveis nos seus dispositivos.",
       "unfinishedTitle": "Nenhuma varredura foi concluída ainda",
       "unfinishedDescription": "Os achados aparecem quando uma varredura termina. A guia de varreduras mostra o que está em andamento e o que falhou.",
+      "partlyTitle": "Nada encontrado nos arquivos lidos",
+      "partlyDescription": "Pelo menos uma varredura concluída não leu arquivos, ignorou alguns, parou antes do fim ou não informou quanto leu. Abra uma varredura para ver seus números.",
       "cleanTitle": "Nenhum dado sensível encontrado",
       "cleanDescription": "As varreduras concluídas não encontraram nada que corresponda às suas classes de detecção.",
       "scansUnknown": "Não há achados, e o Breeze não conseguiu verificar se uma varredura foi executada",

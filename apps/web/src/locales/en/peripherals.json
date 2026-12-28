@@ -49,6 +49,7 @@
     "inForce": {
       "unknown": "Which policies apply to {{device}} today could not be checked. Another policy may still block the peripheral.",
       "others": "Other policies can still block it on {{device}}: {{policies}}. An exception here does not change them.",
+      "several": "More than one policy can block it on {{device}} today: one for storage devices, one for other USB devices. Choose where to allow it.",
       "notThisOne": "“{{policy}}” does not block it on {{device}} today.",
       "these": "These policies can:",
       "none": "No policy blocks it there today, so there is nothing to allow. If it is still blocked, the device may not have the current policies yet.",
@@ -166,6 +167,7 @@
         "product": "Without a vendor and a serial number it allows every “{{product}}”, not only this one, on every device that gets this policy.",
         "vendor": "Without a product and a serial number it allows everything from “{{vendor}}”, on every device that gets this policy."
       },
+      "matches": "Exception {{number}} allows the peripheral from the event.",
       "noMatch": "As the fields are now, no exception allows the peripheral from the event.",
       "already": "Exception {{number}} allows it already, so none was added. If it is still blocked, the device may not have the current policy yet."
     },

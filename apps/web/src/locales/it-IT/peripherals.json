@@ -49,6 +49,7 @@
     "inForce": {
       "unknown": "Impossibile verificare quali criteri si applicano oggi a {{device}}. Un altro criterio potrebbe bloccare ancora la periferica.",
       "others": "Altri criteri possono ancora bloccarla su {{device}}: {{policies}}. Un’eccezione qui non li modifica.",
+      "several": "Oggi più criteri possono bloccarla su {{device}}: uno per i dispositivi di archiviazione, uno per gli altri dispositivi USB. Scegli dove consentirla.",
       "notThisOne": "“{{policy}}” oggi non la blocca su {{device}}.",
       "these": "Questi criteri possono farlo:",
       "none": "Oggi nessun criterio la blocca lì, quindi non c’è nulla da consentire. Se è ancora bloccata, il dispositivo potrebbe non avere ancora i criteri attuali.",
@@ -166,6 +167,7 @@
         "product": "Senza fornitore e numero di serie consente ogni “{{product}}”, non solo questo, su ogni dispositivo che riceve questo criterio.",
         "vendor": "Senza prodotto e numero di serie consente tutto ciò che è di “{{vendor}}” su ogni dispositivo che riceve questo criterio."
       },
+      "matches": "L’eccezione {{number}} consente la periferica dell’evento.",
       "noMatch": "Con i campi attuali, nessuna eccezione consente la periferica dell’evento.",
       "already": "L’eccezione {{number}} la consente già, quindi non ne è stata aggiunta alcuna. Se è ancora bloccata, il dispositivo potrebbe non avere ancora il criterio attuale."
     },
