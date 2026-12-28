@@ -34,7 +34,10 @@ import type { PickerOwner } from './TargetPicker';
 //   adds the admitted and proposed-for-removal counts of its review list, read
 //   with the review list's own query (`reviewStateListQuery`).
 
-export type RowPreview =
+/** What a row reaches, and the target's organization: null for a group of all organizations, absent while it is not known. */
+export type RowPreview = PreviewState & { targetOrgId?: string | null };
+
+type PreviewState =
   | { state: 'counting' }
   | { state: 'unavailable' }
   | {
@@ -328,7 +331,7 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
       continue;
     }
     const group = set.groupId ? targets.current.get(targetKey('device_group', set.groupId)) : undefined;
-    const preview: Extract<RowPreview, { state: 'ready' }> = {
+    const preview: Extract<PreviewState, { state: 'ready' }> = {
       state: 'ready',
       count,
       href: rowSetHref(set),
@@ -350,6 +353,10 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
           : null;
     }
     previews[key] = preview;
+  }
+  for (const { key, values } of live) {
+    const org = targetOrg(values.level, values.targetId);
+    if (org !== undefined && org !== 'failed') previews[key]!.targetOrgId = org;
   }
   return previews;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import {
@@ -21,11 +21,15 @@ import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { usePermissions } from '../../lib/permissions';
-import { replaceUrl } from '../../lib/replaceUrl';
+import { replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
+import { usePageHistory } from '../../lib/usePageHistory';
 import AlertActionDialogs from './AlertActionDialogs';
+import AlertGroupFilterBar from './AlertGroupFilterBar';
 import AlertGroupMember, { DeviceName, groupStatusClass, severityClass } from './AlertGroupMember';
 import AlertSubjectChip from './AlertSubjectChip';
 import { isOpenTicketStatus } from './alertConfig';
+import { alertGroupFilterSupports, alertGroupStatus, matchesAlertGroup } from './alertGroupFilter';
 import { useAlertActions } from './useAlertActions';
 import {
   buildRcaTicketNote, confidenceText, evidenceDomId, evidenceMetadataDetails, formatGroupDateTime, formatPercent, knownLabel,
@@ -41,7 +45,10 @@ import { EntityLink } from '../shared/EntityLink';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { EmptyState } from '../shared/EmptyState';
+import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
+import { useListFilterHash } from '../shared/filter/useListFilterHash';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { NoMatchState } from '../shared/states/NoMatchState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 
@@ -82,6 +89,15 @@ function formatScore(value: number | undefined) {
   return formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/** The address keeps the filter and the open group, so the jump writes nothing into it. */
+function jumpToEvidence(event: MouseEvent, id: string) {
+  const target = document.getElementById(evidenceDomId(id));
+  if (!target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  scrollWithinNearest(target, { block: 'start' });
+  target.focus({ preventScroll: true });
+}
+
 function EvidenceLinks({ evidenceIds, timeline }: { evidenceIds: string[]; timeline: RcaEvidenceItem[] }) {
   const { t } = useTranslation('alerts');
   const linkedItems = evidenceIds
@@ -98,6 +114,7 @@ function EvidenceLinks({ evidenceIds, timeline }: { evidenceIds: string[]; timel
         <a
           key={item.id}
           href={`#${evidenceDomId(item.id)}`}
+          onClick={(event) => jumpToEvidence(event, item.id)}
           className="inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
           aria-label={t('correlatedAlertGroups.openEvidence', { title: item.title })}
         >
@@ -111,6 +128,9 @@ function EvidenceLinks({ evidenceIds, timeline }: { evidenceIds: string[]; timel
 
 export default function CorrelatedAlertGroups() {
   const { t } = useTranslation('alerts');
+  usePageHistory();
+  const supports = useMemo(() => alertGroupFilterSupports(t), [t]);
+  const filterState = useListFilterHash({ supports });
   const mlFlags = useMlFeatureFlags();
   const [groups, setGroups] = useState<AlertGroup[]>([]);
   // Shown above the list and not counted in the tiles, which speak of the most recent groups.
@@ -118,6 +138,15 @@ export default function CorrelatedAlertGroups() {
   const shownLinkedGroup = useRef<AlertGroup | null>(null);
   shownLinkedGroup.current = linkedGroup;
   const [linkFailed, setLinkFailed] = useState(false);
+  /** The group in the address, kept up with whoever writes it. */
+  const [addressed, setAddressed] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => setAddressed(linkedGroupId());
+    read();
+    const events = ['hashchange', 'popstate', URL_CHANGE_EVENT];
+    events.forEach((name) => window.addEventListener(name, read));
+    return () => events.forEach((name) => window.removeEventListener(name, read));
+  }, []);
   const { can } = usePermissions();
   const canResolve = can('alerts', 'write');
   const canAcknowledge = can('alerts', 'acknowledge');
@@ -141,7 +170,7 @@ export default function CorrelatedAlertGroups() {
 
   const summary = useMemo(() => {
     const incidentCount = groups.length;
-    const memberCount = groups.reduce((sum, group) => sum + (group.memberCount ?? group.alerts.length), 0);
+    const memberCount = groups.reduce((sum, group) => sum + group.alerts.length, 0);
     const suppressedAlerts = Math.max(memberCount - incidentCount, 0);
     const avgReduction = groups.length === 0
       ? 0
@@ -472,7 +501,18 @@ export default function CorrelatedAlertGroups() {
     ?? (resolveTarget.group.orgId && orgNames.size !== 1
       ? orgNames.get(resolveTarget.group.orgId) ?? t('correlatedAlertGroups.unknownOrganization')
       : null));
-  const shownGroups = linkedGroup ? [linkedGroup, ...groups] : groups;
+  const allGroups = linkedGroup ? [linkedGroup, ...groups] : groups;
+  const isFiltered = filterState.filter !== null || filterState.search.trim() !== '';
+  const shownGroups = filterState.held ? [] : allGroups.filter((group) => matchesAlertGroup(group, filterState.filter, filterState.search));
+  const hidesLinked = !filterState.held && allGroups.some((group) => group.id === addressed) && !shownGroups.some((group) => group.id === addressed);
+  // The rows a tile has counted: every group of the list, without a filter and without an older group above it.
+  const showCounted = (expand: boolean) => {
+    filterState.clearFilters();
+    writeGroupToHash(null);
+    setLinkedGroup(null);
+    setLinkFailed(false);
+    if (expand) setExpandedGroups(new Set(groups.map((group) => group.id)));
+  };
   const atLimit = groups.length >= GROUP_LIMIT;
   const tileScope = atLimit && (
     <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.tileScope', { limit: GROUP_LIMIT })}</p>
@@ -481,16 +521,22 @@ export default function CorrelatedAlertGroups() {
   return inRegion(
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded-md border bg-card px-4 py-3">
-          <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.incidents')}</p>
-          <p className="mt-1 text-xl font-semibold">{summary.incidentCount}</p>
-          {tileScope}
-        </div>
-        <div className="rounded-md border bg-card px-4 py-3">
-          <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.groupedAlerts')}</p>
-          <p className="mt-1 text-xl font-semibold">{summary.memberCount}</p>
-          {tileScope}
-        </div>
+        {([
+          ['incidents', summary.incidentCount, 'showAllGroups', false],
+          ['groupedAlerts', summary.memberCount, 'showAllAlerts', true],
+        ] as const).map(([label, count, action, expand]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => showCounted(expand)}
+            className="rounded-md border bg-card px-4 py-3 text-left hover:bg-muted/50"
+          >
+            <p className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ `correlatedAlertGroups.${label}`)}</p>
+            <p className="mt-1 text-xl font-semibold">{count}</p>
+            {tileScope}
+            <p className="mt-1 text-xs font-medium text-primary">{t(/* i18n-dynamic */ `correlatedAlertGroups.filters.${action}`)}</p>
+          </button>
+        ))}
         <div className="rounded-md border bg-card px-4 py-3">
           <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.inboxReduction')}</p>
           <p className="mt-1 text-xl font-semibold">{summary.suppressedAlerts}</p>
@@ -536,8 +582,32 @@ export default function CorrelatedAlertGroups() {
           </p>
         )}
 
+        {allGroups.length > 0 && (
+          <div className="space-y-2 border-b px-4 py-3">
+            <AlertGroupFilterBar state={filterState} supports={supports} groups={allGroups} orgNames={orgNames} />
+            {/* Mounted before it has words, so that they are announced. */}
+            <p role="status" className="text-xs text-muted-foreground empty:hidden" data-testid="alert-groups-count">
+              {isFiltered && !filterState.held && t('correlatedAlertGroups.filters.shown', { count: allGroups.length, shown: shownGroups.length, total: allGroups.length })}
+            </p>
+            <div role="status">
+            {hidesLinked && (
+              <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="group-link-hidden">
+                {t('correlatedAlertGroups.filters.hidesLinked')}
+                <button type="button" onClick={filterState.clearFilters} className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted">
+                  {t('alertList.clearFilters')}
+                </button>
+              </p>
+            )}
+            </div>
+          </div>
+        )}
+
         <div className="divide-y">
-          {shownGroups.length === 0 ? (
+          {allGroups.length > 0 && filterState.held ? (
+            <div className="p-4"><UnreadableFilterState onClear={filterState.clearFilters} testId="alert-groups-held" /></div>
+          ) : allGroups.length > 0 && shownGroups.length === 0 ? (
+            <NoMatchState object={t('correlatedAlertGroups.filters.object')} onClearFilters={filterState.clearFilters} variant="plain" testId="alert-groups-no-match" />
+          ) : shownGroups.length === 0 ? (
             <EmptyState
               variant="plain"
               icon={<Brain className="h-7 w-7" />}
@@ -580,16 +650,9 @@ export default function CorrelatedAlertGroups() {
                             >
                               {t(/* i18n-dynamic */ `correlatedAlertGroups.severity.${group.rootCause.severity}`)}
                             </span>
-                            {group.status && (
-                              <span
-                                className={cn(
-                                  'rounded-full border px-2 py-0.5 font-medium',
-                                  groupStatusClass(group.status)
-                                )}
-                              >
-                                {t(/* i18n-dynamic */ `correlatedAlertGroups.status.${group.status}`)}
-                              </span>
-                            )}
+                            <span className={cn('rounded-full border px-2 py-0.5 font-medium', groupStatusClass(alertGroupStatus(group)))}>
+                              {t(/* i18n-dynamic */ `correlatedAlertGroups.status.${alertGroupStatus(group)}`)}
+                            </span>
                             <span>{group.relatedCount} {t('correlatedAlertGroups.related')}</span>
                             <span>{t('correlatedAlertGroups.score')} {formatScore(group.correlationScore)}</span>
                             <span>{formatPercent(group.noiseReductionPercent)} {t('correlatedAlertGroups.noiseCut')}</span>
@@ -678,7 +741,7 @@ export default function CorrelatedAlertGroups() {
                             </div>
                             <div className="rounded-md border bg-background px-3 py-2">
                               <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.members')}</p>
-                              <p className="text-sm font-medium">{group.memberCount ?? group.alerts.length}</p>
+                              <p className="text-sm font-medium">{group.alerts.length}</p>
                             </div>
                           </div>
 
@@ -784,7 +847,7 @@ export default function CorrelatedAlertGroups() {
                                   {groupRca.timeline.map((item) => {
                                     const metadataDetails = evidenceMetadataDetails(t, item);
                                     return (
-                                      <div key={item.id} id={evidenceDomId(item.id)} className="scroll-mt-4 rounded-md border px-3 py-2">
+                                      <div key={item.id} id={evidenceDomId(item.id)} tabIndex={-1} className="scroll-mt-4 rounded-md border px-3 py-2">
                                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                           <span>{formatGroupDateTime(t, item.timestamp)}</span>
                                           <span className="rounded-full border bg-muted px-2 py-0.5">{knownLabel(t, 'evidenceSource', item.source)}</span>

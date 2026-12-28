@@ -96,6 +96,11 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/login')).toBe('auth');
   });
 
+  it('the AI tasks work with all orgs selected; the Library tab asks for one itself', () => {
+    expect(getRouteScope('/operator')).toBe('org-or-all');
+    expect(getRouteScope('/operator/')).toBe('org-or-all');
+  });
+
   it('the printers page works with all orgs selected', () => {
     expect(getRouteScope('/monitoring/printers')).toBe('org-or-all');
     expect(getRouteScope('/monitoring')).toBe('org-required');

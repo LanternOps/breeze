@@ -3,10 +3,18 @@
     "live": {
       "label": "Updating live"
     },
+    "organization": {
+      "refused": "This organization cannot be shown.",
+      "showAll": "Show all organizations",
+      "otherInLink": "This link is for {{linked}}, but {{current}} is selected in the header. You see {{current}}.",
+      "unknownInLink": "This link is for an organization that you cannot see. You see {{current}}, which is selected in the header.",
+      "switchTo": "Switch to {{name}}",
+      "stay": "Stay with {{name}}"
+    },
     "list": {
       "clearFilters": "Clear filters",
       "emptyDescription": "Runs triggered by alerts, schedules, tickets, and manual actions will appear here once an agent executes.",
-      "emptyFilteredDescription": "No runs match these filters. Try a different agent or status.",
+      "emptyFilteredDescription": "No runs match these filters. Change or clear the filters.",
       "emptyConfigureLink": "Configure AI agents",
       "columns": {
         "started": "Started",

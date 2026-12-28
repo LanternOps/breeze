@@ -2525,6 +2525,14 @@
       "noPermission": "Sie sind nicht berechtigt, Baselines zu ändern."
     },
     "loading": "Baselines werden geladen...",
+    "filters": {
+      "search": "Name oder Organisation suchen",
+      "searchName": "Name suchen",
+      "os": "Betriebssystem",
+      "allOs": "Alle Betriebssysteme",
+      "state": "Zustand",
+      "allStates": "Aktiv und inaktiv"
+    },
     "actions": {
       "newBaseline": "Neue Baseline",
       "edit": "Bearbeiten"
@@ -2535,6 +2543,8 @@
       "confirm": "Aktivieren"
     },
     "baselineCount": "{{count}} Baselines",
+    "shownOfTotal": "{{shown}} von {{total}} Baselines",
+    "hiddenByFilter": "„{{name}}“ steht nicht in der Liste: Die Suche oder ein Filter lässt den Eintrag weg.",
     "baselineCount_one": "{{count}} Baseline",
     "baselineCount_other": "{{count}} Baselines",
     "table": {
@@ -2732,6 +2742,12 @@
       "expires": "Läuft ab",
       "actions": "Aktionen",
       "requestedBy": "Angefragt von"
+    },
+    "approvalFilters": {
+      "search": "Baseline, Organisation oder Person suchen",
+      "searchOneOrg": "Baseline oder Person suchen",
+      "allStatuses": "Alle Status",
+      "object": "Genehmigungsanfragen"
     },
     "baselineState": {
       "changed": "Die Baseline wurde seit dieser Anfrage geändert. Stellen Sie eine neue Anfrage, um die aktuellen Einstellungen anzuwenden.",

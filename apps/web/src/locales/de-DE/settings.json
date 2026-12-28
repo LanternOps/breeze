@@ -3,10 +3,18 @@
     "live": {
       "label": "Wird live aktualisiert"
     },
+    "organization": {
+      "refused": "Diese Organisation kann nicht angezeigt werden.",
+      "showAll": "Alle Organisationen anzeigen",
+      "otherInLink": "Dieser Link gehört zu {{linked}}, in der Kopfzeile ist aber {{current}} ausgewählt. Sie sehen {{current}}.",
+      "unknownInLink": "Dieser Link gehört zu einer Organisation, die Sie nicht sehen können. Sie sehen {{current}}, die in der Kopfzeile ausgewählte Organisation.",
+      "switchTo": "Zu {{name}} wechseln",
+      "stay": "Bei {{name}} bleiben"
+    },
     "list": {
       "clearFilters": "Filter zurücksetzen",
       "emptyDescription": "Läufe, die durch Warnungen, Zeitpläne, Tickets und manuelle Aktionen ausgelöst werden, werden hier angezeigt, sobald ein Agent sie ausführt.",
-      "emptyFilteredDescription": "Keine Läufe entsprechen diesen Filtern. Versuchen Sie einen anderen Agenten oder Status.",
+      "emptyFilteredDescription": "Keine Läufe entsprechen diesen Filtern. Ändern Sie die Filter oder setzen Sie sie zurück.",
       "emptyConfigureLink": "KI-Agenten konfigurieren",
       "columns": {
         "started": "Gestartet",
