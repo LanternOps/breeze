@@ -79,7 +79,9 @@ Left to CI: the rest of the web suite, the API unit suite, the contract and inte
 
 ## Refused calls
 
-None. The pull request and both comments (review summary, `@strix-security review`) were accepted.
+None. The pull request and both comments were accepted. One difference from the brief: the comment `@strix-security review` was sent with that text alone, but the cloud session's GitHub access added its own footer below it. If the review did not start, post the comment again by hand.
+
+This branch has two commits, not one: the second adds this paragraph.
 
 ## NOT verified
 
