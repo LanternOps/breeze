@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: 'devices', action: '*' }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
@@ -105,7 +108,7 @@ describe('ComplianceDashboard — security agent coverage strip', () => {
     route(serverCoverage());
     render(<ComplianceDashboard />);
     fireEvent.click(await screen.findByTestId('coverage-chip-vendor_only'));
-    expect(window.location.hash).toBe('#coverage=vendor_only');
+    expect(window.location.hash).toMatch(/^#(size=50&)?coverage=vendor_only$/);
     await waitFor(() => expect(screen.getAllByTestId('coverage-row')).toHaveLength(1));
     const rows = screen.getAllByTestId('coverage-row');
     expect(rows[0]).toHaveTextContent('Vendor-only agent');

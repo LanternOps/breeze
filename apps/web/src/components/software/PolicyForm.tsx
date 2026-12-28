@@ -7,6 +7,8 @@ import { useTranslation } from "react-i18next";
 import { SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS } from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
+import { useRead } from "../shared/states";
+import { readPolicyCoverage } from "./SoftwarePolicyCoverageBadge";
 const softwareRuleSchema = z.object({
   name: z.string().min(1, "Software name is required").max(500),
   vendor: z.string().max(200).optional().or(z.literal("")),
@@ -83,6 +85,12 @@ type PolicyFormProps = {
    *  not load it", not "this org has no catalog items" — the two must not look
    *  alike, or the authoring warning blames the operator for a broken feed. */
   catalogUnavailable?: boolean;
+  /** The catalog has more packages than `catalogItems`; the picker says so. */
+  catalogTruncated?: boolean;
+  /** Shows the policy without a way to change or save it. */
+  readOnly?: boolean;
+  /** Told when closing the form would, or would no longer, lose something. */
+  onDirtyChange?: (dirty: boolean) => void;
   /** True when the person holds devices.execute, which turning on "Uninstall
    *  when found" for a rule, or "Auto-uninstall" for a blocklist, needs. UX
    *  only: the server re-checks. */
@@ -101,6 +109,9 @@ export default function PolicyForm({
   catalogItems = [],
   catalogUnavailable = false,
   canArmRemoval = false,
+  catalogTruncated = false,
+  readOnly = false,
+  onDirtyChange,
 }: PolicyFormProps) {
   useTranslation("policies");
   const {
@@ -110,7 +121,7 @@ export default function PolicyForm({
     watch,
     getValues,
     setValue,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<PolicyFormValues>({
     resolver: zodResolver(
       executableRuleCount > 0 ? executableRulesPolicyFormSchema : policyFormSchema,
@@ -210,14 +221,18 @@ export default function PolicyForm({
       cancelled = true;
     };
   }, [policyId, watchMode, watchEnforceMode, watchAutoInstall]);
+  useEffect(() => onDirtyChange?.(isDirty), [isDirty, onDirtyChange]);
+  // Enforce and Auto-uninstall reach the devices the policy wins on. The install
+  // preview counts only missing software, so it cannot answer for them.
+  const reach = useRead(policyId && watchEnforceMode ? policyId : null, readPolicyCoverage);
   const isLoading = loading ?? isSubmitting;
   return (
     <form
       onSubmit={handleSubmit(async (values) => {
         await onSubmit?.(values);
       })}
-      className="space-y-4"
     >
+      <fieldset disabled={readOnly} className="min-w-0 space-y-4">
       {/* Ownership scope — partner-scope creators only (#2126) */}
       {showOwnerScope && (
         <fieldset
@@ -405,6 +420,13 @@ export default function PolicyForm({
                     <option value="">
                       {i18n.t("policies:software.policyForm.catalogLinkNone")}
                     </option>
+                    {/* A link stays in sight, and in the form, also without its package in the list. */}
+                    {watchSoftware[index]?.catalogId &&
+                      !catalogItems.some((item) => item.id === watchSoftware[index]?.catalogId) && (
+                        <option value={watchSoftware[index].catalogId}>
+                          {i18n.t("policies:software.policyForm.catalogLinkNotListed")}
+                        </option>
+                      )}
                     {catalogItems.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.vendor
@@ -527,6 +549,12 @@ export default function PolicyForm({
           </p>
         )}
 
+        {catalogTruncated && !catalogUnavailable && (
+          <p className="text-xs text-muted-foreground" data-testid="software-catalog-truncated">
+            {i18n.t("policies:software.policyForm.catalogTruncated", { count: catalogItems.length })}
+          </p>
+        )}
+
         {catalogUnavailable && (
           <p
             className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
@@ -635,6 +663,18 @@ export default function PolicyForm({
           )}
         </div>
 
+        {watchEnforceMode && watchMode !== "audit" && (
+          <p className="text-xs" role="status" data-testid="policy-enforce-reach">
+            {!policyId
+              ? i18n.t("policies:software.policyForm.reachNewPolicy")
+              : reach.data
+                ? i18n.t("policies:software.policyForm.reach", { count: reach.data.appliesToDeviceCount })
+                : reach.error
+                  ? i18n.t("policies:software.policyForm.reachUnavailable")
+                  : i18n.t("policies:software.policyForm.reachLoading")}
+          </p>
+        )}
+
         {watchEnforceMode &&
           watchMode === "allowlist" &&
           watchAutoInstall &&
@@ -718,16 +758,18 @@ export default function PolicyForm({
         )}
       </div>
 
+      </fieldset>
+
       {/* Form Actions */}
-      <div className="flex justify-end gap-3 pt-2">
+      <div className="flex justify-end gap-3 pt-6">
         <button
           type="button"
           onClick={onCancel}
           className="h-9 rounded-md border bg-background px-4 text-sm font-medium text-foreground transition hover:bg-muted"
         >
-          {i18n.t("common:actions.cancel")}
+          {readOnly ? i18n.t("common:actions.close") : i18n.t("common:actions.cancel")}
         </button>
-        <button
+        {!readOnly && <button
           type="submit"
           disabled={isLoading}
           className="flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
@@ -735,7 +777,7 @@ export default function PolicyForm({
           {isLoading
             ? i18n.t("policies:software.policyForm.saving")
             : submitLabel}
-        </button>
+        </button>}
       </div>
     </form>
   );

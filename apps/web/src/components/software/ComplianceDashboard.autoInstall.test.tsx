@@ -5,7 +5,7 @@ vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
   // The inventory's shared list offers Create Policy in its row menu only with this permission.
   useAuthStore: (sel?: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) => {
-    const state = { user: { permissions: [{ resource: "devices", action: "write" }] } };
+    const state = { user: { permissions: [{ resource: "devices", action: "*" }] } };
     return sel ? sel(state) : state;
   },
 }));
@@ -40,6 +40,7 @@ vi.mock("../../stores/orgStore", () => ({
 }));
 
 import ComplianceDashboard from "./ComplianceDashboard";
+import { findPolicy, policyTable, pressPolicyAction } from "./policyListTestkit";
 import SoftwarePage from "./SoftwarePage";
 import { fetchWithAuth } from "../../stores/auth";
 
@@ -72,7 +73,7 @@ function mockEndpoints() {
       return Promise.resolve(json({ data: [] }));
     if (url.startsWith("/software-policies?"))
       return Promise.resolve(json({ data: [] }));
-    if (url === "/software/catalog") return Promise.resolve(json({ data: [] }));
+    if (url.startsWith("/software/catalog?")) return Promise.resolve(json({ data: [] }));
     if (url === "/software-policies" && init?.method === "POST") {
       return Promise.resolve(json({ id: "new-1" }));
     }
@@ -136,7 +137,7 @@ describe("ComplianceDashboard — autoInstall arming (#5509)", () => {
       expect(await screen.findByPlaceholderText("Software name *")).toHaveValue("Zoom");
       expect(screen.getByPlaceholderText("Vendor")).toHaveValue("Zoom Communications");
       expect(screen.getByLabelText("Mode")).toHaveValue("blocklist");
-      expect(window.location.hash).toBe("#policies");
+      expect(window.location.hash).toMatch(/^#policies(&size=50)?$/);
 
       fireEvent.click(screen.getByText("Create Policy", { selector: 'button[type="submit"]' }));
       await waitFor(() => expect(postBody()).toMatchObject({
@@ -184,7 +185,7 @@ describe("ComplianceDashboard — autoInstall arming (#5509)", () => {
 
   it("forwards each rule's catalogId in the rules payload", async () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (url === "/software/catalog")
+      if (url.startsWith("/software/catalog?"))
         return Promise.resolve(
           json({ data: [{ id: "cat-1", name: "Zoom", vendor: "Zoom Video" }] }),
         );
@@ -228,7 +229,7 @@ describe("ComplianceDashboard — catalog fetch failure is not indistinguishable
 
   function mockCatalog(catalogResponse: Response | Promise<never>) {
     fetchMock.mockImplementation((url: string) => {
-      if (url === "/software/catalog")
+      if (url.startsWith("/software/catalog?"))
         return catalogResponse instanceof Promise
           ? catalogResponse
           : Promise.resolve(catalogResponse);
@@ -301,7 +302,7 @@ describe("ComplianceDashboard — edit-mode arming round-trip (#5509)", () => {
         return Promise.resolve(json({ data: [] }));
       if (url.startsWith("/software-policies?"))
         return Promise.resolve(json({ data: [ARMED_POLICY] }));
-      if (url === "/software/catalog")
+      if (url.startsWith("/software/catalog?"))
         return Promise.resolve(
           json({ data: [{ id: "cat-1", name: "Zoom", vendor: "Zoom Video" }] }),
         );
@@ -313,9 +314,9 @@ describe("ComplianceDashboard — edit-mode arming round-trip (#5509)", () => {
     mockEditEndpoints();
     render(<ComplianceDashboard />);
     await waitFor(() =>
-      expect(screen.getByText("Required Apps")).toBeInTheDocument(),
+      expect(policyTable().getByText("Required Apps")).toBeInTheDocument(),
     );
-    fireEvent.click(screen.getByTitle("Edit"));
+    pressPolicyAction("edit", "pol-1");
     await waitFor(() =>
       expect(screen.getByText("Edit Software Policy")).toBeInTheDocument(),
     );
@@ -394,7 +395,7 @@ describe("ComplianceDashboard — honest 403 refusal on arming (#5509)", () => {
         return Promise.resolve(json({ data: [] }));
       if (url.startsWith("/software-policies?"))
         return Promise.resolve(json({ data: [] }));
-      if (url === "/software/catalog")
+      if (url.startsWith("/software/catalog?"))
         return Promise.resolve(json({ data: [] }));
       return Promise.resolve(json({ data: [] }));
     });
@@ -469,7 +470,7 @@ describe("ComplianceDashboard — install-remediation status display (#5509)", (
       }
       if (url.startsWith("/software-policies?"))
         return Promise.resolve(json({ data: [] }));
-      if (url === "/software/catalog")
+      if (url.startsWith("/software/catalog?"))
         return Promise.resolve(json({ data: [] }));
       return Promise.resolve(json({ data: [] }));
     });
@@ -573,27 +574,29 @@ describe("ComplianceDashboard — policy list feedback (#6026)", () => {
   it("shows the armed badge on auto-install policies", async () => {
     mockPolicy(true);
     render(<ComplianceDashboard />);
-    expect(await screen.findByTestId("policy-autoinstall-badge")).toHaveTextContent("Auto-install armed");
+    await screen.findByTestId("software-policies-table");
+    expect(policyTable().getByTestId("policy-autoinstall-badge")).toHaveTextContent("Auto-install armed");
   });
 
   it("does not show the armed badge when enforcement is off, even with a stale autoInstall flag", async () => {
     mockPolicy(true, undefined, false);
     render(<ComplianceDashboard />);
-    await screen.findByText("Required Apps");
+    await findPolicy("Required Apps");
     expect(screen.queryByTestId("policy-autoinstall-badge")).not.toBeInTheDocument();
   });
 
   it("does not show the armed badge on disarmed policies", async () => {
     mockPolicy(false);
     render(<ComplianceDashboard />);
-    await screen.findByTestId("policy-check-compliance-pol-1");
+    await screen.findByTestId("software-policies-table");
     expect(screen.queryByTestId("policy-autoinstall-badge")).not.toBeInTheDocument();
   });
 
   it("confirms that compliance is queued without exposing the job id", async () => {
     mockPolicy(true);
     render(<ComplianceDashboard />);
-    fireEvent.click(await screen.findByTestId("policy-check-compliance-pol-1"));
+    await screen.findByTestId("software-policies-table");
+    pressPolicyAction("check", "pol-1");
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: "success", message: "Compliance check queued" }),
     ));
@@ -606,7 +609,8 @@ describe("ComplianceDashboard — policy list feedback (#6026)", () => {
   it("reports a rejected check without a success toast", async () => {
     mockPolicy(true, json({ error: "Check unavailable" }, false, 500));
     render(<ComplianceDashboard />);
-    fireEvent.click(await screen.findByTestId("policy-check-compliance-pol-1"));
+    await screen.findByTestId("software-policies-table");
+    pressPolicyAction("check", "pol-1");
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: "error" }),
     ));

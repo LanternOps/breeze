@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { softwarePolicyDisplayName } from "./softwarePolicyName";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { softwarePolicyChanges, type SoftwarePolicyRules } from "./softwarePolicyChanges";
 
@@ -52,7 +53,7 @@ export function SwitchOnPolicyDialog({
       variant="warning"
       onClose={onClose}
       onConfirm={onConfirm}
-      title={t("software.complianceDashboard.switchOnTitle", { name: policy.name })}
+      title={t("software.complianceDashboard.switchOnTitle", { name: softwarePolicyDisplayName(policy.name) })}
       message={t("software.complianceDashboard.switchOnMessage")}
       confirmLabel={t("software.complianceDashboard.switchOn")}
       confirmTestId="confirm-switch-on-policy"

@@ -7,8 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) =>
-    sel ? sel({ user: null }) : { user: null },
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: "devices", action: "*" }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/authScope", async () => {
@@ -31,6 +33,7 @@ vi.mock("../../stores/orgStore", () => {
 });
 
 import ComplianceDashboard from "./ComplianceDashboard";
+import { findPolicy, pressPolicyAction } from "./policyListTestkit";
 import PolicyForm from "./PolicyForm";
 import { fetchWithAuth } from "../../stores/auth";
 
@@ -122,8 +125,8 @@ describe("ComplianceDashboard: editing a policy with executable rules", () => {
 
   it("shows their number, and the save sends the software rules only", async () => {
     render(<ComplianceDashboard />);
-    await screen.findByText("Standard tools");
-    fireEvent.click(screen.getByTitle("Edit"));
+    await findPolicy("Standard tools");
+    pressPolicyAction("edit", "pol-1");
 
     expect(await screen.findByTestId(NOTE)).toHaveTextContent("This policy also has 2 executable rules.");
 
@@ -139,7 +142,7 @@ describe("ComplianceDashboard: editing a policy with executable rules", () => {
 
   it("shows no line on a new policy", async () => {
     render(<ComplianceDashboard />);
-    await screen.findByText("Standard tools");
+    await findPolicy("Standard tools");
     fireEvent.click(screen.getByText("Create Policy", { selector: "button" }));
 
     await screen.findByText("Software Rules");

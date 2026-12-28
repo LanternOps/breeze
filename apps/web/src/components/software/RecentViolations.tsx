@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Loader2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { asList } from "@/lib/asList";
@@ -6,7 +6,9 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { i18n } from "@/lib/i18n";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { DeviceCell } from "../shared/list";
+import { FilterSelect } from "../shared/FilterSelect";
 import { ErrorState, LoadingState, readBody } from "../shared/states";
+import { softwarePolicyDisplayName } from "./softwarePolicyName";
 import { hintLabel, removalHint } from "./removal/removalColumn";
 
 export type ViolationRow = {
@@ -173,7 +175,7 @@ function installSkipHasMissingCatalogLink(row: ViolationRow): boolean {
 }
 /** The rows asked for, step by step; GET /software-policies/violations gives at most 500. */
 const VIOLATION_LIMITS = [25, 100, 250, 500] as const;
-const MAX_VIOLATIONS = VIOLATION_LIMITS[VIOLATION_LIMITS.length - 1];
+export const MAX_VIOLATIONS = VIOLATION_LIMITS[VIOLATION_LIMITS.length - 1];
 
 type ViolationsState = {
   /** null until a read has answered. */
@@ -187,9 +189,10 @@ type ViolationsState = {
 /**
  * The newest violations. The server has no page and no total for them, so
  * "more" reads again with a larger limit. The rows of the last answer stay
- * while a read runs and when it fails.
+ * while a read runs and when it fails. `policyId`: only those of one policy,
+ * which reaches rows that are older than the newest ones of all.
  */
-export function useRecentViolations() {
+export function useRecentViolations(policyId: string | null) {
   const [state, setState] = useState<ViolationsState>({
     rows: null,
     limit: VIOLATION_LIMITS[0],
@@ -198,12 +201,13 @@ export function useRecentViolations() {
   });
   const wantedLimit = useRef<number>(VIOLATION_LIMITS[0]);
   const lastRead = useRef(0);
+  const wantedPolicy = useRef(policyId);
   const read = useCallback(async () => {
     const limit = wantedLimit.current;
     const id = ++lastRead.current;
     setState((prev) => ({ ...prev, loading: true, failed: false }));
     try {
-      const body = await readBody(await fetchWithAuth(`/software-policies/violations?limit=${limit}`));
+      const body = await readBody(await fetchWithAuth(`/software-policies/violations?limit=${limit}${wantedPolicy.current ? `&policyId=${encodeURIComponent(wantedPolicy.current)}` : ""}`));
       const rows = asList<ViolationRow>(body, "violations");
       if (id === lastRead.current) setState({ rows, limit, loading: false, failed: false });
     } catch (err) {
@@ -215,8 +219,19 @@ export function useRecentViolations() {
     wantedLimit.current = VIOLATION_LIMITS.find((limit) => limit > wantedLimit.current) ?? MAX_VIOLATIONS;
     return read();
   }, [read]);
+  const loadAll = useCallback(() => {
+    wantedLimit.current = MAX_VIOLATIONS;
+    return read();
+  }, [read]);
+  // The rows of another policy go at once.
+  useEffect(() => {
+    if (wantedPolicy.current === policyId) return;
+    wantedPolicy.current = policyId;
+    setState((prev) => ({ ...prev, rows: null }));
+    void read();
+  }, [policyId, read]);
   const complete = state.rows !== null && state.rows.length < state.limit;
-  return { ...state, complete, read, loadMore };
+  return { ...state, complete, read, loadMore, loadAll };
 }
 
 /** The applications a row is about, each once. */
@@ -248,7 +263,7 @@ function Applications({ names }: { names: string[] }) {
   );
 }
 
-type NamedPolicy = { name: string; managedByLinkId?: string | null };
+type NamedPolicy = { name: string };
 
 function PolicyOfViolation({ policy, read, notShown, opening, onOpen }: {
   policy?: NamedPolicy;
@@ -260,14 +275,13 @@ function PolicyOfViolation({ policy, read, notShown, opening, onOpen }: {
   if (!policy && !read) return null;
   const notThere = !policy && notShown;
   const label = policy
-    ? policy.name
+    ? softwarePolicyDisplayName(policy.name)
     : notShown
       ? i18n.t("policies:software.complianceDashboard.policyNotShown")
       : i18n.t("policies:software.complianceDashboard.policyNameNotLoaded");
   return (
     <p className="text-xs text-muted-foreground">
-      {/* A policy made by a configuration policy is not opened here (see the table of policies). */}
-      {onOpen && !notThere && !policy?.managedByLinkId ? (
+      {onOpen && !notThere ? (
         <button
           type="button"
           onClick={onOpen}
@@ -297,18 +311,42 @@ type Props = {
   openingKey: string | null;
   /** Absent for a person who may not open policies. */
   onOpenPolicy?: (policyId: string, key: string) => void;
+  /** The one policy the rows are of; null for all. */
+  policy: string | null;
+  /** The policies to choose from, with the names they have on screen. */
+  policyChoices: ReadonlyArray<{ id: string; name: string }>;
+  onChoosePolicy: (policyId: string | null) => void;
   headingRef?: Ref<HTMLHeadingElement>;
 };
 
-export default function RecentViolations({ violations, policyOf, policiesRead, onRetryPolicies, notShown, openingKey, onOpenPolicy, headingRef }: Props) {
+export default function RecentViolations({ violations, policyOf, policiesRead, onRetryPolicies, notShown, openingKey, onOpenPolicy, policy, policyChoices, onChoosePolicy, headingRef }: Props) {
   const { rows, limit, loading, failed, complete, read, loadMore } = violations;
   const atLimit = limit >= MAX_VIOLATIONS;
   return (
     <div className="rounded-lg border bg-card">
-      <div className="border-b px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
         <h2 ref={headingRef} tabIndex={-1} data-testid="recent-violations" className="font-semibold">
           {i18n.t("policies:software.complianceDashboard.recentViolations")}
         </h2>
+        {(policyChoices.length > 1 || policy !== null) && (
+          <FilterSelect
+            label={i18n.t("policies:software.complianceDashboard.violationsOfPolicy")}
+            value={policy ?? ""}
+            data-testid="violations-policy"
+            className="min-w-0 max-w-full sm:max-w-xs"
+            onChange={(event) => onChoosePolicy(event.target.value || null)}
+          >
+            <option value="">{i18n.t("policies:software.complianceDashboard.violationsOfAllPolicies")}</option>
+            {policy !== null && !policyChoices.some((choice) => choice.id === policy) && (
+              <option value={policy}>
+                {policyOf(policy)
+                  ? softwarePolicyDisplayName(policyOf(policy)!.name)
+                  : i18n.t("policies:software.complianceDashboard.policyNameNotLoaded")}
+              </option>
+            )}
+            {policyChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
+          </FilterSelect>
+        )}
       </div>
       {failed && (
         <div className="border-b p-4">
@@ -337,7 +375,9 @@ export default function RecentViolations({ violations, policyOf, policiesRead, o
         <div className="divide-y">
           {rows.length === 0 && (
             <p className="px-4 py-6 text-sm text-muted-foreground">
-              {i18n.t("policies:software.complianceDashboard.noCurrentSoftwareViolations")}
+              {policy === null
+                ? i18n.t("policies:software.complianceDashboard.noCurrentSoftwareViolations")
+                : i18n.t("policies:software.complianceDashboard.noViolationsOfPolicy")}
             </p>
           )}
           {rows.map((row) => (

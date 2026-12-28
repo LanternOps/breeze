@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { authState } = vi.hoisted(() => ({
   authState: {
     user: {
-      permissions: [{ resource: "devices", action: "execute" }] as
+      permissions: [{ resource: "devices", action: "write" }, { resource: "devices", action: "execute" }] as
         | { resource: string; action: string }[]
         | undefined,
     },
@@ -43,6 +43,7 @@ vi.mock("../../stores/orgStore", () => ({
 }));
 
 import ComplianceDashboard from "./ComplianceDashboard";
+import { policyTable, pressPolicyAction } from "./policyListTestkit";
 import { fetchWithAuth } from "../../stores/auth";
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -93,9 +94,9 @@ function mockEndpoints(patch: PatchResult = null, policy: object = POLICY) {
 async function openEditor() {
   render(<ComplianceDashboard />);
   await waitFor(() =>
-    expect(screen.getByText("Banned Tools")).toBeInTheDocument(),
+    expect(policyTable().getByText("Banned Tools")).toBeInTheDocument(),
   );
-  fireEvent.click(screen.getByTitle("Edit"));
+  pressPolicyAction("edit", "pol-1");
   await waitFor(() =>
     expect(screen.getByText("Edit Software Policy")).toBeInTheDocument(),
   );
@@ -124,7 +125,7 @@ async function savedRules(): Promise<{ name: string; autoRemove?: boolean }[]> {
 describe("ComplianceDashboard: Uninstall when found (autoRemove)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    authState.user.permissions = [{ resource: "devices", action: "execute" }];
+    authState.user.permissions = [{ resource: "devices", action: "write" }, { resource: "devices", action: "execute" }];
     mockEndpoints();
   });
 
@@ -196,7 +197,7 @@ describe("ComplianceDashboard: Uninstall when found (autoRemove)", () => {
   });
 
   it("the toggle is disabled without devices.execute, except to turn an existing flag off", async () => {
-    authState.user.permissions = [];
+    authState.user.permissions = [{ resource: "devices", action: "write" }];
     await openEditor();
     expect(screen.getByTestId("policy-rule-auto-remove-1")).toBeDisabled();
     expect(
@@ -206,7 +207,7 @@ describe("ComplianceDashboard: Uninstall when found (autoRemove)", () => {
   });
 
   it("without devices.execute, turning Auto-uninstall off is saved as off", async () => {
-    authState.user.permissions = [];
+    authState.user.permissions = [{ resource: "devices", action: "write" }];
     mockEndpoints(null, {
       ...POLICY,
       remediationOptions: { autoUninstall: true, gracePeriod: 48 },

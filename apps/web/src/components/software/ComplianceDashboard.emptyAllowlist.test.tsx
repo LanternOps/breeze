@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { authState } = vi.hoisted(() => ({
   authState: {
-    user: { permissions: [{ resource: "devices", action: "execute" }] },
+    user: { permissions: [{ resource: "devices", action: "write" }, { resource: "devices", action: "execute" }] },
   },
 }));
 vi.mock("../../stores/auth", () => ({
@@ -38,6 +38,7 @@ vi.mock("../../stores/orgStore", () => {
 });
 
 import ComplianceDashboard from "./ComplianceDashboard";
+import { findPolicy, findInlineAction, pressPolicyAction } from "./policyListTestkit";
 import { fetchWithAuth } from "../../stores/auth";
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -87,8 +88,8 @@ const patches = () =>
 
 async function openEditor() {
   render(<ComplianceDashboard />);
-  await screen.findByText("Standard tools");
-  fireEvent.click(screen.getByTitle("Edit"));
+  await findPolicy("Standard tools");
+  pressPolicyAction("edit", "pol-1");
   await screen.findByText("Edit Software Policy");
 }
 const save = () =>
@@ -185,7 +186,7 @@ describe("ComplianceDashboard: an allowlist without software rules", () => {
     });
     render(<ComplianceDashboard />);
     fireEvent.change(await screen.findByTestId("software-policy-status-filter"), { target: { value: "inactive" } });
-    fireEvent.click(await screen.findByTestId("policy-switch-on-pol-1"));
+    fireEvent.click(await findInlineAction('switch-on', 'pol-1'));
     fireEvent.click(await screen.findByTestId("confirm-switch-on-policy"));
 
     await waitFor(() =>

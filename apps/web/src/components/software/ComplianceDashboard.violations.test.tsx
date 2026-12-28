@@ -5,7 +5,10 @@ import '@/lib/i18n';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: 'devices', action: '*' }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
@@ -25,6 +28,7 @@ vi.mock('../shared/Toast', async (importOriginal) => ({
 }));
 
 import ComplianceDashboard from './ComplianceDashboard';
+import { findInlineAction, inlineAction, pressPolicyAction } from "./policyListTestkit";
 import { fetchWithAuth } from '../../stores/auth';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -149,7 +153,7 @@ describe('Recent violations: the policy and the applications of a row', () => {
     expect(within(row).getByTestId('violation-applications')).toHaveTextContent('Applications: Steam, Backup Agent');
     fireEvent.click(within(row).getByRole('button', { name: 'No Games' }));
     expect(await screen.findByText('Edit Software Policy')).toBeInTheDocument();
-    expect(urls('limit=200&isActive')).toEqual([]);
+    expect(urls('isActive=false')).toEqual([]);
   });
 
   it('gives the name without a button to a person who may not open policies', async () => {
@@ -165,7 +169,7 @@ describe('Recent violations: the policy and the applications of a row', () => {
     render(<ComplianceDashboard />);
     await waitFor(() => expect(screen.getByTestId('violation-row-pol-off-d1')).toHaveTextContent('Stopped Policy'));
     expect(screen.getByTestId('violation-row-pol-gone-d3')).toHaveTextContent('This policy cannot be shown.');
-    expect(urls('limit=200&isActive')).toEqual(['/software-policies?limit=200&isActive=false']);
+    expect(urls('isActive=false')).toEqual(['/software-policies?limit=200&isActive=false']);
   });
 
   it('finds the name of an active policy that the table does not reach', async () => {
@@ -190,9 +194,10 @@ describe('Recent violations: the policy and the applications of a row', () => {
   it('does not say that an active policy cannot be shown when the active ones could not be read', async () => {
     const serve = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url: string) =>
-      url === '/software-policies?limit=100&isActive=true' ? Promise.resolve(json({}, 500)) : serve(url));
+      url === '/software-policies?limit=200&isActive=true' ? Promise.resolve(json({}, 500)) : serve(url));
     render(<ComplianceDashboard />);
-    await waitFor(() => expect(screen.getByTestId('violation-row-pol-1-d1')).toHaveTextContent('No Games'));
+    await waitFor(() => expect(screen.getByTestId('violation-row-pol-1-d1')).toHaveTextContent('Name not loaded'));
+    expect(screen.queryByText('This policy cannot be shown.')).toBeNull();
   });
 
   it('shows the first applications of a long list, and all of them on request', async () => {
@@ -217,8 +222,8 @@ describe('Recent violations: opening a policy', () => {
     stored = [violation(1, 'pol-1'), violation(2, 'pol-2')];
     onePolicy = (id) => new Promise((resolve) => { answers.set(id, resolve); });
   });
-  const answer = async (id: string, name: string) => {
-    answers.get(id)!(json({ data: policy(id, name) }));
+  const answer = async (id: string, name: string, over: Record<string, unknown> = {}) => {
+    answers.get(id)!(json({ data: policy(id, name, over) }));
     await settle();
   };
 
@@ -248,13 +253,15 @@ describe('Recent violations: opening a policy', () => {
     expect(screen.queryByText('Edit Software Policy')).toBeNull();
 
     fireEvent.click(button('violation-row-pol-1-d1', 'No Games'));
-    fireEvent.click(screen.getAllByTitle('Deactivate')[1]!);
+    pressPolicyAction('deactivate', 'pol-2');
+    await screen.findByTestId('confirm-deactivate-policy');
     await answer('pol-1', 'No Games');
     expect(screen.queryByText('Edit Software Policy')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     fireEvent.click(button('violation-row-pol-1-d1', 'No Games'));
-    fireEvent.click(screen.getByTestId('policy-remediate-pol-2'));
+    fireEvent.click(inlineAction('remediate', 'pol-2'));
+    await screen.findByRole('dialog');
     await answer('pol-1', 'No Games');
     expect(screen.queryByText('Edit Software Policy')).toBeNull();
   });
@@ -266,9 +273,11 @@ describe('Recent violations: opening a policy', () => {
       init?.method === 'DELETE' ? new Promise((resolve) => { deactivated = resolve; }) : serve(url, init));
     render(<ComplianceDashboard />);
     await screen.findByTestId('violation-row-pol-2-d2');
-    fireEvent.click(screen.getAllByTitle('Deactivate')[0]!);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Deactivate' }).at(-1)!);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    pressPolicyAction('deactivate', 'pol-1');
+    const confirm = await screen.findByTestId('confirm-deactivate-policy');
+    fireEvent.click(confirm);
+    fireEvent.keyDown(confirm, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(button('violation-row-pol-2-d2', 'No Torrents'));
     await answer('pol-2', 'No Torrents');
     fireEvent.change(nameField(), { target: { value: 'No Torrents at all' } });
@@ -280,7 +289,7 @@ describe('Recent violations: opening a policy', () => {
   it('asks nothing about switching on when another policy was pressed after it', async () => {
     window.history.replaceState(null, '', '/software-policies#policyStatus=all');
     render(<ComplianceDashboard />);
-    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    fireEvent.click(await findInlineAction('switch-on', 'pol-off'));
     await screen.findByTestId('violation-row-pol-1-d1');
     fireEvent.click(button('violation-row-pol-1-d1', 'No Games'));
     answers.get('pol-off')!(json({ data: policy('pol-off', 'Stopped Policy', { isActive: false }) }));
@@ -290,13 +299,16 @@ describe('Recent violations: opening a policy', () => {
     expect(nameField()).toHaveValue('No Games');
   });
 
-  it('gives no open button for a policy that a configuration policy manages', async () => {
+  it('shows a policy that a configuration policy manages, without a way to change it', async () => {
     active = { data: [policy('pol-1', 'No Games', { managedByLinkId: 'link-1' })], pagination: { total: 1 } };
     stored = [violation(1, 'pol-1')];
     render(<ComplianceDashboard />);
     const row = await screen.findByTestId('violation-row-pol-1-d1');
-    expect(row).toHaveTextContent('No Games');
-    expect(within(row).queryByRole('button')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'No Games' }));
+    await answer('pol-1', 'No Games', { managedByLinkId: 'link-1' });
+    expect(await screen.findByTestId('software-policy-read-only')).toHaveTextContent('Change it in Configuration Policies.');
+    expect(nameField()).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Update Policy' })).toBeNull();
   });
 
   describe('of a policy whose name the reads did not reach', () => {
@@ -344,13 +356,12 @@ describe('Recent violations: opening a policy', () => {
       expect(button('violation-row-pol-far-d1', 'Name not loaded')).toHaveAttribute('aria-busy', 'false');
     });
 
-    it('names one that a configuration policy manages, and does not open it', async () => {
+    it('shows one that a configuration policy manages, without a way to change it', async () => {
       onePolicy = (id) => json({ data: policy(id, 'Generated', { managedByLinkId: 'link-1' }) });
       await pressIt();
       await waitFor(() => expect(screen.getByTestId('violation-row-pol-far-d1')).toHaveTextContent('Generated'));
+      expect(await screen.findByTestId('software-policy-read-only')).toBeInTheDocument();
       expect(screen.queryByText('Edit Software Policy')).toBeNull();
-      expect(within(screen.getByTestId('violation-row-pol-far-d1')).queryByRole('button')).toBeNull();
-      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
     });
 
     it('is text for a person who may not open policies', async () => {
@@ -373,22 +384,64 @@ describe('The four numbers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show the active policies: 1' }));
     expect(target('policy-definitions')).toHaveFocus();
     expect(target('software-policy-status-filter')).toHaveValue('active');
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toMatch(/^(#size=50)?$/);
     expect(target('software-devices-checked')).toHaveTextContent('9');
     expect(within(target('software-devices-checked')).queryByRole('button')).toBeNull();
     expect(within(target('software-devices-compliant')).queryByRole('button')).toBeNull();
   });
 
-  it('leaves a number text while its list shows only a part, or other devices', async () => {
-    stored = Array.from({ length: 30 }, (_, i) => violation(i));
-    overview = { ...overview, violations: 30 };
+  it('reads the rest of the violations when its number is pressed, then shows exactly those devices', async () => {
+    stored = Array.from({ length: 130 }, (_, i) => violation(i));
+    overview = { ...overview, violations: 130 };
     active = { ...active, pagination: { total: 120 } };
     render(<ComplianceDashboard />);
     await waitFor(() => expect(rows()).toHaveLength(25));
-    expect(screen.queryByRole('button', { name: /Show the devices with violations/ })).toBeNull();
+    // The active policies: the server has more than it listed.
     expect(screen.queryByRole('button', { name: /Show the active policies/ })).toBeNull();
-    fireEvent.click(screen.getByTestId('violations-load-more'));
-    expect(await screen.findByRole('button', { name: 'Show the devices with violations: 30' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the devices with violations: 130' }));
+    await waitFor(() => expect(rows()).toHaveLength(130));
+    await waitFor(() => expect(target('recent-violations')).toHaveFocus());
+    expect(note()).toHaveTextContent('All entries are shown: 130.');
+  });
+
+  it('leaves the number of violations text when it is more than the list can hold', async () => {
+    stored = Array.from({ length: 700 }, (_, i) => violation(i));
+    overview = { ...overview, violations: 700 };
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(rows()).toHaveLength(25));
+    expect(target('software-devices-violating')).toHaveTextContent('700');
+    expect(screen.queryByRole('button', { name: /Show the devices with violations/ })).toBeNull();
+  });
+
+  it('says how many of the checked devices have an unknown status, and nothing when none has', async () => {
+    overview = { total: 9, compliant: 4, violations: 3, unknown: 2 };
+    render(<ComplianceDashboard />);
+    expect(await screen.findByTestId('software-devices-unknown')).toHaveTextContent('Status unknown: 2');
+    overview = { total: 9, compliant: 6, violations: 3, unknown: 0 };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByTestId('software-devices-unknown')).toBeNull());
+  });
+
+  it('shows the violations of one policy, also those that are older than the newest 500 of all', async () => {
+    active = { data: [policy('pol-1', 'No Games'), policy('pol-2', 'Default Blocklist')], pagination: { total: 2 } };
+    stored = [...Array.from({ length: 600 }, (_, i) => violation(i)), violation(900, 'pol-2')];
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes('&policyId=pol-2') ? json({ data: stored.slice(-1) }) : serve(url, init));
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(rows()).toHaveLength(25));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Policy of the violations' }), { target: { value: 'pol-2' } });
+    expect(await screen.findByTestId('violation-row-pol-2-d900')).toBeInTheDocument();
+    expect(rows()).toHaveLength(1);
+    expect(window.location.hash).toContain('violationsOf=pol-2');
+  });
+
+  it('opens the violations of the policy that the address names, and says when it has none', async () => {
+    window.history.replaceState(null, '', '/software-policies#violationsOf=pol-9');
+    violationsAnswer = () => json({ data: [] });
+    render(<ComplianceDashboard />);
+    expect(await screen.findByText('No current violations of this policy.')).toBeInTheDocument();
+    expect(urls('/violations').at(-1)).toContain('policyId=pol-9');
   });
 
   it('leaves the number of violations text after a failed read', async () => {

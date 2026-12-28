@@ -1,9 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  useAuthStore: (sel?: (s: unknown) => unknown) => {
+    const state = { user: { permissions: [{ resource: 'devices', action: '*' }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
@@ -15,6 +18,7 @@ vi.mock('../../stores/orgStore', () => {
 });
 
 import ComplianceDashboard from './ComplianceDashboard';
+import { inlineAction, openPolicyMenu, policyTable } from "./policyListTestkit";
 import { fetchWithAuth } from '../../stores/auth';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -40,16 +44,19 @@ describe('ComplianceDashboard — configuration-policy managed rows', () => {
 
   it('badges generated policies and removes edit, delete and remediate for them only', async () => {
     render(<ComplianceDashboard />);
-    await waitFor(() => expect(screen.getByText('Generated Policy')).toBeInTheDocument());
+    await waitFor(() => expect(policyTable().getByText('Generated Policy')).toBeInTheDocument());
 
-    const badges = screen.getAllByTestId('software-policy-managed-badge');
+    const badges = policyTable().getAllByTestId('software-policy-managed-badge');
     expect(badges).toHaveLength(1);
     expect(badges[0]).toHaveTextContent('Managed by configuration policy');
     expect(badges[0].closest('a')).toHaveAttribute('href', '/configuration-policies');
 
-    expect(screen.getAllByTitle('Edit')).toHaveLength(1);
-    expect(screen.queryByTestId('policy-remediate-pol-managed')).not.toBeInTheDocument();
-    expect(screen.getByTestId('policy-remediate-pol-manual')).toBeInTheDocument();
-    expect(screen.getByTestId('policy-check-compliance-pol-managed')).toBeInTheDocument();
+    expect(screen.queryByTestId('software-policies-inline-remediate-pol-managed')).not.toBeInTheDocument();
+    expect(inlineAction('remediate', 'pol-manual')).toBeInTheDocument();
+    openPolicyMenu('pol-managed');
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Check Compliance']);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    openPolicyMenu('pol-manual');
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Check Compliance', 'Edit', 'Deactivate']);
   });
 });

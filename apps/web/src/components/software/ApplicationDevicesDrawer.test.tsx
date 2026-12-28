@@ -70,7 +70,7 @@ describe('ApplicationDevicesDrawer', () => {
     window.history.replaceState(null, '', `/software${versionDevicesHash('#inventory', { name: 'Chrome', vendor: 'Google LLC' }, '124.0.1')}`);
     render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
     await screen.findAllByText('host-1');
-    expect(JSON.stringify(server.queries.at(-1).filter)).toContain('{"field":"software.app.version","operator":"equals","value":"124.0.1"}');
+    expect(JSON.stringify(server.queries.at(-1)!.filter)).toContain('{"field":"software.app.version","operator":"equals","value":"124.0.1"}');
     expect(screen.getByText(/^Version.*124\.0\.1$/)).toBeInTheDocument();
   });
 
