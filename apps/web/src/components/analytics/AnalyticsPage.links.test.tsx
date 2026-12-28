@@ -1,7 +1,7 @@
 // #15505: each number opens the list of exactly what it counts.
 import '@/lib/i18n';
-import { cloneElement, type ReactElement } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cloneElement, type ComponentProps, type ReactElement } from 'react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> }));
@@ -12,12 +12,17 @@ vi.mock('../../stores/auth', () => ({
 }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
-// jsdom lays nothing out: give the charts a size, so the slices are drawn.
-vi.mock('recharts', async (orig) => ({
-  ...(await orig<typeof import('recharts')>()),
-  ResponsiveContainer: ({ children }: { children: ReactElement<{ width?: number; height?: number }> }) =>
-    cloneElement(children, { width: 300, height: 200 }),
-}));
+// jsdom lays nothing out: give the charts a size, so the slices are drawn. And draw them at once:
+// how long they take to open one after the other depends on how busy the machine is.
+vi.mock('recharts', async (orig) => {
+  const actual = await orig<typeof import('recharts')>();
+  return {
+    ...actual,
+    Pie: (props: ComponentProps<typeof actual.Pie>) => <actual.Pie {...props} isAnimationActive={false} />,
+    ResponsiveContainer: ({ children }: { children: ReactElement<{ width?: number; height?: number }> }) =>
+      cloneElement(children, { width: 300, height: 200 }),
+  };
+});
 
 import AnalyticsPage from './AnalyticsPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -208,10 +213,8 @@ describe('operating systems', () => {
 
   it('a slice opens the list of its row, and one without a list opens nothing', async () => {
     await open();
-    const drawn = () => document.querySelectorAll('.recharts-pie-sector');
-    // The slices open one after the other.
-    await waitFor(() => expect(drawn()).toHaveLength(3), { timeout: 4000 });
-    const slices = drawn();
+    const slices = document.querySelectorAll('.recharts-pie-sector');
+    expect(slices).toHaveLength(3);
     fireEvent.click(slices[2]!);
     expect(navigateTo).not.toHaveBeenCalled();
     fireEvent.click(slices[0]!);
