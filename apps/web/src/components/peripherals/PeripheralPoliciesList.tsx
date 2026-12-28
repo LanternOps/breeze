@@ -86,22 +86,20 @@ export default function PeripheralPoliciesList() {
   const switchPolicy = async () => {
     if (!switching || busy) return;
     const { id, name, isActive } = switching;
-    // Switching on sends the whole rule, so it is read first: the row may be older than the policy.
-    const switchOn = async () => {
-      const now = await fetchWithAuth(`/peripherals/policies/${id}`);
-      if (!now.ok) return now;
-      const { data } = (await now.json()) as { data: PeripheralPolicy };
-      return fetchWithAuth("/peripherals/policies", {
-        method: "POST",
-        body: JSON.stringify({ id, name: data.name, deviceClass: data.deviceClass, action: data.action, isActive: true }),
-      });
-    };
     setBusy(true);
     try {
       surfaceSyncWarning(await runAction({
-        request: () => isActive
-          ? fetchWithAuth(`/peripherals/policies/${id}/disable`, { method: "POST" })
-          : switchOn(),
+        request: async () => {
+          if (isActive) return fetchWithAuth(`/peripherals/policies/${id}/disable`, { method: "POST" });
+          // Switching on sends the whole rule, so it is read first: the row may be older than the policy.
+          const now = await fetchWithAuth(`/peripherals/policies/${id}`);
+          if (!now.ok) return now;
+          const { data } = (await now.json()) as { data: PeripheralPolicy };
+          return fetchWithAuth("/peripherals/policies", {
+            method: "POST",
+            body: JSON.stringify({ id, name: data.name, deviceClass: data.deviceClass, action: data.action, isActive: true }),
+          });
+        },
         errorFallback: t("peripheralPolicyForm.errors.save"),
         successMessage: t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${isActive ? "offDone" : "onDone"}`, { name }),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
