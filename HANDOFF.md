@@ -9,8 +9,61 @@
 | 7 | `/organizations/[id]` | F19: choices lost on reload | left | Tickets, Contacts, Documents and Activity were fixed already (#15507: `useHashParam` in `OrgTicketsTab.tsx`, `OrgDocumentsTab.tsx`, `activity.*`, contacts). Open: the filters of Billing. |
 
 **Result: 2 fixed, 0 fixed already as a whole, 5 left. One page of three.** The brief says to stop at about 2,500
-changed lines without locale files. The organizations list alone is +1,743 / -1,901 lines (about half of it is removed code), so
+changed lines without locale files. The organizations list alone is +2,273 / -1,940 lines after round 2 (about half of it is removed code), so
 no other finding was added.
+
+## Round 2
+
+| point | about | result | test |
+|---|---|---|---|
+| 1 | system session: page of a link lost | fixed: the list is drawn once the partner is known | `OrganizationsBoardPage.place.test.tsx`: "a system session opens the page the link names" |
+| 2 | `draggable` not covered | test added; the code was right | `OrganizationsBoardPage.place.test.tsx`: "those of the table in the partner's own order, and no phone card", "none while an order is being saved", "none for a person who may not change the order" |
+| 3 | phone cards were draggable | fixed: only table rows carry the attribute | `OrganizationsBoardPage.place.test.tsx`: "those of the table … and no phone card" |
+| 4 | a restored organization came back with an older answer | fixed: a removal makes a running read void and reads again | `useArchivedOrganizations.test.tsx`: "remove() makes a read that is running void, and reads again"; `OrganizationsBoardPage.place.test.tsx`: "a restored one does not come back …" |
+| 5 | "no match" during the wait of a new search | fixed: loading from the first key on | `OrganizationsBoardPage.place.test.tsx`: "a new search does not say 'no match' before the archive was asked" |
+| 6 | refused move over a page end | fixed: back to the page and the handle; not for a person who has gone on to something else | `OrganizationsBoardPage.place.test.tsx`: "over the end of a page, goes back …", "does not take a person back who has gone on …" |
+| 7 | announcement of a refused move | fixed: "… was not moved: the new order was not saved." When the server has the new order after all (only its answer was lost), "moved" stays | `OrganizationsBoardPage.place.test.tsx`: "says so, and no longer that the organization was moved", "keeps saying that it was moved …" |
+| 8 | archived ones passed for complete | fixed: neither Yes nor No, for all four checks | `boardFilterQuery.test.ts`: "a check that never ran …"; `OrganizationsBoardPage.place.test.tsx`: "is not listed as complete: nobody checked it" |
+| 9 | "Status is not active" without archived ones | fixed: they are included (and read) for every "is not" that does not name "archived" | `boardFilterQuery.test.ts`: "asks for the archive when a condition takes archived organizations in"; `OrganizationsBoardPage.place.test.tsx`: "is among those whose status is not 'active'" |
+| 10 | `#sort=foo.asc` | fixed: only keys of real columns count | `OrganizationsBoardPage.place.test.tsx`: "a sorting by a column that does not exist gives way …" |
+| 11 | remembered sorting by a lost column | fixed in the shared list: the default stands in; the remembered one stays saved and applies again once it can be used | `ObjectList.test.tsx`: "a saved sort the host cannot use gives way to the default one, and applies again once usable", "a chosen sort stays when the saved one can be used again" |
+| 12 | mark for the drop stayed | fixed: it goes when the pointer leaves the rows | `OrganizationsBoardPage.place.test.tsx`: "the mark for the drop goes when the pointer leaves the rows" |
+| 13 | page, filter and search lost on a switch | fixed with `keepHashAcrossOrgSwitch`, for "Work here" and for the header | `OrganizationsBoardPage.place.test.tsx`: "'Work here' and the switch in the header keep page, filter and search" |
+| 14 | dragging only within a page not said | fixed: footer, hint for screen readers (8 locales) and `organizations-and-sites.mdx` | `OrganizationsBoardPage.place.test.tsx`: "the page says how to move an organization over the end of a page" |
+| 15 | e2e looked for new organizations without a search | fixed: the integrations step searches for them. The first step did already | spec changed, **not run**, not seen red |
+| 16 | behaviour without a test | tests added for all nine. Equal ticket numbers are ordered by name again, both ways; so are equal values of every other column. That one was a code change, the others were right | `OrganizationsBoardPage.place.test.tsx`: groups "rows", "the address" and "archived organizations" |
+
+All points hold; none was left.
+
+**Seen red.** Points 1, 3 to 14 and the ticket order of 16: red on the code before the fix. Points 2 and the rest of 16 describe
+behaviour that was right already, so all of it was broken on purpose in the code, in two runs: the 11 tests that name it went red, and no other.
+The tests "keeps saying that it was moved", "does not take a person back", "none for a person who may not change the order" and "a chosen sort stays" guard the limits of a fix and
+were green before it.
+
+**Browser** (Chromium, made-up data, 62 organizations): `#sort=foo.asc` gives the partner's order with 50 rows that can be dragged; a refused
+move of the last row of page 1 comes back to page 1 with the focus on its handle and the new announcement; "Work here" keeps page and
+search; no phone card can be dragged, and a click on one opens the record. Not tried in a browser: the system session, the
+archive points (4, 5, 8, 9), the mark for the drop, and the switch in the header (same function as "Work here").
+
+**Checks on the last code:**
+
+| check | result |
+|---|---|
+| `pnpm pre-pr` | 61 passed, 0 failed, 0 skipped |
+| `src/components/organizations/record` + `src/components/sites` | 667 passed (35 files) |
+| `src/components/organizations/*.test.tsx` + `src/components/shared/filter` + `states` | 322 passed (25 files) |
+| `src/components/organizations/board` | 236 passed (21 files) |
+| `src/components/shared/list` + `src/components/devices/list` | 1,249 passed (51 files) |
+| tests of the other pages that use the shared list | 1,184 passed (44 files) |
+| `src/lib/__tests__` | 866 passed, 1 todo (54 files) |
+| `src/lib/i18n`, `src/locales`, `orgReadiness`, `orgSwitch` | 1,079 passed (56 files) |
+
+`origin/main` had not moved, so there was nothing to merge. The review of round 1 was not repeated for this round.
+
+**Decisions for the owner, new:**
+
+1. "Status is not …" now reads and shows archived organizations too, unless the filter names "archived" among those left out. The alternative was a note.
+2. Point 11 changes the shared list, so the device list has it too: when its remembered sorting cannot be used, its default sorting applies.
 
 ## Pull request
 
@@ -73,7 +126,7 @@ Only `/organizations`:
 
 Review run: in-session reviewer subagent. It reported seven faults, all by reading. Six were fixed, each with a test seen red first: the handles went away after "Reset to defaults" (fault in the shared list: the address lost the sorting); a restored organization was listed twice in a system session; a named organization could be on another page than the one shown; an archived organization was in neither set of a combined filter; a named organization was forgotten when the first read failed; rows still on their way made the list look complete and took the page out of the address. The seventh was accepted as decisions 1 and 3 below: menu entries are commands instead of links, and a remembered lens or sorting is not taken over. It found no missing permission or tenant check.
 
-## Checks
+## Checks (round 1)
 
 | check | result |
 |---|---|
