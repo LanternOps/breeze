@@ -29,7 +29,7 @@ export function patchListFilterFields(t: T): FilterFieldDefinition[] {
   ];
 }
 
-export const QUICK_SOURCES = ['microsoft', 'apple', 'linux', 'third_party'] as const;
+const QUICK_SOURCES = ['microsoft', 'apple', 'linux', 'third_party'] as const;
 /** Patching that is not finished for the platform. */
 const SOURCE_FEATURE: Partial<Record<string, FeatureKey>> = { apple: 'patching_macos', linux: 'patching_linux' };
 

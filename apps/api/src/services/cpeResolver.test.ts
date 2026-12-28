@@ -30,6 +30,7 @@ import {
   buildCatalogIndex,
   loadCuratedDictionary,
   loadCpeDictionary,
+  NONE,
   parseCpe,
   isWellFormedCpe,
   resolve,
@@ -515,5 +516,42 @@ describe('resolveStoreApp - Store apps by package name (#15369)', () => {
     'microsoft.heifimageextension', 'microsoft.hevcvideoextension', 'microsoft.rawimageextension', 'microsoft.webmediaextensions',
   ])('%s is not in the dictionary: its versions cannot be compared yet', (name) => {
     expect(resolveStoreApp(name, 'microsoft corporation', idx)).toBeUndefined();
+  });
+});
+
+describe('resolve - installed names without a catalog product (#14492)', () => {
+  const product = (id: string, name: string, cpeProduct: string): CatalogProduct => ({
+    id,
+    normalizedName: name,
+    normalizedVendor: 'microsoft',
+    cpe: `cpe:2.3:a:microsoft:${cpeProduct}:*:*:*:*:*:*:*:*`,
+  });
+  const idx = buildCatalogIndex([
+    product('p-photos', 'Microsoft Photos', 'photos'),
+    product('p-onedrive', 'Microsoft OneDrive', 'onedrive'),
+  ]);
+  const curated = loadCuratedDictionary();
+
+  it.each(['Microsoft Corporation', 'Microsoft', 'microsoft corporation'])(
+    '"Photos" by %s is not the Store app Microsoft Photos',
+    (vendor) => {
+      expect(resolve('Photos', vendor, idx, curated)).toEqual(NONE);
+    },
+  );
+
+  it('also stays without a product when the catalog has a product named exactly "photos"', () => {
+    const exact = buildCatalogIndex([product('p-photos', 'photos', 'photos')]);
+    expect(resolve('Photos', 'Microsoft Corporation', exact, curated)).toEqual(NONE);
+  });
+
+  it('still matches the full name "Microsoft Photos"', () => {
+    expect(resolve('Microsoft Photos', 'Microsoft Corporation', idx, curated).productId).toBe('p-photos');
+  });
+
+  it('applies to the listed vendor only', () => {
+    const acme = buildCatalogIndex([
+      { id: 'p-acme', normalizedName: 'photos', normalizedVendor: 'acme', cpe: 'cpe:2.3:a:acme:photos:*:*:*:*:*:*:*:*' },
+    ]);
+    expect(resolve('Photos', 'Acme', acme, curated).productId).toBe('p-acme');
   });
 });

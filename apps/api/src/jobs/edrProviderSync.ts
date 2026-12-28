@@ -1198,7 +1198,7 @@ async function scheduleRepeatSyncAll(): Promise<void> {
 
 export async function initializeEdrProviderSyncJob(): Promise<void> {
   edrProviderSyncWorker = createEdrProviderSyncWorker();
-  attachWorkerObservability(edrProviderSyncWorker, 'edrProviderSyncWorker');
+  attachWorkerObservability(edrProviderSyncWorker, 'edrProviderSyncWorker', { isRecordedElsewhere: isEdrReauthFailure });
   edrProviderSyncWorker.on('error', (error) => {
     console.error('[EdrProviderSync] Worker error:', error);
     captureException(error);
