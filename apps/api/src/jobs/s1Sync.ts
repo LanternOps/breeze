@@ -559,8 +559,7 @@ async function syncAgentsForIntegration(
     tokenBySite = new Map(siteTokens.map((s) => [s.siteId, s.registrationToken]));
   } catch (error) {
     console.error('[s1-sync] listSites failed; continuing agent sync without token refresh:', error);
-    // A token without sites:read fails here on every sync; only the customer can change it.
-    if (!isS1CredentialFailure(error)) captureException(error instanceof Error ? error : new Error(String(error)));
+    captureException(error instanceof Error ? error : new Error(String(error)));
   }
   const fetchedAgents = agentResult.results;
 
@@ -1402,9 +1401,13 @@ export async function scheduleS1ActionPoll(): Promise<string> {
   );
 }
 
-/** SentinelOne refused the customer's API token, or the token lacks a permission. */
+/**
+ * SentinelOne refused the customer's API token. Not 403: a token that may read
+ * only agents or only threats fails one sync, and the other sync then clears
+ * the error from the integration, so it is not recorded for the customer.
+ */
 function isS1CredentialFailure(error: unknown): boolean {
-  return error instanceof SentinelOneHttpError && (error.status === 401 || error.status === 403);
+  return error instanceof SentinelOneHttpError && error.status === 401;
 }
 
 export async function initializeS1SyncJob(): Promise<void> {

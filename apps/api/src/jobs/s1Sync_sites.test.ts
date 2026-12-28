@@ -158,25 +158,6 @@ beforeEach(() => {
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
-describe('a failed site list', () => {
-  it.each([[401, 0], [403, 0], [500, 1]])('HTTP %i does not stop the sync and is sent to Sentry %i time(s)', async (status, reports) => {
-    const { captureException } = await import('../services/sentry');
-    const { SentinelOneHttpError } = await import('../services/sentinelOne/client');
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    primeIntegration();
-    listAgentsMock.mockResolvedValueOnce({ results: [], truncated: false });
-    listSitesMock.mockRejectedValueOnce(new SentinelOneHttpError('GET', '/sites', status, ''));
-
-    const result = await processSyncIntegration({
-      type: 'sync-integration', integrationId: 'int-1', syncAgents: true, syncThreats: false,
-    } as Parameters<typeof processSyncIntegration>[0]);
-
-    expect(result.integrationId).toBe('int-1');
-    expect(listSitesMock).toHaveBeenCalledTimes(1);
-    expect(captureException).toHaveBeenCalledTimes(reports);
-  });
-});
-
 describe('upsertDiscoveredSites', () => {
   it('upserts one row per distinct site with correct agents_count', async () => {
     await upsertDiscoveredSites({

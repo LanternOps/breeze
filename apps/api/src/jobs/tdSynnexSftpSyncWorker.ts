@@ -138,7 +138,7 @@ export async function scheduleTdSynnexSftpJobs(): Promise<void> {
   console.log('[TdSynnexSftpWorker] Scheduled nightly TD SYNNEX P&A sync');
 }
 
-/** TD SYNNEX refused the partner's username or password. The sync error is already on the integration row. */
+/** TD SYNNEX refused the partner's login or access to the files. The sync error is already on the integration row. */
 function isTdSynnexCredentialFailure(error: unknown): boolean {
   return error instanceof TdSynnexSftpError && error.code === 'SFTP_AUTH_FAILED';
 }

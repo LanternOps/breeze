@@ -69,10 +69,10 @@ describe('a rejected vendor credential is not sent to Sentry', () => {
       new DnsProviderHttpError(401, 'Unauthorized', ''), new DnsProviderHttpError(500, 'Internal Server Error', '')],
     ['DNS filter (403)', initializeDnsSyncJob,
       new DnsProviderHttpError(403, 'Forbidden', ''), new DnsProviderHttpError(404, 'Not Found', '')],
+    // A 403 stays reported: the agent and threat syncs share one status, so the
+    // one that still works clears the error of the one that is refused.
     ['SentinelOne (401)', initializeS1SyncJob,
-      new SentinelOneHttpError('GET', '/agents', 401, ''), new SentinelOneHttpError('GET', '/agents', 500, '')],
-    ['SentinelOne (403)', initializeS1SyncJob,
-      new SentinelOneHttpError('GET', '/agents', 403, ''), new Error('SentinelOne integration is missing a decryptable API token')],
+      new SentinelOneHttpError('GET', '/agents', 401, ''), new SentinelOneHttpError('GET', '/agents', 403, '')],
     ['Pax8 (401)', initializePax8SyncWorkers,
       new Pax8ApiError('Pax8 token request returned 401', 401), new Pax8ApiError('Pax8 API returned 500', 500)],
     ['Pax8 (403)', initializePax8SyncWorkers,

@@ -247,9 +247,12 @@ describe('attachWorkerObservability — failure classification', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const emitter = worker as unknown as EventEmitter;
 
-    emitter.emit('failed', failedJob(1, 3), new Error('request failed (401)'));
+    // The whole error is logged: a vendor's reason can sit on a property, not in the message.
+    const rejected = Object.assign(new Error('request failed (401)'), { body: 'client revoked' });
+    emitter.emit('failed', failedJob(1, 3), rejected);
     expect(captureException).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0]).toContain(rejected);
 
     emitter.emit('failed', failedJob(1, 3), new Error('request failed (500)'));
     expect(captureException).toHaveBeenCalledTimes(1);
