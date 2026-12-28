@@ -209,6 +209,7 @@ export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
   'onedrive.signedIn',
   'onedrive.filesOnDemandOn',
   'onedrive.kfmRedirected',
+  'onedrive.kfmShare',
   'onedrive.mountedCount',
   'onedrive.entitledCount',
   'onedrive.driftCount',
