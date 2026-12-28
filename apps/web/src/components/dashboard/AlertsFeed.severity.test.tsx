@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { i18n } from '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -86,13 +86,17 @@ describe('AlertsFeed severities', () => {
     expect(dotClass(container, severity)).toBe(severityConfig[severity].dotColor);
   });
 
-  it.each(['en', 'de-DE'])('shows the name of each severity beside its count (%s)', async (language) => {
+  it.each([
+    ['en', { critical: 'Critical', high: 'High', medium: 'Medium' }],
+    ['de-DE', { critical: 'Kritisch', high: 'Hoch', medium: 'Mittel' }],
+  ] as const)('shows the name of each severity beside its count (%s)', async (language, names) => {
     const before = i18n.language;
+    await loadLocale(language);
     await i18n.changeLanguage(language);
     try {
       const { container } = renderFeed();
       for (const severity of COUNTED) {
-        const name = i18n.t(/* i18n-dynamic */ `common:dashboard.stats.${severity}`);
+        const name = names[severity];
         const entry = metric(container, severity).parentElement!;
         const label = within(entry).getByText(new RegExp(name));
         expect(label.closest('.sr-only')).toBeNull();
