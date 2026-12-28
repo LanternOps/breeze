@@ -101,3 +101,6 @@ export * from './wispConcernFold';
 
 // Third-party patch outcomes (#14129)
 export * from './patchOutcomes';
+
+// Web pages of a network device from its stored scan (#15481)
+export * from './networkPorts';
