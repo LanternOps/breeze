@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import FleetTimeSyncReport from './FleetTimeSyncReport';
+import { useAuthStore } from '../../../stores/auth';
 import type { FleetTimeDomainSummary, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 const m = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -11,7 +12,8 @@ const m = vi.hoisted(() => ({
   can: vi.fn((_resource: string, _action: string) => true),
 }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: m.can }) }));
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
   fetchWithAuth: m.fetch,
   registerOrgIdProvider: vi.fn(),
 }));
@@ -84,6 +86,8 @@ beforeEach(() => {
   m.fetch.mockReset().mockResolvedValue(response(result([row('Member')])));
   m.download.mockReset();
   m.sites.mockReset().mockResolvedValue([]);
+  window.localStorage.clear();
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U' } } as never);
 });
 it('keeps filters and view in the hash and sends scoped transport filters', async () => {
   render(<FleetTimeSyncReport />);
@@ -117,9 +121,8 @@ it('shows no-data and stale observations explicitly', async () => {
   old.view.stale = true;
   m.fetch.mockResolvedValue(response(result([empty, old])));
   render(<FleetTimeSyncReport />);
-  await screen.findByTestId('time-row-NoData');
-  expect(screen.getByText('No time data yet')).toBeTruthy();
-  expect(screen.getByText('Stale')).toBeTruthy();
+  expect(within(await screen.findByTestId('time-row-NoData')).getByText('No time data yet')).toBeTruthy();
+  expect(within(screen.getByTestId('time-row-Old')).getByText('Stale')).toBeTruthy();
 });
 it('does not let an older response replace a new filter result', async () => {
   let finish!: (value: Response) => void;
@@ -398,7 +401,7 @@ describe('By domain', () => {
 describe('the list of devices', () => {
   const site = '33333333-3333-4333-8333-333333333333';
   const page = (data: FleetTimeRow[], over: Partial<FleetTimeResult> = {}) => response({ ...result(data), ...over });
-  const tick = (id: string) => fireEvent.click(screen.getByTestId(`time-sync-select-${id}`));
+  const tick = (id: string) => fireEvent.click(screen.getByTestId(`time-select-${id}`));
   const posts = () => m.fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
 
   it('links the device, its organization and its site', async () => {
@@ -438,7 +441,7 @@ describe('the list of devices', () => {
     expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
     fireEvent.change(screen.getByTestId('time-filter-health'), { target: { value: 'critical' } });
     await waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
-    expect(await screen.findByTestId('time-sync-select-Member')).not.toBeChecked();
+    expect(await screen.findByTestId('time-select-Member')).not.toBeChecked();
   });
 
   it('sends nothing to a device that a refresh took off the list, and keeps what became of the commands', async () => {
@@ -477,8 +480,8 @@ describe('the list of devices', () => {
     m.fetch.mockResolvedValue(page([silent]));
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Silent');
-    expect(screen.getByTestId('time-sync-select-Silent')).toBeDisabled();
-    expect(screen.getByTestId('time-sync-select-Silent')).toHaveAttribute('title', 'No time data yet');
+    expect(screen.getByTestId('time-select-Silent')).toBeDisabled();
+    expect(screen.getByTestId('time-select-Silent')).toHaveAttribute('title', 'No time data yet');
     for (const id of ['time-sync-resync', 'time-sync-set-timezone']) {
       expect(screen.getByTestId(id)).toBeDisabled();
       expect(screen.getByTestId(id)).toHaveAttribute('title', 'Tick devices in the list first.');
@@ -491,7 +494,110 @@ describe('the list of devices', () => {
     await screen.findByTestId('time-row-Member');
     expect(screen.queryByTestId('time-sync-resync')).toBeNull();
     expect(screen.queryByTestId('time-select-page')).toBeNull();
-    expect(screen.queryByTestId('time-sync-select-Member')).toBeNull();
+    expect(screen.queryByTestId('time-select-Member')).toBeNull();
+  });
+});
+
+describe('the menu of a device in the list', () => {
+  const read = (id: string, over: Record<string, unknown> = {}) =>
+    response({ id, hostname: id, displayName: null, osType: 'windows', status: 'online', orgId: org, siteId: null, ...over });
+  /** The list, and the device that its menu reads. */
+  const serve = (list: () => FleetTimeRow[], device: () => Response) =>
+    m.fetch.mockImplementation(async (url: string) =>
+      /^\/devices\/[^/]+$/.test(url) ? device() : url.startsWith('/time-status?') ? response(result(list())) : response({ data: [] }));
+  const openMenu = async (id: string) => fireEvent.click(await screen.findByTestId(`time-menu-${id}`));
+  const listReads = () => m.fetch.mock.calls.filter(([url]) => String(url).startsWith('/time-status?')).length;
+
+  it('offers the actions of that device, named after it', async () => {
+    serve(() => [{ ...row('pc-7'), displayName: 'Front desk' }, row('pc-8')], () => read('pc-7', { displayName: 'Front desk' }));
+    render(<FleetTimeSyncReport />);
+    const line = within(await screen.findByTestId('time-row-pc-7'));
+    expect(line.getByRole('button', { name: 'Actions for Front desk' })).toBeInTheDocument();
+    await openMenu('pc-7');
+    expect(await screen.findByRole('menuitem', { name: /Run script/i })).toBeInTheDocument();
+    expect(m.fetch.mock.calls.filter(([url]) => String(url).startsWith('/devices/')).map(([url]) => url)).toContain('/devices/pc-7');
+  });
+
+  it('is not there for a reader who may do nothing with a device', async () => {
+    m.can.mockImplementation((_resource, action) => action === 'read');
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(screen.queryByTestId('time-menu-Member')).toBeNull();
+  });
+
+  it('reads the list again when the device turns out to be removed, and unticks only that one', async () => {
+    let gone = false;
+    serve(
+      () => (gone ? [row('Stays')] : [row('Gone'), row('Stays')]),
+      () => { gone = true; return read('Gone', { status: 'decommissioned' }); },
+    );
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Gone');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected');
+    const before = listReads();
+    await openMenu('Gone');
+    await waitFor(() => expect(screen.queryByTestId('time-row-Gone')).toBeNull());
+    expect(listReads()).toBe(before + 1);
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
+    expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+  });
+
+  it('leaves the list alone while the device is as the list says', async () => {
+    serve(() => [row('Member')], () => read('Member'));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    const before = listReads();
+    await openMenu('Member');
+    await screen.findByRole('menuitem', { name: /Run script/i });
+    expect(listReads()).toBe(before);
+  });
+});
+
+describe('the columns of the list', () => {
+  const headers = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
+  const all = ['Device', 'Organization', 'Site', 'Health', 'Findings', 'Role', 'Source', 'Last received', 'Row actions'];
+  const box = (name: string) => within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: new RegExp(name) });
+
+  it('can be chosen; the choice is saved with the account and is there after a reload', async () => {
+    const { unmount } = render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(headers()).toEqual(all);
+    fireEvent.click(screen.getByTestId('time-columns-trigger'));
+    expect(box('Device')).toBeDisabled();
+    fireEvent.click(box('Role'));
+    expect(headers()).toEqual(all.filter((name) => name !== 'Role'));
+    await waitFor(() => expect(m.fetch.mock.calls.some(([url, init]) =>
+      url === '/users/me/preferences/lists/devices.time-sync' && init?.method === 'PATCH')).toBe(true), { timeout: 3_000 });
+    unmount();
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(headers()).toEqual(all.filter((name) => name !== 'Role'));
+  });
+
+  it('are not offered beside the domains', async () => {
+    window.location.hash = 'view=domain';
+    m.fetch.mockResolvedValue(response({ data: [], total: 0, page: 1, limit: 50 }));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-count');
+    expect(screen.queryByTestId('time-columns-trigger')).toBeNull();
+  });
+});
+
+describe('on a phone', () => {
+  it('each device is a card with its values, its tick box and its menu, and the order can be chosen', async () => {
+    const old = row('Old');
+    old.view.health = 'critical';
+    m.fetch.mockResolvedValue(response(result([old])));
+    render(<FleetTimeSyncReport />);
+    const card = within(await screen.findByTestId('time-cards-card-Old'));
+    expect(card.getByRole('link', { name: 'Old' })).toHaveAttribute('href', '/devices/Old');
+    expect(card.getByText('Critical')).toBeInTheDocument();
+    expect(card.getByRole('button', { name: 'Actions for Old' })).toBeInTheDocument();
+    fireEvent.click(card.getByRole('checkbox', { name: /Old/ }));
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
+    fireEvent.change(screen.getByTestId('time-cards-sort'), { target: { value: 'health:desc' } });
+    await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).toContain('sort=health&sortDir=desc'));
   });
 });
 
@@ -570,7 +676,7 @@ describe('names, removed devices, search and order', () => {
     expect(gone.getByTestId('time-removed-Gone')).toHaveTextContent('Removed');
     expect(gone.getByRole('checkbox')).toBeDisabled();
     expect(gone.getByRole('checkbox')).toHaveAttribute('title', 'A removed device takes no commands.');
-    expect(screen.getByTestId('time-sync-select-Member')).toBeEnabled();
+    expect(screen.getByTestId('time-select-Member')).toBeEnabled();
     expect(screen.queryByTestId('time-removed-Member')).toBeNull();
 
     m.fetch.mockResolvedValue(response({ data: [], total: 0, page: 1, limit: 50 }));
@@ -613,8 +719,9 @@ describe('names, removed devices, search and order', () => {
     await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'device' }));
     expect(screen.getByTestId('time-sort-device')).toHaveFocus();
     expect(screen.getByTestId('time-results')).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByTestId('time-sync-select-Member')).toBeDisabled();
-    expect(screen.getByTestId('time-select-page')).toBeDisabled();
+    expect(screen.getByTestId('time-select-Member')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    expect(screen.queryByTestId('time-selected-count')).toBeNull();
     await act(async () => answer(response(result([row('Newer')]))));
     expect(await screen.findByTestId('time-row-Newer')).toBeInTheDocument();
     expect(screen.queryByTestId('time-row-Member')).toBeNull();
@@ -723,13 +830,13 @@ describe('names, removed devices, search and order', () => {
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Member');
     expect(lastRequest()).not.toHaveProperty('sort');
-    fireEvent.click(screen.getByTestId('time-sync-select-Member'));
+    fireEvent.click(screen.getByTestId('time-select-Member'));
     fireEvent.click(screen.getByTestId('time-sort-device'));
     await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'device', sortDir: 'asc', page: '1' }));
     await screen.findByTestId('time-row-Member');
     expect(column('Device')).toHaveAttribute('aria-sort', 'ascending');
     expect(column('Health')).toHaveAttribute('aria-sort', 'none');
-    expect(screen.getByTestId('time-sync-select-Member')).toBeChecked();
+    expect(screen.getByTestId('time-select-Member')).toBeChecked();
     fireEvent.click(screen.getByTestId('time-sort-device'));
     await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'device', sortDir: 'desc' }));
     expect(hash().get('sort')).toBe('device.desc');

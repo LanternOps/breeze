@@ -30,7 +30,8 @@ import { FilterToggle } from '../../shared/FilterToggle';
 import { SearchBox } from '../../shared/filter/SearchBox';
 import { deviceDisplayLabel } from '../../../lib/deviceDisplayLabel';
 import { useListSelection } from '../../shared/list/useListSelection';
-import DomainGroupView, { TimeRows } from './DomainGroupView';
+import DomainGroupView from './DomainGroupView';
+import TimeDeviceList from './TimeDeviceList';
 import TimeSyncActions from './TimeSyncActions';
 import { formatNumber } from '../../../lib/i18n/format';
 import { localDateInputValue } from '../../../lib/localDate';
@@ -55,6 +56,8 @@ export default function FleetTimeSyncReport() {
   const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]),
     [siteError, setSiteError] = useState(false);
   const [refresh, setRefresh] = useState(0),
+    // Reads the same list again and keeps its rows and ticks meanwhile.
+    [reread, setReread] = useState(0),
     [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState(false);
   const [from, setFrom] = useState(''),
@@ -152,7 +155,7 @@ export default function FleetTimeSyncReport() {
       active = false;
       controller.abort();
     };
-  }, [query, view, filters]);
+  }, [query, view, filters, reread]);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -219,6 +222,13 @@ export default function FleetTimeSyncReport() {
   const current = loaded?.filters === filters;
   const atStart = state.page <= 1;
   const atEnd = !loaded || loaded.result.page * loaded.result.limit >= loaded.result.total;
+  const count = loaded && (
+    <p className="text-sm text-muted-foreground" data-testid="time-count">
+      {loaded.view === 'list'
+        ? t('timeFleet.count', { count: loaded.result.total })
+        : t('timeFleet.domainCount', { shown: formatNumber(loaded.result.total) })}
+    </p>
+  );
   return (
     <div className="space-y-4" data-testid="fleet-time-sync">
       <PageHeader title={t('timeFleet.title')} description={t('timeFleet.subtitle')} />
@@ -442,20 +452,25 @@ export default function FleetTimeSyncReport() {
       )}
       {!error && loaded && current && (
         <div className="space-y-4" data-testid="time-results" aria-busy={loading}>
-          <p className="text-sm text-muted-foreground" data-testid="time-count">
-            {loaded.view === 'list'
-              ? t('timeFleet.count', { count: loaded.result.total })
-              : t('timeFleet.domainCount', { shown: formatNumber(loaded.result.total) })}
-          </p>
+          {!(loaded.view === 'list' && loaded.result.data.length > 0) && count}
           {loaded.result.data.length === 0 ? (
             <p data-testid="time-empty">{t('timeFleet.empty')}</p>
           ) : loaded.view === 'list' ? (
-            <TimeRows
+            <TimeDeviceList
               rows={loaded.result.data}
+              total={loaded.result.total}
+              page={loaded.result.page}
+              summary={count}
               selection={canRunCommands ? selection : undefined}
               busy={loading}
               sort={parseFleetSort(state.sort)}
               onSort={(key) => change({ sort: nextFleetSort(state.sort, key), page: 1 })}
+              onSortChange={(sort) => change({ sort: sort ? `${sort.key}.${sort.dir}` : '', page: 1 })}
+              nameOrganization={!org}
+              onOutdated={(row, left) => {
+                if (left) selection.untickRows([row]);
+                setReread((n) => n + 1);
+              }}
             />
           ) : (
             <DomainGroupView
