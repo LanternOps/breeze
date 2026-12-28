@@ -1,80 +1,80 @@
-# Handoff: schedule a script from the run dialog (spec), round 2
+# Handoff: schedule a script from the run dialog (spec approved, plan for stage 1), round 3
 
 **PR:** #15627, https://github.com/LanternOps/breeze/pull/15627 (draft, to `main`, `Refs #14941, #14970`)
-**Branch:** `docs/spec-schedule-script` at `ea53ba36b7`
-**File:** `docs/superpowers/specs/2026-12-28-schedule-script-from-run-dialog-design.md` (380 lines)
+**Branch:** `docs/spec-schedule-script` at `0277c50833`
+**Spec:** `docs/superpowers/specs/2026-12-28-schedule-script-from-run-dialog-design.md` (approved, 380 lines)
+**Plan:** `docs/superpowers/plans/2026-12-28-schedule-script-from-run-dialog.md` (about 600 lines)
 
-## Summary
+## Waves
 
-- **Stage 1, web only, about 1,900 lines:** **Schedule…** in the run dialogs opens the flow editor filled in. S8 passes.
-- **Stage 2, about 2,500 lines:** the "once" trigger and how it ended.
-- **Stage 3, about 2,100 lines:** what is scheduled for this script, device or group, with **Stop**.
-- The form inside the run dialog (old option B, `POST /flows/publish`) is "later": worth it when people often open the
-  editor from **Schedule…** and leave without enabling.
-- The choice travels in `sessionStorage` under a short key in the hash, as the software hand-off does, but it is kept
-  after reading, so reload, Back and Forward work.
+All ten are web. Stage 1 changes no API, so there is no API wave. Waves that can run together share no file.
 
-## Round 2
+| Wave | Files it owns (short) | After | Lines | Rigor |
+|---|---|---|---|---|
+| 1. The stored choice and the texts | `lib/flowPrefill.ts`, `locales/*/scriptSchedule.json` | none | 600 | normal |
+| 2. Unknown start kinds | shared `validators/flows.ts`, `TriggerSummary.tsx`, `FlowEnableDialog.tsx`, `locales/*/flows.json` | none | 200 | normal |
+| 3. One group preview | `hooks/useScriptRunGroupPreview.ts`, `GroupTargetPicker.tsx`, `locales/*/scripts.json` | none | 400 | normal |
+| 4. The button, its rules, the picker | `components/scripts/schedule/*`, `ScriptPickerModal.tsx` | 1 | 750 | high |
+| 5. The editor opens filled in | `FlowEditorPage.tsx`, `editorState.ts`, `useNewRecordOrg.ts` | 1 | 750 | high |
+| 6. Device record and device lists | `useScriptRun.tsx`, `useListDeviceActions.tsx`, `useDeviceRecordActions.tsx`, `ApplicationDevicesDrawer.tsx` | 4, 5 | 450 | high |
+| 7. Device groups page | `GroupScriptRun.tsx`, `DeviceGroupsPage.tsx` | 4, 5 | 400 | high |
+| 8. Scripts pages | `ScriptExecutionModal.tsx` | 3, 4, 5 | 450 | high |
+| 9. Ticks come back | `useListSelection.ts`, `ObjectList.tsx`, `DeviceListView.tsx`, `DevicesPage.tsx` | 6 | 450 | normal |
+| 10. End to end | new Playwright test, its page object, S8 in `ui-coherence.md` | 6 to 9 | 200 | normal |
 
-| Point | Result | Section |
-|---|---|---|
-| Main change: three stages | Taken. Confirmed: the editor saves and opens the enable step in place, and a new flow already has a schedule and a script action. It cannot be opened with values today, and it empties the target when the organization changes, so the hand-off must set both together | 3, 4, 5, 6, 8 |
-| 1. Old and new versions | Holds. The lookup gets its own address, `GET /flows/scheduled`: an older API answers 400 instead of other flows, and the answer repeats what was asked. Readers ship one release before the writer (part 1b). What a step back does is written down, also that a cron rule in the same flow stops with it | 5.5, 6.2 |
-| 2. "Once" and a changed flow | Holds. Scheduled starts do not pass the version they were read from; manual, webhook and tool starts do. "Once" starts will | 5.2 |
-| 3. Finished | Holds, **one part does not:** "refused" cannot be read from the runs, because a refused start leaves no run. It is read from the refusal the flow already stores. The other results come from the runs of that version | 5.3 |
-| 4. Listing | Holds, **two parts do not.** (a) `groupConsumers.ts` itself searches the document's text, so only its rule for what may be named is reused, and its flow branch moves to the new condition. (b) "No migration" holds only for a lookup in one organization. For all organizations every published version is read, and an index on the document did not change that. That view is left for later, with a small table | 6.2 |
-| 5. Groups | Holds. One preview for both dialogs in stage 1; owner, time zone and numbers per organization are added to its answer in stage 2, because that is a server change. The two limits are compared | 4.4 |
-| 6. What a run promises | Holds. One moved device in a fixed list refuses the whole step, and the flow stays on and fails each time. Numbers count sent scripts | 7.1 |
-| 7. Who started it | Holds. Dispatch writes the flow run into three columns that exist; the lists look up the name in one read. Runs from before stage 2 keep saying "Flow" | 5.4, 6.1 |
-| 8. Order | Holds. Reader before writer, end-to-end test last in each stage. The first version was wrong about `/automations`: it leads to `/flows` when flows are on | 7.2, 8 |
+**Can start at once: 1, 2 and 3.** Then 4 and 5 together, then 6, 7 and 8 together, then 9, then 10.
+Wave 2 must be in a release before stage 2 writes the first "once" trigger.
 
-## Owner questions (final list)
+## Before the first wave
 
-| | Question | Recommendation | No answer |
-|---|---|---|---|
-| 1 | Should the two built-in technician roles be able to schedule? | change no role now | the button stays disabled for them, with the reason |
-| 2 | Is the approval in advance ticked for a flow from a run dialog? | no, because it also covers starts by hand; the enable step stays as it is | not ticked |
-| 3 | Is stage 1 enough for version 1.0? | yes, with 2 and 3 after it | yes |
-| 4 | What do offline devices do by default? | wait in stage 1; skip for a daily rule from stage 2 | the same |
-| 5 | Does "Run now" on a "once" flow use up its start? | no, it is an extra run, and the question before it says so | no |
-| 6 | What becomes of a "once" flow afterwards? | it stays, with its result | it stays |
+- No issue was created. `register_feature` makes the parent and one sub-issue per wave; its number goes into the plan.
 
-Question 1 still matters most: without a role change, technicians of a new installation cannot use the feature.
+## Changed in the spec
 
-## Decisions taken without asking
+- Status approved; section 9 holds six decisions, each as recommended.
+- No file named in the spec had moved. Three were missing from stage 1's list and are added: `GroupTargetPicker.tsx` (the browser's own
+  count is made there), `DeviceGroupsPage.tsx`, and the shared list files that ticks on Back need.
 
-- The brief allows six questions; the new ones made seven. The one about a selection of several organizations is now
-  a decision: not possible, because a flow belongs to one organization (section 4.1 and 10).
-- Seen with all organizations, the list on a script or a partner-wide group asks for an organization first. The
-  alternative is the small table of references now, as a new table with a migration.
-- Stage 1 starts at 02:00 each day, as every new flow does, not at a weekly rule.
+## Decided without asking
+
+- **The skill `superpowers:writing-plans` is not available here.** The plan follows the form of the plans already in the repository.
+- Ten waves instead of the spec's five parts, so that more can run together and each stays below about 800 lines.
+- For Back, the whole ticked rows are stored, not only their ids. Ids alone could not tick rows on pages that are not loaded.
+- When the organization of a ticked device is not known in the page, it is read on the press with two addresses that exist.
+- Ticked groups above 500 devices in total open the picker with running disabled, so that they can still be scheduled.
+- Groups without any device keep today's message, also for scheduling.
+- The group run's request stays as it is in the Scripts pages; wave 3 changes only where the shown number comes from.
+- Once the draft is saved, Back shows the Devices list without ticks, because the stored choice is deleted then, as the spec says.
 
 ## Checks
 
 | Check | Result |
 |---|---|
-| `pnpm pre-pr` on `ea53ba36b7`, after merging `main` | 58 passed, 0 failed, 0 skipped |
-| Lookup measured on a local database, 100,000 flows, 180,000 versions, all migrations | done; what each form reads is in section 6.2 |
+| `pnpm pre-pr` on `0277c50833` (`main` merged) | 58 passed, 0 failed, 0 skipped |
+| Each file named in the plan looked up in the repository | exists, or is created by the plan |
 
-- `pre-pr` included no typecheck or lint: it selects them by changed package, and none changed.
+- `pre-pr` ran no typecheck or lint: no package changed.
 - API, web, contract and integration suites were not run. They are left to CI. CI results were not read.
-- **Seen red:** the first start of the migrations for the measurement stopped, because a setting for the
-  local database role was missing; with it they ran through.
+- **Seen red:** nothing.
 - **Refused calls:** none.
-- The database for the measurement was temporary and is removed. No stack is running.
 
 ## Not verified
 
-- Nothing was run in a browser. Statements about today were read in code at `347c9de17c`.
-- The measurement used made-up flows and one lookup at a time. The next-start calculation was not measured.
-- That the Devices list can tick devices again from the entry on Back: designed, not tried.
-- Line counts per part are estimates.
-- This version was not reviewed again; round 1 had one round by an in-session reviewer subagent (13 findings, taken).
+- Nothing was run in a browser, and nothing of the plan was tried in code. The riskiest parts are designed only: opening the editor
+  without a mismatch between server and browser rendering (wave 5), and ticking the rows again on Back (wave 9).
+- `e2e-tests/pages/FlowEditorPage.ts` looks for ids that a text search does not find in the web source. Wave 10 corrects them; the
+  existing test was not run to confirm that it fails.
+- Line counts are estimates.
+- The plan had no second reader. The spec's first version had one review round.
+
+## Decisions for the owner
+
+None open.
 
 ## Release note
 
-None now (design only). For stage 1: "Schedule a script from the dialog that runs it: the flow editor opens with the
-script and the devices filled in."
+For stage 1, when waves 6 to 9 are merged: "Schedule a script from the dialog that runs it: **Schedule…** opens the flow editor with the
+script and the devices or device groups filled in."
 
 ## Private notes for the orchestrator
 
