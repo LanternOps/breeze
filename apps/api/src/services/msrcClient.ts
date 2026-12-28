@@ -12,6 +12,10 @@ export interface MsrcRecord {
   severity: string | null;
   fixedBuild: string | null;
   kbArticle: string | null;
+  /** MSRC's `SubType`: Security Update, Security Hotpatch Update, Servicing Stack Update, ... */
+  updateSubType: string | null;
+  /** The KB article that this update replaces, as MSRC writes it. */
+  supersedes: string | null;
 }
 
 type CvrfProduct = {
@@ -34,6 +38,8 @@ type CvrfRemediation = {
   FixedBuild?: unknown;
   ProductID?: unknown;
   Description?: unknown;
+  SubType?: unknown;
+  Supercedence?: unknown;
 };
 
 type CvrfVulnerability = {
@@ -220,6 +226,8 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
           severity,
           fixedBuild,
           kbArticle,
+          updateSubType: stringValue(remediation.SubType),
+          supersedes: stringValue(remediation.Supercedence),
         });
       }
     }

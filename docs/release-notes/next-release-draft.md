@@ -79,6 +79,7 @@ Lab checks owed before the next tag:
 - **Recurring jobs come back by themselves when Redis loses them** (#15422). If Redis loses its data while Breeze runs, or restarts empty, a restart of Breeze is no longer needed: the jobs are back within about 40 seconds after Redis answers, and the log names them in a line with `[jobSchedulerLoss]`. A run that was due meanwhile is skipped. If a job cannot come back, `/ready` answers 503 and that line starts with `[CRITICAL]`; a separate `worker` container may then stop itself, at most three times a day, so that Docker starts it again. To stop a recurring job, use its setting: one that is deleted in Redis comes back. Before you go back to an older version, stop the `worker` container.
 - **Three new metrics and an alert rule** (#15422): `breeze_job_schedules_registered`, `breeze_job_schedules_missing`, `breeze_job_schedules_restored_total` and `BreezeRecurringJobsMissing`. Take the new `monitoring/rules/breeze-rules.yml`.
 - **Redis may use less memory** (#15422). Five internal queues that nothing read are emptied after the first start.
+- **The first Microsoft vulnerability sync after the upgrade reads every month again, once** (#2291). It stores which Windows builds fix each CVE, as the base for vulnerability findings about Windows itself. No findings come from it yet. If it is interrupted, the next daily sync goes on where it stopped.
 
 ## Known issues (fold into the release body)
 
