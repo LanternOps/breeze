@@ -2171,6 +2171,7 @@
           "intro": "Finished entries that are not approved yet, of every week.",
           "introOwn": "The finished entries of your own that are not approved yet, of every week.",
           "allTechnicians": "All technicians",
+          "oneTechnician": "One technician",
           "count_one": "{{shown}} entry not approved",
           "count_other": "{{shown}} entries not approved",
           "selectPage": "Select all entries on this page",

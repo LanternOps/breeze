@@ -2171,6 +2171,7 @@
           "intro": "Tüm haftalardan, tamamlanmış ama henüz onaylanmamış girişler.",
           "introOwn": "Tüm haftalardan, tamamlanmış ama henüz onaylanmamış kendi girişleriniz.",
           "allTechnicians": "Tüm teknisyenler",
+          "oneTechnician": "Bir teknisyen",
           "count_one": "{{shown}} onaylanmamış giriş",
           "count_other": "{{shown}} onaylanmamış giriş",
           "selectPage": "Bu sayfadaki tüm girişleri seç",

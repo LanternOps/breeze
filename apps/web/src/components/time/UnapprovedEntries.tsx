@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { formatDate } from '../../lib/dateTimeFormat';
@@ -7,19 +7,19 @@ import { usePermissions } from '../../lib/permissions';
 import { formatMinutes } from '../../lib/timeFormat';
 import { onTimerChanged } from '../../lib/timerActions';
 import { pageFromHash, pageToHash, useHashParam } from '../../lib/useHashParam';
-import { useOrgScope } from '../../hooks/useOrgScope';
-import { useAuthStore } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import ReadFailed from '../shared/ReadFailed';
 import { BulkBar } from '../shared/list/BulkBar';
 import { lastPage, ListPager } from '../shared/list/ListPager';
-import { shownPage, usePagedRead } from '../shared/list/usePagedRead';
+import { shownPage } from '../shared/list/usePagedRead';
 import type { ObjectAction } from '../shared/list/types';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { readBody, useRead } from '../shared/states/useRead';
 import BillingOutcome from './BillingOutcome';
 import { timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
 import { SelectAll, billedVsWorked, entryName, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
@@ -57,18 +57,28 @@ export default function UnapprovedEntries() {
   const tech = canApprove ? techParam : '';
   const { users, usersFailed, loadUsers } = useTechnicians();
 
-  const org = useOrgScope();
   const params = new URLSearchParams({ approved: 'false', running: 'false', limit: String(PAGE_SIZE), offset: String((page - 1) * PAGE_SIZE) });
   if (tech) params.set('userId', tech);
-  // One technician's rows are never shown under the name of another.
-  const scope = `${org.orgId ?? 'all'}|${tech}`;
-  const { answer, error, loading, reload } = usePagedRead(org.status === 'loading' ? null : `/time-entries?${params}`, { scope, parse: parseAnswer });
+  // Time belongs to a person, not to a customer: like the week, this covers
+  // every organization, and the entries without one.
+  const { data, error, loading, reload } = useRead(`/time-entries?${params}`, async (url, signal) => {
+    const parsed = parseAnswer(await readBody<unknown>(await fetchWithAuth(url, { signal, skipOrgIdInjection: true })));
+    if (parsed === null) throw new Error('An answer without entries or their number');
+    return parsed;
+  });
+  // The rows stay while another page of the same choice is read, never under another technician's name.
+  const kept = useRef<{ tech: string; answer: EntriesAnswer } | null>(null);
+  useEffect(() => {
+    if (data) kept.current = { tech, answer: data };
+    else if (error) kept.current = null;
+  }, [data, error, tech]);
+  const answer = data ?? (error === null && kept.current?.tech === tech ? kept.current.answer : null);
   const entries = answer?.data ?? NO_ENTRIES;
   const total = answer?.total ?? 0;
   useEffect(() => onTimerChanged(reload), [reload]);
 
   // Approving, or somebody else, emptied the page shown.
-  const pastTheEnd = !loading && answer !== null && entries.length === 0 && total > 0;
+  const pastTheEnd = !loading && answer !== null && entries.length === 0 && total > 0 && page > lastPage(total, PAGE_SIZE);
   useEffect(() => { if (pastTheEnd) setPageParam(pageToHash(lastPage(total, PAGE_SIZE))); }, [pastTheEnd, total, setPageParam]);
 
   // Only what is on screen can be approved: a tick goes with its row.
@@ -104,7 +114,7 @@ export default function UnapprovedEntries() {
         {canApprove && usersFailed && (
           <ReadFailed message={t('longTail.time.TimesheetPage.techniciansFailed')} onRetry={loadUsers} testId="unapproved-technicians-failed" retryTestId="unapproved-technicians-retry" />
         )}
-        {canApprove && users.length > 0 && (
+        {canApprove && (users.length > 0 || tech) && (
           <select
             value={tech}
             onChange={(e) => { setPageParam(''); setTechParam(e.target.value); }}
@@ -113,7 +123,7 @@ export default function UnapprovedEntries() {
             className="h-8 max-w-full rounded-md border bg-background py-0 pl-2 pr-8 text-sm sm:ml-auto"
           >
             <option value="">{t('longTail.time.TimesheetPage.unapproved.allTechnicians')}</option>
-            {tech && !users.some((u) => u.id === tech) && <option value={tech}>{entries[0]?.userName ?? tech}</option>}
+            {tech && !users.some((u) => u.id === tech) && <option value={tech}>{entries[0]?.userName ?? t('longTail.time.TimesheetPage.unapproved.oneTechnician')}</option>}
             {users.map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
           </select>
         )}

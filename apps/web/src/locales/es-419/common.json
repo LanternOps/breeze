@@ -2171,6 +2171,7 @@
           "intro": "Entradas terminadas de todas las semanas que aún no están aprobadas.",
           "introOwn": "Sus propias entradas terminadas de todas las semanas que aún no están aprobadas.",
           "allTechnicians": "Todos los técnicos",
+          "oneTechnician": "Un técnico",
           "count_one": "{{shown}} entrada sin aprobar",
           "count_other": "{{shown}} entradas sin aprobar",
           "selectPage": "Seleccionar todas las entradas de esta página",

@@ -2171,6 +2171,7 @@
           "intro": "Voci concluse di tutte le settimane non ancora approvate.",
           "introOwn": "Le tue voci concluse di tutte le settimane non ancora approvate.",
           "allTechnicians": "Tutti i tecnici",
+          "oneTechnician": "Un tecnico",
           "count_one": "{{shown}} voce non approvata",
           "count_other": "{{shown}} voci non approvate",
           "selectPage": "Seleziona tutte le voci di questa pagina",

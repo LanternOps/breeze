@@ -5,7 +5,7 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePermissions } from '../../lib/permissions';
-import { entityHref } from '../shared/EntityLink';
+import { EntityLink } from '../shared/EntityLink';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { flagCondition } from '../tickets/ticketsPageHash';
 import { formatDateTime } from '../../lib/dateTimeFormat';
@@ -28,10 +28,7 @@ import { ImportReadFailed, Panel, OrgName, buttonDanger, buttonSecondary, import
  * windows as well: the list has no filter for one window, so the link stands
  * beside the counts and not on them.
  */
-const importedTicketsHref = (orgId: string): string => {
-  const filters = encodeListFilter({ operator: 'AND', conditions: [flagCondition('imported')] });
-  return entityHref('org', orgId, `tickets&tickets.status=all&tickets.filters=${encodeURIComponent(filters)}`);
-};
+const IMPORTED_TICKETS_HASH = `tickets&tickets.status=all&tickets.filters=${encodeURIComponent(encodeListFilter({ operator: 'AND', conditions: [flagCondition('imported')] }))}`;
 
 export function WindowSummaryTable({ win, nameOfOrg }: { win: MigrationWindow; nameOfOrg: (orgId: string) => string }) {
   const { t } = useTranslation('ticketImport');
@@ -53,14 +50,10 @@ export function WindowSummaryTable({ win, nameOfOrg }: { win: MigrationWindow; n
             <td className="py-1 pr-2">
               <OrgName orgId={o.orgId} nameOf={nameOfOrg} />
               {mayReadTickets && o.ticketsImported > 0 && nameOfOrg(o.orgId) !== o.orgId && (
-                <a
-                  href={importedTicketsHref(o.orgId)}
-                  aria-label={t('windows.importedTicketsOf', { org: nameOfOrg(o.orgId) })}
-                  className="block w-fit text-xs text-primary-ink hover:underline"
-                  data-testid={`ticket-import-window-org-tickets-${o.orgId}`}
-                >
-                  {t('windows.importedTickets')}
-                </a>
+                <div>
+                  <EntityLink kind="org" id={o.orgId} name={t('windows.importedTicketsOf', { org: nameOfOrg(o.orgId) })} hash={IMPORTED_TICKETS_HASH}
+                    tone="muted" className="text-xs" testId={`ticket-import-window-org-tickets-${o.orgId}`} />
+                </div>
               )}
             </td>
             <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(o.ticketsImported)}</td>

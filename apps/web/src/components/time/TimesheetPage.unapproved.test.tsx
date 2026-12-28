@@ -16,7 +16,6 @@ vi.mock('../../stores/auth', () => {
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
-import { useOrgStore } from '../../stores/orgStore';
 import TimesheetPage from './TimesheetPage';
 
 const entry = (n: number, over: object = {}) => ({
@@ -35,7 +34,6 @@ beforeEach(() => {
   canApprove = true;
   showToast.mockReset();
   window.history.replaceState(null, '', '/timesheet#view=unapproved');
-  useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, error: null } as never);
   list = () => page([entry(1), entry(2, { userId: 'u-me', userName: 'Me' })]);
   fetchWithAuth.mockReset();
   fetchWithAuth.mockImplementation(async (url: string) => {
@@ -64,11 +62,12 @@ describe('the entries that are not approved yet', () => {
     fireEvent.click(screen.getByTestId('timesheet-view-week'));
     expect(await screen.findByTestId('timesheet-week-label')).toHaveTextContent('June 8, 2026');
     expect(screen.queryByTestId('unapproved-entries')).toBeNull();
+    expect(screen.getByTestId('timesheet-week')).not.toHaveClass('hidden');
   });
 
   it('narrows to one technician, on the server and in the address', async () => {
     render(<TimesheetPage />);
-    await screen.findByRole('option', { name: 'Sam' });
+    await within(await screen.findByTestId('unapproved-technician')).findByRole('option', { name: 'Sam' });
     expect(screen.getByTestId('unapproved-technician')).toHaveDisplayValue('All technicians');
     fireEvent.change(screen.getByTestId('unapproved-technician'), { target: { value: 'u-1' } });
     await waitFor(() => expect(lastQuery().userId).toBe('u-1'));
@@ -135,21 +134,75 @@ describe('the entries that are not approved yet', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/time-entries/timesheet?weekStart=2026-06-08&userId=u-1'));
   });
 
-  it('after a switch of the organization nothing of the former stays, and its late answer is dropped', async () => {
-    let release!: () => void;
-    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never);
-    list = () => page([entry(1)]);
+  it('covers every organization, as the week does, whichever is chosen in the header', async () => {
     render(<TimesheetPage />);
     await screen.findByTestId('unapproved-entry-te-1');
+    const [, options] = fetchWithAuth.mock.calls.find(([u]) => String(u).startsWith('/time-entries?'))!;
+    expect(options).toMatchObject({ skipOrgIdInjection: true });
+  });
+
+  it('the late answer for another technician is dropped, and the former rows leave at once', async () => {
+    let release!: () => void;
+    render(<TimesheetPage />);
+    await within(await screen.findByTestId('unapproved-technician')).findByRole('option', { name: 'Sam' });
+    await screen.findByTestId('unapproved-entry-te-1');
     list = () => new Promise((resolve) => { release = () => resolve(page([entry(7)])); });
-    act(() => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
+    fireEvent.change(screen.getByTestId('unapproved-technician'), { target: { value: 'u-1' } });
     expect(screen.queryByTestId('unapproved-entry-te-1')).toBeNull();
+    await waitFor(() => expect(release).toBeDefined());
     const late = release;
     list = () => page([entry(9)]);
-    act(() => useOrgStore.setState({ currentOrgId: 'org-3' } as never));
+    fireEvent.change(screen.getByTestId('unapproved-technician'), { target: { value: 'u-me' } });
     await screen.findByTestId('unapproved-entry-te-9');
     await act(async () => { late(); });
     expect(screen.queryByTestId('unapproved-entry-te-7')).toBeNull();
+  });
+
+  it('names the technician of the address also when the technicians cannot be read, and can be widened', async () => {
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init: unknown) => (url === '/users' ? json({}, 500) : answer(url, init)));
+    window.history.replaceState(null, '', '/timesheet#view=unapproved&tech=u-1');
+    render(<TimesheetPage />);
+    await screen.findByTestId('unapproved-entry-te-1');
+    expect(screen.getByTestId('unapproved-technician')).toHaveDisplayValue('Sam');
+    fireEvent.change(screen.getByTestId('unapproved-technician'), { target: { value: '' } });
+    await waitFor(() => expect(lastQuery()).not.toHaveProperty('userId'));
+  });
+
+  it('a look at this list keeps what is being typed on the week', async () => {
+    window.history.replaceState(null, '', '/timesheet#week=2026-06-08');
+    const day = (d: number, entries: unknown[]) => ({ date: `2026-06-${String(d).padStart(2, '0')}`, totalMinutes: 0, billableMinutes: 0, entries });
+    const sheet = { weekStart: '2026-06-08', days: [day(8, []), day(9, []), day(10, [entry(1)])], totals: { totalMinutes: 90, billableMinutes: 90, billableAmounts: [] } };
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init: unknown) => (url.startsWith('/time-entries/timesheet') ? json({ data: sheet }) : answer(url, init)));
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
+    fireEvent.change(screen.getByTestId('timesheet-edit-description-te-1'), { target: { value: 'a long note' } });
+    fireEvent.click(screen.getByTestId('timesheet-view-unapproved'));
+    await screen.findByTestId('unapproved-entry-te-1');
+    expect(screen.getByTestId('timesheet-week')).toHaveClass('hidden');
+    const reads = () => fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/time-entries/timesheet')).length;
+    const before = reads();
+    fireEvent.click(screen.getByTestId('timesheet-view-week'));
+    // Read again: an entry may have been approved meanwhile.
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(screen.getByTestId('timesheet-week')).not.toHaveClass('hidden');
+    expect(screen.getByTestId('timesheet-edit-description-te-1')).toHaveValue('a long note');
+  });
+
+  it('a refusal for the week that comes late leaves the address of this list alone', async () => {
+    window.history.replaceState(null, '', '/timesheet#week=2026-06-08&tech=u-1');
+    let refuse!: () => void;
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init: unknown) => (url.includes('userId=u-1') && url.startsWith('/time-entries/timesheet')
+      ? new Promise((resolve) => { refuse = () => resolve(json({}, 403)); }) : answer(url, init)));
+    render(<TimesheetPage />);
+    await waitFor(() => expect(refuse).toBeDefined());
+    fireEvent.click(screen.getByTestId('timesheet-view-unapproved'));
+    await screen.findByTestId('unapproved-entry-te-1');
+    const address = window.location.hash;
+    await act(async () => { refuse(); });
+    expect(window.location.hash).toBe(address);
   });
 
   it('says when nothing waits, when it could not be read, and when it is refused', async () => {

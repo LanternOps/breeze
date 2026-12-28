@@ -430,7 +430,6 @@
     "countsLine": "{{tickets}} tickets, {{comments}} comments, {{attachments}} files",
     "showOrgs": "Per organization",
     "hideOrgs": "Hide",
-    "importedTickets": "Imported tickets",
     "importedTicketsOf": "Imported tickets of {{org}}",
     "org": "Organization",
     "tickets": "Tickets",

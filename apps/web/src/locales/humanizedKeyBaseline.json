@@ -3739,7 +3739,6 @@
   "tickets.createTicketPage.requesterEmail",
   "tickets.createTicketPage.requesterName",
   "tickets.createTicketPage.selectOrganization",
-  "tickets.deviceTicketsTab.status.on_hold",
   "tickets.inboundReviewQueue.convertToTicket",
   "tickets.inboundReviewQueue.createTicket",
   "tickets.slaTimers.firstResponse",

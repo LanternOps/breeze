@@ -2171,6 +2171,7 @@
           "intro": "Abgeschlossene Einträge aus allen Wochen, die noch nicht genehmigt sind.",
           "introOwn": "Ihre eigenen abgeschlossenen Einträge aus allen Wochen, die noch nicht genehmigt sind.",
           "allTechnicians": "Alle Techniker",
+          "oneTechnician": "Ein Techniker",
           "count_one": "{{shown}} Eintrag nicht genehmigt",
           "count_other": "{{shown}} Einträge nicht genehmigt",
           "selectPage": "Alle Einträge dieser Seite auswählen",

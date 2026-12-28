@@ -184,13 +184,15 @@ export default function TimesheetPage() {
         ariaLabel={t('longTail.time.TimesheetPage.views.label')}
         alwaysScroll
       />
-      {view === 'unapproved' ? <UnapprovedEntries /> : <WeekTimesheet />}
+      {/* The week stays while the other view is shown: what is being typed in it is not lost. */}
+      <WeekTimesheet active={view === 'week'} />
+      {view === 'unapproved' && <UnapprovedEntries />}
     </div>
   );
 }
 
-/** One week of one technician. */
-function WeekTimesheet() {
+/** One week of one technician. Out of sight (`active` false) it reads nothing and leaves the address alone. */
+function WeekTimesheet({ active }: { active: boolean }) {
   const { t, i18n } = useTranslation('common');
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
@@ -272,7 +274,12 @@ function WeekTimesheet() {
     return key ? t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${key}`) : undefined;
   }, [t]);
 
-  // Load timesheet when week or tech changes.
+  // On screen: not on another view of the page, nor on another page. Its effect
+  // stands before the one that loads.
+  const onPage = useRef(true);
+  useEffect(() => { onPage.current = active; return () => { onPage.current = false; }; }, [active]);
+
+  // Load timesheet when week or tech changes, and when the week is shown again.
   //
   // Latest-request-wins. A deep-linked load (`/time#week=…&tech=…`) fires this
   // twice — once with the SSR-safe defaults (current Monday, own sheet), then
@@ -288,7 +295,7 @@ function WeekTimesheet() {
   // `keepTicks`: after an edit, ticks on the other rows stay. One on an entry
   // that is no longer in the sheet goes with it.
   const loadSheet = useCallback(async (loadWeek: string, loadTech: string | null, keepTicks = false) => {
-    const isShown = () => viewRef.current.week === loadWeek && viewRef.current.tech === loadTech;
+    const isShown = () => onPage.current && viewRef.current.week === loadWeek && viewRef.current.tech === loadTech;
     if (!isShown()) return;
     const seq = ++fetchSeq.current;
     const isCurrent = () => seq === fetchSeq.current && isShown();
@@ -340,8 +347,8 @@ function WeekTimesheet() {
   }, []);
 
   useEffect(() => {
-    void loadSheet(week, tech);
-  }, [week, tech, loadSheet]);
+    if (active) void loadSheet(week, tech, true);
+  }, [week, tech, active, loadSheet]);
 
   // Subscribe to timer changes
   useEffect(() => {
@@ -371,8 +378,6 @@ function WeekTimesheet() {
   // Show the week and day an entry stands on. Not when the person has moved on
   // to somebody else's sheet meanwhile.
   // Not when the person has left the page either: the hash is another page's.
-  const onPage = useRef(true);
-  useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
   // `saved` false: no answer came, so the day is shown but not marked.
   const showEntryDay = useCallback((logged: LoggedTime, saved: boolean) => {
     const now = viewRef.current;
@@ -643,7 +648,7 @@ function WeekTimesheet() {
   const weekLabel = weekName(week, i18n.language);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="timesheet-week">
+    <div className={active ? 'flex flex-col gap-4' : 'hidden'} data-testid="timesheet-week">
       <div className="flex flex-wrap items-center gap-2">
         <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
         {usersFailed && (
@@ -1068,7 +1073,7 @@ function WeekTimesheet() {
       )}
 
       <ConfirmDialog
-        open={pendingDelete !== null}
+        open={active && pendingDelete !== null}
         onClose={() => { if (!deletingShown) setPendingDelete(null); }}
         onConfirm={() => void confirmDelete()}
         title={t('longTail.time.TimesheetPage.deleteConfirmTitle')}

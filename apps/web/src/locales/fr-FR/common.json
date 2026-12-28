@@ -2171,6 +2171,7 @@
           "intro": "Entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
           "introOwn": "Vos propres entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
           "allTechnicians": "Tous les techniciens",
+          "oneTechnician": "Un technicien",
           "count_one": "{{shown}} entrée non approuvée",
           "count_other": "{{shown}} entrées non approuvées",
           "selectPage": "Sélectionner toutes les entrées de cette page",
