@@ -7737,8 +7737,8 @@
   },
   "siteList": {
     "title": "Sitios",
-    "count": "{{filtered}} de sitios {{total}}",
-    "searchPlaceholder": "Buscar sitios",
+    "searchPlaceholder": "Buscar nombre, dirección o contacto",
+    "searchWithOrganization": "Buscar nombre, organización, dirección o contacto",
     "removedDevices_one": "{{count}} quitado",
     "removedDevices_other": "{{count}} quitados",
     "viewRemovedDevicesAt": "ver los dispositivos quitados en {{name}}",
@@ -7746,11 +7746,7 @@
     "deleteBlockedByRemoved_other": "{{count}} dispositivos quitados aún pertenecen a este sitio. Elimínalos primero de forma permanente.",
     "actions": {
       "add": "Agregar sitio",
-      "open": "Abrir",
-      "openSite": "Abrir {{name}}",
-      "rowMenu": "Acciones para {{name}}",
-      "editSite": "Editar {{name}}",
-      "deleteSite": "Eliminar {{name}}"
+      "open": "Abrir"
     },
     "columns": {
       "timezone": "Zona horaria",

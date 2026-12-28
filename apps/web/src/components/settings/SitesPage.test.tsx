@@ -18,6 +18,8 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (sel: (s: { user: null }) => unknown) => sel({ user: null }),
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));
@@ -68,6 +70,8 @@ const listCalls = () => fetchMock.mock.calls.filter(([u, i]) => String(u).starts
 describe('SitesPage (#9794)', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    window.location.hash = '';
+    window.localStorage.clear();
     vi.mocked(navigateTo).mockClear();
     granted.clear();
     granted.add('sites:read');
@@ -78,11 +82,11 @@ describe('SitesPage (#9794)', () => {
     serveSites([SITE_A, SITE_B]);
     render(<SitesPage />);
 
-    expect(await screen.findByTestId(`sites-row-${SITE_A.id}`)).toBeInTheDocument();
+    expect(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`)).toBeInTheDocument();
     expect(screen.getByTestId('sites-page')).toBeInTheDocument();
-    expect(screen.getByTestId(`sites-row-${SITE_B.id}`)).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
-    expect(within(screen.getByTestId(`sites-row-${SITE_B.id}`)).getByText('Bravo Ltd')).toBeInTheDocument();
+    expect(screen.getByTestId(`sites-list-table-row-${SITE_B.id}`)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Organization/ })).toBeInTheDocument();
+    expect(within(screen.getByTestId(`sites-list-table-row-${SITE_B.id}`)).getByText('Bravo Ltd')).toBeInTheDocument();
 
     // Org-less: no organizationId and no org pinned — the request neither 400s nor blocks.
     const [url, init] = listCalls()[0]!;
@@ -94,7 +98,7 @@ describe('SitesPage (#9794)', () => {
     granted.add('organizations:read');
     serveSites([SITE_A, SITE_B]);
     const { unmount } = render(<SitesPage />);
-    const row = within(await screen.findByTestId(`sites-row-${SITE_B.id}`));
+    const row = within(await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`));
     expect(row.getByRole('link', { name: 'Bravo Depot' })).toHaveAttribute('href', `/settings/sites/${SITE_B.id}`);
     expect(row.getByRole('link', { name: 'Bravo Ltd' })).toHaveAttribute('href', `/organizations/${ORG_B}`);
     unmount();
@@ -102,7 +106,7 @@ describe('SitesPage (#9794)', () => {
     auth.scope = 'organization';
     try {
       render(<SitesPage />);
-      const again = within(await screen.findByTestId(`sites-row-${SITE_B.id}`));
+      const again = within(await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`));
       expect(again.getByText('Bravo Ltd')).toBeInTheDocument();
       expect(again.queryByRole('link', { name: 'Bravo Ltd' })).toBeNull();
     } finally {
@@ -113,7 +117,7 @@ describe('SitesPage (#9794)', () => {
   it('without organizations:read the organization is a name, not a link', async () => {
     serveSites([SITE_A, SITE_B]);
     render(<SitesPage />);
-    const row = within(await screen.findByTestId(`sites-row-${SITE_B.id}`));
+    const row = within(await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`));
     expect(row.getByText('Bravo Ltd')).toBeInTheDocument();
     expect(row.queryByRole('link', { name: 'Bravo Ltd' })).toBeNull();
     expect(row.getByRole('link', { name: 'Bravo Depot' })).toBeInTheDocument();
@@ -122,7 +126,7 @@ describe('SitesPage (#9794)', () => {
   it('without devices:read the number of removed devices is there, without a link', async () => {
     serveSites([{ ...SITE_A, removedDeviceCount: 2 } as typeof SITE_A]);
     render(<SitesPage />);
-    const row = within(await screen.findByTestId(`sites-row-${SITE_A.id}`));
+    const row = within(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`));
     expect(row.getByText(/2 removed/)).toBeInTheDocument();
     expect(row.queryByRole('link', { name: /removed/ })).toBeNull();
   });
@@ -131,7 +135,7 @@ describe('SitesPage (#9794)', () => {
     granted.add('devices:read');
     serveSites([{ ...SITE_A, removedDeviceCount: 2 } as typeof SITE_A]);
     render(<SitesPage />);
-    const link = within(await screen.findByTestId(`sites-row-${SITE_A.id}`)).getByRole('link', { name: /^2 removed/ });
+    const link = within(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`)).getByRole('link', { name: /^2 removed/ });
     const [path, hash] = link.getAttribute('href')!.split('#');
     expect(path).toBe('/devices');
     const params = new URLSearchParams(hash);
@@ -145,9 +149,9 @@ describe('SitesPage (#9794)', () => {
     serveSites([SITE_A, SITE_B]);
     render(<SitesPage />);
 
-    expect(await screen.findByTestId(`sites-row-${SITE_A.id}`)).toBeInTheDocument();
-    expect(screen.queryByTestId(`sites-row-${SITE_B.id}`)).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Organization' })).toBeNull();
+    expect(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`sites-list-table-row-${SITE_B.id}`)).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: /Organization/ })).toBeNull();
     expect(String(listCalls().at(-1)![0])).toContain(`organizationId=${ORG_A}`);
   });
 
@@ -157,8 +161,8 @@ describe('SitesPage (#9794)', () => {
     serveSites([SITE_A]);
     render(<SitesPage />);
 
-    expect(await screen.findByTestId(`sites-row-${SITE_A.id}`)).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: 'Organization' })).toBeNull();
+    expect(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`)).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /Organization/ })).toBeNull();
   });
 
   it('a site-scoped session renders exactly the server-narrowed sites and never widens the request (RF1)', async () => {
@@ -166,8 +170,8 @@ describe('SitesPage (#9794)', () => {
     serveSites([SITE_A]);
     render(<SitesPage />);
 
-    expect(await screen.findByTestId(`sites-row-${SITE_A.id}`)).toBeInTheDocument();
-    expect(screen.queryByTestId(`sites-row-${SITE_B.id}`)).toBeNull();
+    expect(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`sites-list-table-row-${SITE_B.id}`)).toBeNull();
     expect(listCalls()).toHaveLength(1);
     // Exactly the plain listing — no extra params that could ask for more.
     expect(String(listCalls()[0]![0])).toBe('/orgs/sites?page=1&limit=100');
@@ -177,13 +181,13 @@ describe('SitesPage (#9794)', () => {
     granted.add('sites:write');
     serveSites([SITE_A, SITE_B]);
     render(<SitesPage />);
-    await screen.findByTestId(`sites-row-${SITE_B.id}`);
+    await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`);
     vi.mocked(navigateTo).mockClear();
 
-    fireEvent.click(screen.getByTestId(`site-${SITE_B.id}-menu`));
+    fireEvent.click(screen.getAllByTestId(`sites-list-menu-${SITE_B.id}`)[0]!);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
 
-    expect(navigateTo).toHaveBeenCalledWith(`/settings/sites/${SITE_B.id}#details`);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/settings/sites/${SITE_B.id}#details`));
     expect(screen.queryByLabelText('Site name')).toBeNull();
     expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
@@ -191,17 +195,17 @@ describe('SitesPage (#9794)', () => {
   it('hides Add site, Edit and Delete without sites:write', async () => {
     serveSites([SITE_A]);
     render(<SitesPage />);
-    await screen.findByTestId(`sites-row-${SITE_A.id}`);
+    await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
 
     expect(screen.queryByTestId('sites-add-button')).toBeNull();
-    expect(screen.queryByTestId(`site-${SITE_A.id}-menu`)).toBeNull();
+    expect(screen.queryByTestId(`sites-list-action-delete-${SITE_A.id}`)).toBeNull();
   });
 
   it('fleet add requires an org pick before it writes, then writes to the picked org', async () => {
     granted.add('sites:write');
     serveSites([SITE_A, SITE_B]);
     render(<SitesPage />);
-    await screen.findByTestId(`sites-row-${SITE_A.id}`);
+    await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
 
     fireEvent.click(screen.getByTestId('sites-add-button'));
     const picker = await screen.findByTestId('sites-org-picker');
@@ -224,7 +228,7 @@ describe('SitesPage (#9794)', () => {
     useOrgStore.setState({ currentOrgId: ORG_A });
     serveSites([SITE_A, SITE_B]);
     render(<SitesPage />);
-    await screen.findByTestId(`sites-row-${SITE_A.id}`);
+    await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
 
     fireEvent.click(screen.getByTestId('sites-add-button'));
     await screen.findByLabelText('Site name');
@@ -260,16 +264,27 @@ describe('SitesPage (#9794)', () => {
     serveSites([{ ...SITE_A, id: 'legacy-site' }]);
     render(<SitesPage />);
 
-    await screen.findByTestId('sites-row-legacy-site');
+    await screen.findByTestId('sites-list-table-row-legacy-site');
     expect(screen.queryByTestId('sites-device-count-link-legacy-site')).toBeNull();
   });
 
-  it('opens the site detail page on a row click', async () => {
+  it('Open on a row goes to the page of the site', async () => {
     serveSites([SITE_A]);
     render(<SitesPage />);
 
-    fireEvent.click(within(await screen.findByTestId(`sites-row-${SITE_A.id}`)).getByText('Alpha HQ'));
-    expect(navigateTo).toHaveBeenCalledWith(`/settings/sites/${SITE_A.id}`);
+    fireEvent.click(within(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`)).getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/settings/sites/${SITE_A.id}`));
+  });
+
+  it('has one title, and a copied address opens the same search', async () => {
+    window.location.hash = '#q=bravo';
+    serveSites([SITE_A, SITE_B]);
+    render(<SitesPage />);
+
+    expect(await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`sites-list-table-row-${SITE_A.id}`)).toBeNull();
+    expect(screen.getByTestId('sites-list-search')).toHaveValue('bravo');
+    expect(screen.getAllByRole('heading', { name: 'Sites' })).toHaveLength(1);
   });
 
   it('shows a retryable error, not an empty list, when the load fails', async () => {

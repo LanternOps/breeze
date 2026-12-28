@@ -7737,8 +7737,8 @@
   },
   "siteList": {
     "title": "Standorte",
-    "count": "{{filtered}} von {{total}} Standorte",
-    "searchPlaceholder": "Standorte suchen",
+    "searchPlaceholder": "Name, Adresse oder Kontakt suchen",
+    "searchWithOrganization": "Name, Organisation, Adresse oder Kontakt suchen",
     "removedDevices_one": "{{count}} entferntes",
     "removedDevices_other": "{{count}} entfernte",
     "viewRemovedDevicesAt": "entfernte Geräte an {{name}} anzeigen",
@@ -7746,11 +7746,7 @@
     "deleteBlockedByRemoved_other": "{{count}} entfernte Geräte gehören noch zu diesem Standort. Löschen Sie sie zuerst endgültig.",
     "actions": {
       "add": "Standort hinzufügen",
-      "open": "Öffnen",
-      "openSite": "{{name}} öffnen",
-      "rowMenu": "Aktionen für {{name}}",
-      "editSite": "{{name}} bearbeiten",
-      "deleteSite": "{{name}} löschen"
+      "open": "Öffnen"
     },
     "columns": {
       "timezone": "Zeitzone",

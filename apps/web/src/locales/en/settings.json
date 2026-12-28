@@ -7795,8 +7795,8 @@
   },
   "siteList": {
     "title": "Sites",
-    "count": "{{filtered}} of {{total}} sites",
-    "searchPlaceholder": "Search sites",
+    "searchPlaceholder": "Search name, address or contact",
+    "searchWithOrganization": "Search name, organization, address or contact",
     "removedDevices_one": "{{count}} removed",
     "removedDevices_other": "{{count}} removed",
     "viewRemovedDevicesAt": "view removed devices at {{name}}",
@@ -7804,11 +7804,7 @@
     "deleteBlockedByRemoved_other": "{{count}} removed devices still belong to this site. Delete them permanently first.",
     "actions": {
       "add": "Add site",
-      "open": "Open",
-      "openSite": "Open {{name}}",
-      "rowMenu": "Actions for {{name}}",
-      "editSite": "Edit {{name}}",
-      "deleteSite": "Delete {{name}}"
+      "open": "Open"
     },
     "columns": {
       "timezone": "Timezone",

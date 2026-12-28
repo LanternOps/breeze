@@ -415,7 +415,8 @@ describe('OrganizationRecordPage — happy path', () => {
     expect(applyOrgSwitchMock).toHaveBeenCalledWith(
       RECORD_ORG,
       'Switched to Acme Dental',
-      `/organizations/${RECORD_ORG}#sites`,
+      // The list of the tab adds its own keys after the tab.
+      expect.stringMatching(new RegExp(`^/organizations/${RECORD_ORG}#sites(&sites\\.|$)`)),
     );
     expect(applyOrgSwitchMock).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), '/');
     expect(navigateToMock).not.toHaveBeenCalled();

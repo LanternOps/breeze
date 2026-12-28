@@ -42,7 +42,6 @@ components/settings/CatalogItemsTab.tsx
 components/settings/CustomFieldsPage.tsx
 components/settings/OrgRemoteAccessSettings.tsx
 components/settings/RoleManager.tsx
-components/settings/SiteList.tsx
 components/settings/SsoProviderList.tsx
 components/settings/TdSynnexCatalogPanel.tsx
 components/settings/TdSynnexSftpPanel.tsx

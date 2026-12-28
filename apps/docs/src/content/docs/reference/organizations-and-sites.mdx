@@ -402,7 +402,7 @@ A **Site** represents a physical or logical location within an organisation -- f
 
 ### The Sites list
 
-**Fleet → Sites** (`/settings/sites`, v0.125.0+) lists sites in one place. With no organisation selected in the header it lists every site you can see, across organisations, with an **Organization** column; with an organisation selected it lists that organisation's sites. Each row's device count opens the device list filtered to that site. Anyone with `sites:read` sees the page; **Add**, **Edit** and **Delete** need `sites:write`, and adding a site from the cross-organisation view asks which organisation it belongs to. The organisation record's **Sites** tab is unchanged.
+**Fleet → Sites** (`/settings/sites`, v0.125.0+) lists sites in one place. With no organisation selected in the header it lists every site you can see, across organisations, with an **Organization** column; with an organisation selected it lists that organisation's sites. Each row's device count opens the device list filtered to that site. The search finds a site by name, address or contact, and by organisation in the cross-organisation view. Columns can be sorted, hidden and reordered. The page address carries the search and sorting, so a copied link opens the same view. Anyone with `sites:read` sees the page; **Add**, **Edit** and **Delete** need `sites:write`, and adding a site from the cross-organisation view asks which organisation it belongs to. The organisation record's **Sites** tab has the same list for one organisation.
 
 To move devices between sites, see [Moving devices to another site](/features/devices/#moving-devices-to-another-site).
 

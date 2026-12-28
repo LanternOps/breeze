@@ -7790,8 +7790,8 @@
   },
   "siteList": {
     "title": "Siti",
-    "count": "{{filtered}} di {{total}} siti",
-    "searchPlaceholder": "Cerca siti",
+    "searchPlaceholder": "Cerca nome, indirizzo o contatto",
+    "searchWithOrganization": "Cerca nome, organizzazione, indirizzo o contatto",
     "removedDevices_one": "{{count}} rimosso",
     "removedDevices_other": "{{count}} rimossi",
     "viewRemovedDevicesAt": "mostra i dispositivi rimossi di {{name}}",
@@ -7799,11 +7799,7 @@
     "deleteBlockedByRemoved_other": "{{count}} dispositivi rimossi appartengono ancora a questo sito. Eliminali prima definitivamente.",
     "actions": {
       "add": "Aggiungi sito",
-      "open": "Apri",
-      "openSite": "Apri {{name}}",
-      "rowMenu": "Azioni per {{name}}",
-      "editSite": "Modifica {{name}}",
-      "deleteSite": "Elimina {{name}}"
+      "open": "Apri"
     },
     "columns": {
       "timezone": "Fuso orario",

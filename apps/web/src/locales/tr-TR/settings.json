@@ -7800,8 +7800,8 @@
   },
   "siteList": {
     "title": "Siteler",
-    "count": "{{filtered}} / {{total}} site",
-    "searchPlaceholder": "Sitelerde ara",
+    "searchPlaceholder": "Ad, adres veya kişi ara",
+    "searchWithOrganization": "Ad, kuruluş, adres veya kişi ara",
     "removedDevices_one": "{{count}} çıkarılan",
     "removedDevices_other": "{{count}} çıkarılan",
     "viewRemovedDevicesAt": "{{name}} sitesindeki çıkarılan cihazları göster",
@@ -7809,11 +7809,7 @@
     "deleteBlockedByRemoved_other": "{{count}} çıkarılan cihaz hâlâ bu siteye ait. Önce onları kalıcı olarak silin.",
     "actions": {
       "add": "Site ekle",
-      "open": "Aç",
-      "openSite": "{{name}} aç",
-      "rowMenu": "{{name}} için eylemler",
-      "editSite": "{{name}} düzenle",
-      "deleteSite": "{{name}} sil"
+      "open": "Aç"
     },
     "columns": {
       "timezone": "Saat Dilimi",
