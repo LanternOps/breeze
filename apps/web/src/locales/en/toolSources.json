@@ -138,6 +138,7 @@
     "created": "Tool source added. Discovery has been queued.",
     "saved": "Tool source saved.",
     "deleted": "Tool source deleted.",
+    "alreadyDeleted": "This tool source had already been deleted.",
     "discoveryQueued": "Discovery queued.",
     "rediscoveryNotQueued": "Discovery could not be queued. Try again.",
     "toolUpdated": "Tool updated.",

@@ -138,6 +138,7 @@
     "created": "Tool-Quelle hinzugefügt. Die Erkennung wurde in die Warteschlange gestellt.",
     "saved": "Tool-Quelle gespeichert.",
     "deleted": "Tool-Quelle gelöscht.",
+    "alreadyDeleted": "Diese Tool-Quelle war bereits gelöscht.",
     "discoveryQueued": "Erkennung in die Warteschlange gestellt.",
     "rediscoveryNotQueued": "Die Erkennung konnte nicht in die Warteschlange gestellt werden. Versuchen Sie es erneut.",
     "toolUpdated": "Tool aktualisiert.",

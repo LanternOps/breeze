@@ -138,6 +138,7 @@
     "created": "Fuente de herramientas agregada. El descubrimiento se puso en cola.",
     "saved": "Fuente de herramientas guardada.",
     "deleted": "Fuente de herramientas eliminada.",
+    "alreadyDeleted": "Esta fuente de herramientas ya se había eliminado.",
     "discoveryQueued": "Descubrimiento puesto en cola.",
     "rediscoveryNotQueued": "No se pudo poner en cola el descubrimiento. Inténtalo de nuevo.",
     "toolUpdated": "Herramienta actualizada.",

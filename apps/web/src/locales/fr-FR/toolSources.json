@@ -138,6 +138,7 @@
     "created": "Source d’outils ajoutée. La découverte a été mise en file d’attente.",
     "saved": "Source d’outils enregistrée.",
     "deleted": "Source d’outils supprimée.",
+    "alreadyDeleted": "Cette source d’outils avait déjà été supprimée.",
     "discoveryQueued": "Découverte mise en file d’attente.",
     "rediscoveryNotQueued": "Impossible de mettre la découverte en file d’attente. Réessayez.",
     "toolUpdated": "Outil mis à jour.",
