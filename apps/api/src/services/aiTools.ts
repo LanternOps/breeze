@@ -111,7 +111,6 @@ import { registerAgentMgmtTools } from './aiToolsAgentMgmt';
 // which manages the Go endpoint agent. See that module's header.
 import { registerAiAgentGovernanceTools } from './aiToolsAiAgentGovernance';
 import { registerAiOperatorTools } from './aiToolsAiOperator';
-import { registerUITools } from './aiToolsUI';
 import { registerTicketingTools } from './aiToolsTicketing';
 import { registerAlertCorrelationTools } from './aiToolsAlertCorrelations';
 import { registerAnomalyTools } from './aiToolsAnomalies';
@@ -265,6 +264,20 @@ export interface AiTool {
    * restating the rule.
    */
   validateBeforeFiling?: (input: Record<string, unknown>, auth: AuthContext) => PreFilingVerdict;
+  /**
+   * #11287: the same question as `validateBeforeFiling` for a refusal that
+   * needs a READ (disk_cleanup execute: is there a preview run, and does it
+   * list these paths?). The chat gate asks it last, after every other gate and
+   * only for a call that would raise an approval, under the auth the handler
+   * will run with. It is called with no DB context held, so it opens its own.
+   *
+   * It can only REFUSE. `{ ok: true }` grants nothing: the call goes on to the
+   * approval it would have had without this check. Read only: no write, claim
+   * or device command. A throw is reported and also goes on to that approval,
+   * so let a failed read throw rather than guess. State can change while a
+   * card waits, so the handler keeps every check of its own.
+   */
+  precheckBeforeFiling?: (input: Record<string, unknown>, auth: AuthContext) => Promise<PreFilingVerdict>;
   /**
    * Names of the tool's input properties that carry a device id (each a string
    * or string[]). When set, the central dispatch gates every supplied id
@@ -430,6 +443,7 @@ export { resolveWritableToolOrgId } from './aiToolWriteOrg';
 export { aiTools, hasCoreAiToolName } from './aiToolNames';
 import { aiTools, hasCoreAiToolName, isAlwaysLoadedToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { isToolMaturityHidden, toolMaturityFeature } from './aiToolEnvGates';
 
 // Register all domain modules
 registerAgentLogTools(aiTools);
@@ -570,7 +584,6 @@ registerRemoteTools(aiTools);
 registerAgentMgmtTools(aiTools);
 registerAiAgentGovernanceTools(aiTools);
 registerAiOperatorTools(aiTools);
-registerUITools(aiTools);
 registerPamTools(aiTools);
 registerDiagnosticAccessTools(aiTools);
 registerVulnerabilityTools(aiTools);
@@ -687,14 +700,30 @@ export function getToolTier(
 }
 
 /**
- * All CORE (non-extension) registered tool names — the same three sources
- * `getToolTier` reads: the headless `aiTools` execution registry plus the two
- * session-aware M365/Google tier maps (those tools dispatch outside `aiTools`
- * but still have a real tier). Extension tools are per-tenant/dynamic and
- * deliberately excluded — classification contracts like the tier-3
- * supervised/four_eyes split operate on the fixed core surface.
+ * All CORE (non-extension) registered tool names this deployment exposes — the
+ * same three sources `getToolTier` reads: the headless `aiTools` execution
+ * registry plus the two session-aware M365/Google tier maps (those tools
+ * dispatch outside `aiTools` but still have a real tier) — minus every tool a
+ * maturity-hidden, un-previewed feature owns (`isToolMaturityHidden`), so a
+ * caller-visible enumeration never reveals one (no existence oracle). Read at
+ * call time: do not cache the result across a BREEZE_PREVIEW_FEATURES change.
+ * Extension tools are per-tenant/dynamic and deliberately excluded.
+ *
+ * The default accessor. Registry-parity and classification contract tests,
+ * which must cover hidden tools too, use
+ * `getAllRegisteredToolNamesIncludingHidden`.
  */
 export function getAllRegisteredToolNames(): string[] {
+  return getAllRegisteredToolNamesIncludingHidden().filter((name) => !isToolMaturityHidden(name));
+}
+
+/**
+ * Every CORE registered tool name, INCLUDING maturity-hidden ones. Never feed
+ * this to a caller-visible surface: it is for registry-parity / classification
+ * contract tests and for internal lookups that apply `isToolMaturityHidden`
+ * themselves (pamRuleTierDrift's case-insensitive index).
+ */
+export function getAllRegisteredToolNamesIncludingHidden(): string[] {
   return [
     ...aiTools.keys(),
     ...Object.keys(m365ToolTiers),
@@ -840,6 +869,15 @@ export async function executeTool(
   const extensionTool = resolveExtensionTool(toolName, registry);
   const tool = coreTool ?? extensionTool;
   if (!tool) throw new Error(`Unknown tool: ${toolName}`);
+  // Feature maturity registry: a hidden, un-previewed feature's tool answers exactly like an
+  // unregistered one (no existence oracle), before the scope gate and the handler. Upstream
+  // surfaces (MCP tools/call, the chat template) drop the tool before any approval; an approval
+  // released after the feature became hidden is refused here.
+  // Logged server-side so a refusal after BREEZE_PREVIEW_FEATURES changes is not mistaken for a typo.
+  if (isToolMaturityHidden(toolName)) {
+    console.warn(`[featureMaturity] refused ${toolName}: ${toolMaturityFeature(toolName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`);
+    throw new Error(`Unknown tool: ${toolName}`);
+  }
 
   // Cross-replica ENABLED gate for extension-contributed tools, mirroring the
   // HTTP gateway's per-request check (enabledGate.ts). The registry's

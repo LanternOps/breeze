@@ -1,11 +1,12 @@
-// Self-test for two Security Scanning guards that must fail CLOSED (#8283):
+// Self-tests for Security Scanning guards that must fail CLOSED (#8283):
 //   - scripts/security/check-go-version-pins.sh  (a deleted pin must not pass)
 //   - scripts/security/run-govulncheck.sh        (an empty scan must not pass)
+//   - scripts/security/check-customer-pii.sh     (a scan error must not pass)
 // and the Dependabot cooldown rule in check-supply-chain-hardening.sh
 // (--check-dependabot-cooldown: a missing, short or exempting cooldown must
 // not pass).
 //
-// Each case builds a throwaway repo layout (both scripts resolve everything
+// Each case builds a throwaway repo layout (the scripts resolve everything
 // relative to their own location), runs a COPY of the real script, and mutates
 // the scratch copy. The real files are never touched.
 
@@ -33,6 +34,86 @@ const copyIn = (root, rel) => {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
   cpSync(join(REPO_ROOT, rel), join(root, rel), { recursive: true });
 };
+
+// ------------------------------------------------------------- customer PII
+const PII_SCRIPT = 'scripts/security/check-customer-pii.sh';
+// Assemble negative fixtures so this file also passes the real scan.
+const rejected = ['MiXeD+Tag', 'notExample.COM'].join('@');
+const subdomain = ['X', 'Sub.GitHub.COM'].join('@');
+
+function piiRepo(files) {
+  const root = scratch();
+  copyIn(root, PII_SCRIPT);
+  // Don't inherit a parent worktree or staging index from a Git hook.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  env.GIT_CONFIG_GLOBAL = '/dev/null';
+  env.GIT_CONFIG_NOSYSTEM = '1';
+  for (const [file, contents] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), contents);
+  }
+  for (const args of [['init', '--quiet'], ['add', '--force', '.']]) {
+    const result = spawnSync('git', args, { cwd: root, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  return {
+    root,
+    run: () => spawnSync('bash', [join(root, PII_SCRIPT)], {
+      env: { ...env, PATH: root + delimiter + env.PATH }, encoding: 'utf8',
+    }),
+  };
+}
+
+test('PII guard accepts zero matches and ignores untracked, binary and excluded paths', () => {
+  const { root, run } = piiRepo({
+    'apps/plain.txt': 'no mail',
+    'apps/image.svg': rejected,
+    'agent/breeze-backup': rejected,
+    'packages/binary': '\0' + rejected,
+    'outside.txt': rejected,
+  });
+  writeFileSync(join(root, 'apps/untracked.txt'), rejected);
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /customer-pii guard: OK/);
+});
+
+test('PII guard keeps case-insensitive suffix, exact host and extension exceptions', () => {
+  const { run } = piiRepo({
+    'docs/sample.txt': 'USER@Sub.ExAmPlE.COM user@GITHUB.com icon@2x.PNG hello@a.TEST',
+  });
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /customer-pii guard: OK/);
+});
+
+test('PII guard reports original hits in order, including duplicates and delimiters in paths', () => {
+  const { run } = piiRepo({
+    'apps/a:b @file.txt': `header\n${rejected} safe@example.com ${subdomain} ${rejected}`,
+    'scripts/sample': subdomain,
+  });
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.deepEqual(result.stderr.split('---\n')[1].trimEnd().split('\n'), [
+    `  apps/a:b @file.txt:2:${rejected}`,
+    `  apps/a:b @file.txt:2:${subdomain}`,
+    `  apps/a:b @file.txt:2:${rejected}`,
+    `  scripts/sample:1:${subdomain}`,
+  ]);
+  assert.match(result.stderr, /4 disallowed email domain reference/);
+});
+
+for (const [tool, status] of [['git', 128], ['awk', 1]]) {
+  test(`PII guard fails closed when ${tool} exits ${status}`, () => {
+    const { root, run } = piiRepo({ 'apps/mail.txt': rejected });
+    writeFileSync(join(root, tool), `#!/bin/sh\nexit ${status}\n`, { mode: 0o755 });
+    const result = run();
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /customer-pii guard: scan failed/);
+  });
+}
 
 // ---------------------------------------------------------------- pin check
 const PIN_SCRIPT = 'scripts/security/check-go-version-pins.sh';

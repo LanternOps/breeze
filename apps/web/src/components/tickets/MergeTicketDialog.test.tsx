@@ -236,6 +236,27 @@ describe('MergeTicketDialog — preview', () => {
     expect(screen.getByTestId('ticket-merge-confirm')).toBeDisabled();
   });
 
+  it('the merge dialog explains MERGE_ASSIST_OWNER_MISMATCH and MERGE_ASSIST_REPLY_NONCE_CONFLICT', async () => {
+    mockApi({
+      preview: preview({
+        eligible: false,
+        refusals: [
+          { code: 'MERGE_ASSIST_OWNER_MISMATCH', side: 'both', message: 'server text 1' },
+          { code: 'MERGE_ASSIST_REPLY_NONCE_CONFLICT', side: 'both', message: 'server text 2' },
+        ],
+      }),
+    });
+    renderDialog();
+    await pick('tk-old');
+    expect(screen.getByTestId('ticket-merge-refusal-MERGE_ASSIST_OWNER_MISMATCH')).toHaveTextContent(
+      'Both tickets: A request sent from Breeze Assist can only be merged with another request from the same person on the same computer.',
+    );
+    expect(screen.getByTestId('ticket-merge-refusal-MERGE_ASSIST_REPLY_NONCE_CONFLICT')).toHaveTextContent(
+      'Both tickets: These two requests cannot be merged because the same reply was sent to both. Ask the requester to send it again, or keep them separate.',
+    );
+    expect(screen.getByTestId('ticket-merge-confirm')).toBeDisabled();
+  });
+
   it('shows an inline error and keeps confirm disabled when the preview fails', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -502,5 +523,48 @@ describe('MergeTicketDialog — resolved and closed targets (#12256)', () => {
     await screen.findByTestId('ticket-merge-reopen-first');
     fireEvent.click(screen.getByTestId('ticket-merge-include-closed'));
     await waitFor(() => expect(screen.queryByTestId('ticket-merge-reopen-first')).toBeNull());
+  });
+});
+
+describe('MergeTicketDialog: reads that fail (F15)', () => {
+  const failures: Array<[string, () => Promise<Response>]> = [
+    ['a 500', async () => json({ error: 'x' }, 500)],
+    ['no network', async () => { throw new Error('offline'); }],
+  ];
+  const failFor = (part: string, answer: () => Promise<Response>) => {
+    mockApi();
+    const impl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (String(input).includes(part) ? answer() : impl(input, init)));
+  };
+
+  it.each(failures)('%s for the tickets is not "no tickets"; Retry lists them', async (_name, answer) => {
+    failFor('/tickets?', answer);
+    renderDialog();
+    expect(await screen.findByTestId('ticket-merge-picker-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-merge-picker-empty')).toBeNull();
+    mockApi();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-merge-option-tk-old')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-merge-picker-error')).toBeNull();
+  });
+
+  it('refused tickets offer no Retry', async () => {
+    failFor('/tickets?', async () => json({ error: 'no' }, 403));
+    renderDialog();
+    expect(await screen.findByTestId('ticket-merge-picker-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it.each(failures)('%s for the preview has a Retry that checks the same ticket again', async (_name, answer) => {
+    failFor('/merge-preview', answer);
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('ticket-merge-option-tk-old'));
+    expect(await screen.findByTestId('ticket-merge-preview-error')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-merge-confirm')).toBeDisabled();
+    mockApi();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-merge-preview')).toBeInTheDocument();
+    expect(previewCalls()).toHaveLength(2);
+    expect(screen.getByTestId('ticket-merge-confirm')).toBeEnabled();
   });
 });

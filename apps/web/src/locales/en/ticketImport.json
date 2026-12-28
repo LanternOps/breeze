@@ -9,7 +9,7 @@
     "currentSource": "Source: {{label}}",
     "sourceMissing": "This source no longer exists. It may have been deleted.",
     "sourceLoadFailed": "Could not load this source.",
-    "retry": "Try again"
+    "orgsLoadFailed": "The organizations could not be loaded. Their names and the choices in the mappings are missing."
   },
   "common": {
     "continue": "Continue",
@@ -40,6 +40,7 @@
     "newTitle": "Connect a source",
     "intro": "Enter the help desk's address and an API token for a dedicated, read-only user. The token is stored encrypted and is never shown again.",
     "module": "Help desk",
+    "modulesFailed": "Could not load the supported help desks.",
     "label": "Label",
     "labelPlaceholder": "e.g. Zammad",
     "baseUrl": "Base URL",
@@ -150,6 +151,8 @@
     "locked": "The mappings are locked while a run is in progress.",
     "orgsTitle": "Organizations",
     "orgsHelp": "{{mapped}} of {{total}} mapped. Tickets of a skipped organization are not imported unless a fallback is set.",
+    "searchOrgs": "Search organizations",
+    "noOrgMatch": "No organization matches this search.",
     "skip": "Skip",
     "inactive": "inactive",
     "fallback": "Fallback organization",
@@ -158,6 +161,9 @@
     "groupsTitle": "Groups to categories",
     "groupsHelp": "A group mapped to no category imports its tickets without one.",
     "noCategory": "No category",
+    "categoriesFailed": "Could not load the ticket categories. The mappings can be saved once they have loaded.",
+    "categoriesDenied": "The groups cannot be mapped to categories here. Saving keeps the categories already mapped; other groups import their tickets without one.",
+    "saveNeedsCategories": "Waiting for the ticket categories to load.",
     "prioritiesTitle": "Priorities",
     "priority": {
       "low": "Low",
@@ -190,6 +196,8 @@
     "saving": "Saving…",
     "saved": "Mappings saved.",
     "saveFailed": "Could not save the mappings.",
+    "replacedText": "The saved mappings were changed after you opened them. If you save now, your choices replace them.",
+    "loadStored": "Discard my choices and load the saved mappings",
     "goneOrg": "no longer in the source",
     "goneOrgsHelp": "Saved mappings of organizations the source no longer lists. They are kept unless you remove them.",
     "removeMap": "Remove this mapping"
@@ -234,6 +242,7 @@
     "frozen": "The help desk is frozen: its email channels are stopped and agents no longer work there. Its API stays reachable for the import.",
     "missing": "This run no longer exists.",
     "readFailed": "Could not refresh the run; retrying.",
+    "listFailed": "Could not load the runs of this source. An earlier run may be missing here.",
     "progress": "{{seen}} tickets seen · {{phase}}",
     "state": {
       "queued": "Queued",
@@ -309,8 +318,8 @@
     "contactsToCreateTitle_one": "Contacts it would create: {{count}}",
     "contactsToCreateTitle_other": "Contacts it would create: {{count}}",
     "contactsToCreateNone": "None. Turn on \"Create missing requester contacts\" to create them.",
-    "contactsToCreateOrg_one": "{{org}}: {{count}} contact",
-    "contactsToCreateOrg_other": "{{org}}: {{count}} contacts",
+    "contactsToCreateOrg_one": "<org/>: {{count}} contact",
+    "contactsToCreateOrg_other": "<org/>: {{count}} contacts",
     "contactsOverCap": "Past 5,000 distinct addresses the count is no longer deduplicated: {{count}} addresses were counted without it, so these numbers are a ceiling.",
     "customAttributes": "Custom attributes with a value (not imported)",
     "issuesDropped": "{{count}} more issues were counted but not listed."
@@ -381,7 +390,7 @@
     "opened": "Migration window opened.",
     "openFailed": "Could not open the migration window.",
     "isOpen": "The window is open until {{ends}}, at {{rate}} writes per hour.",
-    "orgs": "Organizations: {{list}}",
+    "orgs": "Organizations: <orgList/>",
     "stepUp": {
       "heading": "Confirm with your second factor",
       "intro": "Opening a migration window lets the import write tickets in these organizations.",

@@ -3,10 +3,15 @@ import { z } from 'zod';
 import { zValidator } from '../lib/validation';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { organizations, partners, portalUsers, tickets, ticketComments, assetCheckouts } from '../db/schema';
 import { linkLoginToContact, type LoginContactOutcome } from '../services/contacts/loginLink';
 import { requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import {
+  ContactReceivesScheduledReportsError,
+  type ReportRecipientAuthority,
+} from '../services/contacts/reportRecipientAddress';
 import { writeRouteAudit } from '../services/auditEvents';
 import { getEmailService } from '../services/email';
 import { partnerEmailCustomFromSettings, type PartnerEmailCustom } from '../services/emailTemplates/renderPartnerEmail';
@@ -79,6 +84,19 @@ async function resolveAccessibleOrg(c: any): Promise<{ id: string } | Response> 
     .where(and(eq(organizations.id, id), isNull(organizations.deletedAt))).limit(1);
   if (!rows[0]) return c.json({ error: 'Organization not found' }, 404);
   return { id };
+}
+
+/**
+ * resolveAccessibleOrg for a write that grants or restores portal sign-in to
+ * the org: also refuses a Breeze-managed org (409). The list and DELETE keep
+ * resolveAccessibleOrg.
+ */
+async function resolveWritableOrg(c: any): Promise<{ id: string } | Response> {
+  const org = await resolveAccessibleOrg(c);
+  if (org instanceof Response) return org;
+  const refusal = await managedOrgRefusal(org.id);
+  if (refusal) return c.json(refusal, 409);
+  return org;
 }
 
 // W8 (#11385, plan D3): both identity facts. `hasExternalIdentity` (ANY row)
@@ -347,7 +365,16 @@ function bindFailureResponse(c: any, err: unknown): Response {
   if (err instanceof PortalLoginChangedError) return concurrentChange(c);
   // Fail closed on an unknown stored status / browser_access (W2 state module).
   if (err instanceof PortalAccountTransitionError) return c.json({ error: err.message, code: err.code }, err.httpStatus);
+  // The portal role would make a report series send to this contact, which
+  // the inviter may not arrange (report export permission + MFA, and access
+  // covering the report). The bind's savepoint already rolled back.
+  if (err instanceof ContactReceivesScheduledReportsError) return c.json({ error: err.message, code: err.code }, 403);
   throw err;
+}
+
+/** The inviter, for the scheduled-report recipient rule on the contact the invite binds. */
+function inviterAuthority(c: any): ReportRecipientAuthority {
+  return { auth: c.get('auth') as AuthContext, permissions: c.get('permissions') as UserPermissions | undefined };
 }
 
 async function purgeLoginSessions(userId: string): Promise<void> {
@@ -480,12 +507,13 @@ async function resolveInviteContact(
   normalizedEmail: string,
   name: string | null,
   actorUserId: string,
+  authority: ReportRecipientAuthority,
 ): Promise<{ contactId: string | null; link: InviteContactLink }> {
   const { contactId, outcome } = await linkLoginToContact(db, {
     orgId,
     email: normalizedEmail,
     name,
-    actor: { userId: actorUserId },
+    actor: { userId: actorUserId, reportRecipientAuthority: authority },
     createdVia: 'staff',
     // Stated explicitly rather than left to the default: an invite really is
     // granting portal access, which is what earns the role — the add-in path
@@ -494,6 +522,27 @@ async function resolveInviteContact(
     unionRoles: ['portal'],
   });
   return { contactId, link: outcome };
+}
+
+/**
+ * {@link resolveInviteContact}, with the scheduled-report recipient refusal as
+ * a 403. The contact write refuses before its first write (only an advisory
+ * lock precedes it), so nothing has been written when this answers; any other
+ * error is rethrown.
+ */
+async function resolveInviteContactOrRefuse(
+  c: any,
+  orgId: string,
+  normalizedEmail: string,
+  name: string | null,
+  actorUserId: string,
+): Promise<{ contactId: string | null; link: InviteContactLink } | Response> {
+  try {
+    return await resolveInviteContact(orgId, normalizedEmail, name, actorUserId, inviterAuthority(c));
+  } catch (err) {
+    if (err instanceof ContactReceivesScheduledReportsError) return c.json({ error: err.message, code: err.code }, 403);
+    throw err;
+  }
 }
 
 export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
@@ -507,7 +556,7 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
   });
 
   orgRoutes.post('/organizations/:id/portal-users/invite', requireScope('partner', 'system'), requireOrgWrite, requireMfa(), zValidator('json', invitePortalUserSchema), async (c) => {
-    const org = await resolveAccessibleOrg(c);
+    const org = await resolveWritableOrg(c);
     if (org instanceof Response) return org;
     const auth = c.get('auth') as AuthContext;
     const { email, name, message, contactId } = c.req.valid('json');
@@ -535,7 +584,7 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
           contact,
           normalizedEmail: contactEmail,
           name: name ?? null,
-          actor: { userId: auth.user.id },
+          actor: { userId: auth.user.id, reportRecipientAuthority: inviterAuthority(c) },
           now: new Date(),
         }));
       } catch (err) {
@@ -591,7 +640,8 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
       if (existing.contactId) {
         contactLink = 'kept';
       } else {
-        const resolved = await resolveInviteContact(org.id, normalizedEmail, name ?? null, auth.user.id);
+        const resolved = await resolveInviteContactOrRefuse(c, org.id, normalizedEmail, name ?? null, auth.user.id);
+        if (resolved instanceof Response) return resolved;
         contactLink = resolved.link;
         if (resolved.contactId) contactPatch.contactId = resolved.contactId;
       }
@@ -606,7 +656,8 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
       userId = moved.id;
       authEpoch = moved.authEpoch;
     } else {
-      const resolved = await resolveInviteContact(org.id, normalizedEmail, name ?? null, auth.user.id);
+      const resolved = await resolveInviteContactOrRefuse(c, org.id, normalizedEmail, name ?? null, auth.user.id);
+      if (resolved instanceof Response) return resolved;
       contactLink = resolved.link;
       const [created] = await db.insert(portalUsers).values({ orgId: org.id, email: normalizedEmail, name: name ?? null, passwordHash: null, authMethod: 'password', ...initialPortalAccountState('msp_invite'), invitedBy: auth.user.id, invitedAt: now, contactId: resolved.contactId }).returning({ id: portalUsers.id, authEpoch: portalUsers.authEpoch });
       userId = created!.id;
@@ -626,9 +677,14 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
   });
 
   orgRoutes.patch('/organizations/:id/portal-users/:userId', requireScope('partner', 'system'), requireOrgWrite, requireMfa(), zValidator('json', updatePortalUserSchema), async (c) => {
-    const org = await resolveAccessibleOrg(c);
-    if (org instanceof Response) return org;
     const body = c.req.valid('json');
+    // Disabling, and nothing else, only removes access, so it is not refused
+    // on a Breeze-managed org: a portal login written there before the
+    // refusal must stay removable (DELETE refuses a user with history).
+    // Reactivation and profile edits still are.
+    const disableOnly = Object.keys(body).length === 1 && body.status === 'disabled';
+    const org = disableOnly ? await resolveAccessibleOrg(c) : await resolveWritableOrg(c);
+    if (org instanceof Response) return org;
     if (Object.keys(body).length === 0) return c.json({ error: 'No updates provided' }, 400);
     const target = await getOrgScopedPortalUser(org.id, c.req.param('userId')!);
     if (!target) return c.json({ error: 'Portal user not found' }, 404);
@@ -666,7 +722,7 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
   });
 
   orgRoutes.post('/organizations/:id/portal-users/:userId/resend-invite', requireScope('partner', 'system'), requireOrgWrite, requireMfa(), async (c) => {
-    const org = await resolveAccessibleOrg(c);
+    const org = await resolveWritableOrg(c);
     if (org instanceof Response) return org;
     const auth = c.get('auth') as AuthContext;
     const target = await getOrgScopedPortalUser(org.id, c.req.param('userId')!);
@@ -697,7 +753,7 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
   });
 
   orgRoutes.post('/organizations/:id/portal-users/bulk-invite', requireScope('partner', 'system'), requireOrgWrite, requireMfa(), zValidator('json', bulkInvitePortalUsersSchema), async (c) => {
-    const org = await resolveAccessibleOrg(c);
+    const org = await resolveWritableOrg(c);
     if (org instanceof Response) return org;
     const auth = c.get('auth') as AuthContext;
     const { userIds } = c.req.valid('json');
@@ -749,7 +805,7 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
   // in). Available while Microsoft or Google is effective (W7 D12); the email
   // offers whichever are. Sequential, one result per unique id, in request order.
   orgRoutes.post('/organizations/:id/portal-users/sso-invite', requireScope('partner', 'system'), requireOrgWrite, requireMfa(), zValidator('json', ssoInviteSchema), async (c) => {
-    const org = await resolveAccessibleOrg(c);
+    const org = await resolveWritableOrg(c);
     if (org instanceof Response) return org;
     const auth = c.get('auth') as AuthContext;
     const ids = [...new Set(c.req.valid('json').portalUserIds)];
@@ -778,7 +834,7 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
   // state module's msp_grant_browser_access writer: no epoch bump, so the
   // person's add-in sessions keep working; disabled / invited are refused.
   orgRoutes.post('/organizations/:id/portal-users/:userId/browser-access', requireScope('partner', 'system'), requireOrgWrite, requireMfa(), async (c) => {
-    const org = await resolveAccessibleOrg(c);
+    const org = await resolveWritableOrg(c);
     if (org instanceof Response) return org;
     const target = await getOrgScopedPortalUser(org.id, c.req.param('userId')!);
     if (!target) return c.json({ error: 'Portal user not found' }, 404);
@@ -798,7 +854,7 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
   // Batch "Give portal access" from the Contacts tab (W1, #11378). Always 200
   // once validation and reach pass, with exactly one result per unique id.
   orgRoutes.post('/organizations/:id/portal-users/invite-contacts', requireScope('partner', 'system'), requireOrgWrite, requireMfa(), zValidator('json', inviteContactsToPortalSchema), async (c) => {
-    const org = await resolveAccessibleOrg(c);
+    const org = await resolveWritableOrg(c);
     if (org instanceof Response) return org;
     const auth = c.get('auth') as AuthContext;
     const ids = [...new Set(c.req.valid('json').contactIds)];
@@ -844,7 +900,8 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
         await lockPortalInviteAddresses(db, org.id, eligible.map((e) => e.email));
         for (const { contact, email } of eligible) {
           decisions.set(contact.id, await bindContactLoginForInvite(db, {
-            orgId: org.id, contact, normalizedEmail: email, name: null, actor: { userId: auth.user.id }, now,
+            orgId: org.id, contact, normalizedEmail: email, name: null,
+            actor: { userId: auth.user.id, reportRecipientAuthority: inviterAuthority(c) }, now,
           }));
         }
       });

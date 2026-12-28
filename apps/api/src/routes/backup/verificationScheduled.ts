@@ -1,8 +1,12 @@
+import { backupHelperStopped, HELPER_STOPPED } from '../../services/backupFailureSummary';
+import { releaseVerificationProgress } from '../../services/backupVerificationThrottle';
 import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
 import {
   backupJobs as backupJobsTable,
+  backupSnapshots,
+  backupSnapshotAttestations,
   deviceCommands,
   devices,
   backupVerifications as backupVerificationsTable,
@@ -17,8 +21,9 @@ import {
 import type { BackupJob, BackupVerification, BackupVerificationStatus } from './types';
 import { recomputeRecoveryReadinessForDevice } from './readinessCalculator';
 import {
-  BACKUP_MAX_RECENT_VERIFICATIONS,
   BackupVerificationDispatchError,
+  BackupVerificationSnapshotUnavailable,
+  BackupVerificationTenantInactiveError,
   listBackupVerifications,
   persistVerificationToDb,
   runScheduledBackupVerification,
@@ -32,6 +37,7 @@ import {
 import { normalizeBackupVerificationType } from './types';
 import {
   LEGACY_VERIFICATION_TIMEOUT_REASON,
+  VERIFICATION_RESTART_REASON_CODE,
   VERIFICATION_TIMEOUT_REASON_CODE,
   VERIFICATION_TIMEOUT_GRACE_MS,
   isVerificationTimeoutDetails,
@@ -42,10 +48,16 @@ import {
   verificationTimeoutReason,
 } from './verificationTimeout';
 import { isCriticalBackupDevice } from './criticality';
+import {
+  isTestRestoreDue,
+  needsCriticalityCheck,
+  selectTestRestoreTargets,
+  type TestRestoreCandidate,
+} from './testRestoreSampling';
+import { loadFailedTestRestoreAttempts, recordFailedTestRestoreAttempt } from './testRestoreAttempts';
 import { backupVerificationStructuredResultSchema } from '../../services/agentCommandResultValidation';
 
 import { terminalPayloadErasureSet } from '../../services/sensitiveCommandPayload';
-const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function toEpoch(value?: string | Date | null): number {
@@ -59,11 +71,26 @@ function isUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_RE.test(value);
 }
 
-function pickRotatingWindow<T>(items: T[], windowSize: number, bucket: number): T[] {
-  if (items.length <= windowSize) return items;
-  const start = (bucket * windowSize) % items.length;
-  const rotated = items.slice(start).concat(items.slice(0, start));
-  return rotated.slice(0, windowSize);
+// Use the owning job even for unlabelled verification rows and
+// after retention removes a checkpoint snapshot. Batch the readiness lookup.
+export async function checkpointJobIds(orgId: string, jobIds: string[]): Promise<Set<string>> {
+  const ids = new Set(jobIds);
+  const checkpoints = new Set(backupJobs
+    .filter(job => ids.has(job.id) && jobOrgById.get(job.id) === orgId && String(job.status) === 'checkpointed')
+    .map(job => job.id));
+  const persisted = [...ids].filter(isUuid);
+  if (isUuid(orgId) && persisted.length) {
+    const rows = await withSystemDbAccessContextIsolated(() => db
+      .select({ id: backupJobsTable.id })
+      .from(backupJobsTable)
+      .where(and(
+        eq(backupJobsTable.orgId, orgId),
+        inArray(backupJobsTable.id, persisted),
+        eq(backupJobsTable.status, 'checkpointed'),
+      )));
+    for (const row of rows) checkpoints.add(row.id);
+  }
+  return checkpoints;
 }
 
 function normalizeDbVerificationRow(row: typeof backupVerificationsTable.$inferSelect): BackupVerification {
@@ -86,17 +113,50 @@ function normalizeDbVerificationRow(row: typeof backupVerificationsTable.$inferS
   };
 }
 
-async function listCompletedJobsFromDb(orgId?: string): Promise<Array<BackupJob & { orgId: string }> | null> {
+// Allow time for attestation retries, but never keep a check waiting indefinitely.
+const ATTESTATION_WAIT_MS = 60 * 60_000;
+
+async function listCompletedJobsFromDb(orgId?: string, forIntegrity = false): Promise<Array<BackupJob & { orgId: string }> | null> {
   if (orgId && !isUuid(orgId)) return null;
 
   try {
     const conditions = [inArray(backupJobsTable.status, RESTORABLE_BACKUP_JOB_STATUSES)];
     if (orgId) conditions.push(eq(backupJobsTable.orgId, orgId));
-    const rows = await withSystemDbAccessContextIsolated(() => db
-      .select()
-      .from(backupJobsTable)
-      .where(and(...conditions))
-      .orderBy(desc(backupJobsTable.completedAt), desc(backupJobsTable.createdAt)));
+    const rows = await withSystemDbAccessContextIsolated(async () => {
+      const order = [desc(backupJobsTable.completedAt), desc(backupJobsTable.createdAt)];
+      if (!forIntegrity) {
+        return db.select().from(backupJobsTable).where(and(...conditions)).orderBy(...order);
+      }
+      // Resolve the same latest snapshot as resolveSnapshotForBackupJob in one
+      // pass. A retained job can outlive its snapshot. Attestation creation
+      // time is independent of the device clock.
+      const joined = await db.select({
+        job: backupJobsTable,
+        coverageKind: backupSnapshots.coverageKind,
+        seedDroppedAt: backupSnapshots.seedDroppedAt,
+        status: backupSnapshotAttestations.status,
+        createdAt: backupSnapshotAttestations.createdAt,
+      }).from(backupJobsTable)
+        .innerJoin(backupSnapshots, and(
+          eq(backupSnapshots.jobId, backupJobsTable.id),
+          eq(backupSnapshots.orgId, backupJobsTable.orgId),
+          eq(backupSnapshots.deviceId, backupJobsTable.deviceId),
+        ))
+        .leftJoin(backupSnapshotAttestations, and(
+          eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id),
+          eq(backupSnapshotAttestations.orgId, backupSnapshots.orgId),
+        ))
+        .where(and(...conditions))
+        .orderBy(...order, desc(backupSnapshots.timestamp));
+      const seen = new Set<string>();
+      const cutoff = Date.now() - ATTESTATION_WAIT_MS;
+      return joined.filter(row => {
+        if (seen.has(row.job.id)) return false;
+        seen.add(row.job.id);
+        if (row.seedDroppedAt || row.coverageKind === 'seed_checkpoint') return false;
+        return row.status !== 'pending' || toEpoch(row.createdAt) <= cutoff;
+      }).map(row => row.job);
+    });
 
     return rows.map((row) => ({
       id: row.id,
@@ -156,11 +216,19 @@ async function markVerificationFailedAndRefreshReadiness(params: {
 }): Promise<void> {
   const { verification, orgId, reason, reasonCode, source } = params;
   verification.status = 'failed';
+  // Without a terminal tally, checks in progress are not confirmed successes.
+  verification.filesVerified = 0;
   verification.completedAt = new Date().toISOString();
   const details = (verification.details && typeof verification.details === 'object' && !Array.isArray(verification.details))
     ? verification.details as Record<string, unknown>
     : {};
-  details.reason = reason;
+  if (backupHelperStopped(reason)) {
+    details.reason = HELPER_STOPPED.verification;
+    details.errorDetail = reason;
+  } else {
+    details.reason = reason;
+    delete details.errorDetail;
+  }
   // A code left by an earlier timeout must not outlive the reason it explained.
   if (reasonCode) details.reasonCode = reasonCode;
   else delete details.reasonCode;
@@ -168,6 +236,7 @@ async function markVerificationFailedAndRefreshReadiness(params: {
   verificationOrgById.set(verification.id, orgId);
 
   await persistVerificationToDb(verification);
+  releaseVerificationProgress(verificationCommandIdOf(verification));
   recordBackupVerificationResult(verification.verificationType, 'failed');
   await safePublish(
     'backup.verification_failed',
@@ -261,7 +330,7 @@ function verificationCommandIdOf(v: BackupVerification): string | null {
   return typeof commandId === 'string' ? commandId : null;
 }
 
-async function findTimedOutVerificationByCommandId(commandId: string): Promise<BackupVerification | null> {
+async function findInterruptedVerificationByCommandId(commandId: string): Promise<BackupVerification | null> {
   if (!isUuid(commandId)) return null;
 
   try {
@@ -275,6 +344,7 @@ async function findTimedOutVerificationByCommandId(commandId: string): Promise<B
         // only the old literal text, so that still matches.
         or(
           sql`${backupVerificationsTable.details}->>'reasonCode' = ${VERIFICATION_TIMEOUT_REASON_CODE}`,
+          sql`${backupVerificationsTable.details}->>'reasonCode' = ${VERIFICATION_RESTART_REASON_CODE}`,
           sql`${backupVerificationsTable.details}->>'reason' = ${LEGACY_VERIFICATION_TIMEOUT_REASON}`,
         )!,
       ))
@@ -298,7 +368,7 @@ async function findTimedOutVerificationByCommandId(commandId: string): Promise<B
       item.details
       && (item.details as Record<string, unknown>).commandId === commandId
       && item.status === 'failed'
-      && isVerificationTimeoutDetails(item.details)
+      && (isVerificationTimeoutDetails(item.details) || item.details.reasonCode === VERIFICATION_RESTART_REASON_CODE)
     )) ?? null;
   }
 }
@@ -430,7 +500,7 @@ export async function processBackupVerificationResult(
         v.details &&
         (v.details as Record<string, unknown>).commandId === commandId &&
         (v.status === 'pending' || v.status === 'running')
-    ) ?? await findTimedOutVerificationByCommandId(commandId);
+    ) ?? await findInterruptedVerificationByCommandId(commandId);
   }
   if (!pending) {
     console.warn(`[backupVerification] No pending verification found for command ${commandId}`);
@@ -440,6 +510,11 @@ export async function processBackupVerificationResult(
   const orgId = verificationOrgById.get(pending.id) ?? pending.orgId;
   if (!orgId) return;
   verificationOrgById.set(pending.id, orgId);
+
+  const checkpoint = (await checkpointJobIds(orgId, [pending.backupJobId])).has(pending.backupJobId);
+  if (checkpoint) {
+    pending.details = { ...pending.details, coverageKind: 'seed_checkpoint', scope: 'listed files only' };
+  }
 
   const resultNow = new Date().toISOString();
 
@@ -522,6 +597,7 @@ export async function processBackupVerificationResult(
     filesFailed: pending.filesFailed,
     filesIncomplete,
   });
+  delete details.errorDetail;
   if (reason) {
     details.reason = reason;
     details.source = 'agent.result';
@@ -537,6 +613,7 @@ export async function processBackupVerificationResult(
   else delete details.reasonCode;
 
   await persistVerificationToDb(pending);
+  releaseVerificationProgress(commandId);
   recordBackupVerificationResult(pending.verificationType, pending.status);
 
   // Publish event
@@ -550,6 +627,7 @@ export async function processBackupVerificationResult(
       deviceId: pending.deviceId,
       backupJobId: pending.backupJobId,
       verificationType: pending.verificationType,
+      ...(checkpoint ? { coverageKind: 'seed_checkpoint', scope: 'listed files only' } : {}),
       status: pending.status,
       filesVerified: pending.filesVerified,
       filesFailed: pending.filesFailed,
@@ -632,6 +710,7 @@ export async function timeoutStaleVerifications(): Promise<number> {
       // No orgId available — still handle command timeout and persist failure.
       console.warn(`[backupVerification] Verification ${v.id} timed out but has no orgId; persisting failure without readiness recompute`);
       v.status = 'failed';
+      v.filesVerified = 0;
       v.completedAt = new Date().toISOString();
       const details = (v.details && typeof v.details === 'object' && !Array.isArray(v.details))
         ? v.details as Record<string, unknown>
@@ -639,6 +718,7 @@ export async function timeoutStaleVerifications(): Promise<number> {
       Object.assign(details, verificationTimeoutDetails(budgetMs));
       v.details = details;
       await persistVerificationToDb(v);
+      releaseVerificationProgress(commandId);
       recordBackupVerificationResult(v.verificationType, 'failed');
     }
     timedOut++;
@@ -648,8 +728,12 @@ export async function timeoutStaleVerifications(): Promise<number> {
 
 // ---- Scheduled job entry points ----
 
+// Suppress repeated warnings across ticks while still retrying each job.
+// Bound the process-local cache when a failure affects many devices.
+const reportedIntegrityFailures = new Set<string>();
+
 export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<number> {
-  const dbCandidates = await listCompletedJobsFromDb(orgId);
+  const dbCandidates = await listCompletedJobsFromDb(orgId, true);
   const candidates = dbCandidates ?? backupJobs
     .filter((job) => (!orgId || jobOrgById.get(job.id) === orgId))
     .filter((job) => (RESTORABLE_BACKUP_JOB_STATUSES as readonly string[]).includes(job.status));
@@ -658,10 +742,17 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
   for (const job of candidates) {
     const effectiveOrgId = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id) ?? null;
     if (!effectiveOrgId) continue;
-    const existing = await listBackupVerifications(effectiveOrgId, { backupJobId: job.id, verificationType: 'integrity', limit: 1 });
-    if (existing.length > 0) continue;
-
     try {
+      let readFailed = false;
+      const existing = await listBackupVerifications(effectiveOrgId, {
+        backupJobId: job.id, verificationType: 'integrity', limit: 1,
+        onDbReadFailure: () => { readFailed = true; },
+      });
+      if (readFailed) continue;
+      if (existing.length > 0) {
+        reportedIntegrityFailures.delete(job.id);
+        continue;
+      }
       await runScheduledBackupVerification({
         orgId: effectiveOrgId,
         deviceId: job.deviceId,
@@ -669,9 +760,19 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
         backupJobId: job.id,
         source: 'post-backup-integrity-check'
       });
+      reportedIntegrityFailures.delete(job.id);
       created += 1;
     } catch (error) {
-      if (error instanceof BackupVerificationDispatchError) {
+      if (error instanceof BackupVerificationSnapshotUnavailable) continue;
+      if (error instanceof BackupVerificationTenantInactiveError) {
+        // Expected while the device's organization or partner is not active.
+        recordBackupVerificationSkip('integrity', 'tenant_inactive');
+        console.debug('[backupVerification] Skipping post-backup integrity check: organization or partner not active', {
+          orgId: effectiveOrgId,
+          deviceId: job.deviceId,
+          backupJobId: job.id,
+        });
+      } else if (error instanceof BackupVerificationDispatchError) {
         recordBackupVerificationSkip('integrity', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
         console.info('[backupVerification] Skipping post-backup integrity check because dispatch could not start', {
           orgId: effectiveOrgId,
@@ -679,8 +780,15 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
           backupJobId: job.id,
           error: error.message,
         });
-      } else {
-        console.warn('[backupVerification] Integrity check hook failed:', error);
+      } else if (!reportedIntegrityFailures.has(job.id)) {
+        if (reportedIntegrityFailures.size >= 10_000) {
+          reportedIntegrityFailures.delete(reportedIntegrityFailures.values().next().value!);
+        }
+        reportedIntegrityFailures.add(job.id);
+        reportBackupDbFallback(
+          '[backupVerification] Could not start the backup integrity check. Breeze will retry on the next check.',
+          error, job.id,
+        );
       }
     }
   }
@@ -688,80 +796,201 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
   return created;
 }
 
-export async function runWeeklyTestRestore(orgId?: string): Promise<number> {
-  const now = Date.now();
-  const latestByDevice = new Map<string, BackupJob>();
+/** One device chosen for a scheduled test restore, as the dispatch job carries it. */
+export interface ScheduledTestRestoreTarget {
+  orgId: string;
+  deviceId: string;
+  backupJobId: string;
+  /** When the pass chose it: a test restore that starts after this already covers it. */
+  plannedAt: string;
+}
+
+export interface ScheduledTestRestorePlan {
+  targets: ScheduledTestRestoreTarget[];
+  stats: { organizations: number; devices: number; due: number; selected: number };
+}
+
+/**
+ * Last non-simulated test restore per device, any outcome, in one grouped
+ * read. `null` means the read failed: the caller plans nothing rather than
+ * treating every device as never tested (which would test the whole fleet).
+ */
+async function listLastTestRestoresFromDb(orgId?: string): Promise<Map<string, number> | null> {
+  try {
+    const rows = await withSystemDbAccessContextIsolated(() => db
+      .select({
+        orgId: backupVerificationsTable.orgId,
+        deviceId: backupVerificationsTable.deviceId,
+        lastAt: sql<Date | string | null>`max(coalesce(${backupVerificationsTable.completedAt}, ${backupVerificationsTable.startedAt}))`,
+      })
+      .from(backupVerificationsTable)
+      .where(and(
+        sql`not exists (select 1 from backup_jobs j where j.org_id = backup_verifications.org_id
+          and j.id = backup_verifications.backup_job_id and j.status = 'checkpointed')`,
+        eq(backupVerificationsTable.verificationType, 'test_restore'),
+        sql`coalesce(${backupVerificationsTable.details}->>'simulated', 'false') <> 'true'`,
+        orgId ? eq(backupVerificationsTable.orgId, orgId) : undefined,
+      ))
+      .groupBy(backupVerificationsTable.orgId, backupVerificationsTable.deviceId));
+
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      const at = toEpoch(row.lastAt);
+      if (at > 0) map.set(`${row.orgId}:${row.deviceId}`, at);
+    }
+    return map;
+  } catch (error) {
+    reportBackupDbFallback('[backupVerification] Last test restore read failed; planning no test restores this pass', error);
+    return null;
+  }
+}
+
+function listLastTestRestoresFromMemory(orgId?: string): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const row of backupVerifications) {
+    if (row.details?.coverageKind === 'seed_checkpoint') continue;
+    if (row.verificationType !== 'test_restore') continue;
+    if ((row.details as Record<string, unknown> | null)?.simulated === true) continue;
+    const rowOrg = verificationOrgById.get(row.id) ?? row.orgId;
+    if (!rowOrg || (orgId && rowOrg !== orgId)) continue;
+    const key = `${rowOrg}:${row.deviceId}`;
+    const at = toEpoch(row.completedAt ?? row.startedAt);
+    if (at > (map.get(key) ?? 0)) map.set(key, at);
+  }
+  return map;
+}
+
+/**
+ * Choose today's test restores (#13262): per organization, every due critical
+ * device plus a quota of the least recently tested standard devices. The rule
+ * and its load bound are in `testRestoreSampling.ts`. Selection only: nothing
+ * is dispatched here.
+ */
+export async function planScheduledTestRestores(
+  orgId?: string,
+  now: number = Date.now(),
+): Promise<ScheduledTestRestorePlan> {
+  const empty: ScheduledTestRestorePlan = { targets: [], stats: { organizations: 0, devices: 0, due: 0, selected: 0 } };
+  const latestByDevice = new Map<string, BackupJob & { orgId: string }>();
 
   const dbCandidates = await listCompletedJobsFromDb(orgId);
   const jobsToScan = dbCandidates ?? backupJobs;
 
   for (const job of jobsToScan) {
     if (!(RESTORABLE_BACKUP_JOB_STATUSES as readonly string[]).includes(job.status) || !job.snapshotId) continue;
-    if (!dbCandidates && orgId && jobOrgById.get(job.id) !== orgId) continue;
-    const current = latestByDevice.get(job.deviceId);
+    const jobOrg = (job as BackupJob & { orgId?: string }).orgId ?? jobOrgById.get(job.id);
+    if (!jobOrg || (orgId && jobOrg !== orgId)) continue;
+    const key = `${jobOrg}:${job.deviceId}`;
+    const current = latestByDevice.get(key);
     const jobTime = toEpoch(job.completedAt ?? job.startedAt ?? job.updatedAt);
     const currentTime = current ? toEpoch(current.completedAt ?? current.startedAt ?? current.updatedAt) : 0;
-    if (!current || jobTime > currentTime) latestByDevice.set(job.deviceId, job);
+    if (!current || jobTime > currentTime) latestByDevice.set(key, { ...job, orgId: jobOrg });
   }
+  if (latestByDevice.size === 0) return empty;
 
-  const allCandidates = Array.from(latestByDevice.values())
-    .sort((a, b) => a.deviceId.localeCompare(b.deviceId));
-  const criticalCandidates = allCandidates.filter((job) => {
-    const targetOrg = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id);
-    return !!targetOrg && (!orgId || targetOrg === orgId);
-  });
-  const criticalFlags = await Promise.all(
-    criticalCandidates.map((job) => {
-      const targetOrg = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id);
-      return targetOrg ? isCriticalBackupDevice(targetOrg, job.deviceId) : Promise.resolve(false);
-    })
+  const lastTestRestores = dbCandidates
+    ? await listLastTestRestoresFromDb(orgId)
+    : listLastTestRestoresFromMemory(orgId);
+  if (!lastTestRestores) return empty;
+
+  const failedAttempts = await loadFailedTestRestoreAttempts(
+    [...new Set([...latestByDevice.values()].map((job) => job.deviceId))],
   );
-  const prioritizedCritical = criticalCandidates.filter((_job, index) => criticalFlags[index]);
-  const rotationBucket = Math.floor(now / (7 * DAY_MS));
-  const candidates = prioritizedCritical.length > 0
-    ? prioritizedCritical
-    : pickRotatingWindow(allCandidates, 10, rotationBucket);
 
-  let queued = 0;
-  for (const job of candidates) {
-    const targetOrg = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id);
-    if (!targetOrg) continue;
-
-    const recent = await listBackupVerifications(targetOrg, {
-      deviceId: job.deviceId,
-      limit: BACKUP_MAX_RECENT_VERIFICATIONS,
-      excludeSimulated: true,
-    });
-    const hasRecentRestoreTest = recent.some((row) => (
-      row.verificationType === 'test_restore'
-      && (now - toEpoch(row.completedAt ?? row.startedAt)) <= (7 * DAY_MS)
-    ));
-    if (hasRecentRestoreTest) continue;
-
-    try {
-      await runScheduledBackupVerification({
-        orgId: targetOrg,
-        deviceId: job.deviceId,
-        verificationType: 'test_restore',
-        backupJobId: job.id,
-        source: 'weekly-test-restore'
-      });
-      queued += 1;
-    } catch (error) {
-      if (error instanceof BackupVerificationDispatchError) {
-        recordBackupVerificationSkip('test_restore', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
-        console.info('[backupVerification] Skipping weekly restore test because dispatch could not start', {
-          orgId: targetOrg,
-          deviceId: job.deviceId,
-          backupJobId: job.id,
-          error: error.message,
-        });
-      } else {
-        console.warn('[backupVerification] Weekly restore test failed:', error);
-      }
-    }
+  const candidates: TestRestoreCandidate[] = [];
+  for (const [key, job] of latestByDevice) {
+    const lastTestRestoreAt = lastTestRestores.get(key) ?? null;
+    const lastFailedAttemptAt = failedAttempts.get(job.deviceId) ?? null;
+    // Sequential on purpose: a criticality lookup resolves backup config, and
+    // a fleet-sized Promise.all would open that many lookups at once.
+    const critical = needsCriticalityCheck(lastTestRestoreAt, now)
+      ? await isCriticalBackupDevice(job.orgId, job.deviceId)
+      : false;
+    candidates.push({ orgId: job.orgId, deviceId: job.deviceId, backupJobId: job.id, lastTestRestoreAt, lastFailedAttemptAt, critical });
   }
 
+  const selected = selectTestRestoreTargets(candidates, now);
+  const plannedAt = new Date(now).toISOString();
+  return {
+    targets: selected.map(({ orgId: targetOrg, deviceId, backupJobId }) => ({ orgId: targetOrg, deviceId, backupJobId, plannedAt })),
+    stats: {
+      organizations: new Set(candidates.map((c) => c.orgId)).size,
+      devices: candidates.length,
+      due: candidates.filter((c) => isTestRestoreDue(c, now)).length,
+      selected: selected.length,
+    },
+  };
+}
+
+/**
+ * Dispatch one planned test restore. Returns false, without throwing, when it
+ * was covered since planning or could not start (device offline). A failed
+ * start is recorded, so the next pass tries the other due devices first.
+ */
+export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreTarget): Promise<boolean> {
+  const plannedAt = toEpoch(target.plannedAt);
+  const filters = {
+    deviceId: target.deviceId,
+    verificationType: 'test_restore' as const,
+    from: plannedAt,
+    excludeSimulated: true,
+  };
+  try {
+    const since = await listBackupVerifications(target.orgId, { ...filters, limit: 1 });
+    const checkpoints = await checkpointJobIds(target.orgId, [target.backupJobId, ...since.map(row => row.backupJobId)]);
+    if (checkpoints.has(target.backupJobId)) return false;
+    if (since[0]) {
+      if (!checkpoints.has(since[0].backupJobId)) return false;
+      // A manual file-only test can hide a whole-selection test done since planning.
+      const history = await listBackupVerifications(target.orgId, filters);
+      const partial = await checkpointJobIds(target.orgId, history.map(row => row.backupJobId));
+      if (history.some(row => !partial.has(row.backupJobId))) return false;
+    }
+
+    await runScheduledBackupVerification({
+      orgId: target.orgId,
+      deviceId: target.deviceId,
+      verificationType: 'test_restore',
+      backupJobId: target.backupJobId,
+      source: 'weekly-test-restore',
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof BackupVerificationTenantInactiveError) {
+      // Expected while the device's organization or partner is not active.
+      recordBackupVerificationSkip('test_restore', 'tenant_inactive');
+      console.debug('[backupVerification] Skipping scheduled restore test: organization or partner not active', {
+        orgId: target.orgId,
+        deviceId: target.deviceId,
+        backupJobId: target.backupJobId,
+      });
+    } else if (error instanceof BackupVerificationDispatchError) {
+      recordBackupVerificationSkip('test_restore', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
+      console.info('[backupVerification] Skipping scheduled restore test because dispatch could not start', {
+        orgId: target.orgId,
+        deviceId: target.deviceId,
+        backupJobId: target.backupJobId,
+        error: error.message,
+      });
+    } else {
+      console.warn('[backupVerification] Scheduled restore test failed:', error);
+    }
+    await recordFailedTestRestoreAttempt(target.deviceId, Date.now());
+    return false;
+  }
+}
+
+/**
+ * Plan and dispatch in one call, without the worker's spread. For an
+ * org-scoped or test caller; the scheduled job plans, then enqueues each
+ * target with a delay (`backupVerificationJobs.ts`).
+ */
+export async function runScheduledTestRestores(orgId?: string): Promise<number> {
+  const { targets } = await planScheduledTestRestores(orgId);
+  let queued = 0;
+  for (const target of targets) {
+    if (await dispatchScheduledTestRestore(target)) queued += 1;
+  }
   return queued;
 }
 

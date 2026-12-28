@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { isActiveResearch, type ResearchStatusDto } from './suggestionGroups';
 
 export const RESEARCH_POLL_MS = 4_000;
@@ -39,6 +39,7 @@ export function denialMessage(code: string, apiMessage: string, t: (key: string)
  * 5 minutes (`stalled`). `restartPolling` (Refresh/Retry) starts a fresh 5-minute window.
  */
 export function useResearchStatus(query: string, onTerminal: () => void) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('common');
   const [status, setStatus] = useState<ResearchStatusDto | null>(null);
   const [denial, setDenial] = useState<{ code: string; message: string } | null>(null);

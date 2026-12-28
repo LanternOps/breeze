@@ -61,6 +61,11 @@ describe('createTicketRoutingRuleSchema', () => {
     expect(createTicketRoutingRuleSchema.safeParse({ ...base, addTags: ['x'.repeat(51)] }).success).toBe(false);
   });
 
+  it('routing accepts seven match sources', () => {
+    const matchSources = ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'];
+    expect(createTicketRoutingRuleSchema.parse({ ...base, matchSources }).matchSources).toEqual(matchSources);
+  });
+
   it('enum conditions are validated', () => {
     expect(createTicketRoutingRuleSchema.safeParse({ ...base, matchSources: ['email', 'fax'] }).success).toBe(false);
     expect(createTicketRoutingRuleSchema.safeParse({ ...base, matchPriorities: ['urgent'] }).success).toBe(true);

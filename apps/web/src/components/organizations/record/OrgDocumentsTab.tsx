@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, FileText, Plus, Trash2, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
-  deleteOrgDocument,
   listOrgDocuments,
   orgDocumentContentPath,
   replaceOrgDocument,
-  updateOrgDocument,
   uploadOrgDocument,
   ORG_DOCUMENT_CATEGORIES,
   type OrgDocument,
@@ -14,8 +12,12 @@ import {
 } from '@/lib/api/orgDocuments';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { ActionError, runAction } from '@/lib/runAction';
+import { useScopeChange } from '@/hooks/useScopeChange';
 import { showToast } from '@/components/shared/Toast';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
+import { usePermissions } from '@/lib/permissions';
+import { useHashParam } from '@/lib/useHashParam';
+import { useDocumentQuestion } from './useDocumentQuestion';
 
 /**
  * The organization record's Documents tab (#5573 W03): the org's document
@@ -37,6 +39,9 @@ type LoadState = { failed: true; message: string } | OrgDocument[] | null;
 /** An open upload form: a brand-new document, or a replacement for one. */
 type FormState = { mode: 'upload' } | { mode: 'replace'; target: OrgDocument } | null;
 
+/** The portal box once the person changed it: what they chose, and the mark the document had then. */
+type PortalChoice = { visible: boolean; was: boolean };
+
 const UPLOAD_ERROR_KEYS: Record<string, string> = {
   FILE_TOO_LARGE: 'errors.tooLarge',
   UNSUPPORTED_DOCUMENT_TYPE: 'errors.unsupportedType',
@@ -51,18 +56,29 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; orgFetch: OrgFetch }) {
+export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: string; orgName: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('organizations');
   const [state, setState] = useState<LoadState>(null);
-  const [category, setCategory] = useState<OrgDocumentCategory | ''>('');
-  const [includeSuperseded, setIncludeSuperseded] = useState(false);
+  const [categoryParam, setCategory] = useHashParam('documents.category');
+  const category = ORG_DOCUMENT_CATEGORIES.find((c) => c === categoryParam) ?? '';
+  const [supersededParam, setSupersededParam] = useHashParam('documents.superseded');
+  const includeSuperseded = supersededParam === '1';
   const [form, setForm] = useState<FormState>(null);
-  const [fields, setFields] = useState<{ title: string; description: string; category: OrgDocumentCategory; portalVisible: boolean }>({
-    title: '', description: '', category: 'other', portalVisible: false,
+  const { can } = usePermissions();
+  // Every change to the library (upload, replace, delete, the portal mark) asks for this one.
+  const mayWrite = can('documents', 'write');
+  const [fields, setFields] = useState<{ title: string; description: string; category: OrgDocumentCategory }>({
+    title: '', description: '', category: 'other',
   });
+  const [portalChoice, setPortalChoice] = useState<PortalChoice | null>(null);
+  const [portalChanged, setPortalChanged] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const formRef = useRef(form);
+  formRef.current = form;
   const latest = useLatest<LoadState>();
+  useScopeChange(() => setForm(null));
 
   /** Every key in this tab lives under one namespace prefix. */
   const tr = useCallback(
@@ -127,14 +143,42 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
       title: source?.title ?? '',
       description: source?.description ?? '',
       category: source?.category ?? 'other',
-      portalVisible: source?.portalVisible ?? false,
     });
+    setPortalChoice(null);
+    setPortalChanged(false);
     setFile(null);
     setForm(next);
   };
 
+  const rows = Array.isArray(state) ? state : [];
+  /** The mark the replaced document has now, not the one it had when the form opened. */
+  const portalNow = form?.mode === 'replace'
+    ? (rows.find((row) => row.id === form.target.id) ?? form.target).portalVisible
+    : false;
+
+  /**
+   * Whether the replaced document still has the mark it had when the person
+   * changed the box. If not, the form says so and nothing is sent.
+   */
+  const portalChoiceHolds = async (target: OrgDocument, choice: PortalChoice): Promise<boolean> => {
+    let present: OrgDocument | undefined;
+    try {
+      present = (await listOrgDocuments(orgFetch, orgId, { includeSuperseded: true })).find((row) => row.id === target.id);
+    } catch (err) {
+      console.error('[OrgDocumentsTab] failed to read the document before the replacement', err);
+      showToast({ type: 'error', message: tr('form.portalNotRead') });
+      return false;
+    }
+    // A document that is gone is the server's to refuse.
+    if (!present || present.portalVisible === choice.was) return true;
+    setPortalChoice({ ...choice, was: present.portalVisible });
+    setPortalChanged(true);
+    void load();
+    return false;
+  };
+
   const submitDocument = async () => {
-    if (!form) return;
+    if (!form || busyRef.current) return;
     if (!file || file.size === 0) {
       showToast({ type: 'error', message: tr('errors.emptyFile') });
       return;
@@ -146,9 +190,17 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
     if (fields.title.trim()) data.append('title', fields.title.trim());
     if (fields.description.trim()) data.append('description', fields.description.trim());
     data.append('category', fields.category);
-    data.append('portalVisible', fields.portalVisible ? 'true' : 'false');
+    // A replacement keeps the document's present mark unless the box was changed here.
+    if (form.mode === 'upload') data.append('portalVisible', portalChoice?.visible ? 'true' : 'false');
+    else if (portalChoice) data.append('portalVisible', portalChoice.visible ? 'true' : 'false');
+    busyRef.current = true;
     setBusy(true);
     try {
+      if (form.mode === 'replace' && portalChoice) {
+        const holds = await portalChoiceHolds(form.target, portalChoice);
+        // Cancelled, or the organization at the top changed, during the read.
+        if (!holds || formRef.current !== form) return;
+      }
       await runAction({
         // FormData carries its own multipart boundary — never set Content-Type.
         request: () => (form.mode === 'replace'
@@ -165,42 +217,12 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: tr('errors.uploadFailed') });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
-  const togglePortal = async (row: OrgDocument) => {
-    try {
-      await runAction({
-        request: () => updateOrgDocument(orgFetch, orgId, row.id, { portalVisible: !row.portalVisible }),
-        errorFallback: tr('errors.updateFailed'),
-        successMessage: tr('toast.updated'),
-        friendly,
-      });
-      await load();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: tr('errors.updateFailed') });
-    }
-  };
-
-  const remove = async (row: OrgDocument) => {
-    // Deleting the current version removes every earlier version with it, so
-    // the confirmation says so rather than implying one file.
-    if (!window.confirm(tr('deleteConfirm', { title: row.title }))) return;
-    try {
-      await runAction({
-        request: () => deleteOrgDocument(orgFetch, orgId, row.id),
-        errorFallback: tr('errors.deleteFailed'),
-        successMessage: tr('toast.deleted'),
-        friendly,
-      });
-      await load();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: tr('errors.deleteFailed') });
-    }
-  };
+  const { ask, changing, dialog } = useDocumentQuestion({ orgId, orgName, orgFetch, tr, friendly, reload: load });
 
   const download = async (row: OrgDocument) => {
     try {
@@ -216,8 +238,6 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
     }
   };
 
-  const rows = Array.isArray(state) ? state : [];
-
   return (
     <div className="space-y-4" data-testid="org-documents-tab">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -231,7 +251,7 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
             data-testid="org-documents-category-filter"
             aria-label={tr('column.category')}
             value={category}
-            onChange={(e) => setCategory(e.target.value as OrgDocumentCategory | '')}
+            onChange={(e) => setCategory(e.target.value)}
           >
             <option value="">{tr('filter.all')}</option>
             {ORG_DOCUMENT_CATEGORIES.map((c) => (
@@ -243,11 +263,11 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
               type="checkbox"
               data-testid="org-documents-show-superseded"
               checked={includeSuperseded}
-              onChange={(e) => setIncludeSuperseded(e.target.checked)}
+              onChange={(e) => setSupersededParam(e.target.checked ? '1' : '')}
             />
             {tr('showSuperseded')}
           </label>
-          <button
+          {mayWrite && <button
             type="button"
             className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
             data-testid="org-documents-upload-open"
@@ -255,7 +275,7 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             {tr('upload')}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -310,11 +330,21 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
               type="checkbox"
               name="portalVisible"
               data-testid="org-document-portal-visible"
-              checked={fields.portalVisible}
-              onChange={(e) => setFields((f) => ({ ...f, portalVisible: e.target.checked }))}
+              checked={portalChoice?.visible ?? portalNow}
+              onChange={(e) => {
+                const visible = e.target.checked;
+                const was = portalChoice?.was ?? portalNow;
+                // Set back to what the document has: not a change, unless the form just asked about it.
+                setPortalChoice(visible === was && !portalChanged ? null : { visible, was });
+              }}
             />
             {tr('form.portalVisible')}
           </label>
+          {portalChanged && portalChoice && (
+            <p role="alert" data-testid="org-document-portal-changed" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+              {tr(portalChoice.was ? 'form.portalNowVisible' : 'form.portalNowHidden')}
+            </p>
+          )}
           <div className="text-sm">
             <span className="mb-1 block text-muted-foreground">{tr('form.file')}</span>
             <input
@@ -411,13 +441,20 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
                     <td className="px-3 py-2">{formatBytes(row.byteSize)}</td>
                     <td className="px-3 py-2">{formatDate(row.createdAt)}</td>
                     <td className="px-3 py-2">
-                      <input
-                        type="checkbox"
-                        data-testid={`org-document-portal-${row.id}`}
-                        aria-label={tr('form.portalVisible')}
-                        checked={row.portalVisible}
-                        onChange={() => void togglePortal(row)}
-                      />
+                      {mayWrite ? (
+                        <input
+                          type="checkbox"
+                          data-testid={`org-document-portal-${row.id}`}
+                          aria-label={tr('form.portalVisible')}
+                          checked={row.portalVisible}
+                          disabled={changing}
+                          onChange={() => ask(row.portalVisible ? 'hide' : 'show', row)}
+                        />
+                      ) : (
+                        <span data-testid={`org-document-portal-text-${row.id}`}>
+                          {row.portalVisible ? t('common:labels.yes') : t('common:labels.no')}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap gap-2">
@@ -430,7 +467,7 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                           {tr('download')}
                         </button>
-                        {!superseded && (
+                        {!superseded && mayWrite && (
                           <button
                             type="button"
                             className="rounded-md border px-2 py-1 text-xs"
@@ -440,12 +477,13 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
                             {tr('replace')}
                           </button>
                         )}
-                        {!superseded && (
+                        {!superseded && mayWrite && (
                           <button
                             type="button"
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-destructive"
+                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-destructive disabled:opacity-50"
                             data-testid={`org-document-delete-${row.id}`}
-                            onClick={() => void remove(row)}
+                            disabled={changing}
+                            onClick={() => ask('delete', row)}
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             {tr('delete')}
@@ -460,6 +498,8 @@ export default function OrgDocumentsTab({ orgId, orgFetch }: { orgId: string; or
           </table>
         </div>
       )}
+
+      {dialog}
     </div>
   );
 }

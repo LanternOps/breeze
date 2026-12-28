@@ -49,6 +49,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.clearAllMocks());
 
+// jsdom has no layout: without a width the tab strip puts its tabs behind "More".
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 });
+
 describe('OperatorWorkspace (MOUNT)', () => {
   it('#tab=library renders the offboarding card through the component the page mounts', async () => {
     window.location.hash = 'tab=library';
@@ -93,5 +96,14 @@ describe('OperatorWorkspace (MOUNT)', () => {
     const page = readFileSync(join(here, '../../pages/operator/index.astro'), 'utf8');
     expect(page).toContain("import OperatorWorkspace from '../../components/aiOperator/OperatorWorkspace'");
     expect(page).toMatch(/<OperatorWorkspace[^>]*client:load/);
+  });
+
+  it('has the shared page header and tab strip', async () => {
+    render(<OperatorWorkspace />);
+    await screen.findByTestId('operator-task-list-empty');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI Tasks');
+    fireEvent.keyDown(screen.getByTestId('operator-tab-tasks'), { key: 'ArrowRight' });
+    await waitFor(() => expect(window.location.hash).toBe('#tab=library'));
+    expect(screen.getByTestId('operator-tab-library')).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);
   });
 });

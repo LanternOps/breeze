@@ -105,7 +105,8 @@ async function issueAuthorizationCode(baseUrl: string, label: string): Promise<I
     orgId: null,
     partnerId: partner.id,
     scope: 'partner',
-    mfa: false,
+    mfa: true,
+    mfa_src: 'factor',
     aep: 1,
     mep: 1,
     sid: `oauth-consume-${label}`,
@@ -148,7 +149,7 @@ async function issueAuthorizationCode(baseUrl: string, label: string): Promise<I
 
   const consent = await fetch(`${baseUrl}/api/v1/oauth/interaction/${uid}/consent`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${dashboardJwt}` },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${dashboardJwt}`, cookie: cookies },
     body: JSON.stringify({ partner_id: partner.id, approve: true }),
   });
   expect(consent.status).toBe(200);

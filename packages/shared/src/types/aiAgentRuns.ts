@@ -140,6 +140,15 @@ export interface AiAgentRunChainStepDto {
   queuedAt: string;
 }
 
+/** The record a run started from: display fields only. */
+export interface AiAgentRunTriggerRecordDto {
+  kind: 'alert' | 'ticket';
+  id: string;
+  /** The ticket's number (`internal_number`); null for an alert. */
+  number: string | null;
+  title: string;
+}
+
 /**
  * One row of `GET /ai/agents/runs` — org-wide, keyset-paginated. Deliberately
  * carries NO outcome payload (no trace, no ledger, no intents) — that is the
@@ -174,6 +183,8 @@ export interface AiAgentRunListItemDto {
   deviceId: string | null;
   status: AiAgentRunStatus;
   triggerKind: AiAgentTriggerKind;
+  /** The alert or ticket behind `triggerKind`; null or absent when there is none or the caller may not read it. */
+  triggerRecord?: AiAgentRunTriggerRecordDto | null;
   /**
    * Phase 2 wave P2-2 (scheduled sweeps), Task A7 — which run profile
    * produced this row (`full` | `verdict` | `sweep`). The web runs list
@@ -223,6 +234,8 @@ export interface AiAgentRunListItemDto {
    */
   summaryExcerpt: string | null;
   queuedAt: string;
+  /** Null while the run waits in the queue, and for a run that ended without ever starting. */
+  startedAt: string | null;
   finishedAt: string | null;
   costCents: number;
 }
@@ -295,9 +308,10 @@ export interface AiAgentRunLedgerEntryDto {
 /**
  * The safe projection of one linked `action_intents` row. Deliberately omits
  * `arguments` (raw tool input the intent would execute) and every other
- * content/target-summary column — this is a status-and-provenance summary
- * for the trace view to link onward to `/approvals`, not the intent detail
- * itself.
+ * content/target-summary column of the intent — this is a status-and-provenance
+ * summary for the trace view to link onward to `/approvals`, not the intent
+ * detail itself. The caller's own approval row adds its label and impact text,
+ * which the caller already reads in the Approvals inbox.
  */
 export interface AiAgentRunIntentSummaryDto {
   id: string;
@@ -313,6 +327,12 @@ export interface AiAgentRunIntentSummaryDto {
   actionLabel: string | null;
   /** W2 #11085 — that row's id, the handle the approve/deny client takes; null alongside actionLabel. */
   approvalRequestId: string | null;
+  /**
+   * That row's impact text, the same text the Approvals inbox shows for it,
+   * so the run card shows what a step does before it can be approved; null
+   * alongside actionLabel.
+   */
+  riskSummary: string | null;
 }
 
 /**
@@ -390,6 +410,8 @@ export interface AiAgentRunTicketProposalDto extends TicketTriageProposalBase {
   /** As stored: 1 for a proposal written before W01 (#4176), 2 after. This is
    *  the read side, so it never narrows to the submit-side `version: 2`. */
   version: 1 | 2;
+  /** Name of `fields.categoryId`; absent when the caller may not read ticket categories or it is gone. */
+  categoryName?: string;
   /** v2 only, and only when the proposal carried a `draftReply`. */
   draftReplyClass?: TicketReplyClass;
   /** v2 only. Display only; nothing acts on it until W04. */
@@ -570,6 +592,8 @@ export interface AiAgentRunSweepFindingDto {
   severity: AiSweepSeverity;
   deviceId: string | null;
   deviceHostname: string | null;
+  /** The device's display name, null when it has none or the device is not readable; show it, else the hostname. */
+  deviceDisplayName: string | null;
   title: string;
   detail: string;
   evidence: Record<string, string | number | boolean | null>;
@@ -723,6 +747,8 @@ export interface AiAgentRunDetailDto {
   profile: AiAgentRunProfile;
   wisp: WispProvenanceDto | null;
   triggerKind: AiAgentTriggerKind;
+  /** See `AiAgentRunListItemDto.triggerRecord`. */
+  triggerRecord?: AiAgentRunTriggerRecordDto | null;
   modeAtStart: Exclude<AiAgentMode, 'off'>;
   status: AiAgentRunStatus;
   /** `ai_agent_runs.summary` — narrative text, never a tool payload. */

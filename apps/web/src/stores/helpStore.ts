@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { claimDock, registerDockTool, releaseDock } from './dockStore';
 import { getDocsForPath, DOCS_BASE_URL } from '@breeze/shared';
 import { isDocsUrl } from '@/lib/safeHref';
 import { configuredDocsOrigin } from '@/lib/docsEmbed';
@@ -48,10 +49,7 @@ export const useHelpStore = create<HelpState>((set) => ({
   },
 
   open: (url?: string) => {
-    // Lazy import to avoid circular dependency with aiStore
-    import('./aiStore')
-      .then(({ useAiStore }) => useAiStore.getState().close())
-      .catch((err) => console.warn('[HelpStore] Failed to close AI panel:', err));
+    claimDock('help');
 
     // Only a url whose ORIGIN exactly matches a trusted docs site may be written
     // into docsUrl, which is consumed as an <iframe src>. This is an origin check
@@ -72,5 +70,10 @@ export const useHelpStore = create<HelpState>((set) => ({
     }
   },
 
-  close: () => set({ isOpen: false }),
+  close: () => {
+    releaseDock('help');
+    set({ isOpen: false });
+  },
 }));
+
+registerDockTool('help', { close: () => useHelpStore.getState().close() });

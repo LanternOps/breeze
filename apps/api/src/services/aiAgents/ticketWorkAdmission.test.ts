@@ -65,6 +65,16 @@ describe('grounds', () => {
 });
 
 describe('refusals', () => {
+  it('AI work admission for an Assist ticket requires an independent ground', () => {
+    const result = decide((f) => {
+      f.ticket.source = 'assist';
+      f.ticket.deviceLinkSource = 'assist';
+      f.ticket.deviceLinkConfirmedBy = null;
+      f.ticket.requesterVerification = 'none';
+    });
+    expect(result).toEqual({ admit: false, reason: 'no_ground' });
+  });
+
   it.each<[TicketWorkRefusal, (f: TicketWorkFacts) => void]>([
     ['ticket_closed', (f) => { f.ticket.status = 'resolved'; }],
     ['ticket_closed', (f) => { f.ticket.status = 'closed'; f.agent = null; }],

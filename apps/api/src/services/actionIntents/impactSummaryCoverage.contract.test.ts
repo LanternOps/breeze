@@ -27,7 +27,7 @@ import { describe, expect, it } from 'vitest';
 import { TIER3_ACTIONS, TIER3_INPUT_AWARE_ACTIONS, checkGuardrails, isReadOnlyResolution } from '../aiGuardrails';
 import { TOOL_ACTION_INPUT_KEYS } from '../aiToolActionKey';
 import { toolActionEnum } from '../aiToolActions';
-import { getAllRegisteredToolNames } from '../aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from '../aiTools';
 import { toolInputSchemas } from '../aiToolSchemas';
 import { TICKET_REQUESTER_FIELD_KEYS } from '../aiToolActionKey';
 import { buildImpactSummary, genericImpactSummary, isProseImpactText } from './intentService';
@@ -60,7 +60,7 @@ const INPUT_AWARE_SAMPLES: Record<string, Record<string, unknown>> = {
  * Never add one.
  */
 const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
-  apply_cis_remediation: ['apply', 'rollback'],
+  apply_cis_remediation: ['apply'],
   apply_topology_template: ['apply'],
   browse_device_event_log: ['get_event', 'query'],
   computer_control: [
@@ -108,12 +108,12 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
   manage_device_warranty: ['refresh'],
   manage_dr_plan: ['delete_group'],
   manage_fleet_designs: ['apply', 'document', 'rollback', 'run'],
-  manage_groups: ['add_devices', 'create', 'delete', 'remove_devices', 'update'],
+  manage_groups: ['add_devices', 'delete', 'remove_devices'],
   manage_hyperv_checkpoints: ['apply', 'create', 'delete'],
   manage_hyperv_vm: ['force_stop', 'pause', 'resume', 'save', 'start', 'stop'],
   manage_maintenance_windows: ['create', 'delete', 'update'],
   manage_manual_assets: ['delete'],
-  manage_monitor_definitions: ['attach', 'create', 'delete', 'describe', 'detach', 'disable', 'enable', 'update'],
+  manage_monitor_definitions: ['attach', 'create', 'delete', 'detach', 'disable', 'enable', 'update'],
   manage_notification_channels: ['create', 'delete', 'update'],
   manage_org_portal_settings: ['set_sensitive_access', 'update'],
   manage_organizations: ['add_contact', 'create_org', 'create_site', 'update_org'],
@@ -171,7 +171,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
  * this number that a reviewer sees. When you remove entries, lower it to the
  * new count. Never raise it: write an impact line for the new action instead.
  */
-const IMPACT_SUMMARY_BASELINE_MAX = 256;
+const IMPACT_SUMMARY_BASELINE_MAX = 252;
 const BASELINE_KEYS: ReadonlySet<string> = new Set(
   Object.entries(IMPACT_SUMMARY_BASELINE).flatMap(([toolName, actions]) => actions.map((a) => `${toolName}:${a}`)),
 );
@@ -188,7 +188,7 @@ function approvalGatedPairs(): Pair[] {
     const key = action === undefined ? toolName : `${toolName}:${action}`;
     if (!pairs.has(key) && checkGuardrails(toolName, input).tier === 3) pairs.set(key, { key, toolName, action, input });
   };
-  for (const toolName of getAllRegisteredToolNames()) {
+  for (const toolName of getAllRegisteredToolNamesIncludingHidden()) {
     for (const action of toolActionEnum(toolName) ?? [undefined]) add(toolName, action, actionInput(toolName, action));
   }
   for (const [toolName, actions] of Object.entries(TIER3_ACTIONS)) {
@@ -210,7 +210,7 @@ function approvalGatedPairs(): Pair[] {
  */
 function agentCardTier2Pairs(): Pair[] {
   const pairs: Pair[] = [];
-  for (const toolName of getAllRegisteredToolNames()) {
+  for (const toolName of getAllRegisteredToolNamesIncludingHidden()) {
     for (const action of toolActionEnum(toolName) ?? [undefined]) {
       const input = actionInput(toolName, action);
       const check = checkGuardrails(toolName, input);

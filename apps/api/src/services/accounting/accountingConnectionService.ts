@@ -253,6 +253,46 @@ export async function resolveActiveConnectionRef(
 }
 
 /**
+ * Where the partner's ONE active connection writes to, non-decrypting: the row
+ * id and status, plus the columns that say which company the writes land in
+ * (`provider`, `environment`, `realmIdFingerprint`). A same-provider reconnect
+ * updates the row in place (`upsertConnection`), so the id alone cannot tell a
+ * reconnect to another company apart; these columns can. Same predicate as
+ * `resolveActiveConnectionRef` (pending_tenant excluded).
+ */
+export async function resolveActiveConnectionDestination(
+  dbc: DbExecutor,
+  partnerId: string,
+): Promise<{
+  id: string;
+  provider: AccountingProviderId;
+  status: AccountingConnectionStatus;
+  environment: AccountingEnvironment;
+  realmIdFingerprint: string | null;
+} | null> {
+  const [row] = await dbc
+    .select({
+      id: accountingConnections.id,
+      provider: accountingConnections.provider,
+      status: accountingConnections.status,
+      environment: accountingConnections.environment,
+      realmIdFingerprint: accountingConnections.realmIdFingerprint,
+    })
+    .from(accountingConnections)
+    .where(activeConnectionWhere(partnerId))
+    .limit(1);
+  return row
+    ? {
+      id: row.id,
+      provider: row.provider as AccountingProviderId,
+      status: row.status as AccountingConnectionStatus,
+      environment: row.environment as AccountingEnvironment,
+      realmIdFingerprint: row.realmIdFingerprint ?? null,
+    }
+    : null;
+}
+
+/**
  * The partner's row in ANY status (pending_tenant included), non-decrypting.
  * For the one-provider CONFLICT checks only: upsertConnection's no-row branch,
  * the /connect pre-check and GET /accounting/providers. Those must see a
@@ -896,6 +936,66 @@ export async function collectOwedPaymentDeletes(
 }
 
 /**
+ * Invoice voids this connection still owes, about to be lost with its mappings
+ * (#15344): the invoice is void in Breeze and still open in the partner's books.
+ * The same debt as an owed payment delete, and reported the same way.
+ */
+export interface OwedInvoiceVoids {
+  count: number;
+  /** Capped like the payment ids. An invoice whose push was never confirmed has none. */
+  remoteEntityIds: string[];
+  /** The Breeze invoices, in the same cap: with their numbers a person finds the ones without a remote id. */
+  invoiceIds: string[];
+}
+
+export function owedInvoiceVoidsOfConnection(connectionId: string, partnerId: string): SQL | undefined {
+  return and(
+    eq(accountingEntityMappings.integrationId, connectionId),
+    eq(accountingEntityMappings.partnerId, partnerId),
+    eq(accountingEntityMappings.breezeEntityType, 'invoice'),
+    eq(accountingEntityMappings.pendingOp, 'void'),
+  );
+}
+
+/** Counts, never reports: `readOwedPaymentDeletes` for invoice voids. */
+export async function readOwedInvoiceVoids(dbc: DbExecutor, where: SQL | undefined): Promise<OwedInvoiceVoids> {
+  const rows = await dbc
+    .select({ invoiceId: accountingEntityMappings.breezeEntityId, remoteEntityId: accountingEntityMappings.remoteEntityId })
+    .from(accountingEntityMappings)
+    .where(where) as Array<{ invoiceId: string; remoteEntityId: string | null }>;
+  return {
+    count: rows.length,
+    remoteEntityIds: rows.map((r) => r.remoteEntityId).filter((v): v is string => typeof v === 'string').slice(0, OWED_DELETE_REPORT_CAP),
+    invoiceIds: rows.map((r) => r.invoiceId).slice(0, OWED_DELETE_REPORT_CAP),
+  };
+}
+
+/** Count and report, BEFORE the caller's delete: `collectOwedPaymentDeletes` for invoice voids. */
+export async function collectOwedInvoiceVoids(
+  dbc: DbExecutor,
+  where: SQL | undefined,
+  context: { provider?: AccountingProviderId } & Record<string, unknown>,
+): Promise<OwedInvoiceVoids> {
+  const owed = await readOwedInvoiceVoids(dbc, where);
+  if (owed.count === 0) return owed;
+  const label = context.provider ? accountingProviderDisplayName(context.provider) : 'accounting';
+  console.warn(
+    `[accountingConnectionService] discarding owed ${label} invoice void(s) — `
+    + 'these invoices are void in Breeze and stay open in the books',
+    { ...context, ...owed },
+  );
+  captureException(
+    new Error(
+      `accountingConnectionService: discarded ${owed.count} owed ${label} invoice void(s) — `
+      + 'the invoices stay open in the customer books and need to be voided there by hand',
+    ),
+    undefined,
+    { service: 'accountingConnectionService', accounting_connection_id: String(context.connectionId ?? 'unknown') },
+  );
+  return owed;
+}
+
+/**
  * DISCONNECT SEMANTICS for a reconnect that lands on a DIFFERENT realm
  * (finding C).
  *
@@ -916,10 +1016,13 @@ export async function resetConnectionForRealmChange(
   dbc: DbExecutor,
   connectionId: string,
   partnerId: string,
-): Promise<{ mappingsDeleted: number; owedPaymentDeletes: OwedPaymentDeletes }> {
+): Promise<{ mappingsDeleted: number; owedPaymentDeletes: OwedPaymentDeletes; owedInvoiceVoids: OwedInvoiceVoids }> {
   // BEFORE the delete: after it there is nothing left to count.
   const owedPaymentDeletes = await collectOwedPaymentDeletes(
     dbc, owedPaymentDeletesOfConnection(connectionId, partnerId), { connectionId, partnerId, reason: 'realm_changed' },
+  );
+  const owedInvoiceVoids = await collectOwedInvoiceVoids(
+    dbc, owedInvoiceVoidsOfConnection(connectionId, partnerId), { connectionId, partnerId, reason: 'realm_changed' },
   );
 
   const deleted = await dbc
@@ -955,7 +1058,7 @@ export async function resetConnectionForRealmChange(
     ))
     .returning({ id: accountingConnections.id });
 
-  return { mappingsDeleted: deleted.length, owedPaymentDeletes };
+  return { mappingsDeleted: deleted.length, owedPaymentDeletes, owedInvoiceVoids };
 }
 
 export async function updateTokens(
@@ -1321,11 +1424,16 @@ export async function deleteConnection(
   db: DbExecutor,
   partnerId: string,
   provider: AccountingProviderId
-): Promise<{ removed: boolean; connectionId: string | null; owedPaymentDeletes: OwedPaymentDeletes }> {
+): Promise<{ removed: boolean; connectionId: string | null; owedPaymentDeletes: OwedPaymentDeletes; owedInvoiceVoids: OwedInvoiceVoids }> {
   const owedPaymentDeletes = await collectOwedPaymentDeletes(db, and(
     eq(accountingEntityMappings.partnerId, partnerId),
     eq(accountingEntityMappings.breezeEntityType, 'payment'),
     eq(accountingEntityMappings.pendingOp, 'delete'),
+  ), { partnerId, provider, reason: 'disconnect' });
+  const owedInvoiceVoids = await collectOwedInvoiceVoids(db, and(
+    eq(accountingEntityMappings.partnerId, partnerId),
+    eq(accountingEntityMappings.breezeEntityType, 'invoice'),
+    eq(accountingEntityMappings.pendingOp, 'void'),
   ), { partnerId, provider, reason: 'disconnect' });
 
   const deleted = await db
@@ -1343,5 +1451,6 @@ export async function deleteConnection(
     removed: deleted.length > 0,
     connectionId: (deleted as Array<{ id: string }>)[0]?.id ?? null,
     owedPaymentDeletes,
+    owedInvoiceVoids,
   };
 }

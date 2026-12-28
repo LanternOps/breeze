@@ -32,7 +32,7 @@ function renderDrawer(alert: Alert) {
 
 describe('AlertDetails — acknowledged/resolved actor (#3966)', () => {
   it('shows the technician’s name instead of the raw user id', () => {
-    const { container } = renderDrawer({
+    const { baseElement: container } = renderDrawer({
       ...baseAlert,
       acknowledgedBy: ACK_USER_ID,
       acknowledgedByName: 'Breeze Admin',
@@ -43,7 +43,7 @@ describe('AlertDetails — acknowledged/resolved actor (#3966)', () => {
   });
 
   it('keeps the raw id available as a tooltip for tooling', () => {
-    const { container } = renderDrawer({
+    const { baseElement: container } = renderDrawer({
       ...baseAlert,
       acknowledgedBy: ACK_USER_ID,
       acknowledgedByName: 'Breeze Admin',
@@ -53,7 +53,7 @@ describe('AlertDetails — acknowledged/resolved actor (#3966)', () => {
   });
 
   it('falls back to a generic label — never the UUID — when the name is unknown', () => {
-    const { container } = renderDrawer({
+    const { baseElement: container } = renderDrawer({
       ...baseAlert,
       acknowledgedBy: ACK_USER_ID,
       acknowledgedByName: null,
@@ -72,7 +72,7 @@ describe('AlertDetails — acknowledged/resolved actor (#3966)', () => {
   });
 
   it('resolves the resolvedBy actor the same way', () => {
-    const { container } = renderDrawer({
+    const { baseElement: container } = renderDrawer({
       ...baseAlert,
       status: 'resolved',
       resolvedAt: '2026-08-24T18:00:00Z',
@@ -81,6 +81,27 @@ describe('AlertDetails — acknowledged/resolved actor (#3966)', () => {
     });
 
     expect(screen.getByText(/Dana Tech/)).toBeTruthy();
+    expect(container.textContent).not.toContain(RESOLVE_USER_ID);
+  });
+});
+
+describe('AlertDetails — resolution reason (#13577)', () => {
+  const resolved: Alert = { ...baseAlert, status: 'resolved', resolvedAt: '2026-08-24T18:00:00Z' };
+
+  it('shows Automatically and a readable reason for a system resolve', () => {
+    renderDrawer({ ...resolved, resolutionReason: 'source_retired', resolutionNote: 'raw machine text' });
+    const info = screen.getByTestId('alert-resolution-info');
+    expect(info.textContent).toContain('Automatically');
+    expect(info.textContent).toContain('monitor no longer applies');
+  });
+
+  it('shows the note for a manual resolve without a raw user id', () => {
+    const { baseElement: container } = renderDrawer({
+      ...resolved, resolvedBy: RESOLVE_USER_ID, resolvedByName: 'Dana Tech',
+      resolutionReason: 'manual', resolutionNote: 'Replaced the disk',
+    });
+    expect(screen.getByTestId('alert-resolution-info').textContent).toBe('Replaced the disk');
+    expect(container.textContent).not.toContain('Automatically');
     expect(container.textContent).not.toContain(RESOLVE_USER_ID);
   });
 });

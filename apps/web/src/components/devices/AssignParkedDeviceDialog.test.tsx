@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { fetchMock, mintMock, sitesMock, toastMock, orgState } = vi.hoisted(() => ({
@@ -49,11 +49,12 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
   headers: { 'Content-Type': 'application/json' },
 });
 
-function renderDialog(devices: ParkedDeviceSummary[], onCompleted = vi.fn()) {
+function renderDialog(devices: ParkedDeviceSummary[], onCompleted = vi.fn(), partnerId?: string) {
   render(
     <AssignParkedDeviceDialog
       open
       devices={devices}
+      partnerId={partnerId}
       passkeyCount={0}
       mfaMethod="totp"
       onClose={vi.fn()}
@@ -99,6 +100,35 @@ describe('AssignParkedDeviceDialog', () => {
     expect(submit.disabled).toBe(false);
   });
 
+  it.each([
+    ['a network error', new TypeError('Failed to fetch')],
+    ['a 500', Object.assign(new Error('Failed to fetch sites (status 500)'), { status: 500 })],
+  ])('%s of the sites is said in the site field with Retry, never as "no sites"', async (_name, failure) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    sitesMock.mockRejectedValueOnce(failure);
+    renderDialog([deviceA]);
+    await user.selectOptions(screen.getByTestId('assign-parked-target-org'), 'org-a');
+    expect(await screen.findByText(/The sites of this organization could not be loaded\./)).toBeInTheDocument();
+    expect(screen.queryByTestId('assign-parked-no-sites')).toBeNull();
+    expect(screen.queryByTestId('assign-parked-error')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('assign-parked-target-site')).toHaveTextContent('HQ');
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    expect(sitesMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused read of the sites says that access is missing and offers no Retry', async () => {
+    const user = userEvent.setup();
+    sitesMock.mockRejectedValueOnce(Object.assign(new Error('Failed to fetch sites (status 403)'), { status: 403 }));
+    renderDialog([deviceA]);
+    await user.selectOptions(screen.getByTestId('assign-parked-target-org'), 'org-a');
+    expect(await screen.findByText(/You don't have permission to view this\./)).toBeInTheDocument();
+    expect(screen.queryByTestId('assign-parked-no-sites')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('single: asks for step-up when the server does, then mints a grant bound to the device and destination', async () => {
     const user = userEvent.setup();
     fetchMock
@@ -125,6 +155,41 @@ describe('AssignParkedDeviceDialog', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
       orgId: 'org-a', siteId: 'site-1', possessionConfirmed: true, stepUpGrant: 'grant-1',
     });
+  });
+
+  it('Enter in the code field submits, and a wrong code is said in words', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }));
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderDialog([deviceA]);
+    await chooseDestination(user);
+    await user.click(screen.getByTestId('assign-parked-possession'));
+    await user.click(screen.getByTestId('assign-parked-submit'));
+    // An incomplete code is not sent.
+    await user.type(await screen.findByTestId('assign-parked-stepup-code'), '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await user.type(screen.getByTestId('assign-parked-stepup-code'), '6{Enter}');
+    expect(await screen.findByText(/^This code is wrong\./)).toBeInTheDocument();
+  });
+
+  // #13250 review: system scope names the partner on the assign routes.
+  it('names the partner of a system-scope caller on single and bulk assign', async () => {
+    const PARTNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }));
+    renderDialog([deviceA], vi.fn(), PARTNER);
+    await chooseDestination(user);
+    await user.click(screen.getByTestId('assign-parked-possession'));
+    await user.click(screen.getByTestId('assign-parked-submit'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([p]) => p === `/pre-assignment/devices/dev-a/assign?partnerId=${PARTNER}`)).toBe(true));
+    cleanup();
+
+    fetchMock.mockClear();
+    renderDialog([deviceA, deviceB], vi.fn(), PARTNER);
+    await chooseDestination(user);
+    await user.click(screen.getByTestId('assign-parked-possession'));
+    await user.click(screen.getByTestId('assign-parked-submit'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([p]) => p === `/pre-assignment/devices/assign-bulk?partnerId=${PARTNER}`)).toBe(true));
   });
 
   it('bulk: mints ONE grant for the whole batch with the bulk operation', async () => {
@@ -223,4 +288,19 @@ describe('AssignParkedDeviceDialog', () => {
     await waitFor(() => expect(screen.getByTestId('assign-parked-stepup-code')).toBeTruthy());
     expect((screen.getByTestId('assign-parked-stepup-code') as HTMLInputElement).value).toBe('');
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  const user = userEvent.setup();
+  fetchMock.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  render(
+    <AssignParkedDeviceDialog open devices={[deviceA]} passkeyCount={0} mfaMethod="totp" onClose={onClose} onCompleted={vi.fn()} />,
+  );
+  await chooseDestination(user);
+  await user.click(screen.getByRole('checkbox'));
+  await user.click(screen.getByTestId('assign-parked-submit'));
+  expect(fetchMock).toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

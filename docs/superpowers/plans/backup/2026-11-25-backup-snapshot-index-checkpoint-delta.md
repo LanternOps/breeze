@@ -4,7 +4,7 @@ anchor_issue: 11736
 related: [11745, 11743, 11733, 11209, 11235, 6488, 6464]
 baseline_commit: 03c87b9794
 status: in-progress
-progress: "W2-W4 merged; W5 measurement done (see W5 measurement); enabling the flag, and W5 Tasks 1, 3 and 4, owed"
+progress: "W2-W4 merged; W5 measurement done (see W5 measurement); W5 Task 1 (metrics) done; enabling the flag, and W5 Tasks 3 and 4, owed"
 tracking_issue: 12737
 ---
 

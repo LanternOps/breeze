@@ -35,7 +35,8 @@
  * - a tool that queues work and returns without waiting
  *   (`WISP_DEVICE_WORK_QUEUEING_TOOLS`) is `completed`/`indeterminate` when it
  *   returned no error (the work was accepted; nobody has heard what the
- *   device did), and `failed`/`indeterminate` when it returned one.
+ *   device did), and `failed`/`indeterminate` when it returned one. One that
+ *   scheduled nothing reports `refused_before_send` instead (#13017).
  */
 import type { WispDispatchDisposition } from '@breeze/shared';
 import type { DeviceCommandReport } from '../commandQueue';
@@ -59,9 +60,12 @@ export const WISP_DEVICE_COMMAND_AWAITING_TOOLS: ReadonlySet<string> = new Set([
  * Tools that queue work on the device and return without waiting for it
  * (`remediate_vulnerability` queues `install_patches` commands through
  * `queueCommandForExecution` and never reads an answer). One that returned
- * without an error is `completed`/`indeterminate` — the work was accepted and
- * nobody has heard what the device did — so it is never adverse; one that
- * returned an error is `failed`/`indeterminate`.
+ * without an error is `completed`/`indeterminate` (the work was accepted and
+ * nobody has heard what the device did), so it is never adverse; one that
+ * returned an error with no report is `failed`/`indeterminate`.
+ * `remediate_vulnerability` that scheduled nothing (every finding skipped
+ * before a command row existed) reports `refused_before_send`, so it is
+ * `failed`/`not_dispatched` (#13017).
  */
 export const WISP_DEVICE_WORK_QUEUEING_TOOLS: ReadonlySet<string> = new Set([
   'remediate_vulnerability',

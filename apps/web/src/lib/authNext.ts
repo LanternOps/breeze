@@ -31,6 +31,10 @@ function rejectAndWarn(raw: string, fallback: string): string {
 /** Login URL that round-trips the current location through LoginPage's ?next= handling. */
 export function loginPathWithNext(): string {
   if (typeof window === 'undefined') return '/login';
-  const here = window.location.pathname + window.location.search + window.location.hash;
-  return here && here !== '/' ? `/login?next=${encodeURIComponent(here)}` : '/login';
+  return loginPathFor(window.location.pathname + window.location.search + window.location.hash);
+}
+
+/** Login URL that returns to `requested` after sign-in; a bare `/login` for the root or the 404 page itself. */
+export function loginPathFor(requested: string): string {
+  return requested && requested !== '/' && requested !== '/404' ? `/login?next=${encodeURIComponent(requested)}` : '/login';
 }

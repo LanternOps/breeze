@@ -105,6 +105,10 @@ export const CommandTypes = {
   // Patch management
   PATCH_SCAN: 'patch_scan',
   INSTALL_PATCHES: 'install_patches',
+  // #14130: re-read named packages (settling a saved snapshot, which can run
+  // a restore install as SYSTEM) and repair one package.
+  VERIFY_PACKAGES: 'verify_packages',
+  REPAIR_PACKAGE: 'repair_package',
   ROLLBACK_PATCHES: 'rollback_patches',
   COLLECT_RELIABILITY_METRICS: 'collect_reliability_metrics',
 

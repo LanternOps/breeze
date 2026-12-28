@@ -19,7 +19,12 @@ vi.mock('../../db/schema', () => ({
   },
 }));
 
-const { getUserPermissionsMock, writeRouteAuditMock, queueCommandMock, decryptForColumnMock, encryptFieldsMock, rateLimiterMock, getRedisMock } = vi.hoisted(() => ({
+const { getUserPermissionsMock, writeRouteAuditMock, queueCommandMock, decryptForColumnMock, encryptFieldsMock, rateLimiterMock, getRedisMock, userIsMfaProtectedMock, requireFreshMfaStepUpMock, validateStepUpGrantMock, consumeStepUpGrantMock, getUserEpochsMock } = vi.hoisted(() => ({
+  validateStepUpGrantMock: vi.fn(),
+  consumeStepUpGrantMock: vi.fn(),
+  getUserEpochsMock: vi.fn(),
+  userIsMfaProtectedMock: vi.fn(),
+  requireFreshMfaStepUpMock: vi.fn(),
   rateLimiterMock: vi.fn(),
   getRedisMock: vi.fn(),
   getUserPermissionsMock: vi.fn(),
@@ -45,17 +50,34 @@ vi.mock('../../services/commandQueue', () => ({
 vi.mock('../../services/rate-limit', () => ({ rateLimiter: rateLimiterMock }));
 vi.mock('../../services/redis', () => ({ getRedis: getRedisMock }));
 vi.mock('../../services/secretCrypto', () => ({ decryptForColumn: decryptForColumnMock }));
+vi.mock('../auth/helpers', () => ({
+  userIsMfaProtected: userIsMfaProtectedMock,
+  requireFreshMfaStepUp: requireFreshMfaStepUpMock,
+}));
 vi.mock('../../services/sensitiveCommandPayload', () => ({ encryptSensitivePayloadFields: encryptFieldsMock }));
+vi.mock('../../services/authEpochs', () => ({ getUserEpochs: getUserEpochsMock }));
+vi.mock('../../services/mfaStepUpGrant', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/mfaStepUpGrant')>()),
+  validateStepUpGrant: validateStepUpGrantMock,
+  consumeStepUpGrant: consumeStepUpGrantMock,
+}));
 
 import { db } from '../../db';
-import { recoveryKeysRoutes, RECOVERY_KEY_REVEAL_LIMIT, RECOVERY_KEY_REVEAL_WINDOW_SECONDS } from './recoveryKeys';
+import { PROVEN_FACTOR_CODE_RATE_LIMIT_PREFIX } from '../../middleware/provenSecondFactor';
+import { recoveryKeyRevealResourceDigest } from '../../services/mfaStepUpGrant';
+import {
+  recoveryKeysRoutes,
+  RECOVERY_KEY_REVEAL_DEVICE_LIMIT,
+  RECOVERY_KEY_REVEAL_LIMIT,
+  RECOVERY_KEY_REVEAL_WINDOW_SECONDS,
+} from './recoveryKeys';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const DEVICE_ID = '22222222-2222-2222-2222-222222222222';
 const KEY_ID = '33333333-3333-4333-8333-333333333333';
 const OTHER_KEY_ID = '44444444-4444-4444-8444-444444444444';
 
-function buildApp(mfaOverride?: { mfa: boolean } | null): Hono {
+function buildApp(mfaOverride?: { mfa: boolean; mfa_src?: string } | null): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('auth', {
@@ -66,8 +88,12 @@ function buildApp(mfaOverride?: { mfa: boolean } | null): Hono {
       user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
       canAccessOrg: () => true,
       orgCondition: () => undefined,
-      token: mfaOverride === undefined ? { mfa: true } : mfaOverride,
-      principal: { kind: 'user' },
+      // Default: a session whose second factor was proven at sign-in. Every
+      // access token carries the epochs it was authenticated under.
+      token: mfaOverride === undefined
+        ? { mfa: true, mfa_src: 'factor', aep: 1, mep: 2 }
+        : mfaOverride && { aep: 1, mep: 2, ...mfaOverride },
+      principal: { kind: 'user_session' },
     } as any);
     await next();
   });
@@ -157,6 +183,11 @@ describe('recoveryKeysRoutes', () => {
     });
     getRedisMock.mockReturnValue({ fake: 'redis' });
     rateLimiterMock.mockResolvedValue({ allowed: true, remaining: 9, resetAt: new Date(Date.now() + 60_000) });
+    userIsMfaProtectedMock.mockResolvedValue(true);
+    requireFreshMfaStepUpMock.mockResolvedValue(null);
+    validateStepUpGrantMock.mockResolvedValue(true);
+    consumeStepUpGrantMock.mockResolvedValue(true);
+    getUserEpochsMock.mockResolvedValue({ authEpoch: 1, mfaEpoch: 2 });
   });
 
   it('list returns key metadata + access history without encryptedKey or plaintext', async () => {
@@ -212,13 +243,283 @@ describe('recoveryKeysRoutes', () => {
 
     const res = await app.request(`/security/encryption/devices/${DEVICE_ID}/recovery-keys/${KEY_ID}/reveal`, { method: 'POST' });
     expect(res.status).toBe(200);
-    expect(rateLimiterMock).toHaveBeenCalledTimes(1);
-    const [redisArg, key, limit, windowSeconds] = rateLimiterMock.mock.calls[0]!;
+    const userCall = rateLimiterMock.mock.calls.findIndex((call) => call[1] === 'recovery-key-reveal:user:user-1');
+    expect(userCall).toBeGreaterThanOrEqual(0);
+    const [redisArg, key, limit, windowSeconds] = rateLimiterMock.mock.calls[userCall]!;
     expect(redisArg).toEqual({ fake: 'redis' });
     expect(key).toBe('recovery-key-reveal:user:user-1');
     expect(limit).toBe(RECOVERY_KEY_REVEAL_LIMIT);
     expect(windowSeconds).toBe(RECOVERY_KEY_REVEAL_WINDOW_SECONDS);
-    expect(rateLimiterMock.mock.invocationCallOrder[0]!).toBeLessThan(decryptForColumnMock.mock.invocationCallOrder[0]!);
+    expect(rateLimiterMock.mock.invocationCallOrder[userCall]!).toBeLessThan(decryptForColumnMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('reveal is also rate limited per device, before decrypting', async () => {
+    mockDeviceSelect();
+    mockKeyLookupSelect(SAMPLE_KEY_ROW);
+    mockInsert();
+    const app = buildApp();
+
+    const res = await app.request(`/security/encryption/devices/${DEVICE_ID}/recovery-keys/${KEY_ID}/reveal`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    const deviceCall = rateLimiterMock.mock.calls.findIndex((call) => call[1] === `recovery-key-reveal:device:${DEVICE_ID}`);
+    expect(deviceCall).toBeGreaterThanOrEqual(0);
+    const [, , limit, windowSeconds] = rateLimiterMock.mock.calls[deviceCall]!;
+    expect(limit).toBe(RECOVERY_KEY_REVEAL_DEVICE_LIMIT);
+    expect(windowSeconds).toBe(RECOVERY_KEY_REVEAL_WINDOW_SECONDS);
+    expect(rateLimiterMock.mock.invocationCallOrder[deviceCall]!).toBeLessThan(decryptForColumnMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('the per-device limit and audit use the stored device id, whatever the letter case of the request path', async () => {
+    const lettered = 'abcdef12-3456-4abc-8def-abcdef123456';
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([{ id: lettered, hostname: 'test-host', orgId: ORG_ID, siteId: null, osType: 'windows' }]),
+        }),
+      }),
+    } as any);
+    mockKeyLookupSelect({ ...SAMPLE_KEY_ROW, deviceId: lettered });
+    mockInsert();
+    const app = buildApp();
+
+    const res = await app.request(`/security/encryption/devices/${lettered.toUpperCase()}/recovery-keys/${KEY_ID}/reveal`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    const deviceKeys = rateLimiterMock.mock.calls
+      .map((call) => String(call[1]))
+      .filter((key) => key.startsWith('recovery-key-reveal:device:'));
+    expect(deviceKeys).toEqual([`recovery-key-reveal:device:${lettered}`]);
+    const auditArg = writeRouteAuditMock.mock.calls.at(-1)![1] as any;
+    expect(auditArg.resourceId).toBe(lettered);
+  });
+
+  it('a reveal of a key the device does not hold spends no per-device slot', async () => {
+    mockDeviceSelect();
+    mockKeyLookupSelect(null);
+    const app = buildApp();
+
+    const res = await app.request(`/security/encryption/devices/${DEVICE_ID}/recovery-keys/${OTHER_KEY_ID}/reveal`, { method: 'POST' });
+    expect(res.status).toBe(404);
+    expect(rateLimiterMock.mock.calls.some((call) => String(call[1]).startsWith('recovery-key-reveal:device:'))).toBe(false);
+  });
+
+  it('reveal over the per-device limit returns 429 and never decrypts', async () => {
+    rateLimiterMock.mockImplementation(async (_redis: unknown, key: string) => ({
+      allowed: !key.startsWith('recovery-key-reveal:device:'),
+      remaining: 0,
+      resetAt: new Date(Date.now() + 120_000),
+    }));
+    mockDeviceSelect();
+    mockKeyLookupSelect(SAMPLE_KEY_ROW);
+    const app = buildApp();
+
+    const res = await app.request(`/security/encryption/devices/${DEVICE_ID}/recovery-keys/${KEY_ID}/reveal`, { method: 'POST' });
+    expect(res.status).toBe(429);
+    expect(decryptForColumnMock).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+    const auditArg = writeRouteAuditMock.mock.calls[0]![1] as any;
+    expect(auditArg).toMatchObject({ result: 'denied', details: { keyId: KEY_ID, reason: 'device_rate_limited' } });
+  });
+
+  describe('second factor', () => {
+    const revealUrl = `/security/encryption/devices/${DEVICE_ID}/recovery-keys/${KEY_ID}/reveal`;
+
+    it('refuses a session admitted by tenant policy alone when the user has no factor enrolled', async () => {
+      userIsMfaProtectedMock.mockResolvedValue(false);
+      mockDeviceSelect();
+      const app = buildApp({ mfa: true, mfa_src: 'policy' });
+
+      const res = await app.request(revealUrl, { method: 'POST' });
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body.code).toBe('MFA_FACTOR_ENROLLMENT_REQUIRED');
+      expect(typeof body.error).toBe('string');
+      expect(body.error.length).toBeGreaterThan(20);
+      expect(decryptForColumnMock).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(requireFreshMfaStepUpMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a token that carries no factor source (read as policy admission)', async () => {
+      userIsMfaProtectedMock.mockResolvedValue(false);
+      mockDeviceSelect();
+      const app = buildApp({ mfa: true });
+
+      const res = await app.request(revealUrl, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_FACTOR_ENROLLMENT_REQUIRED');
+      expect(decryptForColumnMock).not.toHaveBeenCalled();
+    });
+
+    it('asks a policy-admitted session for a code when the user holds a factor', async () => {
+      mockDeviceSelect();
+      const app = buildApp({ mfa: true, mfa_src: 'policy' });
+
+      const res = await app.request(revealUrl, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_STEP_UP_REQUIRED');
+      expect(decryptForColumnMock).not.toHaveBeenCalled();
+      expect(requireFreshMfaStepUpMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an identity-provider-asserted session without a fresh code', async () => {
+      mockDeviceSelect();
+      const app = buildApp({ mfa: true, mfa_src: 'idp' });
+
+      const res = await app.request(revealUrl, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_STEP_UP_REQUIRED');
+      expect(decryptForColumnMock).not.toHaveBeenCalled();
+    });
+
+    it('reveals for a policy-admitted session that sends a fresh authenticator code', async () => {
+      mockDeviceSelect();
+      mockKeyLookupSelect(SAMPLE_KEY_ROW);
+      mockInsert();
+      const app = buildApp({ mfa: true, mfa_src: 'policy' });
+
+      const res = await app.request(revealUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reauthMfaCode: '123456' }),
+      });
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.recoveryKey).toBe(PLAINTEXT_KEY);
+      expect(requireFreshMfaStepUpMock).toHaveBeenCalledTimes(1);
+      const [, userId, code, keyPrefix] = requireFreshMfaStepUpMock.mock.calls[0]!;
+      expect(userId).toBe('user-1');
+      expect(code).toBe('123456');
+      // One attempt budget per user across every door behind this gate.
+      expect(keyPrefix).toBe(PROVEN_FACTOR_CODE_RATE_LIMIT_PREFIX);
+    });
+
+    it('refuses when the code check rejects the code, and never decrypts', async () => {
+      mockDeviceSelect();
+      requireFreshMfaStepUpMock.mockImplementation(async (c: any) => c.json({ error: 'Invalid credentials', code: 'invalid_credentials' }, 400));
+      const app = buildApp({ mfa: true, mfa_src: 'policy' });
+
+      const res = await app.request(revealUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reauthMfaCode: '000000' }),
+      });
+      expect(res.status).toBe(400);
+      expect(decryptForColumnMock).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a code from a user with no factor enrolled with the enrollment message', async () => {
+      userIsMfaProtectedMock.mockResolvedValue(false);
+      mockDeviceSelect();
+      const app = buildApp({ mfa: true, mfa_src: 'policy' });
+
+      const res = await app.request(revealUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reauthMfaCode: '123456' }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_FACTOR_ENROLLMENT_REQUIRED');
+      expect(requireFreshMfaStepUpMock).not.toHaveBeenCalled();
+      expect(decryptForColumnMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a non-interactive principal even with a factor-sourced token', async () => {
+      const app = new Hono();
+      app.use('*', async (c, next) => {
+        c.set('auth', {
+          scope: 'organization', orgId: ORG_ID, partnerId: null, accessibleOrgIds: [ORG_ID],
+          user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
+          canAccessOrg: () => true, orgCondition: () => undefined,
+          token: { mfa: true, mfa_src: 'factor' },
+          principal: { kind: 'api_key' },
+        } as any);
+        await next();
+      });
+      app.route('/security', recoveryKeysRoutes);
+      mockDeviceSelect();
+
+      const res = await app.request(revealUrl, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect(decryptForColumnMock).not.toHaveBeenCalled();
+    });
+
+    it('checks the second factor before spending the reveal rate-limit budget', async () => {
+      userIsMfaProtectedMock.mockResolvedValue(false);
+      mockDeviceSelect();
+      const app = buildApp({ mfa: true, mfa_src: 'policy' });
+
+      const res = await app.request(revealUrl, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_FACTOR_ENROLLMENT_REQUIRED');
+      expect(rateLimiterMock).not.toHaveBeenCalled();
+    });
+
+    it('checks device access before a code is spent', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
+      } as any);
+      const app = buildApp({ mfa: true, mfa_src: 'policy' });
+
+      const res = await app.request(revealUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reauthMfaCode: '123456' }),
+      });
+      expect(res.status).toBe(404);
+      expect(requireFreshMfaStepUpMock).not.toHaveBeenCalled();
+    });
+
+    it('names the action and the exact key in the step-up request', async () => {
+      mockDeviceSelect();
+      const app = buildApp({ mfa: true, mfa_src: 'idp' });
+
+      const res = await app.request(revealUrl, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect((await res.json()).stepUp).toEqual({ operation: 'recovery_key_reveal', resource: { deviceId: DEVICE_ID, keyId: KEY_ID } });
+    });
+
+    it('reveals with a step-up grant bound to this key, spending it after the limits and before decrypting', async () => {
+      mockDeviceSelect();
+      mockKeyLookupSelect(SAMPLE_KEY_ROW);
+      mockInsert();
+      const app = buildApp({ mfa: true, mfa_src: 'idp', sid: 'sid-1' } as any);
+      const grant = '55555555-5555-4555-8555-555555555555';
+
+      const res = await app.request(revealUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secondFactorGrant: grant }),
+      });
+      expect(res.status).toBe(200);
+      const binding = {
+        userId: 'user-1', operation: 'recovery_key_reveal', authEpoch: 1, mfaEpoch: 2, sid: 'sid-1',
+        resourceDigest: recoveryKeyRevealResourceDigest({ deviceId: DEVICE_ID, keyId: KEY_ID }),
+      };
+      expect(consumeStepUpGrantMock).toHaveBeenCalledWith(grant, binding);
+      const deviceLimit = rateLimiterMock.mock.calls.findIndex((call) => String(call[1]).startsWith('recovery-key-reveal:device:'));
+      expect(rateLimiterMock.mock.invocationCallOrder[deviceLimit]!).toBeLessThan(consumeStepUpGrantMock.mock.invocationCallOrder[0]!);
+      expect(consumeStepUpGrantMock.mock.invocationCallOrder[0]!).toBeLessThan(decryptForColumnMock.mock.invocationCallOrder[0]!);
+    });
+
+    it('keeps the grant unspent when the key is not found, and never decrypts when it cannot be spent', async () => {
+      mockDeviceSelect();
+      mockKeyLookupSelect(null);
+      const app = buildApp({ mfa: true, mfa_src: 'idp', sid: 'sid-1' } as any);
+      const body = JSON.stringify({ secondFactorGrant: '55555555-5555-4555-8555-555555555555' });
+      const headers = { 'Content-Type': 'application/json' };
+
+      expect((await app.request(revealUrl, { method: 'POST', headers, body })).status).toBe(404);
+      expect(consumeStepUpGrantMock).not.toHaveBeenCalled();
+
+      consumeStepUpGrantMock.mockResolvedValue(false);
+      mockDeviceSelect();
+      mockKeyLookupSelect(SAMPLE_KEY_ROW);
+      const res = await app.request(revealUrl, { method: 'POST', headers, body });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_STEP_UP_REQUIRED');
+      expect(decryptForColumnMock).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
   });
 
   it('reveal over the limit returns 429 with Retry-After, never decrypts, and writes a denied audit event', async () => {

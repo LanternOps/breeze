@@ -27,6 +27,8 @@ import {
   __resetBacklogCaptureThrottle,
   countEligibleRows,
   countEligibleRowsBounded,
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
@@ -766,5 +768,44 @@ describe('pruneInCtidBatches failure', () => {
     expect(message).toContain('100 rows');
     expect(message).toContain('batch 2');
     error.mockRestore();
+  });
+});
+
+describe('jobRetentionDays (window from the server, never shortened by a job)', () => {
+  it('keeps the server window when a job asks for less', () => {
+    expect(jobRetentionDays(1, 90, 365)).toBe(90);
+    expect(jobRetentionDays(89, 90, 365)).toBe(90);
+  });
+  it('keeps the server window for zero, negative, non-numeric or missing values', () => {
+    for (const raw of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, '1', null, undefined, {}]) {
+      expect(jobRetentionDays(raw, 90, 365)).toBe(90);
+    }
+  });
+  it('lets a job lengthen the window, up to the cap', () => {
+    expect(jobRetentionDays(120, 90, 365)).toBe(120);
+    expect(jobRetentionDays(120.9, 90, 365)).toBe(120);
+    expect(jobRetentionDays(5000, 90, 365)).toBe(365);
+  });
+  // resolveRetentionDays, which these sweepers used before, read a numeric
+  // string the same way; ignoring it would make such a job's window shorter.
+  it('reads a longer window given as a numeric string, as resolveRetentionDays did', () => {
+    expect(jobRetentionDays('200', 90, 365)).toBe(200);
+    expect(jobRetentionDays('5000', 90, 365)).toBe(365);
+    expect(jobRetentionDays('abc', 90, 365)).toBe(90);
+    expect(jobRetentionDays('', 90, 365)).toBe(90);
+  });
+});
+
+describe('jobBatchBound (batch bounds from the server, never raised by a job)', () => {
+  it('lets a job lower a bound', () => {
+    expect(jobBatchBound(4, 10_000)).toBe(4);
+  });
+  it('never lets a job raise a bound above the server value', () => {
+    expect(jobBatchBound(1_000_000, 10_000)).toBe(10_000);
+  });
+  it('uses the server value for zero, negative, non-numeric or missing values', () => {
+    for (const raw of [0, -1, 0.5, Number.NaN, '50', null, undefined]) {
+      expect(jobBatchBound(raw, 10_000)).toBe(10_000);
+    }
   });
 });

@@ -226,3 +226,18 @@ describe('#7470 regression: audit + command-queue variables reach the api contai
     });
   }
 });
+
+describe('backup storage session object rate (#14857)', () => {
+  const name = 'BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND';
+
+  it('documents the default in the example and registers the API setting', () => {
+    expect(readFileSync(path.join(REPO_ROOT, '.env.example'), 'utf8').includes(`${name}=500`)).toBe(true);
+    expect(operatorFacing.get(name)).toBe('documented in deploy/environment.mdx');
+  });
+
+  it.each(Object.values(COMPOSE_FILES))('passes the setting to the API in %s', (file) => {
+    const compose = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+    expect(apiContainerEnvKeys(compose).has(name)).toBe(true);
+    expect(compose.includes(`${name}: \${${name}:-}`)).toBe(true);
+  });
+});

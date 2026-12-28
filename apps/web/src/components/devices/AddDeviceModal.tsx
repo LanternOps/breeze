@@ -175,11 +175,14 @@ async function checkRememberedChildKey(
 interface AddDeviceModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** The site to select when the dialog opens (a site record's Add device); the first site when absent or not in the organization. */
+  initialSiteId?: string | null;
 }
 
 export default function AddDeviceModal({
   isOpen,
   onClose,
+  initialSiteId,
 }: AddDeviceModalProps) {
   const { t } = useTranslation("devices");
   const userOS = detectUserOS();
@@ -377,9 +380,9 @@ export default function AddDeviceModal({
       return;
     }
     if (orgSites.length > 0) {
-      setSelectedSiteId(orgSites[0].id);
+      setSelectedSiteId((orgSites.find((site) => site.id === initialSiteId) ?? orgSites[0]).id);
     }
-  }, [isOpen, orgSites]);
+  }, [isOpen, orgSites, initialSiteId]);
 
   // Reset state when modal opens
   useEffect(() => {

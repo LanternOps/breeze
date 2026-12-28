@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PamPage from './PamPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useEventStream } from '../../hooks/useEventStream';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   // usePermissions() (PAM RBAC UI gating, PR review fix) is read by the tab
   // components PamPage renders (PamRulesTab, PamSignerGroupsTab,
@@ -53,6 +54,9 @@ function emptyListResponse(): Response {
   });
 }
 
+/** One refresh of the overview: active, pending, and one for each of the seven decided statuses. */
+const OVERVIEW_READS = 9;
+
 describe('PamPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -73,6 +77,11 @@ describe('PamPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pam-stat-active')).toBeInTheDocument();
     });
+  });
+
+  it('labels the heading Beta', () => {
+    render(<PamPage />);
+    expect(within(screen.getByTestId('pam-heading')).getByTestId('maturity-badge-pam')).toBeInTheDocument();
   });
 
   it('subscribes to elevation events on mount', () => {
@@ -128,14 +137,55 @@ describe('PamPage', () => {
     await act(async () => { render(<PamPage />); });
     fetchWithAuthMock.mockClear();
     await act(async () => { vi.mocked(useEventStream).mock.calls.at(-1)![0].onConnected?.(); });
-    expect(fetchWithAuthMock).toHaveBeenCalledTimes(3);
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(OVERVIEW_READS);
     fetchWithAuthMock.mockClear();
     const event = { type: 'elevation.requested', orgId: 'org-a', payload: {}, metadata: {} };
     act(() => vi.mocked(useEventStream).mock.calls.at(-1)![0].onEvent(event));
     await act(async () => { await vi.advanceTimersByTimeAsync(500); });
     act(() => vi.mocked(useEventStream).mock.calls.at(-1)![0].onEvent(event));
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
-    expect(fetchWithAuthMock).toHaveBeenCalledTimes(3);
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(OVERVIEW_READS);
+  });
+
+  it('refreshes the overview at most once in 3 s for events, and never loses the last one', async () => {
+    vi.useFakeTimers();
+    let pendingTotal = 0;
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({
+      requests: [], active: [], pagination: { page: 1, limit: 50, total: pendingTotal },
+    }));
+    await act(async () => { render(<PamPage />); });
+    fetchWithAuthMock.mockClear();
+    const send = () => act(() => vi.mocked(useEventStream).mock.calls.at(-1)![0].onEvent(
+      { type: 'elevation.requested', orgId: 'org-a', payload: {}, metadata: {} },
+    ));
+    // An event every 200 ms for 9 s.
+    for (let i = 0; i < 45; i += 1) {
+      send();
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    }
+    const refreshes = fetchWithAuthMock.mock.calls.length / OVERVIEW_READS;
+    expect(refreshes).toBeGreaterThanOrEqual(2);
+    expect(refreshes).toBeLessThanOrEqual(3);
+    pendingTotal = 7;
+    send();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(screen.getByTestId('pam-stat-pending')).toHaveTextContent('7');
+  });
+
+  it('refreshes the other tabs as soon as before', async () => {
+    vi.useFakeTimers();
+    window.location.hash = '#requests';
+    await act(async () => { render(<PamPage />); });
+    const send = async () => {
+      fetchWithAuthMock.mockClear();
+      act(() => vi.mocked(useEventStream).mock.calls.at(-1)![0].onEvent(
+        { type: 'elevation.requested', orgId: 'org-a', payload: {}, metadata: {} },
+      ));
+      await act(async () => { await vi.advanceTimersByTimeAsync(750); });
+      expect(fetchWithAuthMock).toHaveBeenCalled();
+    };
+    await send();
+    await send();
   });
 
   it('pauses background refresh and catches up when the page becomes visible or focused', async () => {
@@ -150,10 +200,10 @@ describe('PamPage', () => {
     expect(fetchWithAuthMock).not.toHaveBeenCalled();
     visibility.mockReturnValue('visible');
     await act(async () => { fireEvent(document, new Event('visibilitychange')); });
-    expect(fetchWithAuthMock).toHaveBeenCalledTimes(3);
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(OVERVIEW_READS);
     fetchWithAuthMock.mockClear();
     await act(async () => { fireEvent(window, new Event('focus')); });
-    expect(fetchWithAuthMock).toHaveBeenCalledTimes(3);
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(OVERVIEW_READS);
   });
 
   it('clears refresh timers and listeners on unmount', async () => {

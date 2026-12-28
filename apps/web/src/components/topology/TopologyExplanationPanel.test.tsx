@@ -7,7 +7,12 @@ import TopologyExplanationPanel from './TopologyExplanationPanel';
 import { AI, aiExplanationFixture, aiGraphFixture, aiSelection, jsonResponse, sseResponse } from './topologyAiFixtures';
 import { traceRunFixture } from './operationsFixtures';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  // #13279: the embedded approval card reads the account for its re-auth field.
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
+  fetchAndApplyPreferences: vi.fn(async () => undefined),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const decideIntentApproval = vi.fn();
 vi.mock('../../lib/intentApprovals', async (original) => ({
@@ -195,7 +200,7 @@ describe('proposed diagnostic approval (M4-D3)', () => {
     expect(within(card).getByTestId('topology-proposal-origin')).toHaveTextContent('Core switch · default · ipv4');
     expect(card).toHaveTextContent('to gateway 192.0.2.1 — 2 bounded steps, 60s max');
     fireEvent.click(within(card).getByTestId('topology-proposal-approve'));
-    await waitFor(() => expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised', { freshFactor: true }));
+    await waitFor(() => expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised', expect.objectContaining({ freshFactor: true })));
     // The panel itself never POSTs a diagnostic run: release is the server's.
     expect(calls().filter((call) => call.includes('/diagnostic-runs'))).toEqual([]);
   });

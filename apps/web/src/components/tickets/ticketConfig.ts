@@ -1,5 +1,5 @@
 // Sourced from the shared Zod enums so the UI can't drift from the validators.
-import type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType, DeviceLinkSource, RequesterVerification, ContactCreatedVia } from '@breeze/shared';
+import type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType, TicketCommentChannel, TicketAuthorRole, DeviceLinkSource, RequesterVerification, ContactCreatedVia } from '@breeze/shared';
 export type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType };
 
 export interface TicketSummary {
@@ -24,6 +24,8 @@ export interface TicketSummary {
   /** Requester display name. The detail endpoint always carries it; the list
    *  endpoint does not yet, so queue rows render it only when present. */
   submitterName?: string | null;
+  /** Number of unread replies on this ticket. */
+  unreadReplies?: number;
   categoryId: string | null;
   dueDate: string | null;
   tags?: string[];
@@ -53,6 +55,24 @@ export interface TicketSummary {
   mergedAt?: string | null;
   // #8313: the migration window that imported the ticket; null when live.
   migrationWindowId?: string | null;
+  // #13240 W05: set only for a ticket sent from Breeze Assist; absent on older APIs.
+  assist?: TicketAssistInfo | null;
+}
+
+/** The Breeze Assist request behind a ticket (#13240 W05). The account name,
+ *  the hostname and the contact hint are requester-supplied or device-attested
+ *  text: render them as text only. */
+export interface TicketAssistInfo {
+  entryPoint: 'form' | 'chat' | 'technician';
+  /** Technician who started the request. An empty name means the technician is unnamed. */
+  startedBy?: { name: string } | null;
+  live?: { name: string; self: boolean } | null;
+  wantsPerson: boolean;
+  blocking: boolean;
+  ownerDisplayName: string | null;
+  deviceHostname: string | null;
+  contactHint: string | null;
+  hasConversation: boolean;
 }
 
 export interface TicketComment {
@@ -61,9 +81,15 @@ export interface TicketComment {
   portalUserId: string | null;
   authorName: string | null;
   authorType: string | null;
+  /** Channel through which the comment arrived. */
+  channel?: TicketCommentChannel | null;
+  /** Author’s role in this conversation. */
+  authorRole?: TicketAuthorRole | null;
   /** Who wrote the row: 'user', 'ai_agent', 'service_principal', 'system', …
    *  'system' marks a note Breeze posted itself (#9960). Absent on older payloads. */
   originPrincipalKind?: string | null;
+  /** W07: name of the technician who approved a reviewed AI reply; null for every other comment. */
+  replyApprovedByName?: string | null;
   commentType: 'comment' | 'internal' | 'status_change' | 'assignment' | 'time_entry' | 'system';
   content: string;
   isPublic: boolean;
@@ -108,6 +134,9 @@ export interface TicketDetail extends TicketSummary {
   ticketNumber?: string | null;
   // #8972: who merged this tombstone (null once that user is deleted).
   mergedByUserId?: string | null;
+  // #13240 W05: on the old ticket of a continued or merged Assist request, the
+  // live ticket where the conversation carries on (null when this is it).
+  continuedAs?: { ticketId: string; ticketNumber: string | null } | null;
   comments: TicketComment[];
   alertLinks: Array<{ id: string; alertId: string; linkType: string; alertTitle: string | null; alertSeverity: string | null; alertStatus: string | null }>;
 }
@@ -133,6 +162,9 @@ export function ticketDisplayNumber(t: { id: string; internalNumber?: string | n
  *  dark keeps the muted ink, which clears 4.7:1 there. Scoped to chips: the
  *  global --muted-foreground is unchanged. */
 export const NEUTRAL_CHIP_TEXT = 'text-foreground/70 dark:text-muted-foreground';
+
+/** The box every queue-row chip shares (priority, status, merged, imported, …). */
+export const TICKET_ROW_CHIP_CLASS = 'inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-medium';
 
 // Chip text uses the *-ink tokens: the fill tokens measure 1.8–4.0:1 as
 // text-xs on their own tint (ticketChipContrast.test.tsx guards every chip).

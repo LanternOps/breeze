@@ -179,6 +179,22 @@ describe('sentry service', () => {
     expect(setTagMock).toHaveBeenCalledWith('backup_dispatch_issue', 'redelivery-refused');
   });
 
+  it('preserves the Assist revision phase and device UUID through capture and scrubbing', async () => {
+    process.env.SENTRY_DSN = 'https://abc@o1.ingest.us.sentry.io/2';
+    const { initSentry, captureException, scrubEvent } = await import('./sentry');
+    initSentry();
+
+    const tags = { phase: 'assist_revisions', deviceId: '22222222-2222-4222-8222-222222222222' };
+    const context = { ...tags, ownerKey: 'win:personal', revision: 'private-revision' };
+    captureException(new Error('Assist revisions lookup failed'), undefined, context);
+    expect(setTagMock).toHaveBeenCalledWith('phase', tags.phase);
+    expect(setTagMock).toHaveBeenCalledWith('deviceId', tags.deviceId);
+    expect(setTagMock).not.toHaveBeenCalledWith('ownerKey', context.ownerKey);
+    expect(setTagMock).not.toHaveBeenCalledWith('revision', context.revision);
+    expect(scrubEvent({ tags: context }).tags).toEqual(tags);
+    expect(scrubEvent({ tags: { ...context, deviceId: context.ownerKey } }).tags).toEqual({ phase: tags.phase });
+  });
+
   // AI chargeback (#7608): a failed or expired monthly close is only
   // recoverable if the operator can find the org and the month.
   it('captureException and captureMessage keep the AI chargeback org_id + ai_charge_period_start tags', async () => {
@@ -530,6 +546,7 @@ describe('scrubEvent', () => {
         release_sync_failure_reason: 'ssrf-blocked',
         release_sync_context: 'stale-volume-fallback',
         backup_dispatch_issue: 'redelivery-refused',
+        backup_job_id: '11111111-1111-4111-8111-111111111111',
         command_dispatch_refusal: 'trust_denied',
         worker: 'patchScheduler',
         worker_failure_reason: 'desktop_stop_pending',
@@ -619,6 +636,7 @@ describe('scrubEvent', () => {
       // contentless and an operator cannot tell a deliberate at-most-once drop
       // from an ordinary backup-worker crash.
       backup_dispatch_issue: 'redelivery-refused',
+      backup_job_id: '11111111-1111-4111-8111-111111111111',
       // #8022/BREEZE-45: the maintenance-reboot sweep's refused-dispatch
       // warning. Dropped here, every refusal arrives as the same contentless
       // event and the reason a device is never rebooted is unrecoverable.
@@ -875,13 +893,15 @@ describe('accounting captureException tags stay allowlisted (#4828)', () => {
     ['accounting/accountingPaymentPush.ts', 14], // +2 noteRecordFailed (give-up alarm, own catch), +1 the org-scope outbox skip
     // #6082: the sync-mapping terminal-failure path (`AccountingMappingError`)
     // added a third tag-bearing capture (`accounting_entity_id`).
-    ['../jobs/accountingSyncWorker.ts', 3],
+    // #15344: +1, the owed-invoice sweep reports what it gave up (`accounting_mapping_id`).
+    ['../jobs/accountingSyncWorker.ts', 4],
     // Xero W02: sweep pass 3 (reap stale pending_tenant rows) added a sixth
     // tag-bearing capture (`accounting_reconcile_phase: 'sweep.reapPendingTenants'`).
     // Xero W05a: sweep pass 1's owed-delete check (webhook budget deferral
     // exemption) is isolated with its own tag-bearing capture
     // (`accounting_reconcile_phase: 'sweep.owedDelete'`) — seventh.
-    ['../jobs/accountingReconcileWorker.ts', 7],
+    // #15344: +1, sweep pass 2b (`accounting_reconcile_phase: 'sweep.owedInvoices'`).
+    ['../jobs/accountingReconcileWorker.ts', 8],
     // #5126: the same #4828/Phase D2 defect in the pull-back path — every
     // captureException in accountingPaymentPull.ts tagged camelCase keys
     // (action, resourceId, remotePaymentId, invoiceId) with no allowlisted
@@ -892,7 +912,8 @@ describe('accounting captureException tags stay allowlisted (#4828)', () => {
     // accountingConnectionService.ts and quickbooksProvider.ts tagged
     // camelCase keys (module, op, connectionId, entity, skippedDays) with no
     // allowlisted equivalent, silently dropped by buildSafeTags/pickAllowedTags.
-    ['accounting/accountingConnectionService.ts', 2],
+    // 2 -> 3: #15344 reports owed invoice voids next to owed payment deletes, with the same tags.
+    ['accounting/accountingConnectionService.ts', 3],
     ['accounting/quickbooksProvider.ts', 3],
   ] as const)('every captureException tag key in %s is in ALLOWED_TAG_NAMES', (relativePath, expectedTagBearingCalls) => {
     const source = readFileSync(

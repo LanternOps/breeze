@@ -4,7 +4,10 @@
  * REPORT FIRST
  * ------------
  * Every retention target added under #4342 ships report-only. Its job reads a
- * `<NAME>_RETENTION_ENFORCE` flag (`retentionEnforceFromEnv`, default false):
+ * `<NAME>_RETENTION_ENFORCE` flag (`retentionEnforceFromEnv`, default false,
+ * except the four operational-telemetry flags in
+ * `RETENTION_ENFORCE_BY_DEFAULT_FLAGS`, `config/validate.ts`, which default to
+ * true):
  *
  *  - `report` counts the eligible rows (`countEligibleRows`, bounded at one
  *    enforcing run's capacity), logs a `REPORT-ONLY` line and sets

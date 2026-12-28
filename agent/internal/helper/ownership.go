@@ -1,6 +1,8 @@
 package helper
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,9 +36,10 @@ const maxOwnershipFileBytes = 4096
 
 // ownershipMarker records an Assist install the agent made (or adopted).
 type ownershipMarker struct {
-	InstalledBy string    `json:"installedBy"`
-	Version     string    `json:"version,omitempty"`
-	InstalledAt time.Time `json:"installedAt"`
+	InstalledBy  string    `json:"installedBy"`
+	Version      string    `json:"version,omitempty"`
+	BinarySHA256 string    `json:"binarySha256,omitempty"`
+	InstalledAt  time.Time `json:"installedAt"`
 }
 
 // ownershipFile is the on-disk record. Its presence means this host has run an
@@ -231,10 +234,51 @@ func (m *Manager) resetOwnershipRecordLocked() {
 // is retried on later Applies (installIsOursLocked); meanwhile this process
 // treats the install as its own. Must be called with m.mu held.
 func (m *Manager) markInstalledLocked(version string) {
-	marker := ownershipMarker{InstalledBy: ownershipInstalledByAgent, Version: version, InstalledAt: m.nowTime()}
+	digest, _ := installedAssistDigest(m.binaryPath)
+	m.storeInstallMarkerLocked(ownershipMarker{InstalledBy: ownershipInstalledByAgent, Version: version, InstalledAt: m.nowTime(), BinarySHA256: digest})
+}
+
+func installedAssistDigest(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// TrustedInstalledVersion reads only evidence recorded after a verified package
+// install. Adoption and older ownership records lack a digest. Comparing the
+// current binary also handles rollbacks on platforms without version metadata.
+func (m *Manager) TrustedInstalledVersion() string {
+	return m.trustedInstalledVersion(trustedAssistReceipt)
+}
+
+func (m *Manager) trustedInstalledVersion(trusted func(string) bool) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.managesMachineInstall || m.pendingOwnershipMark != nil || !trusted(filepath.Join(m.baseDir, ownershipFileName)) {
+		return ""
+	}
+	rec, ok := readOwnership(m.baseDir)
+	if !ok || rec.BinarySHA256 == "" {
+		return ""
+	}
+	digest, err := installedAssistDigest(m.binaryPath)
+	if err != nil || digest != rec.BinarySHA256 {
+		return ""
+	}
+	return rec.Version
+}
+
+func (m *Manager) storeInstallMarkerLocked(marker ownershipMarker) {
 	if err := writeOwnership(m.baseDir, marker); err != nil {
 		log.Warn("failed to record breeze assist ownership after install; retrying on the next heartbeat",
-			"version", version, "error", err.Error())
+			"version", marker.Version, "error", err.Error())
 		m.pendingOwnershipMark = &marker
 		return
 	}
@@ -249,6 +293,14 @@ func (m *Manager) remarkInstalledLocked() {
 		return
 	}
 	if v, err := m.readBinaryVersion(); err == nil && v != "" {
-		m.markInstalledLocked(v)
+		// Refreshing ownership is bookkeeping, not a verified package install.
+		// Preserve evidence only if it still describes the same install.
+		rec, _ := readOwnership(m.baseDir)
+		if rec.Version == v && rec.BinarySHA256 != "" {
+			if digest, err := installedAssistDigest(m.binaryPath); err == nil && digest == rec.BinarySHA256 {
+				return
+			}
+		}
+		m.storeInstallMarkerLocked(ownershipMarker{InstalledBy: ownershipInstalledByAgent, Version: v, InstalledAt: m.nowTime()})
 	}
 }

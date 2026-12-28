@@ -125,7 +125,7 @@ vi.mock('../db/schema', () => ({
   scriptExecutions: { cancelState: 'se.cancelState', outputPurgedAt: 'se.outputPurgedAt' },
   scriptExecutionBatches: {},
   // #9563 — sentinel for the deviceStatus projection on the execution reads.
-  devices: { status: 'd.status' },
+  devices: { status: 'd.status', displayName: 'd.displayName' },
   deviceCommands: {},
   organizations: { id: 'o.id', partnerId: 'o.partnerId' },
   patchPolicies: {},
@@ -402,6 +402,70 @@ describe('scripts routes', () => {
       const query = renderLastRunSql(fieldsSeen);
       expect(query.sql).toContain('se.org_id = $1');
       expect(query.params).toEqual([ORG_ID_2]);
+    });
+  });
+
+  describe('GET /scripts partner-wide branch', () => {
+    function captureListWhere() {
+      const wheres: unknown[] = [];
+      vi.mocked(db.select)
+        .mockImplementationOnce((() => ({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn((w: unknown) => { wheres.push(w); return Promise.resolve([{ count: 0 }]); })
+          })
+        })) as any)
+        .mockImplementationOnce((() => ({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue([]) }) })
+            })
+          })
+        })) as any);
+      return wheres;
+    }
+    // An org-owned script records its partner too, so `partner_id = P` alone
+    // would match every organization's scripts. The partner branch must be
+    // limited to partner-wide scripts (org_id IS NULL).
+    // The schema is mocked to plain strings here, so columns render as
+    // parameters; inline them to read the predicate.
+    const PARTNER_WIDE_ONLY = new RegExp(`scripts\\.orgId is null and scripts\\.partnerId = ${PARTNER_ID}`);
+    const BARE_PARTNER = /(?<!is null and )scripts\.partnerId = /;
+
+    async function listWhereSql(authValue: Record<string, unknown>, url: string) {
+      const { authMiddleware } = await import('../middleware/auth');
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => { c.set('auth', authValue); return next(); });
+      const wheres = captureListWhere();
+      const res = await app.request(url, { method: 'GET', headers: { Authorization: 'Bearer valid-token' } });
+      expect(res.status).toBe(200);
+      const q = new PgDialect().sqlToQuery(wheres[0] as any);
+      return q.sql.replace(/\$(\d+)/g, (_m, n) => String(q.params[Number(n) - 1]));
+    }
+
+    it('a partner caller without an org filter lists its orgs\' scripts and partner-wide scripts only', async () => {
+      const sqlText = await listWhereSql({
+        user: { id: 'user-123' }, scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'selected',
+        accessibleOrgIds: [ORG_ID], canAccessOrg: (id: string) => id === ORG_ID
+      }, '/scripts');
+      expect(sqlText).toMatch(PARTNER_WIDE_ONLY);
+      expect(sqlText).not.toMatch(BARE_PARTNER);
+    });
+
+    it('a partner caller filtering by one org gets that org\'s scripts and partner-wide scripts only', async () => {
+      const sqlText = await listWhereSql({
+        user: { id: 'user-123' }, scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'all',
+        accessibleOrgIds: [ORG_ID, ORG_ID_2], canAccessOrg: (id: string) => [ORG_ID, ORG_ID_2].includes(id)
+      }, `/scripts?orgId=${ORG_ID_2}`);
+      expect(sqlText).toMatch(PARTNER_WIDE_ONLY);
+      expect(sqlText).not.toMatch(BARE_PARTNER);
+    });
+
+    it('an organization caller gets its own scripts and its partner\'s partner-wide scripts only', async () => {
+      const sqlText = await listWhereSql({
+        user: { id: 'user-123' }, scope: 'organization', orgId: ORG_ID, partnerId: PARTNER_ID,
+        accessibleOrgIds: [ORG_ID], canAccessOrg: (id: string) => id === ORG_ID
+      }, '/scripts');
+      expect(sqlText).toMatch(PARTNER_WIDE_ONLY);
+      expect(sqlText).not.toMatch(BARE_PARTNER);
     });
   });
 
@@ -1777,6 +1841,7 @@ describe('scripts routes', () => {
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.error).toContain('active executions');
+    expect(body.activeExecutions).toBe(1);
   });
 
   // Mocks the script-found SELECT then the zero-active-executions count SELECT
@@ -1854,131 +1919,6 @@ describe('scripts routes', () => {
     expect(body.success).toBeUndefined();
     // No audit entry should be written for a delete that changed nothing.
     expect(writeRouteAudit).not.toHaveBeenCalled();
-  });
-
-  it.skip('should execute a script against multiple devices', async () => {
-    // Skipped: Complex mock chain requires e2e testing
-    vi.mocked(db.select)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
-              id: SCRIPT_ID_1,
-              name: 'Script One',
-              content: 'echo hello',
-              language: 'bash',
-              osTypes: ['linux'],
-              timeoutSeconds: 300,
-              runAs: 'system',
-              isSystem: false,
-              orgId: ORG_ID
-            }])
-          })
-        })
-      } as any)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue([
-            { id: 'device-1', orgId: ORG_ID, osType: 'linux', status: 'online' },
-            { id: 'device-2', orgId: ORG_ID, osType: 'linux', status: 'online' }
-          ])
-        })
-      } as any);
-    vi.mocked(db.insert)
-      .mockReturnValueOnce({
-        values: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{ id: 'batch-1' }])
-        })
-      } as any)
-      .mockReturnValueOnce({
-        values: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{ id: 'exec-1' }])
-        })
-      } as any)
-      .mockReturnValueOnce({
-        values: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{ id: 'cmd-1' }])
-        })
-      } as any)
-      .mockReturnValueOnce({
-        values: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{ id: 'exec-2' }])
-        })
-      } as any)
-      .mockReturnValueOnce({
-        values: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{ id: 'cmd-2' }])
-        })
-      } as any);
-    vi.mocked(db.update).mockReturnValue({
-      set: vi.fn().mockReturnValue({
-        where: vi.fn().mockResolvedValue(undefined)
-      })
-    } as any);
-
-    const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-token' },
-      body: JSON.stringify({
-        deviceIds: ['device-1', 'device-2'],
-        parameters: { flag: true }
-      })
-    });
-
-    expect(res.status).toBe(201);
-    const body = await res.json();
-    expect(body.batchId).toBe('batch-1');
-    expect(body.executions).toHaveLength(2);
-  });
-
-  it.skip('should list executions for a script', async () => {
-    // Skipped: Requires leftJoin mock - better suited for e2e testing
-    vi.mocked(db.select)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
-              id: SCRIPT_ID_1,
-              name: 'Script One',
-              isSystem: false,
-              orgId: ORG_ID
-            }])
-          })
-        })
-      } as any)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue([{ count: 1 }])
-        })
-      } as any)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          leftJoin: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              orderBy: vi.fn().mockReturnValue({
-                limit: vi.fn().mockReturnValue({
-                  offset: vi.fn().mockResolvedValue([{
-                    id: 'exec-1',
-                    scriptId: SCRIPT_ID_1,
-                    deviceId: 'device-1',
-                    status: 'completed'
-                  }])
-                })
-              })
-            })
-          })
-        })
-      } as any);
-
-    const res = await app.request(`/scripts/${SCRIPT_ID_1}/executions`, {
-      method: 'GET',
-      headers: { Authorization: 'Bearer valid-token' }
-    });
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.data).toHaveLength(1);
-    expect(body.pagination.total).toBe(1);
   });
 
   it('denies execution details when the device is outside the caller site restriction', async () => {
@@ -2072,10 +2012,13 @@ describe('scripts routes', () => {
       // #9563 — Execution Details needs the device's real status to tell a
       // queued run on an offline device from one awaiting agent pickup.
       expect(projection).toHaveProperty('deviceStatus', 'd.status');
+      // #14316 — the Device cell shows displayName || hostname, as the device list does.
+      expect(projection).toHaveProperty('deviceDisplayName', 'd.displayName');
       // #4342 W2 — the UI says "output removed" only if the list carries it.
       expect(projection).toHaveProperty('outputPurgedAt', 'se.outputPurgedAt');
       const body = await res.json();
       expect(body.data[0].cancelState).toBe('unconfirmed');
+      expect(body.pagination.total).toBe(1);
     });
 
     it('GET /scripts/executions/:id selects cancelState', async () => {
@@ -2108,6 +2051,8 @@ describe('scripts routes', () => {
       const projection = vi.mocked(db.select).mock.calls[0]?.[0] as Record<string, unknown>;
       expect(projection).toHaveProperty('cancelState', 'se.cancelState');
       expect(projection).toHaveProperty('deviceStatus', 'd.status');
+      // #14316 — the Device cell shows displayName || hostname, as the device list does.
+      expect(projection).toHaveProperty('deviceDisplayName', 'd.displayName');
       // #4342 W2 — the detail view renders the retention note from this.
       expect(projection).toHaveProperty('outputPurgedAt', 'se.outputPurgedAt');
       const body = await res.json();
@@ -2518,6 +2463,7 @@ describe('scripts routes', () => {
         runAs: 'system',
         ignoredParameters: [],
         auditOrgId: ORG_ID,
+        deviceOrgIds: { '11111111-1111-1111-1111-111111111111': ORG_ID },
       });
 
       await app.request(`/scripts/${SCRIPT_ID_1}/execute`, executeBody(['11111111-1111-1111-1111-111111111111']));
@@ -2546,6 +2492,7 @@ describe('scripts routes', () => {
         runAs: 'system',
         ignoredParameters: [],
         auditOrgId: ORG_ID,
+        deviceOrgIds: { '11111111-1111-1111-1111-111111111111': ORG_ID },
       });
 
       const res = await app.request(
@@ -2589,6 +2536,7 @@ describe('scripts routes', () => {
         triggerType: 'manual',
         runAs: 'system',
         auditOrgId: ORG_ID,
+        deviceOrgIds: { '11111111-1111-1111-1111-111111111111': ORG_ID },
       });
 
       const res = await app.request(
@@ -2647,6 +2595,7 @@ describe('scripts routes', () => {
       triggerType: 'manual' as const,
       runAs: 'system',
       auditOrgId: ORG_ID,
+      deviceOrgIds: { '11111111-1111-1111-1111-111111111111': ORG_ID },
     });
 
     it('keeps ignored bound keys out of the exact admission response', async () => {

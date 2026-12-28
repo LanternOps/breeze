@@ -2,7 +2,11 @@
  * §5.6 AI and automation work in flight, plus the other runs the old install
  * was executing that the command cancel does not settle on its own.
  * Automations, policies and schedules select their targets when they fire, so
- * they reach the new install as fresh work, not as replays (§5.1).
+ * they reach the new install as fresh work, not as replays (§5.1). An
+ * automation run records its targets when it is created and dispatches later;
+ * this handler writes nothing on it. The executor keeps it from replaying:
+ * it sends nothing to a device whose install incarnation differs from the one
+ * the run recorded (services/automationRuntime.ts, reinstalledSinceRunSql).
  *
  * - AI action intents still live (`pending_approval`, `approved`,
  *   `executing`) are detached from the device (`scope_device_id = NULL`, the

@@ -92,11 +92,17 @@ export class StepUpRequiredError extends Error {
   constructor(
     public readonly requiredLevel: AssuranceLevel,
     public readonly achievedLevel: AssuranceLevel,
+    /** #13278: set only when a verified device key was refused for L4 because
+     * it is not platform-bound / attested. Lets a client tell that case from
+     * "no registered device" without changing what is required. */
+    public readonly reason?: StepUpRefusalReason,
   ) {
     super(`step-up required: need level ${requiredLevel}, got ${achievedLevel}`);
     this.name = 'StepUpRequiredError';
   }
 }
+
+export type StepUpRefusalReason = 'device_not_attested';
 
 /**
  * The recorded authentication factor and the level/device-id it implies. These
@@ -388,7 +394,7 @@ function escalateAchievedLevel(
   // genuinely L3, and a critical tier is never silently downgraded.
   if (!factor.isPlatformBound) {
     recordAuthenticatorL4Basis(factor.platformBoundBasis, 'denied');
-    throw new StepUpRequiredError(4, 3);
+    throw new StepUpRequiredError(4, 3, 'device_not_attested');
   }
   const basisTrusted =
     L4_TRUSTED_PLATFORM_BOUND_BASES.has(factor.platformBoundBasis) &&
@@ -400,7 +406,7 @@ function escalateAchievedLevel(
     // a missing re-auth the technician could satisfy and still get nowhere.
     if (authenticatorAttestationEnforced()) {
       recordAuthenticatorL4Basis(factor.platformBoundBasis, 'denied');
-      throw new StepUpRequiredError(4, 3);
+      throw new StepUpRequiredError(4, 3, 'device_not_attested');
     }
     // Break-glass: enforcement is off, so the approval proceeds on the legacy
     // boolean. Counted as `would_deny` so the blast radius of turning

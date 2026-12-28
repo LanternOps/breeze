@@ -653,6 +653,20 @@ export interface AiAgentTriggers {
    * given on `ticketAutonomousWrites`.
    */
   ticketWorkRuns?: boolean;
+  /**
+   * AI-run helpdesk loop W07 (#4176, W00 C7): how the helpdesk agent's
+   * customer replies go out. `'draft'` (the default, and what an absent value
+   * means) keeps today's behaviour: a technician sends the reply as
+   * themselves. `'review'` offers a "Send as AI assistant" card: a technician
+   * approves, and the reply is published as the AI assistant with a
+   * disclosure. Read from the org row only, never from the partner baseline,
+   * in either direction, with the same rule as `ticketAutonomousWrites`. The
+   * effective mode still falls back to `'draft'` when the agent is off, its
+   * circuit is open or the AI kill switch is on (`resolveTicketReplyMode`).
+   * `'auto'` is not a value. The policy snapshot version is not bumped, for
+   * the reason given on `ticketAutonomousWrites`.
+   */
+  ticketReplyMode?: 'draft' | 'review';
 }
 
 export interface AiAgentRecipients {
@@ -1041,6 +1055,20 @@ export interface AiAgentDto {
   /** What this API build will accept for `mode` on a write. */
   supportedModes: readonly AiAgentMode[];
   toolAllowlist: string[];
+  /**
+   * Agent tool grants W2 (#13236): capability ids the operator chose in full
+   * in the picker (`ai_agents.tool_capabilities_chosen`), sorted. A picker
+   * record with NO effect on authority: `toolAllowlist` is the grant.
+   */
+  toolCapabilitiesChosen: string[];
+  /**
+   * How many in-ceiling operations of the chosen capabilities this row does
+   * not hold (the agents-list "N ungranted operations to review" badge).
+   * Optional/nullable on the same terms as `lastRunAt` below: only the list
+   * route computes it. `null` = not computed (an organization row whose
+   * partner has no live baseline for this kind).
+   */
+  ungrantedOperationCount?: number | null;
   protectedResources: Partial<AiAgentProtectedResources>;
   limits: Partial<AiAgentLimits>;
   triggers: Partial<AiAgentTriggers>;
@@ -1260,6 +1288,8 @@ export interface AgentPreviewDto {
     alertSeverities: AiAgentTriggers['alertSeverities'];
     respectMaintenanceWindows: boolean;
     ticketAutonomousWrites: boolean;
+    /** W07 (#4176): `'draft'` unless this row sets `'review'`. */
+    ticketReplyMode: 'draft' | 'review';
   };
   protectedResources: AiAgentProtectedResources;
   limits: AiAgentLimits;
@@ -1352,10 +1382,18 @@ export type AgentRunVerdict = 'remediated' | 'needs_attention' | 'partial' | 'no
  * executes nothing (`maxActionsPerRun` pinned to 0). Admission requires a
  * grant and is counted against the constants in
  * `apps/api/src/services/aiAgents/assessmentProfile.ts`, not policy limits.
+ *
+ * AI-run helpdesk loop W04 (#4176) added `ticket_work`: a device-and-ticket-
+ * bound run of the org's `helpdesk`-kind agent that reads the one device a
+ * ticket is linked to and reports through `submit_ticket_findings`. It is
+ * always started in shadow (no `ticketAutonomousWrites` lift), any change it
+ * wants becomes an approval card, and it is admitted only through
+ * `apps/api/src/services/aiAgents/ticketWorkLauncher.ts`. Caps are the
+ * constants in `ticketWorkProfile.ts`, not policy limits.
  */
 export const AI_AGENT_RUN_PROFILES = [
   'full', 'verdict', 'sweep', 'narrative', 'triage', 'design', 'patch', 'analysis', 'remediation_research',
-  'assessment', 'device_troubleshooting',
+  'assessment', 'device_troubleshooting', 'ticket_work',
 ] as const;
 export type AiAgentRunProfile = (typeof AI_AGENT_RUN_PROFILES)[number];
 

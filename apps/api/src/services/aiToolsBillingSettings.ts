@@ -40,6 +40,7 @@ import { fxReportingTotalRead } from './aiToolsFxReportingRead';
 import { BillingProfileServiceError } from './billingProfileService';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE, canManagePartnerWidePolicies } from './partnerWideAccess';
 import { BILLING_SETTINGS_ACTIONS } from './aiToolSchemasBilling';
+import { aiCallerPermissions } from './aiToolCallerPermissions';
 import { auditToolWrite, bounded, deviceBoundDenied, jsonError, notFound, thrown } from './aiToolsSoftwareShared';
 
 type Action = (typeof BILLING_SETTINGS_ACTIONS)[number];
@@ -165,7 +166,13 @@ async function updateOrg(input: Record<string, unknown>, auth: AuthContext): Pro
     ...(changedFields.includes('billingContactEmail') ? { billingContactEmail: contact.email ?? null } : {}),
     ...(changedFields.includes('billingContactName') ? { billingContactName: contact.name ?? null } : {}),
   };
-  const settings = await updateOrgBillingSettings(orgId, parsed.data, actorFrom(auth));
+  // A billing contact change can create the org's billing contact: the caller's
+  // live permissions decide whether it may become a scheduled-report recipient.
+  const changesContact = changedFields.includes('billingContactEmail') || changedFields.includes('billingContactName');
+  const actor = changesContact
+    ? { ...actorFrom(auth), reportRecipientAuthority: { auth, permissions: (await aiCallerPermissions(auth)) ?? undefined } }
+    : actorFrom(auth);
+  const settings = await updateOrgBillingSettings(orgId, parsed.data, actor);
   auditToolWrite(auth, {
     orgId, action: 'organization.billing_settings.update', resourceType: 'organization', resourceId: orgId,
     details: {

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { drRoutes } from './dr';
 
@@ -64,6 +64,7 @@ vi.mock('../db/schema', () => ({
     orgId: 'dr_plan_groups.org_id',
     sequence: 'dr_plan_groups.sequence',
     devices: 'dr_plan_groups.devices',
+    restoreConfig: 'dr_plan_groups.restore_config',
   },
   drExecutions: {
     id: 'dr_executions.id',
@@ -91,6 +92,10 @@ vi.mock('../services/drExecutionService', () => ({
   classifyDrExecutionAuthorizationError: (...args: unknown[]) =>
     classifyDrExecutionAuthorizationErrorMock(...(args as [])),
 }));
+
+// Real rows: drRebuildHostScope.integration.test.ts.
+const cancelWaitingDrWork = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../services/drRunStop', () => ({ cancelWaitingDrWork }));
 
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
@@ -592,6 +597,18 @@ describe('dr routes', () => {
     expect(selectMock).toHaveBeenCalledTimes(3);
   });
 
+  it('does not stop an execution that completed in the meantime', async () => {
+    const execution = { id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', status: 'running', results: {}, createdAt: new Date('2026-03-29T00:00:00.000Z') };
+    selectMock.mockReturnValueOnce(chainMock([execution])).mockReturnValueOnce(chainMock([{ status: 'completed' }]));
+    updateMock.mockReturnValueOnce(chainMock([]));
+
+    const res = await app.request(`/dr/executions/${EXECUTION_ID}/abort`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Cannot abort execution in completed state' });
+    expect(cancelWaitingDrWork).not.toHaveBeenCalled();
+  });
+
   it('should reject aborting a completed execution', async () => {
     selectMock.mockReturnValueOnce(chainMock([{
       id: EXECUTION_ID,
@@ -767,8 +784,12 @@ describe('dr routes', () => {
         planId: PLAN_ID,
         orgId: ORG_ID,
         status: 'running',
+        results: { groupResults: [], queuedCommands: [], failedDispatches: [], plannedGroups: [] },
       }]));
       selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+      // The run as a reader opens it: its plan's groups and their devices.
+      selectMock.mockReturnValueOnce(chainMock([{ planId: PLAN_ID, devices: [DEVICE_ID] }]));
       selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
       updateMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, status: 'aborted' }]));
 
@@ -864,6 +885,85 @@ describe('dr routes', () => {
       expect(res.status).toBe(403);
       expect((await res.json()).error).toMatch(/do not belong to this organization/);
       expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    // The rebuild host is one of the devices a group names.
+    const rebuildOn = (rebuildHostDeviceId: string) => ({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId });
+
+    it.each([
+      ['a site the caller cannot reach', deviceRows, 'site_access_denied'],
+      ['another organization', [deviceRows[0]!], 'One or more devices do not belong to this organization'],
+    ])('rejects a group create whose rebuild host is in %s', async (_case, found, error) => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      selectMock.mockReturnValueOnce(chainMock(found));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/groups`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Tier 1', devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }),
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe(error);
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects a group update that proposes only a new out-of-site rebuild host', async () => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: GROUP_ID, planId: PLAN_ID, orgId: ORG_ID, devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[1]!]));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }),
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('site_access_denied');
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['PATCH', { name: 'Renamed' }],
+      ['PATCH', { status: 'archived' }],
+      ['DELETE', undefined],
+    ])('allows a plan %s (%j) when only a rebuild host is at another site', async (method, body) => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }]));
+      // The recovered device is the only one looked up; a lookup of the host would find it out of site.
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      queuePlanWriteReads();
+      updateMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID }]));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+
+      expect(res.status).toBe(200);
+    });
+
+    it('allows aborting a recovery whose rebuild host is at another site', async () => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, status: 'running', results: { groupResults: [], queuedCommands: [], failedDispatches: [], plannedGroups: [] } }]));
+      selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      // The run as a reader opens it: its plan's groups and their devices.
+      selectMock.mockReturnValueOnce(chainMock([{ planId: PLAN_ID, devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+      updateMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, status: 'aborted' }]));
+
+      const res = await app.request(`/dr/executions/${EXECUTION_ID}/abort`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
     });
 
     // An unrestricted principal must not pay for the site barrier, and must not
@@ -1037,6 +1137,113 @@ describe('dr routes', () => {
     });
   });
 
+  // Two DR step types belong to features the feature maturity registry hides by
+  // default. A group write that would leave a group on one of them while it is
+  // not previewed answers what execution start answers (400 step_type_unavailable);
+  // a group that already stores one stays editable.
+  describe('recovery group step types of features hidden by default', () => {
+    const planRow = { id: PLAN_ID, orgId: ORG_ID, name: 'Primary Site Failover', status: 'active' };
+    const storedGroup = (commandType: string) => ({
+      id: GROUP_ID, planId: PLAN_ID, orgId: ORG_ID, name: 'Tier 1 Apps', sequence: 1, devices: [],
+      restoreConfig: { commandType },
+    });
+
+    beforeEach(() => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    function send(method: string, path: string, body: unknown) {
+      return app.request(path, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    /** POST: the route's plan read, then drPlanWrites' lock and execution check. */
+    function queuePost() {
+      selectMock.mockReturnValueOnce(chainMock([planRow]));
+      queuePlanWriteReads();
+      insertMock.mockReturnValueOnce(chainMock([{ id: GROUP_ID }]));
+      queueRevisionMove();
+    }
+
+    /** PATCH: the route's group read, the write path's lock and execution check, then the stored step type. */
+    function queuePatch(stored: string) {
+      selectMock.mockReturnValueOnce(chainMock([storedGroup(stored)]));
+      queuePlanWriteReads();
+      selectMock.mockReturnValueOnce(chainMock([{ restoreConfig: { commandType: stored } }]));
+      updateMock.mockReturnValueOnce(chainMock([storedGroup(stored)]));
+      queueRevisionMove();
+    }
+
+    it.each(['vm_instant_boot', 'VM_RESTORE_FROM_BACKUP'])('POST refuses a group with step type %s while not previewed', async (commandType) => {
+      queuePost();
+      const res = await send('POST', `/dr/plans/${PLAN_ID}/groups`, { name: 'Tier 2', restoreConfig: { commandType } });
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe('step_type_unavailable');
+      expect(body.code).toBe('step_type_unavailable');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('POST adds the group when its feature is previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_instant_boot');
+      queuePost();
+      const res = await send('POST', `/dr/plans/${PLAN_ID}/groups`, { name: 'Tier 2', restoreConfig: { commandType: 'vm_instant_boot' } });
+      expect(res.status).toBe(201);
+      expect(insertMock).toHaveBeenCalled();
+    });
+
+    it('PATCH refuses changing a group to a hidden step type', async () => {
+      queuePatch('hyperv_restore');
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, { restoreConfig: { commandType: 'vm_restore_from_backup' } });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('step_type_unavailable');
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('PATCH changing a group to a hidden step type succeeds when previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+      queuePatch('hyperv_restore');
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, { restoreConfig: { commandType: 'vm_restore_from_backup' } });
+      expect(res.status).toBe(200);
+    });
+
+    it('PATCH of other config on a group that already stores the hidden step type is allowed', async () => {
+      queuePatch('vm_instant_boot');
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, {
+        restoreConfig: { commandType: 'vm_instant_boot', payload: { note: 'edited' } },
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it.each([
+      ['name', { name: 'Renamed' }],
+      ['order', { sequence: 3 }],
+      ['devices', { devices: [] }],
+    ] as const)('PATCH of %s on a group that already stores the hidden step type is allowed', async (_field, body) => {
+      selectMock.mockReturnValueOnce(chainMock([storedGroup('vm_instant_boot')]));
+      queuePlanWriteReads();
+      updateMock.mockReturnValueOnce(chainMock([storedGroup('vm_instant_boot')]));
+      queueRevisionMove();
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, body);
+      expect(res.status).toBe(200);
+    });
+
+    it('PATCH moving a group from a hidden step type to a visible one is allowed', async () => {
+      selectMock.mockReturnValueOnce(chainMock([storedGroup('vm_instant_boot')]));
+      queuePlanWriteReads();
+      updateMock.mockReturnValueOnce(chainMock([storedGroup('hyperv_restore')]));
+      queueRevisionMove();
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, { restoreConfig: { commandType: 'hyperv_restore' } });
+      expect(res.status).toBe(200);
+    });
+  });
+
   // A group's predecessor must be another group of the same plan, checked by
   // drPlanWrites under the plan lock; a group others depend on is not deleted.
   describe('recovery group dependencies', () => {
@@ -1135,6 +1342,26 @@ describe('dr routes', () => {
 
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe('site_access_denied');
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('passes the reason and the group names of a refused rehearsal on', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      createDrExecutionAndEnqueueMock.mockRejectedValueOnce(new Error('rehearsal_not_supported'));
+      classifyDrExecutionAuthorizationErrorMock.mockReturnValueOnce({
+        status: 400, code: 'rehearsal_not_supported', message: 'cannot be rehearsed: DB tier', groups: ['DB tier'],
+      });
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ executionType: 'rehearsal' }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: 'rehearsal_not_supported', message: 'cannot be rehearsed: DB tier', groups: ['DB tier'],
+      });
       expect(writeRouteAuditMock).not.toHaveBeenCalled();
     });
 

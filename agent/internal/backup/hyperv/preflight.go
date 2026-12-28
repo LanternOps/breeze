@@ -33,6 +33,24 @@ func EstimateExport(ctx context.Context, vmName string) (ExportEstimate, error) 
 	return parseExportEstimate(out)
 }
 
+// DefaultVirtualMachinePath returns the host's default virtual machine
+// directory. A restore without an explicit root creates its folder there
+// (psCreateRestoreDir), and Import-VM -Copy -VhdDestinationPath writes the
+// copied disks under that folder: it is the volume a restore's import
+// actually writes to.
+func DefaultVirtualMachinePath() (string, error) {
+	out, err := runPS(`(Get-VMHost -ErrorAction Stop).VirtualMachinePath`)
+	if err != nil {
+		return "", fmt.Errorf("read Hyper-V host virtual machine path: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	p := strings.TrimSpace(lines[len(lines)-1])
+	if p == "" {
+		return "", fmt.Errorf("Hyper-V host reports no virtual machine path")
+	}
+	return p, nil
+}
+
 // DefaultVirtualHardDiskPath returns the host's default virtual hard disk
 // directory — where Import-VM -Copy writes the VHDs when no destination is
 // given.

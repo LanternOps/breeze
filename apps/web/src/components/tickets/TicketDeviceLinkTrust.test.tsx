@@ -69,6 +69,12 @@ describe('TicketDeviceLinkTrust', () => {
     expect(screen.queryByTestId('ticket-device-link-confirm')).toBeNull();
   });
 
+  it('attributes a confirmed Assist link to Breeze Assist on this computer', () => {
+    renderIt({ deviceLinkSource: 'assist' });
+    expect(screen.getByText('Linked by Breeze Assist on this computer.')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-device-link-confirm')).toBeNull();
+  });
+
   it('a legacy row with no source is unconfirmed', () => {
     renderIt({ deviceLinkSource: null });
     expect(screen.getByTestId('ticket-device-link-trust').textContent).toContain('Not confirmed.');

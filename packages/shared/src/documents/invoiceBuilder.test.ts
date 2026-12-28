@@ -179,8 +179,22 @@ describe('buildInvoiceDocumentModel', () => {
     expect(m.header.dates).toEqual([]);
   });
 
+  it('refunded: neutral Refunded pill, "Balance" (not "Balance due") of zero, no deposit strip', () => {
+    const m = buildInvoiceDocumentModel({ ...fx.deposit, invoice: { ...fx.deposit.invoice, status: 'refunded', displayStatus: 'refunded', amountPaid: '0.00', balance: '0.00' } }, EN);
+    expect(m.header.status).toEqual({ label: 'Refunded', tone: 'neutral' });
+    expect(row(m, 'balance')).toMatchObject({ label: 'Balance', value: documentMoney('0.00', 'USD', 'en') });
+    expect(m.totals.depositStrip).toBeNull();
+  });
+
   it('void carries the neutral Void pill', () => {
     expect(build('void').header.status).toEqual({ label: 'Void', tone: 'neutral' });
+  });
+
+  it('void: the row keeps its balance, nobody owes it: "Balance" of zero, no deposit strip', () => {
+    expect(Number(fx.void.invoice.balance)).toBeGreaterThan(0);
+    expect(row(build('void'), 'balance')).toMatchObject({ label: 'Balance', value: documentMoney('0.00', 'USD', 'en') });
+    const m = buildInvoiceDocumentModel({ ...fx.deposit, invoice: { ...fx.deposit.invoice, status: 'void', displayStatus: 'void' } }, EN);
+    expect(m.totals.depositStrip).toBeNull();
   });
 
   it('status tones follow the plan map', () => {

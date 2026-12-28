@@ -15,8 +15,6 @@ import (
 )
 
 func TestProcessCommandSecurityThreatRemoveSubmitsCompletedResult(t *testing.T) {
-	t.Parallel()
-
 	var (
 		mu             sync.Mutex
 		receivedStatus string
@@ -62,7 +60,7 @@ func TestProcessCommandSecurityThreatRemoveSubmitsCompletedResult(t *testing.T) 
 	}))
 	defer ts.Close()
 
-	h := NewWithVersion(&config.Config{
+	h := newFullHeartbeat(t, &config.Config{
 		AgentID:   "agent-1",
 		ServerURL: ts.URL,
 		AuthToken: "token",
@@ -94,8 +92,6 @@ func TestProcessCommandSecurityThreatRemoveSubmitsCompletedResult(t *testing.T) 
 }
 
 func TestProcessCommandSecurityThreatRestoreSubmitsFailedResult(t *testing.T) {
-	t.Parallel()
-
 	var (
 		mu             sync.Mutex
 		receivedStatus string
@@ -124,7 +120,7 @@ func TestProcessCommandSecurityThreatRestoreSubmitsFailedResult(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := NewWithVersion(&config.Config{
+	h := newFullHeartbeat(t, &config.Config{
 		AgentID:   "agent-1",
 		ServerURL: ts.URL,
 		AuthToken: "token",

@@ -68,13 +68,6 @@ function hrefsOf(id: string) {
 }
 
 describe('navSections structure (#1321, #1324)', () => {
-  it('includes a Billing entry in the Settings section (#4605)', () => {
-    const settings = section('settings');
-    const billingItem = settings.items.find((i) => i.href === '/settings/billing');
-    expect(billingItem, 'Settings section should link to /settings/billing').toBeDefined();
-    expect(billingItem?.labelKey).toBe('nav.billing');
-  });
-
   it('has a dedicated Backup section with Backup, Cloud Backup, Disaster Recovery, in that order', () => {
     const backup = section('backup');
     expect(backup.label).toBe('Backup');
@@ -84,59 +77,45 @@ describe('navSections structure (#1321, #1324)', () => {
     expect(names).toEqual(['Device Backup', 'Cloud Backup', 'Disaster Recovery']);
   });
 
-  it('keeps Network out of Security (lives under Fleet Management)', () => {
+  it('keeps Network out of Security (lives under Fleet)', () => {
     expect(hrefsOf('security')).not.toContain('/monitoring');
     // Security still leads with its own Security item.
     expect(section('security').items[0].href).toBe('/security');
   });
 
-  it('groups billing surfaces under Billing and device config under Fleet Management', () => {
-    // #5075 W04 — Timesheets moved to the new Service Desk section (logging
-    // time is service-desk work, not billing document work).
-    expect(hrefsOf('billing')).toEqual([
-      '/billing/quotes',
-      '/billing/autopay',
-      '/billing/invoices',
-      '/contracts',
-      // W03 — the agreement library left /contracts for its own area.
-      '/agreements/templates',
-      '/settings/catalog',
-      // W01 settings consolidation (#6224, M3) — deliverable templates get a
-      // nav entry under Billing.
-      '/settings/deliverable-templates',
-    ]);
-    expect(hrefsOf('service-desk')).toEqual([
-      '/tickets',
-      // #7900 W3 — one entry per ticket type (filtered via the hash).
-      '/tickets#type=incident',
-      '/tickets#type=service_request',
-      '/tickets#type=problem',
-      '/tickets#type=change',
-      '/timesheet',
-    ]);
+  it('lists AI governance under AI, not Security', () => {
+    expect(hrefsOf('security')).not.toContain('/ai-risk');
+    expect(hrefsOf('ai')).toContain('/ai-risk');
+  });
+
+  it('lists the Fleet pages in order', () => {
     expect(hrefsOf('fleet-management')).toEqual([
       '/devices/groups',
       // #9794 — Sites sits next to Device Groups (spec Decision 1).
       '/settings/sites',
       // Parked devices awaiting assignment (full partner admins only).
       '/devices/unassigned',
+      '/monitoring',
+      '/discovery',
+      '/monitoring/printers',
       '/configuration-policies',
+      '/patches',
       '/software',
       '/software-inventory',
       '/software-policies',
-      '/monitoring',
-      '/monitoring/printers',
-      '/discovery',
       '/onedrive',
+      '/scripts',
+      '/jobs',
+      '/remote',
       '/endpoint-messages',
     ]);
   });
 
   it('keeps every AI surface together and every platform-admin surface in Administration', () => {
-    // #10135: Wisp · Breeze AI · Workers{…} · Breeze AI for Office (the Workers
+    // #10135: Wisp · Breeze AI · Workers{…} · Breeze AI for Office · AI governance (the Workers
     // heading is not an item; see Sidebar.aiSection.test.tsx).
     expect(hrefsOf('ai')).toEqual([
-      '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office',
+      '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office', '/ai-risk',
     ]);
     const admin = section('administration');
     expect(admin.items.length).toBeGreaterThan(0);
@@ -161,37 +140,24 @@ describe('navSections structure (#1321, #1324)', () => {
 
   it('each moved href appears in exactly one section (no duplicate membership)', () => {
     const allHrefs = navSections.flatMap((s) => s.items.map((i) => i.href));
-    for (const href of ['/monitoring', '/discovery', '/backup', '/c2c', '/dr', '/tickets', '/timesheet']) {
+    for (const href of ['/monitoring', '/discovery', '/backup', '/c2c', '/dr', '/timesheet']) {
       const count = allHrefs.filter((h) => h === href).length;
       expect(count, `${href} should appear exactly once across all sections`).toBe(1);
     }
   });
 
-  it('orders sections AI -> Fleet Management -> Security -> Backup -> Service Desk -> Billing -> Reporting -> Settings -> Administration', () => {
-    expect(navSections.map((s) => s.id)).toEqual([
-      'ai',
-      'fleet-management',
-      'security',
-      'backup',
-      'service-desk',
-      'billing',
-      'reporting',
-      'settings',
-      'administration',
-    ]);
-  });
-
-  it('exposes Automations at top level right after Scripts (#12437)', () => {
-    const hrefs = topLevelNav.map((i) => i.href);
+  it('lists Automations once, right after Scripts (#12437)', () => {
+    const items = section('fleet-management').items;
+    const hrefs = items.map((i) => i.href);
     expect(hrefs.indexOf('/jobs')).toBe(hrefs.indexOf('/scripts') + 1);
-    const item = topLevelNav.find((i) => i.href === '/jobs')!;
+    const item = items.find((i) => i.href === '/jobs')!;
     expect(item.name).toBe('Automations');
     expect(item.labelKey).toBe('nav.automations');
     expect(item.hrefWhenFlows).toBe('/flows');
     expect(item.requiredPermission).toEqual({ resource: 'automations', action: 'read' });
     // One entry replaces Jobs and Flows.
-    expect(topLevelNav.filter((i) => i.name === 'Jobs' || i.name === 'Flows')).toEqual([]);
-    expect(topLevelNav.some((i) => i.href === '/flows')).toBe(false);
+    const all = [...topLevelNav, ...navSections.flatMap((s) => s.items)];
+    expect(all.filter((i) => i.name === 'Jobs' || i.name === 'Flows' || i.href === '/flows')).toEqual([]);
   });
 
   it('labels /monitoring as Network — checks are authored under Alerts → Monitors (W05e)', () => {
@@ -200,14 +166,6 @@ describe('navSections structure (#1321, #1324)', () => {
       .items.find((i) => i.href === '/monitoring')!;
     expect(item.name).toBe('Network');
     expect(item.labelKey).toBe('nav.networkMonitor');
-  });
-
-  it('lists a Ticketing item under Settings, linking to /settings/ticketing (M0, #6224)', () => {
-    const item = section('settings').items.find((i) => i.href === '/settings/ticketing');
-    expect(item, 'Settings section should link to /settings/ticketing').toBeDefined();
-    expect(item?.name).toBe('Ticketing');
-    expect(item?.labelKey).toBe('nav.ticketing');
-    expect(item?.partnerScopeOnly).toBe(true);
   });
 
   it('lists one platform-admin-only System entry in Administration, replacing the Deprecations entry (system page W02)', () => {
@@ -227,13 +185,22 @@ describe('navSections structure (#1321, #1324)', () => {
     expect(item?.platformAdminOnly).toBe(true);
   });
 
-  it('lists Deliverable Templates under the Billing section (M3, #6224)', () => {
-    const item = section('billing').items.find((i) => i.href === '/settings/deliverable-templates');
-    expect(item, 'Billing section should link to /settings/deliverable-templates').toBeDefined();
-    expect(item?.name).toBe('Deliverable Templates');
-    expect(item?.labelKey).toBe('nav.deliverableTemplates');
-    expect(item?.partnerScopeOnly).toBe(true);
+  it('lists a platform-admin-only Preview features entry in Administration', () => {
+    const item = section('administration').items.find((i) => i.href === '/admin/preview-features');
+    expect(item, 'Administration section should link to /admin/preview-features').toBeDefined();
+    expect(item?.labelKey).toBe('nav.previewFeatures');
+    expect(item?.platformAdminOnly).toBe(true);
+    const allHrefs = navSections.flatMap((s) => s.items.map((i) => i.href));
+    expect(allHrefs.filter((h) => h === '/admin/preview-features')).toHaveLength(1);
   });
+
+  it('lists a platform-admin-only Patch Advisories entry in Administration (#14129)', () => {
+    const item = section('administration').items.find((i) => i.href === '/admin/patch-advisories');
+    expect(item, 'Administration section should link to /admin/patch-advisories').toBeDefined();
+    expect(item?.labelKey).toBe('nav.patchAdvisories');
+    expect(item?.platformAdminOnly).toBe(true);
+  });
+
 });
 
 describe('endpoint messages nav entry', () => {

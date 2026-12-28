@@ -10,44 +10,79 @@ import (
 	"time"
 )
 
+// supportSeams records what the async teardown goroutine did.
+type supportSeams struct {
+	mu       sync.Mutex
+	cleanups int
+	exits    []int
+	exited   chan struct{} // closed by the exit stub, the goroutine's last step
+	once     sync.Once
+}
+
+func (s *supportSeams) cleanupCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cleanups
+}
+
+func (s *supportSeams) exitCalls() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]int(nil), s.exits...)
+}
+
+// waitExit blocks until the exit stub has run or the timeout passes. The exit
+// stub is the last thing the teardown goroutine does, so a true result means
+// the goroutine no longer touches the package-level seams.
+func (s *supportSeams) waitExit(timeout time.Duration) bool {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-s.exited:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
 // withSupportSeams swaps the cleanup/exit seams for recording stubs and
-// restores them afterwards. Returns accessors for what the async teardown
-// goroutine did.
-func withSupportSeams(t *testing.T) (cleanupCalls func() int, exitCalls func() []int) {
+// restores them afterwards. Call expectTeardown on the returned value whenever
+// the test may start the async teardown goroutine: the restore then waits
+// (bounded) for that goroutine to finish first, on pass and on failure, so it
+// can never race a goroutine that still reads the seams.
+func withSupportSeams(t *testing.T) (s *supportSeams, expectTeardown func()) {
 	t.Helper()
+
+	s = &supportSeams{exited: make(chan struct{})}
+	armed := false
 
 	origCleanup, origExit, origDelete := supportCleanupFn, supportExitFn, supportSelfDeleteFn
 	t.Cleanup(func() {
+		if armed && !s.waitExit(supportEndFlushDelay+10*time.Second) {
+			// Restoring now would race the goroutine; leave the stubs in
+			// place rather than write the seams under it.
+			t.Errorf("teardown goroutine did not finish; seams left stubbed")
+			return
+		}
 		supportCleanupFn = origCleanup
 		supportExitFn = origExit
 		supportSelfDeleteFn = origDelete
 	})
 	supportSelfDeleteFn = func(string) {}
 
-	var mu sync.Mutex
-	cleanups := 0
-	exits := []int{}
-
 	supportCleanupFn = func(*Heartbeat) {
-		mu.Lock()
-		defer mu.Unlock()
-		cleanups++
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.cleanups++
 	}
 	supportExitFn = func(code int) {
-		mu.Lock()
-		defer mu.Unlock()
-		exits = append(exits, code)
+		s.mu.Lock()
+		s.exits = append(s.exits, code)
+		s.mu.Unlock()
+		s.once.Do(func() { close(s.exited) })
 	}
 
-	return func() int {
-			mu.Lock()
-			defer mu.Unlock()
-			return cleanups
-		}, func() []int {
-			mu.Lock()
-			defer mu.Unlock()
-			return append([]int(nil), exits...)
-		}
+	return s, func() { armed = true }
 }
 
 func TestHandleSupportEnd(t *testing.T) {
@@ -96,7 +131,10 @@ func TestHandleSupportEnd(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cleanupCalls, exitCalls := withSupportSeams(t)
+			seams, expectTeardown := withSupportSeams(t)
+			if tc.wantCleanup {
+				expectTeardown()
+			}
 
 			h := &Heartbeat{supportMode: tc.supportMode, supportWorkDir: t.TempDir()}
 			result := handleSupportEnd(h, Command{ID: "cmd-1", Type: "support_end", Payload: tc.payload})
@@ -112,26 +150,29 @@ func TestHandleSupportEnd(t *testing.T) {
 				t.Error("a failed result must carry a nonzero exit code")
 			}
 
-			// The teardown is asynchronous so the result can flush first. Poll
-			// past supportEndFlushDelay either way: the refusal cases must
-			// still be given a real chance to (wrongly) fire before we
-			// conclude they didn't.
-			deadline := time.Now().Add(supportEndFlushDelay + 500*time.Millisecond)
-			for time.Now().Before(deadline) {
-				if cleanupCalls() > 0 {
-					break
-				}
-				time.Sleep(10 * time.Millisecond)
+			// The teardown is asynchronous so the result can flush first. Wait
+			// on the exit stub (the goroutine's last step), not the cleanup
+			// stub, so both calls are observed. For the refusal cases wait
+			// past supportEndFlushDelay: they must be given a real chance to
+			// (wrongly) fire before we conclude they didn't.
+			exited := seams.waitExit(supportEndFlushDelay + 500*time.Millisecond)
+			if s := seams.cleanupCalls(); s > 0 {
+				// A teardown that started (even a refusal case a regressed guard
+				// let through) must be joined before the seams are restored.
+				expectTeardown()
+			}
+			if tc.wantCleanup && !exited {
+				t.Fatalf("teardown did not complete: cleanup=%d exits=%v", seams.cleanupCalls(), seams.exitCalls())
 			}
 
-			if got := cleanupCalls() > 0; got != tc.wantCleanup {
+			if got := seams.cleanupCalls() > 0; got != tc.wantCleanup {
 				t.Fatalf("cleanup invoked=%v, want %v", got, tc.wantCleanup)
 			}
-			if got := len(exitCalls()) > 0; got != tc.wantCleanup {
+			if got := len(seams.exitCalls()) > 0; got != tc.wantCleanup {
 				t.Fatalf("process exit scheduled=%v, want %v", got, tc.wantCleanup)
 			}
 			if tc.wantCleanup {
-				if codes := exitCalls(); codes[0] != 0 {
+				if codes := seams.exitCalls(); codes[0] != 0 {
 					t.Errorf("exit code: got %d, want 0", codes[0])
 				}
 			}
@@ -190,9 +231,9 @@ func TestRunSupportCleanupHonoursTheSupportModeGuard(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cleanupCalls, _ := withSupportSeams(t)
+			seams, _ := withSupportSeams(t)
 			tc.heartbeat.RunSupportCleanup()
-			if got := cleanupCalls() > 0; got != tc.wantCleanup {
+			if got := seams.cleanupCalls() > 0; got != tc.wantCleanup {
 				t.Fatalf("cleanup invoked=%v, want %v", got, tc.wantCleanup)
 			}
 		})

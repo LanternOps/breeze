@@ -1,4 +1,5 @@
-import { Fragment, useState, useCallback, useMemo, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
   MessageSquare,
@@ -15,7 +16,6 @@ import {
   CreditCard,
   Tags,
   FileSpreadsheet,
-  Building,
   Building2,
   Settings,
   ListChecks,
@@ -27,7 +27,6 @@ import {
   ShieldCheck,
   ClipboardList,
   KeyRound,
-  LayoutTemplate,
   Package,
   Plug,
   Network,
@@ -66,6 +65,10 @@ import {
   Workflow,
   Lock,
   Printer,
+  FlaskConical,
+  Pin,
+  PinOff,
+  CircleAlert,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '../../stores/uiStore';
@@ -78,22 +81,25 @@ import { getPartnersMe } from '../../lib/api/partnersMe';
 import { SERVICE_MANAGEMENT_MODES, useOrgStore, type ServiceManagementMode } from '../../stores/orgStore';
 import { navItemHref } from '../../lib/navGates';
 import { useToolSourcesGate, useFlowsGate, usePreAssignmentGate, useAiOperatorTasksGate } from '../../stores/featuresStore';
+import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
+import { hasPermission } from '../../lib/permissions';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { isNavGateVisible, type NavGateContext } from '../../lib/navGates';
-import { SETTINGS_CATALOG, sidebarSettingsEntries, type SettingsGroup } from '../../lib/settingsCatalog';
+import { MAX_NAV_PINS } from '../../lib/navPins';
 import { WEB_VERSION } from '../../lib/version';
-import { semverCompare } from '@breeze/shared';
+import { semverCompare, type BetaFeatureKey, type FeatureKey } from '@breeze/shared';
+import MaturityBadge from '../shared/MaturityBadge';
+import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
+import { useNavCounts } from './useNavCounts';
+import { useNavPins } from './useNavPins';
 import { tabbableNodes } from '../shared/tabbable';
 import { ENABLE_EDR_INTEGRATIONS } from '../../lib/featureFlags';
 import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
 import '../../lib/i18n';
-import { URL_CHANGE_EVENT } from '../../lib/replaceUrl';
-import { claimSamePageHashClick } from '../../lib/samePageHashClick';
-import { ticketTypeFromHash, type TicketType } from '../tickets/ticketType';
 
 interface SidebarProps {
   currentPath?: string;
@@ -103,33 +109,10 @@ type SidebarMode = 'open' | 'hover' | 'collapsed';
 /** Where a nav link renders: the desktop sidebar (labels follow its mode), the
  *  mobile drawer, or a rail section's flyout (both always labelled). */
 type NavSurface = 'sidebar' | 'mobile' | 'flyout';
-
-// ---------------------------------------------------------------------------
-// Hash tracking (#7900 W3): the Service Desk's typed entries share `/tickets`
-// and differ only by `#type=<type>`, so active state needs the live hash.
-// `history.replaceState` (what `replaceUrl` uses) fires neither hashchange nor
-// popstate, hence the explicit `breeze:urlchange` event. Starts '' so the first
-// client render matches SSR, then adopts `window.location.hash` on mount so a
-// deep link `/tickets#type=problem` highlights the right entry.
-// ---------------------------------------------------------------------------
-function useCurrentHash(): string {
-  const [hash, setHash] = useState('');
-  useEffect(() => {
-    const update = () => setHash(window.location.hash);
-    update();
-    window.addEventListener('hashchange', update);
-    window.addEventListener('popstate', update);
-    window.addEventListener(URL_CHANGE_EVENT, update);
-    document.addEventListener('astro:after-swap', update);
-    return () => {
-      window.removeEventListener('hashchange', update);
-      window.removeEventListener('popstate', update);
-      window.removeEventListener(URL_CHANGE_EVENT, update);
-      document.removeEventListener('astro:after-swap', update);
-    };
-  }, []);
-  return hash;
-}
+/** What the link is there: a daily page or Settings, a page in an area, or the user's pin. */
+type NavPlacement = 'main' | 'section' | 'pinned';
+/** An 18px icon in a 20px column, in scale with 13px text. */
+const ROW_ICON = 'mx-px h-[18px] w-[18px]';
 
 // ---------------------------------------------------------------------------
 // Path tracking (reactive across Astro View Transitions)
@@ -199,12 +182,16 @@ type NavItem = {
   labelKey?: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
-  badgeKind?: 'deletion-requests' | 'approvals';
-  // #7900 W3: a Service Desk entry that filters /tickets to one ticket type.
-  // Active only when the page hash parses to this type (see activeHref).
-  ticketType?: TicketType;
+  badgeKind?: 'deletion-requests' | 'approvals' | 'alerts' | 'tickets';
   // Stable e2e/test hook for entries that share a pathname.
   testId?: string;
+  /**
+   * A catch-all entry: every page under its path that has no entry of its own
+   * is reached through it, so it stays lit there (Settings, #6220). Any
+   * other entry that is the parent of entries in its section is that section's
+   * overview, lit on its own path only (#14388).
+   */
+  hub?: true;
   // Hidden unless the current user is a platform admin. Keeps cross-tenant
   // platform-operator nav (and its badge fetch) out of ordinary users' UI.
   platformAdminOnly?: boolean;
@@ -251,6 +238,8 @@ type NavItem = {
   requiresModule?: 'service_management';
   // Hidden unless the user may administer partner-wide state (see navGates.ts).
   requiresPartnerWideAdmin?: boolean;
+  // The holding area: full partner admins, or technicians while technician triage is on (see navGates.ts).
+  requiresHoldingArea?: boolean;
   // Additional permissions the user must all hold (see navGates.ts).
   alsoRequiredPermissions?: readonly PermissionGrant[];
   // #10135: the in-section heading this item sits under (declared once in the
@@ -261,17 +250,19 @@ type NavItem = {
   // #10135: rendered locked (lock icon, reason as title and screen-reader text)
   // when /orgs/partners/me answers wispEnabled: false. Only the Wisp home sets it.
   lockedWhenWispOff?: boolean;
-  // #10135: this link is a settings hub for the named catalogue group; it is
-  // hidden while none of that group's cards would be visible (see isNavItemVisible).
-  hubGroup?: SettingsGroup;
+  // Feature maturity registry key: a beta key adds the Beta tag (and " (Beta)"
+  // to the accessible name); a hidden key hides the entry unless previewed.
+  feature?: FeatureKey;
 };
 
 // In-section group headings. A heading is a label, never a link or a page.
-type NavHeadingId = 'workers';
+type NavHeadingId = 'workers' | 'manage' | 'run' | 'respond' | 'protect' | 'comply' | 'records';
 type NavHeading = { label: string; labelKey: string };
 
 // ---------------------------------------------------------------------------
-// Top-level items (always visible, 6-8 max)
+// Daily pages: always visible, in a fixed order, never more than six. A page
+// that is not opened every day belongs to an area below; a user who does open
+// it every day pins it (lib/navPins.ts).
 // ---------------------------------------------------------------------------
 // Each item maps to the permission its backing route enforces (see the
 // requirePermission calls in apps/api/src/routes/*). Gating the nav on the same
@@ -280,25 +271,22 @@ type NavHeading = { label: string; labelKey: string };
 // Dashboard is ungated — it's the always-available landing page.
 export const topLevelNav: NavItem[] = [
   { name: 'Dashboard', labelKey: 'nav.dashboard', href: '/', icon: LayoutDashboard },
-  // #5075 W04 — the customer record is the MSP's primary object, so it is
-  // top-level rather than buried under Settings (where it used to live, and no
-  // longer does: exactly one Organizations entry exists in the nav).
-  { name: 'Organizations', labelKey: 'nav.organizations', href: '/organizations', icon: Building2, partnerScopeOnly: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+  { name: 'Alerts', labelKey: 'nav.alerts', href: '/alerts', icon: Bell, badgeKind: 'alerts', requiredPermission: { resource: 'alerts', action: 'read' } },
+  // The whole queue. Ticket types (#7900) are a filter on the page, not entries here.
+  { name: 'Tickets', labelKey: 'nav.tickets', href: '/tickets', icon: Ticket, badgeKind: 'tickets', testId: 'nav-tickets-all', requiresModule: 'service_management', requiredPermission: { resource: 'tickets', action: 'read' } },
+  { name: 'Action approvals', labelKey: 'nav.approvals', href: '/approvals', icon: ShieldCheck, badgeKind: 'approvals' },
   // Unified list: agent devices + manual assets + network assets (#4622, #5228),
-  // hence the label. The Recent group renders under Dashboard — see
-  // `renderRecentGroup` and Sidebar.recents.test.tsx.
+  // hence the label.
   { name: 'Devices & Assets', labelKey: 'nav.devices', href: '/devices', icon: Monitor, requiredPermission: { resource: 'devices', action: 'read' } },
-  { name: 'Alerts', labelKey: 'nav.alerts', href: '/alerts', icon: Bell, requiredPermission: { resource: 'alerts', action: 'read' } },
-  { name: 'Approvals', labelKey: 'nav.approvals', href: '/approvals', icon: ShieldCheck, badgeKind: 'approvals' },
-  { name: 'Security Incidents', labelKey: 'nav.incidents', href: '/incidents', icon: ShieldAlert, requiredPermission: { resource: 'alerts', action: 'read' } },
-  { name: 'Remote Access', labelKey: 'nav.remoteAccess', href: '/remote', icon: Terminal, requiredPermission: { resource: 'remote', action: 'access' } },
-  { name: 'Scripts', labelKey: 'nav.scripts', href: '/scripts', icon: FileCode, requiredPermission: { resource: 'scripts', action: 'read' } },
-  // #12437 — one entry for Jobs and Flows (they are tabs of it, see
-  // AutomationsTabStrip). It opens Flows while the server has them on, else
-  // Jobs, and is lit on both sections' pages. /automations redirects here.
-  { name: 'Automations', labelKey: 'nav.automations', href: '/jobs', hrefWhenFlows: '/flows', activePaths: ['/jobs', '/flows'], icon: Workflow, requiredPermission: { resource: 'automations', action: 'read' } },
-  { name: 'Patches', labelKey: 'nav.patches', href: '/patches', icon: Download, requiredPermission: { resource: 'devices', action: 'read' } },
-  { name: 'Vulnerabilities', labelKey: 'nav.vulnerabilities', href: '/vulnerabilities', icon: Bug, requiredPermission: { resource: 'devices', action: 'read' } },
+  // #5075 W04 — the customer record is the MSP's primary object, so it is
+  // top-level rather than buried under Settings.
+  { name: 'Organizations', labelKey: 'nav.organizations', href: '/organizations', icon: Building2, partnerScopeOnly: true, requiredPermission: { resource: 'organizations', action: 'read' } },
+];
+
+// The one Settings entry, at the foot of the menu. /settings lists every
+// settings page the user can open; `hub` keeps this lit on all of them.
+export const footerNav: NavItem[] = [
+  { name: 'Settings', labelKey: 'nav.sectionSettings', href: '/settings', icon: Settings, hub: true },
 ];
 
 // ---------------------------------------------------------------------------
@@ -316,10 +304,128 @@ interface NavSection {
   requiresModule?: 'service_management';
   // Labels for the headings this section's items reference (`NavItem.heading`).
   headings?: Partial<Record<NavHeadingId, NavHeading>>;
+  // Feature maturity registry key for the whole section: the Beta tag on the
+  // header only. Hiding follows the items' own keys, so a section key must be
+  // a beta key; put a hidden key on each item instead.
+  feature?: BetaFeatureKey;
+}
+
+// Feature maturity keys for runtime-extension nav links, by extension name
+// (`/extensions/<name>/…`). Unlisted extensions carry no key.
+export const EXTENSION_NAV_FEATURE: Partial<Record<string, FeatureKey>> = { workspace: 'knowledge_sources' };
+
+/** Own keys only: an extension named `constructor` must not pick up an inherited member. */
+function extensionNavFeature(name: string | undefined): FeatureKey | undefined {
+  return name !== undefined && Object.prototype.hasOwnProperty.call(EXTENSION_NAV_FEATURE, name)
+    ? EXTENSION_NAV_FEATURE[name]
+    : undefined;
 }
 
 // Exported for structural nav tests (see Sidebar.nav.test.tsx).
 export const navSections: NavSection[] = [
+  {
+    id: 'fleet-management',
+    label: 'Fleet',
+    labelKey: 'nav.sectionFleetManagement',
+    icon: Layers,
+    headings: {
+      manage: { label: 'Manage', labelKey: 'nav.headingManage' },
+      run: { label: 'Run', labelKey: 'nav.headingRun' },
+    },
+    items: [
+      { name: 'Device Groups', labelKey: 'nav.deviceGroups', href: '/devices/groups', icon: LayoutGrid, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Sites', labelKey: 'nav.sites', href: '/settings/sites', icon: MapPin, testId: 'nav-sites', requiredPermission: { resource: 'sites', action: 'read' } },
+      // Parked devices waiting for assignment — full partner admins only; the
+      // pre-assignment routes also require devices:write and organizations:write.
+      { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresHoldingArea: true, requiredPermission: { resource: 'devices', action: 'write' } },
+      // The Network page: assets, SNMP templates and check results;
+      // checks are authored under Alerts → Monitors (W05e).
+      { name: 'Network', labelKey: 'nav.networkMonitor', href: '/monitoring', icon: Activity, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Network Discovery', labelKey: 'nav.networkDiscovery', href: '/discovery', icon: Network, requiredPermission: { resource: 'devices', action: 'read' } },
+      // Printer supplies and page counts across the fleet (#13018).
+      { name: 'Printers', labelKey: 'nav.printers', href: '/monitoring/printers', icon: Printer, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Config Policies', labelKey: 'nav.configPolicies', href: '/configuration-policies', heading: 'manage', icon: Layers, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Patches', labelKey: 'nav.patches', href: '/patches', heading: 'manage', icon: Download, requiredPermission: { resource: 'devices', action: 'read' } },
+      // Three distinct pages: /software is the catalog (Catalog + Deployments),
+      // /software-inventory and /software-policies mount SoftwarePage (#7123).
+      { name: 'Software', labelKey: 'nav.software', href: '/software', heading: 'manage', icon: Package, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Software Inventory', labelKey: 'nav.softwareInventory', href: '/software-inventory', heading: 'manage', icon: ClipboardList, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Software Policies', labelKey: 'nav.softwarePolicies', href: '/software-policies', heading: 'manage', icon: ShieldCheck, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'OneDrive', labelKey: 'nav.oneDrive', href: '/onedrive', heading: 'manage', icon: Cloud, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Scripts', labelKey: 'nav.scripts', href: '/scripts', heading: 'run', icon: FileCode, requiredPermission: { resource: 'scripts', action: 'read' } },
+      // #12437 — one entry for Jobs and Flows (they are tabs of it, see
+      // AutomationsTabStrip). It opens Flows while the server has them on, else
+      // Jobs, and is lit on both sections' pages. /automations redirects here.
+      { name: 'Automations', labelKey: 'nav.automations', href: '/jobs', hrefWhenFlows: '/flows', activePaths: ['/jobs', '/flows'], heading: 'run', icon: Workflow, requiredPermission: { resource: 'automations', action: 'read' } },
+      { name: 'Remote Access', labelKey: 'nav.remoteAccess', href: '/remote', heading: 'run', icon: Terminal, requiredPermission: { resource: 'remote', action: 'access' } },
+      // Messages sent to people at their devices and their delivery history (#8742).
+      { name: 'Messages', labelKey: 'nav.endpointMessages', href: '/endpoint-messages', heading: 'run', icon: MessageSquare, requiredPermission: { resource: 'endpoint_messages', action: 'read' }, feature: 'endpoint_messages' },
+    ],
+  },
+  {
+    id: 'security',
+    label: 'Security',
+    labelKey: 'nav.sectionSecurity',
+    icon: ShieldCheck,
+    headings: {
+      respond: { label: 'Respond', labelKey: 'nav.headingRespond' },
+      protect: { label: 'Protect', labelKey: 'nav.headingProtect' },
+      comply: { label: 'Comply', labelKey: 'nav.headingComply' },
+    },
+    // The security suite is built on device posture/scan data (devices:read).
+    // A billing-only role has no devices:read grant, so the whole section hides.
+    items: [
+      { name: 'Overview', labelKey: 'nav.securityOverview', href: '/security', icon: ShieldCheck, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Security Response', labelKey: 'nav.incidents', href: '/incidents', heading: 'respond', icon: ShieldAlert, requiredPermission: { resource: 'alerts', action: 'read' }, feature: 'security_incidents' },
+      { name: 'Vulnerabilities', labelKey: 'nav.vulnerabilities', href: '/vulnerabilities', heading: 'respond', icon: Bug, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'IOC Scans', labelKey: 'nav.securityScans', href: '/security/scans', heading: 'respond', icon: ScanSearch, requiredPermission: { resource: 'devices', action: 'read' } },
+      // YARA rule sets used by IOC scans (#6267).
+      { name: 'Detection Rules', labelKey: 'nav.securityDetectionRules', href: '/security/detection-rules', heading: 'respond', icon: FileCode, requiredPermission: { resource: 'devices', action: 'read' } },
+      ...(ENABLE_EDR_INTEGRATIONS
+        ? [{ name: 'EDR', labelKey: 'nav.edr', href: '/security/edr', heading: 'respond', icon: ShieldAlert, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'edr_framework' } satisfies NavItem]
+        : []),
+      { name: 'DNS Security', labelKey: 'nav.dnsSecurity', href: '/dns-security', heading: 'protect', icon: Network, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'PAM', labelKey: 'nav.pam', href: '/pam', heading: 'protect', icon: KeyRound, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'pam' },
+      { name: 'Peripherals', labelKey: 'nav.peripherals', href: '/peripherals', heading: 'protect', icon: Usb, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'peripheral_control' },
+      { name: 'Sensitive Data', labelKey: 'nav.sensitiveData', href: '/sensitive-data', heading: 'protect', icon: ScanSearch, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'User Risk', labelKey: 'nav.userRisk', href: '/security/user-risk', heading: 'protect', icon: UserCheck, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'user_risk' },
+      { name: 'CIS Benchmarks', labelKey: 'nav.cisBenchmarks', href: '/cis-hardening', heading: 'comply', icon: ClipboardCheck, requiredPermission: { resource: 'devices', action: 'read' } },
+      { name: 'Compliance Baselines', labelKey: 'nav.complianceBaselines', href: '/audit-baselines', heading: 'comply', icon: ListChecks, requiredPermission: { resource: 'devices', action: 'read' } },
+    ],
+  },
+  {
+    id: 'backup',
+    label: 'Backup',
+    labelKey: 'nav.sectionBackup',
+    icon: HardDrive,
+    // Backup/recovery surfaces are gated on the backup:read grant.
+    items: [
+      { name: 'Device Backup', labelKey: 'nav.deviceBackup', href: '/backup', icon: HardDrive, requiredPermission: { resource: 'backup', action: 'read' } },
+      { name: 'Cloud Backup', labelKey: 'nav.cloudBackup', href: '/c2c', icon: Cloud, requiredPermission: { resource: 'backup', action: 'read' }, feature: 'c2c_backup' },
+      { name: 'Disaster Recovery', labelKey: 'nav.disasterRecovery', href: '/dr', icon: ShieldEllipsis, requiredPermission: { resource: 'backup', action: 'read' }, feature: 'dr_plans' },
+    ],
+  },
+  {
+    id: 'billing',
+    label: 'Service & Billing',
+    labelKey: 'nav.sectionBilling',
+    icon: Receipt,
+    // The Service Management module: with it off, Breeze is RMM only and time,
+    // quotes, contracts and invoices have no system of record here. Tickets, the
+    // module's daily page, carries the same gate in `topLevelNav`. Deliverable
+    // templates are set up once: they are on /settings.
+    requiresModule: 'service_management',
+    items: [
+      { name: 'Timesheets', labelKey: 'nav.timesheets', href: '/timesheet', icon: Clock, requiredPermission: { resource: 'time_entries', action: 'read' } },
+      { name: 'Quotes', labelKey: 'nav.quotes', href: '/billing/quotes', icon: FileText, partnerScopeOnly: true, requiredPermission: { resource: 'quotes', action: 'read' } },
+      { name: 'Contracts', labelKey: 'nav.contracts', href: '/contracts', icon: FileSignature, partnerScopeOnly: true, requiredPermission: { resource: 'contracts', action: 'read' } },
+      { name: 'Agreements', labelKey: 'nav.agreements', href: '/agreements/templates', icon: ScrollText, partnerScopeOnly: true, requiredPermission: { resource: 'agreements', action: 'read' } },
+      { name: 'Invoices', labelKey: 'nav.invoices', href: '/billing/invoices', icon: Receipt, partnerScopeOnly: true, requiredPermission: { resource: 'invoices', action: 'read' } },
+      { name: 'Autopay', labelKey: 'nav.autopay', href: '/billing/autopay', icon: CreditCard,
+        partnerScopeOnly: true, requiresAutopay: true, requiredPermission: { resource: 'billing', action: 'manage' } },
+      { name: 'Product Catalog', labelKey: 'nav.productCatalog', href: '/settings/catalog', icon: Tags, partnerScopeOnly: true, requiredPermission: { resource: 'catalog', action: 'read' } },
+    ],
+  },
   {
     id: 'ai',
     label: 'AI',
@@ -340,7 +446,7 @@ export const navSections: NavSection[] = [
       // chat page and a bare "Permission denied" on send.
       // #10200: partner tokens only — grants are partner-staff only, so for
       // anyone else /wisp just forwards to /ai/chat.
-      { name: 'Wisp', labelKey: 'nav.wisp', href: '/wisp', icon: Sparkles, lockedWhenWispOff: true, partnerScopeOnly: true, requiredPermission: { resource: 'ai_sessions', action: 'use' } },
+      { name: 'Wisp', labelKey: 'nav.wisp', href: '/wisp', icon: Sparkles, lockedWhenWispOff: true, partnerScopeOnly: true, requiredPermission: { resource: 'ai_sessions', action: 'use' }, feature: 'wisp' },
       // The full-page multi-tab chat (formerly "AI Assistant" at /workspace,
       // then /wisp/chat — both redirect here, AI surface cohesion W05 #10136).
       { name: 'Breeze AI', labelKey: 'nav.breezeAi', href: '/ai/chat', icon: MessageSquare, requiredPermission: { resource: 'ai_sessions', action: 'use' } },
@@ -358,148 +464,28 @@ export const navSections: NavSection[] = [
       // time-saved report over the same runs, so it sits beside them.
       { name: 'Impact', labelKey: 'nav.impact', href: '/ai-agents/impact', icon: TrendingUp, heading: 'workers', requiredPermission: { resource: 'ai_agents', action: 'read' } },
       // A door for other people (end users in Office), not a worker.
-      { name: 'Breeze AI for Office', labelKey: 'nav.aiForOffice', href: '/ai-for-office', icon: FileSpreadsheet, partnerScopeOnly: true, requiresAiForOffice: true },
-    ],
-  },
-  {
-    id: 'fleet-management',
-    label: 'Fleet Management',
-    labelKey: 'nav.sectionFleetManagement',
-    icon: Layers,
-    // Everything here reads/writes device state, gated on devices:read server-side.
-    items: [
-      { name: 'Device Groups', labelKey: 'nav.deviceGroups', href: '/devices/groups', icon: LayoutGrid, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Sites', labelKey: 'nav.sites', href: '/settings/sites', icon: MapPin, testId: 'nav-sites', requiredPermission: { resource: 'sites', action: 'read' } },
-      // Parked devices waiting for assignment — full partner admins only; the
-      // pre-assignment routes also require devices:write and organizations:write.
-      { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresPartnerWideAdmin: true, requiredPermission: { resource: 'devices', action: 'write' }, alsoRequiredPermissions: [{ resource: 'organizations', action: 'write' }] },
-      { name: 'Config Policies', labelKey: 'nav.configPolicies', href: '/configuration-policies', icon: Layers, requiredPermission: { resource: 'devices', action: 'read' } },
-      // Three distinct pages: /software is the catalog (Catalog + Deployments),
-      // /software-inventory and /software-policies mount SoftwarePage (#7123).
-      { name: 'Software', labelKey: 'nav.software', href: '/software', icon: Package, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Software Inventory', labelKey: 'nav.softwareInventory', href: '/software-inventory', icon: ClipboardList, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Software Policies', labelKey: 'nav.softwarePolicies', href: '/software-policies', icon: ShieldCheck, requiredPermission: { resource: 'devices', action: 'read' } },
-      // The Network page: assets, SNMP templates and check results;
-      // checks are authored under Alerts → Monitors (W05e).
-      { name: 'Network', labelKey: 'nav.networkMonitor', href: '/monitoring', icon: Activity, requiredPermission: { resource: 'devices', action: 'read' } },
-      // Printer supplies and page counts across the fleet (#13018).
-      { name: 'Printers', labelKey: 'nav.printers', href: '/monitoring/printers', icon: Printer, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Network Discovery', labelKey: 'nav.networkDiscovery', href: '/discovery', icon: Network, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'OneDrive', labelKey: 'nav.oneDrive', href: '/onedrive', icon: Cloud, requiredPermission: { resource: 'devices', action: 'read' } },
-      // Messages sent to people at their devices and their delivery history (#8742).
-      { name: 'Messages', labelKey: 'nav.endpointMessages', href: '/endpoint-messages', icon: MessageSquare, requiredPermission: { resource: 'endpoint_messages', action: 'read' } },
-    ],
-  },
-  {
-    id: 'security',
-    label: 'Security',
-    labelKey: 'nav.sectionSecurity',
-    icon: ShieldCheck,
-    // The security suite is built on device posture/scan data (devices:read).
-    // A billing-only role has no devices:read grant, so the whole section hides.
-    items: [
-      { name: 'Overview', labelKey: 'nav.securityOverview', href: '/security', icon: ShieldCheck, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'IOC Scans', labelKey: 'nav.securityScans', href: '/security/scans', icon: ScanSearch, requiredPermission: { resource: 'devices', action: 'read' } },
-      // YARA rule sets used by IOC scans (#6267).
-      { name: 'Detection Rules', labelKey: 'nav.securityDetectionRules', href: '/security/detection-rules', icon: FileCode, requiredPermission: { resource: 'devices', action: 'read' } },
-      ...(ENABLE_EDR_INTEGRATIONS
-        ? [{ name: 'EDR', labelKey: 'nav.edr', href: '/security/edr', icon: ShieldAlert, requiredPermission: { resource: 'devices', action: 'read' } } satisfies NavItem]
-        : []),
-      { name: 'DNS Security', labelKey: 'nav.dnsSecurity', href: '/dns-security', icon: Network, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'PAM', labelKey: 'nav.pam', href: '/pam', icon: KeyRound, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'User Risk', labelKey: 'nav.userRisk', href: '/security/user-risk', icon: UserCheck, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Sensitive Data', labelKey: 'nav.sensitiveData', href: '/sensitive-data', icon: ScanSearch, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Peripherals', labelKey: 'nav.peripherals', href: '/peripherals', icon: Usb, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'AI Risk', labelKey: 'nav.aiRisk', href: '/ai-risk', icon: BrainCircuit, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'CIS Benchmarks', labelKey: 'nav.cisBenchmarks', href: '/cis-hardening', icon: ClipboardCheck, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Compliance Baselines', labelKey: 'nav.complianceBaselines', href: '/audit-baselines', icon: ListChecks, requiredPermission: { resource: 'devices', action: 'read' } },
-    ],
-  },
-  {
-    id: 'backup',
-    label: 'Backup',
-    labelKey: 'nav.sectionBackup',
-    icon: HardDrive,
-    // Backup/recovery surfaces are gated on the backup:read grant.
-    items: [
-      { name: 'Device Backup', labelKey: 'nav.deviceBackup', href: '/backup', icon: HardDrive, requiredPermission: { resource: 'backup', action: 'read' } },
-      { name: 'Cloud Backup', labelKey: 'nav.cloudBackup', href: '/c2c', icon: Cloud, requiredPermission: { resource: 'backup', action: 'read' } },
-      { name: 'Disaster Recovery', labelKey: 'nav.disasterRecovery', href: '/dr', icon: ShieldEllipsis, requiredPermission: { resource: 'backup', action: 'read' } },
-    ],
-  },
-  {
-    // #5075 W04 — the service desk gets its own section instead of a top-level
-    // Tickets link plus a Timesheets entry stranded under Billing: the two are
-    // one workflow (log time against a ticket), and grouping them lets a single
-    // module gate withdraw both.
-    id: 'service-desk',
-    label: 'Service Desk',
-    labelKey: 'nav.sectionServiceDesk',
-    icon: Ticket,
-    requiresModule: 'service_management',
-    items: [
-      { name: 'Tickets', labelKey: 'nav.tickets', href: '/tickets', icon: Ticket, testId: 'nav-tickets-all', requiredPermission: { resource: 'tickets', action: 'read' } },
-      // #7900 W3: one entry per ticket type, in ITIL order. Same page, filtered
-      // through the `type=` hash segment (see TicketsPage parseHash).
-      { name: 'Incidents', labelKey: 'nav.ticketsIncidents', href: '/tickets#type=incident', icon: Ticket, ticketType: 'incident', testId: 'nav-tickets-incident', requiredPermission: { resource: 'tickets', action: 'read' } },
-      { name: 'Service Requests', labelKey: 'nav.ticketsServiceRequests', href: '/tickets#type=service_request', icon: Ticket, ticketType: 'service_request', testId: 'nav-tickets-service_request', requiredPermission: { resource: 'tickets', action: 'read' } },
-      { name: 'Problems', labelKey: 'nav.ticketsProblems', href: '/tickets#type=problem', icon: Ticket, ticketType: 'problem', testId: 'nav-tickets-problem', requiredPermission: { resource: 'tickets', action: 'read' } },
-      { name: 'Changes', labelKey: 'nav.ticketsChanges', href: '/tickets#type=change', icon: Ticket, ticketType: 'change', testId: 'nav-tickets-change', requiredPermission: { resource: 'tickets', action: 'read' } },
-      { name: 'Timesheets', labelKey: 'nav.timesheets', href: '/timesheet', icon: Clock, requiredPermission: { resource: 'time_entries', action: 'read' } },
-    ],
-  },
-  {
-    id: 'billing',
-    label: 'Billing',
-    labelKey: 'nav.sectionBilling',
-    icon: Receipt,
-    // Customer billing is the other half of the Service Management module: with
-    // the module off, Breeze is RMM only and quotes/invoices/contracts have no
-    // system of record here. (Partner Settings → Billing, the MSP's OWN
-    // subscription, stays visible — it is not part of the module.)
-    requiresModule: 'service_management',
-    items: [
-      { name: 'Quotes', labelKey: 'nav.quotes', href: '/billing/quotes', icon: FileText, partnerScopeOnly: true, requiredPermission: { resource: 'quotes', action: 'read' } },
-      { name: 'Autopay', labelKey: 'nav.autopay', href: '/billing/autopay', icon: CreditCard,
-        partnerScopeOnly: true, requiresAutopay: true, requiredPermission: { resource: 'billing', action: 'manage' } },
-      { name: 'Invoices', labelKey: 'nav.invoices', href: '/billing/invoices', icon: Receipt, partnerScopeOnly: true, requiredPermission: { resource: 'invoices', action: 'read' } },
-      { name: 'Contracts', labelKey: 'nav.contracts', href: '/contracts', icon: FileSignature, partnerScopeOnly: true, requiredPermission: { resource: 'contracts', action: 'read' } },
-      // ScrollText, not FileText: Quotes three rows up already uses FileText, and
-      // two identical icons in one section is the confusion this wave removes.
-      { name: 'Agreements', labelKey: 'nav.agreements', href: '/agreements/templates', icon: ScrollText, partnerScopeOnly: true, requiredPermission: { resource: 'agreements', action: 'read' } },
-      { name: 'Product Catalog', labelKey: 'nav.productCatalog', href: '/settings/catalog', icon: Tags, partnerScopeOnly: true, requiredPermission: { resource: 'catalog', action: 'read' } },
-      { name: 'Deliverable Templates', labelKey: 'nav.deliverableTemplates', href: '/settings/deliverable-templates', icon: LayoutTemplate, partnerScopeOnly: true },
+      { name: 'Breeze AI for Office', labelKey: 'nav.aiForOffice', href: '/ai-for-office', icon: FileSpreadsheet, partnerScopeOnly: true, requiresAiForOffice: true, feature: 'ai_for_office' },
+      // Governance of the AI's own actions (tool tiers, guardrails, approvals history); un-headed so it sits after the Workers group.
+      { name: 'AI governance', labelKey: 'nav.aiRisk', href: '/ai-risk', icon: BrainCircuit, requiredPermission: { resource: 'devices', action: 'read' } },
     ],
   },
   {
     id: 'reporting',
-    label: 'Reporting',
+    label: 'Reports',
     labelKey: 'nav.sectionReporting',
     icon: BarChart3,
+    headings: {
+      records: { label: 'Records', labelKey: 'nav.headingRecords' },
+    },
     items: [
       { name: 'Reports', labelKey: 'nav.reports', href: '/reports', icon: FileText, requiredPermission: { resource: 'reports', action: 'read' } },
-      { name: 'Analytics', labelKey: 'nav.analytics', href: '/analytics', icon: BarChart3, requiredPermission: { resource: 'reports', action: 'read' } },
+      { name: 'Analytics', labelKey: 'nav.analytics', href: '/analytics', icon: BarChart3, requiredPermission: { resource: 'reports', action: 'read' }, feature: 'analytics' },
       // Fleet migration/decommission posture report (#3244) — backed by
       // GET /devices/management-posture/summary, which enforces devices:read.
       { name: 'Fleet Posture', labelKey: 'nav.fleetPosture', href: '/devices/posture', icon: Radar, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Time Sync', labelKey: 'nav.timeSync', href: '/devices/time', icon: Radar, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Audit Trail', labelKey: 'nav.auditTrail', href: '/audit', icon: FileText, requiredPermission: { resource: 'audit', action: 'read' } },
-      { name: 'Event Logs', labelKey: 'nav.eventLogs', href: '/logs', icon: ScrollText, requiredPermission: { resource: 'audit', action: 'read' } },
-    ],
-  },
-  {
-    id: 'settings',
-    label: 'Settings',
-    labelKey: 'nav.sectionSettings',
-    icon: Building,
-    items: [
-      // Daily-use subset of the settings catalogue (lib/settingsCatalog.ts —
-      // gates are defined once there). Everything else lives on /settings, which
-      // is reached through the "More settings" entry below (#6220).
-      // A `sidebarOnly` entry is a group hub (Settings → AI, #10135); it carries
-      // its group so visibility can require a card in that group.
-      ...sidebarSettingsEntries().map((entry) => (entry.sidebarOnly ? { ...entry, hubGroup: entry.group } : entry)),
-      { name: 'More settings', labelKey: 'nav.moreSettings', href: '/settings', icon: Settings },
+      { name: 'Audit Trail', labelKey: 'nav.auditTrail', href: '/audit', heading: 'records', icon: FileText, requiredPermission: { resource: 'audit', action: 'read' } },
+      { name: 'Event Logs', labelKey: 'nav.eventLogs', href: '/logs', heading: 'records', icon: ScrollText, requiredPermission: { resource: 'audit', action: 'read' } },
     ],
   },
   {
@@ -522,7 +508,7 @@ export const navSections: NavSection[] = [
       // adds the console path once one exists. The SQL fallback documented in
       // docs/deploy/ai-kill-switch.md still works and remains the runbook.
       { name: 'AI Kill Switch', labelKey: 'nav.aiKillSwitch', href: '/admin/ai-kill-switch', icon: Power, platformAdminOnly: true },
-      { name: 'Wisp', labelKey: 'nav.wisp', href: '/admin/wisp', icon: Sparkles, platformAdminOnly: true },
+      { name: 'Wisp', labelKey: 'nav.wisp', href: '/admin/wisp', icon: Sparkles, platformAdminOnly: true, feature: 'wisp' },
       // System page (spec 2026-09-23-system-connections-page-design.md, D7):
       // deployment-wide Connections status plus the #6605 Deprecations report
       // as tabs. Replaces the standalone Deprecations entry; its old settings
@@ -531,6 +517,10 @@ export const navSections: NavSection[] = [
       // D4 (v0.116.0 sweep): the page existed (routes/admin/monitorConversion.ts,
       // platform-admin-gated) with no nav entry to reach it.
       { name: 'Monitor Conversion', labelKey: 'nav.monitorConversion', href: '/admin/monitor-conversion', icon: ArrowRightLeft, platformAdminOnly: true },
+      // #13604: switch a preview feature on for one partner.
+      { name: 'Preview Features', labelKey: 'nav.previewFeatures', href: '/admin/preview-features', icon: FlaskConical, platformAdminOnly: true },
+      // #14129: platform review of instance patch advisories (candidates, activate, withdraw).
+      { name: 'Patch Advisories', labelKey: 'nav.patchAdvisories', href: '/admin/patch-advisories', icon: ShieldAlert, platformAdminOnly: true },
     ],
   },
 ];
@@ -577,7 +567,8 @@ function saveExpandedSections(state: Record<string, boolean>) {
 // flag cannot cause a hydration mismatch. The old 'sidebar-recent-devices'
 // preference is deliberately not migrated.
 export const RECENT_EXPANDED_KEY = 'sidebar-recent';
-const TICKETS_PATH = '/tickets';
+/** The dashboard card and the command palette show the longer list. */
+const MAX_SIDEBAR_RECENT = 5;
 
 function readRecentExpanded(): boolean {
   try {
@@ -593,7 +584,13 @@ function readRecentExpanded(): boolean {
 const allNavItems: NavItem[] = [
   ...topLevelNav,
   ...navSections.flatMap((s) => s.items),
+  ...footerNav,
 ];
+
+// Pages whose AREA carries the module gate: a pin of one obeys it too.
+const moduleSectionHrefs: ReadonlySet<string> = new Set(
+  navSections.filter((s) => s.requiresModule === 'service_management').flatMap((s) => s.items.map((i) => i.href)),
+);
 
 // Path aliases (highlight a different nav item for certain paths)
 const pathAliases: Record<string, string> = {
@@ -605,12 +602,8 @@ const pathAliases: Record<string, string> = {
   // that write them, so the roster entry stays lit (and the AI section open).
   '/ai-agents/fix-memory': '/settings/ai-agents',
   '/ai-agents/fleet-design': '/settings/ai-agents',
-  // #10135: the AI settings screens are cards on the Settings → AI hub, so the
-  // hub's sidebar link stays lit on them (and on their detail pages).
-  '/settings/ai-usage': '/settings/ai',
-  '/settings/ai-script-authoring': '/settings/ai',
-  '/settings/tool-sources': '/settings/ai',
-  '/settings/wisp-memory': '/settings/ai',
+  // The Integrations page is opened from its card on Settings.
+  '/integrations': '/settings',
 };
 
 // Exact alias first, then the alias of the nearest aliased ancestor path
@@ -636,6 +629,39 @@ function groupByHeading(items: NavItem[]): Array<{ heading?: NavHeadingId; items
 }
 
 // Determine which section a given href belongs to (for auto-expand)
+/**
+ * Each section's overview entry, by its path: an entry, not a `hub`, whose path
+ * is the parent of another entry's path in the same section (Security →
+ * Overview at `/security`, beside `/security/scans`). It is lit on its own path
+ * only, so a page under it with no entry of its own (`/security/encryption`)
+ * lights no entry; `sectionForPath` still opens its section (#14388). Any other
+ * entry keeps matching its child paths (a device record lights Devices).
+ */
+const hrefPath = (href: string): string => href.split('#')[0]!;
+export const sectionOverviewPaths: ReadonlyMap<string, string> = new Map(
+  navSections.flatMap((section) => {
+    const paths = section.items.map((item) => hrefPath(item.href));
+    return section.items
+      .filter((item) => !item.hub)
+      .map((item) => hrefPath(item.href))
+      .filter((path) => path !== '/' && paths.some((other) => other.startsWith(`${path}/`)))
+      .map((path) => [path, section.id] as const);
+  }),
+);
+
+/** The section whose overview entry is the nearest parent of `path`, when no entry matches it. */
+function sectionForPath(path: string): string | null {
+  let best: string | null = null;
+  let bestLen = -1;
+  for (const [overview, sectionId] of sectionOverviewPaths) {
+    if (path.startsWith(`${overview}/`) && overview.length > bestLen) {
+      best = sectionId;
+      bestLen = overview.length;
+    }
+  }
+  return best;
+}
+
 function sectionForHref(href: string): string | null {
   for (const section of navSections) {
     for (const item of section.items) {
@@ -678,9 +704,8 @@ function useDeletionRequestsBadge(enabled: boolean): number | undefined {
   return count;
 }
 
-// Warn once per session when the approvals badge fetch fails. The badge only
-// hides itself on failure, so without a trace the failure is invisible — but
-// the 30s poll means warning every time would spam the console.
+// Warn once per session when the approvals badge fetch fails: the 30s poll
+// means warning every time would spam the console.
 let approvalsBadgeFailureWarned = false;
 function warnApprovalsBadgeFailureOnce(detail: unknown): void {
   if (approvalsBadgeFailureWarned) return;
@@ -688,28 +713,34 @@ function warnApprovalsBadgeFailureOnce(detail: unknown): void {
   console.warn('[sidebar] pending-approvals badge fetch failed', detail);
 }
 
-function usePendingApprovalsBadge(): number | undefined {
+/**
+ * `failed`: the last read did not work and no count above zero is on screen, so
+ * the menu must not look like nothing waits. A 4xx is not a failure: the user
+ * or the server has no such count.
+ */
+function usePendingApprovalsBadge(): { count: number | undefined; failed: boolean } {
   const [count, setCount] = useState<number | undefined>(undefined);
+  const [lastReadFailed, setLastReadFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
         const response = await fetchWithAuth('/approvals/pending/count');
-        if (!response.ok) return;
-        let data: unknown;
-        try {
-          data = await response.json();
-        } catch (err) {
-          // Malformed body: keep the previously shown count. Coercing a parse
-          // failure to 0 would affirmatively claim "nothing pending".
-          warnApprovalsBadgeFailureOnce(err);
+        if (!response.ok) {
+          if (response.status >= 500) throw new Error(`HTTP ${response.status}`);
+          if (!cancelled) setLastReadFailed(false);
           return;
         }
+        // A malformed body throws: keep the previously shown count. Coercing a
+        // parse failure to 0 would affirmatively claim "nothing pending".
+        const data: unknown = await response.json();
         const nextCount = (data as { count?: unknown } | null | undefined)?.count;
-        if (!cancelled) setCount(typeof nextCount === 'number' ? nextCount : 0);
+        if (cancelled) return;
+        setCount(typeof nextCount === 'number' ? nextCount : 0);
+        setLastReadFailed(false);
       } catch (err) {
-        // The inbox remains reachable; a badge fetch failure only hides its count.
         warnApprovalsBadgeFailureOnce(err);
+        if (!cancelled) setLastReadFailed(true);
       }
     };
     void load();
@@ -719,7 +750,7 @@ function usePendingApprovalsBadge(): number | undefined {
       window.clearInterval(interval);
     };
   }, []);
-  return count;
+  return { count, failed: lastReadFailed && !count };
 }
 
 export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps) {
@@ -739,7 +770,6 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     });
   }, []);
   const currentPath = useCurrentPath(initialPath);
-  const currentHash = useCurrentHash();
   const navScrollRef = useSidebarScrollPersist();
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const storedPermissions = useAuthStore((s) => s.user?.permissions);
@@ -771,7 +801,13 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           label: 'Extensions',
           labelKey: 'nav.sectionExtensions',
           icon: Puzzle,
-          items: extensionNavLinks.map((link) => ({ name: link.name, href: link.href, icon: Puzzle })),
+          feature: 'extensions',
+          items: extensionNavLinks.map((link) => ({
+            name: link.name,
+            href: link.href,
+            icon: Puzzle,
+            feature: extensionNavFeature(link.href.split('/')[2]),
+          })),
         }
       : null;
 
@@ -787,6 +823,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
 
   const [brandName, setBrandName] = useState<string | null>(null);
   const [brandLogoUrl, setBrandLogoUrl] = useState<string | null>(null);
+  // Until the partner answers, the Breeze name would flash and then change.
+  const [brandAnswered, setBrandAnswered] = useState(false);
+  const brandPending = !hydrated
+    || (jwtScope === 'partner' ? !brandAnswered : jwtScope === null && accessToken === null);
   const [aiForOfficeEnabled, setAiForOfficeEnabled] = useState(false);
   // #10135: 'unknown' until /orgs/partners/me answers (or for a non-partner
   // token, which never asks). Only a real 'off' answer locks the Wisp entry, so
@@ -799,7 +839,17 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   const { enabled: toolSourcesEnabled } = useToolSourcesGate();
   const { enabled: flowsEnabled } = useFlowsGate();
   const { enabled: preAssignmentEnabled } = usePreAssignmentGate();
+  // #8318 §9: a technician sees the holding area only while the partner's
+  // technician triage is on, which only GET /pre-assignment/access knows.
+  const holdingAreaTriage = useHoldingAreaTriage(
+    preAssignmentEnabled
+      && jwtScope === 'partner'
+      && canManagePartnerWide === false
+      && hasPermission(permissions, 'devices', 'write'),
+  );
   const { enabled: aiOperatorTasksEnabled } = useAiOperatorTasksGate();
+  // Hidden features the server previews (/config, loaded by the gates above).
+  const previewFeatures = usePreviewFeatures();
   // #5075 W04 — persisted, so the first paint after a reload already has the
   // right sections; the /orgs/partners/me effect below refreshes it.
   const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
@@ -874,7 +924,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       })
       .catch((err) => {
         console.warn('[Sidebar] Failed to fetch partner branding:', err);
-      });
+      })
+      .finally(() => { if (!cancelled) setBrandAnswered(true); });
     return () => { cancelled = true; };
   }, [jwtScope]);
 
@@ -1011,53 +1062,76 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // link highlights correctly while it's active.
   const resolvedPath = resolvePathAlias(currentPath);
   const recentEntries = useMemo(
-    () => selectRecentEntries({ devices: recentDevices, pages: recentPages }, resolvedPath),
+    () => selectRecentEntries({ devices: recentDevices, pages: recentPages }, resolvedPath, MAX_SIDEBAR_RECENT),
     [recentDevices, recentPages, resolvedPath],
   );
   const activeHref = useMemo(() => {
     let best: string | null = null;
     let bestLen = -1;
-    // Typed ticket entries share `/tickets` with plain Tickets: match on the
-    // parsed hash type (never the href string — the hash also carries the
-    // selection and sort), so exactly one of them is active.
-    const hashType = ticketTypeFromHash(currentHash);
     const candidates = extensionsSection ? [...allNavItems, ...extensionsSection.items] : allNavItems;
     for (const item of candidates) {
-      const hrefPath = item.href.split('#')[0];
+      const itemPath = hrefPath(item.href);
       let matches: boolean;
       if (item.activePaths) {
         matches = item.activePaths.some((p) => resolvedPath === p || resolvedPath.startsWith(p + '/'));
-      } else if (item.ticketType) {
-        matches = resolvedPath === hrefPath && hashType === item.ticketType;
-      } else if (hrefPath === TICKETS_PATH) {
-        matches = resolvedPath === TICKETS_PATH ? hashType === null : resolvedPath.startsWith(TICKETS_PATH + '/');
-      } else if (hrefPath === '/') {
-        matches = resolvedPath === '/';
+      } else if (itemPath === '/' || sectionOverviewPaths.has(itemPath)) {
+        // The home page, and a section's overview entry, are lit on their own path only.
+        matches = resolvedPath === itemPath;
       } else {
-        matches = resolvedPath === hrefPath || resolvedPath.startsWith(hrefPath + '/');
+        matches = resolvedPath === itemPath || resolvedPath.startsWith(itemPath + '/');
       }
       const matchLen = item.activePaths
         ? Math.max(...item.activePaths.map((p) => p.length))
-        : hrefPath.length;
+        : itemPath.length;
       if (matches && matchLen > bestLen) {
         best = item.href;
         bestLen = matchLen;
       }
     }
     return best;
-  }, [resolvedPath, currentHash, extensionsSection]);
+  }, [resolvedPath, extensionsSection]);
 
   // Auto-expand: the section containing the active page should be expanded.
   // Falls back to the extensions section (not covered by the static
-  // `sectionForHref`) when the active href belongs to it.
+  // `sectionForHref`) when the active href belongs to it. A page with no entry
+  // under a section's overview opens that section (#14388).
   const activeSectionId = activeHref
     ? (sectionForHref(activeHref)
         ?? (extensionsSection && extensionsSection.items.some((item) => item.href === activeHref)
           ? extensionsSection.id
           : null))
-    : null;
+    : sectionForPath(resolvedPath);
+
+  // --- Pinned pages ---------------------------------------------------------
+  const { list: pins, untouched: pinsUntouched, setPinned } = useNavPins(hydrated);
+  const pinnableItems = useMemo(
+    () => new Map([...navSections, ...(extensionsSection ? [extensionsSection] : [])]
+      .flatMap((section) => section.items)
+      .map((item) => [item.href, item] as const)),
+    [extensionsSection],
+  );
+  const activeIsPinned = activeHref !== null && pins.includes(activeHref);
+  const togglePin = (href: string) => {
+    if (href === activeHref && !activeIsPinned) setHeldOpen(activeSectionId);
+    setPinned(href, !pins.includes(href));
+  };
+  // The row goes away with its button: the focus moves to the pin that takes
+  // its place, or to the group, and never back to the top of the page.
+  const unpinRow = (button: HTMLElement, href: string) => {
+    const group = button.closest<HTMLElement>('[role="group"]');
+    const place = group ? Array.from(group.querySelectorAll('button')).indexOf(button as HTMLButtonElement) : -1;
+    flushSync(() => togglePin(href));
+    const left = group?.querySelectorAll('button') ?? [];
+    (left[Math.min(place, left.length - 1)] ?? group)?.focus();
+  };
 
   // --- Expanded sections state (with auto-expand for active page) ----------
+  // A pinned page is already in view with its own highlight: its area stays
+  // shut on the next visit. Pinning the page itself must not shut the area
+  // under the pointer, so the area is held open until the user moves on.
+  const [heldOpen, setHeldOpen] = useState<string | null>(null);
+  useEffect(() => { setHeldOpen(null); }, [resolvedPath]);
+  const autoOpenSectionId = activeIsPinned && heldOpen !== activeSectionId ? null : activeSectionId;
   // Start empty to match server render; hydrate from localStorage in effect
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
 
@@ -1069,27 +1143,28 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   const toggleSection = useCallback((sectionId: string) => {
     setExpandedSections((prev) => {
       // Determine current effective state: explicit toggle takes precedence, then auto-expand
-      const currentlyExpanded = sectionId in prev ? prev[sectionId] : sectionId === activeSectionId;
+      const currentlyExpanded = sectionId in prev ? prev[sectionId] : sectionId === autoOpenSectionId;
       const next = { ...prev, [sectionId]: !currentlyExpanded };
       saveExpandedSections(next);
       return next;
     });
-  }, [activeSectionId]);
+  }, [autoOpenSectionId]);
 
-  // Collapse every section except the one holding the active page, which stays
-  // open so the user never loses sight of where they are. Writes an explicit
-  // flag for every section so auto-expand can't silently re-open a sibling.
+  // Collapse every section except the one that shows the active page, so the
+  // user never loses sight of where they are; a pinned page is in view without
+  // its section. Writes an explicit flag for every section so auto-expand can't
+  // silently re-open a sibling.
   const collapseAllExceptActive = useCallback(() => {
     const next: Record<string, boolean> = {};
     for (const section of navSections) {
-      next[section.id] = section.id === activeSectionId;
+      next[section.id] = section.id === autoOpenSectionId;
     }
     if (extensionsSection) {
-      next[extensionsSection.id] = extensionsSection.id === activeSectionId;
+      next[extensionsSection.id] = extensionsSection.id === autoOpenSectionId;
     }
     setExpandedSections(next);
     saveExpandedSections(next);
-  }, [activeSectionId, extensionsSection]);
+  }, [autoOpenSectionId, extensionsSection]);
 
   // --- Sidebar mode cycling ------------------------------------------------
   // Reads refs (not state) so the one-time window listener below never goes
@@ -1118,11 +1193,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     // If user has explicitly toggled this section, respect that
     if (sectionId in expandedSections) return expandedSections[sectionId];
     // Otherwise auto-expand if it contains the active page
-    return sectionId === activeSectionId;
-  }, [expandedSections, activeSectionId]);
+    return sectionId === autoOpenSectionId;
+  }, [expandedSections, autoOpenSectionId]);
 
   const deletionRequestsCount = useDeletionRequestsBadge(isPlatformAdmin);
-  const pendingApprovalsCount = usePendingApprovalsBadge();
+  const { count: pendingApprovalsCount, failed: approvalsCountFailed } = usePendingApprovalsBadge();
 
   // --- Render a single nav item -------------------------------------------
   // Whether a nav item passes all visibility gates (feature flag, platform
@@ -1142,38 +1217,52 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     wispEnabled,
     serviceManagementMode,
     canManagePartnerWide,
+    holdingAreaTriage,
     // Extension names from the validated `/extensions/<name>/…` nav hrefs.
     loadedExtensions: extensionNavLinks.map((link) => link.href.split('/')[2]).filter(Boolean),
+    previewFeatures,
   };
   const isNavItemVisible = (item: NavItem): boolean => {
     if (item.requiresAiOperatorTasks && !aiOperatorTasksEnabled) return false;
     if (!isNavGateVisible(item, navGateContext)) return false;
-    // #10135: a settings hub link (Settings → AI) never leads to an empty page —
-    // it shows only while one of the hub's cards passes the same gates.
-    if (item.hubGroup) {
-      // The hub has no permission of its own, so keep it hidden until the
-      // permission set is known (like every permission-gated item) rather than
-      // flashing it on the server render for users who can open none of it.
-      if (permissions === undefined) return false;
-      return SETTINGS_CATALOG.some(
-        (entry) => entry.group === item.hubGroup && !entry.sidebarOnly && isNavGateVisible(entry, navGateContext),
-      );
-    }
     return true;
   };
 
-  const renderNavItem = (item: NavItem, surface: NavSurface = 'sidebar') => {
+  const { counts, failed: countsFailed } = useNavCounts(
+    topLevelNav.some((item) => (item.badgeKind === 'alerts' || item.badgeKind === 'tickets') && isNavItemVisible(item)),
+    currentPath,
+  );
+  /** The number beside a page, what it counts, and whether it could not be read. */
+  const badgeOf = (kind: NavItem['badgeKind']): { count?: number; label?: string; unknown?: string | false } => {
+    const badge = (count: number | undefined, label: (value: { count: number; shown: string }) => string, unknown?: string | false) =>
+      ({ count, label: count === undefined ? undefined : label({ count, shown: count > 99 ? '99+' : String(count) }), unknown });
+    switch (kind) {
+      case 'deletion-requests': return badge(deletionRequestsCount ?? undefined, ({ count }) => `${count} pending`);
+      case 'approvals': return badge(pendingApprovalsCount ?? undefined, ({ count }) => t('nav.pendingApprovals', { count }), approvalsCountFailed && t('layout.sidebar.approvalsUnknown'));
+      case 'alerts': return badge(counts.alerts, (value) => t('nav.activeAlerts', value), countsFailed && !counts.alerts && t('layout.sidebar.alertsUnknown'));
+      case 'tickets': return badge(counts.tickets, (value) => t('nav.myOpenTickets', value), countsFailed && !counts.tickets && t('layout.sidebar.ticketsUnknown'));
+      default: return {};
+    }
+  };
+
+  // The user's pins, in the order they were added, without those there is
+  // nothing to show for: no permission, a module that is off, an extension that
+  // is not loaded. Only what the user can see (and unpin) counts for the limit.
+  const isPinVisible = (item: NavItem): boolean =>
+    isNavItemVisible(item) && !(serviceManagementMode !== 'native' && moduleSectionHrefs.has(item.href));
+  const pinnedItems = pins.map((href) => pinnableItems.get(href)).filter((item): item is NavItem => !!item && isPinVisible(item));
+
+  const renderNavItem = (item: NavItem, surface: NavSurface = 'sidebar', placement: NavPlacement = 'main') => {
     if (!isNavItemVisible(item)) return null;
     const isActive = item.href === activeHref;
+    // The pinned link carries the highlight of a page that is in both places.
+    const isFilled = isActive && !(placement === 'section' && activeIsPinned);
     const linkHref = navItemHref(item, flowsEnabled);
     const labels = surface === 'sidebar' ? showLabels : true;
-    const badgeCount =
-      item.badgeKind === 'deletion-requests'
-        ? deletionRequestsCount
-        : item.badgeKind === 'approvals'
-          ? pendingApprovalsCount
-          : undefined;
-    const showBadge = typeof badgeCount === 'number' && badgeCount > 0;
+    const { count: badgeCount, label: badgeLabel, unknown: countFailed } = badgeOf(item.badgeKind);
+    const showBadge = badgeCount !== undefined && badgeCount > 0;
+    // Work that is there anyway, not a decision someone waits for: no color, no dot.
+    const isQuietBadge = item.badgeKind === 'alerts' || item.badgeKind === 'tickets';
     const label = item.labelKey ? t(/* i18n-dynamic */ item.labelKey, { defaultValue: item.name }) : item.name;
     // #10135 (Review Focus 1): Wisp is never hidden and never plain chat — when
     // the server has it off the entry stays, locked, with the reason. The link
@@ -1182,36 +1271,59 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     // #12310: the icon rail has no room for the Preview tag, so its tooltip and
     // accessible name carry it.
     const railLabel = item.previewTag ? `${label} (${t('nav.previewTag')})` : label;
-    return (
+    const railTitle = isQuietBadge && showBadge ? `${railLabel}: ${badgeLabel}` : railLabel;
+    const isPinned = pins.includes(item.href);
+    const pinsFull = !isPinned && pinnedItems.length >= MAX_NAV_PINS;
+    const canPin = labels && surface !== 'flyout' && (placement === 'section' || placement === 'pinned');
+    const pinLabel = pinsFull
+      ? t('layout.sidebar.pinsFull', { count: MAX_NAV_PINS })
+      : isPinned
+        ? t('layout.sidebar.unpinPage', { page: label })
+        : t('layout.sidebar.pinPage', { page: label });
+    const link = (
       <a
-        data-testid={lockedReason ? 'nav-wisp-locked' : (item.testId ?? (item.href === '/billing/autopay' ? 'autopay-nav' : undefined))}
+        // A pinned copy has no test id of its own: the hook names the entry in its area.
+        data-testid={placement === 'pinned' ? undefined : lockedReason ? 'nav-wisp-locked' : (item.testId ?? (item.href === '/billing/autopay' ? 'autopay-nav' : undefined))}
         key={item.name}
         href={linkHref}
         aria-current={isActive ? 'page' : undefined}
-        title={lockedReason ?? (labels ? undefined : railLabel)}
-        onClick={(event) => {
-          if (surface === 'mobile') closeMobileMenu();
-          // `/tickets#type=<t>` while already on /tickets: Astro's router would
-          // pushState it silently (no hashchange), leaving TicketsPage's
-          // useHashState filter stale (#8682 sweep). Cross-page clicks fall
-          // through to the router untouched.
-          claimSamePageHashClick(event, linkHref);
-        }}
+        title={lockedReason ?? (labels ? undefined : railTitle)}
+        // A name that does not fit is given in full; one that fits needs no tooltip.
+        onMouseEnter={labels && !lockedReason ? (event) => {
+          const text = event.currentTarget.querySelector('[data-nav-label]');
+          if (text && text.scrollWidth > text.clientWidth) event.currentTarget.title = label;
+          else event.currentTarget.removeAttribute('title');
+        } : undefined}
+        onClick={surface === 'mobile' ? () => closeMobileMenu() : undefined}
+        data-nav-row={placement === 'section' ? 'page' : 'main'}
         className={cn(
-          'flex items-center gap-3 rounded-md py-2 text-sm font-medium transition-colors',
+          'relative flex min-w-0 flex-1 items-center gap-3 rounded-md text-[13px]/5 transition-colors',
+          // Inside the row: an open area clips an outline drawn outside it.
+          'focus-visible:-outline-offset-2',
+          placement === 'section' ? 'py-[5px]' : 'py-2',
+          // Three weights of text carry the menu: areas 600, daily pages 500,
+          // the pages inside an area 400.
+          placement !== 'section' || isActive ? 'font-medium' : 'font-normal',
+          // Without hover the pin is always drawn, so it gets room of its own.
+          canPin && '[@media(hover:none)]:pr-10',
           // Icon rail: no horizontal padding, center the icon in the full row so
           // the highlight box and icon share the rail's centre line regardless
           // of the available width.
           labels ? 'px-3' : 'justify-center',
-          isActive
-            ? 'bg-primary text-primary-foreground'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          // Pages inside an area line up under its name; only areas and daily
+          // pages carry an icon.
+          placement === 'section' && surface !== 'flyout' && 'pl-11',
+          isFilled
+            ? 'bg-primary text-primary-foreground focus-visible:outline-primary-foreground'
+            : isActive
+              ? 'bg-muted text-foreground'
+              : 'text-foreground hover:bg-muted'
         )}
       >
-        <item.icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+        {placement !== 'section' && <item.icon className={cn('shrink-0', labels ? ROW_ICON : 'h-5 w-5', !isFilled && 'text-muted-foreground')} aria-hidden="true" />}
         {/* The icon rail still names every link: the tooltip (`title`) is not
             reliably announced, and is absent on touch. */}
-        {labels ? <span className="truncate flex-1">{label}</span> : <span className="sr-only">{railLabel}</span>}
+        {labels ? <span data-nav-label="" className="truncate flex-1">{label}</span> : <span className="sr-only">{railTitle}</span>}
         {/* #12310: `currentColor` keeps the tag legible on the active (primary) row too. */}
         {item.previewTag && labels && (
           <span
@@ -1227,19 +1339,80 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             <span className="sr-only">{lockedReason}</span>
           </>
         )}
+        {item.feature && (
+          <span
+            className={cn(
+              'contents',
+              !isFilled && 'text-muted-foreground',
+              // The pin takes this place while it shows; the name keeps "(Beta)".
+              canPin && 'group-hover/nav:[&_[aria-hidden]]:opacity-0 group-has-[button:focus-visible]/nav:[&_[aria-hidden]]:opacity-0',
+            )}
+          >
+            <MaturityBadge feature={item.feature} variant="nav" iconRail={!labels} />
+          </span>
+        )}
         {labels && showBadge && (
           <span
-            className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500/20 px-1.5 chart-legend-xs font-semibold text-amber-800 dark:bg-amber-500/30 dark:text-amber-200"
-            aria-label={
-              item.badgeKind === 'approvals'
-                ? t('nav.pendingApprovals', { count: badgeCount })
-                : `${badgeCount} pending`
-            }
+            className={cn(
+              'inline-flex h-5 min-w-5 items-center justify-center text-xs tabular-nums',
+              isQuietBadge ? 'font-medium' : 'rounded-full px-1.5 font-semibold',
+              isQuietBadge
+                ? (isFilled ? 'text-primary-foreground' : 'text-muted-foreground')
+                : (isFilled ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-warning/15 text-warning-ink'),
+            )}
+            aria-label={badgeLabel}
+            title={isQuietBadge ? badgeLabel : undefined}
           >
-            {badgeCount! > 99 ? '99+' : badgeCount}
+            {badgeCount > 99 ? '99+' : badgeCount}
+          </span>
+        )}
+        {countFailed && (
+          <span
+            role="img"
+            aria-label={countFailed}
+            title={countFailed}
+            className={cn(
+              'flex shrink-0',
+              labels ? 'h-5 w-5 items-center justify-center' : 'absolute right-1.5 top-0.5 rounded-full bg-card',
+              isFilled && labels ? 'text-primary-foreground' : 'text-muted-foreground',
+            )}
+          >
+            <CircleAlert className={labels ? 'h-4 w-4' : 'h-3.5 w-3.5'} aria-hidden="true" />
+          </span>
+        )}
+        {/* The rail has no room for the number; a dot says something waits. A
+            quiet count is in the link's name and tooltip only. */}
+        {!labels && showBadge && !isQuietBadge && (
+          <span
+            data-testid={`nav-rail-badge-${item.badgeKind}`}
+            className="absolute right-2 top-1 h-2.5 w-2.5 rounded-full border-2 border-card bg-warning-strong"
+          >
+            <span className="sr-only">{badgeLabel}</span>
           </span>
         )}
       </a>
+    );
+    if (!canPin) return link;
+    return (
+      <div key={item.name} className="group/nav relative flex">
+        {link}
+        <button
+          type="button"
+          onClick={(event) => (placement === 'pinned' ? unpinRow(event.currentTarget, item.href) : togglePin(item.href))}
+          disabled={pinsFull}
+          aria-label={pinLabel}
+          title={pinLabel}
+          className={cn(
+            'absolute right-px top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md bg-muted text-muted-foreground transition-opacity hover:text-foreground focus-visible:-outline-offset-2 disabled:cursor-not-allowed',
+            // Shown on hover and keyboard focus; always where there is no hover.
+            'opacity-0 focus-visible:opacity-100 group-hover/nav:opacity-100 [@media(hover:none)]:opacity-100',
+          )}
+        >
+          {isPinned
+            ? <PinOff className="h-3.5 w-3.5" aria-hidden="true" />
+            : <Pin className="h-3.5 w-3.5" aria-hidden="true" />}
+        </button>
+      </div>
     );
   };
 
@@ -1259,19 +1432,21 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           aria-expanded={recentExpanded}
           aria-label={toggleLabel}
           title={toggleLabel}
-          className="flex items-center justify-between w-full px-2 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-          style={{ fontSize: '12px' }}
+          className="group/recent flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-4 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:-outline-offset-2"
         >
           <span>{t('layout.sidebar.recent')}</span>
           <ChevronDown
             className={cn(
-              'h-3.5 w-3.5 transition-transform duration-200',
-              recentExpanded ? 'rotate-0' : '-rotate-90'
+              'h-3.5 w-3.5 transition-[transform,opacity] duration-200',
+              // Quiet while open, like the Pinned heading above it.
+              recentExpanded
+                ? 'rotate-0 opacity-0 group-hover/recent:opacity-100 group-focus-visible/recent:opacity-100 [@media(hover:none)]:opacity-100'
+                : '-rotate-90'
             )}
           />
         </button>
         {recentExpanded && (
-          <ul data-testid="sidebar-recent" aria-label={t('layout.sidebar.recent')} className="mt-0.5 space-y-0.5">
+          <ul data-testid="sidebar-recent" aria-label={t('layout.sidebar.recent')} className="space-y-px">
             {recentEntries.map((entry) => {
               const Icon = RECENT_ENTRY_ICONS[entry.kind];
               return (
@@ -1280,9 +1455,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
                     href={entry.href}
                     title={entry.label}
                     onClick={forMobileOverlay ? () => closeMobileMenu() : undefined}
-                    className="flex items-center gap-2 rounded-md py-1.5 pl-3 pr-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    data-nav-row="recent"
+                    className="flex items-center gap-3 rounded-md px-3 py-1 text-[13px]/5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:-outline-offset-2"
                   >
-                    <Icon className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                    {/* Same 20px column as the menu icons, so the names line up. */}
+                    <Icon className="mx-[3px] h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span className="truncate">{entry.label}</span>
                   </a>
                 </li>
@@ -1294,22 +1471,59 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     );
   };
 
-  // Top-level items, with the Recent group directly under Dashboard.
-  const renderTopLevelNav = (forMobileOverlay = false) =>
-    topLevelNav.map((item) => (
-      <Fragment key={item.name}>
-        {renderNavItem(item, forMobileOverlay ? 'mobile' : 'sidebar')}
-        {item.href === '/' && renderRecentGroup(forMobileOverlay)}
-      </Fragment>
-    ));
+  const renderPinned = (surface: 'sidebar' | 'mobile') => {
+    const labels = surface === 'mobile' || showLabels;
+    // Until the user's first pin or unpin, and whenever the list is empty, one
+    // line says how the group is filled. Not for a user with no page to pin.
+    const showHint = labels && (pinsUntouched || pinnedItems.length === 0) && [...pinnableItems.values()].some(isPinVisible);
+    if (pinnedItems.length === 0 && !showHint) return null;
+    return (
+      <div data-testid="sidebar-pinned" role="group" tabIndex={-1} aria-label={t('layout.sidebar.pinned')} className="space-y-px focus:outline-none">
+        {labels
+          ? <div aria-hidden="true" className="px-3 pb-1 pt-4 text-xs font-semibold text-muted-foreground">{t('layout.sidebar.pinned')}</div>
+          : <div className="my-2 border-t" />}
+        {pinnedItems.map((item) => renderNavItem(item, surface, 'pinned'))}
+        {showHint && <p className="text-pretty px-3 pt-1 text-xs text-muted-foreground">{t('layout.sidebar.pinHint')}</p>}
+      </div>
+    );
+  };
+
+  // The whole menu above the footer, for the desktop sidebar and the mobile drawer.
+  const renderMenu = (forMobileOverlay = false) => {
+    const surface = forMobileOverlay ? 'mobile' : 'sidebar';
+    return (
+      <>
+        {topLevelNav.map((item) => renderNavItem(item, surface))}
+        {renderPinned(surface)}
+        {/* Above the areas, so an open area never pushes it out of view. */}
+        {renderRecentGroup(forMobileOverlay)}
+        <div className="my-2 border-t" />
+        {navSections.map((section) => renderCollapsibleSection(section, forMobileOverlay))}
+        {extensionsSection && renderCollapsibleSection(extensionsSection, forMobileOverlay)}
+      </>
+    );
+  };
 
   // --- A section's links, grouped under their headings ----------------------
   const renderSectionItems = (section: NavSection, surface: NavSurface) =>
-    groupByHeading(section.items).map((run) => {
-      if (!run.heading) return run.items.map((item) => renderNavItem(item, surface));
-      // A heading over nothing is noise (Review Focus 3): drop it
-      // when every member is hidden by its gates.
-      if (!run.items.some(isNavItemVisible)) return null;
+    groupByHeading(section.items.filter(isNavItemVisible)).map((run, index) => {
+      // Each group hangs on its own line, under the area's icon. The line stops
+      // at a heading, which stands out at the edge like Pinned and Recent.
+      const pages = (
+        <div
+          data-nav-line=""
+          className={cn(
+            'space-y-px',
+            surface !== 'flyout' && 'relative before:absolute before:inset-y-0.5 before:left-[22px] before:w-px before:bg-border',
+          )}
+        >
+          {run.items.map((item) => renderNavItem(item, surface, 'section'))}
+        </div>
+      );
+      if (!run.heading) {
+        // Clear of the group above, so these do not read as part of it.
+        return <div key={`run:${index}`} className={cn(index > 0 && 'pt-4')}>{pages}</div>;
+      }
       const heading = section.headings?.[run.heading];
       const headingId = `nav-heading-${section.id}-${run.heading}${surface === 'sidebar' ? '' : `-${surface}`}`;
       return (
@@ -1317,30 +1531,29 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           <div
             id={headingId}
             data-testid={`nav-heading-${run.heading}`}
-            className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground/80"
+            className={cn('px-3 pb-1 text-xs font-semibold text-muted-foreground', index > 0 ? 'pt-3.5' : 'pt-2')}
           >
             {heading
               ? t(/* i18n-dynamic */ heading.labelKey, { defaultValue: heading.label })
               : run.heading}
           </div>
-          <div className="ml-3 border-l pl-1">
-            {run.items.map((item) => renderNavItem(item, surface))}
-          </div>
+          {pages}
         </div>
       );
     });
 
   // --- Render a collapsible section ----------------------------------------
   const renderCollapsibleSection = (section: NavSection, forMobileOverlay = false) => {
-    // Hide the whole section (header + divider) when every item is filtered out
+    // Hide the whole area, header included, when every item is filtered out
     // by permissions/scope/flags — otherwise a permission-limited user sees an
     // empty group header that expands to nothing (#1629 follow-up).
-    // Section-level module gate first: a hidden module takes the header and the
-    // divider with it, not just the links.
+    // Section-level module gate first: a hidden module takes the header with it, not
+    // just the links.
     if (section.requiresModule === 'service_management' && serviceManagementMode !== 'native') return null;
     if (!section.items.some(isNavItemVisible)) return null;
 
     const expanded = isSectionExpanded(section.id);
+    const holdsOpenPage = !expanded && section.id === activeSectionId && !activeIsPinned;
     const labels = forMobileOverlay ? true : showLabels;
     const surface: NavSurface = forMobileOverlay ? 'mobile' : 'sidebar';
     const sectionLabel = section.labelKey
@@ -1349,14 +1562,14 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
 
     return (
       <div key={section.id} data-testid={`nav-section-${section.id}`}>
-        <div className="my-2 border-t" />
         {/* Icon rail: the section icon opens the section beside the sidebar. */}
         {!labels ? (
           <RailSectionFlyout
             sectionId={section.id}
-            label={sectionLabel}
+            // A section key is a Beta key: the rail trigger and the flyout heading carry it.
+            label={section.feature ? `${sectionLabel} (${t('pages:maturity.beta')})` : sectionLabel}
             icon={section.icon}
-            active={section.id === activeSectionId}
+            active={section.id === activeSectionId && !activeIsPinned}
             renderLinks={() => renderSectionItems(section, 'flyout')}
           />
         ) : (
@@ -1364,13 +1577,25 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             data-testid={`nav-section-toggle-${section.id}`}
             aria-expanded={expanded}
             onClick={() => toggleSection(section.id)}
-            className="flex items-center justify-between w-full px-2 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-            style={{ fontSize: '12px' }}
+            data-nav-row="main"
+            // The strongest text at rest, open or shut: a row that opens an area
+            // must not look like a row that opens a page.
+            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-[13px]/5 font-semibold text-foreground transition-colors hover:bg-muted focus-visible:-outline-offset-2"
           >
-            <span>{sectionLabel}</span>
+            <section.icon className={cn('shrink-0', ROW_ICON, !expanded && 'text-muted-foreground')} aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">{sectionLabel}</span>
+            {section.feature && (
+              <span className="contents text-muted-foreground"><MaturityBadge feature={section.feature} variant="nav" /></span>
+            )}
+            {/* A shut area still says that the open page is inside it. */}
+            {holdsOpenPage && (
+              <span data-testid={`nav-section-here-${section.id}`} className="h-2 w-2 shrink-0 rounded-full bg-primary">
+                <span className="sr-only">{t('layout.sidebar.containsCurrentPage')}</span>
+              </span>
+            )}
             <ChevronDown
               className={cn(
-                'h-3.5 w-3.5 transition-transform duration-200',
+                'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200',
                 expanded ? 'rotate-0' : '-rotate-90'
               )}
             />
@@ -1386,7 +1611,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             aria-hidden={!expanded}
             inert={!expanded || undefined}
           >
-            <div>{renderSectionItems(section, surface)}</div>
+            {/* The space is inside the clipped box: padding on the box itself would show while shut. */}
+            <div><div className="pb-2">{renderSectionItems(section, surface)}</div></div>
           </div>
         )}
         {/* In collapsed mode, show nothing for children */}
@@ -1440,9 +1666,16 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     >
       {sectionAnimCss}
 
-      <div className="flex h-16 items-center justify-between border-b px-4">
-        <BrandHeader logoUrl={brandLogoUrl} name={brandName} showLabel={showLabels} />
-        <div className="flex items-center gap-1">
+      <div
+        data-nav-brand=""
+        className={cn('flex h-16 shrink-0 items-center gap-2 border-b', showLabels ? 'justify-between px-4' : 'justify-center px-2')}
+      >
+        {/* The rail is too narrow for a readable logo: it keeps the toggle only. */}
+        {/* Hidden, not removed, so its size is known when the menu opens again. */}
+        <div className={cn('min-w-0 flex-1', showLabels ? 'flex' : 'hidden')}>
+          <BrandHeader logoUrl={brandLogoUrl} name={brandName} pending={brandPending} />
+        </div>
+        <div className="flex shrink-0 items-center">
           {/* Collapse every section except the active one. Only meaningful when
               section labels (and thus expandable groups) are shown. */}
           {showLabels && (
@@ -1473,20 +1706,26 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       {/* Stable gutter only with labels: it stops the labels shifting when a
           section expands and a scrollbar appears. In the 64px icon rail it
           would eat ~15px of a 48px content box on classic scrollbars, pushing
-          the icons off-centre (see Sidebar.collapsedrail.test.tsx). */}
+          the icons off-centre (see Sidebar.collapsedrail.test.tsx).
+          `relative` makes the nav the containing block of the sr-only labels
+          inside it, so they scroll and clip with it instead of extending the
+          app frame below the window (#14038). */}
       <nav
         ref={navScrollRef}
+        aria-label={t('layout.header.menu')}
         data-tour="sidebar-nav"
-        className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto p-2"
+        className="sidebar-nav relative flex-1 min-h-0 space-y-px overflow-y-auto p-2"
         style={{ scrollbarGutter: showLabels ? 'stable' : 'auto' }}
       >
-        {renderTopLevelNav()}
-        {navSections.map((section) => renderCollapsibleSection(section))}
-        {extensionsSection && renderCollapsibleSection(extensionsSection)}
+        {renderMenu()}
       </nav>
 
+      <div className="flex shrink-0 flex-col border-t p-2">
+        {footerNav.map((item) => renderNavItem(item))}
+      </div>
+
       {showLabels && (
-        <div className="border-t px-4 py-2 text-[11px] text-muted-foreground">
+        <div className="px-5 pb-3 text-xs text-muted-foreground">
           <p>
             Web <VersionSpan version={WEB_VERSION} latest={latestVersion} component="Web" />
             {apiVersion && apiVersion !== 'unavailable' && (
@@ -1530,9 +1769,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       >
         {sectionAnimCss}
 
-        <div className="flex h-16 items-center justify-between border-b px-4">
-          <BrandHeader logoUrl={brandLogoUrl} name={brandName} showLabel />
-          <div className="flex items-center gap-1">
+        <div data-nav-brand="" className="flex h-16 shrink-0 items-center justify-between gap-2 border-b px-4">
+          <BrandHeader logoUrl={brandLogoUrl} name={brandName} pending={brandPending} />
+          <div className="flex shrink-0 items-center">
             <button
               type="button"
               onClick={collapseAllExceptActive}
@@ -1554,10 +1793,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           </div>
         </div>
 
-        <nav className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto p-2">
-          {renderTopLevelNav(true)}
-          {navSections.map((section) => renderCollapsibleSection(section, true))}
-          {extensionsSection && renderCollapsibleSection(extensionsSection, true)}
+        <nav className="sidebar-nav flex-1 min-h-0 space-y-px overflow-y-auto p-2">
+          {renderMenu(true)}
+          <div className="my-2 border-t" />
+          {footerNav.map((item) => renderNavItem(item, 'mobile'))}
         </nav>
       </aside>
     </>
@@ -1600,7 +1839,7 @@ export function VersionSpan({
   if (cmp < 0) {
     return (
       <span
-        className="text-red-500/80"
+        className="font-medium text-warning-ink"
         title={`${component} ${version} — update available (latest ${latest})`}
       >
         {version}
@@ -1608,10 +1847,7 @@ export function VersionSpan({
     );
   }
   return (
-    <span
-      className="text-green-500/70"
-      title={`${component} ${version} — up to date`}
-    >
+    <span title={`${component} ${version} — up to date`}>
       {version}
     </span>
   );

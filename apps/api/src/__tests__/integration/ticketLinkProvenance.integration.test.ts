@@ -100,6 +100,17 @@ describe('breeze_tickets_link_provenance trigger', () => {
     expect(stamps(await readTicket(t.id))).toEqual({ source: 'unknown', by: null, at: null });
   });
 
+  runDb('replacing the device on an Assist ticket clears the Assist trust', async () => {
+    const f = await provenanceFixture();
+    const ticket = await insertTicket(f, { source: 'assist', deviceId: f.d1, deviceLinkSource: 'assist' });
+    expect(isTrustedDeviceLink(ticket)).toBe(true);
+    expect(ticket.requesterVerification).toBe('none');
+
+    const moved = await updateTicket(f, ticket.id, { deviceId: f.d2 });
+    expect(stamps(moved)).toEqual({ source: 'unknown', by: null, at: null });
+    expect(isTrustedDeviceLink(moved)).toBe(false);
+  });
+
   runDb('an alert link moved to another device by an unstamped write becomes unknown', async () => {
     const f = await provenanceFixture();
     const t = await insertTicket(f, { source: 'alert', deviceId: f.d1, deviceLinkSource: 'alert' });

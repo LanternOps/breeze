@@ -6,6 +6,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { m365Connections } from '../../db/schema';
 import { createOrganization, createPartner, createUser, reapplyOrgIdFkDeferrability } from './db-utils';
+import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -42,12 +43,9 @@ function migrationText(filename: string): string {
  * here does that; it is idempotent by construction.
  */
 async function replayGraphReadConsentMigration(): Promise<void> {
-  await getTestDb().execute(sql.raw(migrationText('2026-07-14-m365-customer-graph-read-consent.sql')));
-  await getTestDb().execute(sql.raw(migrationText('2026-07-22-m365-consent-sessions-actions-profile.sql')));
-  // 2026-07-14 also drops and re-adds m365_consent_sessions_phase_check /
-  // _phase_fields_check in their pre-identity-first form, which rejects every
-  // flow_version 2 row. Re-apply the identity-first migration (idempotent).
-  await getTestDb().execute(sql.raw(migrationText('2026-12-06-090000-m365-consent-identity-first.sql')));
+  // replayMigration() also re-applies every later migration that rewrites the
+  // same constraints (07-22, identity-first, v2-only, #13920).
+  await replayMigration('2026-07-14-m365-customer-graph-read-consent.sql');
   // 2026-07-14's unconditional DROP+ADD of m365_consent_sessions_connection_identity_fkey
   // carries no DEFERRABLE clause, so replaying it undoes the org-lifecycle branch's
   // deferrable-FK contract (migrations/2026-09-12-100001-org-lifecycle-foundations.sql

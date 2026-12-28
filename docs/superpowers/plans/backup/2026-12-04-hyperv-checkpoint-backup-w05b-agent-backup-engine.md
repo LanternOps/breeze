@@ -6,7 +6,7 @@ index: docs/superpowers/plans/backup/2026-12-04-hyperv-checkpoint-backup-overvie
 wave: W05b (agent part; W05a is the API part)
 wave_issue: LanternOps/breeze#13227
 depends_on: main (copies the W05a fixture verbatim)
-status: approved, revised after review (2026-12-04)
+status: approved, revised after review (2026-12-04); revised after the W06 lab (2026-12-05)
 tracking_issue: LanternOps/breeze#13125
 ---
 
@@ -346,7 +346,7 @@ On the lab Hyper-V host (nested; timing is not the point). Record each result in
 
 1. **Windows guest with SQL Server, running:** `success`; manifest `consistencyType: application`; SQL events 3197/3198 at the checkpoint time.
 2. **Linux guest with `hv_vss_daemon`:** `success`. **Linux guest without it:** `hyperv_checkpoint_consistency` naming the daemon.
-3. **VM with a user checkpoint chain of two** (spike A.7 shape: base ← user-A's disk ← user-B's disk): `success`; the manifest lists exactly **three** disk nodes for that drive (user-B's disk as the checkpoint's leaf, user-A's disk, the base), set via `BREEZE_LAB_HV_EXPECT_DISK_FILES`; the live AVHDX created by our checkpoint is not in the manifest; user-A and user-B and their files are untouched afterwards.
+3. **VM with a user checkpoint chain of two** (spike A.7 shape: base ← user-A's disk ← user-B's disk): `hyperv_checkpoint_unsupported:` naming the VM and its checkpoint count, raised by the probe before any checkpoint is taken; nothing is uploaded (no three-file upload); no checkpoint of ours is created; user-A and user-B and their files are untouched afterwards. Also check the backstops: a VM whose current disk chain contains a checkpoint disk file (`.avhdx` or `.avhd`) without a listed checkpoint (for example an unfinished merge) is refused by the probe, and a checkpoint created between probe and backup is refused by the upload plan. *Changed by W06 (2026-12-05):* this scenario first expected a successful three-file upload. The W06 lab showed that a snapshot of a VM with its own checkpoints cannot be restored (`Compare-VM` reports `40002: Missing Checkpoint present.`), so the checkpoint method now refuses such a VM at backup time. The probe counts `Get-VMSnapshot` (a required field) and the refusal copy is in the overview's failure-token table.
 4. **VM Off:** record the outcome (overview "not established").
 5. **Pass-through disk attached:** `hyperv_checkpoint_unsupported`, before any checkpoint.
 6. **Guard:** start with enough free space to pass the preflight; mid-upload fill the VM's disk volume with `fsutil file createnew` to below the floor → `staging_volume_low` naming that volume; then delete the fill file and confirm the merge completes and the message matches the outcome (deleted and merged, or still merging).

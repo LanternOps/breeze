@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import '@/lib/i18n';
-import type { AiOperatorMissingCapabilityDto, AiOperatorWorkflowDto } from '@breeze/shared';
+import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AiOperatorMissingCapabilityDto, type AiOperatorWorkflowDto } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -134,7 +134,7 @@ function AddAgentToolsAction({ capability, fallbackAgentId, onChanged }: {
         friendly: (code, _message, body) => {
           if (code === 'MFA_REQUIRED') return t('recipeLibrary.action.mfaRequired');
           if (code === 'AGENT_TOOL_ALLOWLIST_FULL') {
-            const limit = (body as { limit?: number } | undefined)?.limit ?? 300;
+            const limit = (body as { limit?: number } | undefined)?.limit ?? AI_AGENT_TOOL_ALLOWLIST_MAX;
             return t('recipeLibrary.action.allowlistFull', { limit });
           }
           return undefined;

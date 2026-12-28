@@ -751,3 +751,27 @@ describe('vendor update status at the install boundary', () => {
     expect(result.counts.install_state['device_oem_update_status.deleted']).toBe(1);
   });
 });
+
+describe('broken third-party installs at the install boundary (#14129)', () => {
+  it('drops the old install\'s broken-install records, keeps the outcome history, and leaves other devices alone', async () => {
+    const env = await setupTestEnvironment();
+    const target = await makeDevice(env);
+    const control = await makeDevice(env);
+    for (const deviceId of [target, control]) {
+      const [outcome] = await exec<{ id: string }>(sql`INSERT INTO patch_install_outcomes
+          (org_id, device_id, kind, command_id, reported_by_command_id, source, package_id, outcome, bound)
+        VALUES (${env.organization.id}::uuid, ${deviceId}::uuid, 'install', gen_random_uuid(), gen_random_uuid(),
+                'winget', 'Zoom.Zoom', 'missing', true)
+        RETURNING id`);
+      await exec(sql`INSERT INTO device_broken_installs (org_id, device_id, source, package_id, opened_outcome_id)
+        VALUES (${env.organization.id}::uuid, ${deviceId}::uuid, 'winget', 'Zoom.Zoom', ${outcome!.id}::uuid)`);
+    }
+    const result = await withSystemDbAccessContext(() => runInstallIncarnationBoundary({
+      deviceId: target, expectedIncarnation: 1, actorUserId: env.user.id,
+    }));
+    expect(await exec(sql`SELECT * FROM device_broken_installs WHERE device_id = ${target}::uuid`)).toHaveLength(0);
+    expect(await exec(sql`SELECT * FROM device_broken_installs WHERE device_id = ${control}::uuid`)).toHaveLength(1);
+    expect(await exec(sql`SELECT * FROM patch_install_outcomes WHERE device_id = ${target}::uuid`)).toHaveLength(1);
+    expect(result.counts.install_state['device_broken_installs.deleted']).toBe(1);
+  });
+});

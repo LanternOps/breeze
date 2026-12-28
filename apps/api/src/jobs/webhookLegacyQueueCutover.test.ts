@@ -1,13 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
-  lists: {} as Record<string, string[]>, reads: [] as Array<unknown[] | Error>,
+  lists: {} as Record<string, string[]>, strings: {} as Record<string, string>, reads: [] as Array<unknown[] | Error>,
   limit: vi.fn(), values: vi.fn(), conflict: vi.fn(), set: vi.fn(), returning: vi.fn(),
-  context: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
+  context: vi.fn(), enqueue: vi.fn(), capture: vi.fn(), selected: [] as Array<Record<string, unknown>>,
 }));
 vi.mock('../services/redis', () => ({ getRedisConnection: () => ({
   rpop: async (key: string) => mocks.lists[key]?.pop() ?? null,
+  get: async (key: string) => mocks.strings[key] ?? null,
+  set: async (key: string, value: string) => { mocks.strings[key] = value; return 'OK'; },
   llen: async (key: string) => mocks.lists[key]?.length ?? 0,
   exists: async (...keys: string[]) => keys.filter(key => (mocks.lists[key]?.length ?? 0) > 0).length,
   lmove: async (src: string, dst: string, from: string, to: string) => {
@@ -34,7 +38,7 @@ vi.mock('./webhookDeliveryQueue', () => ({ enqueueWebhookAttempt: mocks.enqueue 
 vi.mock('../db', () => ({
   withSystemDbAccessContext: mocks.context,
   db: {
-    select: () => ({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: mocks.limit }) }), where: () => ({ limit: mocks.limit }) }) }),
+    select: (fields: Record<string, unknown>) => (mocks.selected.push(fields), { from: () => ({ innerJoin: () => ({ where: () => ({ limit: mocks.limit }) }), where: () => ({ limit: mocks.limit }) }) }),
     update: () => ({ set: mocks.set }), insert: () => ({ values: mocks.values }),
   },
 }));
@@ -44,14 +48,15 @@ const now = new Date('2027-01-12T00:00:00Z');
 const id = '11111111-1111-4111-8111-111111111111';
 const webhookId = '22222222-2222-4222-8222-222222222222';
 const job = { id, webhookId, attempts: 2, nextRetryAt: new Date(+now + 30_000).toISOString(), event: { id: 'evt', type: 'device.online', payload: { deviceId: 'dev' }, metadata: { timestamp: '2027-01-11T00:00:00Z' } }, webhook: { url: 'https://legacy.example', secret: 'plaintext' } };
-const empty = { drained: 0, drainRowGone: 0, drainResolved: 0, dlqInserted: 0, dlqAlreadyPresent: 0, dlqWebhookGone: 0, malformed: 0, failed: 0, truncated: false };
+const empty = { drained: 0, drainRowGone: 0, drainResolved: 0, dlqAlreadyPresent: 0, dlqDropped: 0, malformed: 0, failed: 0, truncated: false };
 const queued = (entry: unknown) => { mocks.lists['breeze:webhooks:delivery'] = [JSON.stringify(entry)]; };
 const dead = (entry: unknown) => { mocks.lists['breeze:webhooks:dlq'] = [JSON.stringify(entry)]; };
-const row = (extra: object = {}) => ({ id, webhookId, status: 'pending', attempts: 0, approvalGeneration: 4, webhookGeneration: null, errorMessage: null, ...extra });
+const row = (extra: object = {}) => ({ id, webhookId, status: 'pending', attempts: 0, approvalGeneration: 4, webhookGeneration: null, errorMessage: null,
+  webhookEditedSinceRecorded: false, ...extra });
 describe('legacy webhook queue cutover', () => {
   beforeEach(() => {
     vi.clearAllMocks(); vi.useFakeTimers(); vi.setSystemTime(now);
-    mocks.lists = {}; mocks.reads.length = 0;
+    mocks.lists = {}; mocks.strings = {}; mocks.reads.length = 0;
     mocks.limit.mockImplementation(async () => { const next = mocks.reads.shift(); if (next instanceof Error) throw next; return next ?? []; });
     mocks.context.mockImplementation(async (fn: () => unknown) => fn());
     mocks.set.mockReturnValue({ where: () => ({ returning: mocks.returning }) });
@@ -70,14 +75,14 @@ describe('legacy webhook queue cutover', () => {
     expect(mocks.values).not.toHaveBeenCalled();
     expect(JSON.stringify([...mocks.enqueue.mock.calls, ...mocks.values.mock.calls, ...mocks.set.mock.calls.map(([values]) => Object.keys(values))])).not.toMatch(/url|secret|plaintext|legacy.example/);
   });
-  it('converts an old failed attempt to scheduled and keeps its future due time and generation', async () => {
-    queued({ ...job, generation: 2 }); mocks.reads.push([row({ status: 'failed', attempts: 2 })]);
+  it('converts an old failed attempt to scheduled and keeps its future due time, recording the current generation on a row without one', async () => {
+    queued(job); mocks.reads.push([row({ status: 'failed', attempts: 2 })]);
     expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, drained: 1 });
     expect(mocks.set).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'scheduled', nextRetryAt: new Date(job.nextRetryAt), webhookGeneration: expect.any(Object) }));
     const generation = new PgDialect().sqlToQuery(mocks.set.mock.calls[0]![0].webhookGeneration as SQL);
     expect(generation.sql).toContain('COALESCE(');
-    expect(generation.params).toEqual([2]);
-    expect(mocks.enqueue).toHaveBeenCalledExactlyOnceWith({ deliveryId: id, webhookId, generation: 2, attemptsMade: 2 }, new Date(job.nextRetryAt));
+    expect(generation.params).toEqual([4]);
+    expect(mocks.enqueue).toHaveBeenCalledExactlyOnceWith({ deliveryId: id, webhookId, generation: 4, attemptsMade: 2 }, new Date(job.nextRetryAt));
     expect(JSON.stringify(mocks.set.mock.calls.map(([values]) => Object.keys(values)))).not.toMatch(/url|secret/);
   });
   it('clamps an old retry due time to now', async () => {
@@ -89,34 +94,32 @@ describe('legacy webhook queue cutover', () => {
     expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, [rows.length ? 'drainResolved' : 'drainRowGone']: 1 });
     expect(mocks.enqueue).not.toHaveBeenCalled(); expect(mocks.set).not.toHaveBeenCalled();
   });
+  it('does not re-arm a row without a generation when its webhook changed after the row was recorded', async () => {
+    queued(job); mocks.reads.push([row({ status: 'failed', attempts: 2, webhookEditedSinceRecorded: true })]);
+    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, drainResolved: 1 });
+    expect(mocks.enqueue).not.toHaveBeenCalled(); expect(mocks.set).not.toHaveBeenCalled();
+  });
+  it('re-arms a row with a stored generation even when its webhook changed later; the worker judges it by that generation', async () => {
+    queued(job); mocks.reads.push([row({ status: 'failed', attempts: 2, webhookGeneration: 3, webhookEditedSinceRecorded: true })]);
+    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, drained: 1 });
+    expect(mocks.enqueue.mock.calls[0]![0].generation).toBe(3);
+  });
   it('drops a retry whose conversion CAS lost', async () => {
     queued(job); mocks.reads.push([row({ status: 'failed', attempts: 2 })]); mocks.returning.mockResolvedValue([]);
     expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, drainResolved: 1 }); expect(mocks.enqueue).not.toHaveBeenCalled();
   });
-  it('counts an existing DLQ delivery as ingested without writing', async () => {
-    dead({ job, lastResult: {}, movedAt: now.toISOString() }); mocks.reads.push([{ id: webhookId }], [{ id }]);
-    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, dlqAlreadyPresent: 1 }); expect(mocks.values).not.toHaveBeenCalled(); expect(mocks.set).not.toHaveBeenCalled();
+  it('drops a DLQ entry whose delivery is stored, counting it, without writing', async () => {
+    dead({ job, lastResult: {}, movedAt: now.toISOString() }); mocks.reads.push([{ id }]);
+    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, dlqAlreadyPresent: 1 });
+    expect(mocks.values).not.toHaveBeenCalled(); expect(mocks.set).not.toHaveBeenCalled(); expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.lists['breeze:webhooks:dlq']).toEqual([]);
   });
-  it('inserts an orphaned DLQ replay as failed with dedupe and no embedded credentials', async () => {
+  it('drops a DLQ entry with no stored delivery without creating one', async () => {
     dead({ job: { ...job, payloadVersion: 2, replayOf: 'root', createdAt: '2027-01-10T00:00:00Z' }, lastResult: { attempts: 5, responseStatus: 503, errorMessage: 'endpoint down' }, movedAt: now.toISOString() });
-    mocks.reads.push([{ id: webhookId }], []);
-    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, dlqInserted: 1 });
-    expect(mocks.values).toHaveBeenCalledExactlyOnceWith({ id, webhookId, eventType: 'device.online', eventId: 'evt', payload: { deviceId: 'dev' }, payloadVersion: 2, eventTimestamp: new Date('2027-01-11T00:00:00Z'), replayRootEventId: 'root', status: 'failed', failedAt: now, webhookGeneration: null, attempts: 5, responseStatus: 503, errorMessage: 'endpoint down', createdAt: new Date('2027-01-10T00:00:00Z') });
-    expect(mocks.conflict).toHaveBeenCalledWith({ target: [webhookDeliveries.webhookId, webhookDeliveries.eventId] });
-    expect(JSON.stringify(mocks.values.mock.calls)).not.toMatch(/url|secret/);
-    expect(mocks.enqueue).not.toHaveBeenCalled();
-  });
-  it('uses DLQ fallbacks for absent timestamps and outcome fields', async () => {
-    dead({ job: { ...job, event: { ...job.event, metadata: { timestamp: 'invalid' } } }, movedAt: '2027-01-11T00:00:00Z' }); mocks.reads.push([{ id: webhookId }], []);
-    await drainLegacyWebhookQueues(); expect(mocks.values.mock.calls[0]![0]).toMatchObject({ payloadVersion: 1, eventTimestamp: null, replayRootEventId: null, attempts: 3, responseStatus: null, errorMessage: 'Moved to the retired Redis dead-letter queue', createdAt: new Date('2027-01-11T00:00:00Z') });
-  });
-  it.each([{ attempts: null, expected: 3 }, { attempts: 0, expected: 1 }])('normalizes DLQ attempts $attempts', async ({ attempts, expected }) => {
-    dead({ job, lastResult: { attempts } }); mocks.reads.push([{ id: webhookId }], []);
-    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, dlqInserted: 1 });
-    expect(mocks.values.mock.calls[0]![0].attempts).toBe(expected);
-  });
-  it('drops a DLQ entry whose webhook is gone', async () => {
-    dead({ job }); mocks.reads.push([]); expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, dlqWebhookGone: 1 }); expect(mocks.values).not.toHaveBeenCalled();
+    mocks.reads.push([]);
+    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, dlqDropped: 1 });
+    expect(mocks.values).not.toHaveBeenCalled(); expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.lists['breeze:webhooks:dlq']).toEqual([]);
   });
   it('logs combined counts once, drops malformed JSON, and a second drain is a no-op', async () => {
     mocks.lists = { 'breeze:webhooks:delivery': ['{bad'], 'breeze:webhooks:dlq': ['{bad'] };
@@ -125,21 +128,13 @@ describe('legacy webhook queue cutover', () => {
     expect(await drainLegacyWebhookQueues()).toEqual(empty);
     expect(console.warn).toHaveBeenCalledOnce(); expect(mocks.values).not.toHaveBeenCalled(); expect(mocks.enqueue).not.toHaveBeenCalled();
   });
-  it('preserves the recorded generation instead of an edited webhook or legacy job generation', async () => {
+  it('preserves the recorded generation instead of an edited webhook or a list entry generation', async () => {
     queued({ ...job, generation: 2 }); mocks.reads.push([row({ webhookGeneration: 3 })]);
     await drainLegacyWebhookQueues();
     expect(mocks.enqueue.mock.calls[0]![0].generation).toBe(3);
     const generation = new PgDialect().sqlToQuery(mocks.set.mock.calls[0]![0].webhookGeneration as SQL);
     expect(generation.sql).toContain('COALESCE(');
-    expect(generation.params).toEqual([2]);
-  });
-  it.each([
-    { movedAt: 'invalid', createdAt: '2027-01-10T00:00:00Z', expected: new Date('2027-01-10T00:00:00Z') },
-    { movedAt: 'invalid', createdAt: 'invalid', expected: now },
-  ])('sets failedAt from movedAt, createdAt, then now: $createdAt', async ({ movedAt, createdAt, expected }) => {
-    dead({ job: { ...job, generation: 3, createdAt }, movedAt }); mocks.reads.push([{ id: webhookId }], []);
-    await drainLegacyWebhookQueues();
-    expect(mocks.values.mock.calls[0]![0]).toMatchObject({ failedAt: expected, webhookGeneration: 3 });
+    expect(generation.params).toEqual([3]);
   });
   it('keeps a failed middle entry in Redis while processing the other two', async () => {
     const jobs = [1, 2, 3].map(n => ({ ...job, id: `11111111-1111-4111-8111-11111111111${n}` }));
@@ -169,20 +164,58 @@ describe('legacy webhook queue cutover', () => {
     expect(await legacyWebhookQueuesPending()).toBe(false);
     expect(await drainLegacyWebhookQueues()).toEqual(empty);
   });
-  it('counts an ON CONFLICT no-op as already present', async () => {
-    dead({ job }); mocks.reads.push([{ id: webhookId }], []); mocks.returning.mockResolvedValue([]);
-    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, dlqAlreadyPresent: 1 });
-  });
 
   it('retries a converted scheduled row after its first enqueue failed', async () => {
-    queued({ ...job, generation: 2 });
-    mocks.reads.push([row({ status: 'failed', attempts: 2 })]);
+    queued(job);
+    mocks.reads.push([row({ status: 'failed', attempts: 2, webhookGeneration: 2 })]);
     mocks.enqueue.mockRejectedValueOnce(new Error('Redis enqueue failed'));
     expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, failed: 1 });
     expect(mocks.lists['breeze:webhooks:delivery']).toHaveLength(1);
     mocks.reads.push([row({ status: 'scheduled', attempts: 2, webhookGeneration: 2, nextRetryAt: new Date(job.nextRetryAt) })]);
     expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, drained: 1 });
     expect(mocks.enqueue).toHaveBeenLastCalledWith({ deliveryId: id, webhookId, generation: 2, attemptsMade: 2 }, new Date(job.nextRetryAt));
+    expect(await legacyWebhookQueuesPending()).toBe(false);
+  });
+
+  it('inserts nothing from a dead-letter entry whose delivery is not stored, and drops the entry', async () => {
+    dead({ job: { ...job, payloadVersion: 2, replayOf: 'root' }, lastResult: { attempts: 5 }, movedAt: now.toISOString() });
+    // Its webhook still exists; no delivery row is stored under the entry's id.
+    mocks.reads.push([{ id: webhookId }], []);
+    await drainLegacyWebhookQueues();
+    expect(mocks.values).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.lists['breeze:webhooks:dlq']).toEqual([]);
+  });
+  it('re-arms a stored failed delivery with its stored generation, never the generation a list entry carries', async () => {
+    queued({ ...job, generation: 2 }); mocks.reads.push([row({ status: 'failed', attempts: 2 })]);
+    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, drained: 1 });
+    expect(mocks.enqueue).toHaveBeenCalledExactlyOnceWith({ deliveryId: id, webhookId, generation: 4, attemptsMade: 2 }, new Date(job.nextRetryAt));
+    const generation = new PgDialect().sqlToQuery(mocks.set.mock.calls[0]![0].webhookGeneration as SQL);
+    expect(generation.params).not.toContain(2);
+  });
+  it('runs to completion once: a list entry written after the cut-over finished is never read', async () => {
+    queued(job); mocks.reads.push([row()]);
+    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, drained: 1 });
+    queued({ ...job, attempts: 0 }); mocks.reads.push([row()]);
+    expect(await legacyWebhookQueuesPending()).toBe(false);
+    expect(await drainLegacyWebhookQueues()).toEqual(empty);
+    expect(mocks.enqueue).toHaveBeenCalledOnce();
+    expect(mocks.lists['breeze:webhooks:delivery']).toHaveLength(1);
+  });
+  it('a first boot with no legacy lists finishes the cut-over, so later list entries are never read', async () => {
+    expect(await drainLegacyWebhookQueues()).toEqual(empty);
+    queued(job); mocks.reads.push([row()]);
+    expect(await legacyWebhookQueuesPending()).toBe(false);
+    expect(await drainLegacyWebhookQueues()).toEqual(empty);
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+  it('an unfinished cut-over (an entry failed) stays pending so the recovery sweep resumes it', async () => {
+    queued(job); mocks.reads.push(new Error('database down'));
+    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, failed: 1 });
+    expect(await legacyWebhookQueuesPending()).toBe(true);
+    mocks.reads.push([row()]);
+    expect(await drainLegacyWebhookQueues()).toEqual({ ...empty, drained: 1 });
     expect(await legacyWebhookQueuesPending()).toBe(false);
   });
 
@@ -193,4 +226,36 @@ describe('legacy webhook queue cutover', () => {
     expect(mocks.lists['breeze:webhooks:delivery:cutover-processing']).toEqual([]);
   });
 
+  describe('edited-since-recorded comparison', () => {
+    const MIGRATION = '2027-02-16-210000-webhook-deliveries-generation-backfill.sql';
+    const normalize = (text: string) => text.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim();
+    const migrationPredicate = () => {
+      const source = readFileSync(join(__dirname, '../../migrations', MIGRATION), 'utf8');
+      const match = source.match(/FROM \(SELECT ([\s\S]*?) AS edited\) e\)/);
+      expect(match).not.toBeNull();
+      return normalize(match![1]!);
+    };
+    const jobPredicate = async () => {
+      queued(job); mocks.reads.push([row()]);
+      await drainLegacyWebhookQueues();
+      const rendered = new PgDialect().sqlToQuery(mocks.selected[0]!.webhookEditedSinceRecorded as SQL).sql;
+      return normalize(rendered
+        .replace(/"webhooks"\."updated_at"/g, 'w.updated_at')
+        .replace(/"webhook_deliveries"\."created_at"/g, 'd.created_at'))
+        .replace(/^\((.*)\)$/, '$1');
+    };
+
+    it('the list cut-over and the upgrade backfill use the same comparison', async () => {
+      expect(await jobPredicate()).toBe(migrationPredicate());
+    });
+
+    it.each([
+      ['the cut-over', jobPredicate],
+      ['the upgrade backfill', async () => migrationPredicate()],
+    ])('%s counts an edit up to one second before the recorded time as after it, on both clock readings', async (_label, predicate) => {
+      const text = await predicate();
+      expect(text).toContain("w.updated_at > ((d.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'UTC') - interval '1 second'");
+      expect(text).toContain("w.updated_at > d.created_at - interval '1 second'");
+    });
+  });
 });

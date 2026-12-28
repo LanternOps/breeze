@@ -1,6 +1,5 @@
 ---
-// Communication (Slack/Teams/Discord) config now lives on the /integrations hub
-// Notifications tab. Keep this route as a permanent alias so existing bookmarks /
-// in-app links land there instead of an orphaned standalone page.
-return Astro.redirect('/integrations#notifications', 301);
+// Chat and webhook alert delivery is configured as notification channels. Keep
+// this route as a permanent alias for existing bookmarks.
+return Astro.redirect('/alerts/channels', 301);
 ---

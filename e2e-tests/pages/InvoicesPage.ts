@@ -30,6 +30,7 @@ export class InvoicesPage {
   addLineSubmit = () => this.page.getByTestId('invoice-add-line-submit');
   editorTotal = () => this.page.getByTestId('invoice-total');
   issueButton = () => this.page.getByTestId('invoice-issue');
+  issueConfirm = () => this.page.getByTestId('invoice-issue-confirm');
 
   detail = () => this.page.getByTestId('invoice-detail');
   detailSummary = () => this.page.getByTestId('invoice-detail-summary');
@@ -77,13 +78,14 @@ export class InvoicesPage {
     return lineResponse;
   }
 
-  /** Issue the draft and wait for the read-only detail view to take over. */
+  /** Issue the draft, answer the question, and wait for the read-only detail view to take over. */
   async issue() {
+    await this.issueButton().click();
     const [issueResponse] = await Promise.all([
       this.page.waitForResponse(
         (r) => r.request().method() === 'POST' && /\/invoices\/[^/]+\/issue$/.test(new URL(r.url()).pathname),
       ),
-      this.issueButton().click(),
+      this.issueConfirm().click(),
     ]);
     await this.detail().waitFor({ timeout: 20_000 });
     return issueResponse;

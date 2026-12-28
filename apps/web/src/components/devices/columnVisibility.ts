@@ -6,6 +6,8 @@
 // single source of truth. Merge-on-read keeps the stored list in sync with
 // COLUMN_IDS as the catalog gains/loses columns across releases.
 
+import { DEVICE_LIST_COLUMN_LABELS } from '@breeze/shared';
+
 export const COLUMN_IDS = [
   'hostname',
   'class',
@@ -67,52 +69,9 @@ export const COLUMN_IDS = [
 
 export type ColumnId = (typeof COLUMN_IDS)[number];
 
-export const COLUMN_LABELS: Record<ColumnId, string> = {
-  hostname: 'Device',
-  class: 'Class',
-  type: 'Type',
-  organization: 'Organization',
-  site: 'Site',
-  os: 'OS',
-  osVersion: 'OS Version',
-  osBuild: 'OS Build',
-  architecture: 'Architecture',
-  role: 'Role',
-  isHeadless: 'Headless',
-  status: 'Status',
-  attention: 'Attention',
-  pendingReboot: 'Pending Reboot',
-  cpu: 'CPU %',
-  ram: 'RAM %',
-  power: 'Power',
-  cpuModel: 'CPU Model',
-  cores: 'Cores',
-  ramTotal: 'RAM',
-  diskTotal: 'Disk',
-  diskUsage: 'Disk Usage',
-  lastSeen: 'Last Seen',
-  agentVersion: 'Agent Version',
-  watchdogVersion: 'Watchdog Version',
-  helperVersion: 'Helper Version',
-  serverUrl: 'Server',
-  wanIp: 'WAN IP',
-  lanIp: 'LAN IP',
-  tags: 'Tags',
-  lastUser: 'Last User',
-  uptime: 'Uptime',
-  enrolled: 'Enrolled',
-  desktopAccess: 'Desktop Access',
-  reliability: 'Reliability',
-  hardwareHealth: 'Hardware',
-  vpn: 'VPN',
-  serial: 'Serial',
-  productSku: 'Product Number',
-  hardwareModel: 'Model',
-  warranty: 'Warranty Ends',
-  assetTag: 'Asset Tag',
-  location: 'Location',
-  source: 'Source',
-};
+// The labels live in `@breeze/shared` so the server CSV export writes the same
+// header text as the Column chooser.
+export const COLUMN_LABELS: Readonly<Record<ColumnId, string>> = DEVICE_LIST_COLUMN_LABELS;
 
 /**
  * Column-chooser sections (#9034). Every catalog column belongs to exactly one;

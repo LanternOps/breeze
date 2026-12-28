@@ -229,7 +229,7 @@ describe('portal access policy enforced at use (real DB + router)', () => {
     // Reset: the generic 400, password hash and epoch unchanged.
     const reset = await post('/auth/reset-password', { token: resetToken, password: NEW_PASSWORD });
     expect(reset.status).toBe(400);
-    expect(await reset.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await reset.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     expect(await readAccount(acct.id)).toEqual(before);
 
     // Accept-invite: the generic 400, the account stays invited with no password.

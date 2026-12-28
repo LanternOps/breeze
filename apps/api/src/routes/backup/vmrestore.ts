@@ -1,3 +1,4 @@
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
@@ -8,13 +9,18 @@ import {
   devices,
 } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { requireFeature } from '../../middleware/requireFeature';
+import { notFoundResponse } from '../../middleware/notFoundResponse';
+import { isFeatureVisible } from '../../services/featureMaturity';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { queueCommandForExecution, CommandTypes } from '../../services/commandQueue';
 import { PERMISSIONS } from '../../services/permissions';
 import { startRebuildEngineVmRestore } from '../../services/vmRestoreRebuildEngine';
+import { snapshotVmRestoreRefusal } from '../../services/vmRestoreEligibility';
 import { getUserEpochs } from '../../services/authEpochs';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import {
   checkRestoreIntegrityRequest,
   gateRestoreCommand,
@@ -24,6 +30,7 @@ import {
 } from './restoreIntegrityGate';
 import { resolveScopedOrgId } from './helpers';
 import {
+  snapshotIdParamSchema,
   bmrVmRestoreSchema,
   instantBootSchema,
 } from './schemas';
@@ -57,6 +64,8 @@ type VmRestoreDispatchOptions = {
 type VmRestoreDispatchResult = {
   commandId?: string;
   error?: string;
+  /** Set when the device's organization or partner is not active. */
+  refusal?: 'tenant_inactive';
   restoreJob?: typeof restoreJobs.$inferSelect;
 };
 
@@ -86,7 +95,7 @@ async function markRestoreJobFailed(orgId: string, restoreJobId: string, error: 
 
 async function dispatchVmRestoreCommand(options: VmRestoreDispatchOptions): Promise<VmRestoreDispatchResult> {
   const { restoreJobId, orgId, deviceId, commandType, commandPayload, userId, commandId } = options;
-  const { command, error } = await runInOrg(orgId, () =>
+  const { command, error, refusal } = await runInOrg(orgId, () =>
     queueCommandForExecution(
       deviceId,
       commandType,
@@ -98,7 +107,7 @@ async function dispatchVmRestoreCommand(options: VmRestoreDispatchOptions): Prom
   if (error) {
     recordBackupDispatchFailure('manual_restore', dispatchFailureReason(error));
     await markRestoreJobFailed(orgId, restoreJobId, error);
-    return { error };
+    return isTenantInactiveRefusal({ refusal }) ? { error, refusal: 'tenant_inactive' } : { error };
   }
 
   if (!command?.id) {
@@ -136,6 +145,12 @@ vmRestoreRoutes.post(
   requireMfa(),
   zValidator('json', bmrVmRestoreSchema),
   async (c) => {
+    // The Hyper-V engine (restore a snapshot as a new VM) is a hidden feature (feature maturity
+    // registry, backup_vm_restore_new). This route also serves the rebuild engine, so the check is
+    // here rather than a route guard; the answer matches a path no route matches.
+    if (c.req.valid('json').engine === 'hyperv' && !isFeatureVisible('backup_vm_restore_new')) {
+      return notFoundResponse(c);
+    }
     const auth = c.get('auth');
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
     if (!orgId) {
@@ -202,6 +217,7 @@ vmRestoreRoutes.post(
       );
 
       if (!result.ok) {
+        if (isTenantInactiveRefusal(result)) return tenantInactiveRefusalResponse(c);
         if (result.body) return c.json(result.body, result.status);
         return c.json({
           error: result.error,
@@ -254,6 +270,8 @@ vmRestoreRoutes.post(
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
+    const refusal = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+    if (refusal) return c.json(refusal, 400);
 
     // Verify target device.
     const [targetDevice] = await db
@@ -266,6 +284,9 @@ vmRestoreRoutes.post(
 
     if (!targetDevice) {
       return c.json({ error: 'Target device not found' }, 404);
+    }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
     }
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_restore', 'device_offline');
@@ -309,7 +330,7 @@ vmRestoreRoutes.post(
     );
 
     if (!restoreJob) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     // Dispatch command to target agent.
@@ -338,8 +359,9 @@ vmRestoreRoutes.post(
       });
 
       if (dispatchResult.error) {
+        if (isTenantInactiveRefusal(dispatchResult)) return tenantInactiveRefusalResponse(c);
         return c.json(
-          { error: dispatchResult.error },
+          { error: dispatchResult.error, code: 'dispatch_refused' },
           mapDispatchErrorStatus(dispatchResult.error) as any
         );
       }
@@ -387,8 +409,12 @@ vmRestoreRoutes.post(
 
 // ── POST /backup/restore/instant-boot — Trigger instant boot VM ───────
 
+// Instant boot is a hidden feature (feature maturity registry, backup_instant_boot). This router is
+// mounted at '/' of backupRoutes, so each route carries the gate inline (a use('*') would reach
+// every /backup route).
 vmRestoreRoutes.post(
   '/restore/instant-boot',
+  requireFeature('backup_instant_boot'),
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
@@ -424,6 +450,8 @@ vmRestoreRoutes.post(
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
+    const refusal = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+    if (refusal) return c.json(refusal, 400);
 
     // Verify target device.
     const [targetDevice] = await db
@@ -436,6 +464,9 @@ vmRestoreRoutes.post(
 
     if (!targetDevice) {
       return c.json({ error: 'Target device not found' }, 404);
+    }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
     }
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_restore', 'device_offline');
@@ -478,7 +509,7 @@ vmRestoreRoutes.post(
     );
 
     if (!restoreJob) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     // Dispatch instant boot command to target agent.
@@ -506,8 +537,9 @@ vmRestoreRoutes.post(
       });
 
       if (dispatchResult.error) {
+        if (isTenantInactiveRefusal(dispatchResult)) return tenantInactiveRefusalResponse(c);
         return c.json(
-          { error: dispatchResult.error },
+          { error: dispatchResult.error, code: 'dispatch_refused' },
           mapDispatchErrorStatus(dispatchResult.error) as any
         );
       }
@@ -555,6 +587,7 @@ vmRestoreRoutes.post(
 
 vmRestoreRoutes.get(
   '/restore/instant-boot/active',
+  requireFeature('backup_instant_boot'),
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
   async (c) => {
     const auth = c.get('auth');
@@ -633,14 +666,14 @@ vmRestoreRoutes.get(
 
 // ── GET /backup/restore/as-vm/estimate/:snapshotId — VM estimate ────
 
-vmRestoreRoutes.get('/restore/as-vm/estimate/:snapshotId', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), async (c) => {
+vmRestoreRoutes.get('/restore/as-vm/estimate/:snapshotId', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), zValidator('param', snapshotIdParamSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const snapshotId = c.req.param('snapshotId')!;
+  const snapshotId = c.req.valid('param').snapshotId;
   const authorization = await authorizeRouteResilienceResources(c, orgId, [
     { kind: 'snapshot', id: snapshotId, role: 'source' },
   ], 'read');

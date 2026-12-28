@@ -208,6 +208,16 @@ describe('recovery key audit labels (#9609)', () => {
 // renders translated for some operators and prettified for others — the exact
 // inconsistency #3432 was about. Locale parity only compares locales against
 // English, so nothing else would catch English drifting from the code.
+describe('assistant conversation read (#13240 W07)', () => {
+  it('labels opening the assistant conversation behind an Assist request, in every locale catalog', () => {
+    expect(formatAuditAction('ticket.assist_conversation.view')).toBe('Opened the assistant conversation');
+    expect(auditActions('en')['ticket.assist_conversation.view']).toBe('Opened the assistant conversation');
+    for (const locale of ['de-DE', 'es-419', 'fr-FR', 'fr-CA', 'it-IT', 'pt-BR', 'tr-TR']) {
+      expect(auditActions(locale)['ticket.assist_conversation.view'], locale).toBeTruthy();
+    }
+  });
+});
+
 describe('UniFi prefix label (#11605)', () => {
   it('renders the filter family as UniFi, not Unifi', () => {
     expect(auditPrefixLabel('unifi')).toBe('UniFi');
@@ -271,5 +281,20 @@ describe('useAuditActionFormatter', () => {
     expect(result.current('agent.command.result.submit')).toBe(
       ptBr['agent.command.result.submit'],
     );
+  });
+});
+
+describe('the activities of a device record', () => {
+  it('has a name for every action the server labels', () => {
+    const source = readFileSync(join(localesDir, '../../../api/src/services/deviceEventFeed.ts'), 'utf-8');
+    const labels = /actionLabels[^{]*\{([\s\S]*?)\n\s*\};/.exec(source)?.[1] ?? '';
+    const codes = [...labels.matchAll(/^\s*'([^']+)':/gm)].map(([, code]) => code!);
+    expect(codes.length).toBeGreaterThan(60);
+    const en = auditActions('en');
+    expect(codes.filter((code) => !en[code])).toEqual([]);
+  });
+
+  it('names the state change of a heartbeat for all it holds, a new hostname as well as the connection', () => {
+    expect(auditActions('en')['agent.heartbeat.state_change']).toBe('Device state changed');
   });
 });

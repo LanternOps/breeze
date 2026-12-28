@@ -1,8 +1,9 @@
 /**
  * A request statement cancelled by a statement timeout answered as 503
  * `DB_STATEMENT_TIMEOUT`, not as an unexplained 500. The timeout is either the
- * request transaction's default limit (`DB_REQUEST_STATEMENT_TIMEOUT_MS`,
- * applied by `withRequestDbAccessContext` / `withResolvedRequestDbAccessContext`)
+ * request's default limit (`DB_REQUEST_STATEMENT_TIMEOUT_MS`, applied by
+ * `withRequestDbAccessContext` / `withResolvedRequestDbAccessContext` and, for
+ * transactions the request opens itself, the request statement budget)
  * or a shorter limit a route set itself for one statement
  * (`set_config('statement_timeout', …, true)`); Postgres reports both the same
  * way, so both are mapped here.

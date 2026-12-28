@@ -256,3 +256,34 @@ func TestTransportNotesRefusals(t *testing.T) {
 		t.Fatal("WrapClient with nil arguments must be a no-op")
 	}
 }
+
+func TestDoWithRefusalReportsTheReceivingStatesObservation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":"device_pending_assignment"}`)
+	}))
+	defer srv.Close()
+	st := New()
+	client := WrapClient(srv.Client(), st)
+	check := func(caller *State, c *http.Client, want bool) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, noted, err := caller.DoWithRefusal(c, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if noted != want {
+			t.Fatalf("noted = %v, want %v", noted, want)
+		}
+	}
+	check(st, client, true) // Entered by this response.
+	check(st, client, true) // Already parked when this response arrived.
+	check(st, srv.Client(), false)
+	check(New(), client, false)
+	st.ObserveBeat(false) // A legacy heartbeat mutes subsequent refusals.
+	check(st, client, false)
+}

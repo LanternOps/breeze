@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { isIP } from 'node:net';
 import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { canonicalizeArguments } from '@breeze/shared/canonicalize';
 import {
@@ -18,12 +17,9 @@ import {
   auditLogs,
   deviceCommands,
   devices,
-  discoveredAssets,
   discoveryProfiles,
   topologyCollectionSources,
   topologyInterfaces,
-  topologyNodeBindings,
-  topologyNodes,
   topologyTelemetryArms,
   users,
   type TopologyTelemetryArmInterface,
@@ -42,6 +38,7 @@ import {
   topologyArmProducerCredentials,
   topologyCredentialDigest,
   topologyTelemetryConfigurationGeneration,
+  topologyTelemetryTargetAddress,
 } from './telemetryArmFence';
 export {
   ensureTopologyTelemetryArmAuthority,
@@ -63,6 +60,7 @@ import {
 import { TopologyOperationError } from './operationErrors';
 import { scopedWrite } from './writes';
 import { markRequestAuditWritten } from '../auditRequestTracking';
+import { deviceTenantAcceptsCommand } from '../tenantWorkEligibility';
 
 /**
  * M3-D2/D3 standing SNMP interface-telemetry arms.
@@ -115,19 +113,6 @@ export function topologyTelemetryArmView(row: ArmRow): TopologyTelemetryArm {
   });
 }
 
-/** The node's discovered SNMP address; the only address an arm may poll. */
-async function targetAddressFor(reader: Reader, scope: TopologyScope, targetNodeId: string): Promise<string | null> {
-  const [row] = await reader
-    .select({ ip: discoveredAssets.ipAddress })
-    .from(topologyNodeBindings)
-    .innerJoin(discoveredAssets, and(eq(discoveredAssets.id, topologyNodeBindings.discoveredAssetId), eq(discoveredAssets.orgId, topologyNodeBindings.orgId)))
-    .innerJoin(topologyNodes, and(eq(topologyNodes.id, topologyNodeBindings.nodeId), eq(topologyNodes.orgId, topologyNodeBindings.orgId)))
-    .where(and(scopedWrite(scope, topologyNodeBindings), eq(topologyNodeBindings.nodeId, targetNodeId), isNull(topologyNodes.deletedAt)))
-    .limit(1);
-  const address = row?.ip ? String(row.ip).replace(/\/\d+$/, '') : null;
-  return address && isIP(address) ? address : null;
-}
-
 export type ArmTopologyTelemetryDeps = {
   freezeAuthority?: (ctx: TopologyRequestContext) => Promise<TopologyArmAuthorityRecord>;
   now?: () => Date;
@@ -156,7 +141,7 @@ export async function armTopologyTelemetry(
   const now = (deps.now ?? (() => new Date()))();
 
   return withDbTransaction(async () => {
-    const address = await targetAddressFor(db, ctx.scope, request.targetNodeId);
+    const address = await topologyTelemetryTargetAddress(db, ctx.scope, request.targetNodeId);
     if (!address) throw new TopologyOperationError('target_not_armable', 409, 'The target has no discovered SNMP address in this site');
     const [collector] = await db
       .select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId, isEphemeral: devices.isEphemeral })
@@ -380,6 +365,12 @@ export async function dispatchDueTopologyTelemetryArms(deps: TelemetryDispatchDe
       if (!root) return { kind: 'blocked' as const, reason: 'collector_not_enrolled' };
       // An agent that cannot run the poll gets nothing; the arm stays armed for when it can.
       if (!collectorAdvertisesPoll(root.currentBaseline)) {
+        await db.update(topologyTelemetryArms).set({ nextPollAt: next, updatedAt: now }).where(eq(topologyTelemetryArms.id, locked.id));
+        return { kind: 'skipped' as const };
+      }
+      // A collector of a tenant that is not active gets no poll; the arm stays
+      // armed and resumes when the tenant is active again.
+      if (!(await deviceTenantAcceptsCommand({ deviceId: locked.collectorDeviceId, commandType: TOPOLOGY_INTERFACE_POLL_COMMAND_TYPE }))) {
         await db.update(topologyTelemetryArms).set({ nextPollAt: next, updatedAt: now }).where(eq(topologyTelemetryArms.id, locked.id));
         return { kind: 'skipped' as const };
       }

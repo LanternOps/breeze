@@ -32,6 +32,10 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
+const touchMock = vi.hoisted(() => vi.fn());
+vi.mock('../../services/ticketReplyActivity', () => ({ touchTicketForPublicReply: touchMock }));
+
+const replyMock = vi.hoisted(() => vi.fn());
 const { createTicketMock, portalCommentMutableMock, editTicketCommentMock, deleteTicketCommentMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   createTicketMock: vi.fn(),
   portalCommentMutableMock: vi.fn(),
@@ -46,12 +50,15 @@ vi.mock('../../services/ticketService', () => ({
   editTicketComment: editTicketCommentMock,
   deleteTicketComment: deleteTicketCommentMock,
   announceCustomerComment: announceCustomerCommentMock,
+  writeRequesterRepliedOutbox: replyMock,
   TicketServiceError: class TicketServiceError extends Error {
     status: number;
-    constructor(message: string, status = 400) {
+    code?: string;
+    constructor(message: string, status = 400, code?: string) {
       super(message);
       this.name = 'TicketServiceError';
       this.status = status;
+      this.code = code;
     }
   }
 }));
@@ -101,7 +108,13 @@ vi.mock('../../db/schema', async () => ({
   ticketComments: {
     id: 'id', ticketId: 'ticketId', authorName: 'authorName',
     content: 'content', isPublic: 'isPublic', deletedAt: 'deletedAt',
-    createdAt: 'createdAt'
+    createdAt: 'createdAt',
+    // Use actual columns for the requester identity comparison.
+    portalUserId: (await vi.importActual<typeof import('../../db/schema/portal')>('../../db/schema/portal')).ticketComments.portalUserId,
+    authorRole: (await vi.importActual<typeof import('../../db/schema/portal')>('../../db/schema/portal')).ticketComments.authorRole,
+    // Real columns so the isAiReply SQL expression compiles to inspectable text.
+    originPrincipalKind: (await vi.importActual<typeof import('../../db/schema/portal')>('../../db/schema/portal')).ticketComments.originPrincipalKind,
+    replyIntentId: (await vi.importActual<typeof import('../../db/schema/portal')>('../../db/schema/portal')).ticketComments.replyIntentId,
   },
   ticketStatuses: {
     id: 'id', name: 'name', color: 'color'
@@ -213,14 +226,14 @@ describe('GET /tickets/:id — portal internal-note isolation', () => {
    *   - Call 1 (ticket lookup) returns the ticket row.
    *   - Call 2 (comments) captures the where() arguments and returns commentsRows.
    */
-  function setupMocks(commentsRows: object[]) {
+  function setupMocks(commentsRows: object[], starterName: string | null = null) {
     let callCount = 0;
     dbSelectMock.mockImplementation(() => {
       callCount++;
       if (callCount === 1) {
         // Ticket lookup — route does .from().leftJoin().where().limit()
         const whereLimit = vi.fn(() => ({
-          limit: vi.fn(() => Promise.resolve([TICKET_ROW]))
+          limit: vi.fn(() => Promise.resolve([{ ...TICKET_ROW, starterName }]))
         }));
         const leftJoin = vi.fn(() => ({ where: whereLimit }));
         return {
@@ -228,9 +241,10 @@ describe('GET /tickets/:id — portal internal-note isolation', () => {
         };
       }
       if (callCount === 2) {
-        // Comments lookup — route does .from().where().orderBy(); capture the where args
+        // Comments lookup — route does .from().innerJoin().where().orderBy(); capture the where args
         return {
           from: vi.fn(() => ({
+            innerJoin: vi.fn().mockReturnThis(),
             where: vi.fn((...args: unknown[]) => {
               capturedWhereArgs = args;
               return {
@@ -248,6 +262,21 @@ describe('GET /tickets/:id — portal internal-note isolation', () => {
       };
     });
   }
+
+  it('shows the starter and identifies a second portal user as a participant', async () => {
+    const comment = { id: 'c-1', authorType: 'portal', senderPortalUserId: 'second', authorRole: 'participant' };
+    setupMocks([comment], 'S\u202eam');
+    const res = await app.request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    const { ticket } = await res.json();
+    expect(ticket).toMatchObject({ startedBy: { name: 'Sam' }, comments: [comment] });
+    expect(ticket).not.toHaveProperty('starterName');
+    const starter = portalDialect.sqlToQuery(dbSelectMock.mock.calls[0]![0].starterName).sql;
+    expect(starter).toContain('c.client_nonce = r.client_nonce');
+    expect(starter).toContain('c.is_public AND c.deleted_at IS NULL');
+    const role = portalDialect.sqlToQuery(dbSelectMock.mock.calls[1]![0].authorRole).sql;
+    expect(role).toContain('"ticket_comments"."portal_user_id" = "tickets"."submitted_by"');
+    expect(role).toContain("else 'participant'");
+  });
 
   it('excludes internal comments: SQL WHERE includes isPublic filter', async () => {
     // The route should pass the isPublic condition to .where().
@@ -283,6 +312,27 @@ describe('GET /tickets/:id — portal internal-note isolation', () => {
     // The WHERE clause arguments must reference the deletedAt column (value 'deletedAt' per schema mock)
     const whereStr = JSON.stringify(capturedWhereArgs);
     expect(whereStr).toContain('deletedAt');
+  });
+
+  it('portal comments carry isAiReply for an AI reply', async () => {
+    let selectedFields: Record<string, unknown> | undefined;
+    setupMocks([{ id: 'c-ai', content: 'hi', authorName: 'AI', createdAt: new Date(), isAiReply: true }]);
+    const base = dbSelectMock.getMockImplementation()!;
+    let n = 0;
+    dbSelectMock.mockImplementation((...args: unknown[]) => {
+      n++;
+      if (n === 2) selectedFields = args[0] as Record<string, unknown>;
+      return (base as (...a: unknown[]) => unknown)(...args);
+    });
+    // base counts its own calls from 1; wrapper forwards so both stay aligned.
+    const res = await app.request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    expect(selectedFields).toBeDefined();
+    expect(selectedFields!.isAiReply).toBeDefined();
+    const compiled = portalDialect.sqlToQuery(selectedFields!.isAiReply as never);
+    expect(compiled.sql).toMatch(/"origin_principal_kind" = 'ai_agent' AND .*"reply_intent_id" IS NOT NULL/i);
+    const body = await res.json();
+    expect(body.ticket.comments[0].isAiReply).toBe(true);
   });
 
   it('response body only contains the comments the DB returned (no phantom injection)', async () => {
@@ -407,9 +457,10 @@ describe('portal ticket soft-delete exclusion', () => {
           }))
         };
       }
-      // comments lookup — .from().where().orderBy()
+      // comments lookup — .from().innerJoin().where().orderBy()
       return {
         from: vi.fn(() => ({
+          innerJoin: vi.fn().mockReturnThis(),
           where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve([])) }))
         }))
       };
@@ -990,9 +1041,34 @@ describe('POST /tickets/:id/comments', () => {
       body: JSON.stringify({ content }),
     });
 
+    it('#14083: touches the locked ticket after a portal reply', async () => {
+      expect((await post()).status).toBe(201);
+      expect(touchMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), TICKET_ID);
+    });
+
+    it.each([
+      { status: 404, deletedAt: new Date(), mergedIntoTicketId: null },
+      { status: 409, deletedAt: null, mergedIntoTicketId: 'dddddddd-1111-4222-8333-444455556666' },
+    ])('#14083: leaves the ticket untouched on $status', async ({ status, deletedAt, mergedIntoTicketId }) => {
+      const locked = {
+        id: TICKET_ID, orgId: 'o-1', partnerId: 'p-1', status: 'open', workKind: 'support',
+        deletedAt, mergedIntoTicketId,
+      };
+      lockTicketForWriteMock.mockResolvedValueOnce(locked);
+      const res = await post();
+      expect(res.status).toBe(status);
+      if (status === 409) expect(await res.json()).toMatchObject({ code: 'TICKET_MERGED' });
+      expect(touchMock).not.toHaveBeenCalled();
+    });
+
     it('announces the new comment once, on the locked ticket', async () => {
       const res = await post();
       expect(res.status).toBe(201);
+      expect(replyMock).toHaveBeenCalledExactlyOnceWith({
+        ticketId: TICKET_ID, orgId: 'o-1', commentId: COMMENT_FIXTURE.id,
+        previousTicketId: null, channel: 'portal', liveUserId: null,
+      });
+      expect(announceCustomerCommentMock).toHaveBeenCalledBefore(replyMock);
       expect(announceCustomerCommentMock).toHaveBeenCalledTimes(1);
       expect(announceCustomerCommentMock).toHaveBeenCalledWith({
         ticketId: TICKET_ID,
@@ -1155,6 +1231,19 @@ describe('portal PATCH /tickets/:id/comments/:commentId', () => {
     expect(res.status).toBe(409);
   });
 
+  it('409s with the same answer when a support reply lands before the edit takes the ticket', async () => {
+    const { TicketServiceError } = await import('../../services/ticketService');
+    editTicketCommentMock.mockRejectedValueOnce(new (TicketServiceError as any)('Support has already responded', 409, 'STAFF_REPLIED'));
+    const res = await app.request(`/tickets/${TICKET_ID}/comments/${COMMENT_ID}`, {
+      method: 'PATCH',
+      headers: portalJsonHeaders,
+      body: JSON.stringify({ content: 'too late' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'This reply can no longer be edited — support has already responded.' });
+    expect(writePortalAudit).not.toHaveBeenCalled();
+  });
+
   it('404s on another user\'s comment (not_author)', async () => {
     portalCommentMutableMock.mockResolvedValue({ ok: false, reason: 'not_author' });
     const res = await app.request(`/tickets/${TICKET_ID}/comments/${COMMENT_ID}`, {
@@ -1278,6 +1367,18 @@ describe('portal DELETE /tickets/:id/comments/:commentId', () => {
       headers: portalJsonHeaders,
     });
     expect(res.status).toBe(409);
+  });
+
+  it('409s with the same answer when a support reply lands before the delete takes the ticket', async () => {
+    const { TicketServiceError } = await import('../../services/ticketService');
+    deleteTicketCommentMock.mockRejectedValueOnce(new (TicketServiceError as any)('Support has already responded', 409, 'STAFF_REPLIED'));
+    const res = await app.request(`/tickets/${TICKET_ID}/comments/${COMMENT_ID}`, {
+      method: 'DELETE',
+      headers: portalJsonHeaders,
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'This reply can no longer be deleted — support has already responded.' });
+    expect(writePortalAudit).not.toHaveBeenCalled();
   });
 
   it('404s on another user\'s comment (not_author)', async () => {
@@ -1542,7 +1643,7 @@ describe('portal ticket attachments (W08 #3902)', () => {
         return { from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([TICKET_ROW])) })) })) })) };
       }
       if (n === 2) {
-        return { from: vi.fn(() => ({ where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve(commentsRows)) })) })) };
+        return { from: vi.fn(() => ({ innerJoin: vi.fn().mockReturnThis(), where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve(commentsRows)) })) })) };
       }
       return {
         from: vi.fn(() => ({
@@ -1954,6 +2055,7 @@ describe('portal ticketType is read-only (#8596)', () => {
       }
       return {
         from: vi.fn(() => ({
+          innerJoin: vi.fn().mockReturnThis(),
           where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve([])) }))
         }))
       };
@@ -1965,6 +2067,77 @@ describe('portal ticketType is read-only (#8596)', () => {
     expect(dbSelectMock.mock.calls[0]![0]).toHaveProperty('ticketType');
     const body = await res.json();
     expect(body.ticket.ticketType).toBe('service_request');
+  });
+});
+
+// ── The resolution note of a resolved request ────────────────────────────────
+describe('GET /tickets/:id — resolution note', () => {
+  const NOTE = 'Replaced the fuser.\n<script>alert(1)</script>';
+  const ROW = {
+    ...TICKET_ROW, ticketType: 'incident', statusName: 'Resolved', status: 'resolved',
+    resolutionNote: NOTE, resolutionNotePortalVisible: true,
+  };
+
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  async function detail(row: Record<string, unknown>) {
+    let call = 0;
+    dbSelectMock.mockImplementation((projection: Record<string, unknown>) => {
+      call++;
+      const projected = Object.fromEntries(Object.keys(projection).map((k) => [k, row[k]]));
+      if (call === 1) {
+        return { from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([projected])) })) })) })) };
+      }
+      return { from: vi.fn(() => ({ innerJoin: vi.fn().mockReturnThis(), where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve([])) })) })) };
+    });
+    const res = await buildApp().request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    return await res.json() as { ticket: Record<string, unknown> };
+  }
+
+  it.each(['resolved', 'closed'])('returns a visible note, unchanged, on a %s ticket', async (status) => {
+    expect((await detail({ ...ROW, status })).ticket.resolutionNote).toBe(NOTE);
+  });
+
+  it.each([
+    ['a note not marked for the portal', { resolutionNotePortalVisible: false }],
+    ['a blank note', { resolutionNote: ' \n ' }],
+    ['no note', { resolutionNote: null }],
+    ['a new ticket', { status: 'new' }],
+    ['a reopened ticket', { status: 'open' }],
+    ['a pending ticket', { status: 'pending' }],
+    ['a ticket on hold', { status: 'on_hold' }],
+  ])('returns no note for %s', async (_label, over) => {
+    const body = await detail({ ...ROW, ...over });
+    expect(body.ticket.resolutionNote).toBeNull();
+    expect(JSON.stringify(body)).not.toContain('fuser');
+  });
+
+  it('answers with exactly these keys', async () => {
+    const body = await detail(ROW);
+    expect(Object.keys(body)).toEqual(['ticket']);
+    expect(Object.keys(body.ticket).sort()).toEqual([
+      'comments', 'createdAt', 'description', 'id', 'priority', 'resolutionNote', 'sla', 'startedBy',
+      'status', 'statusName', 'subject', 'ticketNumber', 'ticketType', 'updatedAt',
+    ]);
+  });
+
+  it('GET /tickets neither selects nor returns the note', async () => {
+    dbSelectMock.mockImplementation(() => ({
+      from: vi.fn(() => ({
+        where: vi.fn(() => Promise.resolve([{ count: 1 }])),
+        leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(() => Promise.resolve([ROW])) })) })) })) })),
+      })),
+    }));
+    const res = await buildApp().request('/tickets', { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    for (const [projection] of dbSelectMock.mock.calls) {
+      expect(Object.keys(projection as object).filter((k) => /resolutionNote/i.test(k))).toEqual([]);
+    }
+    const body = await res.json() as { data: Array<Record<string, unknown>> };
+    expect(Object.keys(body.data[0]!).sort()).toEqual([
+      'createdAt', 'id', 'priority', 'sla', 'status', 'statusName', 'subject', 'ticketNumber', 'ticketType', 'updatedAt',
+    ]);
   });
 });
 
@@ -2270,7 +2443,7 @@ describe('portal ticket number is the T-number (#12865)', () => {
         return { from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([projected(projection, row)])) })) })) })) };
       }
       if (call === 2) {
-        return { from: vi.fn(() => ({ where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve([])) })) })) };
+        return { from: vi.fn(() => ({ innerJoin: vi.fn().mockReturnThis(), where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve([])) })) })) };
       }
       return { from: vi.fn(() => ({ where: vi.fn(() => Promise.resolve([])) })) };
     });

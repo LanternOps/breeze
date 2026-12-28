@@ -2,7 +2,10 @@ import '@/lib/i18n';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, type LucideIcon } from 'lucide-react';
+import { featureLabel, type FeatureKey } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import { usePreviewFeatures } from '@/lib/featureMaturity';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 
 export type SettingsNavItem = {
   /** Stable key identifying the section (used as the select value). */
@@ -25,6 +28,9 @@ export type SettingsNavItem = {
    * router) instead of activating an in-page section. Never current, never dirty.
    */
   href?: string;
+  /** Feature maturity registry key: a beta feature shows the Beta tag on the
+   *  rail and " (Beta)" in its name. Hiding a hidden feature stays the caller's job. */
+  feature?: FeatureKey;
 };
 
 export type SettingsNavGroup = {
@@ -59,10 +65,18 @@ type SettingsSectionNavProps = {
  */
 export default function SettingsSectionNav({ groups, activeKey, onNavigate, selectId, testIdPrefix, navLabel, selectLabel }: SettingsSectionNavProps) {
   const { t } = useTranslation('settings');
+  const { t: tPages } = useTranslation('pages');
+  const previewFeatures = usePreviewFeatures();
+  // The label plus " (Beta)" when the item's feature carries the Beta label.
+  const labelWithMaturity = (item: SettingsNavItem) =>
+    item.feature && featureLabel(item.feature, previewFeatures) === 'beta'
+      ? `${item.label} (${tPages('maturity.beta')})`
+      : item.label;
   // The item's name for AT and for the phone select: label, the unsaved mark
   // for a dirty in-page section, then the status line when there is one.
   const itemName = (item: SettingsNavItem) => {
-    const base = item.dirty && !item.href ? t('settingsSectionNav.unsavedChanges', { label: item.label }) : item.label;
+    const label = labelWithMaturity(item);
+    const base = item.dirty && !item.href ? t('settingsSectionNav.unsavedChanges', { label }) : label;
     return item.status ? t('settingsSectionNav.withStatus', { name: base, status: item.status }) : base;
   };
   const railRef = useRef<HTMLElement>(null);
@@ -165,7 +179,7 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
                       href={item.href ?? `#${item.hash}`}
                       data-testid={testIdPrefix ? `${testIdPrefix}-tab-${item.key}` : undefined}
                       aria-current={isActive ? 'page' : undefined}
-                      aria-label={isLink ? item.label : itemName(item)}
+                      aria-label={isLink ? labelWithMaturity(item) : itemName(item)}
                       onClick={e => {
                         // Let modified clicks do their native thing (new tab, etc.).
                         if (isLink) return; // real navigation, no preventDefault
@@ -186,7 +200,10 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
                     >
                       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
                       <span className="min-w-0 flex-1">
-                        <span className="block">{item.label}</span>
+                        <span className="flex items-center gap-2">
+                          <span>{item.label}</span>
+                          {item.feature && <MaturityBadge feature={item.feature} variant="tag" />}
+                        </span>
                         <span className="block text-xs font-normal text-muted-foreground">
                           {item.status ?? item.description}
                         </span>

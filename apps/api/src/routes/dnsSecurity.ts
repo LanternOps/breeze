@@ -20,6 +20,7 @@ import {
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { requireOrgWideIntegrationAccess } from '../middleware/integrationConnectionScope';
 import { scheduleDnsEventSync, schedulePolicySync } from '../jobs/dnsSyncJob';
+import { pendingRemovalsAfterEdit } from '../services/dnsPolicyPendingRemovals';
 import { DNS_INTEGRATION_DELETING_STATUS, enqueueDnsIntegrationDelete } from '../jobs/dnsSecurityRetention';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
@@ -41,8 +42,7 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 import { checkSsrfSafe, type SsrfMode } from '../services/ssrfGuard';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 // Per-provider URL guard mode.
 //
 // - umbrella / cloudflare / dnsfilter accept apiEndpoint mostly as a no-op
@@ -500,9 +500,11 @@ dnsSecurityRoutes.post(
     if ('error' in orgResult) {
       return c.json({ error: orgResult.error }, orgResult.status);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgResult.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgResult.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const [integration] = await db
       .insert(dnsFilterIntegrations)
       .values({
@@ -706,6 +708,8 @@ dnsSecurityRoutes.patch(
     if (!integration) {
       return c.json({ error: 'Integration not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(integration.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     if (!integration.isActive && integration.lastSyncStatus === DNS_INTEGRATION_DELETING_STATUS) {
       return c.json({ error: 'Integration is being deleted' }, 409);
     }
@@ -1353,6 +1357,8 @@ dnsSecurityRoutes.post(
     if (!integration || !auth.canAccessOrg(integration.orgId)) {
       return c.json({ error: 'Integration not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(integration.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     if (body.orgId && body.orgId !== integration.orgId) {
       return c.json({
@@ -1398,8 +1404,7 @@ dnsSecurityRoutes.post(
 
     try {
       await schedulePolicySync(policy.id, {
-        add: normalizedDomains.map((entry) => entry.domain),
-        remove: []
+        add: normalizedDomains.map((entry) => entry.domain)
       });
       syncScheduled = true;
     } catch (error) {
@@ -1452,6 +1457,8 @@ dnsSecurityRoutes.patch(
     if (!policy) {
       return c.json({ error: 'Policy not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(policy.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const existingDomains = Array.isArray(policy.domains) ? policy.domains : [];
     const byDomain = new Map<string, DnsPolicyDomain>();
@@ -1495,6 +1502,8 @@ dnsSecurityRoutes.patch(
       .update(dnsPolicies)
       .set({
         domains: updatedDomains,
+        // The sync removes from the provider only what this record lists.
+        pendingRemovals: pendingRemovalsAfterEdit({ removed: removedDomains, added: addedDomains }),
         syncStatus: 'pending',
         syncError: null,
         updatedAt: new Date()
@@ -1506,10 +1515,7 @@ dnsSecurityRoutes.patch(
 
     if (addedDomains.length > 0 || removedDomains.length > 0) {
       try {
-        await schedulePolicySync(policy.id, {
-          add: addedDomains,
-          remove: removedDomains
-        });
+        await schedulePolicySync(policy.id, { add: addedDomains });
         syncScheduled = true;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

@@ -70,15 +70,17 @@ vi.mock('../middleware/auth', () => ({
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  withAuthDbAccessContext: vi.fn(async (_auth: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../services/redis', () => ({
   isRedisAvailable: vi.fn().mockReturnValue(true),
 }));
 
-vi.mock('../routes/agentWs', () => ({
-  sendCommandToAgent: vi.fn().mockReturnValue(true),
-  isAgentConnected: vi.fn().mockReturnValue(true),
+vi.mock('../services/agentRouting', () => ({
+  isOnline: vi.fn(async () => true),
+  otherSocketOwnersKnown: vi.fn(() => false),
+  sendIfConnected: vi.fn(async () => 'delivered'),
 }));
 
 vi.mock('../services/auditEvents', () => ({
@@ -93,7 +95,7 @@ import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { monitorRoutes, buildMonitorCommand } from './monitors';
 import { isRedisAvailable } from '../services/redis';
-import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
+import { isOnline, sendIfConnected } from '../services/agentRouting';
 import { enqueueMonitorCheck } from '../jobs/monitorWorker';
 
 // ── Constants ──────────────────────────────────────────────────────

@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Informations sur les actifs",
     "confirmUnlink": "Déconnecter cet appareil ?",
-    "detailsUnavailableDescription": "Nous n’avons pas pu charger le dossier de cet appareil. Il se peut qu’il ait été supprimé ou que vous n’y ayez peut-être pas accès.",
+    "detailsUnavailableDescription": "Nous n’avons pas pu charger cet actif réseau. Il a peut-être été supprimé ou vous n’y avez pas accès.",
     "detailsUnavailableTitle": "Détails indisponibles",
-    "deviceDetailsTitle": "Détails de l’appareil",
+    "deviceDetailsTitle": "Détails de l’actif réseau",
     "errors": {
       "generic": "Une erreur s’est produite"
     },
@@ -17,7 +17,7 @@
       "tags": "Étiquettes (séparées par des virgules)"
     },
     "lastSeen": "Dernière détection {{time}}",
-    "loadingDetails": "Chargement des détails de l’appareil…",
+    "loadingDetails": "Chargement des détails de l’actif réseau…",
     "networkDetailsTitle": "Détails du réseau",
     "noOpenPorts": "Aucun port ouvert détecté.",
     "noSnmpData": "Aucune donnée SNMP n’a été collectée — l’appareil n’a peut-être pas répondu ou n’a pas été interrogé via SNMP. Vérifiez que la méthode SNMP est activée et que la chaîne de communauté est définie dans le profil de découverte.",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "Même appareil que {{name}}",
     "peek": {
       "manageTitle": "Gérer cet actif",
-      "manageDescription": "L’identité, la surveillance, l’association et la suppression se gèrent sur la page de l’appareil.",
-      "openDevicePage": "Ouvrir la page de l’appareil",
+      "manageDescription": "L’identité, la surveillance, l’association et la suppression se gèrent sur la page de l’actif.",
+      "openDevicePage": "Ouvrir l’actif réseau",
       "settings": "Paramètres…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Dernière détection · {{source}} {{age}}",
@@ -55,20 +55,17 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approve": "Approuver",
       "approveSelected": "Approuver sélectionné ({{count}})",
       "approving": "Approuvant...",
       "clearAll": "Tout effacer",
       "clearSelection": "Effacer la sélection",
       "deselectAllVisible": "Désélectionner tout visible",
-      "dismiss": "Ignorer",
       "dismissSelected": "Ignorer les éléments sélectionnés ({{count}})",
       "dismissing": "Rejetons...",
       "selectAllVisible": "Sélectionner tout visible",
       "selectAllVisibleAssets": "Sélectionner tous les actifs visibles",
       "selectAsset": "Sélectionner l’actif {{asset}}",
-      "viewDetails": "Voir les détails",
-      "settings": "Paramètres…"
+      "viewDetails": "Voir les détails"
     },
     "columns": {
       "approval": "Approbation",
@@ -76,22 +73,41 @@
       "lastSeen": "Dernière apparition"
     },
     "description": "Examinez les actifs détectés dans votre environnement.",
+    "search": "Rechercher un nom, une adresse IP ou MAC",
     "empty": "Aucun bien découvert pour l’instant.",
     "emptyFiltered": "Aucun élément ne correspond aux filtres actuels.",
     "errors": {
       "approve": "Impossible d’approuver l’actif",
       "bulkApprove": "Impossible d’approuver certains actifs",
+      "bulkApproveUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été approuvés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
       "bulkDismiss": "Impossible de licencier certains actifs",
+      "bulkDismissUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été ignorés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
       "dismiss": "Impossible de licencier l’actif",
       "fetch": "Impossible de récupérer les actifs découverts",
       "generic": "Une erreur s’est produite"
     },
     "filters": {
       "profile": "Profil",
-      "subnet": "Sous-réseau"
+      "subnet": "Sous-réseau",
+      "noAddress": "Sans adresse",
+      "otherSubnets": "Autres sous-réseaux"
     },
     "loading": "Chargement des ressources découvertes...",
     "monitored": "Surveillé",
+    "neverSeen": "Aucune détection enregistrée",
+    "tooManySelected": "Vous pouvez modifier au maximum {{limit}} actifs à la fois. {{count}} sont sélectionnés.",
+    "toasts": {
+      "approved": "{{count}} actifs approuvés",
+      "approved_one": "{{count}} actif approuvé",
+      "approved_other": "{{count}} actifs approuvés",
+      "approvedSome": "{{changed}} actifs approuvés sur {{total}}. Les autres n’ont pas été modifiés.",
+      "approvedUncounted": "Les actifs sélectionnés ont été approuvés",
+      "dismissed": "{{count}} actifs ignorés",
+      "dismissed_one": "{{count}} actif ignoré",
+      "dismissed_other": "{{count}} actifs ignorés",
+      "dismissedSome": "{{changed}} actifs ignorés sur {{total}}. Les autres n’ont pas été modifiés.",
+      "dismissedUncounted": "Les actifs sélectionnés ont été ignorés"
+    },
     "title": "Actifs découverts",
     "tryAgain": "Réessayer",
     "agentInstalled": "Agent"
@@ -100,6 +116,7 @@
     "actions": {
       "assets": "Actifs",
       "cancelJob": "Annuler la tâche",
+      "cancelScanOf": "Annuler l’analyse de {{name}}",
       "clearAll": "Tout effacer",
       "clearFilter": "Effacer le filtre",
       "viewDiscoveredAssets": "Voir les actifs découverts"
@@ -114,11 +131,19 @@
       "scheduled": "Programmé",
       "started": "Démarré"
     },
+    "confirmCancel": {
+      "title": "Annuler cette analyse?",
+      "message": "L’analyse de « {{name}} » est marquée comme annulée, et les résultats qui ne sont pas encore arrivés ne sont pas enregistrés. Un agent qui a déjà commencé l’analyse peut encore la terminer. Les actifs déjà trouvés sont conservés.",
+      "confirm": "Annuler l’analyse",
+      "keep": "Poursuivre l’analyse"
+    },
     "description": "Suivez les analyses en cours et planifiées.",
     "empty": "Pas encore de travail de découverte.",
     "emptyForProfile": "Pas encore d’tâche pour ce profil.",
+    "emptyFiltered": "Aucune tâche ne correspond aux filtres actuels.",
+    "subnetUnknown": "Les profils n’ont pas pu être chargés : les tâches de ce sous-réseau ne sont donc pas connues.",
     "errors": {
-      "cancel": "Impossible d’annuler un travail",
+      "cancelNamed": "L’analyse de « {{name}} » n’a pas pu être annulée",
       "fetch": "Impossible de récupérer les tâches de découverte",
       "generic": "Une erreur s’est produite"
     },
@@ -127,6 +152,9 @@
       "subnet": "Sous-réseau"
     },
     "loading": "Chargement des missions de découverte...",
+    "toasts": {
+      "cancelled": "Analyse de « {{name}} » annulée"
+    },
     "status": {
       "scheduled": "Programmé",
       "running": "En cours",
@@ -137,7 +165,8 @@
     },
     "title": "Tâches de découverte",
     "tryAgain": "Réessayer",
-    "unknownProfile": "Profil inconnu"
+    "unknownProfile": "Profil inconnu",
+    "profileNameUnavailable": "Nom du profil indisponible"
   },
   "discoveryPage": {
     "actions": {
@@ -155,12 +184,13 @@
       "loadProfileDetails": "Impossible de charger les détails du profil",
       "loadProfileDetailsHttp": "Impossible de charger les détails du profil (HTTP {{status}})",
       "profileDeletedRefresh": "Ce profil a peut-être été supprimé. Veuillez actualiser la page.",
-      "profileDetailsUnavailable": "Le point de terminaison des détails du profil est indisponible. Les identifiants SNMP peuvent ne pas être chargés.",
       "runProfile": "Impossible d’exécuter le profil de découverte « {{name}} »",
       "saveProfile": "Impossible d’enregistrer le profil",
       "selectSite": "Veuillez sélectionner un site pour ce profil de découverte.",
       "snmpAuthPassphrase": "Une phrase d’accès d’authentification SNMPv3 est requise.",
-      "snmpUsername": "Le nom d’utilisateur SNMPv3 est obligatoire."
+      "snmpUsername": "Le nom d’utilisateur SNMPv3 est obligatoire.",
+      "profileChanged": "Une autre personne a modifié ce profil ; vos modifications n'ont donc pas été enregistrées. Le formulaire affiche maintenant ce qui est enregistré : refaites vos modifications.",
+      "profileChangedUnread": "Une autre personne a modifié ce profil ; vos modifications n'ont donc pas été enregistrées. Le profil n'a pas pu être relu : fermez ce formulaire et rouvrez-le."
     },
     "modal": {
       "closeAria": "Paramètres de profil fermés modal",
@@ -169,15 +199,16 @@
       "description": "Configurez le périmètre réseau, les méthodes de balayage et les paramètres de planification.",
       "editTitle": "Modifier le profil de découverte",
       "newTitle": "Nouveau profil de découverte",
+      "unsaved": {
+        "title": "Abandonner les modifications non enregistrées ?",
+        "message": "Les modifications du profil de découverte « {{name}} » ne sont pas enregistrées. Fermer le formulaire les abandonne.",
+        "messageNew": "Le nouveau profil de découverte n’est pas enregistré. Fermer le formulaire l’abandonne.",
+        "discard": "Abandonner les modifications",
+        "keep": "Continuer la modification",
+        "leave": "Les modifications du profil de découverte ne sont pas enregistrées. Quitter la page ?"
+      },
       "updateProfile": "Mettre à jour le profil",
       "updating": "Mise à jour..."
-    },
-    "relative": {
-      "daysAgo": "{{count}}d",
-      "hoursAgo": "{{count}}h",
-      "justNow": "À l’instant",
-      "minutesAgo": "{{count}}m",
-      "monthsAgo": "{{count}}mo"
     },
     "schedule": {
       "cron": "Calendrier de Cron",
@@ -193,7 +224,7 @@
     "tabs": {
       "assets": "Actifs",
       "baselines": "Lignes de base",
-      "changes": "Changements",
+      "changes": "Changements réseau",
       "jobs": "Tâches",
       "profiles": "Profils",
       "topology": "Topologie"
@@ -205,8 +236,8 @@
       "profileUpdated": "Profil de découverte « {{name}} » mis à jour",
       "profileDeleted": "Profil de découverte « {{name}} » supprimé",
       "profileMoved": "Profil déplacé vers {{site}}.",
-      "assetsMoved_one": "{{count}} appareil réseau déplacé",
-      "assetsMoved_other": "{{count}} appareils réseau déplacés",
+      "assetsMoved_one": "{{count}} actif réseau déplacé",
+      "assetsMoved_other": "{{count}} actifs réseau déplacés",
       "agentLinksRemoved_one": "{{count}} lien d'agent supprimé",
       "agentLinksRemoved_other": "{{count}} liens d'agent supprimés",
       "monitorsReattached_one": "{{count}} moniteur rattaché",
@@ -222,6 +253,10 @@
       "friday": "Vendredi",
       "saturday": "Samedi",
       "sunday": "Dimanche"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Carte du réseau",
+      "networkAssets": "Actifs réseau"
     }
   },
   "discoveryProfileForm": {
@@ -238,7 +273,9 @@
       "hourly": "À l’heure",
       "interval": "Intervalle personnalisé",
       "monthly": "Mensuelle",
-      "weekly": "Hebdomadaire"
+      "weekly": "Hebdomadaire",
+      "manual": "Manuel (uniquement lancé à la main)",
+      "stored": "Conserver : {{schedule}}"
     },
     "days": {
       "monday": "Lundi",
@@ -290,19 +327,27 @@
     },
     "schedule": {
       "description": "Définissez quand les travaux de découverte doivent s’exécuter.",
-      "title": "Calendrier"
+      "title": "Calendrier",
+      "manualHelp": "Ce profil n'a pas de planification. Il n'analyse que lorsque quelqu'un le lance.",
+      "storedHelp": "La planification enregistrée est {{schedule}}. Ce formulaire n'a pas de champs pour elle. Elle reste telle quelle tant que vous ne choisissez pas une autre fréquence."
     },
     "snmp": {
       "description": "Identifiants utilisés pour les interrogations de découverte SNMP.",
-      "title": "Paramètres SNMP"
+      "title": "Paramètres SNMP",
+      "reentry": "Ce profil analysera des adresses qu'il n'analysait pas auparavant. Saisissez de nouveau ses secrets SNMP enregistrés, ou supprimez-les, avant d'enregistrer.",
+      "reentryElsewhere": "Ce profil analysera des adresses qu'il n'analysait pas auparavant : ses secrets SNMP enregistrés doivent donc être saisis de nouveau. Ce formulaire n'a pas de champ pour certains d'entre eux : modifiez les sous-réseaux ou le site via l'API, en même temps que les secrets."
     },
     "subnetsHelp": "Entrez les plages CIDR séparées par des virgules ou de nouvelles lignes.",
     "validation": {
       "invalidCidr": "« {{value}} » : pas une portée CIDR valide ni une adresse IP",
+      "nameRequired": "Entrez un nom de profil.",
+      "timeRequired": "Entrez une heure de début.",
       "octet": "« {{value}} » : la valeur de l’octet dépasse 255",
       "prefix": "« {{value}} » : longueur de préfixe doit être de 0 à 32",
       "subnetRequired": "Au moins une adresse sous-réseau ou IP est requise.",
-      "subnetTooLarge": "\"{{value}}\" : le sous-réseau est trop grand. L’agent ignore les sous-réseaux de plus de {{limit}} adresses (plus grands qu’un /16); divisez-le en plages plus petites"
+      "subnetTooLarge": "\"{{value}}\" : le sous-réseau est trop grand. L’agent ignore les sous-réseaux de plus de {{limit}} adresses (plus grands qu’un /16); divisez-le en plages plus petites",
+      "communityRequired": "Sans communauté, ces paramètres ne collectent aucune donnée SNMP. Saisissez-en une (de nombreux appareils utilisent « public ») ou désactivez la méthode SNMP.",
+      "dayOfMonthRequired": "Entrez un jour de 1 à 28."
     },
     "actions": {
       "saveProfile": "Enregistrer le profil"
@@ -314,17 +359,47 @@
       "portScan": "Analyse des ports TCP"
     },
     "siteMove": {
-      "notice": "Ce profil analysera désormais depuis le nouveau site. Les appareils déjà découverts restent sur le site actuel sauf si vous les déplacez.",
-      "moveAssets_one": "Déplacer aussi le {{count}} appareil réseau découvert par ce profil vers le nouveau site",
-      "moveAssets_other": "Déplacer aussi les {{count}} appareils réseau découverts par ce profil vers le nouveau site",
-      "moveAssetsUnknown": "Déplacer aussi les appareils réseau découverts par ce profil vers le nouveau site"
+      "notice": "Ce profil analysera désormais depuis le nouveau site. Les actifs réseau déjà découverts restent sur le site actuel sauf si vous les déplacez.",
+      "moveAssets_one": "Déplacer aussi le {{count}} actif réseau découvert par ce profil vers le nouveau site",
+      "moveAssets_other": "Déplacer aussi les {{count}} actifs réseau découverts par ce profil vers le nouveau site",
+      "moveAssetsUnknown": "Déplacer aussi les actifs réseau découverts par ce profil vers le nouveau site"
     },
     "scanAgentHelp": {
       "automatic": "Un agent en ligne de ce site ayant une adresse dans l'un des sous-réseaux est privilégié.",
       "pinned": "Les analyses s'exécutent uniquement depuis cet agent. S'il est hors ligne, l'analyse échoue au lieu d'utiliser un autre agent.",
       "loadError": "Impossible de charger les agents de ce site. La sélection automatique reste disponible."
     },
-    "subnetTopologyNote": "Les sous-réseaux saisis ici identifient aussi les réseaux de ce site sur la carte de topologie."
+    "subnetTopologyNote": "Les sous-réseaux saisis ici identifient aussi les réseaux de ce site sur la carte de topologie.",
+    "secret": {
+      "stored": "Enregistré",
+      "communitiesStored_one": "{{count}} enregistrée",
+      "communitiesStored_other": "{{count}} enregistrées",
+      "replace": "Remplacer",
+      "remove": "Supprimer",
+      "keep": "Conserver ce qui est enregistré",
+      "willBeRemoved": "Ce qui est enregistré sera supprimé lors de l'enregistrement.",
+      "onePerLine": "Une par ligne. Chaque analyse les essaie dans cet ordre.",
+      "communitiesWithV3": "L’analyse essaie encore ces communautés après la connexion SNMPv3. Supprimez-les si elle doit utiliser uniquement SNMPv3.",
+      "empty": "Saisissez une nouvelle valeur ou choisissez « Conserver ce qui est enregistré ».",
+      "keepAsWell": "Les conserver également"
+    },
+    "kept": {
+      "title": "Paramètres que ce formulaire n’affiche pas",
+      "help": "Ce profil a aussi ces paramètres. Ils restent tels quels lors de l'enregistrement.",
+      "paused": "En pause : la planification ne s'exécute pas",
+      "description": "Description",
+      "methods": "Autres méthodes de découverte : {{methods}}",
+      "excludeIps": "Adresses exclues : {{addresses}}",
+      "portRanges": "Plages de ports",
+      "network": "Limité à un réseau appris",
+      "deepScan": "Analyse approfondie",
+      "identifyOs": "Détection du système d'exploitation",
+      "resolveHostnames": "Résolution des noms d'hôte",
+      "timeout": "Délai maximal de l'analyse",
+      "concurrency": "Nombre d'adresses analysées à la fois",
+      "severalLogins": "Plusieurs connexions SNMP, essayées l’une après l’autre",
+      "loginFields": "Autres champs de la connexion SNMP : {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -334,6 +409,7 @@
       "runProfile": "Exécuter {{name}}",
       "running": "En cours…",
       "runningProfile": "Exécution de {{name}} en cours",
+      "showAll": "Afficher tous les profils",
       "viewJobs": "Afficher les tâches"
     },
     "columns": {
@@ -346,10 +422,13 @@
     "configuredCount_one": "{{count}} profil configuré",
     "configuredCount_other": "{{count}} profils configurés",
     "empty": "Aucun profil de découverte pour l’instant. Créez votre premier profil pour commencer à scanner.",
+    "emptySite": "Ce site n’a aucun profil de découverte. Retirez le filtre de site pour voir les profils des autres sites.",
     "lastRun": "Dernière exécution : {{time}}",
     "loading": "Chargement des profils de découverte...",
     "nextRun": "À suivre : {{time}}",
     "notRunYet": "Pas encore exécuté",
+    "onlyProfile": "Seul le profil {{name}} est affiché.",
+    "profileNotListed": "Le profil ouvert ne figure pas dans cette liste. Il a peut-être été supprimé ou appartient à un autre site.",
     "scheduleHint": "Les planifications s’exécutent automatiquement ou à la demande",
     "status": {
       "active": "Actif",
@@ -398,6 +477,7 @@
       "create": "Impossible de créer une base de référence",
       "delete": "Impossible de supprimer la référence de base",
       "load": "Impossible de charger les lignes de base réseau",
+      "loadMore": "Les bases suivantes n’ont pas pu être chargées",
       "run": "Impossible de déclencher le scan de base",
       "save": "Impossible d’enregistrer la ligne de base",
       "update": "Impossible de mettre à jour la base"
@@ -425,12 +505,14 @@
       "updated": "Paramètres de base mis à jour."
     },
     "next": "À suivre : {{time}}",
+    "shownOf": "{{shown}} bases affichées sur {{total}}",
+    "shownMore": "{{shown}} bases affichées, il y en a d’autres",
     "options": {
       "selectSite": "Site sélectionné"
     },
     "paused": "En pause",
     "scheduleBlocked": "Analyse récurrente en pause : nouvelle approbation requise",
-    "permissionManage": "Les actions de mutation sont désactivées après l’échec de la vérification des permissions. Nécessite `devices:write`.",
+    "permissionManage": "Le serveur a refusé la dernière modification : la création, la modification, l’exécution et la suppression des bases sont donc désactivées ici. Votre rôle ne permet peut-être pas de modifier les appareils.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -454,6 +536,7 @@
       "linking": "En liant..."
     },
     "alreadyAcknowledged": "Cet événement est déjà reconnu.",
+    "alertRaised": "Une alerte a été déclenchée",
     "currentState": "État actuel",
     "errors": {
       "acknowledge": "Impossible d’accuser réception de l’événement",
@@ -463,24 +546,39 @@
     "eventDetailsTitle": "Détails de l’événement",
     "fields": {
       "acknowledgedAt": "Reconnu à",
-      "alertId": "Alerte ID",
+      "alert": "Alerte",
       "assetType": "Type d’actif",
       "linkedDevice": "Dispositif lié",
       "subnet": "Sous-réseau"
     },
     "linkManagedDeviceTitle": "Dispositif géré par le lien",
     "noNotes": "Aucune note enregistrée.",
+    "noStates": "Rien n’a été enregistré sur cet appareil avant ou après la modification.",
     "notLinked": "Non lié",
     "notesTitle": "Notes",
     "options": {
       "selectDevice": "Sélectionner l’appareil"
     },
-    "permissionAcknowledge": "Caché après échec de la vérification des permissions. Nécessite `alerts:acknowledge`.",
-    "permissionLinkDevice": "Caché après échec de la vérification des permissions. Nécessite `devices:write`.",
+    "openAlert": "Ouvrir l’alerte",
     "placeholders": {
       "ackNotes": "Notes de remerciement optionnelles"
     },
     "previousState": "État précédent",
+    "stateColumns": {
+      "field": "Champ"
+    },
+    "stateFields": {
+      "approvalStatus": "Approbation",
+      "hostname": "Nom d’hôte",
+      "ipAddress": "Adresse IP",
+      "isOnline": "Vu par l’analyse",
+      "lastSeen": "Dernière détection",
+      "macAddress": "Adresse MAC",
+      "manufacturer": "Fabricant",
+      "openPorts": "Ports ouverts"
+    },
+    "stateNotRecorded": "Non enregistré",
+    "statesTitle": "Ce qui a changé",
     "status": {
       "acknowledged": "Acquitté",
       "unacknowledged": "Non reconnu"
@@ -490,12 +588,17 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Acquitter",
+      "allBaselines": "Afficher toutes les modifications",
       "acknowledgeSelected": "Mention de la sélection",
       "acknowledging": "En acquiesçant...",
       "details": "Détails",
       "goToProfiles": "Aller dans Profils",
       "link": "Lier",
-      "resetFilters": "Réinitialisation des filtres"
+      "resetFilters": "Réinitialisation des filtres",
+      "clearFilters": "Effacer les filtres",
+      "loadMore": "Charger plus",
+      "loadingMore": "Chargement de la suite...",
+      "showAcknowledged": "Afficher aussi les événements reconnus"
     },
     "columns": {
       "detected": "Détecté",
@@ -511,7 +614,8 @@
       "noProfilesDescription": "Les événements de changement de réseau sont créés par les profils de découverte. Créez un profil et activez Alerting pour enregistrer les appareils nouveaux, modifiés ou disparus.",
       "noProfilesTitle": "Configurez un profil de découverte réseau pour commencer à suivre les changements.",
       "profileAlertingDisabled": "Les scans de découverte sur « {{profile}} » n’enregistreront pas les modifications tant que l’alerte n’est pas activée sur ce profil.",
-      "enableAlertingSuffix": "dans les paramètres du profil (onglet Profils) pour commencer à suivre les changements réseau."
+      "enableAlertingSuffix": "dans les paramètres du profil (onglet Profils) pour commencer à suivre les changements réseau.",
+      "noneUnacknowledged": "Aucun événement de changement non reconnu."
     },
     "errors": {
       "acknowledgeEvent": "Impossible d’accuser réception de l’événement",
@@ -520,7 +624,8 @@
       "loadChanges": "Impossible de charger les changements réseau",
       "loadDevices": "Impossible de charger les appareils",
       "loadMetadata": "Impossible de charger les métadonnées réseau",
-      "loadProfileFilters": "Impossible de charger les filtres de profil"
+      "loadProfileFilters": "Impossible de charger les filtres de profil",
+      "loadMore": "Les événements suivants n’ont pas pu être chargés"
     },
     "eventsLoaded": "{{count}} événements chargés",
     "fields": {
@@ -537,13 +642,15 @@
     },
     "noMac": "Pas de MAC",
     "notLinked": "Non lié",
+    "onlyBaseline": "Seules les modifications de la base {{subnet}} sont affichées.",
+    "onlyOneBaseline": "Seules les modifications d’une base sont affichées.",
     "options": {
       "allProfiles": "Tous les profils",
       "allSites": "Tous les sites",
       "allTypes": "Tous types"
     },
-    "permissionAcknowledge": "Accusez réception des actions désactivées après l’échec de la vérification des permissions. Nécessite `alerts:acknowledge`.",
-    "permissionLink": "La liaison d’appareils désactivée après échec de vérification des permissions. Nécessite `devices:write`.",
+    "permissionAcknowledge": "Le serveur a refusé la dernière confirmation : la confirmation est donc désactivée ici. Votre rôle ne permet peut-être pas de confirmer les alertes.",
+    "permissionLink": "Le serveur a refusé d’associer l’appareil : l’association est donc désactivée ici. Votre rôle ne permet peut-être pas de modifier les appareils.",
     "placeholders": {
       "bulkNotes": "Notes optionnelles de reconnaissance, en bloc"
     },
@@ -553,7 +660,9 @@
       "unacknowledged": "Non reconnu"
     },
     "title": "Changements du réseau",
-    "unknownHost": "Hôte inconnu"
+    "unknownHost": "Hôte inconnu",
+    "eventsLoadedOf": "{{shown}} événements chargés sur {{total}}",
+    "eventsLoadedMore": "{{shown}} événements chargés, il y en a d’autres"
   },
   "networkEvents": {
     "type": {
@@ -632,6 +741,9 @@
       "layoutSaved": "Disposition enregistrée",
       "nodeAdded": "Nœud ajouté",
       "nodeRemoved": "Nœud supprimé"
+    },
+    "status": {
+      "warning": "Avertissement"
     },
     "title": "Topologie du réseau",
     "tryAgain": "Réessayer",

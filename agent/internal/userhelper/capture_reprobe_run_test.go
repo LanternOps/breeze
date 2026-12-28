@@ -83,15 +83,10 @@ func startRunForReprobeTest(t *testing.T, canCaptureAtConnect *atomic.Bool) (*Cl
 	}
 	t.Cleanup(func() { _ = ln.Close() })
 
-	restoreTCC, restoreDetect, restoreGOOS := runTCCCheckLoop, detectCapabilitiesFn, captureReprobeGOOS
+	restoreDetect, restoreGOOS := detectCapabilitiesFn, captureReprobeGOOS
 	t.Cleanup(func() {
-		runTCCCheckLoop, detectCapabilitiesFn, captureReprobeGOOS = restoreTCC, restoreDetect, restoreGOOS
+		detectCapabilitiesFn, captureReprobeGOOS = restoreDetect, restoreGOOS
 	})
-	tccReturned := make(chan struct{})
-	runTCCCheckLoop = func(_ *ipc.Conn, stop chan struct{}, _, _ string, _ bool, _ selfRestartGuard) {
-		<-stop
-		close(tccReturned)
-	}
 	captureReprobeGOOS = "darwin"
 	detectCapabilitiesFn = func(string, string) ipc.Capabilities {
 		return ipc.Capabilities{CanCapture: canCaptureAtConnect.Load(), DisplayServer: "quartz"}
@@ -100,13 +95,29 @@ func startRunForReprobeTest(t *testing.T, canCaptureAtConnect *atomic.Bool) (*Cl
 	capsCh, drop := serveHandshakeAndCollectCaps(t, ln)
 	client := trustTestServer(NewWithOptions(filepath.Join(dir, "h.sock"), ipc.HelperRoleUser,
 		ipc.HelperBinaryDesktopHelper, ipc.DesktopContextUserSession))
+	return client, capsCh, drop, startRunWithStubTCC(t, client)
+}
+
+// Run reads runTCCCheckLoop in a separate goroutine. Wait for done before
+// restoring the hook, even if the broker already closed the connection.
+func startRunWithStubTCC(t *testing.T, client *Client) <-chan struct{} {
+	t.Helper()
+	restore := runTCCCheckLoop
+	t.Cleanup(func() { runTCCCheckLoop = restore })
+	tccReturned := make(chan struct{})
+	runTCCCheckLoop = func(_ *ipc.Conn, stop chan struct{}, _, _ string, _ bool, _ selfRestartGuard) {
+		<-stop
+		close(tccReturned)
+	}
 	done := make(chan struct{})
 	go func() {
 		_ = client.Run()
-		<-tccReturned
+		if !client.AuthenticatedAt().IsZero() {
+			<-tccReturned
+		}
 		close(done)
 	}()
-	return client, capsCh, drop, done
+	return done
 }
 
 func waitRunDone(t *testing.T, done <-chan struct{}) {

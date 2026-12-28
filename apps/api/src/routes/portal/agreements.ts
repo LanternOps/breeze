@@ -4,6 +4,7 @@ import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { acceptPublicAgreementSchema, declineQuoteSchema, ERROR_CODES } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { runDetachedFromRequest } from '../../db/requestStatementBudget';
 import {
   agreementRequestRecipients,
   agreementRequests,
@@ -159,16 +160,21 @@ async function loadPresentationBrand(orgId: string, partnerId: string | null): P
   }));
 }
 
-/** Post-commit, never awaited by the response, never able to fail it. */
+/** Post-commit, never awaited by the response, never able to fail it. Detached
+ *  from the request's statement budget, since it is not part of the response
+ *  (requestStatementBudget.ts). It may change no limit today; it is kept so the
+ *  work stays independent of the request if the call site ever moves. */
 function fireAndForget(label: string, work: () => Promise<unknown>): void {
-  void (async () => {
-    try {
-      await work();
-    } catch (err) {
-      console.error(`[portal/agreements] ${label} failed`, err);
-      captureException(err instanceof Error ? err : new Error(String(err)));
-    }
-  })();
+  runDetachedFromRequest(() => {
+    void (async () => {
+      try {
+        await work();
+      } catch (err) {
+        console.error(`[portal/agreements] ${label} failed`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+    })();
+  });
 }
 
 /** A portal answer ends the emailed link too: arm its jti marker post-commit

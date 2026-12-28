@@ -38,17 +38,17 @@ func TestRestoreFiles_AppliesWinAttrsAfterModeAndMtime(t *testing.T) {
 	var order []string
 	var gotPath string
 	var gotAttrs uint32
-	origChmod, origChtimes, origAttrs := chmodFile, chtimesFile, applyWinAttrsFile
-	chmodFile = func(string, os.FileMode) error { order = append(order, "chmod"); return nil }
-	chtimesFile = func(string, time.Time, time.Time) error { order = append(order, "chtimes"); return nil }
+	origChmod, origChtimes, origAttrs := chmodRestored, chtimesRestored, applyWinAttrsFile
+	chmodRestored = func(*os.File, string, os.FileMode) error { order = append(order, "chmod"); return nil }
+	chtimesRestored = func(*os.File, string, time.Time) error { order = append(order, "chtimes"); return nil }
 	applyWinAttrsFile = func(p string, attrs uint32) error {
 		order = append(order, "winattrs")
 		gotPath, gotAttrs = p, attrs
 		return nil
 	}
-	defer func() { chmodFile, chtimesFile, applyWinAttrsFile = origChmod, origChtimes, origAttrs }()
+	defer func() { chmodRestored, chtimesRestored, applyWinAttrsFile = origChmod, origChtimes, origAttrs }()
 
-	restored, _, warnings, failed, err := restoreFiles(context.Background(), manifest, RecoveryConfig{}, provider)
+	restored, _, warnings, failed, err := restoreFilesPlanned(context.Background(), manifest, RecoveryConfig{}, provider)
 	if err != nil || restored != 1 || failed != 0 {
 		t.Fatalf("restoreFiles = (%d restored, %d failed, %v), warnings %v", restored, failed, err, warnings)
 	}
@@ -76,7 +76,7 @@ func TestRestoreFiles_WinAttrsFailureWarnsButDoesNotFailTheFile(t *testing.T) {
 	applyWinAttrsFile = func(string, uint32) error { return errors.New("injected attribute failure") }
 	defer func() { applyWinAttrsFile = origAttrs }()
 
-	restored, _, warnings, failed, err := restoreFiles(context.Background(), manifest, RecoveryConfig{}, provider)
+	restored, _, warnings, failed, err := restoreFilesPlanned(context.Background(), manifest, RecoveryConfig{}, provider)
 	if err != nil {
 		t.Fatalf("restoreFiles: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestRestoreFiles_WinAttrsFailureWarnsButDoesNotFailTheFile(t *testing.T) {
 func TestRestoreFiles_ZeroWinAttrsProducesNoWarning(t *testing.T) {
 	provider, manifest := seedWinAttrsManifest(t, 0)
 
-	_, _, warnings, failed, err := restoreFiles(context.Background(), manifest, RecoveryConfig{}, provider)
+	_, _, warnings, failed, err := restoreFilesPlanned(context.Background(), manifest, RecoveryConfig{}, provider)
 	if err != nil || failed != 0 || len(warnings) != 0 {
 		t.Fatalf("restoreFiles = (%d failed, %v), warnings %v — want a clean, unchanged restore", failed, err, warnings)
 	}
@@ -139,14 +139,14 @@ func TestRestoreContentlessEntryDirAppliesWinAttrs(t *testing.T) {
 	var order []string
 	var gotPath string
 	var gotAttrs uint32
-	origChmod, origAttrs := chmodFile, applyWinAttrsFile
-	chmodFile = func(string, os.FileMode) error { order = append(order, "chmod"); return nil }
+	origChmod, origAttrs := chmodRestored, applyWinAttrsFile
+	chmodRestored = func(*os.File, string, os.FileMode) error { order = append(order, "chmod"); return nil }
 	applyWinAttrsFile = func(p string, a uint32) error {
 		order = append(order, "winattrs")
 		gotPath, gotAttrs = p, a
 		return nil
 	}
-	defer func() { chmodFile, applyWinAttrsFile = origChmod, origAttrs }()
+	defer func() { chmodRestored, applyWinAttrsFile = origChmod, origAttrs }()
 
 	if err := restoreContentlessEntry(target, manifestFile{
 		SourcePath: target,

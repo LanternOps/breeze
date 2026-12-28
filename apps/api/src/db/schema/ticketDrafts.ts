@@ -92,6 +92,10 @@ export const ticketDrafts = pgTable(
     outcomeAt: timestamp('outcome_at', { withTimezone: true }),
     /** 0..1, `sent_edited` only (ticketDraftOutcome.ts). */
     editSimilarity: real('edit_similarity'),
+    /** W07 (#4176, W00 C4): the technician's edited text for a review-mode
+     *  AI send. The release and the mobile approval detail digest-check
+     *  `editedBody ?? content`; `content` stays the AI's original text. */
+    editedBody: text('edited_body'),
   },
   (table) => ({
     // All three composite FKs below are also DEFERRABLE INITIALLY IMMEDIATE

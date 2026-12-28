@@ -258,6 +258,8 @@ User IDs are deduplicated before notification records are created.
 
 ## In-App Notification Management
 
+When a person replies to a ticket, select the reply in the console bell to open the ticket at that message. The notification identifies the ticket and the sender when known. The reply text stays in the thread. See [Reply notifications](/features/ticketing/#reply-notifications) for who receives it.
+
 The `/notifications` API endpoints allow authenticated users to manage their in-app notifications.
 
 ### Listing notifications
@@ -273,7 +275,7 @@ GET /notifications?limit=50&offset=0&unreadOnly=true&type=alert
 | `limit` | number | 50 | Max notifications to return |
 | `offset` | number | 0 | Pagination offset |
 | `unreadOnly` | boolean | false | Filter to unread notifications only |
-| `type` | string | -- | Filter by type: `alert`, `device`, `script`, `automation`, `system`, `user`, `security` |
+| `type` | string | -- | Filter by type, including `alert`, `device`, `script`, `automation`, `system`, `user`, `security` and `ticket` |
 
 **Response:**
 
@@ -347,7 +349,7 @@ Removes all notifications for the current user.
 
 Breeze checks every 15 minutes whether its connections still work, and opens a
 connection health incident when one breaks. Incidents appear in the
-**Connection health** panel on **Integrations** -- each with a **Fix** link to
+**Connection health** panel on **Settings → Integrations** -- each with a **Fix** link to
 the connection that needs attention, and a **Recently resolved** list
 underneath -- as in-app notices, and in the daily digest below. They clear on
 their own once the connection works again.
@@ -417,7 +419,7 @@ job results, and OAuth grant revocations, are checked within about a minute
 rather than at the next 15-minute check.
 
 Platform administrators can see whether the checks themselves are running under
-**Admin → System → Connections**: the last run of the incident reconciler, the
+**Administration → System → Connections**: the last run of the incident reconciler, the
 last run of the daily digest, and each check's last success.
 
 ---
@@ -466,7 +468,7 @@ My Account, and the next digest carries a fresh link.
 Notices and the digest go to MSP staff only by default. Staff who can fix a broken connection are always notified. You can also let the admins of your customer organizations hear about their own organization's connections.
 
 - **Off by default.** Nothing changes for customers until you turn it on.
-- **Where to set it.** Open the **Integrations** page and use the **Health notifications** card. Set a partner default (this needs a partner admin with access to all organizations) and, if you want, a per-organization override of **Inherit**, **On** or **Off** for the organization selected in the organization switcher.
+- **Where to set it.** Open **Settings → Integrations** and use the **Health notifications** card. Set a partner default (this needs a partner admin with access to all organizations) and, if you want, a per-organization override of **Inherit**, **On** or **Off** for the organization selected in the organization switcher.
 - **Who is notified.** When the setting is on, admins in the customer organization who can edit the organization receive the in-app notice and the daily digest for their own organization's connections.
 - **Partner-wide connections stay private.** Partner-wide connections never reach customer admins.
 - **Sender.** Customer digests are sent from the partner's sending identity (the partner email lane), not from the platform sender.
@@ -488,13 +490,13 @@ Breeze also supports push notifications to registered mobile devices via Firebas
 - **Quiet hours** -- Each mobile device can configure quiet hours (start/end time with timezone) during which push notifications are suppressed
 - **Per-device delivery** -- Push notifications are sent individually to each registered mobile device for a user
 
-Push notifications subscribe to the same `alert.triggered` event bus and run in parallel with the notification dispatcher. Delivery status is tracked in the `push_notifications` table with states: `pending`, `sent`, `stubbed`, `failed`.
+Alert pushes subscribe to the same `alert.triggered` event bus and run in parallel with the notification dispatcher. Delivery status is tracked in the `push_notifications` table with states: `pending`, `sent`, `stubbed`, `failed`.
+
+For ticket replies, **A person replies** is on by default in [mobile Settings](/features/mobile/#ticket-notifications). Reply pushes require phone app 1.0.8 or later. Turning off the switch only stops the phone push.
 
 <Aside type="note">
-  APNs (iOS) delivery is live: it powers approval requests and ticket push
-  categories. Android push via FCM is functional when `FIREBASE_SERVICE_ACCOUNT`
-  is configured; ticket push categories are iOS-only today — the server logs and
-  skips FCM tokens for them.
+  APNs (iOS) powers approval requests and must be configured for ticket pushes.
+  Android push via FCM requires `FIREBASE_SERVICE_ACCOUNT`.
 </Aside>
 
 ---
@@ -597,6 +599,7 @@ All endpoints require authentication via `authMiddleware`.
 |--------|------|-------------|
 | GET | `/alerts/channels` | List notification channels visible to the caller (`?orgId=&type=&enabled=`) -- includes partner-wide channels for partner-scoped tokens |
 | POST | `/alerts/channels` | Create a notification channel. Set `ownerScope: "partner"` to create it partner-wide |
+| GET | `/alerts/channels/:id` | Read one notification channel, in the form and with the visibility of the list. `404` for any other channel |
 | PUT | `/alerts/channels/:id` | Update a notification channel |
 | DELETE | `/alerts/channels/:id` | Delete a notification channel |
 | POST | `/alerts/channels/:id/test` | Send a test notification through the channel |

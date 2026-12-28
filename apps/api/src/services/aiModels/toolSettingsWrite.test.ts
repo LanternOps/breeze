@@ -167,6 +167,22 @@ describe('validateToolSettingsPatch: surface floors (a profile never drops a too
     expect(e.details).toEqual({ field: 'toolProfile', surfaces: [{ surface: 'ai_agents', missing: ['execute_command', 'run_script'], tooSmall: false }] });
   });
 
+  it('ai_agents with ticket work runs (#4176 W04): a custom list without the three reads → 422 naming them', () => {
+    const served = { surfaces: new Set<ProfiledSurface>(['ai_agents']), troubleshootingRuns: false, ticketWorkRuns: true };
+    const e = refusal(() => run(stored(), patch({ toolProfile: 'custom', toolAllowlist: { domains: [], tools: ['search_logs'] } }), served));
+    expect(e.details).toEqual({ field: 'toolProfile', surfaces: [{ surface: 'ai_agents', missing: ['get_device_details', 'get_device_health', 'get_device_events'], tooSmall: false }] });
+  });
+
+  it('ai_agents with both run kinds: the floors are unioned, each tool named once', () => {
+    const served = { surfaces: new Set<ProfiledSurface>(['ai_agents']), troubleshootingRuns: true, ticketWorkRuns: true };
+    const e = refusal(() => run(stored(), patch({ toolProfile: 'custom', toolAllowlist: { domains: [], tools: ['search_logs'] } }), served));
+    expect(e.details).toEqual({ field: 'toolProfile', surfaces: [{ surface: 'ai_agents', missing: ['execute_command', 'run_script', 'get_device_details', 'get_device_health', 'get_device_events'], tooSmall: false }] });
+  });
+
+  it('ai_agents without ticket work runs: the same custom list is accepted (no new refusal for a partner that never opted in)', () => {
+    expect(() => run(stored(), patch({ toolProfile: 'custom', toolAllowlist: { domains: [], tools: ['search_logs'] } }), serving('ai_agents'))).not.toThrow();
+  });
+
   it('ai_agents without troubleshooting runs: outcome tools always survive, so minimal is accepted', () => {
     expect(() => run(stored(), patch({ toolProfile: 'minimal' }), serving('ai_agents'))).not.toThrow();
   });

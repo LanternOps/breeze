@@ -2,13 +2,18 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import SiteList from '@/components/settings/SiteList';
 import SiteModals from '@/components/settings/SiteModals';
+import { siteRemovedDevicesHref } from '@/components/contracts/deviceCoverageLinks';
 import { useSiteCrud } from '@/components/settings/useSiteCrud';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
+import { siteRecordHref } from '@/lib/siteLinks';
 import { handleSessionExpired } from '@/stores/auth';
 
 export interface OrgSitesTabProps {
   orgId: string;
   orgName?: string;
+  /** A site was created, edited or deleted; the record header re-reads its count (#12294). */
+  onSitesChanged?: () => void;
 }
 
 /**
@@ -20,9 +25,12 @@ export interface OrgSitesTabProps {
  * `orgIdOverride: orgId`, so the list is always the record's own sites
  * regardless of what the OrgSwitcher currently points at.
  */
-export default function OrgSitesTab({ orgId, orgName }: OrgSitesTabProps) {
+export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSitesTabProps) {
   const { t } = useTranslation('settings');
-  const siteCrud = useSiteCrud(orgId, { onUnauthorized: handleSessionExpired, t });
+  const { can } = usePermissions();
+  const canWrite = can('sites', 'write');
+  const canReadDevices = can('devices', 'read');
+  const siteCrud = useSiteCrud(orgId, { onUnauthorized: handleSessionExpired, t, onChanged: onSitesChanged });
 
   useEffect(() => {
     void siteCrud.refresh();
@@ -55,10 +63,13 @@ export default function OrgSitesTab({ orgId, orgName }: OrgSitesTabProps) {
         </div>
       ) : (
         <SiteList
+          listId="organization.sites"
+          hashPrefix="sites"
           sites={siteCrud.sites}
-          onAddSite={siteCrud.openAdd}
-          onEdit={siteCrud.openEdit}
-          onDelete={siteCrud.openDelete}
+          onAddSite={canWrite ? siteCrud.openAdd : undefined}
+          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}
+          onDelete={canWrite ? siteCrud.openDelete : undefined}
+          removedDevicesHref={(site) => (canReadDevices ? siteRemovedDevicesHref(orgId, site.id) : null)}
           onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
         />
       )}

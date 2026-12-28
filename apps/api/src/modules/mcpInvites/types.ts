@@ -22,6 +22,8 @@ export interface BootstrapContext {
     partnerId: string;
     defaultOrgId: string;
     partnerAdminEmail: string;
+    /** The calling user, named on trust-check audit rows. */
+    userId?: string;
   };
 }
 

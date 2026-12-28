@@ -57,7 +57,8 @@
       "scope": "Bereich",
       "keepExisting": "Leer lassen, um die gespeicherten Anmeldedaten zu behalten.",
       "required": "Geben Sie die Zugangsdaten für die gewählte Authentifizierungsmethode ein."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Nur diese Organisation ({{name}})"
   },
   "detail": {
     "back": "Zurück zu den Tool-Quellen",
@@ -90,7 +91,10 @@
       "active": "Aktiv",
       "error": "Fehler",
       "disabled": "Deaktiviert"
-    }
+    },
+    "refreshFailed": "Diese Tool-Quelle konnte nicht erneut gelesen werden. Die Anzeige ist möglicherweise veraltet.",
+    "stillDiscovering": "Die Erkennung dauert länger als eine Minute und läuft im Hintergrund weiter.",
+    "checkAgain": "Erneut prüfen"
   },
   "tools": {
     "heading": "Erkannte Tools",

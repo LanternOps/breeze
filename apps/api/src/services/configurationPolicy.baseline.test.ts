@@ -20,16 +20,20 @@ vi.mock('../db', () => ({
   getCurrentDbAccessContext: vi.fn(() => ({ scope: 'system' as const })),
 }));
 
-// Field-provenance tiering (denylist option): the resolver gates device_group
-// memberships through the shared execution-target field-provenance helper
-// before matching device_group-level assignments. Mocked as a pass-through
-// by default here so this suite's fixed 4-call db.select() sequence (device,
-// org, group memberships, assignments join) is unaffected; a dedicated test
-// below overrides the mock to prove the gate is actually wired in.
-const mockResolveExecutionSafeGroupIds = vi.fn(async (groupIds: string[]) => ({ allowedGroupIds: groupIds, refusedGroups: [] as Array<{ id: string; refusedFields: string[] }> }));
+// Field-provenance tiering (denylist option): the resolver reads the device's
+// groups through the shared execution member reader (#13824), which judges
+// them, before matching device_group-level assignments. Mocked here so this
+// suite's fixed db.select() sequence (device, org, assignments join) is
+// unaffected; by default every stored group is an execution group, and a
+// dedicated test below overrides the mock to prove the gate is wired in.
+type DeviceGroups = { storedGroupIds: string[]; executionGroupIds: string[]; refusedGroups: Array<{ id: string; refusedFields: string[] }> };
+const mockExecutionGroupsForDevice = vi.fn(async (_deviceId: string, _options: unknown): Promise<DeviceGroups> => ({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] }));
+vi.mock('./executionGroupMembers', () => ({
+  // The reader always answers notAdmittedGroupIds; the cases here set it only when it matters.
+  executionGroupsForDevice: async (...args: [string, unknown]) => ({ notAdmittedGroupIds: [], ...(await mockExecutionGroupsForDevice(...args)) }),
+}));
 const mockAuditRefusedExecutionGroups = vi.fn();
 vi.mock('./executionTargetGating', () => ({
-  resolveExecutionSafeGroupIds: (...args: [string[]]) => mockResolveExecutionSafeGroupIds(...args),
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAuditRefusedExecutionGroups(...args),
 }));
 
@@ -38,9 +42,8 @@ import { db } from '../db';
 import type { AuthContext } from '../middleware/auth';
 
 // Thenable chain — every chainable method returns itself; await resolves to rows.
-// This satisfies all four DB query shapes the resolver uses:
+// This satisfies the DB query shapes the resolver uses:
 //   select().from().where().limit()              (device + org)
-//   select().from().where()                      (group memberships)
 //   select().from().innerJoin().innerJoin().where().orderBy()  (assignments join)
 function selectChain(rows: unknown[]) {
   const chain: any = {
@@ -54,21 +57,22 @@ function selectChain(rows: unknown[]) {
   return chain;
 }
 
-// The resolver makes 4 db.select() calls in order:
+// The resolver makes 3 db.select() calls in order, with the member reader's
+// answer (the device's groups, `groupRows`) between the second and the third:
 //   1. device row        (devices table, limit 1)
 //   2. org row           (organizations table, limit 1)
-//   3. group memberships (deviceGroupMemberships, no limit)
-//   4. assignments join  (configPolicyAssignments + innerJoins + orderBy)
+//   3. assignments join  (configPolicyAssignments + innerJoins + orderBy)
 function mockResolverCalls(
   deviceRows: unknown[],
   orgRows: unknown[],
-  groupRows: unknown[],
+  groupRows: Array<{ groupId: string }>,
   assignmentRows: unknown[],
 ) {
+  const groupIds = groupRows.map((row) => row.groupId);
+  mockExecutionGroupsForDevice.mockResolvedValueOnce({ storedGroupIds: groupIds, executionGroupIds: groupIds, refusedGroups: [] });
   vi.mocked(db.select)
     .mockReturnValueOnce(selectChain(deviceRows) as any)
     .mockReturnValueOnce(selectChain(orgRows) as any)
-    .mockReturnValueOnce(selectChain(groupRows) as any)
     .mockReturnValueOnce(selectChain(assignmentRows) as any);
 }
 
@@ -174,26 +178,26 @@ describe('resolveEffectiveConfig includeBaseline', () => {
 describe('resolveEffectiveConfig — device_group membership gated by field provenance', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockResolveExecutionSafeGroupIds.mockImplementation(async (groupIds: string[]) => ({
-      allowedGroupIds: groupIds,
-      refusedGroups: [],
-    }));
   });
 
-  it('calls the shared gate with the device\'s group memberships before matching device_group assignments', async () => {
+  it('asks the shared member reader for the device\'s groups (device scope) before matching device_group assignments', async () => {
     mockResolverCalls([DEVICE], [ORG], [{ groupId: 'grp-1' }], []);
 
     await resolveEffectiveConfig('dev-1', systemAuth);
 
-    expect(mockResolveExecutionSafeGroupIds).toHaveBeenCalledWith(['grp-1']);
+    expect(mockExecutionGroupsForDevice).toHaveBeenCalledWith('dev-1', { scope: 'device', executor: db });
   });
 
   it('audits and excludes a refused group from device_group-level assignment matching', async () => {
-    mockResolveExecutionSafeGroupIds.mockResolvedValueOnce({
-      allowedGroupIds: [],
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectChain([DEVICE]) as any)
+      .mockReturnValueOnce(selectChain([ORG]) as any)
+      .mockReturnValueOnce(selectChain([]) as any);
+    mockExecutionGroupsForDevice.mockResolvedValueOnce({
+      storedGroupIds: ['grp-1'],
+      executionGroupIds: [],
       refusedGroups: [{ id: 'grp-1', refusedFields: ['hostname'] }],
     });
-    mockResolverCalls([DEVICE], [ORG], [{ groupId: 'grp-1' }], []);
 
     const r = await resolveEffectiveConfig('dev-1', systemAuth);
 
@@ -202,6 +206,10 @@ describe('resolveEffectiveConfig — device_group membership gated by field prov
       'org-1',
       'config_policy.execution_target_refused_agent_reported_fields',
       [{ id: 'grp-1', refusedFields: ['hostname'] }],
+      // Per-group details naming the held-back policies and features (none here).
+      expect.any(Function),
     );
+    const detailsFor = mockAuditRefusedExecutionGroups.mock.calls[0]![3] as (g: { id: string }) => unknown;
+    expect(detailsFor({ id: 'grp-1' })).toEqual({ features: [] });
   });
 });

@@ -4,9 +4,14 @@ description: Back up Microsoft 365 mailboxes, OneDrive, and SharePoint plus Goog
 sidebar:
   order: 13
   label: "Cloud-to-Cloud (C2C)"
+  hidden: true
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Aside type="note">
+  Cloud Backup is not available on this server unless enabled as a preview feature.
+</Aside>
 
 Cloud-to-Cloud (C2C) backup is designed to protect your organization's SaaS data — Microsoft 365 mailboxes, OneDrive files, SharePoint sites, and Google Workspace Drive content — using delta sync for incremental updates. You can connect a Microsoft 365 or Google Workspace tenant and define a backup configuration today, but syncing and restoring data is not yet implemented — see [Running a Sync](#running-a-sync) below.
 
@@ -25,8 +30,15 @@ Two authentication modes are available depending on your Breeze deployment:
     2. Click **Grant Access** (or **Connect Microsoft 365**).
     3. You're redirected to Microsoft's admin consent screen.
     4. Sign in with a Microsoft 365 admin account and grant the requested permissions.
-    5. Microsoft redirects back to Breeze. The connection is created automatically.
+    5. Microsoft sends you to a sign-in for the tenant you just consented for. Sign in with a Global Administrator or Privileged Role Administrator account in that tenant.
+    6. Microsoft redirects back to Breeze. Breeze links the tenant named in Microsoft's signed sign-in token. The connection is created automatically.
     </Steps>
+
+    The sign-in usually goes straight through, because you just signed in for the consent. Microsoft may show an account picker, and it may ask you to allow the app to **Sign you in and read your profile** and **Read directory data**; accept them for your own account. They cover only the sign-in (`openid profile Directory.Read.All`): Breeze uses them to confirm that the person signing in holds one of those administrator roles, and they grant no access to mailboxes or files.
+
+    If the sign-in is for a different tenant than the consent, or the account holds neither administrator role, Breeze links nothing, shows an error, and records the refusal in the audit log.
+
+    For the sign-in step the app registration needs the **delegated** permission `Directory.Read.All`. The step uses the same redirect URI as the consent step, and that URI must be registered under the **Web** platform of the app registration (see [Cloud-to-Cloud Backup (M365)](/deploy/environment/#cloud-to-cloud-backup-m365)).
   </TabItem>
   <TabItem label="Manual credentials">
     If the platform app isn't configured, the connection wizard prompts you to register an Azure AD app manually.

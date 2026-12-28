@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, desc, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { optionalQueryBoolean } from '@breeze/shared';
 
@@ -13,6 +13,7 @@ import {
   organizations,
   users,
 } from '../db/schema';
+import { CIS_ROLLBACK_NOT_AVAILABLE_CODE, CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE } from '../services/cisRollback';
 import { scheduleCisRemediation, scheduleCisRemediationWithResult, scheduleCisScan } from '../jobs/cisJobs';
 import { captureException } from '../services/sentry';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
@@ -25,10 +26,11 @@ import {
   withoutCisBaselineAuthority,
 } from '../services/cisBaselineScheduleAuthority';
 import { extractFailedCheckIds, normalizeCisSchedule } from '../services/cisHardening';
-import { averageCisScore } from '../services/cisScore';
+import { averageCisScore, cisDeviceScore, cisMeasuredSql, cisScanFailure } from '../services/cisScore';
 import { writeRouteAudit } from '../services/auditEvents';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { resolveOrgId } from './networkShared';
+import { escapeLike } from '../utils/sql';
 
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 export const cisHardeningRoutes = new Hono();
@@ -36,8 +38,18 @@ export const cisHardeningRoutes = new Hono();
 const osTypeSchema = z.enum(['windows', 'macos', 'linux']);
 const baselineLevelSchema = z.enum(['l1', 'l2', 'custom']);
 
+// Postgres text holds no null character.
+const listSearchSchema = z.string().trim().min(1).max(100).refine((value) => !value.includes('\0')).optional();
+
+/** The text appears in one of the columns, in any case; `%`, `_` and `\\` in it are text. */
+function searchCondition(search: string, columns: AnyColumn[]): SQL {
+  const pattern = `%${escapeLike(search)}%`;
+  return or(...columns.map((column) => ilike(column, pattern)))!;
+}
+
 const listBaselinesQuerySchema = z.object({
   orgId: z.string().guid().optional(),
+  search: listSearchSchema,
   osType: osTypeSchema.optional(),
   active: optionalQueryBoolean,
   limit: z.coerce.number().int().positive().max(200).optional(),
@@ -77,6 +89,9 @@ const triggerScanSchema = z.object({
 
 const complianceQuerySchema = z.object({
   orgId: z.string().guid().optional(),
+  search: listSearchSchema,
+  /** `score` = lowest score first. Without it the newest result comes first. */
+  sort: z.enum(['score']).optional(),
   baselineId: z.string().guid().optional(),
   osType: osTypeSchema.optional(),
   minScore: z.coerce.number().int().min(0).max(100).optional(),
@@ -96,6 +111,7 @@ const remediateSchema = z.object({
   baselineId: z.string().guid().optional(),
   baselineResultId: z.string().guid().optional(),
   checkIds: z.array(z.string().trim().min(1).max(120)).min(1).max(100),
+  // `rollback` stays a known value so the caller gets the 501 that explains it (#15501).
   action: z.enum(['apply', 'rollback']).default('apply'),
   reason: z.string().trim().max(1000).optional(),
 });
@@ -247,6 +263,8 @@ const CIS_SCHEDULE_AUTHORITY_DENIED =
 function mapResultRow(row: typeof cisBaselineResults.$inferSelect) {
   return {
     ...row,
+    score: cisDeviceScore(row),
+    scanFailure: cisScanFailure(row),
     checkedAt: row.checkedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
   };
@@ -338,6 +356,7 @@ cisHardeningRoutes.get(
     }
     if (query.osType) conditions.push(eq(cisBaselines.osType, query.osType));
     if (typeof query.active === 'boolean') conditions.push(eq(cisBaselines.isActive, query.active));
+    if (query.search) conditions.push(searchCondition(query.search, [cisBaselines.name]));
 
     const where = conditions.length > 0 ? and(...conditions) : undefined;
     const limit = query.limit ?? 100;
@@ -629,7 +648,8 @@ cisHardeningRoutes.post(
 
     if (jobId === null) {
       return c.json({
-        message: 'CIS scan queued',
+        message: 'No CIS scan was queued: no device can be scanned with this baseline',
+        reason: 'no_eligible_devices',
         jobId: null,
         baselineId: baseline.id,
         deviceCount: 0,
@@ -640,6 +660,7 @@ cisHardeningRoutes.post(
       message: 'CIS scan queued',
       jobId,
       baselineId: baseline.id,
+      deviceCount: resolvedDeviceIds.length,
     }, 202);
   }
 );
@@ -667,6 +688,9 @@ cisHardeningRoutes.get(
     }
     if (query.baselineId) conditions.push(eq(cisBaselineResults.baselineId, query.baselineId));
     if (query.osType) conditions.push(eq(cisBaselines.osType, query.osType));
+    if (query.search) {
+      conditions.push(searchCondition(query.search, [devices.hostname, devices.displayName, cisBaselines.name]));
+    }
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     if (permissions?.allowedSiteIds) {
@@ -675,9 +699,10 @@ cisHardeningRoutes.get(
           data: [],
           summary: {
             devicesAudited: 0,
-            averageScore: 100,
+            averageScore: null,
             failingDevices: 0,
             compliantDevices: 0,
+            scanFailedDevices: 0,
           },
           pagination: {
             limit: query.limit ?? 200,
@@ -702,6 +727,7 @@ cisHardeningRoutes.get(
         score: cisBaselineResults.score,
         findings: cisBaselineResults.findings,
         summary: cisBaselineResults.summary,
+        measured: cisMeasuredSql(cisBaselineResults).as('measured'),
         resultCreatedAt: sql<Date>`${cisBaselineResults.createdAt}`.as('result_created_at'),
         baselineName: cisBaselines.name,
         baselineOsType: sql<string>`${cisBaselines.osType}`.as('baseline_os_type'),
@@ -716,7 +742,7 @@ cisHardeningRoutes.get(
         deviceDisplayName: devices.displayName,
         deviceStatus: devices.status,
         deviceOsType: sql<string>`${devices.osType}`.as('device_os_type'),
-        rn: sql<number>`row_number() over (partition by ${cisBaselineResults.deviceId}, ${cisBaselineResults.baselineId} order by ${cisBaselineResults.checkedAt} desc)`.as('rn'),
+        rn: sql<number>`row_number() over (partition by ${cisBaselineResults.deviceId}, ${cisBaselineResults.baselineId} order by ${cisBaselineResults.checkedAt} desc, ${cisBaselineResults.id} desc)`.as('rn'),
       })
       .from(cisBaselineResults)
       .innerJoin(cisBaselines, eq(cisBaselineResults.baselineId, cisBaselines.id))
@@ -725,6 +751,8 @@ cisHardeningRoutes.get(
       .as('ranked_cis_results');
 
     const latestConditions: SQL[] = [eq(rankedResults.rn, 1)];
+    // A result that measured nothing has no score to compare.
+    if (query.minScore !== undefined || query.maxScore !== undefined) latestConditions.push(eq(rankedResults.measured, true));
     if (typeof query.minScore === 'number') {
       latestConditions.push(gte(rankedResults.score, query.minScore));
     }
@@ -735,20 +763,30 @@ cisHardeningRoutes.get(
     const limit = query.limit ?? 200;
     const offset = query.offset ?? 0;
 
+    // The rows are pairs of device and baseline; the summary counts devices, over
+    // the active baselines and the scans that measured something.
+    const counted = and(eq(rankedResults.baselineIsActive, true), eq(rankedResults.measured, true));
     const [summaryRow] = await db
       .select({
         total: sql<number>`count(*)`,
-        failingDevices: sql<number>`coalesce(sum(case when ${rankedResults.failedChecks} > 0 then 1 else 0 end), 0)`,
+        devicesAudited: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${counted})`,
+        failingDevices: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${counted} and ${rankedResults.failedChecks} > 0)`,
+        scanFailedDevices: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${rankedResults.baselineIsActive} and not ${rankedResults.measured})`,
       })
       .from(rankedResults)
       .where(and(...latestConditions));
 
     // Shared with the posture report (#9606): average the latest per-device scores.
+    // Null when nothing is left: nothing was measured, so there is no average.
     const scoreRows = await db
-      .select({ score: rankedResults.score })
+      .select({
+        score: rankedResults.score,
+        passedChecks: rankedResults.passedChecks,
+        totalChecks: rankedResults.totalChecks,
+      })
       .from(rankedResults)
-      .where(and(...latestConditions));
-    const averageScore = averageCisScore(scoreRows.map((r) => r.score)) ?? 100;
+      .where(and(...latestConditions, counted));
+    const averageScore = averageCisScore(scoreRows.map(cisDeviceScore).filter((score) => score !== null));
 
     const rows = await db
       .select({
@@ -780,11 +818,16 @@ cisHardeningRoutes.get(
       })
       .from(rankedResults)
       .where(and(...latestConditions))
-      .orderBy(desc(rankedResults.checkedAt), desc(rankedResults.resultId))
+      .orderBy(
+        ...(query.sort === 'score' ? [asc(rankedResults.score)] : []),
+        desc(rankedResults.checkedAt),
+        desc(rankedResults.resultId)
+      )
       .limit(limit)
       .offset(offset);
 
     const total = Number(summaryRow?.total ?? 0);
+    const devicesAudited = Number(summaryRow?.devicesAudited ?? 0);
     const failingDevices = Number(summaryRow?.failingDevices ?? 0);
 
     const toISO = (v: unknown): string =>
@@ -801,7 +844,9 @@ cisHardeningRoutes.get(
           totalChecks: row.totalChecks,
           passedChecks: row.passedChecks,
           failedChecks: row.failedChecks,
-          score: row.score,
+          // Null, with the failure, when the scan measured nothing.
+          score: cisDeviceScore(row),
+          scanFailure: cisScanFailure(row),
           findings: row.findings ?? [],
           summary: row.summary ?? {},
           createdAt: toISO(row.resultCreatedAt),
@@ -828,10 +873,11 @@ cisHardeningRoutes.get(
         },
       })),
       summary: {
-        devicesAudited: total,
+        devicesAudited,
         averageScore,
         failingDevices,
-        compliantDevices: Math.max(0, total - failingDevices),
+        compliantDevices: Math.max(0, devicesAudited - failingDevices),
+        scanFailedDevices: Number(summaryRow?.scanFailedDevices ?? 0),
       },
       pagination: {
         limit,
@@ -1007,6 +1053,11 @@ cisHardeningRoutes.post(
       }, 400);
     }
 
+    // #15501: after every check above, before anything is written.
+    if (body.action === 'rollback') {
+      return c.json({ error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE, code: CIS_ROLLBACK_NOT_AVAILABLE_CODE }, 501);
+    }
+
     const remediationRows: Array<typeof cisRemediationActions.$inferInsert> = requestedCheckIds.map((checkId) => ({
       orgId: device.orgId,
       deviceId: device.id,
@@ -1075,6 +1126,7 @@ cisHardeningRoutes.post(
         id: cisRemediationActions.id,
         orgId: cisRemediationActions.orgId,
         deviceId: cisRemediationActions.deviceId,
+        action: cisRemediationActions.action,
         status: cisRemediationActions.status,
         approvalStatus: cisRemediationActions.approvalStatus,
         requestedBy: cisRemediationActions.requestedBy,
@@ -1094,7 +1146,7 @@ cisHardeningRoutes.post(
     // Site-scope re-check: RLS only defends the org axis. A
     // site-restricted user could otherwise approve/queue pending actions another
     // tech created for devices outside their site allowlist, dispatching CIS
-    // hardening/rollback commands to endpoints beyond their authority. Mirror the
+    // hardening commands to endpoints beyond their authority. Mirror the
     // `assertDeviceAccess` / `POST /cis/remediate` site check on each action's
     // target device before any status flip. Empty/unset allowlist = full org access.
     const permissions = c.get('permissions') as UserPermissions | undefined;
@@ -1136,7 +1188,7 @@ cisHardeningRoutes.post(
     }
 
     // Maker/checker: the requester cannot approve their own pending actions.
-    // CIS remediation queues hardening/rollback commands to endpoints, so the
+    // CIS remediation queues hardening commands to endpoints, so the
     // pending_approval → approved transition is a separation-of-duties control.
     // Mirror the auditBaselines apply-approval guard. (Denials are skipped on
     // an approval; an explicit rejection by the requester is still allowed.)
@@ -1149,6 +1201,20 @@ cisHardeningRoutes.post(
           error: 'Requester cannot approve their own remediation actions',
           selfApprovedIds,
         }, 403);
+      }
+
+      // #15501: a rollback requested before it was refused at the request. The
+      // whole list is refused, so nobody has to work out which part went ahead;
+      // rejecting it is still possible.
+      const rollbackActionIds = actions
+        .filter((action) => action.action === 'rollback')
+        .map((action) => action.id);
+      if (rollbackActionIds.length > 0) {
+        return c.json({
+          error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE,
+          code: CIS_ROLLBACK_NOT_AVAILABLE_CODE,
+          rollbackActionIds,
+        }, 409);
       }
     }
 
@@ -1260,6 +1326,7 @@ cisHardeningRoutes.post(
 
 const listRemediationsQuerySchema = z.object({
   orgId: z.string().guid().optional(),
+  search: listSearchSchema,
   status: z.enum(['pending_approval', 'queued', 'in_progress', 'completed', 'failed', 'cancelled']).optional(),
   approvalStatus: z.enum(['pending', 'approved', 'rejected']).optional(),
   deviceId: z.string().guid().optional(),
@@ -1293,6 +1360,11 @@ cisHardeningRoutes.get(
     if (query.approvalStatus) conditions.push(eq(cisRemediationActions.approvalStatus, query.approvalStatus));
     if (query.deviceId) conditions.push(eq(cisRemediationActions.deviceId, query.deviceId));
     if (query.baselineId) conditions.push(eq(cisRemediationActions.baselineId, query.baselineId));
+    if (query.search) {
+      conditions.push(searchCondition(query.search, [
+        cisRemediationActions.checkId, devices.hostname, devices.displayName, cisBaselines.name,
+      ]));
+    }
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     if (permissions?.allowedSiteIds) {
@@ -1319,11 +1391,14 @@ cisHardeningRoutes.get(
     const limit = query.limit ?? 100;
     const offset = query.offset ?? 0;
 
-    const [countRow] = await db
+    const counted = db
       .select({ count: sql<number>`count(*)` })
       .from(cisRemediationActions)
-      .innerJoin(devices, eq(cisRemediationActions.deviceId, devices.id))
-      .where(where);
+      .innerJoin(devices, eq(cisRemediationActions.deviceId, devices.id));
+    // The search reads the baseline's name, so its count needs the same join as the rows.
+    const [countRow] = await (query.search
+      ? counted.leftJoin(cisBaselines, eq(cisRemediationActions.baselineId, cisBaselines.id)).where(where)
+      : counted.where(where));
 
     const rows = await db
       .select({

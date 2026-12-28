@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Save, Search } from 'lucide-react';
 
@@ -11,6 +11,9 @@ import { toCsv } from '@/lib/csvExport';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { DeviceCell } from '../shared/list';
+import { ErrorState } from '../shared/states/ErrorState';
+import { formatNumber } from '@/lib/i18n/format';
 
 type EventLogRow = {
   log: {
@@ -43,9 +46,34 @@ type SearchResponse = {
   offset: number;
   hasMore?: boolean;
   nextCursor?: string | null;
+  /** Saved searches only: the time this search covered. */
+  timeRange?: IsoRange;
 };
 
+type IsoRange = { start?: string; end?: string };
+
 type SavedQuery = { id: string; name: string };
+
+/** The relative ranges on offer, in hours. */
+const LAST_HOURS = [1, 24, 24 * 7, 24 * 30] as const;
+type LastHours = (typeof LAST_HOURS)[number];
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * What the time fields ask for. `lastHours` and an unset `end` both move with
+ * the clock: they are turned into times when a search starts, never before.
+ */
+type TimeChoice =
+  | { lastHours: LastHours }
+  | { lastHours: null; start: string; end: string | null };
+
+/** The times a search started at `now` covers, or null when they make no range. */
+function resolveTimes(choice: TimeChoice, now: Date): { start: Date; end: Date } | null {
+  if (choice.lastHours !== null) return { start: new Date(now.getTime() - choice.lastHours * HOUR_MS), end: now };
+  const start = new Date(choice.start);
+  const end = choice.end === null ? now : new Date(choice.end);
+  return !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end ? { start, end } : null;
+}
 
 const LEVELS: EventLogRow['log']['level'][] = ['info', 'warning', 'error', 'critical'];
 
@@ -69,25 +97,35 @@ export default function LogSearch() {
   const [savedQueriesError, setSavedQueriesError] = useState(false);
   const [savedQueriesVersion, setSavedQueriesVersion] = useState(0);
   const searchRequest = useRef<AbortController | null>(null);
+  // Typed text waits for Search or Enter, so that a search is sent once. `asked`
+  // is the text of the search on screen, which its other pages use.
+  const typed = useRef({ query, source });
+  typed.current = { query: query.trim(), source: source.trim() };
+  const asked = useRef(typed.current);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
-  const [startTime, setStartTime] = useState(() => toDatetimeLocalInput(new Date(Date.now() - (24 * 60 * 60 * 1000))));
-  const [endTime, setEndTime] = useState(() => toDatetimeLocalInput(new Date()));
+  const [times, setTimes] = useState<TimeChoice>({ lastHours: 24 });
+  // The times of the last search. The fields show them while the range moves with the clock.
+  const [searched, setSearched] = useState(() => resolveTimes({ lastHours: 24 }, new Date())!);
+  // Every page of one search covers the same time, also when newer logs arrive in between.
+  const pageRange = useRef<IsoRange | undefined>(undefined);
+  const startTime = times.lastHours === null ? times.start : toDatetimeLocalInput(searched.start);
+  const endTime = times.lastHours === null && times.end !== null ? times.end : toDatetimeLocalInput(searched.end);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<EventLogRow[]>([]);
-  const [total, setTotal] = useState<number | null>(0);
+  const [total, setTotal] = useState<number | null>(null);
+  const [totalIsEstimate, setTotalIsEstimate] = useState(false);
+  // Whether an answer came for the rows on screen. Without one there is no count and no "no logs".
+  const [answered, setAnswered] = useState(false);
+  const [searchError, setSearchError] = useState<{ message: string; offset: number } | null>(null);
 
   const currentPage = Math.floor(offset / pageSize) + 1;
   const totalPages = total === null ? null : Math.max(1, Math.ceil(total / pageSize));
 
-  const canSearch = useMemo(() => {
-    const start = new Date(startTime);
-    const end = new Date(endTime);
-    return !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end;
-  }, [startTime, endTime]);
+  const canSearch = resolveTimes(times, new Date()) !== null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -110,13 +148,22 @@ export default function LogSearch() {
 
   const fetchLogs = useCallback(async (nextOffset = 0) => {
     searchRequest.current?.abort();
+    setSearchError(null);
+    const resolved = resolveTimes(times, new Date());
     if (nextOffset === 0) {
+      asked.current = typed.current;
       setResults([]);
-      setTotal(0);
+      setTotal(null);
+      setAnswered(false);
       setOffset(0);
       setHasMore(false);
+      pageRange.current = undefined;
+      if (!savedQueryId && resolved) {
+        setSearched(resolved);
+        pageRange.current = { start: resolved.start.toISOString(), end: resolved.end.toISOString() };
+      }
     }
-    if (!savedQueryId && !canSearch) {
+    if (!savedQueryId && !resolved) {
       setLoading(false);
       setError(stableT('longTail.logs.LogSearch.errors.invalidTimeRange'));
       return;
@@ -128,15 +175,15 @@ export default function LogSearch() {
     setError(null);
 
     try {
+      // Without one the search covers every organization of the user.
+      const orgId = currentOrgId ?? undefined;
       // The saved query can contain scope and filter fields this form does not expose.
-      const payload = savedQueryId ? { savedQueryId, offset: nextOffset } : {
-        query: query.trim() || undefined,
-        source: source.trim() || undefined,
+      const payload = savedQueryId ? { savedQueryId, orgId, offset: nextOffset, timeRange: pageRange.current } : {
+        orgId,
+        query: asked.current.query || undefined,
+        source: asked.current.source || undefined,
         level: selectedLevels.length > 0 ? selectedLevels : undefined,
-        timeRange: {
-          start: new Date(startTime).toISOString(),
-          end: new Date(endTime).toISOString(),
-        },
+        timeRange: pageRange.current,
         limit,
         offset: nextOffset,
         countMode: 'estimated' as const,
@@ -159,29 +206,59 @@ export default function LogSearch() {
       if (controller.signal.aborted) return;
       const responseLimit = data.limit > 0 ? data.limit : limit;
       setResults(Array.isArray(data.results) ? data.results : []);
-      setTotal(data.total ?? null);
+      const rowsRead = nextOffset + (Array.isArray(data.results) ? data.results.length : 0);
+      const isEstimate = data.totalMode === 'estimated';
+      // With more lines to come, an estimate no higher than the lines read so far says nothing.
+      setTotal(isEstimate && data.hasMore && (data.total ?? 0) <= rowsRead ? null : data.total ?? null);
+      setTotalIsEstimate(isEstimate);
+      setAnswered(true);
+      if (savedQueryId) pageRange.current = data.timeRange;
       setPageSize(responseLimit);
       setOffset(nextOffset);
       setHasMore(data.hasMore ?? (data.total !== null && nextOffset + responseLimit < data.total));
     } catch (err) {
       if (!controller.signal.aborted) {
-        setError(err instanceof Error ? err.message : stableT('longTail.logs.LogSearch.errors.searchFailed'));
+        setSearchError({
+          message: err instanceof Error ? err.message : stableT('longTail.logs.LogSearch.errors.searchFailed'),
+          offset: nextOffset,
+        });
       }
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [savedQueryId, canSearch, query, source, selectedLevels, startTime, endTime, limit, stableT]);
+  }, [currentOrgId, savedQueryId, selectedLevels, times, limit, stableT]);
 
   useEffect(() => {
     void fetchLogs(0);
     return () => searchRequest.current?.abort();
   }, [fetchLogs]);
 
+  const searchOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) void fetchLogs(0);
+  };
+
   const toggleLevel = (level: EventLogRow['log']['level']) => {
     setSelectedLevels((prev) => prev.includes(level)
       ? prev.filter((value) => value !== level)
       : [...prev, level]);
   };
+
+  // Editing the start keeps an end that moves with the clock; only setting the end fixes it.
+  const changeStart = (start: string) =>
+    setTimes((prev) => ({ lastHours: null, start, end: prev.lastHours === null ? prev.end : null }));
+  const changeEnd = (end: string) =>
+    setTimes({ lastHours: null, start: startTime, end: end || null });
+  const changeRange = (value: string) => {
+    const lastHours = LAST_HOURS.find((hours) => String(hours) === value);
+    setTimes(lastHours ? { lastHours } : { lastHours: null, start: startTime, end: null });
+  };
+  const lastHoursLabels: Record<LastHours, string> = {
+    1: t('longTail.logs.LogSearch.ranges.lastHour'),
+    24: t('longTail.logs.LogSearch.ranges.last24Hours'),
+    168: t('longTail.logs.LogSearch.ranges.last7Days'),
+    720: t('longTail.logs.LogSearch.ranges.last30Days'),
+  };
+  const endIsNow = times.lastHours !== null || times.end === null;
 
   const saveQuery = async () => {
     const name = window.prompt(t('longTail.logs.LogSearch.savePrompt'));
@@ -203,11 +280,16 @@ export default function LogSearch() {
             query: query.trim() || undefined,
             source: source.trim() || undefined,
             level: selectedLevels.length > 0 ? selectedLevels : undefined,
-            timeRange: {
-              start: new Date(startTime).toISOString(),
-              end: new Date(endTime).toISOString(),
-            },
+            ...(times.lastHours !== null
+              ? { lastHours: times.lastHours }
+              : {
+                  timeRange: {
+                    start: new Date(times.start).toISOString(),
+                    ...(times.end !== null ? { end: new Date(times.end).toISOString() } : {}),
+                  },
+                }),
             limit,
+            countMode: 'estimated',
             sortBy: 'timestamp',
             sortOrder: 'desc',
           },
@@ -250,7 +332,7 @@ export default function LogSearch() {
       row.log.source,
       row.log.eventId ?? '',
       row.log.message,
-      row.device?.hostname ?? row.log.deviceId,
+      row.device?.displayName || row.device?.hostname || row.log.deviceId,
       row.site?.name ?? '',
     ]);
 
@@ -269,6 +351,22 @@ export default function LogSearch() {
     URL.revokeObjectURL(url);
   };
 
+  const shown = formatNumber(results.length);
+  const countText = loading
+    ? t('longTail.logs.LogSearch.loading')
+    : !answered
+      ? null
+      : total === null
+        ? t('longTail.logs.LogSearch.resultsCountWithoutTotal', { shown })
+        : totalIsEstimate
+          ? t('longTail.logs.LogSearch.resultsCountEstimate', { shown, total: formatNumber(total) })
+          : t('longTail.logs.LogSearch.resultsCount', { shown, total: formatNumber(total) });
+  const pageText = totalPages === null
+    ? t('longTail.logs.LogSearch.currentPage', { page: currentPage })
+    : totalIsEstimate
+      ? t('longTail.logs.LogSearch.pageCountEstimate', { page: currentPage, totalPages: formatNumber(totalPages) })
+      : t('longTail.logs.LogSearch.pageCount', { page: currentPage, totalPages: formatNumber(totalPages) });
+
   return (
     <section className="space-y-4">
       <div>
@@ -284,7 +382,7 @@ export default function LogSearch() {
             id="log-search-saved"
             value={savedQueryId}
             onChange={(event) => setSavedQueryId(event.target.value)}
-            className="w-full rounded-md border px-3 py-2 text-sm sm:w-auto"
+            className="w-full rounded-md border bg-background px-3 py-2 text-sm sm:w-auto"
           >
             <option value="">{t('longTail.logs.LogSearch.customSearch')}</option>
             {savedQueries.map((saved) => <option key={saved.id} value={saved.id}>{saved.name}</option>)}
@@ -296,15 +394,16 @@ export default function LogSearch() {
         {savedQueryId && (
           <p className="text-sm text-muted-foreground">{t('longTail.logs.LogSearch.usingSavedFilters')}</p>
         )}
-        <div className={savedQueryId ? 'hidden' : 'grid gap-3 lg:grid-cols-6'}>
+        <div className={savedQueryId ? 'hidden' : 'grid gap-3 lg:grid-cols-7'}>
           <div className="lg:col-span-2">
             <label htmlFor="log-search-query" className="mb-1 block text-xs font-medium text-muted-foreground">{t('common:actions.search')}</label>
             <input
               id="log-search-query"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={searchOnEnter}
               placeholder={t('longTail.logs.LogSearch.searchPlaceholder')}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
           </div>
 
@@ -314,9 +413,24 @@ export default function LogSearch() {
               id="log-search-source"
               value={source}
               onChange={(event) => setSource(event.target.value)}
+              onKeyDown={searchOnEnter}
               placeholder={t('longTail.logs.LogSearch.sourcePlaceholder')}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
+          </div>
+
+          <div>
+            <label htmlFor="log-search-range" className="mb-1 block text-xs font-medium text-muted-foreground">{t('longTail.logs.LogSearch.timeRange')}</label>
+            <select
+              id="log-search-range"
+              data-testid="log-search-range"
+              value={times.lastHours ?? 'custom'}
+              onChange={(event) => changeRange(event.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            >
+              {LAST_HOURS.map((hours) => <option key={hours} value={hours}>{lastHoursLabels[hours]}</option>)}
+              <option value="custom">{t('longTail.logs.LogSearch.ranges.custom')}</option>
+            </select>
           </div>
 
           <div>
@@ -325,8 +439,8 @@ export default function LogSearch() {
               id="log-search-start"
               type="datetime-local"
               value={startTime}
-              onChange={(event) => setStartTime(event.target.value)}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              onChange={(event) => changeStart(event.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
           </div>
 
@@ -336,9 +450,13 @@ export default function LogSearch() {
               id="log-search-end"
               type="datetime-local"
               value={endTime}
-              onChange={(event) => setEndTime(event.target.value)}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              onChange={(event) => changeEnd(event.target.value)}
+              aria-describedby={endIsNow ? 'log-search-end-now' : undefined}
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
+            {endIsNow && (
+              <p id="log-search-end-now" className="mt-1 text-xs text-muted-foreground">{t('longTail.logs.LogSearch.endIsNow')}</p>
+            )}
           </div>
 
           <div>
@@ -347,7 +465,7 @@ export default function LogSearch() {
               id="log-search-rows"
               value={limit}
               onChange={(event) => setLimit(Number(event.target.value))}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
               <option value={50}>50</option>
               <option value={100}>100</option>
@@ -394,7 +512,9 @@ export default function LogSearch() {
             className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm disabled:opacity-50"
           >
             <Download className="h-4 w-4" />
-            {t('longTail.logs.LogSearch.exportCsv')}
+            {results.length === 0
+              ? t('longTail.logs.LogSearch.exportCsv')
+              : t('longTail.logs.LogSearch.exportShown', { count: results.length, formattedCount: formatNumber(results.length) })}
           </button>
         </div>
 
@@ -408,12 +528,8 @@ export default function LogSearch() {
       <div className="rounded-lg border bg-card shadow-xs">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <h2 className="text-sm font-semibold">{t('longTail.logs.LogSearch.resultsTitle')}</h2>
-          <span className="text-xs text-muted-foreground">
-            {loading
-              ? t('longTail.logs.LogSearch.loading')
-              : total === null
-                ? t('longTail.logs.LogSearch.resultsCountWithoutTotal', { shown: results.length })
-                : t('longTail.logs.LogSearch.resultsCount', { shown: results.length, total })}
+          <span className="text-xs text-muted-foreground" data-testid="log-search-count">
+            {countText}
           </span>
         </div>
 
@@ -444,13 +560,17 @@ export default function LogSearch() {
                   <td className="px-3 py-2">{row.log.source}</td>
                   <td className="max-w-[640px] px-3 py-2 text-xs leading-relaxed">{row.log.message}</td>
                   <td className="px-3 py-2 text-xs">
-                    <div className="font-medium">{row.device?.hostname ?? row.log.deviceId}</div>
+                    <DeviceCell
+                      device={{ id: row.log.deviceId, name: row.device?.displayName || row.device?.hostname || row.log.deviceId, hostname: row.device?.hostname }}
+                      showOrg={false}
+                      className="[&_a]:text-xs"
+                    />
                     <div className="text-muted-foreground">{row.site?.name ?? t('longTail.logs.LogSearch.unknownSite')}</div>
                   </td>
                 </tr>
               ))}
 
-              {results.length === 0 && !loading && (
+              {results.length === 0 && !loading && answered && !searchError && (
                 <tr>
                   <td colSpan={6} className="px-3 py-10 text-center text-sm text-muted-foreground">
                     {t('longTail.logs.LogSearch.empty')}
@@ -460,11 +580,17 @@ export default function LogSearch() {
             </tbody>
           </table>
         </div>
+        {searchError && (
+          <ErrorState
+            message={searchError.message}
+            onRetry={() => void fetchLogs(searchError.offset)}
+            busy={loading}
+            testId="log-search-error"
+          />
+        )}
 
         <div className="flex items-center justify-between border-t px-4 py-3 text-sm">
-          <span className="text-muted-foreground">{totalPages === null
-            ? t('longTail.logs.LogSearch.currentPage', { page: currentPage })
-            : t('longTail.logs.LogSearch.pageCount', { page: currentPage, totalPages })}</span>
+          <span className="text-muted-foreground" data-testid="log-search-page">{answered ? pageText : null}</span>
           <div className="flex gap-2">
             <button
               onClick={() => fetchLogs(Math.max(0, offset - pageSize))}

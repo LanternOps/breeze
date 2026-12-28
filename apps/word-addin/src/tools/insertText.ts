@@ -4,6 +4,10 @@
  *   values ARE the `Word.InsertLocation` enum values (e.g.
  *   `Word.InsertLocation.end === 'End'`), so the validated string is passed
  *   straight through (no case transform).
+ *
+ * The selection is read when this runs. The approval card captured the
+ * selection when the change was proposed (approval/selectionCheck.ts), and
+ * Apply is refused before this executor runs if the selection has moved.
  */
 import { INSERT_LOCATIONS, ToolInputError, requireString, type InsertLocationName } from './helpers';
 

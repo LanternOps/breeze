@@ -440,10 +440,24 @@ const RESTORES = {
   'ci-smoke-binary-source-local.yml': ['restore-pnpm-cache'],
   // Main-only (schedule / dispatch): their built-in caches duplicated the seed's
   // pnpm-* and go-* entries on main (node-cache-*, setup-go-*; #11119).
-  'perf.yml': ['restore-pnpm-cache', 'restore-go-cache'],
   'ai-tool-eval.yml': ['restore-pnpm-cache'],
   'workspace-nightly.yml': ['restore-pnpm-cache'],
 };
+// perf.yml runs on a self-hosted runner. The seed's archives hold paths
+// relative to a hosted runner's workspace (../../../.cache/go-build), which on
+// that runner resolve into the runner install directory: nothing reads them
+// there, and they filled its disk (#13706). So this workflow restores no Actions
+// cache at all; Go's caches persist in the runner user's home.
+test('perf.yml restores no Actions cache on its self-hosted runner (#13706)', () => {
+  const { text } = workflows.find((w) => w.name === 'perf.yml');
+  assert.doesNotMatch(text, /uses: \.\/\.github\/actions\/restore-/);
+  assert.doesNotMatch(text, /uses: actions\/cache(\/restore)?@/);
+  // The built-in caches stay off too: they would save from this runner.
+  assert.equal((text.match(/uses: actions\/setup-go@/g) ?? []).length, 2);
+  assert.equal((text.match(/^ {10}cache: false$/gm) ?? []).length, 2);
+  assert.doesNotMatch(text, /^ {10}cache: (?!false$)/m);
+});
+
 const SETUP_FOR = { 'restore-pnpm-cache': 'pnpm/action-setup@', 'restore-go-cache': 'actions/setup-go@' };
 const gateOf = (step) => step.match(/^\s+if:\s*(.+)$/m)?.[1] ?? null;
 

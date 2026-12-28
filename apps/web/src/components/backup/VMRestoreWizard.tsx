@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,8 +11,11 @@ import {
   Zap,
 } from 'lucide-react';
 import type { TFunction } from 'i18next';
+import { vmRestoreRefusal } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { RestoreStartUnknown, useUnansweredRestore } from './useUnansweredRestore';
 import {
   isUnattestedRestoreStepUp,
   suppressUnattestedRestoreStepUpToast,
@@ -23,10 +26,17 @@ import SnapshotIntegrityBadge from './SnapshotIntegrityBadge';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import { formatNumber } from '@/lib/i18n/format';
-import VMRestoreSpecsStep from './VMRestoreSpecsStep';
+import VMRestoreSpecsStep, { type SpecsSource } from './VMRestoreSpecsStep';
+import { ErrorState } from '../shared/states/ErrorState';
 import VMRestoreConfirmStep from './VMRestoreConfirmStep';
-import AlphaBadge from '../shared/AlphaBadge';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
+import { useFeatureAvailable } from '../../lib/featureMaturity';
+import { groupSnapshotsByDevice, snapshotDeviceKey } from './RestoreSnapshotStep';
+import { ShowMoreSnapshots, snapshotTitle, useShownSnapshots } from './snapshotCards';
+import { isIncomplete } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
+import { showToast } from '../shared/Toast';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
@@ -41,12 +51,13 @@ import '../../lib/i18n';
 // ── Types ──────────────────────────────────────────────────────────
 
 type Snapshot = {
+  coverageKind?: string | null;
   id: string;
-  label: string;
+  label: string | null;
+  deviceId?: string | null;
   /** Backed-up device's display name / hostname, from GET /backup/snapshots. */
   deviceName?: string | null;
   createdAt?: string;
-  timestamp?: string;
   /** Integrity status from GET /backup/snapshots (absent on an older API). */
   integrityStatus?: string | null;
   sizeBytes?: number | null;
@@ -68,6 +79,13 @@ type Snapshot = {
    * engine requires `true` as well as a layout manifest; null (never
    * assessed) and false are both refused with snapshot_not_bare_metal_restorable. */
   bareMetalRestorable?: boolean | null;
+  /** What the backup holds, from GET /backup/snapshots (absent on an older API). */
+  backupType?: string | null;
+  backupKind?: string | null;
+  /** The system of the device, for a backup that records no platform itself. */
+  deviceOs?: string | null;
+  /** The run stored the system state and no files. */
+  systemStateOnly?: boolean;
 };
 
 type HardwareChips = { cpuCores: number | null; memoryGb: number | null; diskGb: number | null };
@@ -121,6 +139,8 @@ type VMEstimate = {
   requiredDiskGb?: number;
 };
 
+const SUGGESTED_SPECS = { memoryMB: 4096, cpuCount: 2, diskGB: 80 };
+
 type RestoreMode = 'full' | 'instant' | 'rebuild';
 
 function snapshotRebuildPlatform(snapshot: Snapshot | undefined): RebuildHostOs | null {
@@ -132,16 +152,23 @@ function snapshotRebuildPlatform(snapshot: Snapshot | undefined): RebuildHostOs 
     : null;
 }
 
+/** The Hyper-V engine (full restore, instant boot) takes this backup. */
+const fitsHypervEngine = (snapshot: Snapshot): boolean => vmRestoreRefusal(snapshot, 'hyperv') === null;
+
+/** At least one engine can make a machine of this backup; the API refuses the others. */
+const canBecomeMachine = (snapshot: Snapshot): boolean =>
+  fitsHypervEngine(snapshot) || (vmRestoreRefusal(snapshot, 'rebuild') === null && snapshotRebuildPlatform(snapshot) !== null);
+
 type StepId = 'snapshot' | 'mode' | 'target' | 'specs' | 'name' | 'review';
 
-const STEP_LABELS: Record<StepId, string> = {
-  snapshot: 'Snapshot',
-  mode: 'Mode',
-  target: 'Target Host',
-  specs: 'VM Specs',
-  name: 'VM Name',
-  review: 'Review',
-};
+const STEP_LABELS = {
+  snapshot: 'vMRestoreConfirmStep.snapshot',
+  mode: 'vMRestoreConfirmStep.mode',
+  target: 'vMRestoreConfirmStep.targetHost',
+  specs: 'vMRestoreConfirmStep.vmSpecs',
+  name: 'vMRestoreWizard.vmName',
+  review: 'restoreWizard.steps.review',
+} as const satisfies Record<StepId, string>;
 
 // The mode decides which inputs the restore needs, so it is picked right after
 // the snapshot. Full restore and instant boot run on a Hyper-V target host and
@@ -150,6 +177,9 @@ const STEP_LABELS: Record<StepId, string> = {
 // optional Hyper-V VM on a Windows rebuild host).
 const HYPERVISOR_STEPS: readonly StepId[] = ['snapshot', 'mode', 'target', 'specs', 'name', 'review'];
 const REBUILD_STEPS: readonly StepId[] = ['snapshot', 'mode', 'specs', 'review'];
+// No mode is available (both hypervisor modes are hidden and the snapshot cannot
+// be rebuilt): the Mode step explains why and nothing can be submitted.
+const NO_MODE_STEPS: readonly StepId[] = ['snapshot', 'mode'];
 
 /**
  * The restore routes answer some refusals with a bare machine token in
@@ -165,6 +195,12 @@ function friendlyRestoreError(t: TFunction, code: string, body: unknown): string
     ? details.reasons.filter((r): r is string => typeof r === 'string' && r.trim() !== '').map((r) => r.trim())
     : [];
   switch (code) {
+    case 'snapshot_not_vm_restorable':
+      return t('vMRestoreWizard.snapshotNotVmRestorable');
+    case 'checkpoint_selective_only':
+      return t('backup:seedRestore.completeRequired');
+    case 'checkpoint_not_ready':
+      return [t('backup:seedRestore.notReady'), t('backup:seedRestore.completeRequired')].join(' ');
     case 'snapshot_not_bare_metal_restorable':
       return reasons.length > 0
         ? t('vMRestoreWizard.rebuildErrorNotRestorableReasons', { reasons: reasons.join('; ') })
@@ -184,28 +220,99 @@ function friendlyRestoreError(t: TFunction, code: string, body: unknown): string
   return undefined;
 }
 
+// ── Mode options ──────────────────────────────────────────────────
+
+// Full (Hyper-V) restore and instant boot are hidden features in the feature
+// maturity registry: each card renders only while the server previews it. The
+// rebuild engine is offered whenever the snapshot can be rebuilt.
+function RestoreModeOptions({
+  mode,
+  onSelect,
+  hypervEngineAvailable,
+  rebuildEngineAvailable,
+}: {
+  mode: RestoreMode | null;
+  onSelect: (mode: RestoreMode) => void;
+  hypervEngineAvailable: boolean;
+  rebuildEngineAvailable: boolean;
+}) {
+  const { t } = useTranslation('backup');
+  const cardClass = (option: RestoreMode) =>
+    cn('rounded-lg border p-4 text-left', mode === option ? 'border-primary bg-primary/5' : 'border-muted bg-muted/20');
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {hypervEngineAvailable && <FeatureGate feature="backup_vm_restore_new">
+        <button type="button" onClick={() => onSelect('full')} className={cardClass('full')}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Server className="h-4 w-4 text-primary" />
+            {t('vMRestoreWizard.fullRestore')} </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t('vMRestoreWizard.restoresTheEntireBackupToANewVm')} </p>
+        </button>
+      </FeatureGate>}
+      {hypervEngineAvailable && <FeatureGate feature="backup_instant_boot">
+        <button type="button" onClick={() => onSelect('instant')} className={cardClass('instant')}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Zap className="h-4 w-4 text-primary" />
+            {t('vMRestoreWizard.instantBoot')} </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t('vMRestoreWizard.bootsTheVmDirectlyFromTheBackupStorage')} </p>
+        </button>
+      </FeatureGate>}
+      {rebuildEngineAvailable && (
+        <button
+          type="button"
+          onClick={() => onSelect('rebuild')}
+          data-testid="vm-restore-engine-rebuild"
+          className={cardClass('rebuild')}
+        >
+          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Wrench className="h-4 w-4 text-primary" />
+            {t('vMRestoreWizard.rebuildEngineLinux')} </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t('vMRestoreWizard.rebuildEngineDescription')} </p>
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────
 
-export default function VMRestoreWizard() {
+export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   const { t } = useTranslation('backup');
   const [stepId, setStepId] = useState<StepId>('snapshot');
-  const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [allSnapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const snapshots = useMemo(() => allSnapshots.filter(canBecomeMachine), [allSnapshots]);
+  const unsuitableCount = allSnapshots.length - snapshots.length;
   const [deviceSearch, setDeviceSearch] = useState('');
+  const deviceGroups = useMemo(() => groupSnapshotsByDevice(snapshots), [snapshots]);
+  // Which device's backups the first step lists; empty lists them all.
+  const [deviceKey, setDeviceKey] = useState('');
+  const listed = useMemo(
+    () => (deviceKey ? snapshots.filter((s) => snapshotDeviceKey(s) === deviceKey) : snapshots),
+    [deviceKey, snapshots],
+  );
   const [snapshotId, setSnapshotId] = useState('');
+  const { shown, total, showMore } = useShownSnapshots(listed, snapshotId, deviceKey);
   const [targetDeviceId, setTargetDeviceId] = useState('');
-  const [memoryMB, setMemoryMB] = useState(4096);
-  const [cpuCount, setCpuCount] = useState(2);
-  const [diskGB, setDiskGB] = useState(80);
+  const [memoryMB, setMemoryMB] = useState(SUGGESTED_SPECS.memoryMB);
+  const [cpuCount, setCpuCount] = useState(SUGGESTED_SPECS.cpuCount);
+  const [diskGB, setDiskGB] = useState(SUGGESTED_SPECS.diskGB);
+  const [specsSource, setSpecsSource] = useState<SpecsSource>('suggested');
   const [vmName, setVmName] = useState('');
   const [virtualSwitch, setVirtualSwitch] = useState('');
-  const [mode, setMode] = useState<RestoreMode>('full');
+  // The operator's pick; the mode in effect is derived below from what is available.
+  const [chosenMode, setMode] = useState<RestoreMode | null>(null);
+  const fullMode = useFeatureAvailable('backup_vm_restore_new');
+  const instantMode = useFeatureAvailable('backup_instant_boot');
   const [rebuildHostDeviceId, setRebuildHostDeviceId] = useState('');
   const [rebuildHostSearch, setRebuildHostSearch] = useState('');
   const [outputPath, setOutputPath] = useState('');
   const [hypervVmName, setHypervVmName] = useState('');
   const [hypervSwitchName, setHypervSwitchName] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [snapshotsFailed, setSnapshotsFailed] = useState(false);
   const [restoreError, setRestoreError] = useState<string>();
   const [restoreSuccess, setRestoreSuccess] = useState<string>();
   const [restoring, setRestoring] = useState(false);
@@ -216,6 +323,20 @@ export default function VMRestoreWizard() {
   });
   const selectedSnapshot = snapshots.find((s) => s.id === snapshotId);
   const rebuildPlatform = snapshotRebuildPlatform(selectedSnapshot);
+  const rebuildEngineAvailable = rebuildPlatform !== null;
+  const hypervEngineAvailable = !selectedSnapshot || fitsHypervEngine(selectedSnapshot);
+  // Modes this viewer can use for this snapshot, in display order. A hidden mode
+  // is never offered, never the default and never submitted.
+  const availableModes = useMemo<readonly RestoreMode[]>(() => {
+    const modes: RestoreMode[] = [];
+    if (hypervEngineAvailable && fullMode.available) modes.push('full');
+    if (hypervEngineAvailable && instantMode.available) modes.push('instant');
+    if (rebuildEngineAvailable) modes.push('rebuild');
+    return modes;
+  }, [fullMode.available, hypervEngineAvailable, instantMode.available, rebuildEngineAvailable]);
+  const chosenModeAvailable = chosenMode !== null && availableModes.includes(chosenMode);
+  // The pick while it stays available, else the first available mode (none: null).
+  const mode: RestoreMode | null = chosenModeAvailable ? chosenMode : (availableModes[0] ?? null);
   // Rebuild engine hosts (W06d): platform-matched — the host must run the
   // snapshot's OS (the API refuses a mismatch with 409) — so the picker is
   // filtered server-side by the snapshot's platform and only loads once the
@@ -228,7 +349,7 @@ export default function VMRestoreWizard() {
     enabled: mode === 'rebuild',
   });
 
-  const steps = mode === 'rebuild' ? REBUILD_STEPS : HYPERVISOR_STEPS;
+  const steps = mode === 'rebuild' ? REBUILD_STEPS : mode === null ? NO_MODE_STEPS : HYPERVISOR_STEPS;
   // A step the current mode does not show can only be the current one if the
   // mode changed under it; fall back to Mode, where that choice is made.
   const step: StepId = steps.includes(stepId) ? stepId : 'mode';
@@ -238,60 +359,71 @@ export default function VMRestoreWizard() {
   const prevStep = () => setStepId(steps[Math.max(stepIndex - 1, 0)]);
 
   // Fetch snapshots; target hosts are loaded by the shared device-options contract.
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const snapRes = await fetchWithAuth('/backup/snapshots');
-
-        if (snapRes.ok) {
-          const payload = await snapRes.json();
-          const data = asList(payload);
-          const snapshotRows = Array.isArray(data) ? data : [];
-          setSnapshots(
-            snapshotRows.map((snapshot) => {
-              const row = (snapshot ?? {}) as Snapshot & { createdAt?: string };
-              return {
-                ...row,
-                timestamp: row.timestamp ?? row.createdAt,
-              };
-            })
-          );
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load data');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
+  const fetchSnapshots = useCallback(async () => {
+    setLoading(true);
+    setSnapshotsFailed(false);
+    try {
+      const snapRes = await fetchWithAuth('/backup/snapshots');
+      if (!snapRes.ok) throw new Error(`HTTP ${snapRes.status}`);
+      const data = asList(await snapRes.json());
+      setSnapshots(Array.isArray(data) ? data as Snapshot[] : []);
+    } catch (err) {
+      console.error('Failed to load snapshots', err);
+      setSnapshotsFailed(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void fetchSnapshots();
+  }, [fetchSnapshots]);
+
+  // The API also answers with values when the backup holds no hardware profile;
+  // only a complete profile makes them measured.
+  const chips = selectedSnapshot ? hardwareChips(selectedSnapshot) : null;
+  const hardwareKnown = chips !== null && chips.cpuCores !== null && chips.memoryGb !== null && chips.diskGb !== null;
+  // The API raises the disk when the backup would not fit; it rounds each disk up.
+  const measuredDiskGb = (chips?.diskGb ?? 0) + (selectedSnapshot?.hardwareProfile?.disks?.length ?? 0);
 
   // Fetch VM estimate when snapshot is selected
   useEffect(() => {
     if (!snapshotId) return;
+    let current = true;
+    // The values of another snapshot say nothing about this one.
+    setMemoryMB(SUGGESTED_SPECS.memoryMB);
+    setCpuCount(SUGGESTED_SPECS.cpuCount);
+    setDiskGB(SUGGESTED_SPECS.diskGB);
+    setSpecsSource('loading');
     const fetchEstimate = async () => {
       try {
         const response = await fetchWithAuth(`/backup/restore/as-vm/estimate/${snapshotId}`);
-        if (response.ok) {
-          const payload = await response.json();
-          const est: VMEstimate = payload?.data ?? payload ?? {};
-          const nextMemory = est.memoryMb ?? est.recommendedMemoryMb;
-          const nextCpu = est.cpuCount ?? est.recommendedCpu;
-          const nextDisk = est.diskSizeGb ?? est.requiredDiskGb;
-          if (typeof nextMemory === 'number') setMemoryMB(nextMemory);
-          if (typeof nextCpu === 'number') setCpuCount(nextCpu);
-          if (typeof nextDisk === 'number') setDiskGB(nextDisk);
-        }
-      } catch {
-        // Use defaults
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.json();
+        if (!current) return;
+        const est: VMEstimate = payload?.data ?? payload ?? {};
+        const nextMemory = est.memoryMb ?? est.recommendedMemoryMb;
+        const nextCpu = est.cpuCount ?? est.recommendedCpu;
+        const nextDisk = est.diskSizeGb ?? est.requiredDiskGb;
+        if (typeof nextMemory === 'number') setMemoryMB(nextMemory);
+        if (typeof nextCpu === 'number') setCpuCount(nextCpu);
+        if (typeof nextDisk === 'number') setDiskGB(nextDisk);
+        const complete = [nextMemory, nextCpu, nextDisk].every((value) => typeof value === 'number');
+        setSpecsSource(complete && hardwareKnown && nextDisk! <= measuredDiskGb ? 'measured' : 'suggested');
+      } catch (err) {
+        if (!current) return;
+        console.error('Failed to estimate the VM size', err);
+        setSpecsSource('suggested');
       }
     };
-    fetchEstimate();
-  }, [snapshotId]);
+    void fetchEstimate();
+    return () => {
+      current = false;
+    };
+  }, [snapshotId, hardwareKnown, measuredDiskGb]);
 
   const selectedDevice = deviceOptions.options.find((d) => d.id === targetDeviceId);
   const selectedRebuildHost = rebuildHostOptions.options.find((d) => d.id === rebuildHostDeviceId);
-  const rebuildEngineAvailable = rebuildPlatform !== null;
   // Hyper-V VM creation after the rebuild: Windows rebuild hosts only (the API
   // answers 400 hyperv_requires_windows_host otherwise).
   const hypervAvailable = rebuildHostOs === 'windows' && selectedRebuildHost?.osType === 'windows';
@@ -310,25 +442,58 @@ export default function VMRestoreWizard() {
     setSnapshotId(snapshot.id);
   };
 
-  // Switching to a snapshot the rebuild engine cannot take (no layout manifest,
-  // not bare-metal restorable, or no platform) invalidates the rebuild engine.
+  // A pick that stops being available (e.g. the rebuild engine after switching
+  // to a snapshot it cannot take — no layout manifest, not bare-metal
+  // restorable, or no platform) is dropped, so the first available mode takes
+  // over and a later snapshot does not silently bring the old pick back.
   useEffect(() => {
-    if (mode === 'rebuild' && !rebuildEngineAvailable) setMode('full');
-  }, [mode, rebuildEngineAvailable]);
+    if (chosenMode !== null && !chosenModeAvailable) setMode(null);
+  }, [chosenMode, chosenModeAvailable]);
+
+  // Once the operator moves past the Mode step, the mode in effect is pinned, so a
+  // later /config answer that adds a mode cannot switch engines under the later steps.
+  useEffect(() => {
+    if (chosenMode === null && mode !== null && step !== 'snapshot' && step !== 'mode') setMode(mode);
+  }, [chosenMode, mode, step]);
 
   const canSubmit =
     mode === 'rebuild'
       ? Boolean(snapshotId && rebuildHostDeviceId && outputPathValid && rebuildHostOptions.canSubmit)
-      : Boolean(snapshotId && targetDeviceId && vmName.trim() && deviceOptions.canSubmit);
+      : mode !== null && Boolean(snapshotId && targetDeviceId && vmName.trim() && deviceOptions.canSubmit);
+
+  // Until the estimate answers or fails, the VM size on screen is neither
+  // measured nor chosen by anyone, so nothing starts with it.
+  const waitingForEstimate = specsSource === 'loading' && (mode !== 'rebuild' || hypervRequested);
 
   // Full restore / instant boot need a VM name; the rebuild engine takes none (#7213).
-  const vmNameMissing = mode !== 'rebuild' && !vmName.trim();
+  const vmNameMissing = (mode === 'full' || mode === 'instant') && !vmName.trim();
+
+  // The first choice this step still needs, said beside the button it keeps
+  // off. A host is asked for on the step that picks it, and on Review.
+  const missingChoice = (): string | null => {
+    if (!selectedSnapshot) return t('vMRestoreWizard.chooseASnapshotToContinue');
+    if (mode === 'rebuild') {
+      if (step !== 'mode' && step !== 'review') return null;
+      if (!rebuildHostDeviceId) return t('vMRestoreWizard.chooseARebuildHostToContinue');
+      return outputPathValid ? null : t('vMRestoreWizard.enterAnOutputPathToContinue');
+    }
+    return mode !== null && (step === 'target' || step === 'review') && !targetDeviceId
+      ? t('vMRestoreWizard.chooseATargetHostToContinue')
+      : null;
+  };
+  const missing = missingChoice();
 
   // A backup without an integrity attestation is restored only after the
   // operator confirms it (two-factor when enabled); the server asks for it.
   const unattestedStepUp = useUnattestedRestoreStepUp();
 
+  const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'vm');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
+    // Never submit a mode this viewer cannot use (a hidden feature, or a
+    // snapshot the rebuild engine cannot take).
+    if (mode === null || !availableModes.includes(mode)) return false;
+    const startedAt = begin(selectedSnapshot?.deviceName ?? null);
+    if (startedAt === null) return true; // an earlier one has no answer yet, and the page says so
     setRestoring(true);
     setRestoreError(undefined);
     setRestoreSuccess(undefined);
@@ -380,9 +545,9 @@ export default function VMRestoreWizard() {
 
     const successMessage =
       mode === 'full'
-        ? 'VM restore started successfully.'
+        ? t('vMRestoreWizard.fullRestoreStarted')
         : mode === 'instant'
-          ? 'Instant boot initiated. The VM will be available shortly.'
+          ? t('vMRestoreWizard.instantBootStarted')
           : t('vMRestoreWizard.rebuildStarted');
 
     try {
@@ -392,24 +557,33 @@ export default function VMRestoreWizard() {
             method: 'POST',
             body: JSON.stringify({ ...payload, ...extras }),
           }),
-        errorFallback: 'Failed to start restore',
+        errorFallback: t('restoreWizard.startFailed'),
         successMessage,
         friendly: (code, _message, body) => friendlyRestoreError(t, code, body),
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: (status, code, body) => suppressUnattestedRestoreStepUpToast(status, code) || isUnknownOutcome(status, code, body),
       });
+      end(startedAt);
       setRestoreSuccess(successMessage);
       return true;
     } catch (err) {
+      if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
+        // It may run: Start stays off, and an open confirmation prompt closes.
+        lose(startedAt);
+        showToast({ type: 'error', message: t('restoreStartUnknown.toast') });
+        return true;
+      }
+      end(startedAt);
       // The confirmation prompt handles a step-up request.
       if (isUnattestedRestoreStepUp(err)) throw err;
-      handleActionError(err, 'Failed to start restore');
+      handleActionError(err, t('restoreWizard.startFailed'));
       if (err instanceof ActionError && err.status === 401) return false;
-      setRestoreError(err instanceof Error ? err.message : 'Failed to start restore');
+      setRestoreError(err instanceof Error ? err.message : t('restoreWizard.startFailed'));
       return false;
     } finally {
       setRestoring(false);
     }
-  }, [cpuCount, diskGB, hypervRequested, hypervSwitchName, hypervVmName, memoryMB, mode, outputPath, rebuildHostDeviceId, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
+  }, [availableModes, begin, cpuCount, diskGB, end, hypervRequested, hypervSwitchName, hypervVmName, lose, memoryMB, mode, outputPath, rebuildHostDeviceId, selectedSnapshot, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {
@@ -430,26 +604,30 @@ export default function VMRestoreWizard() {
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer="Restoring backups as Hyper-V VMs and Instant Boot are in early access. These features create new VMs from file-level backups and may require manual driver installation for some hardware configurations." />
+      {/* Beta while previewed: full restore's label covers both hypervisor modes; instant boot's when it is the only one. */}
+      <MaturityBadge
+        feature={fullMode.available ? 'backup_vm_restore_new' : 'backup_instant_boot'}
+        variant="banner"
+        disclaimer={t('vMRestoreWizard.earlyAccess')}
+      />
       <div>
-        <h2 className="text-xl font-semibold text-foreground">{t('vMRestoreWizard.vmRestoreWizard')}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.vmRestoreWizard')}</h2>
         <p className="text-sm text-muted-foreground">
-          {t('vMRestoreWizard.restoreABackupAsAHyperVVirtual')} </p>
+          {instantMode.available
+            ? t('vMRestoreWizard.restoreABackupAsAHyperVVirtual')
+            : t('vMRestoreWizard.restoreABackupAsAHyperVVirtualMachine')}
+        </p>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
       {unattestedStepUp.prompt}
+      {unanswered && !restoring && <RestoreStartUnknown start={unanswered} />}
       {restoreError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {restoreError}
         </div>
       )}
       {restoreSuccess && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
           {restoreSuccess}
         </div>
       )}
@@ -469,7 +647,7 @@ export default function VMRestoreWizard() {
                   : 'border-muted bg-muted/30 text-muted-foreground hover:text-foreground'
               )}
             >
-              {index + 1}. {STEP_LABELS[id]}
+              {index + 1}. {t(/* i18n-dynamic */ STEP_LABELS[id])}
             </button>
           ))}
         </div>
@@ -479,19 +657,54 @@ export default function VMRestoreWizard() {
           {step === 'snapshot' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.selectBackupSnapshot')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.selectBackupSnapshot')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseTheSnapshotToRestoreAsAVirtual')} </p>
               </div>
-              {snapshots.length === 0 ? (
+              {snapshotsFailed ? (
+                <ErrorState
+                  testId="vm-restore-snapshots-error"
+                  title={t('vMRestoreWizard.snapshotsLoadFailed')}
+                  onRetry={() => void fetchSnapshots()}
+                />
+              ) : snapshots.length === 0 ? (
                 <div className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
-                  {t('vMRestoreWizard.noSnapshotsAvailable')} </div>
+                  {unsuitableCount > 0 ? t('vMRestoreWizard.noSuitableBackup') : t('vMRestoreWizard.noSnapshotsAvailable')} </div>
               ) : (
+                <>
+                {deviceGroups.length > 1 && (
+                  <div className="space-y-2">
+                    <label htmlFor="vm-restore-device" className="text-xs font-medium text-muted-foreground">
+                      {t('restoreWizard.device')}
+                    </label>
+                    <select
+                      id="vm-restore-device"
+                      data-testid="vm-restore-device"
+                      value={deviceKey}
+                      onChange={(event) => {
+                        const key = event.target.value;
+                        setDeviceKey(key);
+                        // Nothing stays chosen that the list no longer shows.
+                        if (key && selectedSnapshot && snapshotDeviceKey(selectedSnapshot) !== key) setSnapshotId('');
+                      }}
+                      className="w-full rounded-md border bg-background px-3 py-2 text-sm md:max-w-md"
+                    >
+                      <option value="">{t('vMRestoreWizard.allDevices')}</option>
+                      {deviceGroups.map((group) => (
+                        <option key={group.key} value={group.key}>
+                          {t('restoreWizard.deviceOption', { device: group.deviceName || t('restoreWizard.unknownDevice'), count: group.snapshots.length })}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="grid gap-3 md:grid-cols-2">
-                  {snapshots.map((snap) => (
+                  {shown.map((snap) => (
                     <button
+                      data-testid="vm-restore-snapshot"
                       key={snap.id}
                       type="button"
+                      disabled={isIncomplete(snap)}
                       onClick={() => selectSnapshot(snap)}
                       className={cn(
                         'rounded-lg border p-4 text-left',
@@ -501,20 +714,33 @@ export default function VMRestoreWizard() {
                       )}
                     >
                       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                        {snap.label}
+                        {snapshotTitle(snap)}
                         <SnapshotIntegrityBadge status={snap.integrityStatus} />
                       </div>
+                      {isIncomplete(snap) && (
+                        <div className="mt-1 text-xs text-warning-ink" data-testid="vm-incomplete-backup">
+                          <strong>{t('seedRestore.partial')}</strong>
+                          <p>{t('seedRestore.completeRequired')}</p>
+                        </div>
+                      )}
                       {snap.deviceName ? (
                         <div className="mt-1 text-xs text-muted-foreground">{snap.deviceName}</div>
                       ) : null}
                       <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                        {(snap.createdAt ?? snap.timestamp) && <span>{formatTime(snap.createdAt ?? snap.timestamp)}</span>}
+                        {snap.label && snap.createdAt && <span>{formatTime(snap.createdAt)}</span>}
                         {snap.sizeBytes != null && <span>{formatBytes(snap.sizeBytes)}</span>}
                       </div>
                       <SnapshotHardwareChips snapshot={snap} />
                     </button>
                   ))}
                 </div>
+                <ShowMoreSnapshots shown={shown.length} total={total} onMore={showMore} />
+                </>
+              )}
+              {unsuitableCount > 0 && (
+                <p data-testid="vm-restore-unsuitable" className="text-xs text-muted-foreground">
+                  {t('vMRestoreWizard.unsuitableBackups', { count: unsuitableCount, formatted: formatNumber(unsuitableCount) })}
+                </p>
               )}
             </div>
           )}
@@ -523,57 +749,20 @@ export default function VMRestoreWizard() {
           {step === 'mode' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.restoreMode')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.restoreMode')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseHowTheVmWillBeCreatedFrom')} </p>
               </div>
-              <div className="grid gap-4 md:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setMode('full')}
-                  className={cn(
-                    'rounded-lg border p-4 text-left',
-                    mode === 'full' ? 'border-primary bg-primary/5' : 'border-muted bg-muted/20'
-                  )}
+              {availableModes.length > 0 ? (
+                <RestoreModeOptions mode={mode} onSelect={setMode} hypervEngineAvailable={hypervEngineAvailable} rebuildEngineAvailable={rebuildEngineAvailable} />
+              ) : fullMode.settled && instantMode.settled ? (
+                <div
+                  data-testid="vm-restore-no-mode"
+                  className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground"
                 >
-                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <Server className="h-4 w-4 text-primary" />
-                    {t('vMRestoreWizard.fullRestore')} </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {t('vMRestoreWizard.restoresTheEntireBackupToANewVm')} </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode('instant')}
-                  className={cn(
-                    'rounded-lg border p-4 text-left',
-                    mode === 'instant' ? 'border-primary bg-primary/5' : 'border-muted bg-muted/20'
-                  )}
-                >
-                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <Zap className="h-4 w-4 text-primary" />
-                    {t('vMRestoreWizard.instantBoot')} </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {t('vMRestoreWizard.bootsTheVmDirectlyFromTheBackupStorage')} </p>
-                </button>
-                {rebuildEngineAvailable && (
-                  <button
-                    type="button"
-                    onClick={() => setMode('rebuild')}
-                    data-testid="vm-restore-engine-rebuild"
-                    className={cn(
-                      'rounded-lg border p-4 text-left',
-                      mode === 'rebuild' ? 'border-primary bg-primary/5' : 'border-muted bg-muted/20'
-                    )}
-                  >
-                    <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <Wrench className="h-4 w-4 text-primary" />
-                      {t('vMRestoreWizard.rebuildEngineLinux')} </div>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {t('vMRestoreWizard.rebuildEngineDescription')} </p>
-                  </button>
-                )}
-              </div>
+                  {t('vMRestoreWizard.noRestoreModeAvailable')}
+                </div>
+              ) : null}
               {mode === 'rebuild' && (
                 <div className="space-y-4 rounded-lg border border-dashed bg-muted/20 p-4">
                   <div>
@@ -663,7 +852,7 @@ export default function VMRestoreWizard() {
           {step === 'target' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.selectTargetHost')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.selectTargetHost')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseAWindowsDeviceWithHyperVTo')} </p>
               </div>
@@ -684,6 +873,7 @@ export default function VMRestoreWizard() {
               memoryMB={memoryMB}
               cpuCount={cpuCount}
               diskGB={diskGB}
+              source={specsSource}
               onMemoryChange={setMemoryMB}
               onCpuChange={setCpuCount}
               onDiskChange={setDiskGB}
@@ -694,7 +884,7 @@ export default function VMRestoreWizard() {
           {step === 'name' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-semibold text-foreground">{t('vMRestoreWizard.vmIdentity')}</h3>
+                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.vmIdentity')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.nameTheVirtualMachineAndOptionallySpecifyA')} </p>
               </div>
@@ -729,13 +919,18 @@ export default function VMRestoreWizard() {
           )}
 
           {/* Review */}
-          {step === 'review' && (
+          {step === 'review' && mode !== null && (
             <VMRestoreConfirmStep
-              snapshotLabel={selectedSnapshot?.label}
+              snapshotLabel={selectedSnapshot && [
+                snapshotTitle(selectedSnapshot),
+                selectedSnapshot.label && selectedSnapshot.createdAt ? formatTime(selectedSnapshot.createdAt) : null,
+                selectedSnapshot.deviceName,
+              ].filter(Boolean).join(' · ')}
               hostname={mode === 'rebuild' ? selectedRebuildHost?.hostname : selectedDevice?.hostname}
               cpuCount={cpuCount}
               memoryMB={memoryMB}
               diskGB={diskGB}
+              specsSuggested={specsSource === 'suggested'}
               mode={mode}
               vmName={vmName}
               outputPath={outputPath.trim()}
@@ -754,23 +949,31 @@ export default function VMRestoreWizard() {
           >
             <ArrowLeft className="h-4 w-4" /> {t('vMRestoreWizard.back')} </button>
           <div className="flex items-center gap-2">
+            {missing ? (
+              <p data-testid="vm-restore-missing" className="text-xs text-muted-foreground">{missing}</p>
+            ) : null}
             {isLastStep && vmNameMissing ? (
               <p className="text-xs text-muted-foreground">{t('vMRestoreWizard.enterAVmNameOnTheVmNameStep')}</p>
+            ) : null}
+            {isLastStep && !vmNameMissing && waitingForEstimate ? (
+              <p role="status" data-testid="vm-restore-waiting-estimate" className="text-xs text-muted-foreground">
+                {t('vMRestoreWizard.waitingForEstimate')}
+              </p>
             ) : null}
             {!isLastStep ? (
               <button
                 type="button"
                 onClick={nextStep}
-                disabled={step === 'name' && vmNameMissing}
+                disabled={missing !== null || (step === 'name' && vmNameMissing)}
                 className="disabled:opacity-50 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
               >
                 {t('vMRestoreWizard.continue')} <ArrowRight className="h-4 w-4" />
               </button>
-            ) : (
+            ) : mode !== null ? (
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || !canSubmit}
+                disabled={restoring || unanswered !== null || !canSubmit || waitingForEstimate}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {restoring ? (
@@ -779,15 +982,15 @@ export default function VMRestoreWizard() {
                 ) : (
                   <>
                     {mode === 'full'
-                      ? 'Start Full Restore'
+                      ? t('vMRestoreWizard.startFullRestore')
                       : mode === 'instant'
-                        ? 'Start Instant Boot'
+                        ? t('vMRestoreWizard.startInstantBoot')
                         : t('vMRestoreWizard.startRebuild')}
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

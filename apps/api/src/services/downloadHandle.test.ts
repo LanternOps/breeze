@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { issueDownloadHandle, consumeDownloadHandle } from './downloadHandle';
+import { issueDownloadHandle, consumeDownloadHandle, peekDownloadHandle } from './downloadHandle';
 
 const redisStore = new Map<string, string>();
 vi.mock('./redis', () => ({
@@ -33,5 +33,19 @@ describe('downloadHandle', () => {
 
   it('returns null for an unknown handle', async () => {
     expect(await consumeDownloadHandle('dlh_00000000000000000000000000000000')).toBeNull();
+  });
+
+  // #13820: a HEAD on /public-download reads the handle; the GET after it
+  // must still find it.
+  it('peeks a handle without spending it', async () => {
+    const handle = await issueDownloadHandle('raw-enrollment-key');
+    expect(await peekDownloadHandle(handle)).toBe('raw-enrollment-key');
+    expect(await peekDownloadHandle(handle)).toBe('raw-enrollment-key');
+    expect(await consumeDownloadHandle(handle)).toBe('raw-enrollment-key');
+    expect(await peekDownloadHandle(handle)).toBeNull();
+  });
+
+  it('peeks nothing for a value without the handle prefix', async () => {
+    expect(await peekDownloadHandle('not-a-handle')).toBeNull();
   });
 });

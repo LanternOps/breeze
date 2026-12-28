@@ -57,7 +57,7 @@ export default function DriftPanel({ drift }: { drift: FleetDesignDrift }) {
               {rows.map((r) => (
                 <tr key={r.key} className="border-b last:border-0">
                   <td className="px-3 py-2 font-medium">{r.drift}</td>
-                  <td className="px-3 py-2">{r.kind}</td>
+                  <td className="px-3 py-2">{t(/* i18n-dynamic */ `drift.kinds.${r.kind}`)}</td>
                   <td className="px-3 py-2">{r.item}</td>
                   <td className="px-3 py-2 text-muted-foreground">{r.scope}</td>
                   <td className="px-3 py-2 text-muted-foreground">{r.detail}</td>

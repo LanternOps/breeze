@@ -32,6 +32,14 @@ describe('TicketingHubPage', () => {
     expect(screen.getByTestId('ticketing-settings-tabs')).toBeInTheDocument();
   });
 
+  it('uses the shared tab strip, whose tabs name their panel', () => {
+    render(<I18nextProvider i18n={i18n}><TicketingHubPage /></I18nextProvider>);
+    const tab = screen.getByRole('tab', { name: 'Statuses' });
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', tab.getAttribute('aria-controls'));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Ticketing');
+  });
+
   it('deep-links to the Email tab when ?ticketMailbox= is present, before scope resolves', async () => {
     jwtStatus = 'unresolved';
     window.history.pushState({}, '', '/settings/ticketing?ticketMailbox=abc123');

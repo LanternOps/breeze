@@ -10,7 +10,7 @@ import {
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { navigateTo } from "@/lib/navigation";
-import { loginPathWithNext, getJwtClaims } from "../../lib/authScope";
+import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { showToast } from "../shared/Toast";
@@ -35,6 +35,7 @@ import {
   type AccountingProviderId,
 } from "../../lib/accountingProviders";
 import { replaceUrl } from '../../lib/replaceUrl';
+import MaturityBadge from '../shared/MaturityBadge';
 
 type ConnectionStatus =
   | "connected"
@@ -124,8 +125,8 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
   // Full product name — only "connectDescription" has ever said "QuickBooks
   // Online" rather than the shorter brand name (R10).
   const productName = ACCOUNTING_PROVIDER_PRODUCT_NAMES[provider];
-  const claims = getJwtClaims();
-  const isOrgScoped = claims.scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
   /**
    * Both direction-of-travel switches are the same authority the invoice-push
    * routes require, and `PATCH /accounting/:provider/settings` now 403s without
@@ -662,7 +663,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
             {needsReauth && (
               <button
                 type="button"
-                onClick={() => (ui.confirmDisconnect ? setConfirmingDisconnect(true) : void handleDisconnect())}
+                onClick={() => setConfirmingDisconnect(true)}
                 disabled={disconnecting || !canManageAccounting}
                 className="inline-flex h-10 items-center gap-2 rounded-md border border-red-200 px-4 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
                 data-testid={`${provider}-disconnect`}
@@ -692,12 +693,18 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         onClose={() => setConfirmingDisconnect(false)}
         onConfirm={() => { setConfirmingDisconnect(false); void handleDisconnect(); }}
         title={t("accountingConnection.disconnectConfirm.title", { provider: providerName })}
-        message={t("accountingConnection.disconnectConfirm.message", { provider: providerName })}
+        message={ui.releasesOnDisconnect
+          ? t("accountingConnection.disconnectConfirm.message", { provider: providerName })
+          : t("accountingConnection.disconnectConfirm.messageLocal", { provider: providerName })}
         confirmLabel={t("accountingConnection.disconnectConfirm.confirm")}
         variant="destructive"
         isLoading={disconnecting}
         confirmTestId={`${provider}-disconnect-confirm`}
-      />
+      >
+        <p className="text-sm text-muted-foreground">
+          {t("accountingConnection.disconnectConfirm.deletes", { provider: providerName })}
+        </p>
+      </ConfirmDialog>
 
       {isConnected && status?.features?.settingsOptions && (
         <AccountingSettingsStep
@@ -944,7 +951,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
             </button>
             <button
               type="button"
-              onClick={() => (ui.confirmDisconnect ? setConfirmingDisconnect(true) : void handleDisconnect())}
+              onClick={() => setConfirmingDisconnect(true)}
               disabled={disconnecting || !canManageAccounting}
               className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
               data-testid={`${provider}-disconnect`}
@@ -962,7 +969,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
 
       {status && caps.paymentPush && (
         <section className="space-y-3 rounded-lg border bg-card p-5" data-testid={`${provider}-owed-operations`} aria-labelledby={`${provider}-owed-heading`}>
-          <h2 id={`${provider}-owed-heading`} className="font-semibold">{t("accountingConnection.owedTitle", { provider: providerName })}</h2>
+          <h2 id={`${provider}-owed-heading`} className="font-semibold">{t("accountingConnection.owedTitle", { provider: providerName })}{provider === "xero" && <MaturityBadge feature="accounting_xero" className="ml-2 align-middle" />}</h2>
           {owedError ? (
             <p role="alert" className="text-sm text-destructive" data-testid={`${provider}-owed-error`}>{t("accountingConnection.owedLoadError", { provider: providerName })}</p>
           ) : !owed ? (

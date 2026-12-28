@@ -17,6 +17,8 @@ import {
   ExtensionContributionRegistry,
   type StagedExtensionContributions,
 } from './contributionRegistry';
+import { dbSaturationResponse } from '../middleware/dbSaturationResponse';
+import { dbStatementTimeoutResponse } from '../middleware/dbStatementTimeoutResponse';
 // Leaf module — NOT '../services/aiTools' (the ~45-domain-module tool
 // registry hub, which reaches routes/agentWs.ts via aiToolsBackup.ts ->
 // commandQueue.ts). See services/aiToolNames.ts's header (#4086 Task 5).
@@ -93,6 +95,9 @@ export async function defaultStageExtension(
       else if (level === 'warn') console.warn(...args);
       else console.log(...args);
     },
+    // #13222: the same database 503s the host's onError gives, for extensions
+    // whose own onError replaces it on their routes.
+    errorResponse: (error, c) => dbSaturationResponse(error, c) ?? dbStatementTimeoutResponse(error, c) ?? undefined,
     config: Object.freeze({}),
     tenancy: {
       // The host has no per-org install gate: every extension it loads is

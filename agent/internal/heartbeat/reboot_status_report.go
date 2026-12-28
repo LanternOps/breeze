@@ -1,9 +1,12 @@
 package heartbeat
 
 import (
+	"slices"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/patching"
+	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
 // RebootStatusReport is the console-facing projection of the agent's
@@ -57,8 +60,13 @@ const lastUserActionMaxAge = 24 * time.Hour
 // Returns nil when nothing is scheduled, which the caller marshals as an
 // explicit JSON null rather than omitting — null is how the server learns a
 // restart was cancelled or has already fired. See HeartbeatPayload.RebootStatus.
+//
+// A restart already handed to the OS (OSCountdownArmed) is still reported
+// until the machine goes down (#12796): Restart now hands the OS its
+// countdown at once, and reporting null from that moment dropped the
+// decision, so no device.reboot.user_restart_now row was ever written.
 func buildRebootStatusReport(state patching.RebootState) *RebootStatusReport {
-	if !state.RebootScheduled || state.ScheduledAt.IsZero() {
+	if (!state.RebootScheduled && !state.OSCountdownArmed) || state.ScheduledAt.IsZero() {
 		return nil
 	}
 
@@ -96,6 +104,31 @@ func (h *Heartbeat) rebootStatusForHeartbeat() *RebootStatusReport {
 	return buildRebootStatusReport(h.rebootMgr.State())
 }
 
+// RebootDroppedReport is rebootDropped on the wire (#12833): a pending
+// restart the agent's restore did not perform. The server audits it once per
+// atUnixMs, so the technician can tell "not performed" from "completed".
+type RebootDroppedReport struct {
+	Reason      string    `json:"reason"` // expired | audit_log_disabled
+	ScheduledAt time.Time `json:"scheduledAt"`
+	AtUnixMs    int64     `json:"atUnixMs"` // when the restore dropped it
+}
+
+// buildRebootDroppedReport projects a drop onto the wire shape; nil once it is
+// older than the server's audit window.
+func buildRebootDroppedReport(d *patching.DroppedRestart) *RebootDroppedReport {
+	if d == nil || time.Since(d.At) > lastUserActionMaxAge {
+		return nil
+	}
+	return &RebootDroppedReport{Reason: d.Reason, ScheduledAt: d.ScheduledAt, AtUnixMs: d.At.UnixMilli()}
+}
+
+func (h *Heartbeat) rebootDroppedForHeartbeat() *RebootDroppedReport {
+	if h.rebootMgr == nil {
+		return nil
+	}
+	return buildRebootDroppedReport(h.rebootMgr.DroppedRestart())
+}
+
 // RestorePendingReboot re-arms the restart this agent had scheduled before it
 // last stopped (#12827). The agent's startup calls it once, before Start, so
 // the first heartbeat already reports the restart: a null rebootStatus is the
@@ -111,9 +144,11 @@ func (h *Heartbeat) RestorePendingReboot(startToken string) bool {
 	if h.rebootMgr == nil {
 		return false
 	}
+	// Left nil when the audit log is disabled: the restore then drops the
+	// restart and reports it (#12833).
 	startsAfter := h.agentStartsAfter
-	if startsAfter == nil {
-		startsAfter = h.auditLog.AgentStartsAfter // nil-safe: a disabled log restores nothing
+	if startsAfter == nil && h.auditLog != nil {
+		startsAfter = h.auditLog.AgentStartsAfter
 	}
 	h.rebootMgr.SetAgentRun(patching.AgentRun{
 		Version:     h.agentVersion,
@@ -125,13 +160,17 @@ func (h *Heartbeat) RestorePendingReboot(startToken string) bool {
 
 // announceRestoredRestart tells the first desktop session that connects
 // after a restore about the restored restart (#12827): the announcement at
-// agent start went out before any helper was up. A session that cannot show
-// a warning (no notify target yet) does not use up the one announcement.
+// agent start went out before any helper was up. Only a user-role notify
+// target uses up the one announcement (#12845): on Windows the SYSTEM helper
+// often connects first and its toast is refused with access denied. A machine
+// that never gets a user-role helper is told by the next reminder rung.
 func (h *Heartbeat) announceRestoredRestart() {
 	if h.rebootMgr == nil || h.sessionBroker == nil {
 		return
 	}
-	if len(h.sessionBroker.NotifyTargetsExcept("")) == 0 {
+	if !slices.ContainsFunc(h.sessionBroker.NotifyTargetsExcept(""), func(s *sessionbroker.Session) bool {
+		return s.HelperRole == ipc.HelperRoleUser
+	}) {
 		return
 	}
 	h.rebootMgr.AudienceConnected()

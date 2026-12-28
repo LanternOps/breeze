@@ -16,6 +16,7 @@ import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { DEFAULT_SOURCE_KEYS, ROLE_LABEL_KEYS, SURFACE_LABEL_KEYS, registryFriendly, unavailableIds, unavailableModelLabel } from './surfaceLabels';
 import { FallbackListEditor } from './FallbackListEditor';
+import { useReportDirty } from '../useReportDirty';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const onUnauthorized = () => { void navigateTo('/login', { replace: true }); };
@@ -217,7 +218,7 @@ const initial = (dto: AiOrgModelDefaultsDto): Tracked => {
 const inheritLabel = (t: TFunction, value: string | null) =>
   value ? t('aiModels.org.inheritValue', { value }) : t('aiModels.org.inheritModelDefault');
 
-export default function OrgModelDefaultsCard({ orgId }: { orgId: string }) {
+export default function OrgModelDefaultsCard({ orgId, onDirty }: { orgId: string; onDirty?: (dirty?: boolean) => void }) {
   const { t } = useTranslation('settings');
   const [dto, setDto] = useState<AiOrgModelDefaultsDto | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -252,6 +253,11 @@ export default function OrgModelDefaultsCard({ orgId }: { orgId: string }) {
     setFieldError(null);
     void load();
   }, [load]);
+
+  useReportDirty(
+    !hidden && !!dto && Object.keys(state.base).some((key) => state.drafts[key] && !rowEquals(state.drafts[key], state.base[key])),
+    onDirty,
+  );
 
   if (hidden) return null;
   if (loadFailed && !dto) {

@@ -174,6 +174,7 @@ export type OwnThread = {
     pausedReason: string | null;
     unattendedReads: boolean;
     unattendedReadsPinned: boolean;
+    unattendedEventLogs: boolean;
     summaryRefine: boolean;
     /** #12956: the live assessment autonomy level. */
     assessmentAutonomy: AssessmentAutonomyLevel;
@@ -207,6 +208,7 @@ export async function loadOwnThread(c: Context): Promise<OwnThread | null> {
         grantPausedReason: wispGrants.pausedReason,
         grantUnattendedReads: wispGrants.unattendedReads,
         grantUnattendedReadsPinned: sql<boolean>`EXISTS (SELECT 1 FROM wisp_grant_revisions r WHERE r.id = ${wispGrants.currentRevisionId} AND r.ceiling_snapshot->>'unattendedReads' = 'true')`,
+        grantUnattendedEventLogsPinned: sql<boolean>`EXISTS (SELECT 1 FROM wisp_grant_revisions r WHERE r.id = ${wispGrants.currentRevisionId} AND r.ceiling_snapshot->>'unattendedEventLogs' = 'true')`,
         grantSummaryRefine: wispGrants.summaryRefine,
         grantAssessmentAutonomy: wispGrants.assessmentAutonomy,
       })
@@ -243,6 +245,7 @@ export async function loadOwnThread(c: Context): Promise<OwnThread | null> {
       pausedReason: row.grantPausedReason ?? null,
       unattendedReads: row.grantUnattendedReads === true && row.grantUnattendedReadsPinned === true,
       unattendedReadsPinned: row.grantUnattendedReadsPinned === true,
+      unattendedEventLogs: row.grantUnattendedReads === true && row.grantUnattendedReadsPinned === true && row.grantUnattendedEventLogsPinned === true,
       summaryRefine: row.grantSummaryRefine === true,
       // The CHECK names the four levels; anything else reads as the lowest.
       assessmentAutonomy: toAssessmentAutonomyLevel(row.grantAssessmentAutonomy),
@@ -319,6 +322,7 @@ export type GrantForPayload = {
   pausedReason: string | null;
   unattendedReads: boolean;
   unattendedReadsPinned: boolean;
+  unattendedEventLogs: boolean;
   summaryRefine: boolean;
   assessmentAutonomy: AssessmentAutonomyLevel;
 };
@@ -353,6 +357,7 @@ export async function threadPayload(partnerId: string, thread: WispThread, grant
       pausedReason: grant.pausedReason,
       unattendedReads: grant.unattendedReads === true,
       unattendedReadsPinned: grant.unattendedReadsPinned === true,
+      unattendedEventLogs: grant.unattendedEventLogs === true,
       summaryRefine: grant.summaryRefine === true,
       // #12956: the live level.
       assessmentAutonomy: grant.assessmentAutonomy,

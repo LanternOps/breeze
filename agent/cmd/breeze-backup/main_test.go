@@ -491,19 +491,19 @@ func TestInitBackupManager_CarriesAgentIDIntoManager(t *testing.T) {
 	}
 }
 
-// TestInitBackupManager_CaptureSecurityDescriptorsOnlyWithSystemState pins
+// TestInitBackupManager_CaptureSecurityDescriptorsWithPaths pins
 // the agent.yaml fallback's W06 wiring: initBackupManager always has paths,
 // so system state ON is the same files + system-state (whole-machine) shape
 // the backup_run payload builds for a wholeMachine selection, and must
-// capture security descriptors identically. A plain file backup must not.
-func TestInitBackupManager_CaptureSecurityDescriptorsOnlyWithSystemState(t *testing.T) {
+// capture security descriptors identically. A plain file backup must too.
+func TestInitBackupManager_CaptureSecurityDescriptorsWithPaths(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		systemState bool
 		want        bool
 	}{
 		{"system state + paths captures SDs", true, true},
-		{"plain file backup does not", false, false},
+		{"plain file backup captures SDs", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mgr := initBackupManager(&config.Config{

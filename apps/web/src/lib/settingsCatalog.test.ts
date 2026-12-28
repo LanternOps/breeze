@@ -10,7 +10,7 @@ vi.mock('../stores/auth', () => ({
   useAuthStore: Object.assign(() => undefined, { getState: () => ({ tokens: null }) }),
 }));
 
-import { SETTINGS_CATALOG, SETTINGS_GROUPS, SIDEBAR_SETTINGS_IDS } from './settingsCatalog';
+import { SETTINGS_CATALOG, SETTINGS_GROUPS } from './settingsCatalog';
 import { isNavGateVisible, type NavGateContext } from './navGates';
 import { navSections, topLevelNav } from '../components/layout/Sidebar';
 
@@ -34,7 +34,6 @@ function walk(dir: string): string[] {
   });
 }
 
-const settingsItems = () => navSections.find((s) => s.id === 'settings')!.items;
 
 describe('settings catalogue (#6220)', () => {
   it('lists AI Providers & Models in the AI group, deep-linking the partner tab', () => {
@@ -70,42 +69,13 @@ describe('settings catalogue (#6220)', () => {
     expect(missing).toEqual([]);
   });
 
-  it('sidebar Settings is trimmed to the daily-use items plus More settings', () => {
-    expect(settingsItems().map((i) => i.href)).toEqual([
-      '/settings/partner',
-      '/settings/billing',
-      '/settings/ticketing',
-      '/settings/users',
-      '/integrations',
-      '/settings/ai',
-      '/settings',
-    ]);
-    const more = settingsItems().at(-1)!;
-    expect(more.labelKey).toBe('nav.moreSettings');
-    expect(more.requiredPermission).toBeUndefined();
-    expect(more.partnerScopeOnly).toBeUndefined();
-  });
-
-  it('every sidebar entry is a catalogue entry with identical gates (never disagree)', () => {
-    const catalogByHref = new Map(SETTINGS_CATALOG.map((e) => [e.href, e]));
-    const gate = (x: Record<string, unknown>) => ({
-      p: x.partnerScopeOnly, r: x.requiredPermission, t: x.requiresToolSources, m: x.requiresModule, a: x.platformAdminOnly,
-    });
-    for (const item of settingsItems().filter((i) => i.href !== '/settings')) {
-      const entry = catalogByHref.get(item.href);
-      expect(entry, `${item.href} missing from catalogue`).toBeDefined();
-      expect(gate(item as unknown as Record<string, unknown>)).toEqual(gate(entry as unknown as Record<string, unknown>));
-      expect(SIDEBAR_SETTINGS_IDS).toContain(entry!.id);
-    }
-  });
-
   it('catalogue gates match every other sidebar item that links to the same href', () => {
     const gate = (x: Record<string, unknown>) => ({
       p: x.partnerScopeOnly, r: x.requiredPermission, t: x.requiresToolSources, m: x.requiresModule, a: x.platformAdminOnly,
     });
     const byHref = new Map(SETTINGS_CATALOG.map((e) => [e.href, e]));
     const all = [...navSections.flatMap((sec) => sec.items), ...topLevelNav].filter((i) => byHref.has(i.href));
-    expect(all.length).toBeGreaterThan(5);
+    expect(all.map((i) => i.href).sort()).toEqual(['/organizations', '/settings/ai-agents', '/settings/catalog', '/settings/sites']);
     for (const item of all) {
       expect(gate(item as unknown as Record<string, unknown>), item.href).toEqual(
         gate(byHref.get(item.href) as unknown as Record<string, unknown>),
@@ -117,8 +87,17 @@ describe('settings catalogue (#6220)', () => {
     const hrefs = SETTINGS_CATALOG.map((e) => e.href);
     for (const h of [
       '/settings/roles', '/settings/sso', '/settings/access-reviews', '/settings/enrollment-keys',
-      '/settings/custom-fields', '/settings/variables', '/settings/filters',
+      '/settings/custom-fields', '/settings/variables',
     ]) expect(hrefs).toContain(h);
+  });
+
+  // #13184 W3c: saved filters are device groups now; the settings page is a
+  // permanent redirect to the Device Groups page and has no catalog entry.
+  it('has no Saved Filters entry; /settings/filters redirects to the Device Groups page', () => {
+    expect(SETTINGS_CATALOG.map((e) => e.href)).not.toContain('/settings/filters');
+    expect(SETTINGS_CATALOG.map((e) => e.id)).not.toContain('filters');
+    const page = readFileSync(join(PAGES, 'filters.astro'), 'utf-8');
+    expect(page).toMatch(/Astro\.redirect\(\s*['"]\/devices\/groups['"]\s*,\s*301\s*\)/);
   });
 
   // W04 (#10135): Settings → AI is a hub page, reached from the sidebar only.
@@ -134,7 +113,6 @@ describe('settings catalogue (#6220)', () => {
     // Visibility comes from "any AI card visible" in the sidebar; a permission
     // here would hide the hub from roles that hold only a card's permission.
     expect(hub?.requiredPermission).toBeUndefined();
-    expect(SIDEBAR_SETTINGS_IDS.indexOf('ai')).toBe(SIDEBAR_SETTINGS_IDS.indexOf('integrations') + 1);
     // Only the hub is sidebar-only; every real settings screen still gets a card.
     expect(SETTINGS_CATALOG.filter((e) => e.sidebarOnly).map((e) => e.id)).toEqual(['ai']);
   });
@@ -161,5 +139,13 @@ describe('settings catalogue (#6220)', () => {
     expect(isNavGateVisible(entry!, { ...ctx, loadedExtensions: [] })).toBe(false);
     expect(isNavGateVisible(entry!, { ...ctx, loadedExtensions: ['other-ext'] })).toBe(false);
     expect(isNavGateVisible(entry!, { ...ctx, loadedExtensions: ['other-ext', 'workspace'] })).toBe(true);
+  });
+
+  it('tags the four beta catalogue cards with their feature keys', () => {
+    const byId = Object.fromEntries(SETTINGS_CATALOG.map((e) => [e.id, e.feature]));
+    expect(byId['ai-script-authoring']).toBe('script_ai');
+    expect(byId['wisp-memory']).toBe('wisp');
+    expect(byId['knowledge-sources']).toBe('knowledge_sources');
+    expect(byId['connected-apps']).toBe('mcp_oauth');
   });
 });

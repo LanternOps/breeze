@@ -37,7 +37,7 @@ import { legacyWebhookDeliveryIdHeader, webhookDeliveryIdFor } from './webhookOc
  * The flow a switched webhook Job forwards to, or null. The row shape is the
  * one the switch leaves (`switchedConvertedAutomationCondition`), its live
  * generation is switched and names that flow, and the Job was a webhook Job
- * (a switched schedule/event Job's old URL keeps legacy's 404).
+ * (a switched schedule/event Job's old URL gets legacy's generic 401).
  */
 async function switchedWebhookFlowFor(automationId: string): Promise<string | null> {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {

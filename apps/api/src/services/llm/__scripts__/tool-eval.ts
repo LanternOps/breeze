@@ -83,7 +83,8 @@ const AGENT_SURFACE_IDS = new Set(AGENT_GOLDEN_TASKS.map((t) => t.surface));
 /** The production prompt-hook surface each capture surface stands in for (--prompt-variant). */
 const CAPTURE_AI_SURFACE: Record<CaptureSurfaceId, AiSurface> = {
   chat: 'chat', 'helper-basic': 'helper', 'helper-standard': 'helper', 'helper-extended': 'helper',
-  'script-builder': 'script_builder', 'agent-full': 'ai_agents', 'agent-full-remediation': 'ai_agents', 'agent-analysis': 'ai_agents',
+  'helper-basic-requests': 'helper', 'helper-standard-requests': 'helper', 'helper-extended-requests': 'helper',
+  'script-builder': 'script_builder', 'agent-full': 'ai_agents', 'agent-full-remediation': 'ai_agents', 'agent-full-whole-catalog': 'ai_agents', 'agent-analysis': 'ai_agents',
 };
 
 function parseArgs(args: string[]) {

@@ -7,7 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import type { ScriptVersionDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -128,5 +128,26 @@ describe('ScriptProvenancePanel', () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({}, false, 401));
     render(<ScriptProvenancePanel scriptId="s1" />);
     await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/login', { replace: true }));
+  });
+
+  it.each([
+    ['a server fault', async () => makeJsonResponse({}, false, 500)],
+    ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+    ['an answer without a list', async () => makeJsonResponse({})],
+  ])('%s is said with a Retry that reads again, and claims no origin', async (_name, failure) => {
+    fetchWithAuthMock.mockImplementationOnce(failure).mockResolvedValueOnce(makeJsonResponse({ versions: [headVersion] }));
+    render(<ScriptProvenancePanel scriptId="s1" />);
+    expect(await screen.findByTestId('script-provenance-failed')).toHaveTextContent('Failed to fetch script versions');
+    expect(screen.queryByTestId('script-provenance-empty')).toBeNull();
+    screen.getByTestId('script-provenance-failed-retry').click();
+    expect(await screen.findByTestId('script-provenance-origin')).toHaveTextContent('AI proposal');
+    expect(screen.queryByTestId('script-provenance-failed')).toBeNull();
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({}, false, 403));
+    render(<ScriptProvenancePanel scriptId="s1" />);
+    expect(await screen.findByTestId('script-provenance-failed')).toHaveTextContent(/access/i);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

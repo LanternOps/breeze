@@ -3,9 +3,20 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DRPlanGroupCard, { DR_STEP_TYPES, type DRGroupForm } from './DRPlanGroupCard';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
+
+// Two step types belong to hidden features in the feature maturity registry
+// (vm_restore_from_backup, vm_instant_boot). Every test previews both unless it says otherwise.
+beforeEach(() => {
+  useFeaturesStore.setState({
+    loaded: true,
+    configOk: true,
+    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot'],
+  });
+});
 
 const makeJsonResponse = (payload: unknown): Response =>
   ({ ok: true, status: 200, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -176,5 +187,106 @@ describe('DRPlanGroupCard rebuild host platform (W06d)', () => {
 
     fireEvent.change(screen.getByTestId('dr-group-rebuild-host-os'), { target: { value: 'windows' } });
     expect(await screen.findByTestId('dr-group-rebuild-output-dir-os-mismatch')).toBeInTheDocument();
+  });
+});
+
+describe('DRPlanGroupCard with a rebuild host that is not shown', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [{ id: 'host-1', hostname: 'rebuild-host-01', displayName: null, osType: 'linux', status: 'online', siteId: null, siteName: null }],
+      page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '' },
+    }));
+  });
+
+  it('says that a host is set until another one is chosen', async () => {
+    renderCard(makeGroup({ stepType: 'BARE_METAL_REBUILD', rebuildHostWithheld: true }));
+    expect(screen.getByTestId('dr-group-rebuild-host-withheld')).toHaveTextContent(/A rebuild host is set, but it is not shown to you/);
+    await screen.findAllByText('rebuild-host-01');
+  });
+
+  it.each([
+    ['another host is chosen', { rebuildHostWithheld: true, rebuildHostDeviceId: 'host-1' }],
+    ['no host is set', {}],
+  ])('says nothing when %s', async (_case, over) => {
+    renderCard(makeGroup({ stepType: 'BARE_METAL_REBUILD', ...over }));
+    await screen.findAllByText('rebuild-host-01');
+    expect(screen.queryByTestId('dr-group-rebuild-host-withheld')).toBeNull();
+  });
+});
+
+describe('DRPlanGroupCard step types of hidden features', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [],
+      page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' },
+    }));
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+  });
+
+  it('offers neither vm_restore_from_backup nor vm_instant_boot while both are hidden', () => {
+    renderCard(makeGroup());
+    const values = Array.from((screen.getByTestId('dr-group-step-type') as HTMLSelectElement).options).map((o) => o.value);
+    expect(values).toEqual(['', 'hyperv_restore', 'mssql_restore', 'bmr_recover', 'BARE_METAL_REBUILD']);
+  });
+
+  it('offers only the previewed one when one of the two is previewed', () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_instant_boot'] });
+    renderCard(makeGroup());
+    const values = Array.from((screen.getByTestId('dr-group-step-type') as HTMLSelectElement).options).map((o) => o.value);
+    expect(values).toContain('vm_instant_boot');
+    expect(values).not.toContain('vm_restore_from_backup');
+  });
+
+  it.each(['vm_restore_from_backup', 'vm_instant_boot'] as const)(
+    'keeps a group saved with %s showing its step type as the selected option',
+    (stepType) => {
+      renderCard(makeGroup({ stepType }));
+      const select = screen.getByTestId('dr-group-step-type') as HTMLSelectElement;
+      expect(select.value).toBe(stepType);
+      const option = Array.from(select.options).find((o) => o.value === stepType);
+      expect(option?.textContent).toBeTruthy();
+      expect(option?.textContent).not.toBe(stepType);
+    },
+  );
+});
+
+// React may run a change function after it has put the old text back into the
+// field, for example when an error banner takes the focus at that moment.
+describe('DRPlanGroupCard field changes', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [],
+      page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' },
+    }));
+  });
+
+  it.each([
+    ['name', () => screen.getByPlaceholderText('Core services'), 'Databases', { name: 'Databases' }],
+    ['estimated duration', () => screen.getByPlaceholderText('45'), '90', { estimatedDurationMinutes: '90' }],
+    ['dependency', () => screen.getAllByRole('combobox').find((select) => select.querySelector('option[value="g-0"]'))!, 'g-0', { dependsOnGroupKey: 'g-0' }],
+  ] as const)('keeps the new %s when the field shows the old one again', (_field, find, value, expected) => {
+    const group = makeGroup({ name: 'Tier 1', estimatedDurationMinutes: '30' });
+    const onChange = vi.fn();
+    render(
+      <DRPlanGroupCard
+        group={group}
+        index={1}
+        total={2}
+        dependencyOptions={[makeGroup({ localId: 'g-0', name: 'Tier 0' })]}
+        onChange={onChange}
+        onMove={vi.fn()}
+        onRemove={vi.fn()}
+        onCanSubmitChange={vi.fn()}
+      />
+    );
+    onChange.mockClear();
+    const field = find() as HTMLInputElement;
+    fireEvent.change(field, { target: { value } });
+    expect(field.value).not.toBe(value);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0](group)).toEqual({ ...group, ...expected });
   });
 });

@@ -303,6 +303,42 @@ describe('diagnostic read grant rows on the read routes', () => {
     expect((await get(inside, `/approvals/${shown}`)).status).toBe(200);
   });
 
+  runDb('approvalId reads one waiting row under the same site rule as the list', async () => {
+    const inside = await seedMember(s, { siteIds: [s.siteB] });
+    const outside = await seedMember(s, { siteIds: [s.siteA] });
+    const shown = await seedGrantRow(inside.user.id);
+    await seedGrantRow(inside.user.id);
+    const hidden = await seedGrantRow(outside.user.id);
+
+    expect(await listedIds(inside, `/approvals/pending?approvalId=${shown}`)).toEqual([shown]);
+    expect(await listedIds(outside, `/approvals/pending?approvalId=${hidden}`)).toEqual([]);
+    // Another person's row stays out, whoever asks for it by id.
+    expect(await listedIds(outside, `/approvals/pending?approvalId=${shown}`)).toEqual([]);
+  });
+
+  runDb('sort=expiringSoonest puts the row that expires first on the first page, whatever its age', async () => {
+    const inside = await seedMember(s, { siteIds: [s.siteB] });
+    const outside = await seedMember(s, { siteIds: [s.siteA] });
+    const ids: string[] = [];
+    for (const minutes of [5, 30, 20]) {
+      const id = await seedGrantRow(inside.user.id);
+      await withSystemDbAccessContext(() =>
+        db.update(approvalRequests).set({ expiresAt: new Date(Date.now() + minutes * 60_000) }).where(eq(approvalRequests.id, id)),
+      );
+      ids.push(id);
+    }
+    await seedGrantRow(outside.user.id);
+    const [five, thirty, twenty] = ids as [string, string, string];
+
+    const page1 = await (await get(inside, '/approvals/pending?sort=expiringSoonest&limit=2')).json();
+    expect(page1.approvals.map((a: { id: string }) => a.id)).toEqual([five, twenty]);
+    expect(await listedIds(inside, `/approvals/pending?sort=expiringSoonest&limit=2&cursor=${encodeURIComponent(page1.nextCursor)}`))
+      .toEqual([thirty]);
+    // The default order is unchanged: newest first.
+    expect(await listedIds(inside, '/approvals/pending')).toEqual([twenty, thirty, five]);
+    expect(await listedIds(outside, '/approvals/pending?sort=expiringSoonest')).toEqual([]);
+  });
+
   runDb('a caller outside the request\'s sites cannot report it as suspicious: 404, the grant stays pending', async () => {
     const outside = await seedMember(s, { siteIds: [s.siteA] });
     const hidden = await seedGrantRow(outside.user.id);

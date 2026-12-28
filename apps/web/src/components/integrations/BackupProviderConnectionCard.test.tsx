@@ -43,6 +43,19 @@ describe("BackupProviderConnectionCard", () => {
   });
 
   it.each([
+    ["axcient", "maturity-badge-backup_provider_axcient"],
+    ["dropsuite", "maturity-badge-backup_provider_dropsuite"],
+  ])("labels a %s connection as Beta", (provider, testId) => {
+    render(<BackupProviderConnectionCard connection={connection({ provider })} onChanged={onChanged} onTestResult={onTestResult} />);
+    expect(screen.getByTestId(testId)).toBeInTheDocument();
+  });
+
+  it("does not label a Cove connection", () => {
+    render(<BackupProviderConnectionCard connection={connection()} onChanged={onChanged} onTestResult={onTestResult} />);
+    expect(screen.queryByTestId(/^maturity-badge-/)).toBeNull();
+  });
+
+  it.each([
     ["success", "backup-connection-badge-active"],
     ["partial", "backup-connection-badge-active"],
     ["running", "backup-connection-badge-syncing"],

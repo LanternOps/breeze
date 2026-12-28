@@ -38,6 +38,9 @@ vi.mock('./TicketPrioritiesTab', () => ({
 vi.mock('./InboundEmailCard', () => ({
   default: () => <div data-testid="stub-inbound-email-card">InboundStub</div>
 }));
+vi.mock('./AiReplyDisclosureCard', () => ({
+  default: () => <div data-testid="stub-ai-reply-disclosure-card">DisclosureStub</div>
+}));
 vi.mock('./M365MailboxCard', () => ({
   default: () => <div data-testid="m365-mailbox-card">MailboxStub</div>
 }));
@@ -50,9 +53,17 @@ vi.mock('./CannedResponsesCard', () => ({
 vi.mock('./TicketChecklistTemplatesPage', () => ({
   default: () => <div data-testid="stub-ticket-checklist-templates-page">ChecklistTemplatesStub</div>
 }));
-vi.mock('./TicketRoutingTab', () => ({
-  default: () => <div data-testid="stub-ticket-routing-tab">RoutingStub</div>
-}));
+vi.mock('./TicketRoutingTab', async () => {
+  const { useState } = await import('react');
+  const { useUnsavedForm } = await import('./unsavedForms');
+  return {
+    default: function RoutingStub() {
+      const [text, setText] = useState('');
+      useUnsavedForm(text !== '');
+      return <div data-testid="stub-ticket-routing-tab"><input data-testid="stub-rule-name" value={text} onChange={(e) => setText(e.target.value)} /></div>;
+    },
+  };
+});
 vi.mock('./TicketFormsCard', () => ({
   default: () => <div data-testid="stub-ticket-forms-card">FormsStub</div>
 }));
@@ -61,11 +72,17 @@ vi.mock('./TimeTrackingSettingsCard', () => ({
 }));
 
 import TicketingSettingsTabs from './TicketingSettingsTabs';
+import { useAuthStore, type User } from '../../stores/auth';
 import { applyLocale, i18n } from '@/lib/i18n';
 
 function renderWithPartnerScope() {
   return render(<TicketingSettingsTabs />);
 }
+
+// jsdom has no layout: without a width the tab strip puts all tabs but one under More.
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+});
 
 describe('TicketingSettingsTabs', () => {
   beforeEach(async () => {
@@ -137,6 +154,18 @@ describe('TicketingSettingsTabs', () => {
     expect(screen.getByTestId('stub-ticket-routing-tab')).toBeInTheDocument();
   });
 
+  it('asks when Back would leave an open routing rule with typed text', async () => {
+    window.location.hash = '#routing/rule-1';
+    renderWithPartnerScope();
+    fireEvent.change(screen.getByTestId('stub-rule-name'), { target: { value: 'Half typed' } });
+    const oldURL = window.location.href;
+    window.history.replaceState(null, '', '#routing');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href })); });
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#routing/rule-1');
+    expect(screen.getByTestId('stub-rule-name')).toHaveValue('Half typed');
+  });
+
   it('has no Export tab (moved out under M5)', () => {
     renderWithPartnerScope();
     expect(screen.queryByTestId('ticketing-tab-export')).not.toBeInTheDocument();
@@ -147,6 +176,14 @@ describe('TicketingSettingsTabs', () => {
     await userEvent.click(screen.getByTestId('ticketing-tab-timeTracking'));
     expect(screen.getByTestId('ticketing-tab-panel-timeTracking')).toBeInTheDocument();
     expect(screen.getByText('Time capture')).toBeInTheDocument();
+  });
+
+  it('mounts the AI reply disclosure card above the inbound card on the email tab', async () => {
+    renderWithPartnerScope();
+    await userEvent.click(screen.getByTestId('ticketing-tab-email'));
+    const disclosure = screen.getByTestId('stub-ai-reply-disclosure-card');
+    const inbound = screen.getByTestId('stub-inbound-email-card');
+    expect(disclosure.compareDocumentPosition(inbound) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('hides the mailbox settings surface without ticket_mailbox read permission', async () => {
@@ -222,5 +259,36 @@ describe('TicketingSettingsTabs — org scope (dual-ownership Templates tab regr
     expect(screen.queryByTestId('ticketing-tab-forms')).not.toBeInTheDocument();
     expect(screen.queryByTestId('ticketing-tab-email')).not.toBeInTheDocument();
     expect(screen.queryByTestId('ticketing-tab-timeTracking')).not.toBeInTheDocument();
+  });
+});
+
+// The server refuses this person the statuses, priorities, categories and canned
+// responses, which are one set for all organizations.
+describe('TicketingSettingsTabs for a partner user limited to some organizations', () => {
+  beforeEach(() => {
+    window.location.hash = '';
+    currentScope.value = 'partner';
+    useAuthStore.setState({ user: { canManagePartnerWide: false } as User });
+  });
+  afterEach(() => {
+    window.location.hash = '';
+    useAuthStore.setState({ user: null });
+  });
+
+  it.each(['', '#statuses'])('opens on the routing rules and leaves the refused tabs out (%s)', (hash) => {
+    window.location.hash = hash;
+    render(<TicketingSettingsTabs />);
+    expect(screen.getByTestId('stub-ticket-routing-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-ticket-statuses-tab')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('data-testid')!.replace('ticketing-tab-', '')))
+      .toEqual(['routing', 'templates', 'forms', 'email', 'timeTracking']);
+    expect(screen.getByTestId('ticketing-tab-routing')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows the checklist templates without the canned responses', () => {
+    window.location.hash = '#templates';
+    render(<TicketingSettingsTabs />);
+    expect(screen.getByTestId('stub-ticket-checklist-templates-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-canned-responses-card')).not.toBeInTheDocument();
   });
 });

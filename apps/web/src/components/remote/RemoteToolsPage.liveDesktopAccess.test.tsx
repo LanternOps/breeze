@@ -16,7 +16,7 @@ import { fetchWithAuth } from '@/stores/auth';
  */
 
 vi.mock('@/stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
 }));
 
 // Captures the page's own onEvent handler so a test can deliver a synthetic

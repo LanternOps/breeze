@@ -881,6 +881,10 @@ function applyToolSpecificCompaction(
     return compactSystemCleanupPayload(parsed, stats);
   }
 
+  if (toolName === 'get_incident_timeline' || toolName === 'generate_incident_report') {
+    return keepNewestTimelineEntries(parsed, stats, config);
+  }
+
   const looksLikeCommandResult = (
     'status' in parsed &&
     (
@@ -908,6 +912,17 @@ function applyToolSpecificCompaction(
   }
 
   return parsed;
+}
+
+/** The timeline is in the order of time, and the generic cut keeps the head of a list: here the tail is what matters. */
+function keepNewestTimelineEntries(payload: Record<string, unknown>, stats: CompactStats, config: CompactConfig): Record<string, unknown> {
+  const entries = asArray(payload.timeline);
+  const dropped = entries.length - config.maxArrayItems;
+  if (dropped <= 0) return payload;
+  stats.arraysTruncated += 1;
+  stats.arrayItemsDropped += dropped;
+  const older = typeof payload.olderTimelineEntries === 'number' ? payload.olderTimelineEntries : 0;
+  return { ...payload, timeline: entries.slice(dropped), olderTimelineEntries: older + dropped };
 }
 
 function compactFleetPayload(payload: Record<string, unknown>, stats: CompactStats): Record<string, unknown> {
@@ -1116,7 +1131,7 @@ function asCaptureEnvelope(value: unknown): { artifact: Record<string, unknown>;
 export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string>>> = {
   // Full-control W18 PR B (#6789): portal text is typed by MSP staff and shown to customers; recipient names and
   // emails are contacts. None becomes instructions.
-  manage_org_portal_settings: new Set(['welcomeMessage', 'footerText', 'customCss', 'supportEmail', 'supportPhone', 'logoUrl', 'partnerInvoiceFooter', 'partnerLogoUrl']),
+  manage_org_portal_settings: new Set(['welcomeMessage', 'footerText', 'customCss', 'supportEmail', 'supportPhone', 'logoUrl', 'partnerInvoiceFooter', 'partnerLogoUrl', 'partnerName', 'partnerSupportEmail', 'partnerSupportPhone']),
   manage_report_recipients: new Set(['name', 'email']),
   // Full-control W16 PR A (#6786): the service name is the model's (and so a prompt's) text, echoed back; an
   // admission refusal's sentence, returned as `error`, can quote it.
@@ -1425,10 +1440,11 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   get_mssql_backup_status: new Set(['database', 'label', 'metadata']),
   browse_snapshots: new Set(['label', 'metadata']),
   restore_snapshot: new Set(['selectedPaths']),
-  trigger_backup: new Set(['errorLog']),
+  trigger_backup: new Set(['errorLog', 'warning']),
   // #11768: the terminal line of a failed job's errorLog, written by the agent.
-  query_backups: new Set(['failureSummary']),
-  get_backup_status: new Set(['failureSummary']),
+  // #14146: paths and hold reasons come from the seed manifest and series.
+  query_backups: new Set(['failureSummary', 'warning', 'path', 'holdReason']),
+  get_backup_status: new Set(['failureSummary', 'warning']),
   list_network_assets: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_network_asset: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_ip_history: new Set(['hostname', 'interfaceName']),
@@ -1530,7 +1546,7 @@ function logFenceFlags(toolName: string, flags: readonly string[]): void {
   console.warn('[AI] Untrusted tool-output fence flags:', flags.join(','), 'tool:', toolName);
 }
 
-/** Exported for tests; production callers go through `compactToolResultForChat`. */
+/** Chat and MCP results go through `compactToolResultForChat`; the flow `ai` step calls this directly. */
 export function fenceRegisteredRawTextFields(toolName: string, value: unknown): unknown {
   const fieldNames = RAW_TEXT_FIELDS_BY_TOOL[toolName];
   if (!fieldNames) return value;

@@ -22,12 +22,12 @@
  * or a refused fenced write (`stop`) halts and nothing more is written.
  * Results keep item order.
  */
-import type { FlowDocumentV1, FlowValue } from '@breeze/shared';
+import type { FlowDocument, FlowValue } from '@breeze/shared';
 import { flowForEachMaxParallel } from '../../config/env';
 import type { FlowStepPin } from '../flowValidator';
 import { acquireUnit } from './unitSemaphore';
 
-type FlowStep = FlowDocumentV1['steps'][number];
+type FlowStep = FlowDocument['steps'][number];
 
 export type ForEachItemResult =
   | { kind: 'done'; status: 'completed' | 'skipped'; output: FlowValue | null }

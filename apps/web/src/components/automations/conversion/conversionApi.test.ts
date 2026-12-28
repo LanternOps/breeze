@@ -121,6 +121,13 @@ describe('conversion mutations use runAction', () => {
     expect(JSON.parse(init.body)).toEqual({ ownerScope: 'organization', orgId: 'o1' });
   });
 
+  it('createConversionsBulk does not announce success when some jobs failed', async () => {
+    mocks.fetchWithAuth.mockResolvedValue(json(200, { created: 3, skipped: {}, failed: { busy: 1 } }));
+    const r = await createConversionsBulk({ ownerScope: 'organization' });
+    expect(r).toEqual({ created: 3, skipped: {}, failed: { busy: 1 } });
+    expect(mocks.showToast).not.toHaveBeenCalled();
+  });
+
   it('switchConversion POSTs the acceptances to /:id/switch', async () => {
     mocks.fetchWithAuth.mockResolvedValue(json(200, { conversion: { id: 'c1' } }));
     await switchConversion('c1', SWITCH_BODY);

@@ -30,6 +30,7 @@ const {
   insertReturningMock,
   publishEventMock,
   captureExceptionMock,
+  captureMessageMock,
   capturedWorkerProcessor,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
@@ -45,6 +46,7 @@ const {
   insertReturningMock: vi.fn(),
   publishEventMock: vi.fn(),
   captureExceptionMock: vi.fn(),
+  captureMessageMock: vi.fn(),
   capturedWorkerProcessor: { current: null as null | ((job: unknown) => Promise<unknown>) },
 }));
 
@@ -92,6 +94,7 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../services/sentry', () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...(args as [])),
+  captureMessage: (...args: unknown[]) => captureMessageMock(...(args as [])),
 }));
 
 vi.mock('../services/eventBus', () => ({
@@ -376,6 +379,8 @@ describe('auditChainAnchor worker', () => {
       // Counted as a divergence observation but NOT a tamper incident.
       expect(stats.divergencesFound).toBe(1);
       expect(stats.incidentsRaised).toBe(0);
+      expect(stats.chainsEmptied).toBe(0);
+      expect(captureMessageMock).not.toHaveBeenCalled();
       expect(dbInsertMock).not.toHaveBeenCalled();
       expect(__testOnly.TAMPER_REASONS.has('count_shrank')).toBe(false);
     });
@@ -427,6 +432,10 @@ describe('auditChainAnchor worker', () => {
       expect(stats.divergencesFound).toBe(1);
       expect(stats.incidentsRaised).toBe(0);
       expect(dbInsertMock).not.toHaveBeenCalled();
+      // Still not a tamper incident, but an emptied chain alerts the operator.
+      expect(stats.chainsEmptied).toBe(1);
+      expect(captureMessageMock).toHaveBeenCalledTimes(1);
+      expect(captureMessageMock.mock.calls[0]![1]).toMatchObject({ eventCode: 'audit_chain_emptied' });
       expect(publishEventMock).not.toHaveBeenCalled();
       // count_shrank is explicitly NOT a tamper reason.
       expect(__testOnly.TAMPER_REASONS.has('count_shrank')).toBe(false);
@@ -577,6 +586,20 @@ describe('auditChainAnchor worker', () => {
       expect(stats.errors).toBe(1);
       expect(stats.orgsAnchored).toBe(1); // org-1 still anchored
       expect(captureExceptionMock).toHaveBeenCalled();
+    });
+
+    it('counts an unreadable verify result as an error, not as an intact chain, and writes no anchor over it', async () => {
+      dbExecuteMock.mockResolvedValueOnce([]); // enumeration: no orgs
+      // system chain target: verify returns something that is not a row list.
+      dbExecuteMock.mockResolvedValueOnce({ unexpected: true });
+
+      const stats = await runAnchorSweep();
+
+      expect(stats.errors).toBe(1);
+      expect(stats.orgsAnchored).toBe(0);
+      expect(captureExceptionMock).toHaveBeenCalled();
+      // Only the enumeration and the verify ran: no head read, no anchor write.
+      expect(dbExecuteMock).toHaveBeenCalledTimes(2);
     });
 
     it('runs the per-target sweep outside the long-held enumeration txn', async () => {

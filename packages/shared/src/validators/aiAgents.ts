@@ -16,12 +16,33 @@ import { WISP_RESTART_SERVICE_NAMES_MAX, isWispLiteralServiceName } from '../typ
 const TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/;
 
 /**
- * The most entries an agent's `toolAllowlist` may hold, on create and update.
- * The web capability picker (`CapabilityPicker.tsx`) refuses a selection past
- * this number and the save-error mapping (`agentErrors.ts`) quotes it, so the
- * three always agree (#13113).
+ * The most entries an agent's `toolAllowlist` may hold, on create, update and
+ * preview. A payload bound, not a policy: it stops a hand-written client from
+ * storing an unbounded list. `agentToolGrants.contract.test.ts` (API) keeps it
+ * above everything the capability picker can select, with 25% headroom, so the
+ * catalog outgrowing it fails CI in the wave that grows it. The picker
+ * (`CapabilityPicker.tsx`) refuses growth past it and the save-error mapping
+ * (`agentErrors.ts`) quotes it when the API refuses (#13113, #13236).
  */
-export const AI_AGENT_TOOL_ALLOWLIST_MAX = 300;
+export const AI_AGENT_TOOL_ALLOWLIST_MAX = 1024;
+
+/**
+ * The longest a single `toolAllowlist` entry may be. With the entry count this
+ * bounds a stored list's bytes; without it only the request body limit did.
+ * The longest flow tool name is 54 characters (`flow__` plus a 48-character
+ * slug); the API contract test asserts every catalog key fits.
+ */
+export const AI_AGENT_TOOL_REF_MAX_LENGTH = 128;
+
+/**
+ * The most enabled manual flows the capability picker offers as selectable
+ * `flow__<slug>` entries (`useAgentToolCatalog.ts`). This is the picker's
+ * selectable-entry limit, which the allowlist bound must hold; a run exposes
+ * fewer (`MAX_AGENT_FLOW_TOOLS` in the API's flow tool resolver).
+ */
+export const AGENT_PICKER_FLOW_ENTRIES_MAX = 100;
+
+const toolAllowlistEntry = z.string().max(AI_AGENT_TOOL_REF_MAX_LENGTH).regex(TOOL_REF);
 
 // Every nested policy object is declared ONCE as a defaults-free "fields"
 // schema, from which two variants are derived:
@@ -213,6 +234,12 @@ const triggersFields = z.object({
   // gate. Same binary-safety-gate shape (default false, org-row-only merge —
   // see AiAgentTriggers.ticketWorkRuns's docstring).
   ticketWorkRuns: z.boolean(),
+  // AI-run helpdesk loop W07 (#4176, W00 C7) — how the helpdesk agent's
+  // customer replies go out. `draft` (default): a technician sends them.
+  // `review`: a technician approves, and the reply is sent as the AI
+  // assistant. Org-row-only merge, like ticketAutonomousWrites. `auto` is not
+  // a value (W08 is review plus a graduated class).
+  ticketReplyMode: z.enum(['draft', 'review']),
 });
 export const aiAgentTriggersPatchSchema = triggersFields.partial();
 /**
@@ -232,6 +259,7 @@ export const aiAgentTriggersSchema = aiAgentTriggersPatchSchema.transform((v) =>
   anomalyEnabled: false,
   ticketAutonomousWrites: false,
   ticketWorkRuns: false,
+  ticketReplyMode: 'draft' as const,
   ...v,
 }));
 
@@ -311,7 +339,7 @@ export const aiAgentPolicyFieldsSchema = z.object({
   // clear → the ai_agents assignment default). No default: absent means the
   // write does not choose by offering.
   offeringId: z.string().uuid().nullable().optional(),
-  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(AI_AGENT_TOOL_ALLOWLIST_MAX).default([]),
+  toolAllowlist: z.array(toolAllowlistEntry).max(AI_AGENT_TOOL_ALLOWLIST_MAX).default([]),
   protectedResources: aiAgentProtectedResourcesSchema.prefault({}),
   limits: aiAgentLimitsSchema.prefault({}),
   triggers: aiAgentTriggersSchema.prefault({}),
@@ -352,11 +380,20 @@ function assertModeAllowedForKind(
 type AiAgentKindLike = (typeof AI_AGENT_KINDS)[number];
 type AiAgentModeLike = (typeof AI_AGENT_MODES)[number];
 
+// Agent tool grants W2 (#13236): capability ids the operator chose in full in
+// the picker. A picker record with NO effect on authority (never merged,
+// snapshotted or read by the guardrail), so it lives on the create object, not
+// in `aiAgentPolicyFieldsSchema`. Shape only here; the API checks each id
+// against `AGENT_CAPABILITIES`, de-duplicates and sorts.
+export const AI_AGENT_TOOL_CAPABILITIES_CHOSEN_MAX = 64;
+const toolCapabilitiesChosenField = z.array(z.string().regex(/^[a-z_]+$/)).max(AI_AGENT_TOOL_CAPABILITIES_CHOSEN_MAX);
+
 const createAiAgentObjectSchema = aiAgentPolicyFieldsSchema.extend({
   ownerScope: z.enum(['organization', 'partner']).optional(),
   orgId: z.string().guid().optional(),
   kind: z.enum(AI_AGENT_KINDS),
   name: z.string().trim().min(1).max(120),
+  toolCapabilitiesChosen: toolCapabilitiesChosenField.default([]),
 });
 
 export const createAiAgentSchema = createAiAgentObjectSchema.superRefine(assertModeAllowedForKind);
@@ -370,7 +407,7 @@ export const updateAiAgentSchema = z.object({
   // Retired (W08, #7606): rejected with 400 naming offeringId, never stripped.
   model: retiredAiModelField('model'),
   offeringId: z.string().uuid().nullable().optional(),
-  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(AI_AGENT_TOOL_ALLOWLIST_MAX).optional(),
+  toolAllowlist: z.array(toolAllowlistEntry).max(AI_AGENT_TOOL_ALLOWLIST_MAX).optional(),
   protectedResources: aiAgentProtectedResourcesPatchSchema.optional(),
   limits: aiAgentLimitsPatchSchema.optional(),
   triggers: aiAgentTriggersUpdateSchema.optional(),
@@ -378,6 +415,7 @@ export const updateAiAgentSchema = z.object({
   actAssets: aiAgentActAssetsPatchSchema.optional(),
   instructions: z.string().max(2000).nullable().optional(),
   cooldownSeconds: z.number().int().min(0).max(86400).optional(),
+  toolCapabilitiesChosen: toolCapabilitiesChosenField.optional(),
 });
 
 /**

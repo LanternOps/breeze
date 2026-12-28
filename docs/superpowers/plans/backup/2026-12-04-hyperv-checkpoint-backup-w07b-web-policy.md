@@ -6,7 +6,7 @@ index: docs/superpowers/plans/backup/2026-12-04-hyperv-checkpoint-backup-overvie
 wave: W07b (web part; W07a is the API part)
 wave_issue: LanternOps/breeze#13230
 depends_on: W07a group A pushed (shared fields and the per-org availability route); W06 Step 0 result for Task 2
-status: approved, revised after review (2026-12-04)
+status: approved, revised after review (2026-12-04); revised after the W06 lab (2026-12-05)
 tracking_issue: LanternOps/breeze#13125
 ---
 
@@ -66,18 +66,9 @@ Web only.
 
 ---
 
-### Task 2: Crash-consistent fallback checkbox (skip if W06 Step 0(a) failed)
+### Task 2: Crash-consistent fallback checkbox (DROPPED)
 
-**Files:** the same component, locale and test files as Task 1.
-
-**Interfaces:**
-- Produces: test ids `backup-hyperv-crash-fallback`, `backup-profile-hyperv-crash-fallback`; keys `hypervCrashFallback`, `hypervCrashFallbackHelp` ("The backup still succeeds when the guest cannot freeze its applications (for example a Linux VM without hv_vss_daemon). Its disks are then only crash-consistent, like a power cut.") and the profile equivalents.
-
-- [ ] **Step 1: Write the failing tests:** `fallback only with the checkpoint method`; `saves crashConsistentFallback`; profile equivalent.
-- [ ] **Step 2: Run** the Task 1 command. Expected: FAIL.
-- [ ] **Step 3: Implement; 8 locales.**
-- [ ] **Step 4: Run** the Task 1 command plus `src/locales`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): crash-consistent fallback for Hyper-V checkpoint backups (#13230)`
+Dropped. W06 Step 0(a) failed in the lab: `Compare-VM` refuses a Standard-checkpoint backup that has no `.VMRS` file, so a crash-consistent checkpoint backup cannot be restored. The agent switch `checkpointCrashConsistentRestorable` therefore stays `false`, no code path turns it on, and the checkpoint method never takes a crash-consistent backup. There is no checkbox, no `crashConsistentFallback` control and no related locale keys or test ids in this wave. A future wave could add the checkbox if another way to import without the `.VMRS` is found (overview, "Not established").
 
 ---
 

@@ -1,19 +1,15 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Filter, Loader2, RefreshCw, Search } from "lucide-react";
 import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
-import { handleActionError } from "../../lib/runAction";
-import {
-  fetchS1Threats,
-  runS1ThreatAction,
-  type S1Threat,
-  type S1ThreatActionType,
-} from "../../lib/edr";
-import { promoteToIncident, s1ThreatToIncident } from "../../lib/incidents";
+import { fetchS1Threats, type S1Threat } from "../../lib/edr";
+import { s1ThreatToIncident } from "../../lib/incidents";
+import { usePermissions } from "../../lib/permissions";
 import { formatDateTime } from "../../lib/dateTimeFormat";
 import {
   ResponsiveTable,
@@ -21,17 +17,37 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { FilterSelect } from "../shared/FilterSelect";
+import { DeviceCell, ListPager } from "../shared/list";
+import { ErrorState, MissingValue, StateRegion } from "../shared/states";
+import EdrListEmpty from "./EdrListEmpty";
+import { severityLabel, threatStatusLabel } from "./securityLabels";
+import { usePromotion } from "./usePromotion";
+import type { ListPageSize } from "@breeze/shared";
+import {
+  ThreatActionDialog,
+  threatActionLabel,
+  type ThreatActionRequest,
+} from "./ThreatActionDialog";
+import {
+  hasThreatRequest,
+  s1RequestKey,
+  useThreatRequests,
+} from "./threatRequests";
+import { S1_ACTIONS, s1ActionName, sendS1ThreatRequest } from "./s1ThreatRequest";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
+const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 const severityBadge: Record<string, string> = {
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
+  low: SEVERITY_CHIP.low,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 const statusBadge: Record<string, string> = {
-  active: "bg-red-500/15 text-red-700 border-red-500/30",
-  in_progress: "bg-blue-500/15 text-blue-700 border-blue-500/30",
-  quarantined: "bg-amber-500/20 text-amber-800 border-amber-500/40",
-  resolved: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
+  active: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  in_progress: "bg-primary/15 text-primary-ink border-primary/30",
+  quarantined: "bg-warning/15 text-warning-ink border-warning/40",
+  resolved: "bg-success/15 text-success-ink border-success/40",
 };
 function badgeClass(
   value: string | null | undefined,
@@ -41,11 +57,6 @@ function badgeClass(
     classes[(value ?? "").toLowerCase()] ??
     "bg-muted text-muted-foreground border-border"
   );
-}
-function formatDetected(value: string | null): string {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "-" : formatDateTime(date);
 }
 function toStartIso(value: string): string | undefined {
   if (!value) return undefined;
@@ -62,77 +73,74 @@ function toEndIso(value: string): string | undefined {
 export default function S1ThreatList() {
   const { t } = useTranslation("security");
   const [query, setQuery] = useState("");
-  const [severityFilter, setSeverityFilter] = useState(
-    t("securityS1ThreatList.all"),
-  );
-  const [statusFilter, setStatusFilter] = useState(
-    t("securityS1ThreatList.all"),
-  );
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [threats, setThreats] = useState<S1Threat[]>([]);
-  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<ListPageSize>(100);
+  // What the server counted for these filters; null until it has answered.
+  const [total, setTotal] = useState<number | null>(null);
+  /** Another filter is another list: it starts at page 1, and its count is not known yet. */
+  const changeFilter = (set: (value: string) => void, value: string) => {
+    set(value);
+    setPage(1);
+    setTotal(null);
+  };
   const [loading, setLoading] = useState(true);
+  const [readPage, setReadPage] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [actingId, setActingId] = useState<string | null>(null);
-  const [promotingId, setPromotingId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  const readSeq = useRef(0);
+  const promotion = usePromotion("s1");
+  const { can } = usePermissions();
+  // What POST /s1/threat-action asks for.
+  const canAct = can("devices", "execute");
   const load = useCallback(async () => {
+    // Only the newest read may write: an older answer can come later.
+    const seq = ++readSeq.current;
     setLoading(true);
     setError(undefined);
     setErrorKind("none");
     try {
       const result = await fetchS1Threats({
-        limit: 100,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
         search: query.trim() || undefined,
         severity: severityFilter === "all" ? undefined : severityFilter,
         status: statusFilter === "all" ? undefined : statusFilter,
         start: toStartIso(startDate),
         end: toEndIso(endDate),
       });
+      if (seq !== readSeq.current) return;
       setThreats(result.rows);
       setTotal(result.total);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       const kind = errorKindOf(err);
       setErrorKind(kind);
       // 'denied' renders AccessDenied, which supplies its own copy.
       if (kind === "other") setError(friendlyFetchError(err));
       setThreats([]);
-      setTotal(0);
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) {
+        setLoading(false);
+        setReadPage(page);
+      }
     }
-  }, [endDate, query, severityFilter, startDate, statusFilter]);
+  }, [endDate, page, pageSize, query, severityFilter, startDate, statusFilter]);
   useEffect(() => {
     void load();
   }, [load]);
-  const doThreatAction = async (
-    threat: S1Threat,
-    action: S1ThreatActionType,
-  ) => {
-    setActingId(threat.id);
-    try {
-      await runS1ThreatAction(threat.orgId, threat.id, action);
-      await load();
-    } catch (err) {
-      handleActionError(err, `Failed to ${action} threat`);
-    } finally {
-      setActingId(null);
-    }
-  };
+  // An action can outlast a change of the filters: the read after it takes the
+  // ones on screen at that moment.
+  const loadRef = useRef(load);
+  loadRef.current = load;
   const openDevice = (threat: S1Threat) => {
     if (threat.deviceId) navigateTo(`/devices/${threat.deviceId}`);
-  };
-  const promote = async (threat: S1Threat) => {
-    setPromotingId(threat.id);
-    try {
-      const { id } = await promoteToIncident(s1ThreatToIncident(threat));
-      navigateTo(`/incidents/${id}`);
-    } catch (err) {
-      handleActionError(err, t("securityS1ThreatList.failedToCreateIncident"));
-    } finally {
-      setPromotingId(null);
-    }
   };
   const renderSeverityBadge = (threat: S1Threat) => (
     <span
@@ -141,7 +149,7 @@ export default function S1ThreatList() {
         badgeClass(threat.severity, severityBadge),
       )}
     >
-      {threat.severity ?? "unknown"}
+      {severityLabel(threat.severity, t)}
     </span>
   );
   const renderStatusBadge = (threat: S1Threat) => (
@@ -151,7 +159,7 @@ export default function S1ThreatList() {
         badgeClass(threat.status, statusBadge),
       )}
     >
-      {threat.status}
+      {threatStatusLabel(threat.status, t)}
     </span>
   );
   const renderDisconnectedBadge = (threat: S1Threat) =>
@@ -164,46 +172,73 @@ export default function S1ThreatList() {
         {t("securityS1ThreatList.disconnectedIntegration")}
       </span>
     ) : null;
+  const renderDevice = (threat: S1Threat, className?: string) =>
+    threat.deviceId ? (
+      <DeviceCell
+        device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, threat.deviceId), hostname: threat.deviceName }}
+        showOrg={false}
+        className={className}
+      />
+    ) : (
+      deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, "") || <MissingValue reason="notReported" />
+    );
   const renderActions = (threat: S1Threat) => {
+    const deviceBusy = inFlight.has(s1RequestKey(threat));
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {threat.status === "active" &&
+        {canAct &&
+          threat.status === "active" &&
           !threat.integrationDisconnected &&
-          (["kill", "quarantine", "rollback"] as const).map((action) => (
+          S1_ACTIONS.map((action) => (
             <button
               key={action}
               type="button"
-              data-testid={`s1-threat-${action}-${threat.id}`}
+              data-testid={`s1-threat-${s1ActionName(action)}-${threat.id}`}
               onClick={(event) => {
                 event.stopPropagation();
-                void doThreatAction(threat, action);
+                if (hasThreatRequest(s1RequestKey(threat))) return;
+                setPendingAction({ action, targets: [threat] });
               }}
-              disabled={actingId === threat.id}
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium capitalize hover:bg-muted disabled:opacity-60"
+              // Not `disabled`: the question returns the focus to this button.
+              aria-disabled={deviceBusy}
+              title={
+                deviceBusy
+                  ? t("threatActionDialog.deviceInFlight")
+                  : undefined
+              }
+              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
-              {actingId === threat.id && (
+              {deviceBusy && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
-              {action}
+              {threatActionLabel(t, action)}
             </button>
           ))}
-        <button
-          type="button"
-          data-testid={`s1-promote-${threat.id}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            void promote(threat);
-          }}
-          disabled={promotingId === threat.id}
-          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-        >
-          {promotingId === threat.id && (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          )}
-          {t("securityS1ThreatList.promoteToIncident")}
-        </button>
+        {promotion.renderAction({
+          id: threat.id,
+          request: () => ({
+            id: threat.id,
+            threat: threat.threatName,
+            device: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, ""),
+            input: s1ThreatToIncident(threat),
+          }),
+        })}
       </div>
     );
+  };
+  // The rows are of another page until its read begins; or the page on screen is
+  // gone, and the pager steps back to the last one; or another filter has no count yet.
+  const waiting = loading || total === null || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
+  const filtered =
+    query.trim() !== "" || severityFilter !== "all" || statusFilter !== "all" || startDate !== "" || endDate !== "";
+  const clearFilters = () => {
+    setQuery("");
+    setSeverityFilter("all");
+    setStatusFilter("all");
+    setStartDate("");
+    setEndDate("");
+    setPage(1);
+    setTotal(null);
   };
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
   // before the table: `threats` was reset to [] on failure, so falling through
@@ -224,15 +259,6 @@ export default function S1ThreatList() {
       className="rounded-lg border bg-card p-6 shadow-xs"
       data-testid="s1-list"
     >
-      {error && (
-        <div
-          className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          data-testid="s1-error"
-        >
-          {error}
-        </div>
-      )}
-
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-semibold">
@@ -241,7 +267,9 @@ export default function S1ThreatList() {
           <p className="text-sm text-muted-foreground">
             {loading
               ? t("securityS1ThreatList.loadingFleetThreats")
-              : t("securityS1ThreatList.threatsMatchYourFilters", {
+              : error || total === null
+                ? null
+                : t("securityS1ThreatList.threatsMatchYourFilters", {
                   count: total,
                 })}
           </p>
@@ -254,7 +282,7 @@ export default function S1ThreatList() {
               data-testid="s1-filter-search"
               placeholder={t("securityS1ThreatList.searchThreats")}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => changeFilter(setQuery, event.target.value)}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
@@ -263,7 +291,7 @@ export default function S1ThreatList() {
               label={t("securityS1ThreatList.severityFilterLabel")}
               data-testid="s1-filter-severity"
               value={severityFilter}
-              onChange={(event) => setSeverityFilter(event.target.value)}
+              onChange={(event) => changeFilter(setSeverityFilter, event.target.value)}
             >
               <option value="all">
                 {t("securityS1ThreatList.allSeverities")}
@@ -279,7 +307,7 @@ export default function S1ThreatList() {
               label={t("securityS1ThreatList.statusFilterLabel")}
               data-testid="s1-filter-status"
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              onChange={(event) => changeFilter(setStatusFilter, event.target.value)}
             >
               <option value="all">
                 {t("securityS1ThreatList.allStatuses")}
@@ -301,15 +329,15 @@ export default function S1ThreatList() {
                 type="date"
                 aria-label={t("securityS1ThreatList.startDate")}
                 value={startDate}
-                onChange={(event) => setStartDate(event.target.value)}
+                onChange={(event) => changeFilter(setStartDate, event.target.value)}
                 className="bg-transparent text-sm focus:outline-hidden"
               />
-              <span className="text-muted-foreground">to</span>
+              <span aria-hidden="true" className="text-muted-foreground">–</span>
               <input
                 type="date"
                 aria-label={t("securityS1ThreatList.endDate")}
                 value={endDate}
-                onChange={(event) => setEndDate(event.target.value)}
+                onChange={(event) => changeFilter(setEndDate, event.target.value)}
                 className="bg-transparent text-sm focus:outline-hidden"
               />
             </div>
@@ -325,6 +353,25 @@ export default function S1ThreatList() {
         </div>
       </div>
 
+      <StateRegion label={t("securityS1ThreatList.sentineloneThreats")}>
+      {error ? (
+        <div className="mt-6">
+          <ErrorState message={error} onRetry={() => void load()} testId="s1-error" />
+        </div>
+      ) : !waiting && threats.length === 0 ? (
+        <div className="mt-6">
+          <EdrListEmpty
+            id="s1"
+            provider="SentinelOne"
+            statusUrl="/s1/status"
+            integrationHref="/integrations#sentinelone"
+            object={t("common:stateParts.objects.threats")}
+            noneText={t("securityS1ThreatList.noSentinelOneThreatsFound")}
+            filtered={filtered}
+            onClearFilters={clearFilters}
+          />
+        </div>
+      ) : (
       <ResponsiveTable
         className="mt-6"
         table={
@@ -352,7 +399,7 @@ export default function S1ThreatList() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading ? (
+              {waiting ? (
                 <tr>
                   <td
                     colSpan={6}
@@ -362,15 +409,6 @@ export default function S1ThreatList() {
                       <Loader2 className="h-4 w-4 animate-spin" />
                       {t("securityS1ThreatList.loadingSentinelOneThreats")}
                     </span>
-                  </td>
-                </tr>
-              ) : threats.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    {t("securityS1ThreatList.noSentinelOneThreatsFound")}
                   </td>
                 </tr>
               ) : (
@@ -385,7 +423,7 @@ export default function S1ThreatList() {
                     )}
                   >
                     <td className="px-4 py-3 font-medium">
-                      {threat.deviceName ?? threat.deviceId ?? "-"}
+                      {renderDevice(threat)}
                     </td>
                     <td className="px-4 py-3">
                       {threat.threatName ??
@@ -395,7 +433,7 @@ export default function S1ThreatList() {
                     <td className="px-4 py-3">{renderSeverityBadge(threat)}</td>
                     <td className="px-4 py-3">{renderStatusBadge(threat)}</td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {formatDetected(threat.detectedAt)}
+                      {formatDateTime(threat.detectedAt, { fallback: "" }) || <MissingValue reason="notReported" />}
                     </td>
                     <td
                       className="px-4 py-3"
@@ -410,17 +448,11 @@ export default function S1ThreatList() {
           </table>
         }
         cards={
-          loading ? (
+          waiting ? (
             <DataCard>
               <p className="inline-flex items-center justify-center gap-2 py-2 text-center text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {t("securityS1ThreatList.loadingSentinelOneThreats")}
-              </p>
-            </DataCard>
-          ) : threats.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {t("securityS1ThreatList.noSentinelOneThreatsFound")}
               </p>
             </DataCard>
           ) : (
@@ -437,7 +469,7 @@ export default function S1ThreatList() {
                       {renderDisconnectedBadge(threat)}
                     </div>
                     <div className="truncate text-xs text-muted-foreground">
-                      {threat.deviceName ?? threat.deviceId ?? "-"}
+                      {renderDevice(threat, "[&_span]:text-xs [&_span]:font-normal")}
                     </div>
                   </div>
                   <div className="shrink-0">{renderSeverityBadge(threat)}</div>
@@ -448,7 +480,7 @@ export default function S1ThreatList() {
                   </CardField>
                   <CardField label={t("securityS1ThreatList.detected")}>
                     <span className="text-xs text-muted-foreground">
-                      {formatDetected(threat.detectedAt)}
+                      {formatDateTime(threat.detectedAt, { fallback: "" }) || <MissingValue reason="notReported" />}
                     </span>
                   </CardField>
                   <CardField label={t("securityS1ThreatList.actions")}>
@@ -462,6 +494,32 @@ export default function S1ThreatList() {
           )
         }
       />
+      )}
+      </StateRegion>
+      <ListPager
+        page={page}
+        pageSize={pageSize}
+        pageSizes={PAGE_SIZES}
+        total={total}
+        pageRowCount={threats.length}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+        testId="s1-pages"
+      />
+      {promotion.dialog}
+      {pendingAction && (
+        <ThreatActionDialog
+          request={pendingAction}
+          onClose={() => setPendingAction(null)}
+          onConfirm={() => {
+            setPendingAction(null);
+            void sendS1ThreatRequest(t, pendingAction, () => loadRef.current());
+          }}
+        />
+      )}
     </div>
   );
 }

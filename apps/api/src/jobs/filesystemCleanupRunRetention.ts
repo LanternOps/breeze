@@ -36,6 +36,8 @@ import { recordRetentionRun } from '../services/retentionMetrics';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
@@ -93,10 +95,10 @@ export async function runFilesystemCleanupRunRetention(
   durationMs: number;
 }> {
   const startedAt = Date.now();
-  const previewDays = resolveRetentionDays(job.previewRetentionDays, PREVIEW_RETENTION_DAYS, MAX_PREVIEW_RETENTION_DAYS);
-  const planDays = resolveRetentionDays(job.planRetentionDays, PLAN_RETENTION_DAYS, MAX_PLAN_RETENTION_DAYS);
-  const batchSize = Math.max(1, job.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, job.maxBatches ?? MAX_BATCHES);
+  const previewDays = jobRetentionDays(job.previewRetentionDays, PREVIEW_RETENTION_DAYS, MAX_PREVIEW_RETENTION_DAYS);
+  const planDays = jobRetentionDays(job.planRetentionDays, PLAN_RETENTION_DAYS, MAX_PLAN_RETENTION_DAYS);
+  const batchSize = jobBatchBound(job.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(job.maxBatches, MAX_BATCHES);
 
   // postgres-js does not coerce a JS Date in a template-literal param.
   const previewCutoff = new Date(Date.now() - previewDays * 86_400_000).toISOString();

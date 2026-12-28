@@ -5,13 +5,15 @@
  *
  * The carrier is human-only (never declared to chat, Helper, MCP or agents),
  * supervised Tier 3, RBAC tickets:write, and only createTicketReplyIntent
- * mints it. Its W06 release handler refuses: W07 replaces the body.
+ * mints it. W07 made its release handler delegate to releaseTicketReply.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ dbInsert: vi.fn(), dbUpdate: vi.fn(), dbExecute: vi.fn() }));
+const h = vi.hoisted(() => ({ dbInsert: vi.fn(), dbUpdate: vi.fn(), dbExecute: vi.fn(), releaseTicketReply: vi.fn() }));
+// W07 (#4176): the release handler delegates to releaseTicketReply.
+vi.mock('./ticketReply/releaseReply', () => ({ releaseTicketReply: h.releaseTicketReply }));
 vi.mock('../db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../db')>();
   return { ...actual, db: new Proxy(actual.db, {
@@ -107,9 +109,18 @@ describe('ticket_ai_reply (reply approval carrier)', () => {
     expect(ticketReplyIntentSchema.safeParse(input).success).toBe(false);
   });
 
-  it('the W06 release handler refuses and writes nothing', async () => {
+  it('the release handler delegates to releaseTicketReply with the intent being released (W07)', async () => {
+    h.releaseTicketReply.mockResolvedValue(JSON.stringify({ sent: true, commentId: 'c-1' }));
+    const out = await aiTools.get(TOOL)!.handler(valid, {} as AuthContext, { actionIntentId: 'intent-1' });
+    expect(h.releaseTicketReply).toHaveBeenCalledWith('intent-1');
+    expect(JSON.parse(out)).toEqual({ sent: true, commentId: 'c-1' });
+  });
+
+  it('without the release context bag the handler refuses and writes nothing', async () => {
+    h.releaseTicketReply.mockReset();
     const out = JSON.parse(await aiTools.get(TOOL)!.handler(valid, {} as AuthContext));
     expect(out.error).toMatch(/^reply_intent_invalid:/);
+    expect(h.releaseTicketReply).not.toHaveBeenCalled();
     expect(h.dbInsert).not.toHaveBeenCalled();
     expect(h.dbUpdate).not.toHaveBeenCalled();
     expect(h.dbExecute).not.toHaveBeenCalled();

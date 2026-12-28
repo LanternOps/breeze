@@ -19,6 +19,14 @@ export interface OrgAuditRetentionPolicy {
   orgId: string;
   /** False when no row exists yet — the prune worker skips this org entirely. */
   configured: boolean;
+  /** The window the prune worker enforces today. */
   retentionDays: number;
   lastCleanupAt: string | null;
+  /**
+   * A shorter window saved by a partner- or system-scope caller that is
+   * waiting out its grace period; null when none is pending.
+   */
+  pendingRetentionDays: number | null;
+  /** When `pendingRetentionDays` replaces `retentionDays` (ISO); null when none is pending. */
+  pendingEffectiveAt: string | null;
 }

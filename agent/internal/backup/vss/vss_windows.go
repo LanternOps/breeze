@@ -83,6 +83,16 @@ const (
 	vtblAddToSnapshotSet      = 37
 	vtblDoSnapshotSet         = 38
 	vtblGetSnapshotProperties = 42
+	vtblQuery                 = 43
+)
+
+// IVssEnumObject vtable index (`vss.h`): 3=Next.
+const vtblEnumNext = 3
+
+// VSS_OBJECT_TYPE values (`vss.h`) for IVssBackupComponents::Query.
+const (
+	vssObjectNone     = 1
+	vssObjectSnapshot = 3
 )
 
 // IVssAsync vtable indices (`vss.h`): 3=Cancel, 4=Wait, 5=QueryStatus.
@@ -176,6 +186,14 @@ type vssSnapshotProp struct {
 	Status               int32        // 120
 	_                    int32        // 124 (padding)
 } // 128 bytes
+
+// vssObjectProp mirrors VSS_OBJECT_PROP: a VSS_OBJECT_TYPE then a union whose
+// largest member is VSS_SNAPSHOT_PROP. Query (#12295) fills one per Next call.
+type vssObjectProp struct {
+	Type uint32 // 0
+	_    uint32 // 4 (padding)
+	Snap vssSnapshotProp
+} // 136 bytes
 
 // ---------------------------------------------------------------------------
 // WindowsProvider
@@ -964,17 +982,79 @@ func (p *WindowsProvider) getSnapshotDeviceName(bc uintptr, snapID windows.GUID)
 	// VSS allocates every VSS_PWSZ in prop; the caller owns them.
 	defer freeSnapshotProperties(&prop)
 
-	if prop.SnapshotDeviceObject == 0 {
-		return "", fmt.Errorf("snapshot device name is nil")
+	// A nil device and a non-nil pointer to an empty string are equally
+	// unusable: the caller prefixes paths with this, so "" would turn C:\Users
+	// into a bogus drive-relative path and the walk would silently find
+	// nothing. The QEMU guest agent's VSS provider answers S_OK for any
+	// snapshot ID without filling it in (QEMU 374f4676788c, fixed in 11.1.4 by
+	// e8953bf0be), and VSS asks it first after a boot, so the system
+	// provider's snapshots come back all-zero (#12295). Query reports them
+	// correctly, so both cases ask Query; it returns an error, never "", when
+	// it cannot resolve one.
+	if name := utf16PtrToString(prop.SnapshotDeviceObject); name != "" {
+		return name, nil
 	}
-	// A non-nil pointer to an empty string is just as unusable: the caller
-	// prefixes paths with this, so "" would turn C:\Users into a bogus
-	// drive-relative path and the walk would silently find nothing.
-	name := utf16PtrToString(prop.SnapshotDeviceObject)
-	if name == "" {
-		return "", fmt.Errorf("snapshot device name is empty")
+	return querySnapshotDeviceName(bc, snapID)
+}
+
+// querySnapshotDeviceName finds snapID's device by enumerating every snapshot
+// with IVssBackupComponents::Query and IVssEnumObject::Next.
+func querySnapshotDeviceName(bc uintptr, snapID windows.GUID) (string, error) {
+	var null windows.GUID
+	var enum uintptr
+	// Query(QueriedObjectId, eQueriedObjectType, eReturnedObjectsType, ppEnum).
+	if _, err := callVtable(bc, vtblQuery,
+		uintptr(unsafe.Pointer(&null)), vssObjectNone, vssObjectSnapshot,
+		uintptr(unsafe.Pointer(&enum)),
+	); err != nil {
+		return "", fmt.Errorf("vss: query snapshots: %w", err)
 	}
+	defer callVtable(enum, vtblRelease) //nolint:errcheck
+	next := func(obj *vssObjectProp) (bool, error) {
+		var fetched uint32
+		// Next returns S_FALSE (1) with fetched == 0 at the end.
+		if _, err := callVtable(enum, vtblEnumNext, 1,
+			uintptr(unsafe.Pointer(obj)), uintptr(unsafe.Pointer(&fetched)),
+		); err != nil {
+			return false, err
+		}
+		return fetched == 1, nil
+	}
+	name, err := findSnapshotDevice(snapID, next, freeSnapshotProperties)
+	if err != nil {
+		return "", err
+	}
+	// Leave a trace of which path resolved the device: it is the only way to
+	// tell from an agent log that a host needs the #12295 fallback.
+	slog.Info("vss: snapshot device resolved via Query; GetSnapshotProperties returned no device (#12295)",
+		"snapshotId", snapID.String(), "device", name)
 	return name, nil
+}
+
+// findSnapshotDevice walks a snapshot enumeration until it finds snapID with a
+// usable device name. next fills obj and reports false at the end of the
+// enumeration; free releases the strings of every property set next returned.
+// Split from querySnapshotDeviceName so the matching and freeing rules can be
+// tested without a live VSS service.
+func findSnapshotDevice(snapID windows.GUID, next func(obj *vssObjectProp) (bool, error), free func(*vssSnapshotProp)) (string, error) {
+	for {
+		var obj vssObjectProp
+		ok, err := next(&obj)
+		if err != nil {
+			return "", fmt.Errorf("vss: enumerate snapshots: %w", err)
+		}
+		if !ok {
+			return "", fmt.Errorf("vss: snapshot %s has no device name in GetSnapshotProperties or Query", snapID.String())
+		}
+		name := ""
+		if obj.Type == vssObjectSnapshot && obj.Snap.SnapshotID == snapID {
+			name = utf16PtrToString(obj.Snap.SnapshotDeviceObject)
+		}
+		free(&obj.Snap)
+		if name != "" {
+			return name, nil
+		}
+	}
 }
 
 // freeSnapshotProperties releases the strings VSS allocated inside a

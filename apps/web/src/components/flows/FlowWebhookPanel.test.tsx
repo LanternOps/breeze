@@ -205,3 +205,54 @@ describe('FlowWebhookPanel', () => {
     expect(await screen.findByTestId('flow-deliveries-error')).toBeTruthy();
   });
 });
+
+describe('FlowWebhookPanel — more deliveries', () => {
+  const page = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({
+    ...ACCEPTED, id: `p${from + i}`, receivedAt: new Date(Date.UTC(2026, 9, 20) - (from + i) * 1000).toISOString(),
+  }));
+  const rows = () => screen.getAllByTestId(/^flow-delivery-p\d+$/).length;
+
+  it('a failed Load more keeps the rows, and Retry below them reads on', async () => {
+    api.listWebhookDeliveries.mockResolvedValueOnce({ deliveries: page(0, 50), identifiersHidden: false });
+    render(<FlowWebhookPanel flow={flow()} canWrite onSecretChanged={vi.fn()} />);
+    await screen.findByTestId('flow-delivery-p0');
+    api.listWebhookDeliveries.mockRejectedValueOnce(new ActionError('boom', 500));
+    await userEvent.click(screen.getByTestId('flow-deliveries-load-more'));
+    expect(await screen.findByTestId('flow-deliveries-more-error')).toBeTruthy();
+    expect(rows()).toBe(50);
+    expect(screen.queryByTestId('flow-deliveries-error')).toBeNull();
+    expect(screen.getByTestId('flow-deliveries-load-more').textContent).toBe('Retry');
+    api.listWebhookDeliveries.mockResolvedValueOnce({ deliveries: page(50, 3), identifiersHidden: false });
+    await userEvent.click(screen.getByTestId('flow-deliveries-load-more'));
+    await screen.findByTestId('flow-delivery-p52');
+    expect(rows()).toBe(53);
+    expect(screen.queryByTestId('flow-deliveries-more-error')).toBeNull();
+    expect(screen.queryByTestId('flow-deliveries-load-more')).toBeNull();
+  });
+
+  it('a failed first load offers Retry', async () => {
+    api.listWebhookDeliveries.mockRejectedValueOnce(new ActionError('boom', 500));
+    render(<FlowWebhookPanel flow={flow()} canWrite onSecretChanged={vi.fn()} />);
+    api.listWebhookDeliveries.mockResolvedValueOnce({ deliveries: page(0, 1), identifiersHidden: false });
+    await userEvent.click(await screen.findByTestId('flow-deliveries-error-retry'));
+    expect(await screen.findByTestId('flow-delivery-p0')).toBeTruthy();
+  });
+});
+
+describe('FlowWebhookPanel — a document with several triggers (#13824)', () => {
+  it('reads the webhook trigger out of the list', () => {
+    const base = flow();
+    render(<FlowWebhookPanel
+      flow={{ ...base, definition: {
+        version: 2, name: 'x', quietPeriodMinutes: 60, inputs: [], steps: [],
+        triggers: [
+          { id: '11111111-1111-4111-8111-000000000001', kind: 'schedule', cron: '0 6 * * *', timezone: 'UTC' },
+          { id: '11111111-1111-4111-8111-000000000002', kind: 'webhook', auth: 'hmac', orgResolver: { path: 'body.customer.id', system: 'psa' } },
+        ],
+      } }}
+      canWrite
+      onSecretChanged={vi.fn()}
+    />);
+    expect(screen.getByTestId('flow-webhook-resolver')).toHaveTextContent('body.customer.id');
+  });
+});

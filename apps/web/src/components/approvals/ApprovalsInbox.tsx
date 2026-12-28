@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import '@/lib/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, Check, CheckCheck, Layers, Loader2, Search, ShieldCheck, X } from 'lucide-react';
@@ -20,10 +21,12 @@ import {
   isNotSoleApprover,
   isSiteCeiling,
   isApproverScopeRequired,
+  isPartnerApproverRequired,
   isSessionMfaRequired,
   isStepUpRequired,
   decisionCodeErrorKind,
   authenticatorCodeUsable,
+  closedRequestKind,
   isSelfApprovalForbidden,
   isSiteAccessDenied,
   isTargetRemovedRefusal,
@@ -37,14 +40,24 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { formatRelativeTime } from '@/lib/utils';
 import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useAiAgentsPolicyDecideGate } from '../../stores/featuresStore';
+import ApprovalParameters from '../ai/ApprovalParameters';
 import ScriptProposalApprovalCard from '../ai/ScriptProposalApprovalCard';
 import RecentApprovals from './RecentApprovals';
 import { ApproverAssuranceNotice } from './ApproverAssuranceNotice';
 import { ApprovalMfaCodeField } from './ApprovalMfaCodeField';
+import { ApprovalReauthEntry, type ApprovalReauthMode } from './ApprovalReauthField';
+import {
+  approvalReauthDecideOpts,
+  approvalReauthModes,
+  approvalReauthSecret,
+  reauthPasswordErrorKind,
+  type ApprovalReauthSecret,
+} from '@/lib/approvalReauth';
 import { RegisterApproverDeviceLink } from './RegisterApproverDeviceLink';
 import { badgeClass } from '../aiAgents/statusBadge';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
+import { ErrorState } from '../shared/states/ErrorState';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import {
@@ -65,6 +78,7 @@ import { approvalWispHandled } from './WispHandledLine';
 import CrossOrgBatchPanel from './CrossOrgBatchPanel';
 import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './DiagnosticAccessApprovalDetails';
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
+import ApprovalDeviceList from './ApprovalDeviceList';
 import { riskClass } from './riskClass';
 
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
@@ -103,6 +117,8 @@ type DecisionErrorKind =
   | 'siteCeiling'
   // A partner-wide intent needs a partner-level approver. Terminal for this viewer too.
   | 'approverScopeRequired'
+  // The action is the partner's own, so the organization cannot approve it. Terminal too.
+  | 'partnerApproverRequired'
   // The approve needs a second factor (403 MFA_REQUIRED). The card then takes
   // a code from the approver's authenticator app for its next approve.
   | 'mfaRequired'
@@ -118,8 +134,17 @@ type DecisionErrorKind =
   | 'codeThrottled'
   | 'codeUnavailable'
   | 'codeNotPermitted'
+  // #13133: a critical (L4) approve needs a fresh account re-authentication
+  // (password or authenticator code). The card then shows its re-auth field.
+  | 'reauthRequired'
+  // Refusals of a password sent with an approve.
+  | 'passwordRejected'
+  | 'passwordThrottled'
+  | 'passwordUnavailable'
   | 'verificationFailed'
   | 'alreadyDecided'
+  // The request is gone for this viewer: withdrawn, or no longer theirs to decide.
+  | 'notWaiting'
   | 'expired'
   /** A 410 (or, once the reaper closed the row, a 409) naming `target_removed`: what the request was for was removed. */
   | 'targetRemoved'
@@ -257,26 +282,29 @@ function classifyDecideError(err: unknown): DecisionErrorKind | null {
   if (isNotSoleApprover(err)) return 'notSoleApprover';
   if (isSiteCeiling(err)) return 'siteCeiling';
   if (isApproverScopeRequired(err)) return 'approverScopeRequired';
+  if (isPartnerApproverRequired(err)) return 'partnerApproverRequired';
   if (isSiteAccessDenied(err)) return 'siteAccessDenied';
   if (isSelfApprovalForbidden(err)) return 'selfApprovalForbidden';
   if (isSessionMfaRequired(err)) return 'mfaRequired';
   if (err instanceof CeremonyError) return 'verificationFailed';
   if (err instanceof ActionError && err.status === 401) {
     const token = (err.body as { error?: unknown } | null | undefined)?.error;
-    if (token === 'assertion_failed' || token === 'reauth_required') {
-      return 'verificationFailed';
-    }
+    if (token === 'reauth_required') return 'reauthRequired';
+    if (token === 'assertion_failed') return 'verificationFailed';
     return null;
   }
-  // A 410, or the 409 once the expiry reaper has closed the row, naming why.
-  if (err instanceof ActionError && (err.status === 410 || err.status === 409) && isTargetRemovedRefusal(err.body)) {
-    return 'targetRemoved';
+  if (err instanceof ActionError && [404, 409, 410].includes(err.status)) {
+    const closed = closedRequestKind(err.body);
+    if (closed) return closed;
   }
   // An ActionError was already toasted by runAction, but the toast is transient
   // and the row is where the retry lives — so both kinds of failure also get an
   // inline message.
   return 'decisionFailed';
 }
+
+/** Refusals that say the list on screen is out of date. */
+const STALE_LIST_KINDS: ReadonlySet<DecisionErrorKind> = new Set(['alreadyDecided', 'expired', 'notWaiting']);
 
 /** Per-row copy for one row of a partial batch result. The server reports these
  *  as bare machine tokens; without the mapping the approver sees the token. */
@@ -286,12 +314,15 @@ function rowErrorKind(result: BatchRowResult): DecisionErrorKind {
   if (token === 'not_sole_approver') return 'notSoleApprover';
   if (token === 'site_ceiling') return 'siteCeiling';
   if (token === 'approver_scope_required') return 'approverScopeRequired';
+  if (token === 'partner_approver_required') return 'partnerApproverRequired';
   if (token === 'site_access_denied') return 'siteAccessDenied';
   if (token === 'self_approval_forbidden') return 'selfApprovalForbidden';
   if (result.httpStatus === 403 && result.body?.code === 'MFA_REQUIRED') return 'mfaRequired';
-  if (token === 'assertion_failed' || token === 'reauth_required') {
-    return 'verificationFailed';
-  }
+  // Unreachable today (critical cards are never batched, and the batch maps a
+  // whole-set reauth_required to its own copy) — but if one ever arrives per
+  // row, it must ask for the re-auth, not blame the scan.
+  if (token === 'reauth_required') return 'reauthRequired';
+  if (token === 'assertion_failed') return 'verificationFailed';
   // The two per-row races the batch core reports by STATUS rather than token:
   // somebody (or some other session) decided the card first, or it expired
   // while the set was being decided. Neither is retryable, so the generic
@@ -345,6 +376,20 @@ type IntentStatusView = {
   createdAt: string | null;
 };
 
+type LinkedRequest = { intentId: string } | { approvalId: string };
+
+const isLinkedRequest = (row: PendingApproval, link: LinkedRequest) =>
+  'intentId' in link ? row.intentId === link.intentId : row.id === link.approvalId;
+
+/** The one waiting request `link` names; null when it is not waiting for this
+ *  user. Throws when the read failed, which says nothing about the request. */
+async function readLinkedRequest(link: LinkedRequest): Promise<PendingApproval | null> {
+  const response = await fetchWithAuth(`/approvals/pending?${new URLSearchParams(link)}`);
+  if (!response.ok) throw new Error('Unable to load the linked approval');
+  const body = (await response.json()) as { approvals?: PendingApproval[] };
+  return body.approvals?.find((row) => isLinkedRequest(row, link)) ?? null;
+}
+
 /** How long a hash-linked card stays ring-highlighted after landing — mirrors
  *  `HIGHLIGHT_DURATION_MS` in the portal `DeviceList` `/devices#<id>` pattern
  *  this follows. */
@@ -374,10 +419,30 @@ export default function ApprovalsInbox() {
   const hashIntentHandledRef = useRef<string | null>(null);
   const hashIntentLatestRef = useRef<string | null>(null);
   hashIntentLatestRef.current = hashIntentId;
+  const hashApprovalLatestRef = useRef<string | null>(null);
+  hashApprovalLatestRef.current = hashApprovalId;
   // Dismissing a deep-link notice also drops the hash (without a history
   // entry), so a reload does not bring it back and the same link can be
   // followed again. Both deep-link kinds share it.
+  // The one waiting request a link named that is not among the rows read by
+  // page: read by itself, kept in the list, and re-read with every refresh.
+  const linkedRef = useRef<LinkedRequest | null>(null);
+  // The linked row while it is an extra one, outside the loaded pages: it does
+  // not count towards how much a refresh asks for.
+  const linkedExtraIdRef = useRef<string | null>(null);
+  // That read failed: unknown is not "no longer pending".
+  const [linkError, setLinkError] = useState(false);
+  const [linkAttempt, setLinkAttempt] = useState(0);
+  const retryLink = () => {
+    hashIntentHandledRef.current = null;
+    hashApprovalHandledRef.current = null;
+    setLinkError(false);
+    setLinkAttempt((n) => n + 1);
+  };
   const clearDeepLinkHash = () => {
+    linkedRef.current = null;
+    setLinkError(false);
+    hashApprovalHandledRef.current = null;
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     setHashProposalId(null);
     setHashIntentId(null);
@@ -395,6 +460,13 @@ export default function ApprovalsInbox() {
   const authUser = useAuthStore((state) => state.user);
   const codeUsable = authenticatorCodeUsable(authUser);
   const codeFieldOffered = codeUsable === true;
+  // #13133: what this account can re-authenticate a critical approve with.
+  // `hasPassword` is tri-state (absent = not yet known), so only an explicit
+  // `false` drops the password. A code is offered unless the account is known
+  // to have no authenticator app. Neither → the card says how to get one
+  // (an SSO-only account, #8862) instead of a field that can never work.
+  const reauthModesAvailable = approvalReauthModes(authUser);
+  const reauthUnavailable = reauthModesAvailable.length === 0;
   // A session stored before /users/me carried `totpEnrolled`: ask once.
   const codeUsableAskedRef = useRef(false);
   useEffect(() => {
@@ -439,6 +511,12 @@ export default function ApprovalsInbox() {
   // Cards whose last approve spent a code the server accepted before refusing
   // for another reason: the next approve needs the next code.
   const [codeSpentIds, setCodeSpentIds] = useState<ReadonlySet<string>>(() => new Set());
+  // #13133: cards the server answered `reauth_required` for (a critical card
+  // that went without the field, e.g. a supervised one). Critical four-eyes
+  // cards ask up front; see `takesReauth`.
+  const [reauthIds, setReauthIds] = useState<ReadonlySet<string>>(() => new Set());
+  // The re-auth mode a card's approver picked, when not the account default.
+  const [reauthModes, setReauthModes] = useState<Record<string, ApprovalReauthMode>>({});
   const [denyingId, setDenyingId] = useState<string | null>(null);
   const [denyReason, setDenyReason] = useState('');
   // W03 (#5612): which row's script-review disclosure is open, if any. The
@@ -509,15 +587,24 @@ export default function ApprovalsInbox() {
   const countVersionRef = useRef(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
-  // Org filter, text search, and sort are ALL client-side over whatever
-  // pages are currently loaded (`approvals`) — the server has no query
-  // params for any of the three today, and adding a per-keystroke round
+  // Org filter and text search are client-side over whatever pages are
+  // currently loaded (`approvals`) — the server has no query params for
+  // either today, and adding a per-keystroke round
   // trip for a filter this cheap would be worse than the honesty cost of
   // "of N loaded" below. `orgFilter` stores `orgId ?? ''` (see
   // `buildOrgOptions`); '' means "All organizations".
   const [orgFilter, setOrgFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  // The order is the server's (`sort=` on `/approvals/pending`): the first
+  // page of "Expiring soonest" holds what expires first of everything waiting.
   const [sortOrder, setSortOrder] = useState<SortOrder>('expiringSoonest');
+  const sortOrderRef = useRef<SortOrder>(sortOrder);
+  // True while the list is read again in another order: the filter bar, and
+  // the focus in it, stays.
+  const [reordering, setReordering] = useState(false);
+  // Bumped by every list read: only the newest one's answer is used, so rows
+  // of two orders never mix.
+  const listVersionRef = useRef(0);
 
   // The total pending count is a light, best-effort companion read (same
   // live-authorized set `/pending` itself computes, unpaginated) — it must
@@ -542,6 +629,7 @@ export default function ApprovalsInbox() {
   }, []);
 
   const loadApprovals = useCallback(async (options?: { silent?: boolean; withCount?: boolean }) => {
+    const version = ++listVersionRef.current;
     // Silent reloads (WS nudge, poll, reconnect, post-decision refresh) must
     // not flash the already-rendered list back to a spinner.
     const silent = options?.silent === true;
@@ -557,18 +645,20 @@ export default function ApprovalsInbox() {
       setLoading(true);
       setLoadError(false);
     }
-    try {
+    const readList = async () => { try {
       // Every full reload (mount, poll, WS nudge, reconnect, post-decision)
       // used to hard-replace the list with a flat PAGE_SIZE fetch, silently
       // discarding every "Load more" page the user had already pulled in.
       // Request enough rows to cover what is currently on screen instead —
       // capped at the server's own page max, since asking for more just gets
       // clamped there too.
+      const inPages = () => approvalsRef.current.filter((row) => row.id !== linkedExtraIdRef.current);
       const refreshLimit = Math.min(
-        Math.max(PAGE_SIZE, approvalsRef.current.length),
+        Math.max(PAGE_SIZE, inPages().length),
         SERVER_PAGE_LIMIT_MAX,
       );
-      const response = await fetchWithAuth(`/approvals/pending?limit=${refreshLimit}`);
+      const response = await fetchWithAuth(`/approvals/pending?limit=${refreshLimit}&sort=${sortOrderRef.current}`);
+      if (version !== listVersionRef.current) return;
       if (response.status === 401) {
         UNAUTHORIZED();
         return;
@@ -578,17 +668,32 @@ export default function ApprovalsInbox() {
         approvals?: PendingApproval[];
         nextCursor?: string | null;
       };
-      const rows = Array.isArray(body.approvals) ? body.approvals : [];
-      if (approvalsRef.current.length > SERVER_PAGE_LIMIT_MAX) {
-        // Rare case: more was already loaded (several "Load more" clicks)
-        // than the server will ever return in one page, so `refreshLimit`
-        // above was itself clamped and this fetch cannot possibly cover
-        // everything on screen. A flat replace would still silently drop the
+      let rows = Array.isArray(body.approvals) ? body.approvals : [];
+      let extraId: string | null = null;
+      const link = linkedRef.current;
+      if (link && !rows.some((row) => isLinkedRequest(row, link))) {
+        const shown = approvalsRef.current.find((row) => isLinkedRequest(row, link)) ?? null;
+        // A failed re-read keeps the linked card already on screen.
+        const linked = await readLinkedRequest(link).catch(() => shown);
+        if (linked) {
+          rows = [...rows, linked];
+          extraId = linked.id;
+        } else if (version === listVersionRef.current) {
+          linkedRef.current = null; // no longer waiting: nothing to keep
+        }
+      }
+      if (version !== listVersionRef.current) return;
+      const loaded = inPages();
+      linkedExtraIdRef.current = extraId;
+      if (loaded.length > refreshLimit) {
+        // More is loaded than this fetch asked for: past the server's page
+        // maximum (`refreshLimit` was clamped), or by a "Load more" that
+        // landed while it was under way. It cannot cover everything on screen. A flat replace would still silently drop the
         // excess — merge by id instead, keeping whatever was already loaded
         // beyond this fresh page. `nextCursor` is deliberately left as-is:
         // this fetch's cursor only describes what comes after `rows`, and
         // the preserved tail already covers that range.
-        const merged = [...rows, ...approvalsRef.current.filter((a) => !rows.some((r) => r.id === a.id))];
+        const merged = [...rows, ...loaded.filter((a) => !rows.some((r) => r.id === a.id))];
         approvalsRef.current = merged;
         setApprovals(merged);
       } else {
@@ -599,17 +704,37 @@ export default function ApprovalsInbox() {
       setLoadMoreError(false);
       setLoadError(false);
     } catch {
+      if (version !== listVersionRef.current) return;
       // A failed silent refresh keeps the list the user already has instead of
       // blanking it to the error card — unless there is nothing on screen, in
       // which case repeated failure must still surface.
       if (!silent || approvalsRef.current.length === 0) setLoadError(true);
     } finally {
-      if (!silent) setLoading(false);
-    }
+      // A read that overtook a visible one also ends its loading state.
+      if (version === listVersionRef.current) {
+        setLoading(false);
+        setReordering(false);
+      }
+    } };
+    await readList();
 
+    // Also when a newer list read overtook this one: that one may not count.
     if (!withCount) return;
     await refreshCount();
   }, [refreshCount]);
+
+  const changeSortOrder = (next: SortOrder) => {
+    if (next === sortOrder) return;
+    // The loaded pages belong to the old order: start again at the first
+    // page of the new one.
+    approvalsRef.current = [];
+    setApprovals([]);
+    setNextCursor(null);
+    sortOrderRef.current = next;
+    setSortOrder(next);
+    setReordering(true);
+    void loadApprovals();
+  };
 
   /** Fetches the next PAGE_SIZE rows after the last-loaded row and appends
    *  them. A manual, per-view convenience: the next full reload (poll, WS
@@ -617,12 +742,14 @@ export default function ApprovalsInbox() {
    *  same as it always has — see the `nextCursor` state comment above. */
   const loadMore = useCallback(async () => {
     if (loadingMore || nextCursor === null) return;
+    const order = sortOrderRef.current;
     setLoadingMore(true);
     setLoadMoreError(false);
     try {
       const response = await fetchWithAuth(
-        `/approvals/pending?limit=${PAGE_SIZE}&cursor=${encodeURIComponent(nextCursor)}`,
+        `/approvals/pending?limit=${PAGE_SIZE}&sort=${order}&cursor=${encodeURIComponent(nextCursor)}`,
       );
+      if (sortOrderRef.current !== order) return;
       if (response.status === 401) {
         UNAUTHORIZED();
         return;
@@ -639,11 +766,25 @@ export default function ApprovalsInbox() {
       setApprovals(merged);
       setNextCursor(typeof body.nextCursor === 'string' ? body.nextCursor : null);
     } catch {
-      setLoadMoreError(true);
+      if (sortOrderRef.current === order) setLoadMoreError(true);
     } finally {
       setLoadingMore(false);
     }
   }, [loadingMore, nextCursor]);
+
+  /** Reads the request a link names and adds it to the list. False when it is
+   *  not waiting for this user; rejects when it could not be read. */
+  const showLinkedRequest = useCallback(async (link: LinkedRequest, isLatest: () => boolean) => {
+    const row = await readLinkedRequest(link);
+    if (!row || !isLatest()) return false;
+    linkedRef.current = link;
+    if (!approvalsRef.current.some((loaded) => loaded.id === row.id)) {
+      linkedExtraIdRef.current = row.id;
+      approvalsRef.current = [...approvalsRef.current, row];
+    }
+    setApprovals([...approvalsRef.current]);
+    return true;
+  }, []);
 
   const { connected, subscribe, unsubscribe } = useEventStream({
     onEvent: (event) => {
@@ -675,45 +816,50 @@ export default function ApprovalsInbox() {
   // removed, never existed) surfaces a dismissible notice instead of a
   // confusing no-op deep link.
   useEffect(() => {
-    if (loading || !hashIntentId || hashIntentHandledRef.current === hashIntentId) return;
+    // A failed load lists nothing: wait for a load that succeeds (Retry).
+    if (loading || loadError || !hashIntentId) return;
+    // A row that a refresh brings settles a link that could not be read.
+    const arrived = linkError && approvals.some((approval) => approval.intentId === hashIntentId);
+    if (hashIntentHandledRef.current === hashIntentId && !arrived) return;
     hashIntentHandledRef.current = hashIntentId;
     setIntentGoneNotice(false);
     setIntentStatus(null);
+    setLinkError(false);
     const match = approvals.find((approval) => approval.intentId === hashIntentId);
     if (!match) {
-      // Not decidable by this user. Ask the API whether they may at least see
-      // the status (requester / fanned-out approver); 404 and any failure
-      // fall back to the gone notice, without a toast.
+      // Not among the loaded rows: read that one request. When it is not
+      // waiting for this user, ask whether they may at least see its status
+      // (requester / fanned-out approver); a 404 there is the gone notice.
       const requestedId = hashIntentId;
+      const isLatest = () => hashIntentLatestRef.current === requestedId;
       void (async () => {
-        let view: IntentStatusView | null = null;
         try {
+          if (await showLinkedRequest({ intentId: requestedId }, isLatest)) {
+            hashIntentHandledRef.current = null;
+            return;
+          }
           const res = await fetchWithAuth(`/action-intents/${requestedId}/status`);
-          if (res.ok) {
-            const body = (await res.json()) as Partial<IntentStatusView> | null;
-            if (body && typeof body.status === 'string' && typeof body.id === 'string') {
-              view = body as IntentStatusView;
-            }
+          if (!res.ok && res.status !== 404) throw new Error('Unable to load the request status');
+          const body = res.ok ? ((await res.json()) as Partial<IntentStatusView> | null) : null;
+          if (!isLatest()) return;
+          if (body && typeof body.status === 'string' && typeof body.id === 'string') {
+            setIntentStatus(body as IntentStatusView);
+          } else {
+            setIntentGoneNotice(true);
           }
         } catch {
-          view = null;
+          if (isLatest()) setLinkError(true);
         }
-        if (hashIntentLatestRef.current !== requestedId) return;
-        if (view) setIntentStatus(view);
-        else setIntentGoneNotice(true);
       })();
       return;
     }
+    linkedRef.current = { intentId: hashIntentId };
     setHighlightedIntentId(hashIntentId);
-    // jsdom has no layout and so no `scrollIntoView` implementation —
-    // optional-call it (matches TimezoneSelect/DeviceFilesystemTab).
-    document.getElementById(`intent-${hashIntentId}`)?.scrollIntoView?.({
-      behavior: 'smooth',
-      block: 'center',
-    });
+    const intent = document.getElementById(`intent-${hashIntentId}`);
+    if (intent) scrollWithinNearest(intent, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedIntentId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [loading, hashIntentId, approvals]);
+  }, [loading, loadError, hashIntentId, approvals, linkAttempt, linkError, showLinkedRequest]);
 
   // `#approval-<uuid>`: once the first load lands, scroll to and highlight
   // that request; a request no longer in the pending list gets the same
@@ -721,21 +867,34 @@ export default function ApprovalsInbox() {
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry)
     // rather than calling the request gone.
-    if (loading || loadError || !hashApprovalId || hashApprovalHandledRef.current === hashApprovalId) return;
+    if (loading || loadError || !hashApprovalId) return;
+    const arrived = linkError && approvals.some((approval) => approval.id === hashApprovalId);
+    if (hashApprovalHandledRef.current === hashApprovalId && !arrived) return;
     hashApprovalHandledRef.current = hashApprovalId;
+    setIntentGoneNotice(false);
+    setLinkError(false);
     if (!approvals.some((approval) => approval.id === hashApprovalId)) {
-      setIntentGoneNotice(true);
+      const requestedId = hashApprovalId;
+      const isLatest = () => hashApprovalLatestRef.current === requestedId;
+      showLinkedRequest({ approvalId: requestedId }, isLatest).then(
+        (shown) => {
+          if (shown) hashApprovalHandledRef.current = null;
+          else if (isLatest()) setIntentGoneNotice(true);
+        },
+        () => {
+          if (isLatest()) setLinkError(true);
+        },
+      );
       return;
     }
-    setIntentGoneNotice(false);
+    linkedRef.current = { approvalId: hashApprovalId };
     setHighlightedApprovalId(hashApprovalId);
     // The id is a validated uuid, so it is safe inside the selector.
-    document
-      .querySelector(`[data-testid="approval-row-${hashApprovalId}"]`)
-      ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const row = document.querySelector<HTMLElement>(`[data-testid="approval-row-${hashApprovalId}"]`);
+    if (row) scrollWithinNearest(row, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedApprovalId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [loading, loadError, hashApprovalId, approvals]);
+  }, [loading, loadError, hashApprovalId, approvals, linkAttempt, linkError, showLinkedRequest]);
 
   // Drains `graduationQueueRef` ALWAYS_ALLOW_ORG_BATCH_SIZE orgs at a time.
   // Deliberately NOT scoped to any one effect's cleanup: a poll refresh, a WS
@@ -843,6 +1002,52 @@ export default function ApprovalsInbox() {
     setRowErrors((current) => ({ ...current, [id]: kind }));
   };
 
+  /**
+   * #13133: whether a card's approve needs the critical re-auth field. A
+   * critical card that always runs the passkey ceremony (four-eyes, or an
+   * unknown scope) is refused without it every time, so it asks up front; a
+   * supervised critical card asks once the server says so. A card already
+   * taking an authenticator code needs nothing more: the server counts that
+   * code as the re-auth too.
+   */
+  const takesReauth = (approval: PendingApproval): boolean => {
+    if (codeEntryIds.has(approval.id)) return false;
+    if (reauthIds.has(approval.id)) return true;
+    return approval.riskTier === 'critical' && knownApprovalScope(approval.approvalScope) !== 'supervised';
+  };
+
+  const reauthModeFor = (id: string): ApprovalReauthMode => {
+    const picked = reauthModes[id];
+    if (picked && reauthModesAvailable.includes(picked)) return picked;
+    return reauthModesAvailable[0] ?? 'password';
+  };
+
+  /**
+   * Takes what the card holds for one approve and clears it: an authenticator
+   * code (the second-factor field, or the re-auth field in code mode) or the
+   * re-auth password. Undefined when the card takes neither or nothing was
+   * typed.
+   */
+  const takeSecret = (approval: PendingApproval): ApprovalReauthSecret | undefined => {
+    if (codeEntryIds.has(approval.id)) {
+      const code = takeCode(approval.id);
+      return code ? { kind: 'totp', value: code } : undefined;
+    }
+    if (!takesReauth(approval) || reauthUnavailable) return undefined;
+    const kind = reauthModeFor(approval.id);
+    const raw = codeValues[approval.id] ?? '';
+    setCodeValues((current) => {
+      if (!(approval.id in current)) return current;
+      const next = { ...current };
+      delete next[approval.id];
+      return next;
+    });
+    return approvalReauthSecret(kind, raw);
+  };
+
+  /** The decide options that carry a taken secret. */
+  const secretOpts = approvalReauthDecideOpts;
+
   /** Takes the card's typed code for one approve and clears it. Undefined when
    *  the card takes no code or none was typed. */
   const takeCode = (id: string): string | undefined => {
@@ -861,6 +1066,13 @@ export default function ApprovalsInbox() {
   const forgetCode = (id: string) => {
     setCodeEntryIds((current) => withoutId(current, id));
     setCodeSpentIds((current) => withoutId(current, id));
+    setReauthIds((current) => withoutId(current, id));
+    setReauthModes((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
     setCodeValues((current) => {
       if (!(id in current)) return current;
       const next = { ...current };
@@ -887,13 +1099,26 @@ export default function ApprovalsInbox() {
    * own copy; any other failure after it means the server may have spent the
    * code. A second-factor refusal opens the card's code field.
    */
-  const approveErrorKind = (id: string, err: unknown, codeSent: boolean): DecisionErrorKind | null => {
-    if (codeSent) {
+  const approveErrorKind = (
+    id: string,
+    err: unknown,
+    codeSent: boolean,
+    sentKind: ApprovalReauthMode = 'totp',
+  ): DecisionErrorKind | null => {
+    if (codeSent && sentKind === 'password') {
+      // The password check's own refusals (lib/approvalReauth.ts).
+      const passwordKind = reauthPasswordErrorKind(err);
+      if (passwordKind) return passwordKind;
+    } else if (codeSent) {
       const codeKind = decisionCodeErrorKind(err);
       if (codeKind) return codeKind;
       markCodeSpent(id);
     }
     const kind = classifyDecideError(err);
+    if (kind === 'reauthRequired') {
+      setReauthIds((current) => withId(current, id));
+      return kind;
+    }
     if (kind !== 'mfaRequired') return kind;
     if (!codeFieldOffered) {
       recheckCodeUsable(id);
@@ -1006,11 +1231,15 @@ export default function ApprovalsInbox() {
       return;
     }
 
-    // A card that takes a code sends it with this approve only; a deny never
-    // carries one.
-    const mfaCode = decision === 'approve' ? takeCode(approval.id) : undefined;
-    if (decision === 'approve' && codeEntryIds.has(approval.id) && !mfaCode) {
+    // A card that takes a code or the critical re-auth sends it with this
+    // approve only; a deny never carries one.
+    const secret = decision === 'approve' ? takeSecret(approval) : undefined;
+    if (decision === 'approve' && codeEntryIds.has(approval.id) && !secret) {
       setDecisionError(approval.id, 'mfaRequired');
+      return;
+    }
+    if (decision === 'approve' && takesReauth(approval) && !secret) {
+      setDecisionError(approval.id, 'reauthRequired');
       return;
     }
 
@@ -1032,12 +1261,15 @@ export default function ApprovalsInbox() {
               ...opts,
               silentSuccess: true,
               mfaRequiredMessage: t(/* i18n-dynamic */ `errors.${mfaRequiredKind}`),
-              ...(mfaCode ? { mfaCode, onCodeSent: () => { codeSent = true; } } : {}),
+              reauthRequiredMessage: t('errors.reauthRequired'),
+              ...secretOpts(secret),
+              ...(secret ? { onCodeSent: () => { codeSent = true; } } : {}),
             })
           : await decideIntentApproval(approval.id, 'deny', reason?.trim() || undefined);
       if (outcome === 'needs_device' || outcome === 'not_sole_approver') {
-        if (codeSent) markCodeSpent(approval.id);
-        else if (mfaCode) restoreCode(approval.id, mfaCode);
+        if (codeSent) {
+          if (secret?.kind === 'totp') markCodeSpent(approval.id);
+        } else if (secret) restoreCode(approval.id, secret.value);
         setDecisionError(approval.id, outcome === 'needs_device' ? 'noApproverDevice' : 'notSoleApprover');
         return;
       }
@@ -1061,12 +1293,16 @@ export default function ApprovalsInbox() {
       }
       await loadApprovals({ silent: true, withCount: true });
     } catch (err) {
-      if (mfaCode && !codeSent) restoreCode(approval.id, mfaCode);
-      const kind = decision === 'approve' ? approveErrorKind(approval.id, err, codeSent) : classifyDecideError(err);
+      if (secret && !codeSent) restoreCode(approval.id, secret.value);
+      const kind =
+        decision === 'approve'
+          ? approveErrorKind(approval.id, err, codeSent, secret?.kind)
+          : classifyDecideError(err);
       // Genuine session expiry — send the user to login the same way
       // loadApprovals does.
       if (kind === null) UNAUTHORIZED();
       else setDecisionError(approval.id, kind);
+      if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
     } finally {
       setDecidingIds(new Set());
     }
@@ -1086,9 +1322,14 @@ export default function ApprovalsInbox() {
     const target = alwaysAllowTarget;
     if (!target || alwaysAllowBusy) return;
 
-    const mfaCode = takeCode(target.approval.id);
-    if (codeEntryIds.has(target.approval.id) && !mfaCode) {
+    const secret = takeSecret(target.approval);
+    if (codeEntryIds.has(target.approval.id) && !secret) {
       setDecisionError(target.approval.id, 'mfaRequired');
+      setAlwaysAllowTarget(null);
+      return;
+    }
+    if (takesReauth(target.approval) && !secret) {
+      setDecisionError(target.approval.id, 'reauthRequired');
       setAlwaysAllowTarget(null);
       return;
     }
@@ -1100,16 +1341,20 @@ export default function ApprovalsInbox() {
 
     try {
       const scope = knownApprovalScope(target.approval.approvalScope);
-      const outcome = mfaCode
+      const outcome = secret
         ? await decideIntentApproval(target.approval.id, 'approve', undefined, scope, {
-            mfaCode,
+            ...secretOpts(secret),
             onCodeSent: () => { codeSent = true; },
             mfaRequiredMessage: t(/* i18n-dynamic */ `errors.${mfaRequiredKind}`),
+            reauthRequiredMessage: t('errors.reauthRequired'),
           })
-        : await decideIntentApproval(target.approval.id, 'approve', undefined, scope);
+        : await decideIntentApproval(target.approval.id, 'approve', undefined, scope, {
+            reauthRequiredMessage: t('errors.reauthRequired'),
+          });
       if (outcome === 'needs_device' || outcome === 'not_sole_approver') {
-        if (codeSent) markCodeSpent(target.approval.id);
-        else if (mfaCode) restoreCode(target.approval.id, mfaCode);
+        if (codeSent) {
+          if (secret?.kind === 'totp') markCodeSpent(target.approval.id);
+        } else if (secret) restoreCode(target.approval.id, secret.value);
         setDecisionError(target.approval.id, outcome === 'needs_device' ? 'noApproverDevice' : 'notSoleApprover');
         return;
       }
@@ -1155,10 +1400,11 @@ export default function ApprovalsInbox() {
         // having succeeded — nothing further to surface here.
       }
     } catch (err) {
-      if (mfaCode && !codeSent) restoreCode(target.approval.id, mfaCode);
-      const kind = approveErrorKind(target.approval.id, err, codeSent);
+      if (secret && !codeSent) restoreCode(target.approval.id, secret.value);
+      const kind = approveErrorKind(target.approval.id, err, codeSent, secret?.kind);
       if (kind === null) UNAUTHORIZED();
       else setDecisionError(target.approval.id, kind);
+      if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
     } finally {
       setAlwaysAllowBusy(false);
       setAlwaysAllowTarget(null);
@@ -1365,9 +1611,12 @@ export default function ApprovalsInbox() {
     // not be approvable: the approver would be signing what they cannot read.
     // A card that takes a code waits for one before its approve can be sent.
     const takesCode = codeEntryIds.has(approval.id);
+    // #13133: the critical re-auth field (or, for an account with nothing to
+    // re-authenticate with, the notice that says how to get a factor).
+    const reauthEntry = takesReauth(approval);
     const approveDisabled =
       actionsDisabled ||
-      (takesCode && !codeValues[approval.id]?.trim()) ||
+      ((takesCode || reauthEntry) && !codeValues[approval.id]?.trim()) ||
       (isOperatorPlanApproval(approval.actionToolName) && !isOperatorPlanReadable(approval.actionArguments));
     // W03 (#5612): only a run_script row fanned out from a proposal carries
     // this — every other tool keeps the plain risk-summary line.
@@ -1400,8 +1649,17 @@ export default function ApprovalsInbox() {
             >
               {approval.orgName ?? t('unknownOrganization')}
             </p>
+            {approval.ticket && (
+              <a
+                href={`/tickets/${encodeURIComponent(approval.ticket.id)}`}
+                className="text-xs font-medium text-primary underline"
+                data-testid="approval-ticket-link"
+              >
+                {t('ticketLink', { number: approval.ticket.number ?? approval.ticket.id.slice(0, 8) })}
+              </a>
+            )}
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-semibold text-foreground">
+              <h2 className="min-w-0 break-words text-base font-semibold text-foreground">
                 {approval.actionLabel}
               </h2>
               <span
@@ -1466,9 +1724,17 @@ export default function ApprovalsInbox() {
             {isDiagnosticAccessApproval(approval.actionToolName) ? (
               <DiagnosticAccessApprovalDetails args={approval.actionArguments} approvalId={approval.id} />
             ) : approval.riskSummary && (
-              <p className="mt-3 max-w-3xl text-sm text-foreground/80">
+              <p className="mt-3 max-w-3xl break-words text-sm text-foreground/80">
                 {approval.riskSummary}
               </p>
+            )}
+            {approval.targetDeviceList && (
+              // #14795: the devices a removal is pinned to, named for this reader (the summary only counts them).
+              <ApprovalDeviceList
+                list={approval.targetDeviceList}
+                testId={`approval-device-list-${approval.id}`}
+                className="mt-2 max-w-3xl"
+              />
             )}
             {isOperatorPlanApproval(approval.actionToolName) && (
               // Rendered INLINE, not behind a toggle like the script proposal:
@@ -1479,6 +1745,17 @@ export default function ApprovalsInbox() {
               <div data-testid={`approval-operator-plan-${approval.id}`}>
                 <OperatorPlanApprovalCard args={approval.actionArguments} />
               </div>
+            )}
+            {!proposalId && !isDiagnosticAccessApproval(approval.actionToolName) && !isOperatorPlanApproval(approval.actionToolName)
+              && !(approval.actionToolName === 'manage_ai_agents' && approval.actionArguments?.lane === 'wisp') && (
+              // Three of the excluded kinds show what they do in their own card. A
+              // Wisp promotion says it in its summary; its arguments are code names.
+              <ApprovalParameters
+                input={approval.actionArguments}
+                className="mt-3 max-w-3xl"
+                heightClass="max-h-64"
+                testId={`approval-parameters-${approval.id}`}
+              />
             )}
             {proposalId && (
               <div className="mt-3">
@@ -1601,6 +1878,26 @@ export default function ApprovalsInbox() {
                 onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
               />
             )}
+            {reauthEntry && (
+              <ApprovalReauthEntry
+                approvalId={approval.id}
+                mode={reauthModeFor(approval.id)}
+                modes={reauthModesAvailable}
+                value={codeValues[approval.id] ?? ''}
+                disabled={actionsDisabled}
+                onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
+                onModeChange={(mode) => {
+                  setReauthModes((current) => ({ ...current, [approval.id]: mode }));
+                  // A password must never land in the code field, or the reverse.
+                  setCodeValues((current) => {
+                    if (!(approval.id in current)) return current;
+                    const next = { ...current };
+                    delete next[approval.id];
+                    return next;
+                  });
+                }}
+              />
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-2 md:pt-0.5">
@@ -1713,6 +2010,14 @@ export default function ApprovalsInbox() {
         </div>
       )}
 
+      {linkError && (
+        <ErrorState
+          title={t('linkedLoadError')}
+          onRetry={retryLink}
+          testId="approval-link-error"
+        />
+      )}
+
       {intentStatus && (
         // Read-only status for a hashed intent that is not in the pending rows
         // (the requester's view of an MCP-originated approval).
@@ -1758,7 +2063,7 @@ export default function ApprovalsInbox() {
         </section>
       )}
 
-      {!loading && !loadError && approvals.length > 0 && (
+      {!loadError && (reordering || (!loading && approvals.length > 0)) && (
         <div
           className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
           data-testid="approvals-filters"
@@ -1771,7 +2076,7 @@ export default function ApprovalsInbox() {
               id="approvals-filter-org"
               value={orgFilter}
               onChange={(event) => setOrgFilter(event.target.value)}
-              className="h-9 rounded-lg border bg-background px-2 text-sm"
+              className="h-9 max-w-full rounded-lg border bg-background px-2 text-sm"
               data-testid="approvals-filter-org"
             >
               <option value="">{t('filters.allOrganizations', { count: approvals.length })}</option>
@@ -1785,7 +2090,7 @@ export default function ApprovalsInbox() {
             <label className="sr-only" htmlFor="approvals-filter-search">
               {t('filters.searchLabel')}
             </label>
-            <div className="relative flex-1 sm:max-w-xs">
+            <div className="relative w-full sm:w-auto sm:min-w-48 sm:max-w-xs sm:flex-1">
               <Search
                 className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
@@ -1823,7 +2128,7 @@ export default function ApprovalsInbox() {
                 <button
                   key={value}
                   type="button"
-                  onClick={() => setSortOrder(value)}
+                  onClick={() => changeSortOrder(value)}
                   aria-pressed={sortOrder === value}
                   className={`rounded px-2.5 py-1 text-sm ${
                     sortOrder === value

@@ -9,7 +9,8 @@
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext, withDbTransactionIfHeld } from '../db';
 import { aiSessions, aiCostUsage, aiBudgets, organizations } from '../db/schema';
 import { aiAgentRuns } from '../db/schema/aiAgents';
-import { eq, and, sql, desc, isNotNull, isNull, inArray } from 'drizzle-orm';
+import { eq, and, sql, desc, isNotNull, isNull, inArray, type SQL } from 'drizzle-orm';
+import { AI_BUDGET_DEFAULTS } from '@breeze/shared';
 import { getRedis } from './redis';
 import { rateLimiter } from './rate-limit';
 import { getEffectiveAiBudget } from './effectiveSettings';
@@ -748,20 +749,39 @@ export async function checkCostAnomalies(
   });
 }
 
+/** `ai_budgets` columns that hold no null: clearing one writes its default back. */
+const BUDGET_FIELDS_WITHOUT_NULL = [
+  'enabled',
+  'maxTurnsPerSession',
+  'messagesPerMinutePerUser',
+  'messagesPerHourPerOrg',
+  'approvalMode',
+  'toolRateLimitMultiplier',
+] as const;
+
 /**
- * Update the AI budget for an org.
+ * Update the AI budget for an org. A field that is absent keeps its stored
+ * value; `null` puts it back to the default.
  */
-export async function updateBudget(orgId: string, settings: {
-  enabled?: boolean;
+export async function updateBudget(orgId: string, requested: {
+  enabled?: boolean | null;
   monthlyBudgetCents?: number | null;
   dailyBudgetCents?: number | null;
-  maxTurnsPerSession?: number;
-  messagesPerMinutePerUser?: number;
-  messagesPerHourPerOrg?: number;
-  approvalMode?: 'per_step' | 'action_plan' | 'auto_approve' | 'hybrid_plan';
+  maxTurnsPerSession?: number | null;
+  messagesPerMinutePerUser?: number | null;
+  messagesPerHourPerOrg?: number | null;
+  approvalMode?: 'per_step' | 'action_plan' | 'auto_approve' | 'hybrid_plan' | null;
   alertThresholdPercents?: number[] | null;
-  toolRateLimitMultiplier?: number;
+  toolRateLimitMultiplier?: number | null;
 }): Promise<void> {
+  const defaults = Object.fromEntries(
+    BUDGET_FIELDS_WITHOUT_NULL.filter((field) => requested[field] === null).map((field) => [field, AI_BUDGET_DEFAULTS[field]]),
+  );
+  const settings = { ...requested, ...defaults } as {
+    [K in keyof typeof requested]: K extends (typeof BUDGET_FIELDS_WITHOUT_NULL)[number]
+      ? NonNullable<(typeof requested)[K]>
+      : (typeof requested)[K];
+  };
   // Serialize local budget changes with reserve/settle, which use the same
   // stable org row as their transaction lock. Without this, lowering or
   // disabling a budget can race a provider admission based on stale settings.
@@ -807,10 +827,16 @@ export async function getSessionHistory(
   options: { limit?: number; offset?: number; flagged?: boolean },
   /** Topology M4-D2: the CALLER's pinned-site visibility, applied before LIMIT/OFFSET. Absent = no pinned session is shown. */
   topologyVisibility: TopologySessionVisibility = { kind: 'none' },
+  /** Whether the caller may read a session's free text (`aiSessionContentAccess.ts`). */
+  contentVisible: SQL<boolean> = sql<boolean>`true`,
+  /** The caller, who keeps the reason they wrote themselves. */
+  readerId: string | null = null,
 ): Promise<Array<{
   id: string;
   userId: string | null;
+  /** Null when the session has none, or when `contentWithheld`. */
   title: string | null;
+  contentWithheld: boolean;
   model: string;
   turnCount: number;
   totalCostCents: number;
@@ -836,14 +862,16 @@ export async function getSessionHistory(
     .select({
       id: aiSessions.id,
       userId: aiSessions.userId,
-      title: aiSessions.title,
+      title: sql<string | null>`CASE WHEN ${contentVisible} THEN ${aiSessions.title} END`,
+      contentWithheld: sql<boolean>`NOT ${contentVisible}`,
       model: aiSessions.model,
       turnCount: aiSessions.turnCount,
       totalCostCents: aiSessions.totalCostCents,
       status: aiSessions.status,
       flaggedAt: aiSessions.flaggedAt,
       flaggedBy: aiSessions.flaggedBy,
-      flagReason: aiSessions.flagReason,
+      // An automatic flag (no `flagged_by`) quotes the error of the tool that failed.
+      flagReason: sql<string | null>`CASE WHEN ${contentVisible} OR ${aiSessions.flaggedBy} = ${readerId} THEN ${aiSessions.flagReason} END`,
       createdAt: aiSessions.createdAt,
       transcriptPurgedAt: aiSessions.transcriptPurgedAt,
     })

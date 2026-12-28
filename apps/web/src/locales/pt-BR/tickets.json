@@ -1,6 +1,43 @@
 {
+  "requesterPicker": {
+    "contacts": "Contatos da organização",
+    "contactsFailed": "Não foi possível carregar os contatos da organização.",
+    "portalUsersFailed": "Não foi possível carregar os usuários do portal.",
+    "saveContact": "Salvar solicitante como contato da organização",
+    "saveContactHint": "Requer um endereço de e-mail. Nenhuma conta do portal ou convite é criado. Se vinculado a uma conta existente do portal, essa conta pode ver este ticket.",
+    "limitHint": "São listados até 100 contatos da organização. Para outro contato, digite o nome e o e-mail manualmente.",
+    "notLinked": "Ticket salvo, mas não foi possível vincular o solicitante a um único contato acessível. Se necessário, selecione o contato explicitamente."
+  },
+  "ticketReply": {
+    "osAccount": "Conta do sistema operacional",
+    "closeLive": "Sair da sessão ao vivo e fechar “Resposta ao chamado”?",
+    "live": "Ao vivo",
+    "notifyHolder": "A pessoa será avisada.",
+    "stillLive": "Você ainda está ao vivo em <ticket/>.",
+    "otherTicket": "outro chamado",
+    "leaveThere": "Sair da sessão ao vivo nesse chamado",
+    "newTicket": "o novo chamado",
+    "closed": "Este chamado está fechado.",
+    "merged": "Este chamado foi mesclado com outro.",
+    "continued": "A conversa continuou em outro chamado.",
+    "noPermission": "Você não tem mais acesso a este chamado.",
+    "putAway": "Ocultar",
+    "loadFailed": "Não foi possível carregar este chamado.",
+    "viaAssist": "pelo Breeze Assist",
+    "open": "Abrir chamado",
+    "attachAgain": "O upload de alguns arquivos não foi concluído. Anexe-os novamente antes de enviar a resposta."
+  },
+  "source": {
+    "portal": "Pelo portal",
+    "email": "Por e-mail",
+    "alert": "A partir de um alerta",
+    "manual": "Criado manualmente",
+    "api": "Pela API",
+    "ai": "Gerado por IA",
+    "assist": "Pelo Breeze Assist"
+  },
   "timesheet": {
-    "workTypeColumn": "Tipo de trabalho"
+    "workTypeOf": "Tipo de trabalho: {{name}}"
   },
   "workType": {
     "label": "Tipo de trabalho",
@@ -35,9 +72,16 @@
     "button": "Resposta pronta"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chats anteriores",
+      "empty": "Não há chats anteriores.",
+      "readOnly": "Os chats anteriores são somente para leitura. Use “Iniciar chat” para começar uma nova conversa.",
+      "ended": "Encerrado"
+    },
     "loading": "Carregando chamados...",
     "loadFailed": "Falha ao carregar chamados.",
     "empty": "Nenhum chamado para este dispositivo.",
+    "newestShown": "São exibidos os {{shown}} tickets mais recentes de {{count}}.",
     "status": {
       "new": "Novo",
       "open": "Aberto",
@@ -54,20 +98,22 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} resposta não lida",
+    "unreadReplies_other": "{{count}} respostas não lidas",
+    "emptyUnreadReplies": "Nenhum chamado tem respostas não lidas.",
+    "clearUnreadReplies": "Mostrar todos os chamados",
     "empty": "Nenhum chamado corresponde.",
     "clearFilters": "Limpar filtros",
     "ariaLabel": "Fila de chamados",
     "selectTicket": "Selecionar {{ticket}}",
-    "timeAgo": {
-      "minutes": "há {{count}}min",
-      "minutes_one": "há {{count}}min",
-      "minutes_other": "há {{count}}min",
-      "hours": "há {{count}}h",
-      "hours_one": "há {{count}}h",
-      "hours_other": "há {{count}}h",
-      "days": "há {{count}}d",
-      "days_one": "há {{count}}d",
-      "days_other": "há {{count}}d"
+    "menu": {
+      "open": "Abrir chamado",
+      "reply": "Responder",
+      "assignToMe": "Atribuir a mim",
+      "resolve": "Resolver",
+      "openOrg": "Abrir organização {{name}}",
+      "openDevice": "Abrir dispositivo {{name}}",
+      "delete": "Excluir chamado"
     },
     "status": {
       "new": "Novo",
@@ -87,7 +133,8 @@
     "checklistTitle": "Checklist: {{done}} de {{total}} etapas concluídas",
     "merged": "Mesclado",
     "ageTitle": "Aberto em {{created}} · Atualizado em {{updated}}",
-    "imported": "Importado"
+    "imported": "Importado",
+    "wantsPerson": "Quer falar com uma pessoa"
   },
   "ticketArchivedList": {
     "emptyTitle": "Nenhum chamado arquivado.",
@@ -95,34 +142,16 @@
     "ariaLabel": "Chamados arquivados",
     "deleted": "excluído {{relative}}",
     "restore": "Restaurar",
-    "restoring": "Restaurando…",
-    "timeAgo": {
-      "minutes": "há {{count}}min",
-      "minutes_one": "há {{count}}min",
-      "minutes_other": "há {{count}}min",
-      "hours": "há {{count}}h",
-      "hours_one": "há {{count}}h",
-      "hours_other": "há {{count}}h",
-      "days": "há {{count}}d",
-      "days_one": "há {{count}}d",
-      "days_other": "há {{count}}d"
-    },
-    "status": {
-      "new": "Novo",
-      "open": "Aberto",
-      "pending": "Pendente",
-      "on_hold": "Em espera",
-      "resolved": "Resolvido",
-      "closed": "Fechado"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "normal": "Normal",
-      "low": "Baixa"
-    }
+    "restoring": "Restaurando…"
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Responder a {{name}} · via Breeze Assist",
+      "email": "Responder a {{name}} · por e-mail"
+    },
+    "pendingSend": "Enviando…",
+    "failedSend": "Não enviado: {{error}}",
+    "dismissSend": "Dispensar",
     "reply": "Responder",
     "internalNote": "Nota interna",
     "internalBanner": "Interno: não visível para o solicitante",
@@ -156,11 +185,20 @@
     },
     "modeLabel": "Visibilidade do comentário",
     "recipient": {
-      "emails": "Enviado por e-mail para {{recipient}}",
       "none": "Nenhum e-mail do solicitante cadastrado. A resposta fica salva no chamado e ninguém recebe e-mail."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-mail",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} iniciou esta solicitação",
+    "startedRequestUnnamed": "Um técnico iniciou esta solicitação",
+    "showEarlier": "Mostrar mensagens anteriores",
+    "aiReplyBadge": "Assistente de IA",
+    "aiReplyApprovedBy": "aprovado por {{name}}",
     "empty": "Nenhuma atividade ainda.",
     "commentDeleted": "{{author}} — excluído",
     "commentFallback": "Um comentário",
@@ -202,10 +240,13 @@
   },
   "ticketPartsCard": {
     "title": "Peças",
+    "loadFailed": "Não foi possível carregar as peças.",
+    "refreshFailed": "Não foi possível atualizar as peças. A lista pode estar desatualizada.",
     "empty": "Nenhuma peça.",
     "nonBillableSuffix": " · não faturável",
     "marginTitle": "Margem",
-    "deletePrompt": "Excluir?",
+    "deleteConfirmTitle": "Excluir peça?",
+    "deleteConfirmMessage": "{{description}} ({{quantity}} × {{price}}) será removido permanentemente do chamado. Isso não pode ser desfeito.",
     "addPart": "Adicionar peça",
     "fromCatalogPrefix": "Do catálogo:",
     "unlink": "Desvincular",
@@ -214,6 +255,12 @@
     "unitPrice": "Preço unitário",
     "costPlaceholder": "Custo (opcional)",
     "cost": "Custo",
+    "missing": {
+      "description": "Informe uma descrição.",
+      "quantity": "Informe uma quantidade maior que 0.",
+      "unitPrice": "Informe um preço unitário de 0 ou mais.",
+      "cost": "Informe um custo de 0 ou mais, ou deixe em branco."
+    },
     "billable": "Faturável",
     "update": "Atualizar",
     "toast": {
@@ -226,10 +273,14 @@
       "deleteFailed": "Falha ao excluir peça",
       "deleted": "Peça excluída",
       "deleteFailedSentence": "Falha ao excluir peça."
-    }
+    },
+    "linkedUnnamed": "item vinculado",
+    "catalogUnread": "Não foi possível ler o catálogo. Você ainda pode inserir a peça manualmente."
   },
   "ticketTimeBilling": {
     "title": "Tempo e Faturamento",
+    "loadFailed": "Não foi possível carregar o tempo e o faturamento.",
+    "refreshFailed": "Não foi possível carregar parte do tempo e do faturamento. O que é exibido pode estar incompleto ou desatualizado.",
     "totalTime": "Tempo total",
     "billable": "Faturável",
     "timeAmount": "Valor do tempo",
@@ -241,6 +292,21 @@
     "startTimer": "Iniciar timer",
     "logTime": "Registrar tempo",
     "minutes": "Minutos",
+    "minutesMissing": "Informe os minutos trabalhados, 1 ou mais.",
+    "minutesTooMany": "Uma entrada pode ter no máximo 24 horas.",
+    "minutesTooLong": "Neste dia cabem no máximo {{max}}. Informe menos ou altere o início.",
+    "day": "Dia trabalhado",
+    "dayMissing": "Escolha o dia em que o trabalho foi feito.",
+    "dayInFuture": "O dia não pode estar no futuro.",
+    "dayTooEarly": "Escolha um dia entre {{from}} e hoje.",
+    "start": "Início",
+    "startInFuture": "A entrada terminaria no futuro.",
+    "savedSpan": "Será salva de {{start}} a {{end}}",
+    "endDay": "A entrada termina em {{day}}.",
+    "timesheetDay": "A folha de ponto mostra esta entrada em {{day}}.",
+    "invoiceDay": "As faturas a contam em {{day}}, o dia em que termina.",
+    "chooseTicket": "Chamado ao qual o tempo pertence",
+    "ticketMissing": "Escolha o chamado ao qual o tempo pertence.",
     "rate": "Taxa horária",
     "rateWithCurrency": "Taxa horária ({{currency}})",
     "rateInvalid": "Informe uma taxa de 0 ou mais.",
@@ -248,11 +314,16 @@
     "descriptionPlaceholder": "Descrição (opcional)",
     "techFallback": "Técnico",
     "running": "em execução",
+    "entryCount_one": "{{count}} entrada",
+    "entryCount_other": "{{count}} entradas",
+    "entriesShown": "As {{shown}} entradas mais recentes de {{total}}",
+    "showMoreEntries": "Mostrar mais entradas",
     "toast": {
       "startTimerFailed": "Falha ao iniciar timer.",
       "logFailed": "Falha ao registrar tempo",
       "logged": "Tempo registrado",
       "logFailedSentence": "Falha ao registrar tempo.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Verifique as entradas antes de tentar novamente.",
       "deleted": "Entrada de tempo excluída",
       "deleteFailed": "Falha ao excluir entrada de tempo."
     },
@@ -260,6 +331,7 @@
     "includedMinutes": "{{hours}} h incluídas no contrato",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Cada lançamento fatura seus minutos arredondados para horas (2 casas decimais) × sua tarifa.",
+    "noTimeAccess": "Você não tem permissão para visualizar os lançamentos de tempo deste chamado.",
     "missingRateCount_one": "1 lançamento não tem tarifa por hora — não incluído no valor acima",
     "missingRateCount_other": "{{count}} lançamentos não têm tarifa por hora — não incluídos no valor acima",
     "deleteEntry": "Excluir a entrada de tempo de {{duration}} de {{tech}}",
@@ -285,9 +357,16 @@
     "unknownSender": "(remetente desconhecido)",
     "noSubject": "(sem assunto)",
     "selectOrganization": "Selecionar organização…",
+    "orgsFailed": "Não foi possível carregar as organizações.",
     "createTicket": "Criar chamado",
     "convertToTicket": "Converter em chamado",
     "dismiss": "Dispensar",
+    "dismissDialog": {
+      "title": "Dispensar este e-mail?",
+      "message": "“{{subject}}” de {{sender}} sai da fila de revisão e não vira um chamado.",
+      "confirm": "Dispensar e-mail",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o e-mail foi dispensado. A fila é carregada novamente."
+    },
     "prev": "Anterior",
     "pageOf": "Página {{page}} de {{totalPages}}",
     "pickOrgFirst": "Escolha uma organização primeiro.",
@@ -310,6 +389,16 @@
     "title": "Criar chamado",
     "orgsLoadFailed": "Falha ao carregar organizações.",
     "selectOrganization": "Selecionar organização",
+    "orgChange": {
+      "title": "Mudar a organização para {{org}}?",
+      "titleNone": "Remover a organização?",
+      "message": "Isto apaga o que pertence à organização atual: {{items}}. O restante do chamado é mantido.",
+      "device": "dispositivo {{name}}",
+      "requester": "solicitante {{name}}",
+      "form": "formulário {{name}} com as respostas",
+      "confirm": "Mudar organização",
+      "keep": "Manter organização"
+    },
     "subject": "Assunto",
     "requesterOptional": "Solicitante (opcional)",
     "defaultYou": "Padrão (você)",
@@ -318,14 +407,28 @@
     "emailOptional": "E-mail (opcional)",
     "requesterEmail": "E-mail do solicitante",
     "deviceOptional": "Dispositivo (opcional)",
+    "deviceChecking": "O dispositivo ainda está sendo verificado.",
+    "deviceUnread": "Não foi possível verificar o dispositivo escolhido. Tente novamente ou remova o dispositivo.",
+    "linkedDeviceLost": "Não foi possível carregar o dispositivo vinculado para esta organização. O chamado fica sem dispositivo até você vincular um.",
+    "removeDevice": "Remover dispositivo",
     "category": "Categoria",
+    "categoriesFailed": "Não foi possível carregar as categorias.",
     "priority": "Prioridade",
     "creating": "Criando",
     "createTicket": "Criar chamado",
     "creationFailed": "Falha ao criar chamado. Tente novamente.",
     "createdToast": "Chamado {{number}} criado",
     "startFromForm": "Começar a partir de um formulário (opcional)",
+    "formsFailed": "Não foi possível carregar os formulários de abertura.",
     "blankTicketOption": "Chamado em branco",
+    "answerErrors": {
+      "required": "Este campo é obrigatório.",
+      "tooLong": "No máximo {{max}} caracteres.",
+      "number": "Insira um número.",
+      "date": "Insira uma data.",
+      "choice": "Escolha uma das opções.",
+      "form": "Algumas respostas não são válidas. Verifique o formulário e tente novamente."
+    },
     "priorityOptions": {
       "low": "Baixa",
       "normal": "Normal",
@@ -337,35 +440,61 @@
   "ticketFormFields": {
     "selectPlaceholder": "Selecionar…"
   },
+  "ticketFilters": {
+    "assignee": "Responsável",
+    "assigneeHeld": {
+      "title": "Esta aba já define o responsável",
+      "description": "Seu filtro também indica um responsável, por isso nada foi carregado. Remova essa condição para carregar a lista. Os outros filtros e a busca são mantidos.",
+      "remove": "Remover filtro de responsável"
+    },
+    "statusHeld": {
+      "title": "Esta aba não tem chamados com esse status",
+      "description": "Seu filtro indica um status que esta aba não lista, então nada foi carregado. Remova essa condição para carregar a lista ou escolha outra aba. Os outros filtros e a busca permanecem.",
+      "remove": "Remover filtro de status"
+    },
+    "status": "Status",
+    "device": "Dispositivo",
+    "nameNotKnown": "{{field}}: nome desconhecido",
+    "refused": {
+      "nested": "As condições sobre os chamados só podem ser unidas com E, fora de um grupo",
+      "twice": "A lista aceita uma única condição neste campo",
+      "statusNotInTab": "Esta aba não lista chamados com este status",
+      "notHere": "A lista de chamados não pode ser filtrada por isto"
+    }
+  },
   "ticketsPage": {
+    "unreadReplies": "Respostas não lidas",
+    "waitingForTechnician": "Aguardando técnico",
     "title": "Chamados",
+    "siteDevicesTitle": "Chamados dos dispositivos deste local",
     "createTicket": "Criar chamado",
     "reviewQueue": "Fila de revisão",
     "archived": "Arquivados",
     "searchPlaceholder": "Pesquisar chamados",
-    "filterByPriority": "Filtrar por prioridade",
-    "allPriorities": "Todas as prioridades",
-    "filterByCategory": "Filtrar por categoria",
-    "allCategories": "Todas as categorias",
     "assigneeLockedTitle": "A aba já filtra por responsável",
-    "filterByAssignee": "Filtrar por responsável",
-    "allAssignees": "Todos os responsáveis",
     "sortTickets": "Ordenar chamados",
     "loadFailed": "Falha ao carregar chamados.",
-    "selectAll": "Selecionar todos",
+    "selectAll": "Selecionar os {{count}} exibidos",
+    "notOnThisPage_one": "{{count}} não está nesta página",
+    "notOnThisPage_other": "{{count}} não estão nesta página",
+    "someNotOnPage_one": "{{count}} deles não está nesta página.",
+    "someNotOnPage_other": "{{count}} deles não estão nesta página.",
+    "itNotOnPage": "Ele não está nesta página.",
     "selectedCount": "{{count}} selecionados",
     "selectedCount_one": "{{count}} selecionado",
     "selectedCount_other": "{{count}} selecionados",
     "clearSelection": "Limpar",
     "noSelection": "Selecione um chamado. Use j/k para mover, Enter para expandir.",
     "ticketNotInView": "O chamado {{number}} não está nesta visualização.",
+    "ticketNotLoaded": "Não foi possível carregar o chamado {{number}}.",
+    "ticketNotOnPage": "O chamado {{number}} não está nesta página.",
     "movedToClosed": {
       "message": "{{status}} — agora em {{tab}}",
       "view": "Ver em {{tab}}"
     },
     "ticketingSettings": "Configurações de chamados",
     "assignFailed": "Falha ao atribuir. Tente novamente.",
-    "assignedToYou": "Atribuído a você",
+    "assignedToYou": "Chamado {{number}} atribuído a você",
     "restoreFailed": "Falha ao restaurar. Tente novamente.",
     "ticketRestored": "Chamado restaurado",
     "tabs": {
@@ -397,8 +526,9 @@
       "closed": "Fechado"
     },
     "empty": {
-      "title": "Nenhum chamado ainda",
-      "description": "Chamados chegam pelo portal do cliente, por regras de alerta e por técnicos. Crie o primeiro ou configure uma regra de alerta para abrir chamados automaticamente."
+      "title": "Nenhum chamado aberto",
+      "description": "Os chamados resolvidos e fechados estão em Fechados. Os novos chegam pelo portal do cliente, por regras de alerta e por técnicos.",
+      "viewClosed": "Ver chamados fechados"
     },
     "bulk": {
       "assignToAria": "Atribuir em massa a",
@@ -406,6 +536,11 @@
       "unassign": "Remover atribuição",
       "setStatusAria": "Definir status em massa",
       "setStatus": "Definir status…",
+      "chooseFirst": "Escolha primeiro uma pessoa ou um status.",
+      "tooMany": "No máximo {{max}} chamados podem ser alterados de uma vez.",
+      "running": "A última alteração ainda está em andamento.",
+      "loading": "A lista ainda está carregando.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se os chamados foram alterados. Verifique-os antes de tentar novamente.",
       "updateFailed": "Falha na atualização em massa. Tente novamente.",
       "deleteFailed": "Falha na exclusão em massa. Tente novamente.",
       "updatedPast": "atualizados",
@@ -427,6 +562,13 @@
         "other": "outros erros"
       }
     },
+    "bulkCloseDialog": {
+      "title_one": "Fechar {{count}} chamado?",
+      "title_other": "Fechar {{count}} chamados?",
+      "message_one": "{{count}} deles tem etapas do checklist em aberto.",
+      "message_other": "{{count}} deles têm etapas do checklist em aberto.",
+      "confirm": "Fechar mesmo assim"
+    },
     "bulkDeleteDialog": {
       "title": "Excluir {{count}} chamado?",
       "title_one": "Excluir {{count}} chamado?",
@@ -434,8 +576,10 @@
       "message": "Isso os oculta de todas as filas; um administrador pode restaurá-los em Arquivados.",
       "confirm": "Excluir chamados"
     },
-    "filterByType": "Filtrar por tipo",
-    "allTypes": "Todos os tipos",
+    "rowDeleteDialog": {
+      "title": "Excluir o chamado {{number}}?",
+      "message": "“{{subject}}” fica oculto em todas as filas. Um administrador pode restaurá-lo pela fila Arquivados."
+    },
     "showMerged": "Mostrar mesclados",
     "shortcutsButton": "Atalhos",
     "announce": {
@@ -452,9 +596,6 @@
     "importedOnly": "Somente importados"
   },
   "ticketWorkbench": {
-    "notFound": "Chamado não encontrado. Ele pode ter sido excluído ou você pode não ter acesso a ele.",
-    "loadFailed": "Falha ao carregar chamado.",
-    "backToQueue": "Voltar à fila",
     "ticketSubject": "Assunto do chamado",
     "subjectEditButton": "Editar assunto",
     "openFullPage": "Abrir página completa",
@@ -465,7 +606,8 @@
     "assignee": "Responsável",
     "unassigned": "Não atribuído",
     "mspStaff": "Equipe MSP",
-    "assigneeValue": "Responsável: {{assignee}} ✕",
+    "assigneeValue": "Responsável: {{assignee}}",
+    "unassignPerson": "Remover atribuição a {{assignee}}",
     "source": "Origem",
     "dueDate": "Data de vencimento",
     "waitingOn": "Aguardando",
@@ -493,6 +635,8 @@
     },
     "invoice": {
       "create": "Criar fatura",
+      "totalsLoading": "Os totais de tempo e faturamento do chamado ainda estão sendo carregados.",
+      "totalsNotLoaded": "Não foi possível carregar os totais de tempo e faturamento do chamado. Primeiro tente novamente acima.",
       "creating": "Criando…",
       "createFailed": "Não foi possível criar uma fatura a partir deste chamado.",
       "created": "Rascunho de fatura criado",
@@ -504,6 +648,7 @@
       "missingRateHeading": "Lançamentos de tempo sem valor por hora (não faturados — defina um valor e crie a fatura novamente):",
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Definir um valor na folha de horas",
+      "setRateFor": "Definir um valor na folha de horas para {{description}}",
       "heldForHourBlock_one": "{{count}} lançamento de tempo ({{hours}} horas) está retido para o banco de horas desta organização e será cobrado quando o período do banco for encerrado.",
       "heldForHourBlock_other": "{{count}} lançamentos de tempo ({{hours}} horas) estão retidos para o banco de horas desta organização e serão cobrados quando o período do banco for encerrado."
     },
@@ -513,6 +658,8 @@
       "selectOrganization": "Selecionar organização…",
       "confirm": "Mover",
       "failed": "Falha ao mover. Tente novamente.",
+      "moved": "Chamado movido para {{organization}}",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi movido. Ele é carregado novamente.",
       "blockedCurrency": "Este chamado tem {{timeCount}} registros de tempo não faturados e {{partCount}} peças não faturadas precificados em {{sourceCurrency}}, mas {{targetOrg}} fatura em {{targetCurrency}}. Fature-os primeiro ou mova mesmo assim: os valores permanecem em {{sourceCurrency}} e só podem ser faturados em um rascunho em {{sourceCurrency}}.",
       "acceptCurrency": "Entendo que esses valores permanecem em {{sourceCurrency}} e não são convertidos.",
       "moveAnyway": "Mover mesmo assim"
@@ -532,11 +679,11 @@
       "reopened": "{{number}} foi reaberto.",
       "reopenFailed": "Não foi possível reabrir o ticket.",
       "loading": "Carregando chamados…",
-      "candidatesFailed": "Não foi possível carregar os chamados. Feche a caixa de diálogo e tente novamente.",
+      "candidatesFailed": "Não foi possível carregar os chamados.",
       "noCandidates": "Não há outros chamados abertos nesta organização.",
       "noCandidatesAll": "Nenhum outro ticket nesta organização.",
       "previewLoading": "Verificando a mesclagem…",
-      "previewFailed": "Não foi possível verificar esta mesclagem. Escolha o chamado novamente para tentar outra vez.",
+      "previewFailed": "Não foi possível verificar esta mesclagem.",
       "side": {
         "source": "Este chamado",
         "survivor": "O destino",
@@ -551,6 +698,8 @@
         "MERGE_IMPORT_WINDOW": "Um chamado em uma janela de importação aberta não pode ser mesclado.",
         "MERGE_APPROVAL_STATE": "Chamados com solicitações de aprovação ou orçamento não podem ser mesclados.",
         "MERGE_WORK_KIND_MISMATCH": "Trabalho de suporte e trabalho de projeto não podem ser mesclados.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Uma solicitação enviada pelo Breeze Assist só pode ser mesclada com outra solicitação da mesma pessoa no mesmo computador.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Estas duas solicitações não podem ser mescladas porque a mesma resposta foi enviada para ambas. Peça ao solicitante que a envie novamente ou mantenha as solicitações separadas.",
         "MERGE_PENDING_INTENTS": "Este chamado tem ações de IA pendentes. Aguarde a conclusão ou cancele-as.",
         "ORG_MERGING": "Esta organização está sendo mesclada. Tente novamente mais tarde.",
         "MERGE_SCOPE_DENIED": "Você não tem acesso a um dispositivo ou local de um destes chamados."
@@ -634,6 +783,31 @@
       "sent": "Rascunho enviado",
       "discardFailed": "Não foi possível descartar o rascunho da IA.",
       "discarded": "Rascunho descartado",
+      "sendAsAi": "Enviar como assistente de IA",
+      "sendingAsAi": "Enviando…",
+      "reviewHint": "Enviado como o assistente de IA, aprovado por você",
+      "recipient": "Para: {{recipient}}",
+      "notApprover": "Você não pode aprovar esta resposta. Use Enviar como eu.",
+      "heldTitle": "Não enviado como assistente de IA",
+      "stepUpHint": "Confirme no seu dispositivo aprovador para enviar.",
+      "stepUpNeedsDevice": "Configure um dispositivo aprovador para enviar como assistente de IA, ou use Enviar como eu.",
+      "pendingSent": "Aprovado. A resposta vai aparecer em instantes.",
+      "sentAsAi": "Enviada como o assistente de IA.",
+      "hold": {
+        "reply_requester_unverified": "A identidade do solicitante não foi verificada, então um técnico deve responder.",
+        "reply_sensitive_topic": "O chamado menciona um assunto sensível, então um técnico deve responder.",
+        "reply_class_not_allowed": "O assistente de IA não pode enviar este tipo de resposta.",
+        "reply_recipient_mismatch": "A resposta não iria para o solicitante do chamado, então não foi enviada.",
+        "reply_consecutive_limit": "O assistente de IA já enviou várias respostas seguidas neste chamado.",
+        "reply_daily_cap": "O limite diário de respostas do assistente de IA foi atingido.",
+        "reply_loop_suspected": "A conversa parece um loop automático, então um técnico deve responder.",
+        "reply_multi_requester_ticket": "Este chamado tem mais de um solicitante, então um técnico deve responder.",
+        "reply_claim_unsupported": "O rascunho afirma algo que o chamado não sustenta.",
+        "reply_intent_invalid": "A aprovação não corresponde mais a esta resposta. Revise e tente de novo.",
+        "reply_mode_inactive": "As respostas do assistente de IA não estão mais em modo de revisão para esta organização.",
+        "reply_channel_unpinned": "O canal de e-mail deste chamado não está configurado para respostas do assistente de IA.",
+        "reply_content_disallowed": "A resposta contém um link ou conteúdo não permitido."
+      },
       "replyClass": {
         "info_request": "Solicita informações",
         "status_update": "Atualização de status",
@@ -662,6 +836,7 @@
     },
     "requester": {
       "label": "Solicitante",
+      "contactsOf": "Contatos de {{org}}",
       "someoneElse": "Outra pessoa…",
       "nameAria": "Nome do solicitante",
       "emailPlaceholder": "E-mail (opcional)",
@@ -678,6 +853,7 @@
     "toast": {
       "statusUpdated": "Status atualizado",
       "statusUpdateFailed": "Falha ao atualizar status. Tente novamente.",
+      "statusChangeNotSaved": "Alteração de status não salva. Adicione a nota e resolva para salvá-la.",
       "ticketResolved": "Chamado resolvido",
       "resolveFailed": "Falha ao resolver. Tente novamente.",
       "replyFailed": "Falha ao responder. Tente novamente.",
@@ -694,6 +870,7 @@
     },
     "delete": {
       "failed": "Falha ao excluir. Tente novamente.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi excluído. A lista é carregada novamente.",
       "deleted": "Chamado excluído"
     },
     "deleteDialog": {
@@ -701,7 +878,51 @@
       "message": "Isso oculta o chamado de todas as filas. Um administrador pode restaurá-lo na fila Arquivados.",
       "confirm": "Excluir chamado"
     },
-    "typeLabel": "Tipo de chamado"
+    "typeLabel": "Tipo de chamado",
+    "continuedNotice": {
+      "text": "Esta conversa continua no chamado {{number}}.",
+      "open": "Abrir {{number}}"
+    },
+    "assistLive": {
+      "keepOpen": "Manter a resposta aberta",
+      "held": "{{name}} está ao vivo",
+      "takeOver": "Assumir a sessão ao vivo",
+      "confirmTakeOver": "Assumir a sessão ao vivo de {{name}}?",
+      "elsewhere": "Você está ao vivo em {{number}}.",
+      "elsewhereLink": "Você está ao vivo em",
+      "elsewhereUnknown": "Você está ao vivo em outro chamado.",
+      "switchHere": "Sair de lá e entrar aqui",
+      "continueHere": "Continuar ao vivo aqui",
+      "join": "Entrar ao vivo",
+      "joining": "Entrando…",
+      "leave": "Sair da sessão ao vivo",
+      "status": "Você está ao vivo com {{name}}. Suas respostas públicas aparecem no Assist imediatamente.",
+      "statusUnnamed": "Você está ao vivo. Suas respostas públicas aparecem no Assist imediatamente.",
+      "internalNote": "Notas internas permanecem internas.",
+      "tookOver": "Você assumiu no lugar de {{name}}.",
+      "anotherTechnician": "Outro técnico",
+      "joinFailed": "Não foi possível entrar ao vivo",
+      "leaveFailed": "Você saiu. O Assist pode continuar mostrando você por até um minuto.",
+      "refused": {
+        "ticket_closed": "Este chamado está fechado, então não é possível entrar ao vivo.",
+        "not_assist_ticket": "Este chamado não tem uma solicitação do Assist aberta para entrar.",
+        "presence_unavailable": "Entrar ao vivo não está disponível no momento. Tente novamente em instantes."
+      },
+      "ended": {
+        "not_found": "Você não está mais ao vivo: este chamado não está mais disponível para você.",
+        "forbidden": "Você não está mais ao vivo: você não pode mais responder neste chamado.",
+        "not_assist_ticket": "Você não está mais ao vivo: este chamado não está mais vinculado a uma solicitação do Assist.",
+        "ticket_closed": "Você não está mais ao vivo: o chamado está fechado.",
+        "unavailable": "Você não está mais ao vivo: a presença ao vivo não está disponível no momento. Entre novamente em instantes.",
+        "connection": "Você não está mais ao vivo: a conexão com o Breeze foi perdida. Entre novamente quando ela voltar.",
+        "away": "Você não está mais ao vivo porque esta aba ficou em segundo plano por um tempo.",
+        "presence_moved": "Você continuou ao vivo em outro dispositivo.",
+        "scope_changed": "Você não está mais ao vivo porque mudou de organização.",
+        "ticket_merged": "Você não está mais ao vivo porque este chamado foi mesclado com outro.",
+        "ticket_continued": "Você não está mais ao vivo porque a conversa foi movida para outro chamado.",
+        "presence_taken": "{{name}} entrou ao vivo. Você não está mais ao vivo."
+      }
+    }
   },
   "billingOutcome": {
     "included": "Incluído",
@@ -834,7 +1055,7 @@
     "incident": "Incidente",
     "service_request": "Solicitação de serviço",
     "problem": "Problema",
-    "change": "Mudança"
+    "change": "Solicitação de mudança"
   },
   "ticketLinks": {
     "title": "Chamados relacionados",
@@ -856,6 +1077,7 @@
     "searching": "Buscando…",
     "searchFailed": "A busca falhou. Tente novamente.",
     "noResults": "Nenhum chamado correspondente.",
+    "firstMatches": "Somente as primeiras {{shown}} correspondências são exibidas.",
     "changePick": "Escolher outro chamado",
     "addSubmit": "Adicionar vínculo",
     "adding": "Adicionando…",
@@ -892,13 +1114,24 @@
       "LINK_GONE": "Esse vínculo já foi removido."
     }
   },
+  "ticketRecord": {
+    "object": "chamado",
+    "heading": "Chamado {{number}}",
+    "message": "Chamado {{number}}: {{message}}",
+    "errorTitle": "Não foi possível ler o chamado",
+    "notFoundDetail": "Ele pode ter sido excluído ou você pode não ter acesso a ele.",
+    "backToQueue": "Voltar à fila",
+    "number": "Número",
+    "requester": "Solicitante"
+  },
   "ticketFocus": {
     "navLabel": "Navegação de chamados",
     "backTo": "Voltar para {{tab}}",
     "position": "{{index}} de {{total}}",
     "previous": "Chamado anterior",
     "next": "Próximo chamado",
-    "more": "Mais ações",
+    "firstOnPage": "Este é o primeiro chamado desta página",
+    "lastOnPage": "Este é o último chamado desta página",
     "sections": "Seções do chamado",
     "tabs": {
       "conversation": "Conversa",
@@ -921,6 +1154,38 @@
         "hint": "Vale para novos tickets deste contato.",
         "confirmed": "Contato confirmado",
         "failed": "Não foi possível confirmar o contato."
+      },
+      "assist": {
+        "account": "Conta do sistema operacional {{name}} em {{host}}, confirmada pelo agente do Breeze.",
+        "accountNoHost": "Conta do sistema operacional {{name}}, confirmada pelo agente do Breeze.",
+        "accountNoName": "Uma conta do sistema operacional em {{host}}, confirmada pelo agente do Breeze.",
+        "accountUnknown": "Uma conta do sistema operacional, confirmada pelo agente do Breeze.",
+        "notLinked": "Não vinculada a um contato.",
+        "contactHint": "Melhor forma de contato: {{hint}}",
+        "blocking": "Impedido de trabalhar",
+        "conversation": {
+          "open": "Ver a conversa com o assistente",
+          "title": "Conversa com o assistente",
+          "provenance": "Escrita pelo usuário final e pelo assistente no dispositivo.",
+          "scope": "Mostra a conversa até o momento em que a solicitação foi enviada.",
+          "loading": "Carregando a conversa…",
+          "empty": "Esta conversa não tem mensagens.",
+          "truncated": "Mostrando as mensagens mais recentes.",
+          "shortened": "Mensagens longas são encurtadas.",
+          "notAvailable": "Esta conversa não está disponível.",
+          "failed": "Não foi possível carregar a conversa.",
+          "roleUser": "Usuário final",
+          "roleAssistant": "Assistente",
+          "fromTicket": "Do chamado <link>{{number}}</link>",
+          "fromTicketUnknown": "De um chamado anterior",
+          "relatedHeading": "Outras conversas desta solicitação",
+          "relatedTicket": "Chamado {{number}}",
+          "relatedTicketUnknown": "Um chamado anterior",
+          "back": "Voltar à conversa deste chamado",
+          "showingRelated": "Mostrando a conversa do chamado {{number}}.",
+          "showingRelatedUnknown": "Mostrando a conversa de um chamado anterior.",
+          "showingHome": "Mostrando a conversa deste chamado."
+        }
       }
     },
     "endpoint": {
@@ -931,11 +1196,13 @@
       "os": "Sistema operacional",
       "signedIn": "Conectado",
       "nobodySignedIn": "Ninguém conectado",
+      "sessionFailed": "Não foi possível carregar quem está conectado.",
       "lastUser": "Último usuário {{user}}",
       "activeAlerts": "Alertas ativos",
       "noAlerts": "Nenhum alerta ativo",
       "alertsFailed": "Não foi possível carregar os alertas.",
       "untitledAlert": "Alerta sem título",
+      "alertMenu": "Mais ações: {{title}}",
       "userSignedIn": "{{user}} conectado",
       "alertCount": "{{count}} alertas",
       "alertCount_one": "{{count}} alerta",
@@ -945,6 +1212,7 @@
         "confirmedBy": "Confirmado por {{name}} {{ago}}",
         "confirmedBySomeone": "Confirmado {{ago}}",
         "fromAlert": "Do alerta",
+        "fromAssist": "Breeze Assist criou o vínculo neste computador.",
         "unconfirmedAi": "Escolhido pela IA. Não confirmado.",
         "unconfirmedApi": "Definido por uma integração. Não confirmado.",
         "unconfirmedOther": "Não confirmado.",
@@ -967,6 +1235,24 @@
       "linkCount_one": "{{count}} vinculado",
       "linkCount_other": "{{count}} vinculados",
       "approvals": "Aprovações"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnóstico com IA",
+    "diagnose": "Diagnosticar",
+    "tryAgain": "Tentar novamente",
+    "limitReached": "Este chamado já usou suas 3 execuções de diagnóstico.",
+    "refused": {
+      "device_link_untrusted": "Confirme primeiro o dispositivo deste chamado.",
+      "no_device": "Vincule primeiro um dispositivo a este chamado.",
+      "stage_disabled": "O diagnóstico com IA não está ativado para esta organização.",
+      "agent_off": "O agente de helpdesk está desativado para esta organização.",
+      "run_active": "Já há um diagnóstico em andamento.",
+      "ticket_run_ceiling": "Este chamado já usou suas 3 execuções de diagnóstico.",
+      "ticket_closed": "Este chamado está resolvido ou fechado.",
+      "ticket_work_run_active": "Já há um diagnóstico em andamento.",
+      "ticket_work_ceiling": "Este chamado já usou suas 3 execuções de diagnóstico.",
+      "other": "Não foi possível iniciar o diagnóstico com IA."
     }
   }
 }

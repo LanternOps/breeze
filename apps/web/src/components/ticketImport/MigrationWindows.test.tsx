@@ -6,6 +6,7 @@ const { fetchMock, toastMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), toastMo
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 
+import { writeLocalePreference } from '../../lib/appearance';
 import MigrationWindowList from './MigrationWindows';
 import CloseStep from './CloseStep';
 import { ORG_A, WINDOW_ID, json, migrationWindow, sourceDetail } from './testFixtures';
@@ -18,7 +19,7 @@ describe('MigrationWindowList (#8313 W6)', () => {
   it('lists every window with its counts and closes an open one after confirmation', async () => {
     fetchMock.mockResolvedValue(json(200, { data: migrationWindow({ status: 'closed' }), alreadyClosed: false }));
     const onChanged = vi.fn();
-    render(<MigrationWindowList windows={[migrationWindow()]} loadFailed={false} nameOfOrg={nameOfOrg} onChanged={onChanged} />);
+    render(<MigrationWindowList windows={[migrationWindow()]} loadError={null} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={onChanged} />);
     expect(screen.getByTestId(`ticket-import-window-status-${WINDOW_ID}`)).toHaveTextContent('Open');
     expect(screen.getByTestId(`ticket-import-window-row-${WINDOW_ID}`)).toHaveTextContent('5 tickets, 9 comments, 1 files');
     fireEvent.click(screen.getByTestId(`ticket-import-window-close-${WINDOW_ID}`));
@@ -28,10 +29,17 @@ describe('MigrationWindowList (#8313 W6)', () => {
   });
 
   it('says when there is none, or when they could not be read', () => {
-    const { rerender } = render(<MigrationWindowList windows={[]} loadFailed={false} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
+    const { rerender } = render(<MigrationWindowList windows={[]} loadError={null} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
     expect(screen.getByTestId('ticket-import-windows-empty')).toBeInTheDocument();
-    rerender(<MigrationWindowList windows={[]} loadFailed nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
+    rerender(<MigrationWindowList windows={[]} loadError={{ kind: 'error', retryable: true }} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
     expect(screen.getByTestId('ticket-import-windows-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-import-windows-empty')).toBeNull();
+  });
+
+  it('a refusal names the missing access and offers no Retry', () => {
+    render(<MigrationWindowList windows={[]} loadError={{ kind: 'forbidden', retryable: false }} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
+    expect(screen.getByTestId('ticket-import-windows-failed')).toHaveTextContent("Could not load the migration windows. You don't have permission to view this.");
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });
 
@@ -60,5 +68,34 @@ describe('CloseStep (#8313 W6)', () => {
   it('says when the source has no window', () => {
     render(<CloseStep source={sourceDetail()} latestWindow={null} runActive={false} nameOfOrg={nameOfOrg} onClosed={vi.fn()} onManageSource={vi.fn()} />);
     expect(screen.getByTestId('ticket-import-close-no-window')).toBeInTheDocument();
+  });
+});
+
+describe('MigrationWindowList — organizations and numbers', () => {
+  const show = (over = {}) => {
+    render(<MigrationWindowList windows={[migrationWindow(over)]} loadError={null} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByTestId(`ticket-import-window-toggle-${WINDOW_ID}`));
+  };
+  const counts = (orgId: string, n = 5) => ({ counts: { orgs: [{ orgId, ticketsImported: n, commentsImported: 9, attachmentsImported: 1 }], ticketsImported: n, commentsImported: 9, attachmentsImported: 1 } });
+
+  it('an organization opens its record', () => {
+    show();
+    expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', `/organizations/${ORG_A}`);
+  });
+
+  it('an organization without a known name is not a link', () => {
+    show(counts('org-gone'));
+    expect(screen.getByText('org-gone')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('writes numbers as the rest of the console does', () => {
+    writeLocalePreference('de-DE');
+    try {
+      show(counts(ORG_A, 12345));
+      expect(screen.getByTestId(`ticket-import-window-total-tickets-${WINDOW_ID}`)).toHaveTextContent('12.345');
+    } finally {
+      writeLocalePreference('en');
+    }
   });
 });

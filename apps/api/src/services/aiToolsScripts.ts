@@ -18,6 +18,7 @@
  * - registry_operations (Tier 1): Read or modify Windows registry keys/values
  */
 
+import { LIST_SERVICES_COMMAND, serviceListForAi } from './aiServiceList';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
@@ -31,7 +32,7 @@ import {
   executionStatusEnum,
 } from '../db/schema';
 import { eq, and, desc, gte, sql, ilike, inArray, isNull, or, SQL } from 'drizzle-orm';
-import { riskWithinMcpUnattendedCeiling, type ScriptApprovalMethod } from '@breeze/shared';
+import { isCancelledBeforeDelivery, riskWithinMcpUnattendedCeiling, type ScriptApprovalMethod } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { escapeLike } from '../utils/sql';
@@ -44,6 +45,7 @@ import { deliverDeferredDispatch } from './scriptDeferredDelivery';
 import { approvalMethodForRelease, assertProposalRunnable, consumeProposalForUnattendedMcpRun, lockMcpUnattendedLane, lockMcpUnattendedProposalCeiling, mcpUnattendedProposalRefusal, type McpUnattendedRefusal, proposalDispatchSnapshot, transitionProposal } from './scriptProposals';
 import { aiScriptAuthoringEnabled } from '../config/env';
 import { executeScriptSchema, AI_RUN_CONTEXT_JSON_SCHEMA_PROPERTIES } from './scriptRunRequest';
+import { callerMayChooseRunAs, choosesAnotherRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from './scriptRunAsAuthority';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import { captureException } from './sentry';
 import { scriptNeedsVariableScope } from './sourcedParameters';
@@ -624,6 +626,14 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
     return JSON.stringify({ error: 'Script not found or has no content' });
   }
 
+  // Asked again on the row that runs: `checkToolPermission` read it earlier,
+  // and does not judge sessions that carry no role of their own.
+  if (!isUnattendedAgentDispatch
+    && choosesAnotherRunAs(runContext.data.runAs, script.runAs)
+    && !(await callerMayChooseRunAs(auth))) {
+    return JSON.stringify({ error: RUN_AS_CHOICE_MESSAGE, code: RUN_AS_CHOICE_CODE });
+  }
+
   // Optional content pin. Hashed from THIS row, the one whose content is
   // dispatched below, so a library edit between the caller's
   // get_script_details and this call can never run unverified code.
@@ -745,31 +755,29 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
       //   the identical 0-row bug under a different (system-scoped)
       //   transaction: the INSERT wouldn't commit until the 60s wait
       //   finished either.
-      // Task 4 (#3409 PR2): the variable-scope preload joins this SAME
-      // escape rather than getting its own — it must run inside the
-      // identical system-context transaction as dispatchScriptToDevice
-      // (see the long comment above for why a bare/contextless read
-      // would reproduce the 0-row trap this escape exists to avoid). One
-      // device per iteration here (max 10, capped above), so one org per
-      // preload — there is no wider fan-out to batch it against.
+      // #15416: the variable scope is loaded BEFORE that transaction. The
+      // loader opens its own system context, and a dispatch holds no
+      // transaction while it opens a second connection. One device per
+      // iteration (max 10, capped above), so one org per load.
+      //
+      // #3409 PR3 P1: gated on `scriptNeedsVariableScope`, not content tokens
+      // alone — a `tenantVariable`-bound parameter lives in
+      // `scripts.parameters`, and a content-only gate would hand dispatch an
+      // empty scope for it.
+      //
+      // #3409 PR4c-1: with a verified release, the scope is the one the
+      // digest's variable references were pinned from — reusing it is the
+      // point of the whole exercise. It was loaded through the SAME gate over
+      // the SAME row, for every device org in the call, so it is a superset of
+      // what this per-device load would have produced (and equally empty when
+      // the script needs none).
+      const variableScope = verified
+        ? verified.scope
+        : await loadTenantVariableScope(
+            scriptNeedsVariableScope(script) ? [access.device.orgId] : []
+          );
       const created = await runOutsideDbContext(() =>
         withSystemDbAccessContext(async () => {
-          // #3409 PR3 P1: gated on `scriptNeedsVariableScope`, not
-          // content tokens alone — a `tenantVariable`-bound parameter
-          // lives in `scripts.parameters`, and a content-only gate would
-          // hand dispatch an empty scope for it.
-          //
-          // #3409 PR4c-1: with a verified release, the scope is the one
-          // the digest's variable references were pinned from — reusing
-          // it is the point of the whole exercise. It was loaded through
-          // the SAME gate over the SAME row, for every device org in the
-          // call, so it is a superset of what this per-device load would
-          // have produced (and equally empty when the script needs none).
-          const variableScope = verified
-            ? verified.scope
-            : await loadTenantVariableScope(
-                scriptNeedsVariableScope(script) ? [access.device.orgId] : []
-              );
           return aiDispatchScriptToDevice(auth, 'run_script', {
             device: access.device,
             source: { kind: 'saved', script },
@@ -869,7 +877,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'execute_command',
-      description: "Run a system command on a device. list_processes/file_list/event_logs_list, and in chat event_logs_query on System/Setup without query, run without approval (audited). Others, incl. file_read, need approval. list_processes cpuPercent is per-core (100%=1 core).",
+      description: "Run a system command on a device. list_processes/list_services/file_list/event_logs_list, and in chat event_logs_query on System/Setup without query, run without approval (audited). Others, incl. file_read, need approval. list_processes cpuPercent is per-core (100%=1 core).",
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -962,7 +970,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         timeoutMs: 30000
       });
 
-      return JSON.stringify(result);
+      return JSON.stringify(commandType === LIST_SERVICES_COMMAND ? serviceListForAi(result) : result);
     }
   });
 
@@ -1171,7 +1179,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         status: result.agentStatus ?? result.status,
         ...(result.commandId ? { commandId: result.commandId } : {}),
       });
-      return JSON.stringify(result);
+      return JSON.stringify(commandType === LIST_SERVICES_COMMAND ? serviceListForAi(result) : result);
     }
   });
 
@@ -1597,6 +1605,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
           createdAt: scriptExecutions.createdAt,
           startedAt: scriptExecutions.startedAt,
           completedAt: scriptExecutions.completedAt,
+          cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         })
         .from(scriptExecutions)
         .innerJoin(devices, eq(devices.id, scriptExecutions.deviceId))
@@ -1607,8 +1616,9 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         .limit(limit + 1);
 
       const hasMore = results.length > limit;
-      const executions = results.slice(0, limit).map((execution) => ({
+      const executions = results.slice(0, limit).map(({ cancelPrevStatus, ...execution }) => ({
         ...execution,
+        ...neverReachedDeviceFields(execution.status, cancelPrevStatus),
         ...(execution.stdout && execution.stdout.length > 16_384
           ? { stdout: execution.stdout.slice(0, 16_384), stdoutTruncated: true }
           : {}),
@@ -1691,6 +1701,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
           startedAt: scriptExecutions.startedAt,
           completedAt: scriptExecutions.completedAt,
           createdAt: scriptExecutions.createdAt,
+          cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         })
         .from(scriptExecutions)
         // LEFT, not INNER: a proposal-backed row has no scripts parent.
@@ -1710,7 +1721,8 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: 'Execution not found' });
       }
 
-      const { deviceSiteId: _siteId, stdoutChars: stdoutCharsRaw, stderrChars: stderrCharsRaw, ...result } = execution;
+      const { deviceSiteId: _siteId, stdoutChars: stdoutCharsRaw, stderrChars: stderrCharsRaw, cancelPrevStatus, ...rest } = execution;
+      const result = { ...rest, ...neverReachedDeviceFields(rest.status, cancelPrevStatus) };
       const stdoutChars = Number(stdoutCharsRaw);
       const stderrChars = Number(stderrCharsRaw);
       // Fix 4b: a raw-char cap alone doesn't bound the JSON-escaped cost
@@ -2064,4 +2076,18 @@ function executionStatusCountColumns(): Record<string, SQL<number>> {
       sql<number>`count(*) filter (where ${scriptExecutions.status} = ${status})::int`,
     ]),
   );
+}
+
+/**
+ * #13159 — a run cancelled while still pending/queued never reached the device.
+ * Its startedAt→completedAt span is queue time to cancel time, not a runtime, so
+ * say so explicitly instead of letting a model read it as "ran for 23s".
+ */
+function neverReachedDeviceFields(status: string, cancelPrevStatus: string | null | undefined) {
+  return isCancelledBeforeDelivery(status, cancelPrevStatus)
+    ? {
+        reachedDevice: false,
+        note: 'Cancelled before it reached the device: the script never started. startedAt/completedAt are queue and cancel times, not a runtime; there is no duration or exit code.',
+      }
+    : {};
 }

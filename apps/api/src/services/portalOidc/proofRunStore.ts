@@ -23,6 +23,7 @@
  */
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { getRedis } from '../redis';
+import { warnRedisStoreError } from '../redisStoreWarning';
 import { PORTAL_REDIS_KEYS, PORTAL_USE_REDIS } from '../../routes/portal/schemas';
 import {
   PORTAL_ENTRA_PROOF_RUN_CAP,
@@ -167,7 +168,10 @@ export async function peekPortalEntraProofRun(
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
     if (!redis) return null;
-    raw = await redis.get(PORTAL_REDIS_KEYS.entraProofRun(tokenHash));
+    raw = await redis.get(PORTAL_REDIS_KEYS.entraProofRun(tokenHash)).catch((error: unknown) => {
+      warnRedisStoreError('[portal] Entra proof run lookup failed', error);
+      return null;
+    });
   } else {
     const entry = portalEntraProofRuns.get(tokenHash);
     raw = entry && entry.expiresAt.getTime() > Date.now() ? entry.payload : null;
@@ -179,10 +183,8 @@ export async function peekPortalEntraProofRun(
 }
 
 /**
- * GET+DEL by the token's sha256: of any number of concurrent callers exactly
- * one gets the record. Null (the run is gone either way) for an unknown,
- * expired or malformed run, and — with nothing consumed — when Redis is
- * required but unavailable.
+ * Atomically consume the run by token hash. A missing, expired or malformed
+ * record or an unavailable store returns null.
  */
 export async function consumePortalEntraProofRunByHash(tokenHash: string): Promise<PortalEntraProofRunRecord | null> {
   if (!isSha256Hex(tokenHash)) return null;
@@ -191,7 +193,10 @@ export async function consumePortalEntraProofRunByHash(tokenHash: string): Promi
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
     if (!redis) return null;
-    raw = await luaGetDel(redis, PORTAL_REDIS_KEYS.entraProofRun(tokenHash));
+    raw = await luaGetDel(redis, PORTAL_REDIS_KEYS.entraProofRun(tokenHash)).catch((error: unknown) => {
+      warnRedisStoreError('[portal] Entra proof run consume failed', error);
+      return null;
+    });
   } else {
     // get + delete in one synchronous tick: no await between them.
     const entry = portalEntraProofRuns.get(tokenHash);

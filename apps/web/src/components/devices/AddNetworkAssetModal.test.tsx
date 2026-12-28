@@ -106,6 +106,20 @@ describe('AddNetworkAssetModal', () => {
     expect(screen.getByTestId('asset-submit')).not.toBeDisabled();
   });
 
+  it('starts on defaultSiteId when the site list holds it, and still lets the user change it', async () => {
+    setOrgStore({ sites: [SITE_A, { ...SITE_A, id: 'site-bbb-222', name: 'Depot' }] });
+    render(<AddNetworkAssetModal isOpen defaultSiteId="site-bbb-222" onClose={vi.fn()} />);
+    expect(screen.getByTestId('asset-site')).toHaveValue('site-bbb-222');
+    await userEvent.selectOptions(screen.getByTestId('asset-site'), SITE_A.id);
+    expect(screen.getByTestId('asset-site')).toHaveValue(SITE_A.id);
+  });
+
+  it('chooses no site when defaultSiteId is not in the site list', () => {
+    setOrgStore({ sites: [SITE_A, { ...SITE_A, id: 'site-bbb-222', name: 'Depot' }] });
+    render(<AddNetworkAssetModal isOpen defaultSiteId="site-gone" onClose={vi.fn()} />);
+    expect(screen.getByTestId('asset-site')).toHaveValue('');
+  });
+
   it('blocks submit until a label is present', async () => {
     render(<AddNetworkAssetModal isOpen onClose={vi.fn()} onCreated={vi.fn()} />);
     await waitForDialogFocus();

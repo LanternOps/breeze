@@ -28,6 +28,9 @@ import { createPartner } from './db-utils';
 import { backendPid, gate, members, seedGroup, seedOrg, waitForBlock, waitForStart } from './partnerDeviceGroupEvaluation.helpers';
 import { getTestDb } from './setup';
 
+/** Nobody's authority: these groups hand no device to a policy that needs any. */
+const NO_AUTHORITY = { codeAuthority: { scriptsExecute: false, canAccessOrg: () => false } };
+
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 const actor = '00000000-0000-0000-0000-000000000000';
 
@@ -118,7 +121,7 @@ describe('org merge racing a partner-group delete (#10692)', () => {
       // Without the fix the delete gets its FOR UPDATE and waits on the export
       // lock; with it, it waits on the group row. Either way it must queue
       // behind the merge before the merge is released.
-      remove = deleteDeviceGroup(f.group.id, { partnerId: f.partnerId }).then(() => undefined);
+      remove = deleteDeviceGroup(f.group.id, { partnerId: f.partnerId }, NO_AUTHORITY).then(() => undefined);
       void remove.catch(() => {});
       let deletePidNow = 0;
       const deadline = Date.now() + 15000;

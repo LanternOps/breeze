@@ -84,6 +84,7 @@ import { createPendingRegistration } from '../../services/pendingRegistration';
 import { enqueueRegistrationVerification } from '../../services/authEmailQueue';
 import { createAuditLog } from '../../services/auditService';
 import { captureException } from '../../services/sentry';
+import { setAnomalyMetricsRecorder } from '../../services/anomalyMetrics';
 
 function selectChain(rows: unknown[]) {
   return {
@@ -139,6 +140,33 @@ describe('POST /register-partner — SR2-21: email-first, no account created bef
       code: ERROR_CODES.RATE_LIMITED,
     });
     expect(vi.mocked(createPendingRegistration)).not.toHaveBeenCalled();
+  });
+
+  it('a limited sign-up writes no audit row and is counted as a limited sign-up, not a failed login', async () => {
+    const onFailedLogin = vi.fn();
+    const onAuthRateLimited = vi.fn();
+    setAnomalyMetricsRecorder({ onFailedLogin, onAuthRateLimited });
+    try {
+      vi.mocked(rateLimiter).mockResolvedValueOnce({ allowed: false, remaining: 0, resetAt: new Date() });
+
+      const res = await postRegisterPartner(VALID_BODY);
+
+      expect(res.status).toBe(429);
+      expect(createAuditLog).not.toHaveBeenCalled();
+      expect(onAuthRateLimited).toHaveBeenCalledWith('signup');
+      expect(onFailedLogin).not.toHaveBeenCalled();
+    } finally {
+      setAnomalyMetricsRecorder(null);
+    }
+  });
+
+  it('an allowed hosted sign-up still writes its bypass audit row after the limiter', async () => {
+    const res = await postRegisterPartner(VALID_BODY);
+
+    expect(res.status).toBe(200);
+    expect(createAuditLog).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(rateLimiter).mock.invocationCallOrder[0]!)
+      .toBeLessThan(vi.mocked(createAuditLog).mock.invocationCallOrder[0]!);
   });
 
   it('creates NO partner, NO user, NO tokens, and sets NO cookie', async () => {

@@ -103,6 +103,22 @@ describe('useMlFeatureFlags', () => {
     expect(result.current.isDisabled('ml.anomalies.enabled')).toBe(false);
   });
 
+  it.each([['another organization', 'org-1'], ['All organizations', null]])(
+    'asks for the organization it is given, with %s in the header',
+    async (_name, headerOrgId) => {
+      setCurrentOrgId(headerOrgId);
+      fetchWithAuthMock.mockResolvedValueOnce(
+        makeJsonResponse({ mlFeatureFlags: { 'ml.anomalies.enabled': disabledFlag } }),
+      );
+
+      const { result } = renderHook(() => useMlFeatureFlags('org-device'));
+
+      await waitFor(() => expect(result.current.isDisabled('ml.anomalies.enabled')).toBe(true));
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+      expect(fetchWithAuthMock).toHaveBeenCalledWith('/config/ml-feature-flags', { orgIdOverride: 'org-device' });
+    },
+  );
+
   it('treats flags as not-disabled until loaded resolves', () => {
     fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>(() => {}));
 

@@ -18,6 +18,7 @@ import {
   type OrgMatchTier,
 } from '../externalTenantMapping';
 import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
+import { managedOrgRefusalForType } from '../unassignedPool/protectedOrg';
 import { loadMappableOrgs } from '../mappableOrgs';
 import { buildBackupCustomerSuggestions } from './customerSuggestions';
 export interface RemapCustomerActor {
@@ -92,10 +93,12 @@ export async function remapCustomer(
         'The target organization does not belong to this partner',
       );
     }
-    if (isUnassignedPoolOrgType(org.type)) {
+    if (managedOrgRefusalForType(org.type)) {
       throw new RemapCustomerError(
         'ORG_NOT_IN_PARTNER',
-        'The unassigned-device holding area cannot be a mapping target',
+        isUnassignedPoolOrgType(org.type)
+          ? 'The unassigned-device holding area cannot be a mapping target'
+          : 'The Quick Support organization cannot be a mapping target',
       );
     }
   }

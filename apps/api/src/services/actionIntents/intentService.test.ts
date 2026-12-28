@@ -245,9 +245,9 @@ vi.mock('./intentApprovers', () => ({
       .includes(toolName),
 }));
 
-const partnerAxisState = vi.hoisted(() => ({ required: vi.fn(async (): Promise<boolean> => true) }));
+const partnerAxisState = vi.hoisted(() => ({ required: vi.fn(async (): Promise<'full_partner' | 'partner_staff' | null> => 'full_partner') }));
 vi.mock('./partnerAxisApprover', () => ({
-  intentRequiresPartnerAxisApprover: partnerAxisState.required,
+  resolveApproverAudience: partnerAxisState.required,
 }));
 
 vi.mock('../../middleware/auth', () => ({
@@ -681,7 +681,7 @@ describe('createActionIntent: partner-axis approvers for a partner-wide intent',
 
   beforeEach(() => {
     partnerAxisState.required.mockReset();
-    partnerAxisState.required.mockResolvedValue(true);
+    partnerAxisState.required.mockResolvedValue('full_partner');
     // A schedule delete carries a mandatory digest; without one the raise refuses before the insert.
     effectDigestState.computeEffectDigestOutcome.mockResolvedValue({ kind: 'pinned', digest: 'f'.repeat(64) });
     dbState.insertActionIntentsResults.push([makeIntentRow()]);
@@ -697,6 +697,7 @@ describe('createActionIntent: partner-axis approvers for a partner-wide intent',
       actionName: 'manage_ai_agent_schedules',
       arguments: { action: 'delete', scheduleId: SCHEDULE_ID },
       orgId: ORG_ID,
+      approvalScope: 'four_eyes',
     });
     expect(intentApproversState.resolveIntentApprovers).toHaveBeenCalledWith(
       ORG_ID, expect.objectContaining({ requirePartnerAxis: true }),
@@ -705,7 +706,7 @@ describe('createActionIntent: partner-axis approvers for a partner-wide intent',
   });
 
   it("an override delete keeps today's approver set and summary", async () => {
-    partnerAxisState.required.mockResolvedValue(false);
+    partnerAxisState.required.mockResolvedValue(null);
     intentApproversState.resolveIntentApprovers.mockResolvedValueOnce([APPROVER_1]);
     dbState.insertApprovalRequestsResults.push([{ id: 'approval-override' }]);
 
@@ -713,6 +714,21 @@ describe('createActionIntent: partner-axis approvers for a partner-wide intent',
 
     expect(intentApproversState.resolveIntentApprovers.mock.lastCall?.[1]).not.toHaveProperty('requirePartnerAxis');
     expect(dbState.insertedActionIntentValues.at(-1)?.impactSummary).not.toContain('partner-level');
+  });
+
+  it('the partner\'s own action asks for partner staff, and the stored summary says so', async () => {
+    partnerAxisState.required.mockResolvedValue('partner_staff');
+    intentApproversState.resolveIntentApprovers.mockResolvedValueOnce([APPROVER_1]);
+    dbState.insertApprovalRequestsResults.push([{ id: 'approval-staff' }]);
+
+    await createActionIntent(makeAuth(), baseInput({
+      toolName: 'manage_invoices', input: { action: 'void', invoiceId: SCHEDULE_ID }, idempotencyKey: 'key-void',
+    })).catch(() => undefined);
+
+    const opts = intentApproversState.resolveIntentApprovers.mock.lastCall?.[1];
+    expect(opts).toMatchObject({ requirePartnerStaff: [ORG_ID] });
+    expect(opts).not.toHaveProperty('requirePartnerAxis');
+    expect(dbState.insertedActionIntentValues.at(-1)?.impactSummary).toContain('an approver at the partner, not at the organization');
   });
 
   it('never consults the predicate for an action outside the registry', async () => {
@@ -3501,6 +3517,36 @@ describe('buildImpactSummary (#5106)', () => {
       expected: 'Uninstalls the patch from 2 devices. Devices that do not have it installed are skipped. Devices may restart to finish uninstalling.',
     },
     {
+      // #14795: the pinned devices are listed on the card itself (targetDeviceList); the line counts them.
+      name: 'manage_software_inventory remove counts the pinned devices',
+      toolName: 'manage_software_inventory',
+      input: { action: 'remove', orgId: 'o1', softwareName: 'Zoom', deviceIds: ['d1', 'd2', 'd1'] },
+      expected: 'Uninstalls "Zoom" from the 2 listed devices, and from no other device. An uninstall cannot be undone.',
+    },
+    {
+      // #14795: keepRemoving in the glossary's words (Keep removing; every device the Default Blocklist governs).
+      name: 'manage_software_inventory remove with keepRemoving says it keeps removing on the governed devices',
+      toolName: 'manage_software_inventory',
+      input: { action: 'remove', orgId: 'o1', softwareName: 'Zoom', deviceIds: ['d1'], keepRemoving: true },
+      expected: 'Uninstalls "Zoom" from the 1 listed device, and from no other device. An uninstall cannot be undone.'
+        + " Also turns on Keep removing: the application is added to the organization's Default Blocklist and is"
+        + ' uninstalled from every device that list governs whenever it is found again, while enforcement is on.',
+    },
+    {
+      name: 'manage_software_inventory keep_removing_off says the title stays blocked (#14640)',
+      toolName: 'manage_software_inventory',
+      input: { action: 'keep_removing_off', orgId: 'o1', softwareName: 'Zoom' },
+      expected: 'Turns keep removing off for "Zoom" in this organization and cancels its queued automatic uninstalls.'
+        + ' The application is not taken off the Default Blocklist. Removals a person started are not stopped.',
+    },
+    {
+      name: 'manage_software_inventory stop_removal names the title (#14640)',
+      toolName: 'manage_software_inventory',
+      input: { action: 'stop_removal', orgId: 'o1', softwareName: 'Zoom' },
+      expected: 'Stops the running removals of "Zoom" in this organization: uninstalls no device has started are cancelled.'
+        + ' Nothing is reinstalled, and keep removing stays as it is.',
+    },
+    {
       // Approvals are partner-wide unless a ringId names one update ring
       // (upsertPatchApproval with ringId null, aiToolsFleet.ts).
       name: 'manage_patches approve without a ring names the partner-wide scope',
@@ -3551,14 +3597,14 @@ describe('buildImpactSummary (#5106)', () => {
       toolName: 'manage_patches',
       input: { action: 'defer', patchId: 'p1', deferUntil: '2026-12-01' },
       guardrailDescription: 'CVEs: get_vulnerability_report.',
-      expected: 'Defers the patch for every organization under the partner. Nothing installs now.',
+      expected: 'Defers the patch for every organization under the partner. Nothing installs now, and patch runs leave it out until the date (without one, until somebody decides).',
     },
     {
       name: 'manage_patches defer in one update ring',
       toolName: 'manage_patches',
       input: { action: 'defer', patchId: 'p1', ringId: 'r1' },
       guardrailDescription: 'CVEs: get_vulnerability_report.',
-      expected: 'Defers the patch in one update ring. Nothing installs now.',
+      expected: 'Defers the patch in one update ring. Nothing installs now, and patch runs leave it out until the date (without one, until somebody decides).',
     },
     {
       // The handler refuses setup_auto_approval unconditionally, so there is

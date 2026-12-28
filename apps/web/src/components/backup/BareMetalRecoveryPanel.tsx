@@ -5,6 +5,7 @@
 // Task 7.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
@@ -14,10 +15,12 @@ import {
   useUnattestedRestoreStepUp,
   type UnattestedRestoreExtras,
 } from './useUnattestedRestoreStepUp';
+import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
+import { EntityLink } from '../shared/EntityLink';
 
 type RecoveryIdentity = 'original' | 'new';
 
@@ -40,9 +43,11 @@ const TIMELINE_STATUSES: RecoveryStatus[] = [
 ];
 
 interface RecoverySnapshotOption {
+  coverageKind: string | null;
   id: string;
   deviceId: string | null;
   label: string | null;
+  deviceName: string | null;
   timestamp: string | null;
 }
 
@@ -64,6 +69,16 @@ interface CreatedRecovery extends RecoverySummary {
 
 const POLL_INTERVAL_MS = 10_000;
 
+const formatSnapshotTime = (timestamp: string) =>
+  formatDateTime(timestamp, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -79,8 +94,10 @@ function parseSnapshotOptions(payload: unknown): RecoverySnapshotOption[] {
     if (!isRecord(item) || typeof item.id !== 'string') continue;
     out.push({
       id: item.id,
+      coverageKind: toText(item.coverageKind),
       deviceId: toText(item.deviceId),
       label: toText(item.label),
+      deviceName: toText(item.deviceName) ?? toText(item.deviceHostname),
       timestamp: toText(item.createdAt) ?? toText(item.timestamp),
     });
   }
@@ -133,12 +150,15 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
 
   const orgQuery = useMemo(() => (orgId ? `orgId=${encodeURIComponent(orgId)}&` : ''), [orgId]);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Counts the loads and the created recoveries: a list read before the latest of them picks no recovery to follow.
+  const followed = useRef(0);
 
   const onUnauthorized = useCallback(() => {
     navigateTo(loginPathWithNext());
   }, []);
 
   const loadInitialData = useCallback(async () => {
+    const load = ++followed.current;
     setSnapshotsState('loading');
     try {
       const [snapshotsRes, recoveriesRes] = await Promise.all([
@@ -159,7 +179,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
         // failure reason, or just settle the timeline) even though the
         // polling effect below will never start a timer for it.
         const mostRecent = recoveries[0];
-        if (mostRecent) setActive(mostRecent);
+        if (mostRecent && load === followed.current) setActive(mostRecent);
       }
     } catch (err) {
       // Best-effort background load — the create form still renders, but the
@@ -190,20 +210,25 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       return;
     }
     stopPolling();
+    // False once another recovery is followed: a late answer of this one is not taken then.
+    let current = true;
     pollTimer.current = setInterval(() => {
       void (async () => {
         try {
           const res = await fetchWithAuth(`/backup/bmr/recoveries/${activeId}?${orgQuery.slice(0, -1)}`);
           if (!res.ok) return;
           const summary = parseRecoverySummary(await res.json().catch(() => null));
-          if (summary) setActive(summary);
+          if (summary && current) setActive(summary);
         } catch {
           // A transient poll failure just leaves the current status showing
           // until the next tick — no need to surface a toast for this.
         }
       })();
     }, POLL_INTERVAL_MS);
-    return stopPolling;
+    return () => {
+      current = false;
+      stopPolling();
+    };
   }, [activeId, activeStatus, orgQuery, stopPolling]);
 
   useEffect(() => stopPolling, [stopPolling]);
@@ -211,24 +236,29 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   // A backup without an integrity attestation is recovered only after the
   // operator confirms it (two-factor when enabled); the server asks for it.
   const unattestedStepUp = useUnattestedRestoreStepUp();
+  // The recovery code is a credential: the server may first ask for a second
+  // factor, confirmed once even when the integrity confirmation follows.
+  const secondFactor = useSecondFactorStepUp();
+  const { run: runWithSecondFactor } = secondFactor;
 
   const submitCreate = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     setCreateError(null);
     setCreateErrorReasons([]);
-    if (!selectedSnapshotId) {
+    if (!selectedSnapshotId || !snapshots.some((s) => s.id === selectedSnapshotId && !isIncomplete(s))) {
       setCreateError(t('bareMetalRecovery.selectSnapshotFirst'));
       return false;
     }
     setCreating(true);
     try {
-      const result = await runAction<CreatedRecovery>({
+      const outcome = await runWithSecondFactor((secondFactorGrant) => runAction<CreatedRecovery>({
         request: () =>
           fetchWithAuth(`/backup/bmr/recoveries?${orgQuery.slice(0, -1)}`, {
             method: 'POST',
-            body: JSON.stringify({ snapshotId: selectedSnapshotId, identity, ...extras }),
+            body: JSON.stringify({ snapshotId: selectedSnapshotId, identity, ...extras, ...(secondFactorGrant ? { secondFactorGrant } : {}) }),
           }),
         errorFallback: t('bareMetalRecovery.createFailed'),
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
+        suppressErrorToast: (status, code) =>
+          suppressUnattestedRestoreStepUpToast(status, code) || suppressSecondFactorStepUpToast(status, code),
         parseSuccess: (data) => {
           const summary = parseRecoverySummary(data);
           const code = isRecord(data) && typeof data.code === 'string' ? data.code : null;
@@ -236,7 +266,10 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
           return { ...summary, code };
         },
         onUnauthorized,
-      });
+      }));
+      if (!outcome.confirmed) return false;
+      const result = outcome.value;
+      followed.current += 1;
       setCreated(result);
       setActive(result);
       return true;
@@ -257,7 +290,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     } finally {
       setCreating(false);
     }
-  }, [selectedSnapshotId, identity, orgQuery, t, onUnauthorized]);
+  }, [snapshots, selectedSnapshotId, identity, orgQuery, t, onUnauthorized, runWithSecondFactor]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreate = useCallback(
@@ -276,12 +309,31 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       : active
         ? TIMELINE_STATUSES.indexOf(active.status)
         : -1;
+  // The name of a device as the list of snapshots gives it; a recovery carries only the id.
+  const deviceLabel = (deviceId: string | null, name?: string | null): string => {
+    const known = name ?? (deviceId ? snapshots.find((s) => s.deviceId === deviceId && s.deviceName)?.deviceName : null);
+    if (known) return known;
+    return deviceId
+      ? t('bareMetalRecovery.subject.unnamedDevice', { id: deviceId.slice(0, 8) })
+      : t('bareMetalRecovery.subject.deviceUnknown');
+  };
+  const snapshotTime = ({ snapshotId }: RecoverySummary): string => {
+    if (!snapshotId) return t('bareMetalRecovery.subject.noSnapshot');
+    const snapshot = snapshots.find((s) => s.id === snapshotId);
+    if (snapshot) return snapshot.timestamp ? formatSnapshotTime(snapshot.timestamp) : t('bareMetalRecovery.subject.timeUnknown');
+    if (snapshotsState === 'loading') return t('common:stateParts.loading');
+    return snapshotsState === 'error'
+      ? t('bareMetalRecovery.subject.listUnread')
+      : t('bareMetalRecovery.subject.notListed', { id: snapshotId.slice(0, 8) });
+  };
   const isFailedOrRefused = active?.status === 'failed' || active?.status === 'refused';
 
   return (
     <div className="space-y-4 rounded-lg border p-4" data-testid="bare-metal-recovery-panel">
       <div>
-        <h3 className="text-sm font-semibold">{t('bareMetalRecovery.title')}</h3>
+        <h3 className="text-sm font-semibold">
+          {t('bareMetalRecovery.title')}
+        </h3>
         <p className="text-xs text-muted-foreground">{t('bareMetalRecovery.description')}</p>
       </div>
 
@@ -299,17 +351,15 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             >
               <option value="">{t('bareMetalRecovery.selectSnapshotPlaceholder')}</option>
               {snapshots.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {(s.label ?? s.id) + (s.timestamp
-                    ? ` — ${formatDateTime(s.timestamp, {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                      })}`
-                    : '')}
+                <option key={s.id} value={s.id} disabled={isIncomplete(s)}
+                  data-testid={isIncomplete(s) ? 'bare-metal-incomplete-backup' : undefined}>
+                  {recoveryOptionLabel(
+                    t,
+                    s,
+                    [deviceLabel(s.deviceId, s.deviceName), s.label ?? s.id, s.timestamp && formatSnapshotTime(s.timestamp)]
+                      .filter(Boolean)
+                      .join(' — '),
+                  )}
                 </option>
               ))}
             </select>
@@ -347,6 +397,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             </label>
           </fieldset>
 
+          {secondFactor.prompt}
           {unattestedStepUp.prompt}
           {createError && (
             <div className="text-sm text-destructive" data-testid="bare-metal-recovery-create-error">
@@ -392,9 +443,22 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
 
       {active && (
         <div className="space-y-2" data-testid="bare-metal-recovery-status">
+          <div className="text-sm" data-testid="bare-metal-recovery-subject">
+            <p className="font-medium">{t('bareMetalRecovery.subject.title')}</p>
+            <p className="flex flex-wrap items-center gap-x-1 text-muted-foreground">
+              {t('bareMetalRecovery.subject.device')}:{' '}
+              {active.deviceId
+                ? <EntityLink kind="device" id={active.deviceId} name={deviceLabel(active.deviceId)} />
+                : t('bareMetalRecovery.subject.deviceUnknown')}
+            </p>
+            <p className="text-muted-foreground">
+              {t('bareMetalRecovery.subject.snapshot')}: {snapshotTime(active)}
+            </p>
+          </div>
+
           {active.overdue && (
             <div
-              className="flex items-center gap-2 rounded border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+              className="flex items-center gap-2 rounded border border-warning/40 bg-warning/15 px-3 py-2 text-sm text-warning-ink"
               data-testid="bare-metal-recovery-overdue-notice"
             >
               <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -407,8 +471,19 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
               className="flex items-center gap-2 rounded border border-muted bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
               data-testid="bare-metal-recovery-file-index-status"
             >
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-              <span>{t('bareMetalRecovery.fileIndexPreparing')}</span>
+              {active.fileIndexStatus === 'hydrating' ? (
+                <>
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <span>{t('bareMetalRecovery.fileIndexPreparing')}</span>
+                </>
+              ) : active.fileIndexStatus === 'failed' ? (
+                <>
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+                  <span>{t('bareMetalRecovery.fileIndexFailed')}</span>
+                </>
+              ) : (
+                <span>{t('bareMetalRecovery.fileIndexNotMade')}</span>
+              )}
             </div>
           )}
 

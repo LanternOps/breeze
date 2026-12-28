@@ -15,143 +15,98 @@
  * or AI-issued run) has no user authority to rehydrate and is left alone —
  * same scope as the existing `requester_inactive` check just above this one.
  *
- * The requester's membership and role grants are read through
- * `breeze_command_requester_authority` (migration 2026-12-09-100000), NOT
- * through `users` / `getUserPermissions`. On the heartbeat claim this runs on
- * the claim transaction under the AGENT's org-scoped context, which cannot see
- * a partner-level technician's `users` or `partner_users` row: a plain read
+ * The requester's membership and role grants are read through two SECURITY
+ * DEFINER resolvers (`loadRequesterScriptPermissions`), NOT through `users` /
+ * `getUserPermissions`. On the heartbeat claim this runs on the claim
+ * transaction under the AGENT's org-scoped context, which cannot see a
+ * partner-level technician's `users` or `partner_users` row: a plain read
  * found no requester and cancelled every technician's queued script, and
  * `getUserPermissions` escalates to a second pooled connection while the claim
- * still holds this one (#1105). The resolver answers on this connection and
- * returns only the facts; the grant / org / site evaluation below is the same
+ * still holds this one (#1105). The resolvers answer on this connection and
+ * return only the facts; the grant / org / site evaluation below is the same
  * app-layer code every request uses.
+ *
+ * The same rule is applied at ADMISSION (#13624, scriptRequesterAuthority.ts),
+ * so a run this check would cancel is refused before any row is written.
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { devices } from '../db/schema';
 import {
   registerCommandRevalidation,
   type ClaimCancelReason,
   type CommandRevalidationReader,
   type CommandRevalidationRow,
+  type RequesterOnDevice,
 } from './commandClaimEligibility';
 import { CommandTypes } from './commandTypes';
-import {
-  canAccessOrg,
-  canAccessSite,
-  hasPermission,
-  PERMISSIONS,
-  type Permission,
-  type UserPermissions,
-} from './permissions';
+import { loadRequesterScriptPermissions } from './scriptRequesterAuthority';
+import { canAccessOrg, canAccessSite, hasPermission, PERMISSIONS, type Permission } from './permissions';
 
-type AuthorityJson = {
-  scope?: unknown;
-  roleId?: unknown;
-  orgAccess?: unknown;
-  allowedOrgIds?: unknown;
-  allowedSiteIds?: unknown;
-  permissions?: unknown;
-};
+// The rule lives in scriptRequesterAuthority.ts, shared with the admission-time
+// check (#13624) so the two cannot drift.
+export { toRequesterPermissions } from './commandAuthorizationSubject';
 
-function listOrUndefined(value: unknown): string[] | undefined {
-  if (value === null || value === undefined) return undefined;
-  // A non-array value is passed through untouched so canAccessSite's
-  // malformed-allowlist handling fails it closed (#6790) instead of it being
-  // read as "unrestricted".
-  return value as string[];
-}
-
-function isGrant(value: unknown): value is Permission {
-  return !!value
-    && typeof value === 'object'
-    && typeof (value as Permission).resource === 'string'
-    && typeof (value as Permission).action === 'string';
+/**
+ * The device's org and site and what the requester holds there; null when the
+ * device row is gone. Read once per requester for the rows of one claim batch
+ * (they share one device), a failed read included: every row that needed it is
+ * held.
+ */
+function readRequesterOnDevice(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+  userId: string,
+): Promise<RequesterOnDevice | null> {
+  const read = async (): Promise<RequesterOnDevice | null> => {
+    const [device] = await reader
+      .select({ orgId: devices.orgId, siteId: devices.siteId })
+      .from(devices)
+      .where(eq(devices.id, row.deviceId))
+      .limit(1);
+    if (!device) return null;
+    // The same reader as the admission check (scriptRequesterAuthority.ts); the
+    // permission is the one the command type needs.
+    return { ...device, permissions: await loadRequesterScriptPermissions(reader, userId, device.orgId) };
+  };
+  const shared = row.requestersOnDevice;
+  if (!shared) return read();
+  let pending = shared.get(userId);
+  if (!pending) {
+    pending = read();
+    shared.set(userId, pending);
+  }
+  return pending;
 }
 
 /**
- * Shapes the resolver's JSON into the `UserPermissions` that
- * `getUserPermissions(userId, { orgId, partnerId: users.partner_id })` builds
- * (same axis precedence, grants, org-access and site allowlists). Anything
- * unrecognised returns null, which the caller cancels on.
+ * Re-derives, from live rows, whether the command's requester still holds
+ * `permission` for the device's org and site. Shared by every command type
+ * whose delivery re-checks its requester (scripts here; device actions and
+ * software installs in deviceActionCommandRevalidation.ts). A row with no
+ * requester is left alone.
  */
-export function toRequesterPermissions(raw: unknown, orgId: string): UserPermissions | null {
-  const value = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
-  if (!value || typeof value !== 'object') return null;
-  const authority = value as AuthorityJson;
-  if (typeof authority.roleId !== 'string' || !Array.isArray(authority.permissions)) return null;
+export async function revalidateRequesterPermission(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+  permission: Permission,
+): Promise<ClaimCancelReason | null> {
+  if (!row.createdBy) return null;
 
-  const permissions = authority.permissions
-    .filter(isGrant)
-    .map((p) => ({ resource: p.resource, action: p.action }));
-
-  if (authority.scope === 'organization') {
-    return {
-      permissions,
-      partnerId: null,
-      orgId,
-      roleId: authority.roleId,
-      scope: 'organization',
-      allowedSiteIds: listOrUndefined(authority.allowedSiteIds),
-    };
-  }
-
-  if (authority.scope === 'partner') {
-    const { orgAccess } = authority;
-    if (orgAccess !== 'all' && orgAccess !== 'selected' && orgAccess !== 'none') return null;
-    return {
-      permissions,
-      partnerId: null,
-      orgId,
-      roleId: authority.roleId,
-      scope: 'partner',
-      orgAccess,
-      allowedOrgIds: listOrUndefined(authority.allowedOrgIds),
-    };
-  }
+  const live = await readRequesterOnDevice(reader, row, row.createdBy);
+  if (!live?.permissions) return 'scope_changed';
+  const { orgId, siteId, permissions: perms } = live;
+  if (!hasPermission(perms, permission.resource, permission.action)) return 'scope_changed';
+  if (!canAccessOrg(perms, orgId)) return 'scope_changed';
+  if (!canAccessSite(perms, siteId)) return 'scope_changed';
 
   return null;
-}
-
-/**
- * Savepointed like `resolveRequesterActive` in commandClaimEligibility.ts, so a
- * failure leaves the claim transaction usable and the caller can hold the row.
- */
-async function readRequesterAuthority(
-  reader: CommandRevalidationReader,
-  userId: string,
-  orgId: string,
-): Promise<unknown> {
-  return reader.transaction(async (sp) => {
-    const rows = (await sp.execute(
-      sql`SELECT public.breeze_command_requester_authority(${userId}::uuid, ${orgId}::uuid) AS authority`,
-    )) as unknown as Array<{ authority: unknown }>;
-    return rows[0]?.authority ?? null;
-  });
 }
 
 export async function revalidateScriptCommandAuthority(
   reader: CommandRevalidationReader,
   row: CommandRevalidationRow,
 ): Promise<ClaimCancelReason | null> {
-  if (!row.createdBy) return null;
-
-  const [device] = await reader
-    .select({ orgId: devices.orgId, siteId: devices.siteId })
-    .from(devices)
-    .where(eq(devices.id, row.deviceId))
-    .limit(1);
-  if (!device) return 'scope_changed';
-
-  const perms = toRequesterPermissions(
-    await readRequesterAuthority(reader, row.createdBy, device.orgId),
-    device.orgId,
-  );
-  if (!perms) return 'scope_changed';
-  if (!hasPermission(perms, PERMISSIONS.SCRIPTS_EXECUTE.resource, PERMISSIONS.SCRIPTS_EXECUTE.action)) return 'scope_changed';
-  if (!canAccessOrg(perms, device.orgId)) return 'scope_changed';
-  if (!canAccessSite(perms, device.siteId)) return 'scope_changed';
-
-  return null;
+  return revalidateRequesterPermission(reader, row, PERMISSIONS.SCRIPTS_EXECUTE);
 }
 
 registerCommandRevalidation(CommandTypes.SCRIPT, revalidateScriptCommandAuthority);

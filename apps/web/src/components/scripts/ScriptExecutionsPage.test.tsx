@@ -1,7 +1,8 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import ScriptExecutionsPage from './ScriptExecutionsPage';
 import type { ScriptAdmissionResult } from '@breeze/shared';
+import { useAuthStore } from '../../stores/auth';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 
@@ -14,16 +15,20 @@ vi.mock('../../stores/auth', async (importOriginal) => {
 type MockExecuteModalProps = {
   onExecute: (scriptId: string, deviceIds: string[], parameters: Record<string, string | number | boolean>, runAs: 'system' | 'user') => Promise<ScriptAdmissionResult>;
   script: { id: string };
+  sites?: { name: string }[];
   initialDeviceIds?: string[];
   initialParameters?: Record<string, string | number | boolean>;
 };
 
+// The real window renders what `onExecute` throws.
+const onExecuteFailed = vi.hoisted(() => vi.fn());
 vi.mock('./ScriptExecutionModal', () => ({
-  default: ({ onExecute, script, initialDeviceIds, initialParameters }: MockExecuteModalProps) => (
+  default: ({ onExecute, script, sites, initialDeviceIds, initialParameters }: MockExecuteModalProps) => (
     <div>
+      <div data-testid="mock-sites">{(sites ?? []).map((site) => site.name).join(', ')}</div>
       <div data-testid="mock-initial-device-ids">{JSON.stringify(initialDeviceIds ?? null)}</div>
       <div data-testid="mock-initial-parameters">{JSON.stringify(initialParameters ?? null)}</div>
-      <button type="button" onClick={() => void onExecute(script.id, ['device-1'], {}, 'system')}>
+      <button type="button" onClick={() => { Promise.resolve(onExecute(script.id, ['device-1'], {}, 'system')).catch(onExecuteFailed); }}>
         Confirm Execute
       </button>
     </div>
@@ -65,7 +70,7 @@ const DETAIL_URL = `/scripts/executions/${EXECUTION_ID}`;
 function mockApi(detail: () => Response) {
   fetchWithAuthMock.mockImplementation(async (url: string) => {
     if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-    if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+    if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
     if (url === '/devices') return jsonResponse({ devices: [] });
     if (url === '/orgs/sites') return jsonResponse({ sites: [] });
     if (url === DETAIL_URL) return detail();
@@ -80,6 +85,8 @@ async function openDetails() {
   return screen.findByText('Execution Details');
 }
 
+beforeEach(() => useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never }));
+
 describe('ScriptExecutionsPage', () => {
   beforeEach(() => {
     mockApi(() =>
@@ -93,10 +100,8 @@ describe('ScriptExecutionsPage', () => {
     // The list row carries no stdout; without the follow-up fetch the modal is
     // permanently empty.
     expect(await screen.findByText('FULL STDOUT FROM DETAIL')).toBeInTheDocument();
-    // stderr renders in a collapsed section (its defaultOpen was computed from
-    // the stdout-less list row) — expand it and the fetched value is there too.
-    fireEvent.click(screen.getByText('Standard Error (stderr)'));
-    expect(await screen.findByText('DETAIL STDERR')).toBeInTheDocument();
+    // The sections are drawn once the record is there, so stderr is open.
+    expect(screen.getByText('DETAIL STDERR')).toBeInTheDocument();
     expect(fetchWithAuthMock.mock.calls.some(([url]) => url === DETAIL_URL)).toBe(true);
   });
 
@@ -124,14 +129,16 @@ describe('ScriptExecutionsPage', () => {
     expect(screen.getByText('Execution Details')).toBeInTheDocument();
     expect(screen.getByText('Script completed successfully')).toBeInTheDocument();
     expect(screen.getAllByText('alpha-01').length).toBeGreaterThan(0);
-    // No output is honest here — the detail record never arrived.
-    expect(screen.getAllByText('No output').length).toBeGreaterThan(0);
+    // The record never arrived, so the window cannot say there was no output.
+    expect(await screen.findByTestId('execution-output-error')).toBeInTheDocument();
+    expect(screen.queryByText('No output')).toBeNull();
+    expect(screen.queryByText('(empty)')).toBeNull();
   });
 
   it('keeps the modal usable when the detail fetch rejects outright', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/devices') return jsonResponse({ devices: [] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === DETAIL_URL) throw new Error('network down');
@@ -142,6 +149,7 @@ describe('ScriptExecutionsPage', () => {
 
     expect(screen.getByText('Execution Details')).toBeInTheDocument();
     expect(screen.getAllByText('alpha-01').length).toBeGreaterThan(0);
+    expect(await screen.findByTestId('execution-output-error')).toBeInTheDocument();
   });
 
   it('closes the details modal without leaving the fetched record on screen', async () => {
@@ -158,7 +166,7 @@ describe('ScriptExecutionsPage', () => {
     let executionListCalls = 0;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) {
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) {
         executionListCalls += 1;
         return jsonResponse({ executions: [listRow] });
       }
@@ -208,11 +216,38 @@ describe('ScriptExecutionsPage', () => {
     );
   });
 
+  it.each([
+    ['no answer came', () => { throw new TypeError('Failed to fetch'); }, 2],
+    ['a gateway answered', () => jsonResponse(null, 504), 2],
+    ['the start was refused', () => jsonResponse({ error: 'No' }, 400), 1],
+    ['it was never sent', () => { throw Object.assign(new Error('x'), { name: 'AuthThrottledError' }); }, 1],
+  ])('reads the list again only when it is not known whether the script started: %s', async (_name, answer, reads) => {
+    onExecuteFailed.mockClear();
+    let started = false;
+    let listReads = 0;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) {
+        listReads += 1;
+        return jsonResponse({ executions: started ? [{ ...listRow, id: 'execution-2', deviceHostname: 'started-anyway' }, listRow] : [listRow] });
+      }
+      if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+      if (init?.method === 'POST') { started = true; return answer(); }
+      return jsonResponse({}, 404);
+    });
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    fireEvent.click(await screen.findByText('Run Script'));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    await waitFor(() => expect(onExecuteFailed).toHaveBeenCalledTimes(1));
+    if (reads === 2) expect(await screen.findByText('started-anyway')).toBeInTheDocument();
+    expect(listReads).toBe(reads);
+  });
+
   it('does not refresh executions for a typed all-target rejection', async () => {
     let executionListCalls = 0;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) {
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) {
         executionListCalls += 1;
         return jsonResponse({ executions: [listRow] });
       }
@@ -245,7 +280,7 @@ describe('ScriptExecutionsPage post-run navigation (#4886 mirror)', () => {
     const { navigateTo } = await import('@/lib/navigation');
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
@@ -269,7 +304,7 @@ describe('ScriptExecutionsPage post-run navigation (#4886 mirror)', () => {
     vi.mocked(navigateTo).mockClear();
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
@@ -295,7 +330,7 @@ describe('ScriptExecutionsPage post-run navigation (#4886 mirror)', () => {
     const { navigateTo } = await import('@/lib/navigation');
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
@@ -328,5 +363,337 @@ describe('ScriptExecutionsPage back link (#7158 a11y)', () => {
       'href',
       `/scripts/${SCRIPT_ID}`,
     );
+  });
+});
+
+describe('ScriptExecutionsPage — the output in the details window', () => {
+  const detailCalls = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === DETAIL_URL).length;
+  const noOutputClaimed = () => {
+    expect(screen.queryByText('No output')).toBeNull();
+    expect(screen.queryByText('(empty)')).toBeNull();
+  };
+
+  it('says it is loading until the record is read, then "No output" for a finished run without any', async () => {
+    let answer!: (response: Response) => void;
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
+      if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+      if (url === DETAIL_URL) return new Promise<Response>((resolve) => { answer = resolve; });
+      return jsonResponse({}, 404);
+    });
+    await openDetails();
+    expect(screen.getByTestId('execution-output-loading')).toBeInTheDocument();
+    noOutputClaimed();
+
+    await act(async () => answer(jsonResponse({ ...listRow, stdout: null, stderr: null })));
+    expect(await screen.findByText('No output')).toBeInTheDocument();
+    expect(screen.queryByTestId('execution-output-loading')).toBeNull();
+  });
+
+  it('Retry reads the record again after a failed read', async () => {
+    let fail = true;
+    mockApi(() => (fail ? jsonResponse({ error: 'boom' }, 500) : jsonResponse({ ...listRow, stdout: 'SECOND TRY' })));
+    await openDetails();
+    const error = await screen.findByTestId('execution-output-error');
+    noOutputClaimed();
+
+    fail = false;
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('SECOND TRY')).toBeInTheDocument();
+    expect(screen.queryByTestId('execution-output-error')).toBeNull();
+    expect(detailCalls()).toBe(2);
+  });
+
+  it('a late answer for a run that was closed does not reach the run opened after it', async () => {
+    const other = { ...listRow, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', deviceHostname: 'bravo-02' };
+    const answers: Record<string, (response: Response) => void> = {};
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow, other] });
+      if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+      if (url.startsWith('/scripts/executions/')) return new Promise<Response>((resolve) => { answers[url] = resolve; });
+      return jsonResponse({}, 404);
+    });
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    fireEvent.click((await screen.findAllByTitle('View details'))[0]!);
+    await waitFor(() => expect(answers[DETAIL_URL]).toBeDefined());
+    fireEvent.click(screen.getByText('Close'));
+    fireEvent.click(screen.getAllByTitle('View details')[1]!);
+    await screen.findByText('Execution Details');
+
+    await act(async () => answers[DETAIL_URL]!(jsonResponse({ ...listRow, stdout: 'OF THE FIRST RUN' })));
+    expect(screen.getByTestId('execution-output-loading')).toBeInTheDocument();
+    expect(screen.queryByText('OF THE FIRST RUN')).toBeNull();
+  });
+
+  it('a late answer for a closed run leaves the output of the open run on screen', async () => {
+    const other = { ...listRow, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', deviceHostname: 'bravo-02' };
+    const answers: Record<string, (response: Response) => void> = {};
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow, other] });
+      if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+      if (url.startsWith('/scripts/executions/')) return new Promise<Response>((resolve) => { answers[url] = resolve; });
+      return jsonResponse({}, 404);
+    });
+    const otherUrl = `/scripts/executions/${other.id}`;
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    fireEvent.click((await screen.findAllByTitle('View details'))[0]!);
+    await waitFor(() => expect(answers[DETAIL_URL]).toBeDefined());
+    fireEvent.click(screen.getByText('Close'));
+    fireEvent.click(screen.getAllByTitle('View details')[1]!);
+    await waitFor(() => expect(answers[otherUrl]).toBeDefined());
+    await act(async () => answers[otherUrl]!(jsonResponse({ ...other, stdout: null })));
+    expect(screen.getByText('No output')).toBeInTheDocument();
+
+    await act(async () => answers[DETAIL_URL]!(jsonResponse({ ...listRow, stdout: 'OF THE FIRST RUN' })));
+    expect(screen.getByText('No output')).toBeInTheDocument();
+    expect(screen.queryByTestId('execution-output-loading')).toBeNull();
+  });
+
+  describe('a run that is still going when the window opens', () => {
+    beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each(['running', 'queued', 'pending', 'cancelling'])('%s: says so, and reads the output when the run ends', async (status) => {
+      let ended = false;
+      const row = () => (ended ? listRow : { ...listRow, status, duration: undefined, exitCode: undefined });
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+        if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [row()] });
+        if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+        if (url === DETAIL_URL) return jsonResponse({ ...row(), stdout: ended ? 'WRITTEN AT THE END' : null });
+        return jsonResponse({}, 404);
+      });
+      await openDetails();
+      expect(await screen.findByTestId('execution-output-waiting')).toBeInTheDocument();
+      noOutputClaimed();
+      expect(detailCalls()).toBe(1);
+
+      ended = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(await screen.findByText('WRITTEN AT THE END')).toBeInTheDocument();
+      expect(screen.queryByTestId('execution-output-waiting')).toBeNull();
+
+      // Finished and read: nothing asks again.
+      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      expect(detailCalls()).toBe(2);
+    });
+
+    const running = { ...listRow, status: 'running', duration: undefined, exitCode: undefined };
+
+    it('the first read, answered after the second, does not take the output away', async () => {
+      let ended = false;
+      const answers: Array<(response: Response) => void> = [];
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+        if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [ended ? listRow : running] });
+        if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+        if (url === DETAIL_URL) return new Promise<Response>((resolve) => { answers.push(resolve); });
+        return jsonResponse({}, 404);
+      });
+      await openDetails();
+      await waitFor(() => expect(answers).toHaveLength(1));
+      ended = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(answers).toHaveLength(2);
+      await act(async () => answers[1]!(jsonResponse({ ...listRow, stdout: 'WRITTEN AT THE END' })));
+      await act(async () => answers[0]!(jsonResponse({ ...running, stdout: null })));
+      expect(screen.getByText('WRITTEN AT THE END')).toBeInTheDocument();
+      expect(screen.queryByTestId('execution-output-waiting')).toBeNull();
+    });
+
+    it('a run that newer ones pushed off the list is still followed to its end', async () => {
+      let ended = false;
+      let listed = true;
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+        if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: listed ? [running] : [] });
+        if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+        if (url === DETAIL_URL) return jsonResponse(ended ? { ...listRow, stdout: 'WRITTEN AT THE END' } : { ...running, stdout: null });
+        return jsonResponse({}, 404);
+      });
+      await openDetails();
+      await screen.findByTestId('execution-output-waiting');
+      listed = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
+      ended = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(await screen.findByText('WRITTEN AT THE END')).toBeInTheDocument();
+    });
+  });
+});
+
+describe('ScriptExecutionsPage: the list updates by itself', () => {
+  let hidden = false;
+  let status = 'queued';
+  const listCalls = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const setHidden = (value: boolean) => act(async () => {
+    hidden = value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  beforeEach(() => {
+    hidden = false;
+    status = 'queued';
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'));
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) {
+        return jsonResponse({ executions: [{ id: 'e1', scriptId: SCRIPT_ID, scriptName: script.name, deviceId: 'd1', deviceHostname: 'alpha-01', status, startedAt: '2026-09-01T00:00:00.000Z' }] });
+      }
+      return jsonResponse({ sites: [] });
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const open = async () => {
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    await screen.findByText('alpha-01');
+    return listCalls();
+  };
+
+  it.each(['queued', 'pending'])('asks calmly while every unfinished run waits for its device (%s)', async (waiting) => {
+    status = waiting;
+    const first = await open();
+    await pass(10_000);
+    expect(listCalls()).toBe(first);
+    await pass(21_000);
+    expect(listCalls()).toBe(first + 1);
+
+    // The device came back: from here the list follows the run closely, and stops with it.
+    status = 'running';
+    await pass(30_000);
+    const running = listCalls();
+    await pass(4_100);
+    expect(listCalls()).toBeGreaterThanOrEqual(running + 2);
+    status = 'completed';
+    await pass(2_100);
+    const done = listCalls();
+    await pass(60_000);
+    expect(listCalls()).toBe(done);
+  });
+
+  it.each(['queued', 'running'])('stops while the tab is hidden, and reads at once when it is back (%s)', async (unfinished) => {
+    status = unfinished;
+    await open();
+    await setHidden(true);
+    const before = listCalls();
+    await pass(90_000);
+    expect(listCalls()).toBe(before);
+    await setHidden(false);
+    expect(listCalls()).toBe(before + 1);
+    await pass(31_000);
+    expect(listCalls()).toBeGreaterThan(before + 1);
+  });
+
+  describe('answers that arrive in another order than they were asked for', () => {
+    let answers: Array<(status: string) => Promise<void>>;
+    beforeEach(() => { answers = []; });
+    const holdLists = () => {
+      const usual = fetchWithAuthMock.getMockImplementation()!;
+      fetchWithAuthMock.mockImplementation((url: string, init?: never) => {
+        if (!url.startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return usual(url, init);
+        return new Promise<Response>((resolve) => {
+          answers.push((answer) => act(async () => {
+            if (answer === 'fails') return resolve(jsonResponse({ error: 'x' }, 500));
+            resolve(jsonResponse({ executions: [{ id: 'e1', scriptId: SCRIPT_ID, scriptName: script.name, deviceId: 'd1', deviceHostname: 'alpha-01', status: answer, startedAt: '2026-09-01T00:00:00.000Z' }] }));
+          }));
+        });
+      });
+    };
+    const shown = () => screen.getByText('alpha-01').closest('tr')!.textContent;
+
+    it('an older one never replaces a newer one, nor ends the polling', async () => {
+      status = 'running';
+      await open();
+      holdLists();
+      await pass(4_100);
+      expect(answers).toHaveLength(2);
+      await answers[1]!('running');
+      await answers[0]!('completed');
+      expect(shown()).toMatch(/Running/);
+      const before = listCalls();
+      await pass(2_100);
+      expect(listCalls()).toBeGreaterThan(before);
+    });
+
+    it('an older one that arrives first is shown, and the polling goes on until the newest has answered', async () => {
+      status = 'running';
+      await open();
+      holdLists();
+      await pass(4_100);
+      await answers[0]!('completed');
+      expect(shown()).toMatch(/Completed/);
+      await answers[1]!('fails');
+      expect(screen.getByText('Failed to fetch executions')).toBeInTheDocument();
+      const before = listCalls();
+      await pass(2_100);
+      expect(listCalls()).toBe(before + 1);
+      await answers.at(-1)!('completed');
+      const done = listCalls();
+      await pass(60_000);
+      expect(listCalls()).toBe(done);
+    });
+
+    it('the failure of an older one does not stay on screen beside the list of a newer one', async () => {
+      status = 'running';
+      await open();
+      holdLists();
+      await pass(4_100);
+      await answers[0]!('fails');
+      expect(screen.getByText('Failed to fetch executions')).toBeInTheDocument();
+      await answers[1]!('completed');
+      expect(shown()).toMatch(/Completed/);
+      expect(screen.queryByText('Failed to fetch executions')).toBeNull();
+    });
+  });
+
+  it('asks nothing when every run has ended, also when the tab comes back', async () => {
+    status = 'completed';
+    const first = await open();
+    await pass(60_000);
+    await setHidden(true);
+    await setHidden(false);
+    expect(listCalls()).toBe(first);
+  });
+});
+
+describe('running a script from its runs page', () => {
+  const withPermissions = (actions: string[]) =>
+    useAuthStore.setState({ user: { id: 'u1', permissions: actions.map((action) => ({ resource: 'scripts', action })) } as never });
+
+  it('offers only the sites of the organization of the script, and reads its status as the list does', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script: { ...script, status: undefined, orgId: 'org-a' } });
+      if (url.includes('/executions?')) return jsonResponse({ executions: [listRow] });
+      if (url.startsWith('/orgs/sites')) {
+        const own = new URL(url, 'http://x').searchParams.get('organizationId');
+        const rows = [{ id: 's1', orgId: 'org-a', name: 'Acme HQ' }, { id: 's2', orgId: 'org-b', name: 'Globex HQ' }].filter((site) => !own || site.orgId === own);
+        return jsonResponse({ data: rows, pagination: { page: 1, limit: 100, total: rows.length } });
+      }
+      return jsonResponse({}, 404);
+    });
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Script' }));
+    await waitFor(() => expect(screen.getByTestId('mock-sites')).toHaveTextContent('Acme HQ'));
+    expect(screen.getByTestId('mock-sites')).not.toHaveTextContent('Globex');
+    expect(screen.queryByText('Unknown')).toBeNull();
+    expect(screen.getByText('Active')).toBeInTheDocument();
+  });
+
+  it('offers no run without the right to run scripts', async () => {
+    withPermissions(['read']);
+    mockApi(() => jsonResponse(listRow));
+    await openDetails();
+    expect(screen.queryByRole('button', { name: 'Run Script' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /run again/i })).toBeNull();
   });
 });

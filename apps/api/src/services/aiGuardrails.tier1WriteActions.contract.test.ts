@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getAllRegisteredToolNames, getToolTier } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, getToolTier } from './aiTools';
 import { toolActionEnum } from './aiToolActions';
 import {
   checkGuardrails, isReadOnlyResolution, TIER1_NON_READONLY_TOOLS, TIER1_READ_ACTIONS,
@@ -17,7 +17,7 @@ import {
  * default to unclassified and fail CI, never to read.
  */
 
-const tier1Multiplexers = () => getAllRegisteredToolNames()
+const tier1Multiplexers = () => getAllRegisteredToolNamesIncludingHidden()
   .filter((n) => getToolTier(n) === 1 && !TIER1_NON_READONLY_TOOLS.has(n) && toolActionEnum(n) !== null)
   .sort();
 
@@ -54,5 +54,15 @@ describe('tier-1 multiplexers: every write action is escalated (spec 2026-09-23 
       return ro === expected ? [] : [`${tool}:${a} readOnly=${ro}, expected ${expected}`];
     }));
     expect(wrong).toEqual([]);
+  });
+});
+
+describe('manage_groups review_state (#13824 A5)', () => {
+  it('it is a Tier 1 read: declared as one, auto-executed, read-only to agents', () => {
+    expect(TIER1_READ_ACTIONS.manage_groups).toContain('review_state');
+    const check = checkGuardrails('manage_groups', { action: 'review_state', groupId: '0b9a1c2d-0000-4000-8000-000000000001' });
+    expect(check.tier).toBe(1);
+    expect(check.allowed).toBe(true);
+    expect(isReadOnlyResolution('manage_groups', check)).toBe(true);
   });
 });

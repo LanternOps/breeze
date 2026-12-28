@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import type { EdrDetectionStatus, EdrEndpointHealth, EdrSeverity } from '@breeze/shared';
 import { osPlatformFromName, parseVendorDate } from '../normalize';
 import type {
+  EdrDetectionFullUpdate,
   EdrDetectionRef,
-  EdrDetectionStatusUpdate,
   VendorEdrDetection,
   VendorEdrEndpoint,
   VendorEdrEndpointDetail,
@@ -236,7 +236,7 @@ export function toIncidentDetections(
 }
 
 /** The vendor's current verdict for a re-read ref, from the incident detail. */
-export function toStatusUpdate(ref: EdrDetectionRef, d: EmsiIncidentDetail): EdrDetectionStatusUpdate {
+export function toStatusUpdate(ref: EdrDetectionRef, d: EmsiIncidentDetail): EdrDetectionFullUpdate {
   const status = incidentStatus(d);
   const times = (d.detections ?? [])
     .map((x) => parseVendorDate(x.dateTime))

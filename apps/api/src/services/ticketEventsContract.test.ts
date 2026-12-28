@@ -154,7 +154,7 @@ vi.mock('../db/schema', () => ({
   devices: { id: 'id', orgId: 'orgId' },
   userNotifications: {},
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] }
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] }
 }));
 
 vi.mock('./userNotifications', () => ({ createNotification: hoisted.createNotificationMock }));

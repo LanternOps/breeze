@@ -11,8 +11,8 @@
  */
 
 import { db } from '../db';
-import { devices, deviceMetrics, deviceSessions, deviceBootMetrics, metricRollups } from '../db/schema';
-import { eq, and, desc, gte, inArray, SQL, sql } from 'drizzle-orm';
+import { devices, deviceSessions, deviceBootMetrics } from '../db/schema';
+import { eq, and, desc, gte, inArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { SITE_SCOPE_EMPTY_NOTE , runFrozenDeviceIds, deviceScopeCondition } from './aiToolsSiteScope';
@@ -22,11 +22,21 @@ import {
 } from './bootPerformance';
 import {
   normalizeStartupItems,
-  resolveStartupItem,
 } from './startupItems';
+import { resolveStartupItemForAi, startupItemErrorForAi, startupItemForAi } from './startupItemsForAi';
 import { aiExecuteCommand } from './aiDispatch';
 import { requestsLiveDeviceRead } from './aiLiveDeviceReads';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import {
+  analysisRollups,
+  fleetRollupsByDevice,
+  METRIC_READ_SOURCE,
+  openEndedTo,
+  recentRawSamples,
+  scopeOrgIds,
+  type RawDeviceMetricRow,
+  type TenantScope,
+} from './metricsStore';
 
 type AiToolTier = 1 | 2 | 3 | 4;
 type MetricPoint = {
@@ -39,14 +49,6 @@ type MetricPoint = {
   sampleCount?: number;
 };
 
-const PERFORMANCE_ROLLUP_METRICS = [
-  'cpu_percent',
-  'ram_percent',
-  'ram_used_mb',
-  'disk_percent',
-  'disk_used_gb',
-] as const;
-
 // Real rollup metric names written by services/metricRollups.ts's
 // DERIVED_METRIC_DEFS for `device_metrics` (see analytics.ts's metricRollups
 // table). Note: the task brief's `memory_percent` does not exist as a rollup
@@ -54,7 +56,6 @@ const PERFORMANCE_ROLLUP_METRICS = [
 // avoids a tool that would silently return zero rows for every "memory"
 // query.
 const FLEET_METRIC_NAME_VALUES = ['cpu_percent', 'ram_percent', 'disk_percent'] as const;
-type FleetMetricName = (typeof FLEET_METRIC_NAME_VALUES)[number];
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -154,66 +155,8 @@ function summarizeMetrics(metrics: MetricPoint[]) {
   };
 }
 
-function rollupWeightedAvg(metricName: (typeof PERFORMANCE_ROLLUP_METRICS)[number]) {
-  return sql<number>`
-    coalesce(
-      sum(${metricRollups.avgValue} * ${metricRollups.sampleCount})
-        filter (where ${metricRollups.metricName} = ${metricName})
-      / nullif(
-        sum(${metricRollups.sampleCount})
-          filter (where ${metricRollups.metricName} = ${metricName}),
-        0
-      ),
-      0
-    )
-  `;
-}
-
-function rollupSampleCountSql() {
-  return sql<number>`
-    greatest(
-      coalesce(max(${metricRollups.sampleCount}) filter (where ${metricRollups.metricName} = 'cpu_percent'), 0),
-      coalesce(max(${metricRollups.sampleCount}) filter (where ${metricRollups.metricName} = 'ram_percent'), 0),
-      coalesce(max(${metricRollups.sampleCount}) filter (where ${metricRollups.metricName} = 'disk_percent'), 0)
-    )
-  `;
-}
-
 function rollupBucketSeconds(aggregation: 'hourly' | 'daily'): 3600 | 86400 {
   return aggregation === 'hourly' ? 3600 : 86400;
-}
-
-async function queryMetricRollupsForAnalysis(
-  orgId: string,
-  deviceId: string,
-  since: Date,
-  aggregation: 'hourly' | 'daily'
-): Promise<MetricPoint[]> {
-  return db
-    .select({
-      timestamp: metricRollups.bucketStart,
-      cpuPercent: rollupWeightedAvg('cpu_percent'),
-      ramPercent: rollupWeightedAvg('ram_percent'),
-      ramUsedMb: rollupWeightedAvg('ram_used_mb'),
-      diskPercent: rollupWeightedAvg('disk_percent'),
-      diskUsedGb: rollupWeightedAvg('disk_used_gb'),
-      sampleCount: rollupSampleCountSql(),
-    })
-    .from(metricRollups)
-    .where(
-      and(
-        eq(metricRollups.orgId, orgId),
-        eq(metricRollups.deviceId, deviceId),
-        eq(metricRollups.sourceTable, 'device_metrics'),
-        eq(metricRollups.bucketSeconds, rollupBucketSeconds(aggregation)),
-        inArray(metricRollups.metricName, [...PERFORMANCE_ROLLUP_METRICS]),
-        sql`${metricRollups.sampleCount} > 0`,
-        gte(metricRollups.bucketStart, since)
-      )
-    )
-    .groupBy(metricRollups.bucketStart)
-    .orderBy(desc(metricRollups.bucketStart))
-    .limit(METRIC_WINDOW_ROW_CAP);
 }
 
 // #6745: analyze_metrics point paging + projection. The summary is computed
@@ -226,7 +169,7 @@ const METRIC_POINTS_MAX_LIMIT = 500;
 const METRIC_WINDOW_ROW_CAP = 500;
 
 type MetricSelector = 'cpu' | 'ram' | 'disk' | 'network' | 'all';
-type RawMetricRow = typeof deviceMetrics.$inferSelect;
+type RawMetricRow = RawDeviceMetricRow;
 // Per-metric raw columns. `all` keeps the headline percentages + bandwidth and
 // leaves the absolute ramUsedMb/diskUsedGb to the summary; the jsonb
 // interfaceStats/customMetrics columns and the cumulative byte/op counters are
@@ -320,8 +263,14 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
         ? input.metric as MetricSelector
         : 'all';
 
+      // The access check above resolved the device's org and site.
+      const deviceScope: TenantScope = { orgIds: [access.device.orgId], deviceIds: [deviceId] };
+      const window = { from: since, to: openEndedTo() };
       if (aggregation === 'hourly' || aggregation === 'daily') {
-        const rollupMetrics = await queryMetricRollupsForAnalysis(access.device.orgId, deviceId, since, aggregation);
+        const rollupMetrics = await analysisRollups(deviceScope, window, {
+          bucketSeconds: rollupBucketSeconds(aggregation),
+          limit: METRIC_WINDOW_ROW_CAP,
+        });
         if (rollupMetrics.length > 0) {
           const summary = summarizeMetrics(rollupMetrics);
           const buckets = rollupMetrics.map((metric) => ({
@@ -335,24 +284,14 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({
             summary,
             aggregation,
-            source: 'metric_rollups',
+            source: METRIC_READ_SOURCE.rollups,
             buckets: buckets.slice(0, limit),
             ...pointPageMeta(buckets.length, limit),
           }, (_, v) => typeof v === 'bigint' ? Number(v) : v);
         }
       }
 
-      const metrics = await db
-        .select()
-        .from(deviceMetrics)
-        .where(
-          and(
-            eq(deviceMetrics.deviceId, deviceId),
-            gte(deviceMetrics.timestamp, since)
-          )
-        )
-        .orderBy(desc(deviceMetrics.timestamp))
-        .limit(METRIC_WINDOW_ROW_CAP);
+      const metrics = await recentRawSamples(deviceScope, window, METRIC_WINDOW_ROW_CAP);
 
       if (metrics.length === 0) {
         return JSON.stringify({ message: 'No metrics found for the specified time range', deviceId, hoursBack });
@@ -376,7 +315,7 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
       return JSON.stringify({
         summary,
         aggregation,
-        source: 'device_metrics',
+        source: METRIC_READ_SOURCE.raw,
         buckets: buckets.slice(0, limit),
         ...pointPageMeta(buckets.length, limit),
       }, (_, v) => typeof v === 'bigint' ? Number(v) : v);
@@ -457,69 +396,23 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
         });
       }
 
-      const conditions: SQL[] = [
-        eq(metricRollups.metricName, metricName as FleetMetricName),
-        eq(metricRollups.sourceTable, 'device_metrics'),
-        eq(metricRollups.bucketSeconds, bucketSeconds),
-        gte(metricRollups.bucketStart, since),
-        sql`${metricRollups.sampleCount} > 0`,
-      ];
-      const orgCondition = orgId ? eq(metricRollups.orgId, orgId) : auth.orgCondition(metricRollups.orgId);
-      if (orgCondition) conditions.push(orgCondition);
-      // Site is an app-layer authz axis only (RLS does not cover it) — join
-      // devices and narrow by siteId for a site-restricted caller.
-      if (isSiteRestricted) conditions.push(inArray(devices.siteId, auth.allowedSiteIds!));
-      // W04 (#5715): the device-LESS analysis run's frozen set — it has no site
-      // axis, so the narrowing above does nothing for it.
+      // Site is an app-layer authz axis only (RLS does not cover it): the
+      // module narrows by the joined device's site. W04 (#5715): the
+      // device-LESS analysis run's frozen set has no site axis, so it is
+      // applied as a device restriction of its own.
+      const fleetOrgIds = await scopeOrgIds(auth, orgId);
       const frozenDeviceIds = runFrozenDeviceIds(auth);
-      if (frozenDeviceIds) conditions.push(inArray(devices.id, frozenDeviceIds));
-
-      // The per-device fold runs in Postgres, not here. Selecting raw rollup
-      // rows materialized (org devices) x (buckets in window) — a 168h window
-      // at the hourly tier is 168 rows PER DEVICE, and the 24h/5-minute tier
-      // is 288 — only to collapse them to one object per device in JS. The
-      // GROUP BY below returns exactly one row per device, and the ORDER BY /
-      // LIMIT means the ranked page never leaves the database either.
-      const perDeviceSubquery = db
-        .select({
-          deviceId: metricRollups.deviceId,
-          hostname: devices.hostname,
-          // Sample-count-weighted numerator; divided by totalSamples below.
-          weightedAvgSum: sql<number | string | null>`SUM(${metricRollups.avgValue} * ${metricRollups.sampleCount})`.as('weighted_avg_sum'),
-          totalSamples: sql<number | string | null>`SUM(${metricRollups.sampleCount})`.as('total_samples'),
-          maxValue: sql<number | string | null>`MAX(${metricRollups.maxValue})`.as('max_value'),
-          // Each device's PEAK per-bucket p95 — a MAX, not a re-aggregated
-          // percentile (see the caveat comment above this tool).
-          peakP95: sql<number | string | null>`MAX(${metricRollups.p95Value})`.as('peak_p95'),
-        })
-        .from(metricRollups)
-        .innerJoin(devices, eq(metricRollups.deviceId, devices.id))
-        .where(and(...conditions))
-        .groupBy(metricRollups.deviceId, devices.hostname)
-        .as('per_device');
-
-      const topRows = await db
-        .select()
-        .from(perDeviceSubquery)
-        // NULLS LAST, not the default: Postgres sorts NULL first under DESC,
-        // so a device with no p95 at all would otherwise head the
-        // worst-offenders list.
-        .orderBy(sql`${perDeviceSubquery.peakP95} DESC NULLS LAST`)
-        .limit(topN);
-
-      // Fleet summary over EVERY device in scope, not just the topN page —
-      // aggregated from the same grouped rows so it never materializes them.
-      const [fleetRow] = await db
-        .select({
-          deviceCount: sql<number | string>`COUNT(*)`,
-          weightedAvgSum: sql<number | string | null>`SUM(${perDeviceSubquery.weightedAvgSum})`,
-          totalSamples: sql<number | string | null>`SUM(${perDeviceSubquery.totalSamples})`,
-          maxValue: sql<number | string | null>`MAX(${perDeviceSubquery.maxValue})`,
-          // AVG of the per-device peaks — the documented approximation, not a
-          // fleet-wide percentile.
-          avgPeakP95: sql<number | string | null>`AVG(${perDeviceSubquery.peakP95})`,
-        })
-        .from(perDeviceSubquery);
+      const { topRows, fleetRow } = fleetOrgIds.length === 0
+        ? { topRows: [], fleetRow: undefined }
+        : await fleetRollupsByDevice(
+            {
+              orgIds: fleetOrgIds,
+              ...(isSiteRestricted ? { siteIds: auth.allowedSiteIds! } : {}),
+              ...(frozenDeviceIds ? { deviceIds: frozenDeviceIds } : {}),
+            },
+            { from: since, to: openEndedTo() },
+            { metricName, bucketSeconds, topN },
+          );
 
       const perDevice = topRows.map((row) => {
         const totalSamples = toNumber(row.totalSamples) ?? 0;
@@ -891,7 +784,7 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
           deviceId: { type: 'string', description: 'The device UUID' },
           bootsBack: { type: 'number', description: 'Number of recent boots to analyze (default: 10, max: 30)' },
           triggerCollection: { type: 'boolean', description: 'If true and device is online, trigger fresh collection before analysis (default: false)' },
-          includePaths: { type: 'boolean', description: 'Include each top startup item\'s command path (default: false; itemId is enough for manage_startup_items)' },
+          includePaths: { type: 'boolean', description: 'Include each top startup item\'s program path, without arguments (default: false; manage_startup_items needs it when two items share a name)' },
         },
         required: ['deviceId']
       }
@@ -1008,16 +901,16 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
           startupItemsNotShown: Math.max(0, allStartupItems.length - topImpactItems.length),
           // #6745: command paths are the bulk of each row and manage_startup_items
           // resolves by itemId, so they are opt-in.
-          topImpactItems: topImpactItems.map(item => ({
-            itemId: item.itemId,
-            name: item.name,
-            type: item.type,
-            ...(includePaths ? { path: item.path } : {}),
-            enabled: item.enabled,
-            impactScore: Number(item.impactScore.toFixed(1)),
-            cpuTimeMs: item.cpuTimeMs,
-            diskIoMB: Number((item.diskIoBytes / 1048576).toFixed(2)),
-          })),
+          topImpactItems: topImpactItems.map(item => {
+            const { path, ...shown } = startupItemForAi(device.orgId, item);
+            return {
+              ...shown,
+              ...(includePaths ? { path } : {}),
+              impactScore: Number(item.impactScore.toFixed(1)),
+              cpuTimeMs: item.cpuTimeMs,
+              diskIoMB: Number((item.diskIoBytes / 1048576).toFixed(2)),
+            };
+          }),
         },
         recommendations,
         ...(collectionFailed ? { collectionWarning: 'Fresh data collection was requested but failed. The data shown may be stale.' } : {}),
@@ -1042,9 +935,9 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
         properties: {
           deviceId: { type: 'string', description: 'The device UUID' },
           itemName: { type: 'string', description: 'The exact name of the startup item to manage' },
-          itemId: { type: 'string', description: 'Stable startup item identifier. Preferred when item names are duplicated.' },
-          itemType: { type: 'string', description: 'Optional startup item type to disambiguate name collisions.' },
-          itemPath: { type: 'string', description: 'Optional startup item path to disambiguate name collisions.' },
+          itemId: { type: 'string', description: 'The item\'s itemId from analyze_boot_performance. Checked against itemName, itemType and itemPath.' },
+          itemType: { type: 'string', description: 'Startup item type. Needed when two items share a name.' },
+          itemPath: { type: 'string', description: 'Program path as shown. Needed when two items share a name and type; empty, with the itemId, for one shown without a path.' },
           action: { type: 'string', enum: ['disable', 'enable'], description: 'Action to perform' },
           reason: { type: 'string', description: 'Justification for this change' }
         },
@@ -1077,32 +970,21 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
       }
 
       const allItems = normalizeStartupItems(Array.isArray(latestBoot.startupItems) ? latestBoot.startupItems : []);
-      const match = resolveStartupItem(allItems, { itemId, itemName, itemType, itemPath });
+      const match = resolveStartupItemForAi(device.orgId, allItems, { itemId, itemName, itemType, itemPath });
       if (!match.item) {
         if (match.candidates && match.candidates.length > 1) {
           return JSON.stringify({
-            error: `Startup item selector for "${itemName}" is ambiguous. Provide itemId or itemType+itemPath.`,
-            candidates: match.candidates.slice(0, 20).map(i => ({
-              itemId: i.itemId,
-              name: i.name,
-              type: i.type,
-              path: i.path,
-              enabled: i.enabled,
-            })),
+            error: `"${itemName}": ${match.error}`,
+            candidates: match.candidates.slice(0, 20).map(i => startupItemForAi(device.orgId, i)),
           });
         }
         return JSON.stringify({
-          error: `Startup item "${itemName}" not found.`,
-          availableItems: allItems.slice(0, 20).map(i => ({
-            itemId: i.itemId,
-            name: i.name,
-            type: i.type,
-            path: i.path,
-            enabled: i.enabled,
-          })),
+          error: match.error === 'Startup item not found.' ? `Startup item "${itemName}" not found.` : match.error,
+          availableItems: allItems.slice(0, 20).map(i => startupItemForAi(device.orgId, i)),
         });
       }
       const item = match.item;
+      const shown = startupItemForAi(device.orgId, item);
 
       if (action === 'disable' && !item.enabled) {
         return JSON.stringify({ error: `Startup item "${itemName}" is already disabled.` });
@@ -1126,8 +1008,11 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
       );
 
       if (result.status !== 'completed') {
+        const reported = startupItemErrorForAi(item, result.error || 'unknown error');
         return JSON.stringify({
-          error: `Failed to ${action} startup item "${itemName}": ${result.error || 'unknown error'}`,
+          error: reported === null
+            ? `Failed to ${action} startup item "${itemName}". The device's message repeats the item's command, so it is left out.`
+            : `Failed to ${action} startup item "${itemName}": ${reported}`,
           device: { hostname: device.hostname, osType: device.osType },
         });
       }
@@ -1137,10 +1022,10 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
         message: `Startup item "${itemName}" ${action}d successfully.`,
         device: { hostname: device.hostname, osType: device.osType },
         item: {
-          itemId: item.itemId,
-          name: item.name,
-          type: item.type,
-          path: item.path,
+          itemId: shown.itemId,
+          name: shown.name,
+          type: shown.type,
+          path: shown.path,
           previouslyEnabled: item.enabled,
           newState: action === 'enable',
         },

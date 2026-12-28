@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint } from './backupSeedProtection';
 /**
  * Stored bytes for backup snapshots — what "Storage Used", Storage by
  * Provider, the storage trend and the AI backup summaries report (#9631).
@@ -55,6 +56,7 @@ function storedSnapshotRows(where: SQL | undefined, dayFrom?: Date) {
   return db
     .select({
       configId: backupSnapshots.configId,
+      privateCheckpoint: isPrivateCheckpoint().as('private_checkpoint'),
       day: day.as('day'),
       storedBytes: sql<number>`(case
         when row_number() over (
@@ -80,7 +82,7 @@ export async function sumStoredSnapshotBytes(
   const [row] = await db
     .select({
       totalBytes: sql<string>`coalesce(sum(${rows.storedBytes}), 0)::bigint`,
-      count: sql<number>`count(*)::int`,
+      count: sql<number>`count(*) filter (where not ${rows.privateCheckpoint})::int`,
     })
     .from(rows);
   // sum() over bigint comes back from the driver as a string.
@@ -99,7 +101,7 @@ export async function sumStoredSnapshotBytesByProvider(
     .select({
       provider: backupConfigs.provider,
       bytes: sql<string>`coalesce(sum(${rows.storedBytes}), 0)::bigint`,
-      snapshots: sql<number>`count(*)::int`,
+      snapshots: sql<number>`count(*) filter (where not ${rows.privateCheckpoint})::int`,
     })
     .from(rows)
     .leftJoin(backupConfigs, eq(rows.configId, backupConfigs.id))

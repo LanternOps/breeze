@@ -1,4 +1,5 @@
 import { Job, Worker } from 'bullmq';
+import { ticketReplyHoldErrorCode } from '../services/ticketReply/releaseErrorCode';
 import {
   isWispWatchableOpKey,
   parseSweepTriggerKey,
@@ -15,6 +16,9 @@ import { approvalRequests } from '../db/schema/approvals';
 import { devices } from '../db/schema/devices';
 import { organizationUsers } from '../db/schema/users';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
+import { ACTION_INTENTS_QUEUE_NAME } from './actionIntentsQueue';
+import { isToolMaturityHidden, toolMaturityFeature } from '../services/aiToolEnvGates';
 import { captureException } from '../services/sentry';
 import {
   claimTaskLinkedIntentForDispatch,
@@ -138,7 +142,6 @@ import { releaseArgumentsForStoredIntent } from './intentReleaseLegacyArgs';
  * without calling `executeTool` a second time.
  */
 
-const ACTION_INTENTS_QUEUE_NAME = 'action-intents';
 // MAX_RESULT_BYTES (spec §5 step 4) is imported from secretBearingTools.ts,
 // shared with the inline (chat-session) completion path in aiAgentSdk.ts, so
 // the two paths that persist to the same action_intents.result column
@@ -1002,6 +1005,9 @@ const USER_OWNED_RELEASE_ACTIONS: ReadonlySet<string> = new Set([
   'manage_tickets:log_time_entry',
   // deployments.created_by (db/schema/deployments.ts) — tier 3 supervised.
   'manage_deployments:create',
+  // device_groups.created_by (db/schema/devices.ts, #13184 W1a) — tier 3
+  // supervised.
+  'manage_groups:create',
   // patch_jobs.created_by (db/schema/patches.ts) — tier 3 supervised. The
   // prod failure in #6200.
   'manage_patches:install',
@@ -1043,9 +1049,10 @@ const USER_OWNED_RELEASE_ACTIONS: ReadonlySet<string> = new Set([
   // cis_remediation_actions.approved_by / .requested_by
   // (db/schema/cisBenchmark.ts) — apply_cis_remediation is a whole-tool
   // TIER3_SUPERVISED_TOOLS member. It has no dispatch multiplexing, but its
-  // OWN input_schema still accepts an `action` field ('apply'/'rollback',
-  // defaulting to 'apply' when omitted) that the worker's release key is
-  // keyed on regardless of dispatch — all three forms reach the same write.
+  // input accepts an `action` field ('apply' when omitted) that the worker's
+  // release key is keyed on regardless of dispatch. `rollback` is refused by the
+  // handler before the write (#15501); its key stays so that an approval filed
+  // before that still runs as its approver and ends in that refusal.
   'apply_cis_remediation:',
   'apply_cis_remediation:apply',
   'apply_cis_remediation:rollback',
@@ -1584,6 +1591,17 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
     return;
   }
   let { auth } = revalidation;
+
+  // Feature maturity registry: the tool's feature was hidden after the approval (or the
+  // preview list changed). Refuse terminally before any dispatch path (executeTool, the
+  // headless providers, a tenant executor), never retry, and log why server-side.
+  if (isToolMaturityHidden(intent.actionName)) {
+    console.warn(
+      `[featureMaturity] refused released intent ${intent.id} (${intent.actionName}): ${toolMaturityFeature(intent.actionName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`,
+    );
+    await failIntent(intent, 'tool_unavailable', { details: { actionName: intent.actionName } });
+    return;
+  }
 
   // W5 PR C (#5220, Decision 8): an INVOKED-FLOW intent (a chat Tier-3
   // `flow__<slug>` call) starts a flow run with the APPROVER as its
@@ -2188,14 +2206,16 @@ export async function completeReleasedIntent(intent: ActionIntent, outcome: Rele
     // #5205 W04 (#5209): the operation row records the outcome BEFORE the CAS
     // is attempted, so a lost race cannot discard it (baseline §4).
     await persistTaskOperationOutcome(intent, storedResult, true);
+    // W07 (#4176, W00 C9): a held AI reply records its hold code.
+    const returnedErrorCode = ticketReplyHoldErrorCode(intent.actionName, storedResult) ?? 'tool_returned_error';
     const failed = await terminalizeIntent(intent, 'failed', {
       executedAt: returnedErrorExecutedAt(wispDispatch),
-      errorCode: 'tool_returned_error',
+      errorCode: returnedErrorCode,
       result: storedResult,
       wispDispatch,
     });
     if (failed) {
-      auditReleaseFailure(intent, 'tool_returned_error', { returnedError: true });
+      auditReleaseFailure(intent, returnedErrorCode, { returnedError: true });
     } else {
       // Lost the CAS after the tool ran — the side effect happened; surface it.
       // The operation row above already holds the result, so this is now a
@@ -2857,6 +2877,7 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
   // troubleshooting run is a Wisp specialist) settles a run this misses.
   if (INTENT_FINAL_EVENTS.has(data.eventType)) {
     await settleRunAfterFinalStep(data.intentId);
+    await postTicketWorkResultAfterFinalStep(data.intentId);
   }
 
   if (
@@ -3099,6 +3120,30 @@ async function settleRunAfterFinalStep(intentId: string): Promise<void> {
 }
 
 /**
+ * AI-run helpdesk loop W04 (#4176): a ticket_work run's result note, once its
+ * last card is final. The final-step outbox event is written with the step's
+ * own state change, so this runs after the step committed; a
+ * no-op for every other intent and while any of the run's cards is open.
+ * Best effort, never allowed to fail the job (the card already settled, and a
+ * retried job would re-run the requester notification): a failure is
+ * reported to Sentry, and the run's finish hook also attempts the note for
+ * cards that settled before the run ended. The note's (run, purpose) key
+ * makes any repeat a no-op. Lazy, like the settle above.
+ */
+async function postTicketWorkResultAfterFinalStep(intentId: string): Promise<void> {
+  try {
+    const { logTicketWorkNoteSkip, postTicketWorkResultNote } = await import('../services/aiAgents/ticketWorkNotes');
+    const post = await runOutsideDbContext(() => postTicketWorkResultNote(intentId));
+    if (post.reason !== 'not_ticket_work') logTicketWorkNoteSkip('result', { intentId }, post);
+  } catch (err) {
+    console.error(`[IntentReleaseWorker] ticket_work result note for intent ${intentId} failed:`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+      op: 'aiAgents.ticketWorkNotes.result', intentId,
+    });
+  }
+}
+
+/**
  * #4156 — `PolicyDecisionTransientError` is rethrown from the `intent_created`
  * branch precisely so BullMQ redelivers it (ACTION_INTENT_JOB_ATTEMPTS with
  * exponential backoff, set by the publisher). Its intermediate attempts are an
@@ -3151,6 +3196,7 @@ function createWorker(): Worker<IntentReleaseJobData> {
     },
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       // Unlike the reapers (concurrency: 1 — cheap, purely-DB sweeps), this
       // worker's executeTool step can block on slow external calls (M365/
       // Google APIs, agent command round-trips, ticketing systems). Modest

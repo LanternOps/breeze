@@ -25,6 +25,7 @@ import {
   type PlannedSupersede,
   type UnassignedAnomalyRow,
 } from './metricAnomalyEpisodePlanner';
+import { processSnapshotNearest } from './metricsStore';
 import { captureException } from './sentry';
 
 /**
@@ -118,42 +119,15 @@ function minCleanBucketsSql(
 }
 
 /**
- * One device_process_samples row nearest the bucket midpoint within
- * [anchor − 5 min, anchor + 10 min], reduced to the top 3 processes by the
- * target's `dimension` (spec §9). Used as a LATERAL over `e` (episode) and
+ * The attribution snapshot (spec §9), used as a LATERAL over `e` (episode) and
  * `t` (target row carrying `dimension`).
  */
 function processSnapshotSql(anchorColumn: 'e.first_seen_at' | 'e.peak_at'): SQL {
-  const anchorTz = sql.raw(`(${anchorColumn} AT TIME ZONE 'UTC')`);
-  return sql`
-    SELECT jsonb_build_object(
-      'sampledAt', to_char(s."timestamp" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-      'dimension', t.dimension,
-      'processes', COALESCE((
-        SELECT jsonb_agg(
-          jsonb_build_object(
-            'name', picked.value ->> 'name',
-            'pid', (picked.value ->> 'pid')::numeric::integer,
-            'value', (picked.value ->> t.dimension)::double precision
-          )
-          ORDER BY (picked.value ->> t.dimension)::double precision DESC
-        )
-        FROM (
-          SELECT proc.value
-          FROM jsonb_array_elements(s.top_processes) AS proc(value)
-          WHERE jsonb_typeof(proc.value -> t.dimension) = 'number'
-          ORDER BY (proc.value ->> t.dimension)::double precision DESC
-          LIMIT 3
-        ) picked
-      ), '[]'::jsonb)
-    ) AS snap
-    FROM device_process_samples s
-    WHERE s.device_id = e.device_id
-      AND s."timestamp" >= ${anchorTz} - interval '5 minutes'
-      AND s."timestamp" <= ${anchorTz} + interval '10 minutes'
-    ORDER BY abs(extract(epoch FROM (s."timestamp" - (${anchorTz} + interval '150 seconds'))))
-    LIMIT 1
-  `;
+  return processSnapshotNearest({
+    deviceId: sql.raw('e.device_id'),
+    anchor: sql.raw(anchorColumn),
+    dimension: sql.raw('t.dimension'),
+  });
 }
 
 /**

@@ -17,6 +17,7 @@
     "description": "Osserva una condizione, rispondi sul dispositivo, notifica ed esegui l'escalation quando continua a verificarsi.",
     "new": "Nuovo monitor",
     "empty": "Ancora nessun monitor.",
+    "emptyDescription": "Crea un monitor per controllare una condizione sui tuoi dispositivi e generare un avviso quando si verifica.",
     "columns": {
       "name": "Nome",
       "kind": "Tipo",
@@ -26,22 +27,62 @@
       "owner": "Responsabile"
     },
     "allOrgs": "Tutte le org",
-    "policiesCount_one": "{{count}} criterio",
-    "policiesCount_other": "{{count}} criteri",
+    "policiesCount_one": "{{count}} criterio di configurazione",
+    "policiesCount_other": "{{count}} criteri di configurazione",
+    "policiesTitle": "Criteri di configurazione con “{{name}}”",
+    "policiesHidden": "Non elencati qui: {{total}}",
     "notDeployed": "Non distribuito",
     "toggleEnabled": "Abilitato: {{name}}",
+    "switchedOn": "Monitor {{name}} abilitato",
+    "switchedOff": "Monitor {{name}} disabilitato",
+    "deleted": "Monitor {{name}} eliminato",
     "errors": {
       "fetch": "Impossibile caricare i monitor",
       "delete": "Impossibile eliminare il monitor",
       "toggle": "Impossibile aggiornare il monitor"
     },
     "deleteConfirm": "Eliminare il monitor {{name}}? Verranno rimosse anche la relativa regola di avviso e l'automazione di risposta.",
+    "bulk": {
+      "codeNotFound": "Non esiste più o non è accessibile",
+      "codeOwnershipForbidden": "Il tuo accesso non consente di modificarlo",
+      "codeHasDependents": "Ancora in uso",
+      "codeValidationFailed": "Le impostazioni salvate non sono più valide",
+      "deleteConfirm": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
+      "deleteConfirm_one": "Eliminare {{formatted}} monitor? Vengono rimosse anche la regola di avviso e l'automazione di risposta.",
+      "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
+      "disableTitle_one": "Disattivare questo monitor?",
+      "disableTitle_other": "Disattivare {{formatted}} monitor?",
+      "disableMessage": "Un monitor disattivato non genera avvisi finché non viene riattivato.",
+      "attached_one": "{{formatted}} di questi è associato a criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+      "attached_other": "{{formatted}} di questi sono associati a criteri di configurazione: i loro avvisi si interrompono sui dispositivi di quei criteri.",
+      "disableTitle": "Disattivare {{formatted}} monitor?",
+      "attached": "{{formatted}} di questi sono associati a criteri di configurazione: i loro avvisi si interrompono sui dispositivi di quei criteri."
+    },
     "builtIn": "Integrato",
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
       "title": "Consigliati",
-      "description": "Associa i monitor integrati a una policy."
-    }
+      "description": "Collega i monitor integrati a un criterio di configurazione."
+    },
+    "attachedOne_one": "È associato a {{formatted}} criterio di configurazione: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
+    "attachedOne_other": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+    "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
+    "attachedOne": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri."
+  },
+  "monitorFilters": {
+    "searchScope": "Cerca monitor per nome, tipo, gravità, distribuzione o responsabile",
+    "disabled": "Disabilitato",
+    "notHere": "L’elenco dei monitor non può essere filtrato in base a questo",
+    "ownerNotKnown": "Organizzazione sconosciuta",
+    "leftEnabled": "{{name}} ora è abilitato e non corrisponde più al filtro",
+    "leftDisabled": "{{name}} ora è disabilitato e non corrisponde più al filtro",
+    "noOrgNames": "I nomi delle organizzazioni non sono disponibili, quindi la ricerca non trova un monitor in base alla sua organizzazione.",
+    "attachesHidden_one": "Collega {{formatted}} monitor, nascosto dal filtro.",
+    "attachesHidden_other": "Collega {{formatted}} monitor, tutti nascosti dal filtro.",
+    "attachesHidden": "Collega {{formatted}} monitor, tutti nascosti dal filtro.",
+    "attachesSomeHidden_one": "Collega {{total}} monitor, di cui {{formatted}} nascosto dal filtro.",
+    "attachesSomeHidden_other": "Collega {{total}} monitor, di cui {{formatted}} nascosti dal filtro.",
+    "attachesSomeHidden": "Collega {{total}} monitor, di cui {{formatted}} nascosti dal filtro."
   },
   "lifecycle": {
     "autoResolveOn": "Attivo",
@@ -78,7 +119,8 @@
     "errors": {
       "load": "Impossibile caricare i valori predefiniti del ciclo di vita.",
       "save": "Impossibile salvare i valori predefiniti del ciclo di vita."
-    }
+    },
+    "readOnlyOrg": "Non hai l’autorizzazione per modificare questi valori predefiniti."
   },
   "editor": {
     "attachedToPolicy": "Monitor creato e collegato alla policy",
@@ -111,6 +153,7 @@
       "settings": "Impostazioni",
       "activity": "Attività"
     },
+    "kindFixed": "Il tipo viene impostato alla creazione del monitor. Per controllare altro, crea un nuovo monitor.",
     "fields": {
       "match": "Corrispondenza",
       "name": "Nome",
@@ -146,8 +189,7 @@
       "create": "Crea monitor",
       "test": "Prova su un dispositivo",
       "deploy": "Distribuisci a…",
-      "delete": "Elimina",
-      "backToMonitors": "Torna ai monitor"
+      "delete": "Elimina"
     },
     "errors": {
       "load": "Impossibile caricare il monitor",
@@ -157,13 +199,14 @@
       "generic": "Qualcosa è andato storto",
       "invalidCondition": "Alcuni valori della condizione mancano o sono fuori intervallo. Non è stato salvato nulla.",
       "invalidResponses": "Alcune impostazioni di risposta mancano o sono fuori intervallo. Non è stato salvato nulla.",
-      "restartServiceRequiresName": "Il riavvio del servizio richiede un nome di servizio."
+      "restartServiceRequiresName": "Il riavvio del servizio richiede un nome di servizio.",
+      "attachments": "Impossibile aggiornare l'elenco dei criteri."
     },
     "saved": "Monitor salvato",
     "deleted": "Monitor eliminato",
     "detached": "Monitor scollegato",
     "loading": "Caricamento monitor…",
-    "noAttachments": "Non ancora distribuito in nessun criterio.",
+    "noAttachments": "Non ancora collegato a nessun criterio di configurazione.",
     "testResult": {
       "triggered": "Condizione soddisfatta su {{device}}",
       "notTriggered": "Condizione non soddisfatta su {{device}}"
@@ -185,7 +228,8 @@
       "orgRule": "Regola dell’organizzazione: {{name}}",
       "partnerDefault": "Impostazione predefinita del partner: {{name}}",
       "orgDefault": "Impostazione predefinita dell’organizzazione: {{name}}",
-      "noRow": "Nessuna riga di consegna configurata.",
+      "everythingElse": "Tutto il resto",
+      "inboxOnly": "Solo posta in arrivo",
       "monitorOverride": "Impostazione propria del monitor",
       "escalation": "Escalation tramite {{name}}",
       "withoutSite": "Nessuna sede selezionata; le regole specifiche della sede sono escluse.",
@@ -197,7 +241,8 @@
       "sitesFailed": "Impossibile caricare le sedi.",
       "manage": "Gestisci la consegna",
       "draft": "L’anteprima usa i valori attuali dell’editor.",
-      "skipped": "Ignorato {{id}}: {{reason}}",
+      "skipped": "Ignorato {{name}}: {{reason}}",
+      "skippedUnknown": "Ignorato un canale non presente in questo elenco: {{reason}}",
       "skipReasons": {
         "disabled": "disabilitato",
         "unavailable": "non disponibile"
@@ -236,6 +281,19 @@
       "replaceCustom": "Sostituisci",
       "invalid": "Uno dei valori della condizione di ripristino non è valido.",
       "customUnusable": "Questa condizione non può essere valutata, quindi gli avvisi di questo monitor non si risolveranno automaticamente. Sostituiscila per correggere il problema."
+    },
+    "load": {
+      "notFound": "Questo monitor non è stato trovato. Potrebbe essere stato eliminato.",
+      "noAccess": "Non hai accesso a questo monitor.",
+      "reloadFailed": "Impossibile ricaricare il monitor. Le tue modifiche sono ancora nel modulo."
+    },
+    "pickers": {
+      "scriptsFailed": "Impossibile caricare gli script.",
+      "softwareFailed": "Impossibile caricare i titoli software.",
+      "aiAgentsFailed": "Impossibile caricare gli agenti IA.",
+      "testDevicesFailed": "Impossibile caricare i dispositivi.",
+      "truncated": "Sono elencate solo le prime {{shown}} voci.",
+      "unknownPolicy": "Criterio di escalation sconosciuto ({{id}})"
     }
   },
   "kinds": {
@@ -271,6 +329,9 @@
     "level": "Livello",
     "sourcePattern": "L'origine corrisponde a",
     "messagePattern": "Il messaggio corrisponde a",
+    "eventIds": "ID evento di Windows",
+    "eventIdsHint": "Facoltativo. Separati da virgole, ad esempio 4625, 4740. Vengono conteggiati solo gli eventi Windows con questi ID; lasciare vuoto per contare tutti gli eventi.",
+    "eventIdsInvalid": "Inserisci numeri interi da 0 a 65535, separati da virgole.",
     "countThreshold": "Occorrenze",
     "windowMinutes": "Entro (minuti)",
     "serviceName": "Nome del servizio",
@@ -297,6 +358,7 @@
     "intervalMinutes": "Esegui ogni (minuti)",
     "timeoutSeconds": "Timeout (secondi)",
     "breachOnNonZeroExit": "Violazione se il codice di uscita non è zero",
+    "scriptDurationHint": "Facoltativo. Avvisa solo quando lo script continua a fallire per questo tempo, dalla prima all’ultima esecuzione fallita. Una durata inferiore all’intervallo di esecuzione equivale a due errori consecutivi.",
     "checkType": "Tipo di verifica",
     "target": "Destinazione",
     "port": "Numero di porta",
@@ -383,27 +445,41 @@
   },
   "deploy": {
     "title": "Distribuisci monitor",
+    "monitor": "Monitor da distribuire",
+    "selectMonitor": "Seleziona un monitor",
+    "noMonitorsForPartnerGroup": "Nessun monitor può controllare questo gruppo. Un gruppo a livello di partner accetta solo monitor a livello di partner, e non ce ne sono.",
+    "noMonitorsForOrganizationGroup": "Nessun monitor può controllare questo gruppo. Un gruppo dell’organizzazione accetta solo i monitor di quell’organizzazione e i monitor a livello di partner, e non ce ne sono.",
+    "partnerWideMonitorsHidden": "I monitor a livello di partner non sono elencati: per distribuirli serve l’accesso completo al partner.",
     "existingPolicy": "Collega a un criterio di configurazione esistente",
-    "newPolicy": "Crea un criterio per",
+    "newPolicy": "Crea un criterio di configurazione per",
     "levels": {
       "organization": "questa organizzazione",
       "site": "un sito",
       "device_group": "un gruppo di dispositivi"
     },
     "selectPolicy": "Criterio di configurazione",
-    "attachToPolicy": "Collega a un criterio…",
+    "attachToPolicy": "Collega a un criterio di configurazione…",
     "selectTarget": "Destinazione",
     "noOrgSelected": "Seleziona un'organizzazione per la distribuzione.",
-    "policyName": "Nome del criterio",
+    "unknownOrganization": "Organizzazione sconosciuta",
+    "policyName": "Nome del criterio di configurazione",
+    "defaultName": "Monitor – {{target}}",
     "attach": "Collega",
     "attached": "Monitor collegato",
     "cancel": "Annulla",
     "detachConfirm": "Scollegare da {{policy}}?",
+    "detach": "Scollega",
+    "detachFrom": "Scollega da {{policy}}",
+    "detachMessage": "Il monitor “{{name}}” non controlla più i dispositivi che lo ricevono da “{{policy}}”: lì i suoi avvisi si interrompono, a meno che un altro criterio di configurazione lo colleghi ancora.",
     "errors": {
       "loadGroups": "Impossibile caricare i gruppi di dispositivi.",
+      "loadSites": "Impossibile caricare i siti.",
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
-      "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra."
+      "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
+      "notAttachable": "Questo monitor non può essere collegato a quel criterio di configurazione. Un criterio per tutte le organizzazioni accetta solo monitor per tutte le organizzazioni, e quello di un’organizzazione non accetta monitor di un’altra.",
+      "loadMonitors": "Impossibile caricare i monitor.",
+      "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
     "organizationGroups": "Gruppi dell’organizzazione"
@@ -442,6 +518,12 @@
       "owner": "Responsabile",
       "active": "Attivo"
     },
+    "targets": {
+      "all": "Tutti i dispositivi",
+      "org": "Organizzazione",
+      "group": "Gruppo di dispositivi",
+      "device": "Dispositivo"
+    },
     "convert": "Converti in monitor",
     "converted": "Convertita",
     "notConvertible": "Le condizioni di questa regola non possono essere espresse come un singolo monitor.",
@@ -449,7 +531,8 @@
     "errors": {
       "fetch": "Impossibile caricare le regole di avviso",
       "convert": "Impossibile convertire la regola"
-    }
+    },
+    "truncated": "Non tutte le regole sono elencate. Converti le regole mostrate qui, poi riapri questo elenco per vedere le altre."
   },
   "builtInRules": {
     "title": "Avvisi integrati",
@@ -480,6 +563,7 @@
       "source": "Criterio di origine"
     },
     "empty": "Nessun dispositivo è ancora coperto da questo monitor.",
+    "openPolicy": "Apri criterio",
     "errors": {
       "fetch": "Impossibile caricare i dispositivi"
     }
@@ -513,8 +597,13 @@
       "title": "Nessuna attività finora",
       "body": "Questo monitor non ha ancora valutato alcun dispositivo."
     },
+    "loadFailed": "Impossibile caricare l’attività di questo monitor.",
     "episodes": {
       "title": "Episodi",
+      "empty": "Ancora nessun episodio su questo dispositivo.",
+      "loadFailed": "Impossibile caricare gli episodi di questo dispositivo.",
+      "openAlert": "Apri l’avviso",
+      "noAlert": "Nessun avviso",
       "endReason": {
         "recovered": "Ripristinato",
         "monitorDetached": "Monitor scollegato"
@@ -532,12 +621,12 @@
     "banner": {
       "rowsCount_one": "{{count}} regola legacy",
       "rowsCount_other": "{{count}} regole legacy",
-      "policiesCount_one": "{{count}} policy",
-      "policiesCount_other": "{{count}} policy",
+      "policiesCount_one": "{{count}} criterio di configurazione",
+      "policiesCount_other": "{{count}} criteri di configurazione",
       "text": "{{rows}} in {{policies}} non sono ancora state convertite in monitor.",
       "review": "Esamina",
       "convertEverything": "Converti tutto…",
-      "confirmTitle": "Convertire tutte le regole legacy, i controlli e le automazioni attivate da avvisi in tutte le policy?",
+      "confirmTitle": "Convertire tutte le regole legacy, i controlli e le automazioni attivate da avvisi in tutti i criteri di configurazione?",
       "confirmBody": "{{rows}} in {{policies}} dell’intero partner. Le righe convertite vengono ritirate sul posto. Le altre restano ora da esaminare o ritirare manualmente; una versione futura converte le rimanenti e ritira quelle non convertibili.",
       "confirmRun": "Converti tutto",
       "convertedAll": "Convertite {{rows}} in {{policies}}; {{unconvertible}} non convertibili.",
@@ -549,7 +638,7 @@
       "title": "Policy con regole legacy",
       "loading": "Caricamento delle policy…",
       "empty": "Nessuna policy contiene regole di avviso inline, controlli o automazioni attivate da avvisi.",
-      "error": "Impossibile caricare i criteri con regole legacy. Aggiorna per riprovare."
+      "error": "Impossibile caricare i criteri con regole legacy."
     },
     "title": "Conversione necessaria",
     "description": "Le regole di avviso inline, i controlli di servizi/processi e le automazioni attivate da avvisi di questa policy non sono ancora stati convertiti in monitor. La conversione ritira la riga di origine sul posto; nulla viene eliminato.",
@@ -609,6 +698,7 @@
       "undo": "Annulla",
       "more": "Carica altro",
       "empty": "Nessuna conversione precedente.",
+      "loadFailed": "Impossibile caricare la cronologia conversioni.",
       "system": "Sistema",
       "unknownUser": "Utente sconosciuto",
       "reverted": "Annullato",
@@ -790,7 +880,7 @@
       "failing": "Il polling non riesce",
       "noAgent": "Nessun agente può raggiungerla",
       "noTemplate": "Nessun modello SNMP",
-      "assetMoved": "Il dispositivo è stato spostato",
+      "assetMoved": "La stampante è stata spostata",
       "neverPolled": "Non ancora interrogata"
     },
     "supply": {
@@ -799,6 +889,7 @@
       "spaceLeft": "{{percent}} % di spazio libero",
       "level": "{{label}}: resta il {{percent}} %"
     },
+    "asOf": "Al {{date}}",
     "flags": {
       "lowToner": "Toner in esaurimento",
       "noToner": "Toner esaurito"
@@ -809,7 +900,8 @@
       "days_many": "~{{count}} di giorni",
       "capped": "180+ giorni",
       "basis": "Dal {{from}} % al {{to}} % in {{days}} giorni",
-      "learning": "Servono almeno 7 giorni di letture"
+      "learning": "Servono almeno 7 giorni di letture",
+      "historyTooLong": "Lo storico dei materiali di consumo è troppo lungo per essere letto"
     },
     "actions": {
       "setUp": "Configura il monitoraggio",
@@ -819,15 +911,21 @@
     "empty": {
       "noPrinters": "Nessuna stampante trovata finora",
       "noPrintersHint": "Esegui un rilevamento di rete per trovare le stampanti",
-      "noMatch": "Nessuna stampante corrisponde a questi filtri"
+      "noMatch": "Nessuna stampante corrisponde a questi filtri",
+      "runsOutUnknown": "Non si sa quali stampanti si esauriscono entro 14 giorni"
     },
-    "truncated": "Sono mostrate le prime {{count}} stampanti. Scegli un’organizzazione per vedere le altre.",
+    "truncated": "Sono mostrate le prime {{count}} stampanti e le cifre qui sopra contano solo queste.",
+    "narrow": {
+      "orgOrSite": "Scegli un’organizzazione o una sede per vedere tutto.",
+      "site": "Scegli una sede per vedere tutto."
+    },
     "error": "Impossibile caricare le stampanti",
     "errors": {
       "forbidden": "Non hai accesso alle stampanti in questo ambito."
     },
     "export": {
-      "truncated": "Questa esportazione contiene solo le prime {{count}} stampanti. Restringi l'organizzazione o la sede per esportare le altre."
+      "truncated": "Questa esportazione contiene solo le prime {{count}} stampanti. Restringi l'organizzazione o la sede per esportare le altre.",
+      "noEstimates": "Questa esportazione è senza stime di esaurimento: lo storico dei materiali di consumo è troppo lungo per essere letto."
     },
     "usage": {
       "period": {
@@ -864,13 +962,17 @@
       },
       "coverage": "{{covered}} giorni su {{days}}",
       "partial": "Letture dal {{date}}",
+      "withoutReadings_one": "{{count}} stampante non ha letture in questo periodo e non è in elenco.",
+      "withoutReadings_other": "{{count}} stampanti non hanno letture in questo periodo e non sono in elenco.",
+      "withoutReadings_many": "{{count}} di stampanti non hanno letture in questo periodo e non sono in elenco.",
       "break": {
         "reset": "Contatore azzerato il {{date}}",
         "implausibleJump": "Salto del contatore il {{date}}, non conteggiato"
       },
       "empty": "Nessuna lettura in questo periodo",
-      "truncated": "È mostrata una parte di questo report. Scegli un’organizzazione per vedere il resto.",
-      "error": "Impossibile caricare il report di utilizzo"
+      "truncated": "È mostrata una parte di questo report.",
+      "error": "Impossibile caricare il report di utilizzo",
+      "tooLarge": "Questo report è troppo grande. Scegli un periodo più breve (al massimo 366 giorni) o limitalo a un’organizzazione o a una sede."
     },
     "csv": {
       "organization": "Organizzazione",
@@ -893,6 +995,7 @@
       "partial": "Periodo parziale",
       "replaced": "Materiali sostituiti",
       "notes": "Note sul contatore"
-    }
+    },
+    "estimatesMissing": "Lo storico dei materiali di consumo è troppo lungo per essere letto, quindi non viene mostrata alcuna stima di esaurimento. I materiali in esaurimento sono contati solo in base al livello."
   }
 }

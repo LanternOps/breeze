@@ -62,7 +62,7 @@
  * guarantees hold, but absolute times move.)
  */
 
-import { isStructurallyValidCron } from '@breeze/shared';
+import { CRON_FIELD_RANGES, isStructurallyValidCron, readCronItem } from '@breeze/shared';
 import { captureException } from '../services/sentry';
 
 /** A repeatable interval at or above this is epoch-aligned enough to matter. */
@@ -97,7 +97,9 @@ export const JOB_SCHEDULES = {
   'metric-rollup-maintenance': '13 3 * * *',
   'audit-policy-collection': '18 3 * * *',
   'audit-retention': '28 3 * * *',
-  'backup-weekly-test-restore': '38 3 * * 0',
+  // #13262: daily per-organization test restore pass (was weekly, one
+  // platform-wide sample). Plans only; dispatches are spread over ~20h.
+  'backup-test-restore-sampler': '38 3 * * *',
   'stripe-account-cache-refresh': '48 3 * * *',
   'enrollment-key-cleanup': '8 4 * * *',
   // Partner API ticket-write idempotency claims (design doc §4.4). Daily
@@ -155,6 +157,9 @@ export const JOB_SCHEDULES = {
   'patch-report-retention': '33 10 * * *',
   'vulnerability-kev-epss-sync': '3 11 * * *',
   'vulnerability-sofa-sync': '3 12 * * *',
+  // Second contract billing run: contracts the 05:08 run held back because the
+  // partner's billing day had not begun. After 12:00 UTC it has begun in every zone.
+  'contract-billing-held-back': '13 12 * * *',
   // Portal registration W8 (#11385, plan D10) — daily Google Workspace
   // directory pass: fans out one google-org job per org with an active Google
   // connection and an enabled Google identity. Hour 12 held :03 and :08 in
@@ -201,6 +206,10 @@ export const JOB_SCHEDULES = {
   // expired more than 30 days ago (the general purge above skips orgs without
   // a lifecycle policy). Hour 9 in the daily (≡3 mod 5) lane: :23 was free.
   'parked-device-purge': '23 9 * * *',
+  // #8318 wave D-2 — daily warning before a holding-area deploy key expires
+  // (spec 2026-10-12 §10.5). A cheap indexed read of active keys; hour 9 in
+  // the daily (≡3 mod 5) lane beside the parked purge: :43 was free.
+  'deploy-key-expiry-warning': '43 9 * * *',
   // #5329 (M365 tenant sync, spec §3.7) — daily prune of stale M365 snapshot
   // rows (30 days past stale_since) and of Secure Score control_scores past
   // 90 days, both via partial indexes so the sweep never rescans pruned
@@ -239,6 +248,9 @@ export const JOB_SCHEDULES = {
   // Sub-hourly, so outside the coarse collision grid; :13/:28/:43/:58 avoid
   // the unmanaged 0 (mod 5) ticks.
   'wisp-nudge-digest': '13,28,43,58 * * * *',
+  // #11990: every 15 minutes, off the unmanaged 0 (mod 5) ticks. Returns at once
+  // while its partner list is empty.
+  'ai-action-review-shadow': '9,24,39,54 * * * *',
   // Disk Cleanup v2 W03 (spec §5.2) — daily sweep of device_filesystem_cleanup_runs:
   // abandoned previews at 7 days, the pinned candidate blob at 90 days, and
   // file runs stuck in `running` at 24 hours. Hour 22 held only the sub-daily
@@ -253,6 +265,7 @@ export const JOB_SCHEDULES = {
   // Closed wake-attempt history expires daily; the outcome sweep uses a
   // sub-hourly repeat interval and does not need a registry slot.
   'wake-attempt-retention': '23 22 * * *',
+  'helper-principal-token-retention': '28 22 * * *',
   // High-volume table retention W5 (#4342, #11592) — run and access history,
   // twelve targets in one worker, each report-only until its own
   // _RETENTION_ENFORCE=true. Daily tier lane (≡ 3 mod 5), slot pre-allocated
@@ -312,6 +325,10 @@ export const JOB_SCHEDULES = {
   // least one hour, so this takes :21, free in every hour and outside the
   // ≡0 (mod 5) minutes the fine-grained ticks land on.
   'parked-device-expiry': '21 * * * *',
+  // Patch advisory feed (#14137, spec §10.3): hourly GET of a signed manifest, scheduled only
+  // when a feed URL and key are configured. The ≡2 (mod 5) lane is full; :46 is free in every
+  // hour and outside the ≡0 (mod 5) ticks.
+  'patch-advisory-feed-sync': '46 * * * *',
   // Autopay collection: :26 is free in every hour; the mod-5 sub-daily lane is full.
   'autopay-collection-run': '26 * * * *',
   // Connection health W3 (#8847) — hourly daily-digest pass; each partner is due
@@ -337,6 +354,16 @@ export const JOB_SCHEDULES = {
   // each enqueued group head adds up to 15 min of its own jitter. :24 on
   // hours 5,11,17,23 is unused in this lane and outside the ≡0 (mod 5) ticks.
   'partner-group-evaluation-sweep': '24 5,11,17,23 * * *',
+  // Device groups absorb saved filters W1a (#13184 C5): queues an evaluation
+  // of every dynamic group with a time-relative rule, four times an hour, so
+  // those rules lag the clock by at most 15 minutes. Sub-hourly, so it is not
+  // in the coarse collision check; the ≡ 2 (mod 5) lane minutes with the
+  // fewest coarse neighbours.
+  'device-group-time-relative-sweep': '12,27,42,57 * * * *',
+  // Device groups absorb saved filters W2a (#13184 C7): hourly saved filter
+  // conversion run (enforce by default; SAVED_FILTER_CONVERSION_MODE). :22 is
+  // the free hourly minute in the ≡ 2 (mod 5) lane.
+  'saved-filter-conversion': '22 * * * *',
   // Portal registration W5 (#11382) — hourly re-check of verified customer
   // domains; each row is only re-checked once ~23 h old, so the tick bounds how
   // late a daily re-check runs. :39 is free in every hour.
@@ -378,6 +405,14 @@ export function jobSchedule(key: JobScheduleKey): string {
   return JOB_SCHEDULES[key];
 }
 
+/** When a once-a-day slot falls on the UTC day of `at`. */
+export function dailySlotOn(key: JobScheduleKey, at: Date): Date {
+  const [minute, hour] = jobSchedule(key).split(' ').map(Number);
+  const slot = new Date(at);
+  slot.setUTCHours(hour!, minute!, 0, 0);
+  return slot;
+}
+
 // ---------------------------------------------------------------------------
 // Operator overrides
 // ---------------------------------------------------------------------------
@@ -401,10 +436,40 @@ export function jobSchedule(key: JobScheduleKey): string {
 export { isStructurallyValidCron };
 
 /**
+ * The same schedule with no value listed twice in a field. cron-parser 5 throws
+ * on `0,7` (Sunday twice) or `0-30/10,30`; version 4 accepted them. A field
+ * without a repeat stays as written.
+ */
+function withoutRepeatedCronValues(pattern: string): string {
+  const fields = pattern.trim().split(/\s+/);
+  return fields.map((field, index) => {
+    if (!field.includes(',')) return field;
+    // The optional leading seconds field reads like the minutes.
+    const position = Math.max(index - (fields.length - 5), 0);
+    const values: number[] = [];
+    for (const listItem of field.split(',')) {
+      const item = readCronItem(listItem, position);
+      if (!item) return field;
+      for (let value = item.from; value <= item.to; value += item.step) {
+        // 7 and 0 are both Sunday.
+        values.push(position === 4 ? value % 7 : value);
+      }
+    }
+    const unique = [...new Set(values)].sort((a, b) => a - b);
+    if (unique.length === values.length) return field;
+    // A day of month that lists every day is no restriction, like `*`. A day of
+    // the week that does so stays a list (0-6 never fills the range 0-7): with a
+    // day of month set too, cron runs on a match of either field.
+    const [min, max] = CRON_FIELD_RANGES[position]!;
+    return unique.length === max - min + 1 ? '*' : unique.join(',');
+  }).join(' ');
+}
+
+/**
  * Read an operator cron override, falling back LOUDLY to the allocated slot.
  *
- * Why the fallback rather than a throw: BullMQ's `getNextMillis` calls
- * `parseExpression` outside its try/catch, so an invalid pattern rejects
+ * Why the fallback rather than a throw: BullMQ's `getNextMillis` parses
+ * the pattern outside its try/catch, so an invalid pattern rejects
  * `queue.add`, which propagates to the initializer catch in `index.ts` — and
  * that pins `/ready` to not-ready for the process lifetime. A self-hoster
  * typo'ing a two-field `USER_RISK_SCAN_CRON` would boot an API that serves 503s to
@@ -444,5 +509,5 @@ export function cronFromEnv(
     return fallback;
   }
 
-  return override;
+  return withoutRepeatedCronValues(override);
 }

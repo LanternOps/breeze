@@ -31,6 +31,7 @@ import { resolveSiteAllowedDeviceIds, SITE_SCOPE_EMPTY_NOTE } from './aiToolsSit
 import { aiExecuteCommand, aiQueueCommand, requireAiOrigin } from './aiDispatch';
 import { startDeviceScan } from './securityScanStart';
 import { inToolDbPhase } from './aiToolDbContext';
+import { planThreatAction } from './threatActions';
 // Static, from the pure type module — NOT from './commandQueue', whose lazy
 // import used to be this file's last route to the queue (#5022 W01).
 // `commandTypes.ts` is a constant table with no dispatch surface, so importing
@@ -39,6 +40,8 @@ import { CommandTypes } from './commandTypes';
 // #6911: remediate_sensitive_data writes auth.user.id into remediation_metadata.updatedBy, a users FK; refused on an approver-release mismatch.
 import { approverReleaseMismatch } from './aiToolReleaseGuards';
 import { notInHoldingOrgCondition } from './unassignedPool/selectorPredicate';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function getOrgId(auth: AuthContext): string | null {
   return auth.orgId ?? auth.accessibleOrgIds?.[0] ?? null;
@@ -134,13 +137,16 @@ export function registerSecurityTools(aiTools: Map<string, AiTool>): void {
             low: sql<number>`count(*) filter (where ${securityThreats.severity} = 'low')`,
             active: sql<number>`count(*) filter (where ${securityThreats.status} = 'detected')`,
             quarantined: sql<number>`count(*) filter (where ${securityThreats.status} = 'quarantined')`,
-            removed: sql<number>`count(*) filter (where ${securityThreats.status} = 'removed')`
+            removed: sql<number>`count(*) filter (where ${securityThreats.status} = 'removed')`,
+            // What a restore stores: the file is back on the device.
+            restored: sql<number>`count(*) filter (where ${securityThreats.status} = 'allowed')`
           })
           .from(securityThreats)
           .where(eq(securityThreats.deviceId, deviceId));
 
         return JSON.stringify({
-          threats,
+          // The same word as the summary and the pages; 'allowed' reads as a decision about the file.
+          threats: threats.map((threat) => (threat.status === 'allowed' ? { ...threat, status: 'restored' } : threat)),
           total: Number(countResult?.count ?? 0),
           showing: threats.length,
           summary: {
@@ -150,7 +156,8 @@ export function registerSecurityTools(aiTools: Map<string, AiTool>): void {
             low: Number(severitySummary?.low ?? 0),
             active: Number(severitySummary?.active ?? 0),
             quarantined: Number(severitySummary?.quarantined ?? 0),
-            removed: Number(severitySummary?.removed ?? 0)
+            removed: Number(severitySummary?.removed ?? 0),
+            restored: Number(severitySummary?.restored ?? 0)
           }
         });
       }
@@ -176,20 +183,44 @@ export function registerSecurityTools(aiTools: Map<string, AiTool>): void {
         });
       }
 
-      const actionMap: Record<string, string> = {
-        status: 'security_collect_status',
-        quarantine: 'security_threat_quarantine',
-        remove: 'security_threat_remove',
-        restore: 'security_threat_restore'
-      };
+      const { action } = input;
+      if (action === 'status') {
+        const result = await aiExecuteCommand(
+          auth, 'security_scan', deviceId, CommandTypes.SECURITY_COLLECT_STATUS, {}, { userId: auth.user.id, timeoutMs: 60000 },
+        );
+        return JSON.stringify(result);
+      }
+      if (action !== 'quarantine' && action !== 'remove' && action !== 'restore') {
+        return JSON.stringify({ error: `Unknown action: ${action}` });
+      }
 
-      const secCommandType = actionMap[input.action as string];
-      if (!secCommandType) return JSON.stringify({ error: `Unknown action: ${input.action}` });
+      // A threat action names a threat on this device, and sends and refuses
+      // what the threat routes do (services/threatActions.ts).
+      const threatId = input.threatId;
+      const [threat] = typeof threatId === 'string' && UUID_PATTERN.test(threatId)
+        ? await inToolDbPhase(auth, () => db
+          .select({
+            id: securityThreats.id,
+            threatName: securityThreats.threatName,
+            threatType: securityThreats.threatType,
+            severity: securityThreats.severity,
+            filePath: securityThreats.filePath,
+            status: securityThreats.status,
+            details: securityThreats.details,
+            agentVersion: devices.agentVersion,
+          })
+          .from(securityThreats)
+          .innerJoin(devices, eq(devices.id, securityThreats.deviceId))
+          .where(and(eq(securityThreats.id, threatId), eq(securityThreats.deviceId, deviceId)))
+          .limit(1))
+        : [];
+      if (!threat) return JSON.stringify({ error: 'Threat not found on this device' });
+      const plan = planThreatAction(action, threat);
+      if ('refusal' in plan) return JSON.stringify(plan.refusal);
 
-      const result = await aiExecuteCommand(auth, 'security_scan', deviceId, secCommandType, {
-        threatId: input.threatId
-      }, { userId: auth.user.id, timeoutMs: 60000 });
-
+      const result = await aiExecuteCommand(
+        auth, 'security_scan', deviceId, plan.commandType, plan.payload, { userId: auth.user.id, timeoutMs: 60000 },
+      );
       return JSON.stringify(result);
     }
   });

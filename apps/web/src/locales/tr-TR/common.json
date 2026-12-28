@@ -17,12 +17,18 @@
     "dashboard": "Kontrol Paneli",
     "devices": "Cihazlar ve Varlıklar",
     "alerts": "Uyarılar",
-    "approvals": "Onaylar",
+    "approvals": "Eylem Onayları",
     "pendingApprovals": "{{count}} bekleyen onay",
     "pendingApprovals_one": "{{count}} bekleyen onay",
     "pendingApprovals_other": "{{count}} bekleyen onay",
+    "activeAlerts": "{{shown}} etkin uyarı",
+    "activeAlerts_one": "{{shown}} etkin uyarı",
+    "activeAlerts_other": "{{shown}} etkin uyarı",
+    "myOpenTickets": "Size atanmış {{shown}} açık bilet",
+    "myOpenTickets_one": "Size atanmış {{shown}} açık bilet",
+    "myOpenTickets_other": "Size atanmış {{shown}} açık bilet",
     "tickets": "Biletler",
-    "incidents": "Güvenlik Olayları",
+    "incidents": "Güvenlik Müdahalesi",
     "remoteAccess": "Uzaktan Erişim",
     "scripts": "Komut Dosyaları",
     "patches": "Yamalar",
@@ -73,8 +79,6 @@
     "aiAgents": "Yapay Zeka Aracıları",
     "customFields": "Özel Alanlar",
     "variables": "Değişkenler",
-    "savedFilters": "Kayıtlı Filtreler",
-    "moreSettings": "Diğer ayarlar",
     "users": "Kullanıcılar",
     "roles": "Roller",
     "sso": "TOA",
@@ -86,37 +90,33 @@
     "connectedAppsAdmin": "Bağlı Uygulamalar",
     "sectionSecurity": "Güvenlik",
     "sectionBackup": "Yedekleme",
-    "sectionReporting": "Raporlama",
+    "sectionReporting": "Raporlar",
     "sectionSettings": "Ayarlar",
     "sectionExtensions": "Uzantılar",
     "llmProviderCatalog": "LLM Sağlayıcı Kataloğu",
     "aiKillSwitch": "Yapay Zeka Acil Durdurma Anahtarı",
     "wisp": "Wisp",
     "sectionAi": "Yapay Zeka",
-    "sectionFleetManagement": "Filo Yönetimi",
-    "sectionBilling": "Faturalama",
+    "sectionFleetManagement": "Filo",
+    "sectionBilling": "Servis ve Faturalama",
     "sectionAdministration": "Yönetim",
     "software": "Yazılım",
     "softwareInventory": "Yazılım Envanteri",
     "softwarePolicies": "Yazılım Politikaları",
     "securityOverview": "Genel Bakış",
-    "aiRisk": "Yapay Zeka Riski",
+    "aiRisk": "Yapay Zeka Yönetişimi",
     "deviceBackup": "Cihaz Yedekleme",
-    "sectionServiceDesk": "Servis masası",
     "serviceManagement": "Servis yönetimi",
     "ticketing": "Bilet Sistemi",
     "deliverableTemplates": "Teslimat Şablonları",
     "securityScans": "IOC Taramaları",
     "system": "Sistem",
     "monitorConversion": "İzleyici Dönüşümü",
+    "previewFeatures": "Önizleme özellikleri",
     "timeSync": "Saat eşitleme",
     "aiModels": "Yapay zeka modelleri",
     "autopay": "Autopay",
     "payments": "Ödemeler",
-    "ticketsIncidents": "Olaylar",
-    "ticketsServiceRequests": "Hizmet talepleri",
-    "ticketsProblems": "Sorunlar",
-    "ticketsChanges": "Değişiklikler",
     "endpointMessages": "Mesajlar",
     "securityDetectionRules": "Tespit Kuralları",
     "planAndFeatures": "Plan ve özellikler",
@@ -128,7 +128,14 @@
     "findings": "Bulgular",
     "impact": "Etki",
     "aiKnowledgeSources": "Bilgi kaynakları",
-    "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz."
+    "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz.",
+    "patchAdvisories": "Yama bildirimleri",
+    "headingManage": "Yönet",
+    "headingRun": "Çalıştır",
+    "headingRespond": "Müdahale",
+    "headingProtect": "Koruma",
+    "headingComply": "Uyumluluk",
+    "headingRecords": "Kayıtlar"
   },
   "documentTitles": {
     "dashboard": "Kontrol Paneli",
@@ -197,6 +204,8 @@
     "offline": "Çevrimdışı",
     "pending": "Beklemede",
     "unknown": "Bilinmiyor",
+    "resultUnknown": "Yanıt gelmediği için sonuç bilinmiyor. Sayfa yeniden okunuyor: yeniden denemeden önce kontrol edin.",
+    "missingFields": "Hâlâ gerekli: {{fields}}",
     "processing": "İşleniyor…",
     "copied": "Kopyalandı",
     "resolving": "Çözülüyor…"
@@ -221,6 +230,7 @@
     "required": "Gerekli"
   },
   "runContext": {
+    "needsScriptWrite": "Bir betiği kayıtlı olandan farklı bir kimlikle çalıştırmak için betikleri düzenleme izniniz olmalıdır.",
     "label": "Farklı Çalıştır",
     "scriptDefault": "Komut dosyası varsayılanı",
     "scriptDefaultNamed": "Komut dosyası varsayılanı ({{context}})",
@@ -231,6 +241,7 @@
     "userInSession": "Oturum açmış kullanıcı (oturum {{session}})",
     "sessionLabel": "Hedef oturum",
     "sessionAny": "Herhangi bir etkin oturum",
+    "sessionForUserScripts": "Oturum, oturum açmış kullanıcı olarak çalışmak üzere kaydedilmiş betikler için geçerlidir.",
     "effectiveLabel": "Çalıştırma bağlamı"
   },
   "shared": {
@@ -241,10 +252,6 @@
     },
     "help": "Yardım",
     "more": "Daha Fazla",
-    "alpha": {
-      "label": "Alfa",
-      "disclaimer": "Bu özellik erken erişim aşamasındadır. İşlevsellik değişebilir ve bazı işlemler beklendiği gibi çalışmayabilir. Test edilmeden üretimde kullanılması önerilmez."
-    },
     "mcp": {
       "connecting": "Bir yapay zeka temsilcisine mi bağlanıyorsunuz?",
       "title": "AI temsilcinizi buraya yönlendirin",
@@ -274,6 +281,23 @@
       "searchPlaceholder": "Saat dilimlerini arayın…",
       "noResults": "Eşleşen saat dilimi yok",
       "invalidStored": "“{{value}}” tanınan bir saat dilimi değil. Listeden birini seçin; siz bunu yapana kadar bu ayar kaydedilemez."
+    },
+    "sortableTh": {
+      "ascending": "Artan",
+      "descending": "Azalan",
+      "sortBy": "Şuna göre sırala: {{label}}",
+      "sortByWithDirection": "Şuna göre sırala: {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Site filtresi: {{name}}",
+      "loading": "Site yükleniyor…",
+      "remove": "Site filtresini kaldır",
+      "forbidden": "Bu siteye erişiminiz yok",
+      "notFound": "Bu site bulunamadı",
+      "error": "Bu site yüklenemedi",
+      "mismatch": "{{site}}, {{orgName}} içinde değil",
+      "mismatchAll": "{{site}}, seçili organizasyonda değil",
+      "noRows": "Bu organizasyonun listesini görmek için site filtresini kaldırın."
     }
   },
   "dashboard": {
@@ -298,14 +322,15 @@
     "refresh": "Kontrol panelini yenile",
     "stats": {
       "totalDevices": "Toplam Cihaz Sayısı",
-      "warnings": "Uyarılar",
       "critical": "Kritik",
       "openTickets": "Açık biletler",
       "unassignedCount": "{{count}} atanmamış",
       "unassignedCount_one": "{{count}} atanmamış",
       "unassignedCount_other": "{{count}} atanmamış",
       "patchCompliance": "Yama uyumluluğu",
-      "loadFailed": "Yüklenemedi"
+      "loadFailed": "Yüklenemedi",
+      "high": "Yüksek",
+      "medium": "Orta"
     },
     "emptyDevices": {
       "title": "Henüz kayıtlı cihaz yok",
@@ -340,6 +365,17 @@
         "page": "Sayfa"
       }
     },
+    "groups": {
+      "title": "Cihaz grupları",
+      "empty": "Takip ettiğiniz cihaz gruplarını burada gösterin.",
+      "emptyAction": "Cihaz gruplarını aç",
+      "remove": "Kontrol panelinden kaldır",
+      "otherOrgs_one": "Diğer kuruluşlarda {{count}} tane daha",
+      "otherOrgs_other": "Diğer kuruluşlarda {{count}} tane daha",
+      "evaluated": "Değerlendirildi: {{time}}",
+      "loadFailed": "Bu grupların cihaz sayıları yüklenemedi.",
+      "saveFailed": "Kontrol paneliniz güncellenemedi."
+    },
     "alerts": {
       "title": "Son Uyarılar",
       "viewAll": "Tümünü görüntüle",
@@ -349,7 +385,8 @@
       "noDevicesTitle": "Henüz veri gönderen cihaz yok",
       "noDevicesHint": "Bir cihaz kaydedildiğinde uyarılar burada görünecek.",
       "noActiveAlerts": "Etkin uyarı yok",
-      "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor."
+      "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor.",
+      "shownOfTotal": "{{shown}} / {{total}}"
     },
     "customizer": {
       "title": "Kontrol Paneli Özelleştirici",
@@ -430,7 +467,7 @@
       "title": "Yama uyumluluğu",
       "installed": "Yüklendi",
       "failed": "Başarısız",
-      "devicesCompliant": "{{total}} cihazdan {{compliant}} tamamen yama uygulandı",
+      "devicesCompliant": "Taranan {{total}} cihazdan {{compliant}} tamamen yama uygulandı",
       "criticalPending": "{{count}} kritik yamalar beklemede",
       "criticalPending_one": "{{count}} kritik yama bekleniyor",
       "criticalPending_other": "{{count}} kritik yamalar beklemede",
@@ -444,7 +481,10 @@
       "devicesNeedPatches_other": "{{count}} cihazın yamaya ihtiyacı var",
       "viewPendingDevices": "Bekleyen yaması olan cihazları göster",
       "viewFailedDevices": "Başarısız yaması olan cihazları göster",
-      "viewCriticalDevices": "Kritik yaması olan cihazları göster"
+      "viewCriticalDevices": "Kritik yaması olan cihazları göster",
+      "noneScanned": "Henüz hiçbir cihaz yamalar için taranmadı",
+      "devicesNotScanned_one": "{{count}} cihaz taranmadı",
+      "devicesNotScanned_other": "{{count}} cihaz taranmadı"
     },
     "vuln": {
       "title": "Güvenlik Açıkları",
@@ -472,7 +512,6 @@
     "refreshFailed": "Yenilenemedi — eski veriler gösteriliyor"
   },
   "filters": {
-    "advanced": "Gelişmiş Filtre",
     "collapse": "Daralt",
     "computed": "Bilgisayarlı",
     "match": "Eşleşme",
@@ -485,9 +524,6 @@
     "conditionCount": "{{count}} koşullar",
     "conditionCount_one": "{{count}} durumu",
     "conditionCount_other": "{{count}} koşullar",
-    "activeConditionCount": "{{count}} koşullar etkin",
-    "activeConditionCount_one": "{{count}} koşulu etkin",
-    "activeConditionCount_other": "{{count}} koşullar etkin",
     "selectField": "Alanı seçin",
     "searchFields": "Arama alanları…",
     "noFields": "Aramanızla eşleşen alan yok",
@@ -498,28 +534,6 @@
       "any": "Herhangi biri (VEYA)",
       "remove": "Grubu kaldır"
     },
-    "saved": {
-      "title": "Kayıtlı Filtreler",
-      "edit": "Filtreyi Düzenle",
-      "create": "Filtre Oluştur",
-      "new": "Yeni Filtre",
-      "nameRequired": "İsim gerekli",
-      "namePlaceholder": "örneğin, Windows Sunucular",
-      "description": "Açıklama (isteğe bağlı)",
-      "descriptionPlaceholder": "Bu filtrenin neyle eşleştiğini açıklayın",
-      "conditions": "Koşullar",
-      "saveChanges": "Değişiklikleri Kaydet",
-      "search": "Arama filtreleri…",
-      "noMatches": "Aramanızla eşleşen filtre yok",
-      "empty": "Henüz kayıtlı filtre yok. Gruplar ve dağıtımlar arasında yeniden kullanılacak bir tane oluşturun.",
-      "createFirst": "İlk filtrenizi oluşturun",
-      "created": "Oluşturuldu {{date}}",
-      "deleteConfirm": "Bu filtre silinsin mi?",
-      "duplicate": "Çoğalt",
-      "saveFailed": "Filtre kaydedilemedi",
-      "deleteFailed": "Filtre silinemedi",
-      "ownerOrgHint": "Kayıtlı filtreler tek bir kuruluşa aittir. Bu filtrenin hangi kuruluşa ait olacağını seçin."
-    },
     "targets": {
       "modes": {
         "all": "Tüm Cihazlar",
@@ -528,17 +542,46 @@
         "filter": "Gelişmiş Filtre"
       },
       "allManaged": "Yönetilen tüm cihazları hedefler\nToplam ",
-      "totalDevices": "{{count}} cihaz",
       "selectedDevices": "{{count}} cihaz seçildi",
       "searchDevices": "Cihazları arayın…",
       "noDevices": "Cihaz bulunamadı",
       "selectedGroups": "{{count}} grup seçildi",
       "noGroups": "Kullanılabilir cihaz grubu yok",
       "deviceCount": "{{count}} cihazlar",
-      "loadSaved": "Kaydedilen filtreyi yükle:",
-      "select": "Seç",
       "dynamic": "Dinamik",
-      "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}})."
+      "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
+      "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın.",
+      "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir.",
+      "conditionRequired": "En az bir filtre koşulu ekleyin veya başka bir hedef seçin.",
+      "conditionIncompleteNext": "Devam etmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
+      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın.",
+      "selectedGroups_one": "{{count}} grup seçildi",
+      "selectedGroups_other": "{{count}} grup seçildi",
+      "selectedDevices_one": "{{count}} cihaz seçildi",
+      "selectedDevices_other": "{{count}} cihaz seçildi",
+      "count": {
+        "label": "Cihaz sayısı",
+        "loading": "Cihazlar sayılıyor…",
+        "devices_one": "{{count}} cihaz",
+        "devices_other": "{{count}} cihaz",
+        "inOrganizations_one": "{{count}} kuruluşta {{devices}}",
+        "inOrganizations_other": "{{count}} kuruluşta {{devices}}",
+        "atLeastOrganizations": "Görebildiğiniz kuruluşlarda en az {{devices}}",
+        "atLeastSites": "Görebildiğiniz sitelerde en az {{devices}}",
+        "failed": "Cihaz sayısı yüklenemedi",
+        "chooseOrganization": "Kaç cihaza ulaşıldığını görmek için bir kuruluş seçin.",
+        "refusedFields": "Bu filtre çalıştırıldığında hiçbir cihaza ulaşmaz: {{fields}} cihazın kendisi tarafından bildirilir, bu nedenle bir çalıştırma onu kullanmaz.",
+        "refusedGroup": "Bu filtre çalıştırıldığında hiçbir cihaza ulaşmaz: bir çalıştırmanın hedefi olamayacak bir cihaz grubu kullanıyor.",
+        "runReaches": "Şimdi başlatılan bir çalıştırma şuna ulaşır:"
+      },
+      "refusedFilter": "Bu filtre hedef olarak kullanılamaz: bir cihazın kendisi hakkında bildirdiği bilgilere dayanır ({{fields}}), bu nedenle bir cihaz hedef olup olmadığına kendi başına karar verebilir. Bunun yerine site veya işletim sistemi gibi başka alanlar kullanın ya da bir cihaz grubu seçin.",
+      "groupsLoading": "Cihaz grupları yükleniyor…",
+      "groupsFailed": "Cihaz grupları yüklenemedi",
+      "ownerChange": {
+        "title": "Bunun kime ait olduğu değiştirilsin mi?",
+        "message": "Hedef olarak seçilen cihazlar, cihaz grupları ve siteler mevcut sahibe ait. Kaldırılırlar ve bunları yeniden seçersiniz.",
+        "confirm": "Değiştir ve kaldır"
+      }
     },
     "preview": {
       "title": "Eşleşen Cihazlar",
@@ -547,31 +590,33 @@
       "matchCount_one": "cihaz eşleşmesi",
       "matchCount_other": "cihazlar eşleşiyor",
       "showing": "{{total}} / {{shown}} gösteriliyor",
-      "noMatches": "Mevcut filtre kriterleriyle eşleşen cihaz yok"
+      "noMatches": "Mevcut filtre kriterleriyle eşleşen cihaz yok",
+      "loadFailed": "Eşleşen cihazlar yüklenemedi",
+      "finishCondition": "Eşleşen cihazları görmek için açık koşulu tamamlayın"
     },
     "operators": {
-      "equals": "eşittir",
-      "notEquals": "eşit değil",
+      "equals": "şudur",
+      "notEquals": "şu değildir",
       "greaterThan": "büyüktür",
       "greaterThanOrEquals": "büyük veya eşittir",
-      "lessThan": "daha az",
+      "lessThan": "küçüktür",
       "lessThanOrEquals": "küçük veya eşittir",
       "contains": "içerir",
       "notContains": "içermiyor",
       "startsWith": "ile başlar",
       "endsWith": "ile biter",
       "matches": "normal ifadeyle eşleşir",
-      "in": "bunlardan biri",
-      "notIn": "bunlardan biri değil",
+      "in": "şunlardan biridir",
+      "notIn": "şunların hiçbiri değildir",
       "hasAny": "aşağıdakilerden herhangi birine sahip",
       "hasAll": "hepsine sahip",
       "isEmpty": "boş",
       "isNotEmpty": "boş değil",
-      "isNull": "boş",
-      "isNotNull": "boş değil",
-      "before": "öncedir",
-      "after": "peşinde",
-      "between": "arasındadır",
+      "isNull": "null",
+      "isNotNull": "null değil",
+      "before": "öncesi",
+      "after": "sonrası",
+      "between": "arasında",
       "withinLast": "sonuncu içinde",
       "notWithinLast": "sonuncusu içinde değil",
       "below": "daha düşük",
@@ -588,6 +633,9 @@
       "hostnameExample": "örneğin, srv-web-01",
       "softwareExample": "örneğin Chrome",
       "enterValue": "Değeri girin",
+      "selectValue": "Bir değer seçin",
+      "unknownGroup": "Bilinmeyen grup",
+      "unknownSite": "Bilinmeyen site",
       "units": {
         "minutes": "dakika",
         "hours": "saat",
@@ -599,7 +647,47 @@
         "decommissioned": "Çıkarıldı"
       },
       "softwareName": "Yazılım adı",
-      "softwareVersion": "Yazılım sürümü"
+      "softwareVersion": "Yazılım sürümü",
+      "watchdogStatus": {
+        "connected": "Bağlı",
+        "failover": "Yük devretme"
+      }
+    },
+    "groupExecution": {
+      "skip": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak.",
+      "skipFields": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak: kuralı, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+      "skipFieldsReferenced": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak: kurallarının başvurduğu bir grup, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+      "reasons": {
+        "unavailable": "Bu grup çözümlenemedi: artık yok veya burada görünmüyor.",
+        "unavailableReferenced": "Bu grubun kurallarının başvurduğu bir grup çözümlenemedi: artık yok veya aynı kuruluşta değil. Başvuruyu kaldırın veya aynı kuruluştaki bir gruba yönlendirin.",
+        "unavailableUnnamed": "Bu grup çözümlenemiyor: grubun kendisi veya kurallarının başvurduğu bir grup burada sizin için kullanılabilir değil. Kurallarının başvurduğu grupları gözden geçirin.",
+        "cycle": "Bu grubun kuralları, gruplardan birine geri dönen bir zincir oluşturuyor. Başvurulardan birini kaldırın.",
+        "limit": "Bu grubun kuralları, doğrudan veya başka gruplar üzerinden, bir hedefin izin verdiğinden fazla cihaz grubuna başvuruyor. Grupların birbirine başvurma derinliğini azaltın.",
+        "unexplainedMembers": "Bu grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",
+        "unexplainedMembersReferenced": "Başvurulan bir grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",
+        "unreadableRules": "Bu grubun kuralları okunamıyor. Grubu açın ve kurallarını yeniden kaydedin.",
+        "unreadableRulesReferenced": "Başvurulan bir grubun kuralları okunamıyor. O grubu açın ve kurallarını yeniden kaydedin."
+      },
+      "policy": {
+        "fields": "Bu grubun kuralı, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+        "fieldsReferenced": "Bu grubun kurallarının başvurduğu bir grup, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+        "skips_one": "{{features}} bu grubu atlayacak.",
+        "skips_other": "{{features}} bu grubu atlayacak.",
+        "applies_one": "{{features}} yine uygulanır.",
+        "applies_other": "{{features}} yine uygulanır."
+      },
+      "admissions": {
+        "runsOn_one": "{{count}} kabul edilmiş cihazda çalışır.",
+        "runsOn_other": "{{count}} kabul edilmiş cihazda çalışır.",
+        "runsOnNone": "Üyeler kabul edilene kadar 0 cihazda çalışır.",
+        "policyRunsOn_one": "Bu ilkedeki betikler ve otomasyonlar {{count}} kabul edilmiş cihazda çalışır.",
+        "policyRunsOn_other": "Bu ilkedeki betikler ve otomasyonlar {{count}} kabul edilmiş cihazda çalışır.",
+        "policyRunsOnNone": "Bu ilkedeki betikler ve otomasyonlar, üyeler kabul edilene kadar 0 cihazda çalışır.",
+        "policyPeripheral": "Bu ilkedeki Çevre Birimi Denetimi, bir cihaz kabul edildiğinde tamamen uygulanır. O zamana kadar yalnızca daha kısıtlayıcı olduğu cihaz sınıflarına uygulanır.",
+        "proposed_one": "{{count}} öneri kabul edilmedi.",
+        "proposed_other": "{{count}} öneri kabul edilmedi.",
+        "review": "İncele"
+      }
     }
   },
   "account": {
@@ -701,7 +789,6 @@
   "layout": {
     "logoAlt": "{{brand}} logosu",
     "breadcrumb": "Ekmek kırıntısı",
-    "redirectingToLogin": "Oturum açmaya yönlendiriliyorsunuz…",
     "scope": {
       "catalogLine": "Katalog — her kuruluş için aynı",
       "fleetLine": "Tüm kuruluşlar gösteriliyor · {{count}}",
@@ -725,7 +812,8 @@
         "switched": "{{name}} olarak değiştirildi",
         "linkedOrgUnavailable": "Bağlantıdaki kuruluş kullanılamıyor. Bunun yerine geçerli seçiminiz gösteriliyor."
       },
-      "fleetView": "Filo görünümü · {{count}} kuruluş",
+      "fleetView_one": "Filo görünümü · {{count}} kuruluş",
+      "fleetView_other": "Filo görünümü · {{count}} kuruluş",
       "noSelection": "Kuruluşu seçin",
       "searchOrganizations": "Arama kuruluşları…",
       "noMatches": "Hiçbir kuruluş eşleşmiyor",
@@ -741,6 +829,7 @@
           "billing": "Faturalama"
         },
         "offlineCount": "{{count}} çevrimdışı",
+        "noneOnline": "hiçbiri çevrimiçi değil",
         "openCount": "{{count}} açık",
         "criticalCount": "{{count}} kritik",
         "noCritical": "yok",
@@ -753,6 +842,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Yardım ve dokümanlar",
+      "ticketReply": "Bilet yanıtı",
       "helpTitle": "Yardım ve Belgeler (Cmd+Shift+H)",
       "theme": "Tema",
       "themeOptions": {
@@ -795,9 +885,9 @@
     },
     "search": {
       "prompt": "Ara Breeze",
-      "placeholder": "Cihazları, komut dosyalarını, uyarıları, ayarları arayın…",
+      "placeholder": "Cihazları, biletleri, komut dosyalarını, uyarıları, ayarları arayın…",
       "searching": "Aranıyor…",
-      "startTyping": "Cihazlar, komut dosyaları, uyarılar ve ayarlar arasında arama yapmak için yazmaya başlayın.",
+      "startTyping": "Cihazlar, biletler, komut dosyaları, uyarılar ve ayarlar arasında arama yapmak için yazmaya başlayın.",
       "noResults": "Sonuç bulunamadı. Farklı bir sorgu deneyin.",
       "navigationHint": "Gezinmek için okları kullanın, açmak için Enter'ı kullanın",
       "closeHint": "Esc kapatılacak",
@@ -829,9 +919,16 @@
       },
       "numberHint": "Açmak için {{mod}}1–9",
       "thisCustomerOnly": "Yalnızca bu müşteri",
-      "partnerWide": "Tüm iş ortağı"
+      "partnerWide": "Tüm iş ortağı",
+      "siteTabs": {
+        "policies": "Yapılandırma Politikaları",
+        "details": "Ayrıntılar"
+      }
     },
     "notifications": {
+      "replyToast": {
+        "open": "Aç"
+      },
       "title": "Bildirimler",
       "ariaUnread": "Bildirimler, {{count}} okunmamış",
       "ariaUnread_one": "Bildirimler, {{count}} okunmamış",
@@ -873,7 +970,17 @@
       "closeMenu": "Menüyü kapat",
       "recent": "Son açılanlar",
       "hideRecent": "Son açılanları gizle",
-      "showRecent": "Son açılanları göster"
+      "showRecent": "Son açılanları göster",
+      "pinned": "Sabitlenenler",
+      "pinPage": "{{page}} sayfasını sabitle",
+      "unpinPage": "{{page}} sabitlemesini kaldır",
+      "pinsFull": "En fazla {{count}} sayfa sabitleyebilirsiniz. Önce birinin sabitlemesini kaldırın.",
+      "pinSaveFailed": "Sabitlenen sayfalar kaydedilemedi",
+      "containsCurrentPage": "Geçerli sayfayı içerir",
+      "pinHint": "Sabitlemek için aşağıdaki bir sayfanın üzerine gelin.",
+      "approvalsUnknown": "Onaylar kontrol edilemedi",
+      "alertsUnknown": "Uyarılar kontrol edilemedi",
+      "ticketsUnknown": "Biletler kontrol edilemedi"
     },
     "orgRequired": {
       "title": "Bir kuruluş seçin",
@@ -955,7 +1062,10 @@
         },
         "noResults": "Eşleşen katalog öğesi yok.",
         "placeholder": "Kataloğu ada veya SKU'ya göre arayın",
-        "noPriceInCurrency": "{{currency}} fiyatı yok"
+        "noPriceInCurrency": "{{currency}} fiyatı yok",
+        "searching": "Katalog aranıyor…",
+        "searchFailed": "Katalogda arama yapılamadı.",
+        "more": "İlk {{count}} eşleşme gösteriliyor; daraltmak için yazmaya devam edin."
       },
       "PolishButton": {
         "actions": {
@@ -1007,16 +1117,14 @@
         "recentResults": {
           "response": "Yanıt",
           "time": "Zaman",
-          "title": "Son Sonuçlar"
+          "title_one": "Son sonuç",
+          "title_other": "Son {{count}} sonuç",
+          "title_many": "Son {{count}} sonuç"
         },
         "status": {
           "degraded": "Bozulmuş"
         },
         "time": {
-          "daysAgo": "{{count}}d önce",
-          "hoursAgo": "{{count}}h önce",
-          "justNow": "Az önce",
-          "minutesAgo": "{{count}}m önce",
           "never": "Hiçbir zaman"
         },
         "types": {
@@ -1051,9 +1159,13 @@
           "action": "Monitör oluştur.",
           "prefix": "Henüz ağ denetimi yok."
         },
+        "emptySite": {
+          "filteredTitle": "Bu sitedeki hiçbir ağ denetimi diğer filtrelerle eşleşmiyor",
+          "hint": "Tüm organizasyonlar için çalışan denetimler ile sitesi ve varlığı olmayan denetimler burada listelenmez.",
+          "title": "Bu site için gösterilecek ağ denetimi yok"
+        },
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
-          "generic": "Bir hata oluştu",
           "triggerCheck": "Denetim tetiklenemedi"
         },
         "filters": {
@@ -1066,7 +1178,8 @@
           "response": "Yanıt",
           "target": "Hedef",
           "monitor": "Monitör",
-          "openMonitor": "Monitörü aç"
+          "openMonitor": "Monitörü aç",
+          "asset": "Ağ varlığı"
         },
         "loading": "Monitörler yükleniyor...",
         "messages": {
@@ -1076,10 +1189,6 @@
           "degraded": "Bozulmuş"
         },
         "time": {
-          "daysAgo": "{{count}}d önce",
-          "hoursAgo": "{{count}}h önce",
-          "justNow": "Az önce",
-          "minutesAgo": "{{count}}m önce",
           "never": "Hiçbir zaman"
         },
         "types": {
@@ -1088,7 +1197,9 @@
           "icmpPing": "ICMP Ping'i",
           "tcpPort": "TCP Bağlantı Noktası"
         },
-        "notConverted": "Dönüştürülmedi"
+        "notConverted": "Dönüştürülmedi",
+        "openAsset": "Ağ varlığını aç",
+        "regionLabel": "Ağ denetimi sonuçları"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} ağ denetimi inceleme bekliyor.",
@@ -1130,7 +1241,8 @@
           "companyLinksUnverified": "Bu PSA örneği için şirket bağlantılarını onaylayın.",
           "invalidConfig": "Kayıtlı uyarı ticket’ı ayarları geçerli değil. Gözden geçirip yeniden kaydedin.",
           "unsupportedProvider": "Uyarı ticket’ları bu PSA sağlayıcısı için kullanılamıyor.",
-          "credentialsUnusable": "Bu bağlantının kimlik bilgileri eksik veya okunamıyor. Bağlantıyı düzenleyin ve bilgileri yeniden girin."
+          "credentialsUnusable": "Bu bağlantının kimlik bilgileri eksik veya okunamıyor. Bağlantıyı düzenleyin ve bilgileri yeniden girin.",
+          "connectionPaused": "Bu bağlantı duraklatıldı, bu yüzden yeni uyarı bileti oluşturulmuyor. Yeniden oluşturmak için bağlantıyı sürdürün."
         },
         "fields": {
           "enabled": "Uyarı ticket’larını etkinleştir",
@@ -1228,7 +1340,8 @@
           "username": "Kullanıcı adı veya e-posta"
         },
         "help": {
-          "defaultQueue": "İsteğe bağlı. Breeze uyarılarından bilet oluştururken kullanılır."
+          "defaultQueue": "İsteğe bağlı. Breeze uyarılarından bilet oluştururken kullanılır.",
+          "providerFixed": "Kaydedilmiş bir bağlantının sağlayıcısı değiştirilemez. Başka bir sağlayıcı için yeni bir bağlantı ekleyin."
         },
         "keepExisting": "(mevcut tutmak için boş bırakın)",
         "placeholders": {
@@ -1260,13 +1373,10 @@
         "sections": {
           "basicInformation": "Temel Bilgiler",
           "connectionDetails": "Bağlantı Detayları",
-          "credentials": "Kimlik Bilgileri",
-          "syncSettings": "Bilet Senkronizasyonu"
-        },
-        "sync": {
-          "unavailable": "Bilet senkronizasyonu henüz kullanılamıyor. Bağlantılar test edilebilir ve şirketleri kuruluş olarak içe aktarmak için kullanılabilir; Breeze ile PSA'nız arasında bilet verisi aktarılmaz."
+          "credentials": "Kimlik Bilgileri"
         },
         "testDirtyHint": "Önce kaydet — Test, kaydedilmemiş düzenlemelerinizi değil, depolanan kimlik bilgilerini kontrol eder.",
+        "testAfterSave": "Bağlantıyı kaydettikten sonra Düzenle bölümünden test edebilirsiniz.",
         "validation": {
           "nameRequired": "Bağlantı adı gerekli",
           "validUrl": "Geçerli bir URL olmalıdır"
@@ -1310,7 +1420,9 @@
         "title": "PSA Bağlantıları",
         "allOrgs": "Tüm kuruluşlar",
         "partnerWideTitle": "İş ortağı çapında bağlantı — her kuruluş tarafından paylaşılır",
-        "partnerWideLocked": "İş ortağı çapında bağlantı — değişiklik yapmak için iş ortağı kuruluşunun tam erişimini gerektirir"
+        "partnerWideLocked": "İş ortağı çapında bağlantı — değişiklik yapmak için iş ortağı kuruluşunun tam erişimini gerektirir",
+        "pauseHelp": "Duraklatma yeni uyarı biletlerini durdurur. Mevcut biletler güncellenmeye ve kapatılmaya devam eder; test ve şirket içe aktarma da çalışır. Sürdürüldüğünde, duraklatma sırasında oluşan uyarılar hâlâ açıksa ve uyarı bileti ayarlarındaki geriye dönük süreden eski değilse biletleri oluşturulur.",
+        "pauseHelpNoTickets": "Bu bağlantılar uyarı bileti oluşturmaz, bu yüzden duraklatma hiçbir şeyi durdurmaz. Test ve şirket içe aktarma çalışmaya devam eder."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1335,7 +1447,8 @@
           "saveConnection": "Bağlantı kaydedilemedi",
           "startSync": "Senkronizasyon başlatılamadı",
           "testFailed": "Test başarısız oldu",
-          "updateStatus": "Bağlantı durumu güncellenemedi"
+          "updateStatus": "Bağlantı durumu güncellenemedi",
+          "loadDetails": "{{name}} ayrıntıları yüklenemedi, bu nedenle düzenlenemiyor"
         },
         "loading": "PSA bağlantıları yükleniyor...",
         "modal": {
@@ -1345,14 +1458,20 @@
           "editTitle": "PSA Bağlantısını Düzenle"
         },
         "subtitle": "PSA bağlantılarını test edin ve şirketleri kuruluş olarak içe aktarın.",
+        "success": {
+          "created": "\"{{name}}\" bağlantısı eklendi",
+          "updated": "\"{{name}}\" bağlantısı kaydedildi",
+          "paused": "\"{{name}}\" bağlantısı duraklatıldı",
+          "resumed": "\"{{name}}\" bağlantısı sürdürüldü",
+          "deleted": "\"{{name}}\" bağlantısı silindi"
+        },
         "test": {
           "failedMessage": "PSA sağlayıcısına bağlanılamıyor.",
           "failedTitle": "Bağlantı başarısız oldu",
           "successMessage": "PSA kimlik bilgileri geçerlidir.",
           "successTitle": "Bağlantı başarılı",
-          "testing": "Test ediliyor {{name}}",
-          "title": "Bağlantı Testi Sonucu",
-          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin."
+          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin.",
+          "ticketsNotResumed": "Kimlik bilgileri çalışıyor, ancak uyarı biletleri hâlâ duraklatılmış durumda. Sürdürmek için bağlantıyı yeniden test edin."
         },
         "title": "PSA Entegrasyonları"
       },
@@ -1374,7 +1493,11 @@
         "searchPlaceholder": "Bilet arayın",
         "ticketCount": "{{filtered}} / {{total}} bilet",
         "title": "Uyarı biletleri",
-        "unlinked": "Bağlantı kaldırıldı"
+        "unlinked": "Bağlantı kaldırıldı",
+        "notCreated": "Oluşturulmadı",
+        "notCreatedYet": "Henüz oluşturulmadı",
+        "noTicketNumber": "Bilet numarası yok",
+        "loadFailed": "Uyarı biletleri yüklenemedi"
       },
       "PsaAlertTicketingActivity": {
         "title": "Bilet etkinliği",
@@ -1385,6 +1508,7 @@
         "actionFailed": "Bilet etkinliği güncellenemedi.",
         "actionSucceeded": "Bilet etkinliği güncellendi.",
         "help": "Yeniden dene, başarısız oluşturma işlemlerini ve şirket bağlantısı olmayan uyarıları tekrar işler. İşlendi olarak işaretle, PSA biletini değiştirmeden işlemeyi durdurur.",
+        "helpListedOnly": "Reddedilen biletler ve belirsiz şirket bağlantıları listelenir ancak burada yeniden denenemez veya işlendi olarak işaretlenemez.",
         "empty": "İlgilenilmesi gereken bilet yok.",
         "viewAlert": "Uyarıyı görüntüle",
         "createAnyway": "Yine de oluştur",
@@ -1422,6 +1546,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} teslimat denemeleri",
         "empty": "Henüz teslimat girişimi yok.",
+        "emptyAfterRetention": "Gösterilecek teslimat denemesi yok. Tamamlanan denemeler bir süre sonra silinir (varsayılan olarak 90 gün); bu nedenle listedeki sayılar artık saklanmayan denemeleri içerebilir.",
         "headers": {
           "action": "Eylem",
           "event": "Etkinlik",
@@ -1429,9 +1554,15 @@
           "timestamp": "Zaman Damgası"
         },
         "retrying": "Yeniden deneniyor...",
+        "attempts_one": "{{count}} kez denendi",
+        "attempts_other": "{{count}} kez denendi",
+        "nextTry": "Sonraki deneme: {{time}}",
+        "organizationNotListed": "Kuruluş listenizde yok",
+        "organizationNameUnavailable": "Kuruluş adı kullanılamıyor",
         "status": {
           "failed": "Başarısız",
           "pending": "Beklemede",
+          "waiting": "Yeniden denenmeyi bekliyor",
           "success": "Başarılı"
         },
         "title": "Teslimat Geçmişi"
@@ -1648,7 +1779,8 @@
           "noPayloadTemplate": "Henüz kayıtlı yük şablonu yok.",
           "payloadPreview": "Yük şablonu önizlemesi",
           "testEvent": "Test etkinliği",
-          "testEventHelp": "Seçilen etkinlik için bu uç noktaya örnek bir yük gönderir.",
+          "testEventHelp": "Her etkinlik için, seçilen etkinliğin adıyla aynı sabit test mesajını gönderir. Verileri yalnızca message, timestamp ve webhookId alanlarını içerir; gerçek bir etkinliğin verilerini içermez.",
+          "inactiveNote": "Bu web kancası devre dışı. Test göndermek veya bir teslimatı yeniden denemek için etkinleştirin.",
           "title": "Web kancası ayrıntıları"
         },
         "emptySelection": "Teslimat geçmişini ve test araçlarını görüntülemek için bir web kancası seçin.",
@@ -1698,13 +1830,9 @@
         },
         "consentSuccess": "Microsoft 365 bağlantısı başarıyla oluşturuldu",
         "errors": {
-          "fetchConnections": "Bağlantılar getirilemedi",
           "loadConnections": "Bağlantılar yüklenemedi",
-          "fetchConfigs": "Yapılandırmalar getirilemedi",
           "loadConfigs": "Yapılandırmalar yüklenemedi",
-          "fetchJobs": "İşler getirilemedi",
           "loadJobs": "İşler yüklenemedi",
-          "fetchItems": "Öğeler getirilemedi",
           "loadItems": "Öğeler yüklenemedi"
         },
         "tabs": {
@@ -1717,7 +1845,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Bulut yedekleme verileri yükleniyor...",
         "alphaDisclaimer": "Buluttan buluta yedekleme erken erişim aşamasındadır. Bağlantı kurulumu değerlendirme için kullanılabilir ancak senkronizasyon ve geri yükleme işleri henüz uygulanmamıştır.",
         "consentFailed": "M365 onayı başarısız oldu: {{error}}",
         "title": "Buluttan Buluta Yedekleme",
@@ -1742,10 +1869,60 @@
           "connections": "Henüz yapılandırılmış bağlantı yok. Başlamak için \"Bağlantı Ekle\"yi tıklayın.",
           "configs": "Henüz yedekleme yapılandırması yok. Önce bir bağlantı ekleyin, ardından yedeklemeleri yapılandırın.",
           "jobs": "Henüz hiçbir senkronizasyon işi çalıştırılmadı.",
-          "items": "Hiçbir öğe bulunamadı. Yedekleme öğelerini doldurmak için bir senkronizasyon çalıştırın."
+          "items": "Öğe bulunamadı. Bir bulut yedeklemesi çalıştıktan sonra öğeler burada görünür."
+        },
+        "jobsLimit": "Bu liste en fazla en yeni {{limit}} işi gösterir. Daha eskileri olabilir.",
+        "jobNames": {
+          "connection": "Bağlantı: {{name}}",
+          "connectionUnread": "Bağlantı {{id}}: adı bilinmiyor",
+          "configUnread": "Yapılandırma {{id}}: adı okunamadı",
+          "configNotListed": "Yapılandırma {{id}}: yapılandırma listesinde yok"
+        },
+        "jobReasons": {
+          "none": "Neden bildirilmedi",
+          "syncNotImplemented": "Senkronizasyon henüz kullanılamadığı için hiçbir şey yedeklenmedi.",
+          "restoreNotImplemented": "Geri yükleme henüz kullanılamadığı için hiçbir şey geri yüklenmedi."
         },
         "syncNotImplemented": "Senkronizasyon işleri henüz uygulanmadı",
+        "connectionActions": {
+          "sync": "Senkronize et",
+          "syncName": "{{name}} bağlantısını senkronize et",
+          "test": "Sına",
+          "testName": "{{name}} bağlantısını sına",
+          "testFailed": "\"{{name}}\" bağlantısı sınanamadı",
+          "testUnknown": "\"{{name}}\" sınaması için yanıt gelmedi. Sonuç bilinmiyor.",
+          "testNoMessage": "Sunucu bir ileti göndermedi.",
+          "resultFailed": "Sınama başarısız oldu: {{message}}",
+          "triedToken": "Breeze, Microsoft’tan geçerli bir erişim belirteci olup olmadığını veya yenisini alıp alamadığını denetledi. Hiçbir posta kutusu veya dosya okunmadı.",
+          "triedStatus": "Breeze yalnızca kayıtlı duruma baktı. Sağlayıcıya bağlanmadı ve kimlik bilgilerini denemedi.",
+          "checkedAt": "Denetlendi: {{time}}",
+          "removeName": "{{name}} bağlantısını kaldır",
+          "removeTitle": "\"{{name}}\" bağlantısı kaldırılsın mı?",
+          "removeMessage": "Breeze bağlantıyı iptal edildi olarak işaretler. Bağlantı bu listede kalır. Breeze sağlayıcıdaki erişimi geri almaz. Kaldırma işlemi geri alınamaz: yeniden kullanmak için bağlantıyı tekrar eklemeniz gerekir.",
+          "uses": "Bu yapılandırmalar onu kullanıyor. Değiştirilmez ve silinmezler: etkin olan etkin kalır. Onları \"{{tab}}\" altında kapatın veya silin:",
+          "usesNone": "Hiçbir yapılandırma onu kullanmıyor.",
+          "usesLoading": "Onu kullanan yapılandırmalar okunuyor…",
+          "usesUnknown": "Yapılandırmalar okunamadığı için hangilerinin onu kullandığı bilinmiyor. Hiçbiri değiştirilmez veya silinmez: etkin olan etkin kalır. Onları \"{{tab}}\" altında kapatın veya silin.",
+          "removed": "\"{{name}}\" bağlantısı iptal edildi olarak işaretlendi",
+          "removeFailed": "\"{{name}}\" bağlantısı kaldırılamadı",
+          "removeUnknown": "\"{{name}}\" için yanıt gelmedi. Bağlantının kaldırılıp kaldırılmadığı bilinmiyor; liste yeniden okunuyor."
+        },
         "targetUsersCount": "{{count}} kullanıcı(lar)",
+        "targetUsersUnreadable": "Gösterilemiyor",
+        "configActions": {
+          "new": "Yeni yapılandırma",
+          "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
+          "connectionsUnread": "Bağlantılar okunamadığı için şu anda yapılandırma oluşturulamıyor.",
+          "connectionRemoved": "Bağlantısı \"{{name}}\" kaldırıldı.",
+          "switchOffRemoved": "Yapılandırmayı kapatın veya silin.",
+          "editName": "{{name}} yapılandırmasını düzenle",
+          "deleteName": "{{name}} yapılandırmasını sil",
+          "deleteTitle": "\"{{name}}\" yapılandırması silinsin mi?",
+          "deleteMessage": "Yapılandırma silinir ve geri getirilemez. Zaten işleri veya yedeklenmiş öğeleri varsa sunucu reddeder ve hiçbir şey silinmez.",
+          "deleted": "\"{{name}}\" yapılandırması silindi",
+          "deleteFailed": "\"{{name}}\" yapılandırması silinemedi",
+          "deleteUnknown": "\"{{name}}\" için yanıt gelmedi. Yapılandırmanın silinip silinmediği bilinmiyor; liste yeniden okunuyor."
+        },
         "searchItemsPlaceholder": "Öğeleri ara...",
         "filters": {
           "allTypes": "Tüm türler"
@@ -1757,15 +1934,83 @@
           "contact": "İletişim",
           "chat": "Sohbet"
         },
-        "filterByUserEmail": "Kullanıcı e-postasına göre filtrele",
-        "restoreSelected": "Seçileni Geri Yükle"
+        "filterByUserEmail": "Kullanıcının tam e-posta adresi",
+        "browseItems": "Öğelere göz at",
+        "userFilterHint": "Kullanıcı filtresi yalnızca adresin tamamını bulur, bir bölümünü bulmaz.",
+        "olderRows": "Bu satırlar önceki bir aramaya ait."
+      },
+      "configForm": {
+        "editTitle": "\"{{name}}\" yapılandırmasını düzenle",
+        "connection": "Bağlantı",
+        "unknownConnection": "Bağlantı listesinde yok ({{id}})",
+        "unreadConnection": "{{id}} (bağlantılar okunmadığı için adı bilinmiyor)",
+        "choose": "Seçin…",
+        "notSet": "Ayarlanmadı",
+        "storedOption": "{{value}} (kayıtlı değer, listede yok)",
+        "storedOptionUnread": "{{value}} (kayıtlı değer)",
+        "scope": "Neler yedeklenecek",
+        "scopes": {
+          "mail": "Postalar",
+          "calendar": "Takvim",
+          "contacts": "Kişiler",
+          "gcalendar": "Google Takvim",
+          "gcontacts": "Google Kişiler"
+        },
+        "parts": {
+          "targetUsers": "Kullanıcılar",
+          "schedule": "Zamanlama",
+          "retention": "Saklama"
+        },
+        "usersHint": "Her satıra bir tam e-posta adresi.",
+        "activeAtOnce": "Yeni bir yapılandırma oluşturulduğu anda etkin olur.",
+        "storage": "Depolama",
+        "storageUnread": "Depolama listesi okunamadı.",
+        "storedKept": "Kayıtlı seçim korunur.",
+        "frequencies": {
+          "hourly": "Saatlik",
+          "daily": "Günlük",
+          "weekly": "Haftalık"
+        },
+        "time": "Saat (UTC)",
+        "day": "Gün",
+        "weekdays": {
+          "0": "Pazar",
+          "1": "Pazartesi",
+          "2": "Salı",
+          "3": "Çarşamba",
+          "4": "Perşembe",
+          "5": "Cuma",
+          "6": "Cumartesi"
+        },
+        "keepDays": "Saklanacak gün sayısı",
+        "keepVersions": "Saklanacak sürüm sayısı",
+        "keptValue": "Form kayıtlı değeri gösteremiyor. Kaydettiğinizde korunur:",
+        "setNew": "Yeni değer ayarla",
+        "keepStored": "Kayıtlı değeri koru",
+        "problems": {
+          "name": "En fazla 200 karakterlik bir ad girin.",
+          "connectionId": "Bir bağlantı seçin.",
+          "backupScope": "Neyin yedekleneceğini seçin.",
+          "targetUsers": "\"{{value}}\" tam bir e-posta adresi değil.",
+          "noUsers": "En az bir adres girin.",
+          "frequency": "Ne sıklıkta çalışacağını seçin.",
+          "time": "Bir saat girin.",
+          "dayOfWeek": "Bir gün seçin.",
+          "retention": "Saklanacak günleri veya sürümleri girin.",
+          "wholeNumber": "1 ile {{max}} arasında bir tam sayı girin veya boş bırakın."
+        },
+        "saved": "\"{{name}}\" yapılandırması kaydedildi",
+        "saveFailed": "\"{{name}}\" yapılandırması kaydedilemedi",
+        "saveUnknown": "\"{{name}}\" için yanıt gelmedi. Yapılandırmanın kaydedilip kaydedilmediği bilinmiyor.",
+        "checkFirst": "Bunun kaydedilip kaydedilmediği bilinmiyor. Yeniden kaydetmeden önce formu kapatıp listeye bakın."
       },
       "C2CConnectionWizard": {
         "errors": {
           "generateConsentUrl": "İzin URL'si oluşturulamadı",
           "noConsentUrl": "İzin URL'si döndürülmedi",
           "initiateConsentFlow": "İzin akışı başlatılamadı",
-          "saveConnection": "Bağlantı kaydedilemedi"
+          "saveConnection": "Bağlantı kaydedilemedi",
+          "saveUnknown": "Yanıt gelmedi. Bağlantının kaydedilip kaydedilmediği bilinmiyor. Yeniden kaydetmeden önce listeye bakın."
         },
         "steps": {
           "provider": "Sağlayıcı",
@@ -1800,6 +2045,7 @@
         "useOwnAppRegistration": "Veya kendi uygulama kaydınızı kullanın",
         "switchToManual": "Manuel kimlik bilgisi girişine geç",
         "switchToGrantAccess": "Tek tıkla Erişim Verme moduna geçin (önerilir)",
+        "platformCheckFailed": "Microsoft 365’e tek tıkla erişimin kullanılabilir olup olmadığı denetlenemedi.",
         "enterCredentials": "{{provider}} uygulama kimlik bilgilerinizi girin.",
         "tenantId": "Kiracı Kimliği",
         "clientId": "Müşteri Kimliği",
@@ -1822,17 +2068,11 @@
         "saveConnection": "Bağlantıyı Kaydet"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
-          "loadBackupItems": "Yedekleme öğeleri yüklenemedi",
-          "loadRestoreTargets": "Geri yükleme hedefleri yüklenemedi",
-          "startRestore": "Geri yükleme başlatılamadı"
+          "loadBackupItems": "Yedekleme öğeleri yüklenemedi"
         },
-        "title": "Bulut Öğelerini Geri Yükle",
-        "description": "Yedeklenen öğeleri şimdi arayın; geri yükleme uygulaması henüz uygulanmadı.",
+        "title": "Bulut öğelerine göz at",
+        "description": "Geri yükleme henüz kullanılamıyor. Yedeklenen öğeleri arayabilir ve görüntüleyebilirsiniz.",
         "searchItems": "Öğeleri ara",
         "searchPlaceholder": "Konuyu veya dosya adını arayın",
         "allTypes": "Tüm türler",
@@ -1843,35 +2083,20 @@
           "contact": "İletişim",
           "chat_message": "Sohbet"
         },
-        "filterByUserEmail": "Kullanıcı e-postasına göre filtrele",
         "reset": "Sıfırla",
         "selectItems": "Öğeleri seçin",
-        "resultCount": "{{count}} sonuçlar, {{selected}} seçildi",
-        "resultCount_one": "{{count}} sonuç, {{selected}} seçildi",
-        "resultCount_other": "{{count}} sonuçlar, {{selected}} seçildi",
-        "restoreSetReady": "Geri yükleme seti hazır",
+        "shownOfTotal": "{{total}} öğeden {{shown}} tanesi gösteriliyor, {{selected}} seçili",
+        "shownTotalUnknown": "{{shown}} öğe gösteriliyor, {{selected}} seçili. Daha fazlası olabilir.",
         "table": {
           "item": "Öğe",
           "path": "Yol",
           "size": "Boyut",
           "date": "Tarih"
         },
-        "loadingItems": "Öğeler yükleniyor...",
         "emptySearch": "Mevcut aramayla eşleşen hiçbir yedek öğe yok.",
         "untitledItem": "Başlıksız öğe",
-        "restoreTarget": "Hedefi geri yükle",
-        "restoreOriginalTenant": "Orijinal kiracıya geri yükleme",
-        "restoreOriginalDescription": "Öğeleri orijinal olarak koruyan kaynak bağlantısını kullanın.",
-        "restoreAnotherConnection": "Başka bir bağlantıya geri yükleyin",
-        "restoreAnotherDescription": "Seçilen öğeleri farklı bir etkin bulut hedefine yönlendirin.",
-        "targetConnection": "Hedef bağlantı",
-        "selectConnection": "Bir bağlantı seçin",
         "selectedItems": "Seçilen öğeler",
-        "originalConnection": "Orijinal bağlantı",
-        "selectTarget": "Bir hedef seçin",
-        "noUser": "Kullanıcı yok",
-        "restoreDisabled": "Buluttan buluta geri yükleme işlemi uygulanana kadar geri yükleme gönderimi devre dışı bırakılır.",
-        "restoreComingSoon": "Geri yükleme çok yakında"
+        "noUser": "Kullanıcı yok"
       }
     },
     "time": {
@@ -1881,6 +2106,8 @@
         },
         "ticketFallback": "bilet",
         "stopTimer": "Zamanlayıcıyı durdur",
+        "longTimer": "Zaman girişi kaydedildi. Zamanlayıcı {{duration}} çalıştı. Çalışmayı daha önce bıraktıysanız bitişi düzeltin.",
+        "openEntry": "Girişi aç",
         "descriptionPlaceholder": "Ne üzerinde çalıştınız?",
         "billable": "Faturalandırılabilir",
         "stopAndSave": "Durdur ve kaydet"
@@ -1891,6 +2118,8 @@
           "approvedImmutable": "Onaylanan girişler yalnızca yönetici tarafından değiştirilebilir.",
           "notOwnEntry": "Yalnızca kendi zaman girişlerinizi düzenleyebilirsiniz.",
           "entryBilled": "Bu giriş faturalandırıldığı için silinemez. Önce faturayı iptal et.",
+          "entryBilledEdit": "Bu giriş faturalandırıldı. Artık yalnızca açıklaması değiştirilebilir.",
+          "entryDrawnByBlock": "Bu giriş, ön ödemeli bir saat bloğundan düşüldü. Artık yalnızca açıklaması değiştirilebilir.",
           "notOwnEntryDelete": "Yalnızca kendi zaman girişlerini silebilirsin.",
           "entryDeleteLost": "Giriş silinirken değişti. Yeniden yükleyip tekrar dene.",
           "entryNotFound": "Bu giriş artık mevcut değil."
@@ -1898,7 +2127,8 @@
         "errors": {
           "bulkApprovalFailed": "Toplu onay başarısız oldu. Tekrar dene.",
           "saveEntryFailed": "Giriş kaydedilemedi. Tekrar dene.",
-          "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi. Tekrar dene.",
+          "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi.",
+          "refreshTimesheetFailed": "Zaman çizelgesi yenilenemedi. Aşağıdaki girişler güncel olmayabilir.",
           "deleteEntryFailed": "Giriş silinemedi. Tekrar dene."
         },
         "toasts": {
@@ -1906,10 +2136,23 @@
           "bulkApproved": "{{count}} onaylandı",
           "bulkUnapproved": "{{count}} onaylanmadı",
           "entryUpdated": "Giriş güncellendi",
+          "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
+          "entryMovedNotKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Kaydedildiyse giriş artık {{week}} haftasında, {{day}} altında yer alıyor. Yeniden denemeden önce oraya bakın.",
+          "entryListed": "Giriş güncellendi. Zaman çizelgesi onu {{day}} altında listeler.",
+          "approvalRemoved": "Onayı kaldırıldı, bu nedenle yeniden onaylanması gerekiyor.",
           "entryDeleted": "Giriş silindi"
+        },
+        "skipped": {
+          "running_one": "{{count}} giriş hâlâ çalışıyor",
+          "running_other": "{{count}} giriş hâlâ çalışıyor",
+          "notFound_one": "{{count}} giriş artık yok",
+          "notFound_other": "{{count}} giriş artık yok",
+          "other_one": "{{count}} giriş değiştirilemedi",
+          "other_other": "{{count}} giriş değiştirilemedi"
         },
         "title": "Zaman Çizelgesi",
         "selectTechnician": "Teknisyeni seçin",
+        "techniciansFailed": "Teknisyenler yüklenemedi.",
         "myTimesheet": "Zaman çizelgem",
         "previousWeek": "Önceki hafta",
         "weekOf": "{{week}} Haftası",
@@ -1923,16 +2166,33 @@
         "noEntries": "Giriş yok",
         "billable": "Faturalandırılabilir",
         "rate": "Oranı",
-        "selectEntry": "Girişi seçin {{id}}",
+        "selectEntry": "Girişi seçin: {{entry}}",
+        "selectDay": "{{day}} gününün tümünü seç",
+        "selectWeek": "Haftanın onaylanabilecek tüm girişlerini seç",
+        "selectRunning": "Bu zamanlayıcı hâlâ çalışıyor. Girişi onaylamak için durdurun.",
+        "tooManySelected": "Tek seferde en fazla {{max}} giriş değiştirilebilir.",
         "noDescription": "Açıklama yok",
         "approved": "Onaylandı",
         "nonBillable": "faturalandırılamaz",
         "running": "çalışıyor",
-        "editEntry": "Girişi düzenle {{id}}",
+        "editEntry": "Girişi düzenle: {{entry}}",
+        "linkMissing": "Bu bağlantının girişi bu haftada yok. Taşınmış veya silinmiş olabilir.",
+        "times": {
+          "start": "Başlangıç",
+          "end": "Bitiş",
+          "startDay": "Başlangıç günü",
+          "startTime": "Başlangıç saati",
+          "endDay": "Bitiş günü",
+          "endTime": "Bitiş saati",
+          "duration": "Süre: {{duration}}",
+          "missing": "Bir gün ve saat girin.",
+          "skipped": "Saatler ileri alındığı için bu saat o gün yoktur. Başka bir saat girin.",
+          "endNotAfterStart": "Bitiş, başlangıçtan sonra olmalıdır."
+        },
         "total": "Toplam: {{duration}}",
         "billableTotal": "Faturalandırılabilir: {{duration}}",
         "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",
-        "deleteEntry": "Girişi sil {{id}}",
+        "deleteEntry": "Girişi sil: {{entry}}",
         "deleteConfirmTitle": "Zaman girişi silinsin mi?",
         "deleteConfirmMessage": "Bu işlem {{ticket}} biletindeki {{duration}} girişini kalıcı olarak kaldırır. Geri alınamaz.",
         "deleteConfirmMessageNoTicket": "Bu işlem {{duration}} girişini kalıcı olarak kaldırır. Geri alınamaz.",
@@ -1972,11 +2232,11 @@
           "deviceType": "Çekirdek Anahtarı",
           "description": "Çoklu yukarı bağlantılara sahip yüksek verimli anahtarlar",
           "oidName": "Sistem Çalışma Süresi",
-          "oidDescription": "Bu OID neyi ölçer?"
+          "oidDescription": "Bu OID neyi ölçer?",
+          "oidSearch": "Örneğin 1.3.6.1.2.1.1.3.0 veya sysUpTime"
         },
         "oidList": "OID listesi",
         "oidListDescription": "Ölçümleri ve eşikleri destekleyen OID'leri yapılandırın.",
-        "importFromFile": "Dosyadan içe aktar",
         "addOid": "OID ekle",
         "emptyOids": "Yapılandırılmış OID yok. Başlamak için \"OID Ekle\"yi tıklayın.",
         "oid": "OID",
@@ -1995,16 +2255,32 @@
         "searchByOidOrName": "OID'ye veya isme göre arayın",
         "loadingOidBrowser": "OID tarayıcısı yükleniyor...",
         "noMatchingOids": "Eşleşen OID bulunamadı.",
+        "oidBrowserMore": "{{count}} OID’den {{shown}} tanesi gösteriliyor. Diğerlerini bulmak için aramayı daraltın.",
         "noDescriptionProvided": "Açıklama sağlanmadı.",
         "validatingOids": "OID'ler doğrulanıyor...",
         "saving": "Kaydediliyor...",
-        "saveTemplate": "Şablonu kaydet"
+        "saveTemplate": "Şablonu kaydet",
+        "saved": "“{{name}}” şablonu kaydedildi",
+        "builtInReadOnly": "Yerleşik şablonlar değiştirilemez. Değiştirmek için bir kopyasını oluşturun.",
+        "readOnly": "SNMP şablonlarını okuyabilir, ancak değiştiremezsiniz.",
+        "makeCopy": "Kopya oluştur",
+        "needsOrg": "Bu şablonun ait olduğu kuruluşu seçin.",
+        "copyName": "{{name}} (kopya)",
+        "unsaved": {
+          "title": "Kaydedilmemiş değişiklikler silinsin mi?",
+          "message": "“{{name}}” üzerindeki değişiklikler kaydedilmedi. Başka bir şablon açarsanız silinir.",
+          "messageNew": "Yeni şablon kaydedilmedi. Başka bir şablon açarsanız silinir.",
+          "discard": "Değişiklikleri sil",
+          "keep": "Düzenlemeye devam et",
+          "leave": "SNMP şablonundaki değişiklikler kaydedilmedi. Sayfadan ayrılınsın mı?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "SNMP şablonları getirilemedi",
           "loadTemplates": "SNMP şablonları yüklenemedi",
-          "deleteTemplate": "Şablon silinemedi"
+          "deleteTemplate": "Şablon silinemedi",
+          "loadUsage": "Şablonların kullanımı okunamadı",
+          "templateInUse": "\"{{name}}\" silinmedi: SNMP cihazları hâlâ bunu kullanıyor. Önce onlar için başka bir şablon seçin."
         },
         "toasts": {
           "templateDeleted": "\"{{name}}\" şablonu silindi"
@@ -2023,7 +2299,9 @@
           "title": "SNMP Şablonunu Sil",
           "message": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz? Bu şablonu kullanan tüm cihazların yeniden atanması gerekecektir.",
           "confirmLabel": "Şablonu Sil"
-        }
+        },
+        "usageUnknown": "Kullanım okunamadı",
+        "deleteHeld": "Bu şablonu kaç cihazın kullandığı bilinmiyor, bu nedenle şu anda silinemez"
       }
     },
     "monitoring": {
@@ -2035,16 +2313,8 @@
           "maintenance": "Bakım",
           "unknown": "Bilinmiyor"
         },
-        "relative": {
-          "never": "Hiçbir zaman",
-          "justNow": "Az önce",
-          "minutesAgo": "{{count}}m önce",
-          "hoursAgo": "{{count}}h önce",
-          "daysAgo": "{{count}}d önce"
-        },
         "errors": {
           "fetchAssets": "İzleme varlıkları getirilemedi",
-          "generic": "Bir hata oluştu",
           "loadDetails": "İzleme ayrıntıları yüklenemedi",
           "update": "Güncellenemedi",
           "disableMonitoring": "İzleme devre dışı bırakılamadı",
@@ -2058,9 +2328,6 @@
         "everyInterval": "her {{interval}}",
         "lastPolled": "Son anket yapılan {{time}}",
         "configureMonitoring": "İzlemeyi Yapılandırma",
-        "pauseSnmpPolling": "SNMP oylamayı duraklatın",
-        "resumeSnmpPolling": "SNMP oylamayı sürdürün",
-        "disableSnmpMonitoring": "SNMP izlemeyi devre dışı bırak",
         "needsOrgSelection": "Ağ izleme varlıkları tek bir kuruluş kapsamına alınmıştır.",
         "loadingAssets": "İzleme varlıkları yükleniyor...",
         "showingAllDiscoveredAssets": "Keşfedilen tüm varlıklar gösteriliyor",
@@ -2069,10 +2336,13 @@
         "summary": {
           "configured": "Yapılandırıldı",
           "snmpWarnings": "SNMP Uyarılar",
-          "shown": "Gösterildi"
+          "shown": "Filtresiz"
         },
         "assets": "Varlıklar",
         "assetsDescription": "SNMP yoklamasının ve keşfedilen varlık başına ağ kontrollerinin birleşik görünümü.",
+        "search": "Ad veya IP adresi ara",
+        "allTypes": "Tüm türler",
+        "allStates": "Tüm durumlar",
         "table": {
           "asset": "Varlık",
           "overall": "Genel",
@@ -2083,6 +2353,11 @@
         "snmp": "SNMP",
         "networkChecks": "Ağ Kontrolleri",
         "emptyAssets": "Hiçbir öğe bulunamadı.",
+        "emptySite": {
+          "allTitle": "Bu sitede ağ varlığı yok",
+          "monitoredHint": "Bu sitede bulunan ancak izlenmeyen varlıklar dahil değildir. Görmek için keşfedilen tüm varlıkları gösterin.",
+          "monitoredTitle": "Bu sitede izlenen varlık yok"
+        },
         "lastSeen": "Son görülme {{time}}",
         "activeRatio": "{{active}}/{{total}} aktif",
         "loadingDetails": "İzleme ayrıntıları yükleniyor...",
@@ -2130,7 +2405,6 @@
         "yesDisable": "Evet, devre dışı bırak",
         "monitoringNotActive": "Bu varlık için izleme etkin değil.",
         "saving": "Kaydediliyor...",
-        "openSettings": "Ayarlar…",
         "reachability": {
           "responding": "Yanıt veriyor",
           "notResponding": "Yanıt vermiyor",
@@ -2147,6 +2421,7 @@
           "collecting": "Veri toplanıyor",
           "partial": "Kısmi",
           "no_template": "Şablon yok",
+          "no_agent": "Konumda aracı yok",
           "failing": "Başarısız",
           "paused": "Duraklatıldı",
           "never_polled": "Hiç sorgulanmadı",
@@ -2215,15 +2490,6 @@
       "FindingsFeed": {
         "title": "Filo Bulguları",
         "description": "Cihazlar arası kalıplar birçok eylem yerine tek bir eyleme değer",
-        "filters": {
-          "orgLabel": "Kuruluşa göre filtrele",
-          "kindLabel": "Türü bularak filtreleyin",
-          "severityLabel": "Önem derecesine göre filtrele",
-          "statusLabel": "Duruma göre filtrele",
-          "allOrgs": "Tüm kuruluşlar",
-          "allKinds": "Tüm bulma türleri",
-          "allSeverities": "Tüm önem dereceleri"
-        },
         "kinds": {
           "metricAnomalyPattern": "Metrik anormallik",
           "logCorrelation": "Günlük korelasyonu",
@@ -2236,14 +2502,13 @@
           "info": "Bilgilendirici"
         },
         "statuses": {
-          "open": "Aç",
+          "open": "Açık",
           "acknowledged": "Onaylandı",
-          "dismissed": "Görevden alındı",
+          "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
         },
         "status": {
-          "active": "Açık ve onaylandı",
-          "dismissed": "Görevden alındı",
+          "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
         },
         "deviceCount": "{{count}} cihazlar",
@@ -2253,8 +2518,9 @@
         "loadMore": "Daha fazlasını yükle",
         "empty": {
           "title": "Filo temiz",
-          "noMatchesTitle": "Eşleşen bulgu yok",
-          "body": "Şu anda bu filtrelerle eşleşen bulgu yok."
+          "orgTitle": "{{name}} için bulgu yok",
+          "orgTitleNameless": "Bu kuruluşun bulgusu yok",
+          "bodyClean": "Şu anda açık veya onaylanmış bulgu yok."
         },
         "errors": {
           "loadFailed": "Filo bulguları yüklenemedi",
@@ -2273,21 +2539,20 @@
           "body": "Bu bulgu, temel sinyali temizlendiğinden çözüldü. Desen tekrarlanırsa yeni bir bulgu olarak yeniden ortaya çıkacaktır.",
           "reason": "Çözüm nedeni: {{reason}}"
         },
-        "dismissNotesHeading": "İşten çıkarılma notu",
+        "dismissNotesHeading": "Reddetme notu",
         "evidenceHeading": "Kanıt",
         "membersHeading": "Etkilenen cihazlar",
         "membersEmpty": "Bu bulgu için hiçbir üye cihaz kaydedilmemiştir.",
         "table": {
-          "device": "Cihaz",
           "source": "Kaynak",
-          "lastSeen": "Son görülme"
+          "memberLastSeen": "Bulguda son görülme"
         },
         "runsHeading": "Düzeltme geçmişi",
         "runsEmpty": "Bu bulgu için henüz herhangi bir düzeltme yapılmadı.",
         "runCounts": "{{succeeded}} başarılı oldu, {{failed}} başarısız oldu, {{skipped}} atlandı, {{targets}} hedeflendi",
         "runStatuses": {
           "queued": "Sıraya alındı",
-          "running": "Koşuyor",
+          "running": "Çalışıyor",
           "partial": "Kısmi",
           "succeeded": "Başarılı",
           "failed": "Başarısız",
@@ -2296,7 +2561,7 @@
         "dismiss": {
           "notesLabel": "Bunu neden reddediyorsunuz? (gerekli)",
           "notesPlaceholder": "Bilinen hatalı pozitif, başka yerde takip edilen, kabul edilen risk…",
-          "confirm": "Bulmayı reddet"
+          "confirm": "Bulguyu reddet"
         },
         "actions": {
           "remediate": "{{count}} cihazlarda düzeltme yapın",
@@ -2304,7 +2569,7 @@
           "remediate_other": "{{count}} cihazlarda düzeltme yapın",
           "remediateDisabledReason": "Bu bulguda düzeltilecek cihaz kalmadı.",
           "acknowledge": "Teşekkür ederim",
-          "dismiss": "Kapat",
+          "dismiss": "Reddet",
           "reopen": "Yeniden aç"
         },
         "errors": {
@@ -2313,6 +2578,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "temel sinyal temizlendi"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metrik anomalisi",
+          "log_correlation": "Günlük korelasyonu",
+          "device_reliability": "Cihaz güvenilirliği"
         }
       },
       "FixPicker": {
@@ -2395,9 +2665,7 @@
         "errors": {
           "fetchFailed": "Olaylar getirilemedi"
         },
-        "loading": "Olaylar yükleniyor...",
-        "tryAgain": "Tekrar deneyin",
-        "title": "Güvenlik Olayları",
+        "title": "Güvenlik Müdahalesi",
         "description": "Kuruluşlarınız genelinde takip edilen olaylar ve EDR bulguları.",
         "filters": {
           "tracked": "Takip edildi",
@@ -2405,13 +2673,13 @@
           "kindLabel": "Tür"
         },
         "emptyTitle": "Hiçbir olay bulunamadı",
-        "emptyFiltered": "Mevcut filtrelerle eşleşen olay yok.",
         "emptyDescription": "Henüz izlenen bir olay veya EDR bulgusu kaydedilmedi.",
         "table": {
           "title": "Başlık",
           "source": "Kaynak",
           "severity": "Önem",
-          "detected": "Algılandı"
+          "detected": "Algılandı",
+          "device": "Cihaz"
         },
         "status": {
           "detected": "algılandı",
@@ -2426,7 +2694,8 @@
         "promoteFromEdr": "EDR görünümünden yükseltme",
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",
-        "genericEdrProvider": "EDR sağlayıcısı"
+        "genericEdrProvider": "EDR sağlayıcısı",
+        "anAffectedDevice": "Etkilenen bir cihaz"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2434,46 +2703,123 @@
           "user": "Teknisyen",
           "system": "Sistem"
         },
-        "errors": {
-          "notFound": "Olay bulunamadı",
-          "fetchFailed": "Olay getirilemedi"
-        },
-        "loading": "Olay yükleniyor...",
-        "backToIncidents": "← Olaylara geri dön",
-        "tryAgain": "Tekrar deneyin",
+        "backToIncidents": "Olaylara geri dön",
+        "severity": "Önem derecesi",
+        "assignedTo": "Atanan kişi",
         "dates": {
           "detected": "Algılandı",
-          "contained": "Dahil",
+          "contained": "Kontrol altına alındı",
           "resolved": "Çözüldü",
-          "closed": "Kapalı"
+          "closed": "Kapatıldı"
         },
         "tabs": {
+          "overview": "Genel bakış",
           "timeline": "Zaman Çizelgesi",
           "evidence": "Kanıt"
         },
         "status": {
-          "detected": "algılandı",
-          "analyzing": "analiz ediliyor",
-          "contained": "dahil",
-          "recovering": "iyileşiyor",
-          "closed": "kapalı"
+          "detected": "Algılandı",
+          "analyzing": "Analiz ediliyor",
+          "contained": "Kontrol altında",
+          "recovering": "Kurtarılıyor",
+          "closed": "Kapatıldı"
+        },
+        "classification": {
+          "malware": "Kötü amaçlı yazılım",
+          "ransomware": "Fidye yazılımı",
+          "phishing": "Kimlik avı",
+          "data_breach": "Veri ihlali",
+          "unauthorized_access": "Yetkisiz erişim",
+          "denial_of_service": "Hizmet engelleme",
+          "insider_threat": "İç tehdit",
+          "other": "Diğer"
+        },
+        "steps": {
+          "analyzing": "Analizi başlat",
+          "contained": "Kontrol altında olarak işaretle",
+          "containedConfirm": "Bu adım olayın kontrol altında olduğunu kaydeder ve hiçbir cihazda işlem yapmaz. Sonrasında analize geri dönemezsiniz.",
+          "recovering": "Kurtarmayı başlat",
+          "done": "Durum {{status}} olarak değiştirildi",
+          "failed": "Durum değiştirilemedi"
+        },
+        "close": {
+          "action": "Olayı kapat",
+          "notYet": "Bir olay yalnızca kontrol altındayken veya kurtarılırken kapatılabilir.",
+          "already": "Bu olay zaten kapatılmış.",
+          "summaryHelp": "Ne olduğu ve ne yapıldığı, en az 3 karakter. Olayın özetinin yerini alır.",
+          "lessons": "Çıkarılan dersler (isteğe bağlı)",
+          "done": "Olay kapatıldı",
+          "failed": "Olay kapatılamadı"
+        },
+        "note": {
+          "action": "Not ekle",
+          "kind": "Not",
+          "help": "Adınızla birlikte zaman çizelgesine eklenir ve sonradan değiştirilemez.",
+          "done": "Not eklendi",
+          "failed": "Not eklenemedi"
+        },
+        "maybeSaved": "Yanıt gelmedi; metin yine de kaydedilmiş olabilir. Yeniden göndermeden önce bu pencereyi kapatıp zaman çizelgesine bakın. Metin burada kalır.",
+        "report": {
+          "action": "Rapor",
+          "title": "Olay raporu",
+          "classification": "Sınıflandırma",
+          "generated": "Rapor oluşturuldu: {{date}}",
+          "actions": "Toplam {{total}}, {{completed}} tamamlandı, {{failed}} başarısız, {{reversible}} geri alınabilir",
+          "loadFailed": "Rapor yüklenemedi",
+          "download": "Raporu indir",
+          "copy": "Raporu kopyala",
+          "copied": "Rapor kopyalandı",
+          "copyFailed": "Rapor kopyalanamadı. Bunun yerine indirin."
         },
         "summary": "Özet",
+        "lessonsLearned": "Çıkarılan dersler",
         "timeline": {
-          "empty": "Henüz zaman çizelgesi girişi yok."
+          "empty": "Henüz zaman çizelgesi girişi yok.",
+          "statusChanged": "Durum değişti: {{from}} → {{to}}"
         },
         "actions": {
           "empty": "Hiçbir işlem kaydedilmedi.",
           "action": "Eylem",
           "by": "Yazan",
-          "when": "Ne zaman"
+          "when": "Ne zaman",
+          "reversed": "Geri alındı",
+          "reversedAt": "Geri alındı: {{date}}"
+        },
+        "actionType": {
+          "process_kill": "İşlemi sonlandır",
+          "network_isolation": "Ağ yalıtımı",
+          "account_disable": "Hesabı devre dışı bırak",
+          "usb_block": "USB aygıtlarını engelle"
+        },
+        "actionStatus": {
+          "pending": "Bekliyor",
+          "in_progress": "Devam ediyor",
+          "completed": "Tamamlandı",
+          "failed": "Başarısız",
+          "cancelled": "İptal edildi"
         },
         "evidence": {
           "empty": "Kanıt toplanmadı.",
           "collectedBy": "Toplayan",
-          "hash": "Karma"
+          "hash": "Karma",
+          "hashNotCopied": "Karma kopyalanamadı"
+        },
+        "evidenceType": {
+          "file": "Dosya",
+          "log": "Günlük",
+          "screenshot": "Ekran görüntüsü",
+          "memory": "Bellek",
+          "network": "Ağ"
+        },
+        "affectedDevices": {
+          "heading": "Görebildiğiniz etkilenen cihazlar ({{total}})",
+          "none": "Bu olay için görebildiğiniz etkilenen bir cihaz yok.",
+          "gone": "Çıkarıldı veya gösterilemiyor",
+          "shownOfTotal": "{{total}} cihazdan {{shown}} tanesi gösteriliyor",
+          "showMore": "Daha fazla göster"
         }
-      }
+      },
+      "deviceNameUnavailable": "Cihaz {{id}} (ad kullanılamıyor)"
     },
     "logs": {
       "LogSearch": {
@@ -2519,7 +2865,20 @@
         "empty": "Mevcut filtrelerle eşleşen günlük yok.",
         "pageCount": "Sayfa {{page}} / {{totalPages}}",
         "currentPage": "Sayfa {{page}}",
-        "previous": "Önceki"
+        "previous": "Önceki",
+        "timeRange": "Zaman aralığı",
+        "endIsNow": "Siz bir bitiş belirleyene kadar şimdi",
+        "ranges": {
+          "lastHour": "Son 1 saat",
+          "last24Hours": "Son 24 saat",
+          "last7Days": "Son 7 gün",
+          "last30Days": "Son 30 gün",
+          "custom": "Özel"
+        },
+        "resultsCountEstimate": "Yaklaşık {{total}} kayıttan {{shown}} gösteriliyor (tahmini)",
+        "pageCountEstimate": "Sayfa {{page}} / yaklaşık {{totalPages}}",
+        "exportShown_one": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)",
+        "exportShown_other": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)"
       }
     },
     "oauth": {
@@ -2527,7 +2886,8 @@
         "errors": {
           "requestFailed": "İstek başarısız oldu ({{status}})",
           "submissionFailed": "Gönderim başarısız oldu ({{status}})",
-          "network": "Ağ hatası"
+          "network": "Ağ hatası",
+          "notThisBrowser": "Bu yetkilendirme isteği bu tarayıcıda tamamlanamıyor. İstek başka bir tarayıcıda başlatıldı, bu tarayıcıda başlatılan daha yeni bir istekle değiştirildi ya da başlatıldığı oturum sona erdi veya değişti. Bağlantıyı bu tarayıcıdan yeniden başlatın."
         },
         "loading": "Yetkilendirme isteği yükleniyor…",
         "signInTitle": "Devam etmek için oturum açın",
@@ -2551,6 +2911,8 @@
         "approving": "Onaylanıyor…",
         "approve": "Onayla",
         "deny": "Reddet",
+        "mfaNextStep": "Onaylamak için ikinci faktörünüzle yeniden oturum açın veya önce bir tane ayarlayın:",
+        "mfaSetupAction": "İkinci faktör ayarlayın",
         "revokeHint": "Bu erişimi istediğiniz zaman Ayarlar → Bağlı uygulamalar'dan iptal edebilirsiniz.",
         "scopeIntro": "Bu, uygulamanın şunları yapmasına olanak tanır:",
         "scopes": {
@@ -2568,11 +2930,11 @@
         "steps": {
           "navigate": {
             "title": "Araçlarınızda gezinin",
-            "description": "En çok kullandığınız araçlarınız her zaman görünür. Daha fazlasını bulmak için Güvenlik veya Operasyonlar gibi bölümleri genişletin."
+            "description": "Günlük sayfalarınız her zaman en üsttedir. Sık kullandığınız diğer sayfaları sabitleyin veya daha fazlası için Filo ya da Güvenlik gibi bir alanı açın."
           },
           "search": {
             "title": "İstediğiniz şeyi arayın",
-            "description": "Cihazları, komut dosyalarını, uyarıları veya ayarları anında bulmak için Cmd+K tuşlarına basın."
+            "description": "Cihazları, biletleri, komut dosyalarını, uyarıları veya ayarları anında bulmak için Cmd+K tuşlarına basın."
           },
           "switchOrgs": {
             "title": "Kuruluşları değiştir",
@@ -2593,57 +2955,41 @@
         "errors": {
           "fetchFailed": "İş ortağı kontrol paneli getirilemedi"
         },
-        "fallbackCustomer": "Müşteri {{index}}",
-        "fallbackDevice": "Cihaz {{index}}",
-        "loading": "İş ortağı verileri yükleniyor...",
+        "fallbackOrganization": "Kuruluş {{index}}",
+        "loading": "Kuruluşlar yükleniyor…",
         "tryAgain": "Tekrar deneyin",
-        "title": "İş Ortağı Portalı",
-        "description": "Müşteri sağlığını, cihaz kapsamını ve faturalandırmayı tek görünümde izleyin.",
-        "addCustomer": "Müşteri ekle",
-        "viewAllAlerts": "Tüm uyarıları görüntüle",
-        "runReport": "Raporu çalıştır",
-        "customerHealth": "Müşteri sağlığı",
-        "customerCount": "{{filtered}} / {{total}} müşteri",
-        "searchCustomers": "Müşterileri arayın",
-        "allHealth": "Tüm sağlık",
-        "health": {
-          "healthy": "Sağlıklı",
-          "warning": "İlgilenmeniz gerekiyor",
-          "critical": "Risk altında"
-        },
+        "title": "İş ortağına genel bakış",
+        "description": "Yönettiğiniz kuruluşların cihazları, açık uyarıları, güvenlik puanı ve faturalandırması.",
+        "manageOrganizations": "Kuruluşları yönet",
+        "viewOpenAlerts": "Açık uyarıları görüntüle",
+        "leavesOrganization": "Üst bilgideki kuruluştan çıkar ve tüm kuruluşları gösterir.",
+        "openReports": "Raporları aç",
+        "organizations": "Kuruluşlar",
+        "organizationCount": "{{filtered}} / {{total}} kuruluş",
+        "searchOrganizations": "Kuruluşlarda ara",
         "sort": {
-          "health": "Sağlık puanına göre sırala",
+          "name": "Ada göre sırala",
           "devices": "Cihaz sayısına göre sırala",
-          "name": "Ada göre sırala"
+          "securityScore": "Önce en düşük güvenlik puanı"
         },
-        "healthScore": "{{score}} sağlık puanı",
-        "healthScoreUnavailable": "Sağlık puanı mevcut değil",
+        "sortFilterLabel": "Sırala",
         "devices": "Cihazlar",
-        "alerts": "Uyarılar",
-        "compliance": "Uyumluluk",
-        "noCustomerMatches": "Henüz bu filtreyle eşleşen müşteri yok.",
+        "securityScore": "Güvenlik puanı",
+        "notAvailable": "Kullanılamıyor",
+        "alertsNotReadable": "Rolünüz uyarıları okuyamaz.",
+        "showDevices": "{{name}} cihazlarını göster ({{shown}})",
+        "showAlerts": "{{name}} açık uyarılarını göster",
+        "noOrganizationMatches": "Bu aramayla eşleşen kuruluş yok.",
+        "noOrganizations": "Henüz kuruluş yok.",
         "billingSummary": "Faturalandırma özeti",
         "monthlyRecurringRevenue": "Aylık yinelenen gelir",
-        "customer": "Müşteri",
         "mrr": "MRR",
         "totalMrr": "Toplam MRR",
         "portfolioSnapshot": "Portföy anlık görüntüsü",
-        "healthAndDeviceCoverage": "Sağlık ve cihaz kapsamı",
-        "customers": "Müşteriler",
+        "portfolioScope": "Tüm kuruluşlar genelinde",
         "totalDevices": "Toplam cihaz",
-        "openAlerts": "Uyarıları aç",
-        "devicesAcrossCustomers": "Müşterilerdeki cihazlar",
-        "devicesTracked": "{{formattedCount}} cihazlar tüm müşteriler genelinde takip ediliyor",
-        "status": {
-          "online": "Çevrimiçi",
-          "offline": "Çevrimdışı",
-          "warning": "Uyarı",
-          "unknown": "Bilinmiyor"
-        },
-        "lastSeen": "Son görülme",
-        "noDeviceInventory": "Henüz müşterilerden gelen cihaz envanteri yok.",
-        "healthFilterLabel": "Sağlık",
-        "sortFilterLabel": "Sırala"
+        "openAlerts": "Açık uyarılar",
+        "devicesAcrossOrganizations": "Tüm kuruluşların cihazları"
       }
     },
     "remediation": {
@@ -2887,6 +3233,50 @@
       "saving": "Kaydediliyor…",
       "saved": "MCP araç listesi kaydedildi",
       "saveFailed": "MCP araç listesi kaydedilemedi"
+    },
+    "onedrive": {
+      "presetLabel": "OneDrive durumu bildiren",
+      "description": "Cihazlarınızda OneDrive: oturum açma, Bilinen Klasörü Taşıma koruması ve kitaplık bağlama sapmaları.",
+      "emptyTitle": "Henüz OneDrive durumu bildiren cihaz yok",
+      "empty": "Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın. İlke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "openPolicies": "Yapılandırma ilkelerini aç",
+      "deviceLoading": "OneDrive durumu yükleniyor…",
+      "deviceLoadFailed": "OneDrive durumu yüklenemedi",
+      "deviceEmpty": "Henüz OneDrive durumu bildirilmedi — aracı, bir politika uygulandıktan sonraki ilk heartbeat'te bildirir.",
+      "tiles": {
+        "devicesReporting": "Bildiren cihazlar",
+        "devicesWithState": "OneDrive durumu olan cihazlar",
+        "ofReporting": "bildiren {{total}} cihazdan",
+        "devicesWithDrift": "bağlama sapması olan cihazlar"
+      },
+      "columns": {
+        "signIn": "Oturum",
+        "filesOnDemand": "İsteğe Bağlı Dosyalar",
+        "kfm": "Bilinen Klasörü Taşıma",
+        "mounted": "Bağlı",
+        "entitled": "Yetkili",
+        "drift": "Sapma",
+        "lastReported": "Son bildirim"
+      },
+      "values": {
+        "signedIn": "Oturum açık",
+        "notSignedIn": "Oturum açık değil",
+        "on": "Açık",
+        "off": "Kapalı",
+        "noFolders": "Klasör yok",
+        "redirected": "{{redirected}}/{{total}} yönlendirildi"
+      },
+      "filters": {
+        "kfmProtected": "Bilinen Klasörü Taşıma: korumalı",
+        "kfmGap": "Bilinen Klasörü Taşıma: korumasız",
+        "hasDrift": "Sapması var",
+        "kfmFolders": "Bilinen Klasörü Taşıma: bildirilen klasörler",
+        "kfmRedirected": "Bilinen Klasörü Taşıma: yönlendirilen klasörler"
+      },
+      "driftReasons": {
+        "not_mounted": "Bağlı değil",
+        "not_mounted_ambiguous": "Bağlı değil (birden fazla kitaplık bu ada sahip)"
+      }
     }
   },
   "whatsNew": {
@@ -2920,6 +3310,10 @@
     "noneConfigured": "Yapılandırılmış {{source}} yok",
     "overriding": "{{source}} değerini geçersiz kılıyor",
     "overridingWithValue": "{{source}} değerini geçersiz kılıyor ({{value}})"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Üst bilgide başka bir seçim görünse de bu, {{organization}} için kaydedilir. Değiştirmek için burada başka bir kuruluş seçin.",
+    "listsFailed": "Bu formun sunduğu her şey {{organization}} için okunamadı, bu nedenle şu anda kaydedilemiyor."
   },
   "fixMemoryPage": {
     "title": "Düzeltme belleği",
@@ -2972,14 +3366,18 @@
       "retire": "Adımları kaldır",
       "success": "Adımlar kaldırıldı.",
       "failed": "Adımlar kaldırılamadı.",
-      "empty": "Henüz incelenmiş adım yok. Burada görmek için bir öneriden adımları kaydedin."
+      "empty": "Henüz incelenmiş adım yok. Burada görmek için bir öneriden adımları kaydedin.",
+      "newestOnly": "Yalnızca en yeni {{count}} incelenmiş adım gösteriliyor.",
+      "confirmTitle": "Bu adımlar kaldırılsın mı?",
+      "confirmBody": "Kaldırılan adımlar artık önerilmez ve bu listeden çıkar."
     },
     "empty": "Henüz hatırlanan düzeltme yok. Düzeltmeler, çalıştırılıp sonuçları gözlemlendikten sonra burada görünür.",
     "loadMore": "Daha fazla yükle",
     "never": "Hiçbir zaman",
     "retry": "Yeniden dene",
     "errors": {
-      "loadFailed": "Düzeltme belleği yüklenemedi."
+      "loadFailed": "Düzeltme belleği yüklenemedi.",
+      "loadMoreFailed": "Daha fazla düzeltme yüklenemedi. Yukarıdakiler hâlâ gösteriliyor."
     }
   },
   "islandError": {
@@ -2993,5 +3391,275 @@
   },
   "inheritChoice": {
     "inherit": "Devral — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Bu sayfadaki tümünü seç",
+      "selectRow": "{{name}} öğesini seç",
+      "selectAllMatching": "Eşleşen {{formatted}} satırın tümünü seç",
+      "selectAllMatching_one": "Eşleşen {{formatted}} satırı seç",
+      "selectAllMatching_other": "Eşleşen {{formatted}} satırın tümünü seç",
+      "pageSelected": "Bu sayfadaki {{formatted}} satırın tümü seçili.",
+      "pageSelected_one": "Bu sayfadaki {{formatted}} satır seçili.",
+      "pageSelected_other": "Bu sayfadaki {{formatted}} satırın tümü seçili.",
+      "clear": "Seçimi temizle",
+      "announceSelected": "{{formatted}} seçili",
+      "announceSelected_one": "{{formatted}} seçili",
+      "announceSelected_other": "{{formatted}} seçili",
+      "announceAllMatching": "Eşleşen {{formatted}} satırın tümü seçildi",
+      "announceCleared": "Filtre değiştiği için seçim temizlendi"
+    },
+    "bulk": {
+      "toolbarLabel": "Toplu eylemler",
+      "more": "Diğer toplu eylemler",
+      "overCap": "{{action}} en fazla {{max}} satıra uygulanabilir; {{eligible}} satır uygun. Filtreyi daraltın.",
+      "belowMin": "{{action}} için en az {{min}} uygun satır gerekir.",
+      "noneEligible": "{{action}} seçili satırların hiçbirine uygulanamaz.",
+      "skipped": "Seçili {{selected}} satırdan {{skipped}} tanesi atlanacak.",
+      "mixedOrg": "Seçim birden fazla kuruluşu kapsıyor.",
+      "unavailable": "Toplu eylemler liste yüklenene kadar kullanılamaz.",
+      "counting": "Uygun satırlar sayılıyor…",
+      "countFailed": "Uygun satır sayısı yüklenemedi. Seçimi temizleyip yeniden seçin."
+    },
+    "row": {
+      "actionsHeader": "Satır eylemleri",
+      "menuLabel": "{{name}} için eylemler"
+    },
+    "columns": {
+      "trigger": "Sütunlar",
+      "title": "Sütunlar",
+      "searchLabel": "Sütunları filtrele",
+      "searchPlaceholder": "Sütunları filtrele…",
+      "noMatches": "“{{query}}” ile eşleşen sütun yok",
+      "shown": "Gösterilenler, sırasıyla",
+      "hidden": "Gizlenenler",
+      "showColumn": "{{column}} sütununu göster",
+      "hideColumn": "{{column}} sütununu gizle",
+      "alwaysShown": "Her zaman gösterilir",
+      "moveUp": "{{column}} sütununu yukarı taşı",
+      "moveDown": "{{column}} sütununu aşağı taşı",
+      "reset": "Varsayılanlara sıfırla"
+    },
+    "pager": {
+      "label": "Sayfalama",
+      "range": "{{from}}–{{to}} / {{total}}",
+      "pageOnly": "Sayfa {{page}}",
+      "first": "İlk sayfa",
+      "previous": "Önceki sayfa",
+      "next": "Sonraki sayfa",
+      "last": "Son sayfa",
+      "goTo": "Sayfa {{page}}",
+      "pageSize": "Sayfa başına satır"
+    },
+    "states": {
+      "emptyTitle": "Henüz burada bir şey yok",
+      "clearFilters": "Filtreleri temizle",
+      "errorTitle": "Liste yüklenemedi",
+      "timeoutTitle": "Listenin yüklenmesi çok uzun sürdü",
+      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin."
+    },
+    "sort": {
+      "label": "Sıralama ölçütü",
+      "none": "Varsayılan sıra",
+      "optionAsc": "{{column}}, artan",
+      "optionDesc": "{{column}}, azalan",
+      "refused": "Liste burada bu şekilde sıralanamıyor, bu yüzden varsayılan sırasıyla gösteriliyor."
+    },
+    "preset": {
+      "locked": "Bu filtre listenin bir parçasıdır ve kaldırılamaz."
+    },
+    "preferences": {
+      "saveFailed": "Liste ayarlarınız kaydedilemedi. Bu tarayıcıda saklanıyor."
+    },
+    "actionFailed": "İşlem tamamlanamadı.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} değiştirildi",
+      "succeeded_one": "{{formatted}} değiştirildi",
+      "succeeded_other": "{{formatted}} değiştirildi",
+      "partial": "{{total}} öğeden {{changed}} tanesi değiştirildi",
+      "nothingChanged": "Hiçbir şey değişmedi: tüm öğeler zaten bu şekilde ayarlıydı",
+      "skippedReason": "{{formatted}} atlandı: {{reason}}",
+      "skippedReason_one": "{{formatted}} atlandı: {{reason}}",
+      "skippedReason_other": "{{formatted}} atlandı: {{reason}}",
+      "skipped": "{{formatted}} atlandı",
+      "skipped_one": "{{formatted}} atlandı",
+      "skipped_other": "{{formatted}} atlandı",
+      "failed": "{{formatted}} değiştirilemedi",
+      "failed_one": "{{formatted}} değiştirilemedi",
+      "failed_other": "{{formatted}} değiştirilemedi",
+      "unchanged": "{{formatted}} zaten bu şekilde ayarlı",
+      "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
+      "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı",
+      "done": {
+        "deleted_one": "{{formatted}} silindi",
+        "deleted_other": "{{formatted}} silindi",
+        "enabled_one": "{{formatted}} etkinleştirildi",
+        "enabled_other": "{{formatted}} etkinleştirildi",
+        "disabled_one": "{{formatted}} devre dışı bırakıldı",
+        "disabled_other": "{{formatted}} devre dışı bırakıldı",
+        "moved_one": "{{formatted}} kategoriye taşındı",
+        "moved_other": "{{formatted}} kategoriye taşındı",
+        "deleted": "{{formatted}} silindi",
+        "enabled": "{{formatted}} etkinleştirildi",
+        "disabled": "{{formatted}} devre dışı bırakıldı",
+        "moved": "{{formatted}} kategoriye taşındı"
+      },
+      "partialDone": {
+        "deleted": "{{total}} öğeden {{changed}} tanesi silindi",
+        "enabled": "{{total}} öğeden {{changed}} tanesi etkinleştirildi",
+        "disabled": "{{total}} öğeden {{changed}} tanesi devre dışı bırakıldı",
+        "moved": "{{total}} öğeden {{changed}} tanesi kategoriye taşındı"
+      },
+      "namesMore": "{{names}} ve {{more}} tane daha"
+    }
+  },
+  "stateParts": {
+    "loading": "Yükleniyor…",
+    "error": {
+      "title": "Bu içerik yüklenemedi",
+      "timeoutTitle": "Yükleme çok uzun sürdü",
+      "timeoutHint": "Birazdan yeniden deneyin.",
+      "retry": "Yeniden dene",
+      "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir."
+    },
+    "noMatch": {
+      "titleFor": "Eşleşme yok: {{object}}",
+      "description": "Bir filtreyi kaldırmayı veya aramayı değiştirmeyi deneyin.",
+      "clearFilters": "Filtreleri temizle"
+    },
+    "notFound": {
+      "title": "Bulunamadı: {{object}}",
+      "description": "Silinmiş olabilir veya bağlantı güncel olmayabilir.",
+      "home": "Listeye git"
+    },
+    "missing": {
+      "notReported": "Bildirilmedi",
+      "notApplicable": "Uygulanamaz",
+      "unknown": "Bilinmiyor",
+      "none": "Yok"
+    },
+    "objects": {
+      "sites": "siteler",
+      "catalogItems": "katalog öğeleri",
+      "configurationPolicies": "yapılandırma politikaları",
+      "peripheralPolicies": "çevre birimi politikaları",
+      "events": "etkinlikler",
+      "checks": "denetim sonuçları",
+      "sessions": "oturumlar",
+      "tickets": "biletler",
+      "deployments": "dağıtımlar",
+      "packages": "paketler",
+      "threats": "tehditler",
+      "incidents": "olaylar",
+      "devices": "cihazlar",
+      "networkAssets": "ağ varlıkları",
+      "networkChecks": "ağ kontrolleri",
+      "recommendations": "öneriler",
+      "updateRings": "güncelleme halkaları",
+      "installs": "yüklemeler",
+      "baselines": "temel çizgiler",
+      "remediations": "düzeltmeler",
+      "elevationRequests": "yükseltme istekleri",
+      "findings": "bulgular",
+      "scripts": "komut dosyaları",
+      "backupJobs": "yedekleme işleri",
+      "monitors": "monitörler",
+      "flows": "akışlar",
+      "applications": "uygulamalar",
+      "alerts": "uyarılar",
+      "deviceGroups": "cihaz grupları"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Filtre ekle",
+    "advanced": "Gelişmiş",
+    "clear": "Filtreleri temizle",
+    "filters": "Filtreler",
+    "filtersActive_one": "Filtreler ({{formatted}} etkin)",
+    "filtersActive_other": "Filtreler ({{formatted}} etkin)",
+    "quickFilters": "Hızlı filtreler",
+    "scrollLeft": "Filtreleri sola kaydır",
+    "scrollRight": "Filtreleri sağa kaydır",
+    "remove": "Filtreyi kaldır: {{filter}}",
+    "operator": "{{field}} karşılaştırma biçimi",
+    "or": "veya",
+    "values_one": "{{formatted}} değer",
+    "values_other": "{{formatted}} değer",
+    "nested_one": "{{formatted}} koşullu grup",
+    "nested_other": "{{formatted}} koşullu grup",
+    "openInAdvanced": "Gelişmiş bölümünde aç",
+    "notApplied": "{{field}}: henüz değer yok",
+    "unknownField": "Bilinmeyen alan: {{field}}",
+    "noValue": "Bu koşulun değeri yok",
+    "refused": "Burada kullanılamaz:",
+    "announce": {
+      "added": "Filtre eklendi: {{filter}}",
+      "removed": "Filtre kaldırıldı",
+      "cleared": "Filtreler temizlendi"
+    },
+    "unreadable": {
+      "title": "Bu bağlantının filtresi burada uygulanamıyor",
+      "description": "Filtrenin dışarıda bıraktığı satırları görmemeniz için hiçbir şey yüklenmedi. Listeyi yüklemek için filtreyi temizleyin veya yeni bir filtre belirleyin.",
+      "chip": "Filtre okunamıyor",
+      "notice": "Bu filtrenin okunamayan bölümleri var. Siz değiştirene veya temizleyene kadar hiçbir şey yüklenmez veya kaydedilmez.",
+      "missing": "Okunamadı:",
+      "condition": "Bir koşul",
+      "group": "Bir koşul grubu"
+    },
+    "heldBack": "Henüz uygulanmadı:"
+  },
+  "fleetFindingFilters": {
+    "kind": "Bulgu türü",
+    "severity": "Önem derecesi",
+    "object": "bulgu",
+    "organization": "Kuruluş",
+    "organizationNotKnown": "Kuruluş: ad bilinmiyor",
+    "selectLoaded": "Yüklenen tüm bulguları seç",
+    "newestOnly": "Yalnızca en yeni {{formatted}} çözülen bulgu gösteriliyor.",
+    "refused": {
+      "nested": "Bulgularla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
+      "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "notHere": "Bulgu listesi buna göre filtrelenemez",
+      "organization": "Sayfanın üst kısmında bir kuruluş seçili. Başka birine göre filtrelemek için orada “Tüm kuruluşlar” seçeneğini seçin",
+      "resolvedAlone": "Çözülen bulgular yalnızca tek başına, başka bir durum olmadan listelenebilir"
+    },
+    "dismiss": {
+      "action": "Reddet",
+      "title_one": "{{formatted}} bulgu reddedilsin mi?",
+      "title_other": "{{formatted}} bulgu reddedilsin mi?",
+      "message": "Reddedilen bulgular, açık ve onaylanmış bulgular listesinden çıkar. Her biri daha sonra yeniden açılabilir.",
+      "note": "Not (isteğe bağlı)",
+      "noteOnEach": "Not, reddedilen her bulguya kaydedilir.",
+      "noteOneOrganization": "Seçilen bulgular birden fazla kuruluşa ait. Yalnızca tek bir kuruluşun bulguları için not eklenebilir.",
+      "onlyActive": "Yalnızca açık ve onaylanmış bulgular reddedilebilir",
+      "done_one": "{{formatted}} bulgu reddedildi",
+      "done_other": "{{formatted}} bulgu reddedildi",
+      "partial": "{{total}} bulgudan {{dismissed}} tanesi reddedildi",
+      "noAnswer": "yanıt gelmedi, bu yüzden reddedilip reddedilmediği bilinmiyor",
+      "failed": "reddedilemedi"
+    }
+  },
+  "recordPage": {
+    "moreActions": "Diğer işlemler",
+    "tabsLabel": "Bu kaydın bölümleri",
+    "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "refreshFailed": "Bu sayfa yenilenemedi. Daha önce yüklenen bilgileri gösteriyor.",
+    "confirm": {
+      "message": "{{name}}: Bu işlem geri alınamaz.",
+      "gone": "{{action}} artık {{name}} için kullanılamıyor.",
+      "blocked": "{{action}} çalıştırılmadı: {{reason}}"
+    },
+    "incidentObject": "güvenlik olayı",
+    "siteObject": "site"
+  },
+  "stepUp": {
+    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+  },
+  "deviceConditionPicker": {
+    "search": "Cihaz ara",
+    "none": "Eşleşen cihaz yok",
+    "failed": "Cihazlar yüklenemedi",
+    "label": "Cihaz"
   }
 }

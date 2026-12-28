@@ -41,6 +41,81 @@ const ticket = (over: Partial<TicketDetailsType> = {}): TicketDetailsType => ({
 
 beforeEach(() => addTicketComment.mockReset());
 
+describe('TicketDetails resolution', () => {
+  it('shows the note above the conversation as plain text with its line breaks', () => {
+    const note = 'Replaced the fuser.\n<script>alert(1)</script><b>bold</b>';
+    const { container } = render(<TicketDetails ticket={ticket({ status: 'resolved', resolutionNote: note })} />);
+    const text = screen.getByTestId('ticket-resolution-note');
+    expect(text.textContent).toBe(note);
+    expect(text.children).toHaveLength(0);
+    expect(container.querySelector('script')).toBeNull();
+    expect(text).toHaveClass('whitespace-pre-wrap', '[overflow-wrap:anywhere]');
+    expect(screen.getByRole('heading', { name: 'Resolution' })).toBeTruthy();
+    const activity = screen.getByRole('heading', { name: 'Activity' });
+    expect(text.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([null, undefined, '', '  '])('shows no block for note %j', (resolutionNote) => {
+    render(<TicketDetails ticket={ticket({ status: 'resolved', resolutionNote })} />);
+    expect(screen.queryByText('Resolution')).toBeNull();
+    expect(screen.queryByTestId('ticket-resolution-note')).toBeNull();
+  });
+});
+
+describe('TicketDetails opening and authors', () => {
+  it.each(['Sam', ''])('shows a technician opening once for name "%s"', (name) => {
+    const message = 'I can help with your printer.';
+    render(<TicketDetails ticket={ticket({
+      startedBy: { name },
+      description: message,
+      comments: [{
+        id: 'c1', authorName: name, authorType: 'assist', authorRole: 'technician',
+        content: message, createdAt: '2026-08-01T00:00:00Z',
+      }],
+    })} />);
+    expect(screen.getByTestId('ticket-started-by').textContent)
+      .toBe(name ? 'Sam started this request' : 'Your IT team started this request');
+    expect(screen.queryByText('Description')).toBeNull();
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    const comment = screen.getByTestId('ticket-comment').textContent;
+    expect(comment).toContain(message);
+    expect(comment).toContain('Your IT team');
+  });
+
+  it('keeps the description for older tickets', () => {
+    render(<TicketDetails ticket={ticket()} />);
+    expect(screen.getByText('Description')).toBeTruthy();
+    expect(screen.getByText('Drops every afternoon.')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-started-by')).toBeNull();
+  });
+
+  // #14084: the requester's emailed reply on a ticket that names no login.
+  it('labels a requester email with no portal login as the customer\'s, not the IT team\'s', () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'c1', authorName: 'Pat', authorType: 'email', authorRole: 'requester', senderPortalUserId: null,
+        content: 'Still offline.', createdAt: '2026-08-01T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment').textContent;
+    expect(comment).toContain('Customer email');
+    expect(comment).not.toContain('Your IT team');
+  });
+
+  it.each(['Alex', ''])('identifies a participant with name "%s"', (authorName) => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'c1', authorName, authorType: 'email', authorRole: 'participant',
+        content: 'Same issue here.', createdAt: '2026-08-01T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment').textContent;
+    expect(comment).toContain(authorName || 'Someone at your organization');
+    expect(comment).not.toContain('You');
+    expect(comment).not.toContain('Your IT team');
+  });
+});
+
 describe('TicketDetails — statuses', () => {
   const ALL: TicketStatus[] = ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'];
   it.each(ALL)('renders status %s without throwing and with activity copy', (status) => {
@@ -215,6 +290,18 @@ describe('TicketDetails — who wrote it', () => {
     expect(byAuthor.portal).not.toContain('Your IT team');
   });
 
+  it("shows an Assist comment as the requester's", () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'assist', authorName: 'Maya', authorType: 'assist', content: 'From this computer',
+        createdAt: '2026-08-03T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment');
+    expect(comment.textContent).toContain('Maya');
+    expect(comment.textContent).not.toContain('Your IT team');
+  });
+
   it('labels an email-authored reply from a resolved portal sender as customer email', () => {
     render(<TicketDetails ticket={ticket({
       comments: [{
@@ -313,6 +400,31 @@ describe('TicketDetails — who wrote it', () => {
     const item = screen.getByTestId('ticket-comment').textContent ?? '';
     expect(item).toContain('Your IT team');
     expect(screen.queryByTestId('ticket-comment-imported-customer')).toBeNull();
+  });
+});
+
+describe('TicketDetails — AI replies', () => {
+  const aiTicket = () => ticket({
+    comments: [{
+      id: 'c-ai', authorName: 'Breeze', authorType: 'ai_agent', isAiReply: true,
+      content: 'Try restarting the spooler.', createdAt: '2026-08-02T00:00:00Z',
+    }],
+  });
+
+  it('portal labels an AI reply and drops "Your IT team"', () => {
+    render(<TicketDetails ticket={aiTicket()} />);
+    const item = screen.getByTestId('ticket-comment').textContent ?? '';
+    expect(item).toContain('AI assistant');
+    expect(screen.getByTestId('ticket-comment-ai-badge').textContent).toBe('Replies reach your IT team');
+    expect(item).not.toContain('Your IT team');
+  });
+
+  it('a technician comment keeps "Your IT team"', () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{ id: 'c-t', authorName: 'Tech', authorType: 'user', isAiReply: false, content: 'On it', createdAt: '2026-08-02T00:00:00Z' }],
+    })} />);
+    expect(screen.getByTestId('ticket-comment').textContent).toContain('Your IT team');
+    expect(screen.queryByTestId('ticket-comment-ai-badge')).toBeNull();
   });
 });
 

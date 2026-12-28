@@ -170,7 +170,7 @@ function pageContext(overrides: Record<string, unknown> = {}): Record<string, un
   return {
     contractVersion: 1,
     extensionName: 'workspace',
-    path: '/extensions/workspace/dashboard',
+    path: '/dashboard',
     organizationId: ORG_ID,
     ...overrides,
   };

@@ -20,6 +20,7 @@ import {
 } from '@/lib/aiBudget';
 import AiBudgetThresholdsInput from './AiBudgetThresholdsInput';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useReportDirty } from './useReportDirty';
 
 /** Where the partner-wide copies of these fields are edited, per section. */
 const PARTNER_HREF = {
@@ -68,6 +69,8 @@ type Props = {
   orgId: string | null;
   /** Which card to render. Both share the same load, lock model and save path. */
   section?: Section;
+  /** Told when the card starts and stops holding unsaved values. */
+  onDirty?: (dirty?: boolean) => void;
 };
 
 /** Draft text per field. `''` always means "leave as inherited". */
@@ -127,7 +130,7 @@ const centsToDollars = (cents: number | null): string => (cents == null ? '' : (
  *    partner-enforced field; the control is disabled and excluded from the
  *    payload, and the amber note points at where the value actually lives.
  */
-export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props) {
+export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty }: Props) {
   const sectionFields = SECTION_FIELDS[section];
   const { t } = useTranslation('settings');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -138,6 +141,8 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
   const [effective, setEffective] = useState<EffectiveAiBudget>(AI_BUDGET_DEFAULTS);
   const [locked, setLocked] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  // What the last read filled the form with.
+  const [seed, setSeed] = useState<{ draft: Draft; thresholds: number[] | undefined }>({ draft: EMPTY_DRAFT, thresholds: undefined });
   const [touched, setTouched] = useState<AiBudgetField[]>([]);
   const [thresholds, setThresholds] = useState<number[] | undefined>(undefined);
   const [thresholdsValid, setThresholdsValid] = useState(true);
@@ -161,8 +166,12 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
       const res = await fetchWithAuth(`/orgs/organizations/${orgId}/effective-settings`);
       if (!res.ok) throw new Error(stableT('aiUsagePage.failedToLoadData'));
       const data = await res.json();
+      const budget = data.effective?.aiBudgets ?? data.aiBudgets;
+      // No aiBudgets (an organization user without organizations:read gets only
+      // its session timeout, #13578) is no budget to edit, not all defaults.
+      if (!budget) throw new Error(stableT('aiUsagePage.failedToLoadData'));
       const lockedList: string[] = data.locked ?? [];
-      const merged = withAiBudgetDefaults(data.effective?.aiBudgets ?? data.aiBudgets);
+      const merged = withAiBudgetDefaults(budget);
       setLocked(lockedList);
       setEffective(merged);
       setTouched([]);
@@ -179,13 +188,13 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
             ? centsToDollars(value as number | null)
             : String(value);
       }
+      const seededThresholds = aiBudgetSource('alertThresholdPercents', merged, lockedList) === 'default'
+        ? undefined
+        : merged.alertThresholdPercents;
+      setSeed({ draft: seeded, thresholds: seededThresholds });
       setDraft(seeded);
       setLoadFailed(false);
-      setThresholds(
-        aiBudgetSource('alertThresholdPercents', merged, lockedList) === 'default'
-          ? undefined
-          : merged.alertThresholdPercents,
-      );
+      setThresholds(seededThresholds);
       setError(null);
     } catch (err) {
       setLoadFailed(true);
@@ -199,6 +208,12 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
 
   const isLocked = (field: AiBudgetField) => isAiBudgetFieldLocked(locked, field);
   const allFieldsLocked = sectionFields.every(isLocked);
+  useReportDirty(
+    !loading && !loadFailed && sectionFields.some((field) => !isLocked(field) && (field === 'alertThresholdPercents'
+      ? !thresholdsValid || JSON.stringify(thresholds) !== JSON.stringify(seed.thresholds)
+      : draft[field] !== seed.draft[field])),
+    onDirty,
+  );
 
   const markTouched = (field: AiBudgetField) =>
     setTouched((prev) => (prev.includes(field) ? prev : [...prev, field]));
@@ -217,18 +232,16 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
   };
 
   /**
-   * `''` means "inherit". Only `monthlyBudgetCents`/`dailyBudgetCents` can
-   * express that over the wire (`null` clears the column); the PUT schema has
-   * no null for the others, so clearing one of those is a no-op rather than a
-   * write that would pin the default back on.
+   * `''` means "back to the default": every field sends it as `null`, and the
+   * API puts the shipped default back.
    */
   const serialize = (field: AiBudgetField): unknown => {
     const raw = draft[field].trim();
     switch (field) {
       case 'enabled':
-        return raw === '' ? undefined : raw === 'true';
+        return raw === '' ? null : raw === 'true';
       case 'approvalMode':
-        return raw === '' ? undefined : raw;
+        return raw === '' ? null : raw;
       case 'monthlyBudgetCents':
       case 'dailyBudgetCents': {
         if (raw === '') return null;
@@ -244,8 +257,9 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
       case 'alertThresholdPercents':
         return thresholds ?? null;
       default: {
+        if (raw === '') return null;
         const n = parseInt(raw, 10);
-        return raw === '' || Number.isNaN(n) ? undefined : n;
+        return Number.isNaN(n) ? undefined : n;
       }
     }
   };
@@ -378,10 +392,6 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
   const selectedApprovalMode = (draft.approvalMode || AI_BUDGET_DEFAULTS.approvalMode) as keyof typeof APPROVAL_MODE_HELP_KEYS;
 
   if (section === 'approvals') {
-    // PUT /ai/budget has no null for approvalMode, so once the org has its own
-    // mode "Default" cannot be saved (serialize drops it): offering it would
-    // toast "saved" and snap back on reload.
-    const approvalModeIsOrgSet = aiBudgetSource('approvalMode', effective, locked) === 'organization';
     return (
       <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="org-ai-approval-mode-settings">
         <div className="flex items-center gap-2">
@@ -407,7 +417,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
               aria-invalid={fieldErrors?.approvalMode ? true : undefined}
               className={inputClass('approvalMode')}
             >
-              <option value="" disabled={approvalModeIsOrgSet}>
+              <option value="">
                 {t('aiUsagePage.defaultValue', { value: approvalModeDefaultLabel })}
               </option>
               <option value="per_step">{t('aiUsagePage.perStepDefault')}</option>

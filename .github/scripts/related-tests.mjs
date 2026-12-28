@@ -40,6 +40,13 @@ export const loadAlwaysList = text => lines(text);
 // whenever what they read changes, so they need no always entry.
 export const readerTests = text => [...new Set(lines(text).map(line => line.split(/\s+/)[0]))];
 
+// The checked-in list contains only reviewed exceptions. A pin still wins if
+// a test also has a mapped reader or a later edit removes its last file read.
+export function alwaysTests(candidates, exceptions, readers) {
+  const mapped = new Set(readerTests(readers));
+  return [...new Set([...loadAlwaysList(exceptions), ...candidates.filter(path => !mapped.has(path))])].sort();
+}
+
 // What the import graph cannot see: file reads, globbing, non-literal dynamic
 // imports, and URLs resolved against the test's own location.
 const ALWAYS_PATTERNS = [
@@ -54,7 +61,10 @@ const TEST_FILE = /\.test\.(?:ts|tsx|mjs)$/;
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.astro', 'coverage']);
 function walk(repoRoot, dir, out) {
   let entries;
-  try { entries = readdirSync(join(repoRoot, dir), { withFileTypes: true }); } catch { return; }
+  try { entries = readdirSync(join(repoRoot, dir), { withFileTypes: true }); } catch (error) {
+    if (error.code === 'ENOENT') return; // Some areas have no scripts directory.
+    throw error;
+  }
   for (const entry of entries) {
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) { if (!SKIP_DIRS.has(entry.name)) walk(repoRoot, path, out); }
@@ -64,10 +74,10 @@ function walk(repoRoot, dir, out) {
 function sourceRoots(repoRoot) {
   const packages = readdirSync(join(repoRoot, 'packages'), { withFileTypes: true })
     .filter(entry => entry.isDirectory()).map(entry => `packages/${entry.name}/src`);
-  return ['apps/api/src', 'apps/web/src', 'apps/portal/src', ...packages].filter(dir => existsSync(join(repoRoot, dir)));
+  return ['apps/api/src', 'apps/api/scripts', 'apps/web/src', 'apps/portal/src', ...packages].filter(dir => existsSync(join(repoRoot, dir)));
 }
 
-// The unit tests under apps/{api,web,portal}/src and packages/*/src whose
+// The tests under apps/{api,web,portal}/src, apps/api/scripts and packages/*/src whose
 // dependencies the import graph cannot see. Sorted repo paths.
 export function scanAlwaysCandidates(repoRoot) {
   const files = [];
@@ -166,9 +176,8 @@ function resolveSpecifier(repoRoot, from, spec, isFile) {
 
 // The repo paths `file` imports by string literal (static, re-export,
 // side-effect, literal dynamic import, require), resolved to files.
-export function staticImports(repoRoot, file, { isFile } = {}) {
+export function staticImports(repoRoot, file, { isFile, source = readFileSync(join(repoRoot, file), 'utf8') } = {}) {
   const exists = isFile ?? (path => { try { return statSync(join(repoRoot, path)).isFile(); } catch { return false; } });
-  const source = readFileSync(join(repoRoot, file), 'utf8');
   const out = new Set();
   for (const m of source.matchAll(IMPORT)) {
     const resolved = resolveSpecifier(repoRoot, file, m[1] ?? m[2] ?? m[3] ?? m[4], exists);
@@ -186,8 +195,15 @@ export function staticImportGraph(repoRoot, job) {
   const sources = files.filter(file => SOURCE.test(file));
   const known = new Set(files);
   const isFile = path => known.has(path);
-  const edges = new Map(sources.map(file => [file, staticImports(repoRoot, file, { isFile })]));
-  return { edges, tests: sources.filter(file => area.tests.test(file) && !/\.integration\.test\.|\/__tests__\/integration\//.test(file)).sort() };
+  // Share the graph's read of each source. No second checkout walk on the
+  // queue and no assumptions about the tree in the gate's sparse checkout.
+  const candidates = [];
+  const edges = new Map(sources.map(file => {
+    const source = readFileSync(join(repoRoot, file), 'utf8');
+    if (area.tests.test(file) && alwaysCandidate(source)) candidates.push(file);
+    return [file, staticImports(repoRoot, file, { isFile, source })];
+  }));
+  return { edges, candidates, tests: sources.filter(file => area.tests.test(file) && !/\.integration\.test\.|\/__tests__\/integration\//.test(file)).sort() };
 }
 
 // ── The shadow line ──────────────────────────────────────────────────────────
@@ -216,7 +232,7 @@ export async function shadowMain(args, deps = {}) {
   let total = 0, wouldRun = null, reason = 'full:error';
   try {
     if (!Object.hasOwn(RELATED_JOBS, job)) throw Error(`no related config for job ${JSON.stringify(job)}`);
-    const { edges, tests } = staticImportGraph(repoRoot, job);
+    const { edges, tests, candidates } = staticImportGraph(repoRoot, job);
     total = tests.length;
     if (!/^[a-f\d]{40}$/i.test(opts.base ?? '') || !/^[\w./-]+$/.test(opts.head ?? '')) throw Error('--base <sha> --head <rev> are required');
     const changed = String(git(['diff', '--name-only', '--no-renames', opts.base, opts.head])).split('\n').map(s => s.trim()).filter(Boolean);
@@ -224,7 +240,8 @@ export async function shadowMain(args, deps = {}) {
     const plan = relatedPlan(job, changed, { floor, exists: path => existsSync(join(repoRoot, path)) });
     reason = plan.reason;
     if (plan.argv) {
-      const always = loadAlwaysList(readFileSync(join(repoRoot, ALWAYS_PATH), 'utf8'));
+      const always = alwaysTests(candidates, readFileSync(join(repoRoot, ALWAYS_PATH), 'utf8'),
+        readFileSync(join(repoRoot, READER_MAP_PATH), 'utf8'));
       wouldRun = relatedSet({ changed, edges, tests, always, own: changed }).length;
     }
   } catch (error) {

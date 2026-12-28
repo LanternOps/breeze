@@ -13,7 +13,7 @@ const link = (deviceLinkSource: string | null, deviceLinkConfirmedBy: string | n
   isTrustedDeviceLink({ deviceId, deviceLinkSource, deviceLinkConfirmedBy });
 
 describe('isTrustedDeviceLink', () => {
-  it.each(['technician', 'alert'])('a %s link is trusted', (s) => {
+  it.each(['technician', 'alert', 'assist'])('a link from %s is trusted', (s) => {
     expect(link(s)).toBe(true);
   });
 
@@ -40,6 +40,6 @@ describe('requester verification vocabulary', () => {
     expect(isVerifiedRequesterVerification(undefined)).toBe(false);
     expect(isVerifiedRequesterVerification('Matched_contact')).toBe(false);
     expect(REQUESTER_VERIFICATIONS).toEqual(['matched_contact', 'portal_user', 'created_contact', 'staff_selected', 'none']);
-    expect(DEVICE_LINK_SOURCES).toEqual(['technician', 'alert', 'requester_assignment', 'ai', 'api', 'import', 'merge', 'unknown']);
+    expect(DEVICE_LINK_SOURCES).toEqual(['technician', 'alert', 'requester_assignment', 'ai', 'api', 'import', 'merge', 'unknown', 'assist']);
   });
 });

@@ -16,8 +16,11 @@ vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));
+// Wisp grants exist only for partner-scope callers (an organization or system
+// token reads Wisp as off and asks nothing, #13578), so the grant tests run as
+// a partner user.
 vi.mock('@/lib/authScope', () => ({
-  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', orgId: null, partnerId: null } }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'partner-1' } }),
 }));
 
 const { fetchWithAuth } = await import('../../stores/auth');

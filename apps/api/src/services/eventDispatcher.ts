@@ -81,6 +81,7 @@ class EventDispatcher {
     if (this.sharedSubscriber || this.stopped) return;
 
     const url = resolveRedisUrl();
+    // Use an independent connection for long-lived subscriptions and resubscription.
     const sub = new Redis(url, {
       ...REDIS_CLIENT_BASE_OPTIONS,
       maxRetriesPerRequest: 3,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -118,6 +118,8 @@ type PsaConnectionFormProps = {
   submitLabel?: string;
   loading?: boolean;
   testingConnection?: boolean;
+  /** The outcome of the last test, drawn above the buttons. */
+  testResult?: ReactNode;
   isEditing?: boolean;
   /**
    * Show the ownership-scope selector. Create-only, and only for partner users
@@ -173,6 +175,7 @@ export default function PsaConnectionForm({
   submitLabel,
   loading,
   testingConnection,
+  testResult,
   isEditing,
   showOwnerScope = false,
   ownerOrgOptions = [],
@@ -316,17 +319,33 @@ export default function PsaConnectionForm({
             <label htmlFor="connection-provider" className="text-sm font-medium">
               {t('longTail.psa.PsaConnectionForm.fields.provider')}
             </label>
-            <select
-              id="connection-provider"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register('provider')}
-            >
-              {Object.entries(providerMeta).map(([value, meta]) => (
-                <option key={value} value={value}>
-                  {meta.label}
-                </option>
-              ))}
-            </select>
+            {isEditing ? (
+              // Fixed after create: the update route takes no provider.
+              <>
+                <input
+                  id="connection-provider"
+                  readOnly
+                  value={providerMeta[selectedProvider]?.label ?? selectedProvider}
+                  aria-describedby="connection-provider-fixed"
+                  className="h-10 w-full rounded-md border bg-muted px-3 text-sm text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                />
+                <p id="connection-provider-fixed" className="text-xs text-muted-foreground">
+                  {t('longTail.psa.PsaConnectionForm.help.providerFixed')}
+                </p>
+              </>
+            ) : (
+              <select
+                id="connection-provider"
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('provider')}
+              >
+                {Object.entries(providerMeta).map(([value, meta]) => (
+                  <option key={value} value={value}>
+                    {meta.label}
+                  </option>
+                ))}
+              </select>
+            )}
             <p className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ credentialHint.hintKey)}</p>
           </div>
         </div>
@@ -442,20 +461,15 @@ export default function PsaConnectionForm({
         </div>
       </div>
 
-      {/* #9655/#9947: no PSA ticket sync worker exists (POST /psa/connections/:id/sync
-          returns 501), so the form neither renders nor submits sync settings.
-          Sync keys already stored on a connection are left as-is: PATCH merges
-          `settings`, so omitting them does not clear them. */}
-      <div className="space-y-2 border-t pt-6">
-        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          {t('longTail.psa.PsaConnectionForm.sections.syncSettings')}
-        </h3>
-        <p className="text-sm text-muted-foreground" data-testid="psa-ticket-sync-unavailable">
-          {t('longTail.psa.PsaConnectionForm.sync.unavailable')}
-        </p>
-      </div>
+      {/* A result speaks for the stored credentials, so edits to them take it away. */}
+      {!credentialsDirty && testResult}
 
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row sm:justify-between">
+        {!onTestConnection ? (
+          <p data-testid="psa-test-after-save" className="text-xs text-muted-foreground sm:self-center">
+            {t('longTail.psa.PsaConnectionForm.testAfterSave')}
+          </p>
+        ) : (
         <div className="flex flex-col gap-1">
         <button
           type="button"
@@ -485,6 +499,7 @@ export default function PsaConnectionForm({
             </p>
           )}
         </div>
+        )}
 
         <div className="flex flex-col gap-3 sm:flex-row">
           <button

@@ -1,6 +1,9 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { captureException } from './sentry';
+import { matchesRuleName } from './softwareRuleNameMatch';
+import { compareSoftwareVersions } from './softwarePolicyVersionCompare';
+import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
 import { PamActuationNotFoundError, requestPamCleanup } from './pamActuationLifecycle';
 import {
   devices,
@@ -14,6 +17,8 @@ import {
   type SoftwarePolicyViolation,
 } from '../db/schema';
 
+export { compareSoftwareVersions } from './softwarePolicyVersionCompare';
+
 const BULK_CHUNK_SIZE = 500;
 
 type SoftwarePolicyRow = typeof softwarePolicies.$inferSelect;
@@ -26,12 +31,16 @@ export type SoftwareInventoryRow = {
 };
 
 export type SoftwarePolicyComplianceStatus = 'compliant' | 'violation' | 'unknown';
-export type SoftwarePolicyRemediationStatus = 'none' | 'pending' | 'in_progress' | 'completed' | 'failed';
+/**
+ * The uninstall verb's status. 'gave_up' (#14640 W1): the consecutive-attempt
+ * limit was reached with nothing in flight, and the automatic path stopped.
+ */
+export type SoftwarePolicyRemediationStatus = 'none' | 'pending' | 'in_progress' | 'completed' | 'failed' | 'gave_up';
 
 /**
  * Feature #5505 (contract D1): the install verb's own status axis. It is a
- * SUPERSET of SoftwarePolicyRemediationStatus, adding two install-specific
- * terminal states:
+ * SUPERSET of SoftwarePolicyRemediationStatus, adding 'skipped'. ('gave_up',
+ * first added here for installs, is now on both axes since #14640 W1.)
  *  - 'gave_up'  — the consecutive-attempt counter hit
  *                 SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS. This is the
  *                 install-loop terminator (spec Risks §1); a policy whose rule
@@ -67,6 +76,8 @@ export type SoftwareComplianceUpsertInput = {
   remediationStatus?: SoftwarePolicyRemediationStatus;
   installRemediationStatus?: SoftwarePolicyInstallRemediationStatus;
   installRemediationAttempts?: number;
+  /** #14640 W1: the uninstall verb's consecutive counter; 0 is the reset and is written. */
+  uninstallRemediationAttempts?: number;
   /**
    * #6958 PR E: the derived `service_running` watch names. The compliance pass
    * always passes it (an array, or null when the policy derives no names for
@@ -97,43 +108,6 @@ function readOptionalString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function compareVersionTokens(left: string, right: string): number {
-  const leftNumeric = /^\d+$/.test(left);
-  const rightNumeric = /^\d+$/.test(right);
-
-  if (leftNumeric && rightNumeric) {
-    const leftNum = Number.parseInt(left, 10);
-    const rightNum = Number.parseInt(right, 10);
-    if (leftNum > rightNum) return 1;
-    if (leftNum < rightNum) return -1;
-    return 0;
-  }
-
-  return left.localeCompare(right, undefined, {
-    numeric: true,
-    sensitivity: 'base',
-  });
-}
-
-export function compareSoftwareVersions(leftVersion: string, rightVersion: string): number {
-  const leftTokens = leftVersion.split(/[^0-9a-zA-Z]+/).filter((token) => token.length > 0);
-  const rightTokens = rightVersion.split(/[^0-9a-zA-Z]+/).filter((token) => token.length > 0);
-  const maxLength = Math.max(leftTokens.length, rightTokens.length);
-
-  for (let index = 0; index < maxLength; index += 1) {
-    const left = leftTokens[index] ?? '0';
-    const right = rightTokens[index] ?? '0';
-    const comparison = compareVersionTokens(left, right);
-    if (comparison !== 0) return comparison;
-  }
-
-  return 0;
 }
 
 function violationFingerprint(violation: SoftwarePolicyViolation): string {
@@ -279,6 +253,82 @@ export function evaluateSoftwarePolicyArming(
 }
 
 /**
+ * Per-rule uninstall arming (#8959 W4a). `evaluateSoftwarePolicyArming` keeps
+ * its policy-level answer; this answers for one rule. A rule is armed when the
+ * policy is active, not audit, enforced, and either the policy's automatic
+ * uninstall is on or the rule is a blocklist rule with `autoRemove` ("keep
+ * removing"). `enforceMode` stays the policy's off switch for every rule. A
+ * rule naming the Breeze agent or Breeze Assist is never armed: the command
+ * queue refuses those uninstalls.
+ */
+export type SoftwareRuleUnarmedReason = SoftwarePolicyUnarmedReason | 'policy_inactive' | 'protected_title';
+
+export type SoftwareRuleArmingInput = SoftwarePolicyArmingInput & { isActive?: boolean | null };
+
+export function evaluateRuleArming(
+  policy: SoftwareRuleArmingInput,
+  rule: Pick<SoftwarePolicyRuleDefinition, 'name' | 'autoRemove'>,
+): { armed: true } | { armed: false; reason: SoftwareRuleUnarmedReason } {
+  if (policy.isActive === false) return { armed: false, reason: 'policy_inactive' };
+  if (isProtectedSoftwareTitle(rule.name)) return { armed: false, reason: 'protected_title' };
+  const policyArming = evaluateSoftwarePolicyArming(policy, 'uninstall');
+  if (policyArming.armed) return { armed: true };
+  if (policyArming.reason !== 'auto_uninstall_off') return { armed: false, reason: policyArming.reason };
+  if (policy.mode === 'blocklist' && rule.autoRemove === true) return { armed: true };
+  return { armed: false, reason: 'auto_uninstall_off' };
+}
+
+/**
+ * True when automatic uninstall is off on the policy but at least one of its
+ * rules is armed by `autoRemove`: the policy then removes those titles only.
+ */
+export function hasArmedRemovalRule(
+  policy: SoftwareRuleArmingInput,
+  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
+): boolean {
+  return (rules.software ?? []).some((rule) => rule.autoRemove === true && evaluateRuleArming(policy, rule).armed);
+}
+
+type UninstallViolationLike = {
+  type?: string;
+  software?: { name?: string; version?: string | null; vendor?: string | null };
+};
+
+/**
+ * The `unauthorized` violations an automatic uninstall may act on, re-matched
+ * against the LIVE rules rather than the rule copy stored on the violation
+ * (rule names are not unique, and a rule may have been edited since the check):
+ * every one when the policy itself is armed, else those that some armed
+ * `autoRemove` rule matches. A violation whose software is a protected title is
+ * never returned, whatever matched it (a wildcard rule can match the agent).
+ */
+export function matchArmedUninstallViolations<V extends UninstallViolationLike>(
+  policy: SoftwareRuleArmingInput,
+  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
+  violations: readonly V[],
+): V[] {
+  if (policy.isActive === false) return [];
+  const policyArmed = evaluateSoftwarePolicyArming(policy, 'uninstall').armed;
+  const armedRules = policyArmed
+    ? []
+    : (rules.software ?? []).filter((rule) => rule.autoRemove === true && evaluateRuleArming(policy, rule).armed);
+  if (!policyArmed && armedRules.length === 0) return [];
+  return violations.filter((violation) => {
+    if (violation.type !== 'unauthorized') return false;
+    const name = violation.software?.name?.trim();
+    if (!name || isProtectedSoftwareTitle(name)) return false;
+    if (policyArmed) return true;
+    const installed: SoftwareInventoryRow = {
+      name,
+      version: violation.software?.version ?? null,
+      vendor: violation.software?.vendor ?? null,
+      catalogId: null,
+    };
+    return armedRules.some((rule) => matchesSoftwareRule(installed, rule));
+  });
+}
+
+/**
  * Install-remediation audit actions (#5505 D6).
  *
  * `software_policy_audit.action` is a bare `varchar(50)`
@@ -287,9 +337,9 @@ export function evaluateSoftwarePolicyArming(
  * imports it; no install emit site writes a string literal.
  *
  * Install actions never reuse an uninstall action value: an audit reader must
- * never have to infer which verb an event describes. The existing uninstall
- * action strings are deliberately NOT refactored into a matching object here —
- * that is a separate, unrelated change.
+ * never have to infer which verb an event describes. The older uninstall
+ * action strings stay literals; only the uninstall give-up is named, in
+ * SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS below.
  */
 export const SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS = {
   /** An install was queued for a (policy, device). */
@@ -314,6 +364,21 @@ export const SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS = {
    * details.skipped.
    */
   skipped: 'install_skipped',
+} as const;
+
+/**
+ * Audit actions of the uninstall verb that have a named constant (#14640 W1).
+ * The older uninstall actions are written as literals at their call sites.
+ */
+export const SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS = {
+  /** Consecutive uninstall attempts exhausted; the automatic path stopped. */
+  gaveUp: 'remediation_gave_up',
+  /**
+   * Queued automatic uninstalls were cancelled because a person ended the
+   * decision to remove (Clear, Approve, a policy save that disarms, #14736).
+   * The `audit_logs` action is `software_policy.` + this value.
+   */
+  uninstallsCancelled: 'inventory_uninstalls_cancelled',
 } as const;
 
 export type SoftwarePolicyInstallAuditAction =
@@ -347,6 +412,11 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
       if (maxVersion) rule.maxVersion = maxVersion;
       if (catalogId) rule.catalogId = catalogId;
       if (reason) rule.reason = reason;
+      if (entry.literalName === true) rule.literalName = true;
+      // Allowlist-only keys (#7947)
+      if (entry.permittedOnly === true) rule.permittedOnly = true;
+      // Blocklist-only keys (#8959)
+      if (entry.autoRemove === true) rule.autoRemove = true;
 
       return rule;
     })
@@ -394,9 +464,10 @@ export function matchesSoftwareRule(
     return false;
   }
 
-  const pattern = `^${escapeRegExp(rule.name).replace(/\\\*/g, '.*')}$`;
-  const nameRegex = new RegExp(pattern, 'i');
-  if (!nameRegex.test(installed.name)) {
+  // Bounded wildcard match: rule names are tenant-written with any number
+  // of `*`, and this runs for every installed row in a shared worker.
+  // A literalName rule (a name taken from inventory) treats `*` as a character.
+  if (!matchesRuleName(rule.name, installed.name, { literal: rule.literalName === true })) {
     return false;
   }
 
@@ -415,6 +486,26 @@ export function matchesSoftwareRule(
   }
 
   return true;
+}
+
+/**
+ * True when a rule limits this title to some versions, so other versions of it
+ * may be allowed. The vendor is not compared: publishers rename themselves
+ * between versions, and a wrong "true" only cancels an uninstall that the next
+ * pass decides again.
+ */
+export function titleHasVersionRule(
+  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
+  title: { name?: string },
+): boolean {
+  const name = title.name?.trim();
+  if (!name) return false;
+  return (rules.software ?? []).some((rule) =>
+    Boolean(rule.minVersion || rule.maxVersion)
+    && matchesSoftwareRule(
+      { name, version: null, vendor: null, catalogId: null },
+      { ...rule, vendor: undefined, minVersion: undefined, maxVersion: undefined },
+    ));
 }
 
 export function evaluateSoftwareInventory(
@@ -461,7 +552,9 @@ export function evaluateSoftwareInventoryDetailed(
     for (const rule of softwareRules) {
       const found = inventory.some((installed) => matchesSoftwareRule(installed, rule));
       if (found) matchedRuleNames.add(rule.name);
-      if (!found) {
+      // #7947: a permitted title is authorized where installed (the loop
+      // above) and asked for nowhere, so its absence is not a violation.
+      if (!found && rule.permittedOnly !== true) {
         violations.push({
           type: 'missing',
           rule: {
@@ -593,12 +686,13 @@ export async function evaluateSoftwarePolicyForDevice(
  * SQL objects, so each generated statement gets its own fragment.
  */
 type ComplianceUpsertOptionalKey = keyof SoftwareComplianceUpsertInput
-  & ('remediationStatus' | 'installRemediationStatus' | 'installRemediationAttempts' | 'serviceWatches');
+  & ('remediationStatus' | 'installRemediationStatus' | 'installRemediationAttempts' | 'uninstallRemediationAttempts' | 'serviceWatches');
 
 const COMPLIANCE_UPSERT_OPTIONAL_COLUMNS: Record<ComplianceUpsertOptionalKey, () => SQL> = {
   remediationStatus: () => sql`excluded.remediation_status`,
   installRemediationStatus: () => sql`excluded.install_remediation_status`,
   installRemediationAttempts: () => sql`excluded.install_remediation_attempts`,
+  uninstallRemediationAttempts: () => sql`excluded.uninstall_remediation_attempts`,
   serviceWatches: () => sql`excluded.service_watches`,
 };
 
@@ -758,7 +852,7 @@ export async function cleanupSoftwarePolicyElevations(
     WITH matching AS (
       SELECT id
       FROM elevation_requests
-      WHERE metadata->>'software_policy_match_id' = ${policyId}
+      WHERE software_policy_match_id = ${policyId}
         AND status IN ('approved', 'auto_approved', 'actuating')
       FOR UPDATE
     )
@@ -772,7 +866,7 @@ export async function cleanupSoftwarePolicyElevations(
       AND request.status IN ('approved', 'auto_approved', 'actuating')
     RETURNING request.id
   `);
-  const rows = (result as { rows?: Array<{ id: string }> }).rows ?? [];
+  const rows = (result as { rows?: Array<{ id: string }> }).rows ?? (result as unknown as Array<{ id: string }>);
   for (const row of rows) {
     try {
       await requestPamCleanup(tx, {

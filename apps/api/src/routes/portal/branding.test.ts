@@ -287,6 +287,67 @@ describe('GET /branding partner Custom CSS (#9674)', () => {
   });
 });
 
+describe('GET /branding support contact fallback', () => {
+  const partnerSettings = { contact: { phone: '555-0100', email: 'office@example.test', supportPhone: '555-0199', supportEmail: 'help@example.test' } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbState.rows = [];
+  });
+
+  it.each([
+    [{}, null, null],
+    [{ supportEmail: 'help@example.test', supportPhone: ' ' }, 'help@example.test', null],
+    [{ supportPhone: '555-0199' }, null, '555-0199'],
+  ] as const)('public branding publishes only explicit support fields %j', async (explicit, email, phone) => {
+    partnerSettingsMock.mockReturnValue({ contact: {
+      phone: '555-0100', email: 'office@example.test', ...explicit,
+    } });
+    dbState.rows = [{ orgId: ORG_ID, customDomain: 'portal.example.test', domainVerified: true, supportPhone: null, supportEmail: null }];
+    const app = new Hono();
+    app.route('/', brandingRoutes);
+    const response = await app.request('/branding/portal.example.test');
+    expect(response.status).toBe(200);
+    expect((await response.json()).branding).toMatchObject({ supportEmail: email, supportPhone: phone });
+  });
+
+  it('returns partner support contact alone when the org has no branding row', async () => {
+    partnerSettingsMock.mockReturnValue(partnerSettings);
+    const response = await authenticatedApp.request('/branding');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ branding: { supportEmail: 'help@example.test', supportPhone: '555-0199' } });
+  });
+
+  it('portal branding falls back to the partner support contact when the org has none', async () => {
+    partnerSettingsMock.mockReturnValue(partnerSettings);
+    dbState.rows = [{ orgId: ORG_ID, logoUrl: null, primaryColor: null, secondaryColor: null, supportEmail: null, supportPhone: '  ' }];
+
+    const { branding } = await (await authenticatedApp.request('/branding')).json();
+
+    expect(branding.supportEmail).toBe('help@example.test');
+    expect(branding.supportPhone).toBe('555-0199');
+  });
+
+  it("the org's own support contact wins field by field", async () => {
+    partnerSettingsMock.mockReturnValue(partnerSettings);
+    dbState.rows = [{ orgId: ORG_ID, logoUrl: null, primaryColor: null, secondaryColor: null, supportEmail: 'org@example.test', supportPhone: null }];
+
+    const { branding } = await (await authenticatedApp.request('/branding')).json();
+
+    expect(branding.supportEmail).toBe('org@example.test');
+    expect(branding.supportPhone).toBe('555-0199');
+  });
+
+  it('stays empty when neither the org nor the partner has a contact', async () => {
+    dbState.rows = [{ orgId: ORG_ID, logoUrl: null, primaryColor: null, secondaryColor: null, supportEmail: null, supportPhone: null }];
+
+    const { branding } = await (await authenticatedApp.request('/branding')).json();
+
+    expect(branding.supportEmail).toBeNull();
+    expect(branding.supportPhone).toBeNull();
+  });
+});
+
 // #9673 (settings rules 3 + 5): the portal chrome follows the same partner
 // default -> org override chain as the org's quotes and invoices.
 describe('GET /branding partner brand fallback (#9673)', () => {

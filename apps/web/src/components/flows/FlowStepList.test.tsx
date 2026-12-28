@@ -2,15 +2,19 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FlowStepList } from './FlowStepList';
+import { resetFlowLookups } from './flowLookups';
+import { runLogoutHooks } from '../../stores/logoutHooks';
+import { useOrgStore } from '../../stores/orgStore';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth, registerOrgIdProvider: vi.fn() }));
 
 const SCRIPT_ID = '22222222-2222-4222-8222-222222222222';
 const CHANNEL_ID = '11111111-1111-4111-8111-111111111111';
 const json = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
 
 beforeEach(() => {
+  resetFlowLookups();
   fetchWithAuth.mockReset();
   // Default: lists unavailable, so steps fall back to the id.
   fetchWithAuth.mockResolvedValue(json({}, false));
@@ -146,15 +150,15 @@ describe('FlowStepList step badges and defaults (#9937)', () => {
   it('shows the schema defaults when a stored step omits onFailure and timeoutSec', () => {
     const bare = { id: 'clean', tool: 'run_script', input: {}, approval: 'default' } as never;
     render(<FlowStepList steps={[bare]} summaries={[summary('clean', 'run_script', 3)]} />);
-    expect(screen.getByTestId('flow-step-clean-on-failure').textContent).toBe('stop');
-    expect(screen.getByTestId('flow-step-clean-timeout').textContent).toBe('300s');
+    expect(screen.getByTestId('flow-step-clean-on-failure').textContent).toBe('Stop');
+    expect(screen.getByTestId('flow-step-clean-timeout').textContent).toBe('5 minutes');
   });
 
   it('shows the stored onFailure and timeoutSec when present', () => {
     const custom = { id: 'go', tool: 'run_script', input: {}, approval: 'default', onFailure: 'continue', timeoutSec: 900 } as never;
     render(<FlowStepList steps={[custom]} summaries={[summary('go', 'run_script', 3)]} />);
-    expect(screen.getByTestId('flow-step-go-on-failure').textContent).toBe('continue');
-    expect(screen.getByTestId('flow-step-go-timeout').textContent).toBe('900s');
+    expect(screen.getByTestId('flow-step-go-on-failure').textContent).toBe('Continue');
+    expect(screen.getByTestId('flow-step-go-timeout').textContent).toBe('15 minutes');
   });
 });
 
@@ -177,6 +181,66 @@ describe('FlowStepList names instead of ids', () => {
     await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script Clear temp files'));
     expect(screen.getByTestId('flow-step-builtin-run').textContent).not.toContain(SCRIPT_ID);
     expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
+  });
+
+  it('links the script that the viewer can read and the page of the channels, and leaves the others as text', async () => {
+    lists();
+    const other = '99999999-2222-4222-8222-222222222222';
+    render(
+      <FlowStepList
+        steps={[
+          step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } }),
+          step('gone', 'run_script_on_targets', { scriptId: other, target: { type: 'all' } }),
+          step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' }),
+        ]}
+        summaries={[summary('run', 'run_script_on_targets', 3), summary('gone', 'run_script_on_targets', 3), summary('tell', 'notify', 3)]}
+      />,
+    );
+    const script = await screen.findByTestId('script-record-link');
+    expect(script).toHaveAttribute('href', `/scripts/${SCRIPT_ID}`);
+    expect(script.textContent).toBe('Clear temp files');
+    const channel = await screen.findByTestId('notificationChannel-record-link');
+    expect(channel).toHaveAttribute('href', '/alerts/delivery');
+    // The page lists channels; it has no address for this one, so the link does not carry its name.
+    expect(channel.textContent).toBe('Open delivery settings');
+    expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack');
+    expect(screen.getAllByTestId('script-record-link')).toHaveLength(1);
+    expect(screen.getByTestId('flow-step-builtin-gone').textContent).toContain('A script that was deleted or that you cannot see');
+  });
+
+  it('links the script of a run_script step, and leaves a value from the run as text', async () => {
+    lists();
+    render(
+      <FlowStepList
+        steps={[
+          step('run', 'run_script', { scriptId: SCRIPT_ID, deviceIds: ['d'] }),
+          step('dyn', 'run_script', { scriptId: '{{ inputs.script }}', deviceIds: ['d'] }),
+        ]}
+        summaries={[summary('run', 'run_script', 3), summary('dyn', 'run_script', 3)]}
+      />,
+    );
+    expect(await screen.findByTestId('script-record-link')).toHaveAttribute('href', `/scripts/${SCRIPT_ID}`);
+    expect(screen.getByTestId('flow-step-script-run').textContent).toBe('Script Clear temp files');
+    expect(screen.getByTestId('flow-step-script-dyn').textContent).toBe('Script {{ inputs.script }}');
+  });
+
+  it('links nothing when the lists are refused', async () => {
+    render(<FlowStepList steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]} summaries={[summary('tell', 'notify', 3)]} />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    expect(screen.queryByTestId('notificationChannel-record-link')).toBeNull();
+  });
+
+  it('resolves a built-in script name by asking for system scripts', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.startsWith('/scripts') && url.includes('includeSystem=true') ? json({ data: [{ id: SCRIPT_ID, name: 'Flush DNS Cache' }] }) : json({ data: [] }),
+    );
+    render(
+      <FlowStepList
+        steps={[step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } })]}
+        summaries={[summary('run', 'run_script_on_targets', 3)]}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Flush DNS Cache'));
   });
 
   it('shows the channel name, keeping the id on hover', async () => {
@@ -218,22 +282,89 @@ describe('FlowStepList names instead of ids', () => {
     warn.mockRestore();
   });
 
-  it('falls back to the id when the list loads but does not contain it', async () => {
+  it('says that the script is not there when the list loads but does not contain it, with the id on hover', async () => {
     fetchWithAuth.mockResolvedValue(json({ data: [{ id: 'other', name: 'Other' }] }));
     render(runStep());
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain(`Script ${SCRIPT_ID}`);
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('A script that was deleted or that you cannot see'));
+    expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
   });
 
   it('follows pagination so a script beyond the first page still resolves', async () => {
+    const full = Array.from({ length: 100 }, (_, i) => ({ id: `s${i}`, name: `S${i}` }));
     fetchWithAuth.mockImplementation(async (url: string) =>
-      url.includes('page=2')
-        ? json({ data: [{ id: SCRIPT_ID, name: 'Old script' }], pagination: { page: 2, limit: 100, total: 101 } })
-        : json({ data: [{ id: 'x', name: 'X' }], pagination: { page: 1, limit: 100, total: 101 } }),
+      url.includes('page=2') ? json({ data: [{ id: SCRIPT_ID, name: 'Old script' }] }) : json({ data: full }),
     );
     render(runStep());
     await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script Old script'));
+  });
+
+  it('asks for built-in scripts too, so their names resolve', async () => {
+    lists();
+    render(runStep());
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Clear temp files'));
+    expect(fetchWithAuth.mock.calls[0][0]).toContain('includeSystem=true');
+  });
+
+  it('fetches each list once for several step lists on one page', async () => {
+    lists();
+    render(
+      <>
+        {runStep()}
+        {runStep()}
+        {runStep()}
+      </>,
+    );
+    await waitFor(() => expect(screen.getAllByTestId('flow-step-builtin-run')[2].textContent).toContain('Clear temp files'));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a renamed script when the tab regains focus after the cache expires', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      let name = 'Old name';
+      fetchWithAuth.mockImplementation(async () => json({ data: [{ id: SCRIPT_ID, name }] }));
+      render(runStep());
+      await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script Old name'));
+      name = 'New name';
+      vi.setSystemTime(Date.now() + 60_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script New name'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not cache a failed load, so the next list retries', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const first = render(runStep());
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    first.unmount();
+    lists();
+    render(runStep());
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Clear temp files'));
+  });
+
+  it('drops cached names on logout', async () => {
+    lists();
+    const first = render(runStep());
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Clear temp files'));
+    first.unmount();
+    runLogoutHooks();
+    render(runStep());
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(2));
+  });
+
+  it('drops cached names when the organization changes', async () => {
+    lists();
+    const first = render(runStep());
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Clear temp files'));
+    first.unmount();
+    await vi.dynamicImportSettled();
+    useOrgStore.setState({ currentOrgId: 'org-b' });
+    render(runStep());
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(2));
   });
 
   it('keeps the script name when only the channel list fails', async () => {

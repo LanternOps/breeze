@@ -239,3 +239,20 @@ describe('applyScriptCustomFieldWrites', () => {
     expect((auditCalls[0] as Record<string, any>).result).toBe('failure');
   });
 });
+
+describe('applyScriptCustomFieldWrites: rules of the definition', () => {
+  it('refuses a new value that breaks them and accepts the stored one', async () => {
+    selectDefinitions.mockResolvedValue([
+      { id: 'def-existing', fieldKey: 'existing', type: 'text', options: { minLength: 10 }, required: true, deviceTypes: null, scriptWrite: true },
+    ]);
+    expect(await applyScriptCustomFieldWrites(input(marker('{"existing":"short"}')))).toEqual({
+      applied: [], rejected: [{ key: 'existing', reason: 'too_short' }],
+    });
+    expect(await applyScriptCustomFieldWrites(input(marker('{"existing":null}')))).toEqual({
+      applied: [], rejected: [{ key: 'existing', reason: 'required' }],
+    });
+    expect(await applyScriptCustomFieldWrites(input(marker('{"existing":"keep"}')))).toEqual({
+      applied: ['existing'], rejected: [],
+    });
+  });
+});

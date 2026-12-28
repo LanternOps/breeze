@@ -28,7 +28,7 @@ func TestJournalReportsAnEndedRunsOutcome(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 	newCommandJournal(commandJournalDir(root)).Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
 	newCommandJournal(commandJournalDir(root)).Recover(outbox)
 	got := flushAll(t, outbox)

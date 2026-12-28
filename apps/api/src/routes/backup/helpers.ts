@@ -1,12 +1,65 @@
-import { and, eq, inArray, isNotNull, max } from 'drizzle-orm';
+import { laterCheckpointSql } from '../../services/backupSeedProtection';
+import { startedOverColumn } from '../../services/backupUnfinishedNotice';
+import { reportedBackupPhase } from '../../services/backupWriterPhase';
+import { and, eq, getTableColumns, sql, inArray, isNotNull, max } from 'drizzle-orm';
 import { db } from '../../db';
-import { backupStorageSessions } from '../../db/schema';
+import { backupJobs, backupStorageSessions } from '../../db/schema';
 import {
   STORAGE_DELETE_SETTLE_MS,
   STORAGE_WRITE_TRANSFER_MARGIN_MS,
   computeWriterWaits,
 } from '../../services/backupWriterWait';
+import { parseTime, parseWindowTime, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
 import type { BackupPolicySchedule } from './types';
+import type { BackupAssignedDevice } from '../../services/featureConfigResolver';
+import type { loadActiveBackupSelections } from '../../services/backupJobCreation';
+import { backupHelperSupportsQueue } from '../../services/backupHelperCapabilities';
+
+export { backupWindowCloseAt, isWithinBackupWindow, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
+
+export function backupRestartColumn() {
+  return sql<boolean>`coalesce(${backupJobs.seedResult}->'agentRestarted' = 'true'::jsonb, false)`;
+}
+
+export function backupWarningColumn() {
+  return sql<string | null>`${backupJobs.seedResult}->>'warning'`;
+}
+
+export function backupJobColumns() {
+  const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
+  const phase = sql<string | null>`CASE WHEN ${backupJobs.status} = 'running'
+    THEN ${reportedBackupPhase(sql`${backupJobs.seedResult}`)} END`;
+  const uploadCountReported = sql<boolean>`coalesce(${backupJobs.seedResult}->'uploadCountReported' = 'true'::jsonb, false)`;
+  const bytesProcessed = sql<number | null>`(${backupJobs.seedResult}->>'bytesProcessed')::double precision`;
+  const phaseFiles = sql<number | null>`CASE WHEN ${phase} IN ('scanning', 'checking')
+    THEN (${backupJobs.seedResult}->>'phaseFiles')::double precision END`;
+  const writerWaitUntil = sql<string | null>`CASE WHEN ${phase} = 'waiting_for_previous_writer'
+    THEN ${backupJobs.seedResult}->>'writerWaitUntil' END`;
+  const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
+    AND COALESCE(${phase}, ${backupJobs.seedResult}->>'seedPhase') = 'waiting_for_previous_writer'
+    THEN 'waiting_for_previous_writer' END`;
+  const autoRefusal = sql<string | null>`${backupJobs.seedResult}->>'autoRefusal'`;
+  // Only retention gives a final part this status, when it removes one that
+  // never became the restore point (jobs/backupRetention.ts). It has no next run.
+  const partUnused = sql<boolean>`(${backupJobs.status} = 'checkpointed'
+    AND coalesce(${backupJobs.seedResult}->>'seedCoverageKind', '') = 'selection_complete')`;
+  return { ...columns, laterSeries: laterCheckpointSql(), partUnused, autoRefusal, startedOver: startedOverColumn(), agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
+}
+
+/**
+ * A pending job that was never sent because its device is not connected: it
+ * runs on the next connect (#11013). `catchUpUntil` is set only while it waits.
+ */
+export function isWaitingForDevice(job: { status: string; catchUpUntil?: Date | null }): boolean {
+  return job.status === 'pending' && job.catchUpUntil != null;
+}
+
+// Return only the redacted diagnostic, never the job's internal dispatch fields.
+export function backupJobWarning(job: { status: string; warning?: string | null; seedResult?: unknown }): string | undefined {
+  if (job.status !== 'completed' && job.status !== 'checkpointed') return undefined;
+  const warning = job.warning ?? (job.seedResult as { warning?: unknown } | null)?.warning;
+  return typeof warning === 'string' ? warning : undefined;
+}
 
 /**
  * When each job's write session last resumed an interrupted snapshot (#11027).
@@ -89,20 +142,6 @@ type LocalTimeParts = {
   weekday: number;
 };
 
-function parseTime(time: string | undefined, fallback = '02:00'): [number, number] {
-  const [hourRaw, minuteRaw] = (time || fallback).split(':');
-  return [
-    Number.parseInt(hourRaw ?? '2', 10) || 0,
-    Number.parseInt(minuteRaw ?? '0', 10) || 0,
-  ];
-}
-
-function parseWindowTime(value?: string): number | null {
-  if (!value) return null;
-  const [hour, minute] = parseTime(value, '00:00');
-  return (hour * 60) + minute;
-}
-
 function parseWeekday(value: string): number {
   switch (value.toLowerCase()) {
     case 'sun':
@@ -121,16 +160,6 @@ function parseWeekday(value: string): number {
       return 6;
     default:
       return 0;
-  }
-}
-
-export function resolveScheduleTimeZone(value?: string, fallbackTimezone?: string): string {
-  const candidate = value?.trim() || fallbackTimezone?.trim() || 'UTC';
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
-    return candidate;
-  } catch {
-    return 'UTC';
   }
 }
 
@@ -249,26 +278,6 @@ function isScheduledTimeWithinWindow(schedule: BackupPolicySchedule): boolean {
     return scheduledMinutes >= windowStart && scheduledMinutes < windowEnd;
   }
   return scheduledMinutes >= windowStart || scheduledMinutes < windowEnd;
-}
-
-export function isWithinBackupWindow(
-  schedule: BackupPolicySchedule,
-  now: Date,
-  fallbackTimezone?: string,
-): boolean {
-  const windowStart = parseWindowTime(schedule.windowStart);
-  const windowEnd = parseWindowTime(schedule.windowEnd);
-  if (windowStart === null || windowEnd === null) return true;
-  if (windowStart === windowEnd) return true;
-
-  const timezone = resolveScheduleTimeZone(schedule.timezone, fallbackTimezone);
-  const local = getLocalTimeParts(now, timezone);
-  const currentMinutes = (local.hour * 60) + local.minute;
-
-  if (windowStart < windowEnd) {
-    return currentMinutes >= windowStart && currentMinutes < windowEnd;
-  }
-  return currentMinutes >= windowStart || currentMinutes < windowEnd;
 }
 
 export function getDueOccurrenceKey(
@@ -434,4 +443,26 @@ export function resolveScopedOrgId(
   }
 
   return null;
+}
+
+/**
+ * Why a manual run would start no backup on this device now, or null when it
+ * would. The order of the checks is the one the run itself uses. `busyWhen`: the
+ * run still starts the parts of a backup that have no job yet, so for it only
+ * `every` part under way is in the way; `some` holds back the whole device.
+ */
+export function manualRunBlocker(
+  assignment: BackupAssignedDevice | undefined,
+  device: { status: string; backupVersion: string | null },
+  isActive: Awaited<ReturnType<typeof loadActiveBackupSelections>>,
+  busyWhen: 'every' | 'some' = 'every',
+): 'no_config' | 'offline' | 'broken_profile' | 'already_running' | null {
+  if (!assignment?.configId) return 'no_config';
+  if (device.status !== 'online') return 'offline';
+  if (assignment.selectionError) return 'broken_profile';
+  const { deviceId, configId, featureLinkId } = assignment;
+  const helperQueues = backupHelperSupportsQueue(device.backupVersion);
+  const underWay = (assignment.selectionSpecs ?? [undefined]).map((spec) =>
+    isActive({ deviceId, configId, featureLinkId: featureLinkId ?? null, backupMode: spec?.backupMode }, helperQueues));
+  return (busyWhen === 'every' ? underWay.every(Boolean) : underWay.some(Boolean)) ? 'already_running' : null;
 }

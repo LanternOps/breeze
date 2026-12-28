@@ -2,9 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
+const AUTH = vi.hoisted(() => ({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   handleSessionExpired: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(AUTH), { getState: () => AUTH }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -121,6 +124,9 @@ function routeFetch(list: Row[], sites: StoreSite[] = []) {
       try { body = JSON.parse(opts.body); } catch { /* non-JSON body */ }
     }
     calls.push({ url, method, body });
+    if (url.startsWith('/enrollment-keys/purge-expired') && method === 'GET') {
+      return Promise.resolve(jsonRes({ total: 2, expiredBefore: PAST, organizations: [{ orgId: 'org-1', name: 'Org One', count: 2 }] }));
+    }
     if (url.startsWith('/enrollment-keys/purge-expired') && method === 'POST') {
       return Promise.resolve(jsonRes({ success: true, deletedCount: 2 }));
     }
@@ -261,7 +267,8 @@ describe('EnrollmentKeyManager — delete expired', () => {
     expect(btn.disabled).toBe(false);
     fireEvent.click(btn);
 
-    // ConfirmDialog appears; confirm it.
+    // ConfirmDialog appears; confirm it once it has counted.
+    await screen.findByText(/2 expired enrollment keys/);
     fireEvent.click(await screen.findByTestId('confirm-delete-expired-keys'));
 
     await waitFor(() => {
@@ -560,6 +567,39 @@ describe('EnrollmentKeyManager — create form site selector', () => {
       expect(await screen.findByTestId('key-usage-default-k-new')).toHaveTextContent('default');
       expect(screen.queryByTestId('key-usage-default-k-old')).toBeNull();
     });
+
+  it('removes the save-this-key banner when that key is deleted', async () => {
+    routeFetch([], [makeSite({ id: 'site-a', name: 'Site A' })]);
+    const base = fetchWithAuth.getMockImplementation()!;
+    let created = false;
+    let deleted = false;
+    fetchWithAuth.mockImplementation((rawUrl: unknown, opts?: { method?: string; body?: string }) => {
+      const url = String(rawUrl ?? '');
+      if (url === '/enrollment-keys' && opts?.method === 'POST') {
+        created = true;
+        return Promise.resolve(jsonRes({ key: 'NEWKEY-123', id: 'k-new' }));
+      }
+      if (url === '/enrollment-keys/k-new' && opts?.method === 'DELETE') {
+        deleted = true;
+        return Promise.resolve(jsonRes({ success: true }));
+      }
+      if (created && url.startsWith('/enrollment-keys?')) {
+        return Promise.resolve(
+          jsonRes({
+            data: deleted ? [] : [makeRow({ id: 'k-new', name: 'New key' })],
+            pagination: { page: 1, limit: 50, total: deleted ? 0 : 1 },
+          }),
+        );
+      }
+      return base(rawUrl, opts);
+    });
+    await openCreateForm();
+    submitForm();
+    expect(await screen.findByText('NEWKEY-123')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Key' }));
+    await waitFor(() => expect(screen.queryByText('NEWKEY-123')).toBeNull());
+  });
   });
 
   it('blocks submit and hides the site dropdown when the org has no sites', async () => {

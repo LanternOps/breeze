@@ -21,8 +21,9 @@ const ownerScopeState = vi.hoisted(() => ({ isPartnerScope: true, defaultOwnerSc
 vi.mock('../../hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ownerScopeState,
 }));
+const orgStoreState = vi.hoisted(() => ({ currentOrgId: 'org-1' as string | null, organizations: [{ id: 'org-1', name: 'Acme' }] }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
+  useOrgStore: (selector: (s: typeof orgStoreState) => unknown) => selector(orgStoreState),
 }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -36,6 +37,7 @@ import { ActionError } from '../../lib/runAction';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  orgStoreState.currentOrgId = 'org-1';
   ownerScopeState.isPartnerScope = true;
   ownerScopeState.defaultOwnerScope = 'partner';
   createToolSource.mockResolvedValue({ id: 's-1' });
@@ -344,5 +346,24 @@ describe('ToolSourceForm — openapi kind (#5217)', () => {
     await user.click(screen.getByTestId('tool-source-submit'));
     await waitFor(() => expect(updateToolSource).toHaveBeenCalled());
     expect(updateToolSource.mock.calls[0]![2]).not.toHaveProperty('specUrl');
+  });
+});
+
+describe('ToolSourceForm — whose source it is', () => {
+  it('names the organization that "this organization only" means', () => {
+    renderCreate();
+    expect(screen.getByTestId('tool-source-scope-organization').closest('label')).toHaveTextContent('This organization only (Acme)');
+  });
+
+  it('offers no single organization while all of them are in view', async () => {
+    orgStoreState.currentOrgId = null;
+    const user = userEvent.setup();
+    renderCreate();
+    expect(screen.queryByTestId('tool-source-scope-organization')).toBeNull();
+    expect(screen.getByTestId('tool-source-scope-partner')).toBeChecked();
+    await fillRequired(user);
+    await user.click(screen.getByTestId('tool-source-submit'));
+    await waitFor(() => expect(createToolSource).toHaveBeenCalled());
+    expect(createToolSource.mock.calls[0]![1]).toMatchObject({ ownerScope: 'partner' });
   });
 });

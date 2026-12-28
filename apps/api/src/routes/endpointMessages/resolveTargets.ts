@@ -1,7 +1,9 @@
-import { and, eq, inArray, ne, or, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { deviceGroupMemberships, devices } from '../../db/schema';
+import { devices } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
+import { readExecutionGroupMembers } from '../../services/executionGroupMembers';
+import { isMissingRequestedGroup, type RefusedExecutionGroup } from '../../services/executionTargetGating';
 import { canAccessSite, type UserPermissions } from '../../services/permissions';
 import type { EndpointMessageTargets } from '@breeze/shared';
 
@@ -27,7 +29,12 @@ import type { EndpointMessageTargets } from '@breeze/shared';
  *    widening: it can only shrink what the other selectors reach. Alone, it
  *    means every device in that org.
  *  - Decommissioned devices are never resolved.
- *  - Dynamic groups resolve through their materialized membership rows.
+ *  - A group reaches the devices it runs on, through the shared member reader
+ *    (`executionGroupMembers.ts`): an ordinary group's stored members (a
+ *    dynamic group's materialized rows), a reviewed group's admitted devices,
+ *    and no device for a refused group. A refused group is named in
+ *    `refusedGroups`; a group the caller cannot see is not (no existence
+ *    oracle).
  *  - No partner-owned artifact exists: every group is one org's devices.
  */
 export interface ResolvedDevice {
@@ -50,6 +57,8 @@ export interface DeniedTarget {
 export interface ResolveTargetsResult {
   groups: TargetGroup[];
   denied: DeniedTarget[];
+  /** Requested device groups that reach no device because they are refused as targets. */
+  refusedGroups: RefusedExecutionGroup[];
 }
 
 type ResolveAuth = Pick<AuthContext, 'scope' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>;
@@ -66,18 +75,15 @@ export async function resolveTargetsDetailed(
   opts: { permissions?: Pick<UserPermissions, 'allowedSiteIds'> } = {},
 ): Promise<ResolveTargetsResult> {
   const selectors: SQL[] = [];
+  let refusedGroups: RefusedExecutionGroup[] = [];
   if (targets.deviceIds?.length) selectors.push(inArray(devices.id, targets.deviceIds));
   if (targets.siteIds?.length) selectors.push(inArray(devices.siteId, targets.siteIds));
   if (targets.deviceGroupIds?.length) {
-    selectors.push(
-      inArray(
-        devices.id,
-        db
-          .select({ id: deviceGroupMemberships.deviceId })
-          .from(deviceGroupMemberships)
-          .where(inArray(deviceGroupMemberships.groupId, targets.deviceGroupIds)),
-      ),
-    );
+    const read = await readExecutionGroupMembers(targets.deviceGroupIds);
+    refusedGroups = read.refusedGroups.filter((group) => !isMissingRequestedGroup(group));
+    const groupDeviceIds = [...new Set(read.groups.flatMap((group) => group.deviceIds))];
+    // One array parameter, however many members the groups hold.
+    selectors.push(groupDeviceIds.length > 0 ? sql`${devices.id} = ANY(${sql.param(groupDeviceIds)}::uuid[])` : sql`false`);
   }
 
   const notDecommissioned = ne(devices.status, 'decommissioned');
@@ -88,7 +94,7 @@ export async function resolveTargetsDetailed(
   } else if (targets.orgId) {
     where = and(notDecommissioned, eq(devices.orgId, targets.orgId));
   }
-  if (!where) return { groups: [], denied: [] };
+  if (!where) return { groups: [], denied: [], refusedGroups };
 
   const rows = await db
     .select({
@@ -132,7 +138,7 @@ export async function resolveTargetsDetailed(
     if (!seen.has(id)) denied.push({ deviceId: id, orgId: null });
   }
 
-  return { groups: [...byOrg.values()], denied };
+  return { groups: [...byOrg.values()], denied, refusedGroups };
 }
 
 export async function resolveTargets(

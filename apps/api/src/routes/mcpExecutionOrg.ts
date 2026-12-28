@@ -186,7 +186,7 @@ function collectSuppliedDeviceIds(
  */
 export async function resolveMcpExecutionContext(
   args: ResolveMcpExecutionContextArgs,
-): Promise<{ orgId: string | null }> {
+): Promise<{ orgId: string | null; /** Set only when the call's devices decided it. */ deviceOrgId?: string }> {
   const { auth, apiKey, toolName, toolInput } = args;
   const deviceArgsForTool = args.deviceArgsForTool ?? liveDeviceArgs;
   const resolveDeviceOrg = args.resolveDeviceOrg ?? liveResolveDeviceOrg;
@@ -253,5 +253,5 @@ export async function resolveMcpExecutionContext(
     throw new McpExecutionOrgError('Target device is outside the proposal organization');
   }
 
-  return { orgId: deviceOrgId };
+  return { orgId: deviceOrgId, deviceOrgId };
 }

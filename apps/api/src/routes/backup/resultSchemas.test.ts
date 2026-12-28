@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { backupProcessResultSchema } from '../../jobs/queueSchemas';
 import { backupCommandResultSchema } from './resultSchemas';
 
 describe('backupCommandResultSchema — system_image manifest', () => {
@@ -285,5 +286,16 @@ describe('backupCommandResultSchema — W02 content-less entries (symlink/dir)',
     });
     expect(parsed.snapshot?.files?.[0]).toMatchObject({ kind: 'symlink', linkTarget: 'usr/bin' });
     expect(() => backupCommandResultSchema.parse({ snapshotId: 's', snapshot: { id: 's', files: [{ sourcePath: '/x', backupPath: '' }] } })).toThrow();
+  });
+
+  it('drops the owners and path users the agent records before the strict queue schema sees the entry', () => {
+    const parsed = backupCommandResultSchema.parse({
+      snapshotId: 's',
+      snapshot: { id: 's', files: [
+        { sourcePath: '/srv/www', backupPath: '', size: 0, modTime: '2026-12-24T10:00:00Z', kind: 'symlink', linkTarget: '/data/www', modeBits: 511, owner: { uid: 0, gid: 0 }, pathUsers: { uids: [] } },
+      ] },
+    });
+    expect(parsed.snapshot?.files?.[0]).not.toHaveProperty('pathUsers');
+    expect(backupProcessResultSchema.parse({ status: 'completed', snapshotId: 's', snapshot: parsed.snapshot }).snapshot?.files).toHaveLength(1);
   });
 });

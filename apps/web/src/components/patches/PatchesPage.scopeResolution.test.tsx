@@ -15,6 +15,7 @@ import '@/lib/i18n';
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 // Real auth store (the subject), stubbed network helper.
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),

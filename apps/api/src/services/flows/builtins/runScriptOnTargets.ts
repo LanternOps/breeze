@@ -18,8 +18,8 @@
  *  - succeededDeviceIds: attempted and not failed (`stop`/`notify` chain on it —
  *    the legacy active set; a maintenance-skipped device stays in it);
  *  - failedDeviceIds: dispatch failures, offline-under-skip devices (legacy
- *    records those failed) and devices refused because the run org does not
- *    hold them;
+ *    records those skipped since #15407) and devices refused because the run
+ *    org does not hold them;
  *  - skippedOfflineDeviceIds: the offline-under-skip subset.
  * Any failed device fails the step (`script_dispatch_failed`, onFailure
  * applies) and the output still carries every set, so later steps chain.
@@ -121,7 +121,7 @@ export async function resolveFleetSelection(
     return { kind: 'set', requested, found, warnings: [] };
   }
   if (input.fleetFilter) {
-    const resolved = await resolveFleetFilterOnce(run, input.fleetFilter, cap);
+    const resolved = await resolveFleetFilterOnce(run, input.fleetFilter, cap, ctx.owner);
     if (resolved.problems.length > 0) return { kind: 'outcome', outcome: policy('targets_unresolvable', resolved.problems.join('; ')) };
     if (resolved.count > cap) return overCap(resolved.count, cap, input);
     const set = sorted(resolved.deviceIds);
@@ -132,7 +132,7 @@ export async function resolveFleetSelection(
     // selector must never be read as one.
     return { kind: 'outcome', outcome: policy('targets_unresolvable', 'This step names no devices.') };
   }
-  const resolved = await resolveTargetsOnce(run, input.target ? { target: input.target } : { conditions: input.conditions! });
+  const resolved = await resolveTargetsOnce(run, input.target ? { target: input.target } : { conditions: input.conditions! }, ctx.owner);
   if (resolved.problems.length > 0) return { kind: 'outcome', outcome: policy('targets_unresolvable', resolved.problems.join('; ')) };
   const requested = sorted(resolved.deviceIds);
   if (requested.length > cap) return overCap(requested.length, cap, input);

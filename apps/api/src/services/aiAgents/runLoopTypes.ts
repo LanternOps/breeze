@@ -1,4 +1,4 @@
-import type { AnalysisOutcome, AssessmentOutcome, RemediationTriggerKind, ResearchOutcome } from '@breeze/shared';
+import type { AnalysisOutcome, AssessmentOutcome, RemediationTriggerKind, ResearchOutcome, TicketWorkFindings } from '@breeze/shared';
 import type { ResearchRunContext } from './researchContext';
 import type { AssessmentRunContext } from '../wisp/assessmentTypes';
 import type { RunProvenFixes } from '../fixMemory/runMemory';
@@ -171,6 +171,15 @@ export interface AgentRunOutcome {
    *  run — see `TicketProposalOutcome`'s docstring. Absent for every
    *  non-triage run, and for a triage run that never called the tool. */
   ticketProposal?: TicketProposalOutcome;
+  /**
+   * AI-run helpdesk loop W04 (#4176) — the model's `submit_ticket_findings`
+   * submission on a `ticket_work` run. `finalizeTicketWork` downgrades an
+   * `observed` claim whose evidence tool is not in `ticketWorkReadTools`
+   * before the run row is written; `postTicketWorkFindingsNote` renders it.
+   */
+  ticketWorkFindings?: TicketWorkFindings;
+  /** W04 — the read tools this `ticket_work` run called successfully, once per name, in call order. */
+  ticketWorkReadTools?: string[];
   /**
    * Follow-up to #4191/#4301 (issue #4462) — per-slot reasons
    * `finalizeTicketTriage` did not turn part of `ticketProposal` into a

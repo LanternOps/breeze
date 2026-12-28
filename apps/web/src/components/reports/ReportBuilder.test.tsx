@@ -21,6 +21,17 @@ vi.mock('../../stores/auth', () => ({
   ),
 }));
 
+// The picker has its own tests; here a stub records its props and emits ids.
+vi.mock('./ReportDeviceScopeField', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ReportDeviceScopeField')>()),
+  ReportDeviceScopeField: (props: { orgId: string | null; series: boolean; value: string[]; onChange: (ids: string[]) => void; onUnavailableGroupsChange?: (ids: string[]) => void }) => (
+    <div data-testid="report-device-scope" data-series={String(props.series)} data-org={props.orgId ?? ''} data-value={props.value.join(',')}>
+      <button type="button" data-testid="stub-pick-groups" onClick={() => props.onChange(['11111111-1111-4111-8111-111111111111'])} />
+      <button type="button" data-testid="stub-mark-unavailable" onClick={() => props.onUnavailableGroupsChange?.(['11111111-1111-4111-8111-111111111111'])} />
+    </div>
+  ),
+}));
+
 vi.mock('../shared/Toast', () => ({
   showToast: vi.fn()
 }));
@@ -41,26 +52,10 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload)
   }) as unknown as Response;
 
-describe('ReportBuilder filter/grouping selects accessible name (#7156)', () => {
+describe('ReportBuilder schedule selects accessible name (#7156)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { rows: [] } }));
-  });
-
-  it('gives the group-by select a real accessible name', async () => {
-    render(<ReportBuilder mode="builder" />);
-    expect(await screen.findByRole('combobox', { name: 'Group by' })).toBeInTheDocument();
-  });
-
-  it('gives the default report type\'s data-source selects a real accessible name', async () => {
-    render(<ReportBuilder mode="builder" />);
-    expect(await screen.findByRole('combobox', { name: 'Device scope' })).toBeInTheDocument();
-  });
-
-  it('gives the aggregation and aggregation-field selects a real accessible name once a numeric aggregation is chosen', async () => {
-    render(<ReportBuilder mode="builder" defaultValues={{ aggregation: { type: 'sum', field: 'duration' } }} />);
-    expect(await screen.findByRole('combobox', { name: 'Aggregation' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Aggregation field' })).toBeInTheDocument();
   });
 
   it('gives the weekly schedule day-of-week select a real accessible name', async () => {
@@ -71,23 +66,6 @@ describe('ReportBuilder filter/grouping selects accessible name (#7156)', () => 
   it('gives the monthly schedule day-of-month select a real accessible name', async () => {
     render(<ReportBuilder mode="builder" defaultValues={{ schedule: 'monthly' }} />);
     expect(await screen.findByRole('combobox', { name: 'Day of month' })).toBeInTheDocument();
-  });
-
-  it('gives the filter-condition logic/field/operator selects a real accessible name', async () => {
-    render(
-      <ReportBuilder
-        mode="builder"
-        defaultValues={{
-          filterConditions: [
-            { id: 'c1', field: 'hostname', operator: 'equals', value: 'a', logic: 'and' },
-            { id: 'c2', field: 'hostname', operator: 'equals', value: 'b', logic: 'and' },
-          ],
-        }}
-      />
-    );
-    expect(await screen.findByRole('combobox', { name: 'Filter logic' })).toBeInTheDocument();
-    expect(screen.getAllByRole('combobox', { name: 'Filter field' }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('combobox', { name: 'Filter operator' }).length).toBeGreaterThan(0);
   });
 });
 
@@ -141,80 +119,12 @@ describe('ReportBuilder live preview', () => {
     expect(screen.queryByText('2026-02-09T16:22:00.000Z')).toBeNull();
     expect(screen.getByText(formatDateTime('2026-02-09T16:22:00.000Z'))).toBeInTheDocument();
   });
-
-  it('groups live API rows when group-by is selected', async () => {
-    fetchWithAuthMock.mockResolvedValueOnce(
-      makeJsonResponse({
-        data: {
-          rows: [
-            { hostname: 'a-1', status: 'online', osType: 'windows', osVersion: '11' },
-            { hostname: 'a-2', status: 'online', osType: 'windows', osVersion: '11' },
-            { hostname: 'a-3', status: 'offline', osType: 'macos', osVersion: '14' }
-          ]
-        }
-      })
-    );
-
-    render(<ReportBuilder mode="builder" />);
-
-    await screen.findByText('a-1');
-
-    fireEvent.change(screen.getByDisplayValue('No grouping'), {
-      target: { value: 'status' }
-    });
-
-    await waitFor(() => {
-      expect(screen.getAllByText('Count').length).toBeGreaterThan(0);
-    });
-    expect(screen.queryByText('online')).not.toBeNull();
-  });
-
-  it('renders chart series from live summary payload', async () => {
-    fetchWithAuthMock.mockImplementation(async (_url, init) => {
-      const body = init?.body ? JSON.parse(String(init.body)) as { type?: string } : {};
-
-      if (body.type === 'alert_summary') {
-        return makeJsonResponse({
-          data: {
-            rows: [{ severity: 'critical', status: 'open', title: 'CPU spike' }],
-            summary: { urgentSpike: 7, triageBacklog: 2 }
-          }
-        });
-      }
-
-      return makeJsonResponse({
-        data: {
-          rows: [{ hostname: 'seed-device', status: 'online', osType: 'windows', osVersion: '11' }]
-        }
-      });
-    });
-
-    render(<ReportBuilder mode="builder" />);
-
-    await screen.findByText('seed-device');
-
-    fireEvent.click(screen.getByRole('button', { name: /alerts/i }));
-    fireEvent.click(screen.getByRole('button', { name: /^bar$/i }));
-
-    await waitFor(() => {
-      expect(screen.queryByText('Urgent Spike')).not.toBeNull();
-    });
-    expect(screen.queryByText('Triage Backlog')).not.toBeNull();
-  });
 });
 
 describe('ReportBuilder a11y (#7158)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { rows: [] } }));
-  });
-
-  it('gives the icon-only "remove field" chip button an accessible name', async () => {
-    render(<ReportBuilder mode="builder" />);
-
-    // `devices` is the default builder type; its default selected fields
-    // include `hostname`, which the chip renders as "Hostname".
-    expect(await screen.findByRole('button', { name: 'Remove Hostname' })).toBeInTheDocument();
   });
 
   it('links the schedule "Run time" input to its label', async () => {
@@ -818,7 +728,8 @@ describe('ReportBuilder live preview waits until the org is known', () => {
     );
 
     await waitFor(() => expect(generateBodies()).toHaveLength(1));
-    expect(generateBodies()[0]).toMatchObject({ orgId: 'org-b' });
+    // The report names its own organization.
+    expect(generateBodies()[0]).toMatchObject({ reportId: 'report-1', orgId: 'org-b' });
   });
 });
 
@@ -950,23 +861,91 @@ describe('ReportBuilder submit config keys (#9265)', () => {
     for (const key of builderKeys) expect(config).not.toHaveProperty(key);
     expect(config).toMatchObject({ staleAfterHours: 48 });
     expect(config).toHaveProperty('schedule');
-    expect(config).toHaveProperty('exportFormats');
+    // The one format is the report's own `format`; nothing reads a list of them.
+    expect(config).not.toHaveProperty('exportFormats');
     expect(config).toHaveProperty('emailRecipients');
   });
+});
 
-  it('still writes the builder keys for a devices builder report', async () => {
+describe('ReportBuilder device group scope (#13138)', () => {
+  const GROUP = '11111111-1111-4111-8111-111111111111';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { id: 'report-1', rows: [] } }));
+  });
+
+  afterEach(() => {
+    useOrgStore.setState({ currentOrgId: null });
+  });
+
+  const previewBody = () => {
+    const calls = fetchWithAuthMock.mock.calls.filter(([url]) => url === '/reports/generate');
+    return JSON.parse(String((calls[calls.length - 1][1] as RequestInit).body)) as { config: { filters?: Record<string, unknown> } };
+  };
+
+  it('saved config carries filters.groupIds merged with existing filters', async () => {
     render(
       <ReportBuilder
         mode="edit"
         reportId="report-1"
-        reportOrgId="org-1"
-        defaultValues={{ name: 'Devices', type: 'device_inventory', schedule: 'weekly' }}
+        defaultValues={{ name: 'Fleet', type: 'device_inventory', filters: { osTypes: ['windows'] } }}
       />
     );
+    fireEvent.click(await screen.findByTestId('stub-pick-groups'));
     fireEvent.click(await screen.findByTestId('report-builder-submit'));
-    await waitFor(() => expect(putConfig()).toBeDefined());
-    const config = putConfig();
-    expect(config).toMatchObject({ builderType: 'devices' });
-    for (const key of ['dataSource', 'columns', 'aggregation']) expect(config).toHaveProperty(key);
+    await waitFor(() => {
+      const put = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/reports/report-1' && (init as RequestInit)?.method === 'PUT');
+      expect(put).toBeDefined();
+      const { config } = JSON.parse(String((put![1] as RequestInit).body)) as { config: Record<string, unknown> };
+      expect(config.filters).toEqual({ osTypes: ['windows'], groupIds: [GROUP] });
+      expect(config).not.toHaveProperty('legacyFilters');
+    });
+  });
+
+  it('removing every group drops a stored filters.groupIds', async () => {
+    render(
+      <ReportBuilder
+        mode="edit"
+        reportId="report-1"
+        baseConfig={{ filters: { groupIds: [GROUP], osTypes: ['linux'] } }}
+        defaultValues={{ name: 'Fleet', type: 'device_inventory', filters: { groupIds: [GROUP], osTypes: ['linux'] } }}
+      />
+    );
+    expect((await screen.findByTestId('report-device-scope')).dataset.value).toBe(GROUP);
+    fireEvent.click(await screen.findByTestId('report-builder-submit'));
+    await waitFor(() => {
+      const put = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/reports/report-1' && (init as RequestInit)?.method === 'PUT');
+      expect(put).toBeDefined();
+    });
+    // The stored group is restored into the picker and saved back unchanged.
+    const put = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/reports/report-1' && (init as RequestInit)?.method === 'PUT')!;
+    const { config } = JSON.parse(String((put[1] as RequestInit).body)) as { config: { filters: Record<string, unknown> } };
+    expect(config.filters).toEqual({ osTypes: ['linux'], groupIds: [GROUP] });
+  });
+
+  it('live preview request carries filters.groupIds', async () => {
+    render(<ReportBuilder mode="builder" />);
+    fireEvent.click(await screen.findByTestId('stub-pick-groups'));
+    await waitFor(() => {
+      expect(previewBody().config.filters?.groupIds).toEqual([GROUP]);
+    });
+  });
+
+  it('offers no group scope for a type that cannot use it', async () => {
+    render(<ReportBuilder mode="builder" defaultValues={{ type: 'alert_summary' }} />);
+    await screen.findByTestId('report-builder-submit');
+    expect(screen.queryByTestId('report-device-scope')).toBeNull();
+  });
+
+  it('has no Coverage scope select and no Device filter tab', async () => {
+    render(<ReportBuilder mode="builder" defaultValues={{ type: 'compliance' }} />);
+    await screen.findByTestId('report-builder-submit');
+    expect(screen.queryByRole('combobox', { name: /scope/i })).toBeNull();
+    expect(screen.queryByText(/coverage scope/i)).toBeNull();
+    expect(screen.queryByRole('option', { name: 'By device group' })).toBeNull();
+    expect(screen.queryByTestId('report-builder-filter-mode-advanced')).toBeNull();
+    expect(screen.queryByText('Device Filter')).toBeNull();
   });
 });

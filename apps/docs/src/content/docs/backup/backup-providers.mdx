@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 If some of your customers are protected by a third-party backup product, Breeze can read that product's status and show it alongside Breeze's own backups. A device protected by the provider counts as covered, so it no longer shows up as "no backup" just because Breeze did not run the job.
 
@@ -33,7 +34,7 @@ The integration is **read-only**. Breeze reads backup status from the provider; 
 ## Connecting Cove
 
 <Steps>
-1. Go to **Integrations** and open the **Backup** tab. (The old address `/settings/integrations/backup` redirects here.)
+1. Go to **Settings → Integrations** and open the **Backup** tab. (The old address `/settings/integrations/backup` redirects here.)
 2. Click **Add connection** and choose **Cove Data Protection**.
 3. Enter a **Connection name** (for example, *Main Cove account*). For **Cove partner name**, enter the name of the customer the API user was created under, exactly as Cove shows it. Enter the API user's login name in **API user login name** and its token in **API user token**.
 4. Optionally turn on **Show the provider name in the client portal**. It is off by default, so customer-facing views use the generic label *Managed cloud backup* instead of the vendor name.
@@ -55,10 +56,12 @@ The card also shows the last sync time, customer and device counts, how many dev
 
 ## Connecting NinjaOne SaaS Backup (Dropsuite)
 
+<BetaNote feature="backup_provider_dropsuite" />
+
 <Steps>
-1. Go to **Integrations**, open the **Backup** tab, click **Add connection** and choose **NinjaOne SaaS Backup (Dropsuite)** as the **Provider**.
+1. Go to **Settings → Integrations**, open the **Backup** tab, click **Add connection** and choose **NinjaOne SaaS Backup (Dropsuite)** as the **Provider**.
 2. Enter a **Connection name** (for example, *Main NinjaOne SaaS Backup account*).
-3. Enter the **Reseller token**, the **Authentication token** and the **API URL**. All three are required. The API URL is regional: copy it from the **API Settings** page in the vendor's console (for example, `https://dropsuite.us/api/`, `https://dropsuite-au.com/api/` or `https://dropsuite.ca/api/`).
+3. Enter the **Reseller token**, the **Authentication token** and the **API URL**. All three are required. The API URL is regional: copy it from the **API Settings** page in the vendor's console (for example, `https://dropsuite.us/api/`, `https://dropsuite-au.com/api/`, `https://dropsuite.ca/api/` or `https://dropsuite.uk/api/`).
 4. Optionally turn on **Show the provider name in the client portal**, as for Cove.
 5. Save. As with Cove, Breeze checks the credentials before anything is created.
 </Steps>
@@ -69,9 +72,11 @@ A NinjaOne SaaS Backup connection card and its customer mapping table count **wo
 
 ## Connecting Axcient x360Recover
 
+<BetaNote feature="backup_provider_axcient" />
+
 <Steps>
 1. In x360Portal, go to **Settings → API Keys** and create an API key with both **x360Recover** and **Billing** ticked. The key is shown once, so copy it.
-2. In Breeze, go to **Integrations**, open the **Backup** tab, click **Add connection** and choose **Axcient x360Recover** as the **Provider**.
+2. In Breeze, go to **Settings → Integrations**, open the **Backup** tab, click **Add connection** and choose **Axcient x360Recover** as the **Provider**.
 3. Enter a **Connection name** (for example, *Main Axcient account*) and paste the key into **API key**. There is no base URL field.
 4. Optionally turn on **Show the provider name in the client portal**, as for Cove.
 5. Save. As with Cove, Breeze checks the key before anything is created.

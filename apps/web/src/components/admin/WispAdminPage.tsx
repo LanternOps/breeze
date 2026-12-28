@@ -7,6 +7,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 
 // Contract of the platform-admin Wisp routes (apps/api/src/routes/admin/wisp.ts).
 interface WispPartnerOverviewRow {
@@ -180,7 +181,8 @@ export default function WispAdminPage() {
 
   const header = (
     <h1 className="text-2xl font-semibold flex items-center gap-2 mb-6">
-      <Sparkles className="w-6 h-6" /> {t('admin.wisp.title')}
+      <Sparkles className="w-6 h-6" /> {t('admin.wisp.title')}{' '}
+      <MaturityBadge feature="wisp" />
     </h1>
   );
 
@@ -221,7 +223,8 @@ export default function WispAdminPage() {
       <div className="flex items-start justify-between mb-6">
         <div>
           <h1 className="text-2xl font-semibold flex items-center gap-2">
-            <Sparkles className="w-6 h-6" /> {t('admin.wisp.title')}
+            <Sparkles className="w-6 h-6" /> {t('admin.wisp.title')}{' '}
+            <MaturityBadge feature="wisp" />
           </h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">{t('admin.wisp.description')}</p>
         </div>

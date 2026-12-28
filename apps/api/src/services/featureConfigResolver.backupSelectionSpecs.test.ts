@@ -77,13 +77,44 @@ describe('backupSelectionSpecs — Hyper-V staging location (#13128)', () => {
     );
     const file = specs?.find((s) => s.backupMode === 'file');
     const hyperv = specs?.find((s) => s.backupMode === 'hyperv');
-    expect(hyperv?.targets).toEqual({ consistencyType: 'application', excludeVms: [], stagingDir: 'D:\\S' });
+    expect(hyperv?.targets).toEqual({
+      consistencyType: 'application',
+      excludeVms: [],
+      method: 'export',
+      crashConsistentFallback: false,
+      stagingDir: 'D:\\S',
+    });
     expect(file?.targets).not.toHaveProperty('stagingDir');
   });
 
   it('omits it when not given', () => {
     const specs = backupSelectionSpecs({ hyperv: { enabled: true } }, { profileId: 'p1' });
     expect(specs?.[0]?.targets).not.toHaveProperty('stagingDir');
+  });
+});
+
+describe('backupSelectionSpecs — Hyper-V backup method (#13229)', () => {
+  it('copies method and fallback from the profile hyperv selection', () => {
+    const specs = backupSelectionSpecs({
+      hyperv: { enabled: true, consistencyType: 'crash', method: 'checkpoint', crashConsistentFallback: true },
+    });
+    expect(specs?.[0]?.targets).toEqual({
+      consistencyType: 'crash',
+      excludeVms: [],
+      method: 'checkpoint',
+      crashConsistentFallback: true,
+    });
+  });
+
+  it('defaults to export without the fallback when absent or invalid', () => {
+    expect(backupSelectionSpecs({ hyperv: { enabled: true } })?.[0]?.targets).toMatchObject({
+      method: 'export',
+      crashConsistentFallback: false,
+    });
+    expect(
+      backupSelectionSpecs({ hyperv: { enabled: true, method: 'snapshot', crashConsistentFallback: 'yes' } })?.[0]
+        ?.targets,
+    ).toMatchObject({ method: 'export', crashConsistentFallback: false });
   });
 });
 
@@ -107,5 +138,27 @@ describe('hypervStagingDirFromSettings (#13128)', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toContain('link-9');
     warn.mockRestore();
+  });
+});
+
+describe('backupSelectionSpecs — skip application caches (#14580)', () => {
+  const selections = {
+    file: { enabled: true, paths: ['C:\\Users'], excludes: ['*.tmp'] },
+    system_image: { enabled: true },
+  };
+
+  it('carries an explicit off onto the file spec only', () => {
+    const specs = backupSelectionSpecs(selections, { profileId: 'p1', skipAppCaches: false });
+    const file = specs?.find((s) => s.backupMode === 'file');
+    const image = specs?.find((s) => s.backupMode === 'system_image');
+    expect(file?.targets).toEqual({ paths: ['C:\\Users'], excludes: ['*.tmp'], skipAppCaches: false });
+    expect(image?.targets).not.toHaveProperty('skipAppCaches');
+  });
+
+  it('leaves the key absent (= on) when on or not given', () => {
+    for (const context of [{ profileId: 'p1' }, { profileId: 'p1', skipAppCaches: true }]) {
+      const file = backupSelectionSpecs(selections, context)?.find((s) => s.backupMode === 'file');
+      expect(file?.targets).toEqual({ paths: ['C:\\Users'], excludes: ['*.tmp'] });
+    }
   });
 });

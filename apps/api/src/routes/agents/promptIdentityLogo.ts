@@ -1,6 +1,6 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
-import { loadDevicePromptLogo } from '../../services/promptIdentity';
+import { loadDevicePromptLogo, loadDevicePromptTrayIcon } from '../../services/promptIdentity';
 
 /**
  * GET /:id/prompt-identity/logo?sha256=<hex> (#10190 W03, plan Task 3.2).
@@ -34,32 +34,39 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 promptIdentityLogoRoutes.use('/:id/prompt-identity/*', requireAgentRole);
 
-promptIdentityLogoRoutes.get('/:id/prompt-identity/logo', async (c) => {
+promptIdentityLogoRoutes.get('/:id/prompt-identity/logo', (c) => serveAsset(c, loadDevicePromptLogo, 'logo'));
+promptIdentityLogoRoutes.get('/:id/prompt-identity/tray-icon', (c) => serveAsset(c, loadDevicePromptTrayIcon, 'tray icon'));
+
+async function serveAsset(
+  c: Context,
+  load: typeof loadDevicePromptLogo | typeof loadDevicePromptTrayIcon,
+  name: 'logo' | 'tray icon',
+) {
   const agent = c.get('agent');
   const sha256 = c.req.query('sha256') ?? '';
   if (!SHA256_HEX.test(sha256)) {
     return c.json({ error: 'sha256 must be 64 lowercase hex characters' }, 400);
   }
 
-  let logo: Awaited<ReturnType<typeof loadDevicePromptLogo>>;
+  let asset: Awaited<ReturnType<typeof load>>;
   try {
-    logo = await loadDevicePromptLogo({
+    asset = await load({
       deviceId: agent.deviceId,
       orgId: agent.orgId,
       partnerId: agent.partnerId,
       sha256,
     });
   } catch (err) {
-    console.error(`[promptIdentityLogo] failed to load the prompt logo for device ${agent.deviceId}:`, err);
-    return c.json({ error: 'Prompt logo temporarily unavailable' }, 503);
+    console.error(`[promptIdentityLogo] failed to load the prompt ${name} for device ${agent.deviceId}:`, err);
+    return c.json({ error: `Prompt ${name} temporarily unavailable` }, 503);
   }
-  if (!logo) return c.json({ error: 'Not found' }, 404);
+  if (!asset) return c.json({ error: 'Not found' }, 404);
 
-  return c.body(Buffer.from(logo.data), 200, {
-    'Content-Type': logo.mime,
-    'Content-Length': String(logo.bytes),
+  return c.body(Buffer.from(asset.data), 200, {
+    'Content-Type': asset.mime,
+    'Content-Length': String(asset.bytes),
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'private, max-age=3600, immutable',
     'Content-Security-Policy': "default-src 'none'",
   });
-});
+}

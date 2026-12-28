@@ -1,7 +1,7 @@
 import './setup';
 
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
@@ -19,6 +19,15 @@ import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
+
+// The vm_restore_from_backup step type belongs to a hidden feature (backup_vm_restore_new) that
+// DR dispatch refuses unless previewed; these cases preview it so they keep testing reconcile.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('DR reconciliation authorization against real PostgreSQL', () => {
   // #6322 removed the no-op `SELECT ... FOR UPDATE` this case was named for
@@ -172,6 +181,8 @@ describe('DR reconciliation authorization against real PostgreSQL', () => {
     if (!plan) throw new Error('DR plan fixture insert failed');
 
     const principalId = crypto.randomUUID();
+    const commandId = crypto.randomUUID();
+    const deviceId = crypto.randomUUID();
     const [execution] = await testDb.insert(drExecutions).values({
       planId: plan.id,
       orgId: org.id,
@@ -185,14 +196,15 @@ describe('DR reconciliation authorization against real PostgreSQL', () => {
       results: {
         plannedGroups: [{ groupId: 'group-1', deviceCount: 1 }],
         groupResults: [],
+        queuedCommands: [{ groupId: 'group-1', deviceId, commandId }],
       },
     }).returning({ id: drExecutions.id });
     if (!execution) throw new Error('DR execution fixture insert failed');
 
     await withSystemDbAccessContext(() => handleDrCommandResult({
-      commandId: crypto.randomUUID(),
+      commandId,
       commandType: 'vm_restore_from_backup',
-      deviceId: crypto.randomUUID(),
+      deviceId,
       status: 'completed',
       result: { ok: true },
       payload: { drExecutionId: execution.id, drGroupId: 'group-1' },
@@ -200,6 +212,7 @@ describe('DR reconciliation authorization against real PostgreSQL', () => {
 
     const [after] = await testDb.select().from(drExecutions).where(eq(drExecutions.id, execution.id));
     expect(after).toMatchObject({
+      status: 'completed',
       authorizationPrincipalKind: 'api_key',
       authorizationPrincipalId: principalId,
       authorizationGrantRevision: 'durable-grant-revision',

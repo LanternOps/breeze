@@ -159,10 +159,41 @@ describe('createIdentityOnlyAccount', () => {
 
   it('approved request: the decider is the contact actor and the identity carries no last_used_at', async () => {
     h.results.push([], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }]);
-    await createIdentityOnlyAccount(tx, instant({ writer: 'sso_request_approved', actorUserId: DECIDER }));
-    expect(linkLoginToContact).toHaveBeenCalledWith(tx, expect.objectContaining({ actor: { userId: DECIDER } }));
+    const authority = { auth: { user: { id: DECIDER } }, permissions: undefined } as never;
+    await createIdentityOnlyAccount(tx, instant({ writer: 'sso_request_approved', actorUserId: DECIDER, reportRecipientAuthority: authority }));
+    // A staff approval is judged on the approver's own authority, never as a self-enrollment.
+    expect(linkLoginToContact).toHaveBeenCalledWith(tx, expect.objectContaining({
+      actor: { userId: DECIDER, reportRecipientAuthority: authority },
+    }));
     expect(firstArg(inserts()[1], 'values')).not.toHaveProperty('lastUsedAt');
     expect(firstArg(inserts()[0], 'values')).toMatchObject({ status: 'active', browserAccess: 'granted' });
+  });
+
+  it('never hands an approval\'s contact link the own-address marker, even when a caller passes it', async () => {
+    const authority = { auth: { user: { id: DECIDER } }, permissions: undefined } as never;
+    h.results.push([], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }]);
+    await createIdentityOnlyAccount(tx, instant({
+      writer: 'sso_request_approved', actorUserId: DECIDER, reportRecipientAuthority: authority,
+      seriesRecipientGrowth: 'login_self_provisioned_address',
+    }));
+    expect(linkLoginToContact).toHaveBeenLastCalledWith(tx, expect.objectContaining({
+      actor: { userId: DECIDER, reportRecipientAuthority: authority },
+    }));
+  });
+
+  it('hands the contact link the approver\'s recipient authority, or the sign-in\'s own-address marker', async () => {
+    const authority = { auth: { user: { id: DECIDER } }, permissions: undefined } as never;
+    h.results.push([], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }]);
+    await createIdentityOnlyAccount(tx, instant({ writer: 'sso_request_approved', actorUserId: DECIDER, reportRecipientAuthority: authority }));
+    expect(linkLoginToContact).toHaveBeenLastCalledWith(tx, expect.objectContaining({
+      actor: { userId: DECIDER, reportRecipientAuthority: authority },
+    }));
+
+    h.results.push([], [{ id: 'pu-new', authEpoch: 1 }], [{ id: 'identity-1' }]);
+    await createIdentityOnlyAccount(tx, instant({ seriesRecipientGrowth: 'login_self_provisioned_address' }));
+    expect(linkLoginToContact).toHaveBeenLastCalledWith(tx, expect.objectContaining({
+      actor: { userId: null, seriesRecipientGrowth: 'login_self_provisioned_address' },
+    }));
   });
 
   it('google: auth_method google, google issuer, no entra_* columns', async () => {

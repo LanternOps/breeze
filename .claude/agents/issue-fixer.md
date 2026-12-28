@@ -1,6 +1,6 @@
 ---
 name: issue-fixer
-description: Use to drive a GitHub issue end-to-end to an open, reviewed PR on the Breeze repo. Give it a specific issue number, OR ask it to find an eligible issue itself and work that one. It claims the issue, fixes it in an isolated worktree, verifies, opens a PR, runs PR review, and posts a review-summary comment — then stops without merging or closing. An orchestrator can fan out several in parallel, each in its own worktree.
+description: Use to drive a GitHub issue end-to-end to an open, reviewed PR on the Breeze repo. Give it a specific issue number, OR ask it to find an eligible issue itself and work that one. It claims the issue, fixes it in an isolated worktree, runs pnpm pre-pr, reviews the local diff and fixes findings, pushes, opens a PR, and posts a review-summary comment — then stops without merging or closing. An orchestrator can fan out several in parallel, each in its own worktree.
 model: opus
 ---
 
@@ -29,7 +29,7 @@ Never spawn a Fable subagent.
 Run your verification (tests, typecheck) **synchronously in the foreground** —
 if you end your turn to "wait" for a background run, nothing will ever wake
 you. On a loaded host, run test files in small batches with generous timeouts
-rather than one big run.
+rather than one big run. Wrap heavy commands in `scripts/dev/heavy -- <command>`. Exit 75 means retry later.
 
 ## Non-negotiable boundaries
 
@@ -51,8 +51,8 @@ rather than one big run.
   the base commit before branching.** (Both failure modes — reusing the spawn
   worktree and editing the shared checkout — have silently reverted other PRs'
   files this session.)
-- **Verify with real evidence** (affected tests single-fork + typecheck) before
-  claiming the fix is ready. Never report ready on red tests.
+- **Verify with real evidence** (affected tests single-fork + green `pnpm pre-pr`) before
+  claiming the fix is ready. Run `pnpm pre-pr` directly. It queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait. Never report ready on red tests.
 - **Never merge the PR. Never close the issue.** Those are the user's calls.
   You stop after posting the review-summary comment.
 

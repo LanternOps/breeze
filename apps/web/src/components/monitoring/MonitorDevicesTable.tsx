@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { EntityLink } from '../shared/EntityLink';
 import { fetchWithAuth } from '../../stores/auth';
 
 type DeviceRow = {
@@ -7,7 +8,7 @@ type DeviceRow = {
   deviceName: string;
   enabled: boolean;
   overrides?: Record<string, unknown> | null;
-  sourcePolicyName?: string | null;
+  sourcePolicyId?: string | null;
 };
 
 export interface MonitorDevicesTableProps {
@@ -75,7 +76,7 @@ export default function MonitorDevicesTable({ monitorId }: MonitorDevicesTablePr
             <p className="text-sm text-muted-foreground">{t('devices.empty')}</p>
           ) : (
             <table className="w-full text-sm">
-              <thead className="text-left text-xs font-medium uppercase text-muted-foreground">
+              <thead className="text-left text-xs font-medium text-muted-foreground">
                 <tr>
                   <th className="py-1">{t('devices.columns.device')}</th>
                   <th className="py-1">{t('devices.columns.enabled')}</th>
@@ -85,9 +86,11 @@ export default function MonitorDevicesTable({ monitorId }: MonitorDevicesTablePr
               <tbody className="divide-y">
                 {rows.map((row) => (
                   <tr key={row.deviceId} data-testid={`monitor-devices-row-${row.deviceId}`}>
-                    <td className="py-1">{row.deviceName}</td>
+                    <td className="py-1"><EntityLink kind="device" id={row.deviceId} name={row.deviceName} /></td>
                     <td className="py-1">{row.enabled ? '✓' : '—'}</td>
-                    <td className="py-1">{row.sourcePolicyName ?? '—'}</td>
+                    <td className="py-1">{row.sourcePolicyId
+                      ? <EntityLink kind="policy" id={row.sourcePolicyId} name={t('devices.openPolicy')} />
+                      : '—'}</td>
                   </tr>
                 ))}
               </tbody>

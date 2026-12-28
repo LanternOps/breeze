@@ -9,7 +9,7 @@
     "currentSource": "Origen: {{label}}",
     "sourceMissing": "Este origen ya no existe. Es posible que se haya eliminado.",
     "sourceLoadFailed": "No se pudo cargar este origen.",
-    "retry": "Reintentar"
+    "orgsLoadFailed": "No se pudieron cargar las organizaciones. Faltan sus nombres y las opciones de las asignaciones."
   },
   "common": {
     "continue": "Continuar",
@@ -40,6 +40,7 @@
     "newTitle": "Conectar un origen",
     "intro": "Ingrese la dirección de la mesa de ayuda y un token de API de un usuario dedicado de solo lectura. El token se guarda cifrado y no se vuelve a mostrar.",
     "module": "Mesa de ayuda",
+    "modulesFailed": "No se pudieron cargar las mesas de ayuda compatibles.",
     "label": "Nombre",
     "labelPlaceholder": "p. ej., Zammad",
     "baseUrl": "URL base",
@@ -150,6 +151,8 @@
     "locked": "Las asignaciones quedan bloqueadas mientras hay una ejecución en curso.",
     "orgsTitle": "Organizaciones",
     "orgsHelp": "{{mapped}} de {{total}} asignadas. Los tickets de una organización omitida no se importan salvo que haya una organización de respaldo.",
+    "searchOrgs": "Buscar organizaciones",
+    "noOrgMatch": "Ninguna organización coincide con esta búsqueda.",
     "skip": "Omitir",
     "inactive": "inactiva",
     "fallback": "Organización de respaldo",
@@ -158,6 +161,9 @@
     "groupsTitle": "Grupos a categorías",
     "groupsHelp": "Los tickets de un grupo sin categoría se importan sin ella.",
     "noCategory": "Sin categoría",
+    "categoriesFailed": "No se pudieron cargar las categorías de tickets. Las asignaciones se podrán guardar cuando se hayan cargado.",
+    "categoriesDenied": "Aquí no se pueden asignar los grupos a categorías. Al guardar se conservan las categorías ya asignadas; los demás grupos importan sus tickets sin categoría.",
+    "saveNeedsCategories": "Primero deben cargarse las categorías de tickets.",
     "prioritiesTitle": "Prioridades",
     "priority": {
       "low": "Baja",
@@ -190,6 +196,8 @@
     "saving": "Guardando…",
     "saved": "Asignaciones guardadas.",
     "saveFailed": "No se pudieron guardar las asignaciones.",
+    "replacedText": "Las asignaciones guardadas se cambiaron después de que usted las abrió. Si guarda ahora, sus elecciones las reemplazan.",
+    "loadStored": "Descartar mis elecciones y cargar las asignaciones guardadas",
     "goneOrg": "ya no está en el origen",
     "goneOrgsHelp": "Asignaciones guardadas de organizaciones que el origen ya no lista. Se conservan salvo que las quite.",
     "removeMap": "Quitar esta asignación"
@@ -234,6 +242,7 @@
     "frozen": "La mesa de ayuda está congelada: sus canales de correo están detenidos y los agentes ya no trabajan en ella. Su API sigue accesible para la importación.",
     "missing": "Esta ejecución ya no existe.",
     "readFailed": "No se pudo actualizar la ejecución; reintentando.",
+    "listFailed": "No se pudieron cargar las ejecuciones de este origen. Es posible que aquí falte una ejecución anterior.",
     "progress": "{{seen}} tickets leídos · {{phase}}",
     "state": {
       "queued": "En cola",
@@ -309,8 +318,8 @@
     "contactsToCreateTitle_one": "Contactos que crearía: {{count}}",
     "contactsToCreateTitle_other": "Contactos que crearía: {{count}}",
     "contactsToCreateNone": "Ninguno. Active \"Crear contactos de solicitantes faltantes\" para crearlos.",
-    "contactsToCreateOrg_one": "{{org}}: {{count}} contacto",
-    "contactsToCreateOrg_other": "{{org}}: {{count}} contactos",
+    "contactsToCreateOrg_one": "<org/>: {{count}} contacto",
+    "contactsToCreateOrg_other": "<org/>: {{count}} contactos",
     "contactsOverCap": "Por encima de 5000 direcciones distintas el conteo deja de eliminar duplicados: {{count}} direcciones se contaron sin ello, así que estas cifras son un máximo.",
     "customAttributes": "Atributos personalizados con valor (no se importan)",
     "issuesDropped": "Se contaron {{count}} incidencias más que no se listan."
@@ -381,7 +390,7 @@
     "opened": "Ventana de migración abierta.",
     "openFailed": "No se pudo abrir la ventana de migración.",
     "isOpen": "La ventana está abierta hasta el {{ends}}, a {{rate}} escrituras por hora.",
-    "orgs": "Organizaciones: {{list}}",
+    "orgs": "Organizaciones: <orgList/>",
     "stepUp": {
       "heading": "Confirme con su segundo factor",
       "intro": "Abrir una ventana de migración permite que la importación escriba tickets en estas organizaciones.",

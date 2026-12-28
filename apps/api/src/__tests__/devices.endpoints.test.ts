@@ -132,6 +132,8 @@ vi.mock('../db', () => {
     withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
     runOutsideDbContext: vi.fn((fn: any) => fn()),
+    // The maintenance lease registers a dynamic-group re-evaluation for after commit.
+    runAfterDbContextCommit: vi.fn(),
     SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
   };
   return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
@@ -205,6 +207,11 @@ function mockDeviceLookup(device: ReturnType<typeof createTestDevice> | null) {
   } as any);
 }
 
+/** The look for a reboot that is already waiting for the device (#14905): none is. */
+function mockNoWaitingReboot() {
+  mockDeviceLookup(null);
+}
+
 describe('device endpoints (authenticated)', () => {
   let app: Hono;
 
@@ -259,7 +266,9 @@ describe('device endpoints (authenticated)', () => {
 
       mockUserLookup();
       mockDeviceLookup(deviceOne);
+      mockNoWaitingReboot();
       mockDeviceLookup(deviceTwo);
+      mockNoWaitingReboot();
       mockDeviceLookup(deviceThree);
 
       // #5128: the bulk command handler now goes through the one enqueue
@@ -514,6 +523,8 @@ describe('device endpoints (authenticated)', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(1);
       expect(body.data[0].id).toBe('alert-1');
+      // Present as null, as GET /alerts sends it: an absent field is unknown.
+      expect(body.data[0]).toHaveProperty('suppressedUntil', null);
     });
   });
 });

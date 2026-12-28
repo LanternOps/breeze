@@ -14,7 +14,7 @@ export type ProposalReadDenial = 'not_found' | 'forbidden';
 /**
  * THE read rule for a script proposal (spec §4.10, roadmap §3.5). One function,
  * shared by every surface that can hand back the script BODY, for the reason
- * `isIntentRowLiveAuthorized` exists (routes/approvals.ts, #3175): a demoted
+ * `isIntentRowLiveAuthorized` exists (services/approvals/liveAuthorization.ts, #3175): a demoted
  * approver must stop being able to fetch the code, not merely stop seeing the
  * row in a list.
  *

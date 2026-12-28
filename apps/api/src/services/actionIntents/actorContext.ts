@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { users } from '../../db/schema/users';
 import { apiKeys } from '../../db/schema/apiKeys';
@@ -6,6 +6,7 @@ import { aiAgentRuns, aiAgents } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 import { devices } from '../../db/schema/devices';
 import { tickets } from '../../db/schema/portal';
+import { invoices } from '../../db/schema/invoices';
 import type { ActionIntent } from '../../db/schema/actionIntents';
 import { isMcpOriginIntent } from '../mcpIntentEligibility';
 import { deserializeAiOrigin } from '@breeze/shared';
@@ -14,9 +15,13 @@ import {
   buildAgentAuthContext,
 } from '../aiAgents/agentAuthContext';
 import { IntentScopeLostError, resolveIntentTargetDevice, resolveIntentTargetTicket } from './intentTargetScope';
+import { releaseActionTakesPartnerAxis } from './partnerAxisReleaseActions';
 import { getUserPermissions, canAccessOrg as permsCanAccessOrg } from '../permissions';
 import { buildOrgAccessClosures, siteAccessCheck, type AuthContext } from '../../middleware/auth';
+import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import type { TokenPayload } from '../jwt';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Tool/action pairs that are TENANT-SHAPE MUTATIONS whose approved intent
@@ -87,30 +92,10 @@ export function releaseCarriesSessionEpochs(
   return action !== undefined && intent.arguments.action === action && principal.kind === 'user_session';
 }
 
-/**
- * Full-control W16 (#6786, Decision 8; #11135): the tool/actions whose handler needs the requester's PARTNER axis at a
- * durable release. A release otherwise rebuilds the requester on the organization axis, so these would fail closed at
- * a worker release while the same approved intent succeeds inline, and a four-eyes approval can easily outlive the
- * session that filed it.
- *
- *  - `manage_ai_agent_schedules`: a baseline is partner-wide, and `assertAgentWriteAllowed` needs
- *    `canManagePartnerWidePolicies`.
- *  - `manage_org_portal_settings:set_sensitive_access`: the tool is partner or system scope, as its route is.
- *
- * Only a `user_session` origin whose CURRENT permissions resolve on the intent's own partner takes the axis, and
- * `partnerOrgAccess` is that live membership, so a member since narrowed to `selected` fails the partner-wide gate at
- * release. Everyone else keeps the organization axis and fails closed. It carries no session epochs. Org reach stays
- * `[intent.orgId]`: the axis adds partner authority, not org reach.
- */
-export const PARTNER_AXIS_RELEASE_ACTIONS: ReadonlyMap<string, readonly string[]> = new Map([
-  ['manage_ai_agent_schedules', ['create', 'update', 'delete']],
-  ['manage_org_portal_settings', ['set_sensitive_access']],
-]);
+export { PARTNER_AXIS_RELEASE_ACTIONS, releaseActionTakesPartnerAxis } from './partnerAxisReleaseActions';
 
 function releaseNamesPartnerAxis(intent: Pick<ActionIntent, 'actionName' | 'arguments' | 'originPrincipalKind'>): boolean {
-  const actions = PARTNER_AXIS_RELEASE_ACTIONS.get(intent.actionName);
-  const action = intent.arguments.action;
-  return actions !== undefined && typeof action === 'string' && actions.includes(action)
+  return releaseActionTakesPartnerAxis(intent.actionName, intent.arguments)
     && intent.originPrincipalKind === 'user_session';
 }
 
@@ -389,10 +374,14 @@ async function buildUserOwnedAuthContext(
     // access. intent.partnerId is the denormalized value createActionIntent
     // persists from the requester's auth at creation time (see
     // intentService.ts).
-    const perms = await getUserPermissions(userId, {
-      partnerId: intent.partnerId ?? undefined,
-      orgId: intent.orgId,
-    });
+    //
+    // A release that takes the partner axis by name hands the handler `partnerOrgAccess` from this read, and the
+    // handler's partner-wide gate trusts it. It is read past the per-process permission cache, so a requester narrowed
+    // in the last few minutes is not released on a stale grant when the cross-process invalidation did not land.
+    const permsContext = { partnerId: intent.partnerId ?? undefined, orgId: intent.orgId };
+    const perms = releaseActionTakesPartnerAxis(intent.actionName, intent.arguments)
+      ? await getUserPermissions(userId, permsContext, { bypassCache: true })
+      : await getUserPermissions(userId, permsContext);
     if (!perms) {
       return null;
     }
@@ -408,9 +397,12 @@ async function buildUserOwnedAuthContext(
     // all/none/selected org-access gate, so a narrowed actor fails release
     // closed. (Org-axis actors trivially pass — canAccessOrg checks
     // perms.orgId === intent.orgId, which resolveOrgAxis only returns on a
-    // live membership row.)
+    // live membership row.) The one org a selected-access member reaches
+    // without it being on their list is the partner's own Quick Support org.
     if (!permsCanAccessOrg(perms, intent.orgId)) {
-      return null;
+      if (perms.scope !== 'partner' || perms.orgAccess !== 'selected' || !perms.partnerId) return null;
+      const { isLiveQuickSupportOrgOf } = await import('../quickSupportOrg');
+      if (!(await isLiveQuickSupportOrgOf(perms.partnerId, intent.orgId))) return null;
     }
 
     // #4177: a user-owned release runs partner-scoped (see
@@ -468,6 +460,22 @@ async function buildUserOwnedAuthContext(
       if (targetOrg && intent.partnerId && targetOrg.partnerId === intent.partnerId) {
         accessibleOrgIds = [intent.orgId, targetOrgId];
       }
+    }
+    // A bulk push names invoices of several of the partner's organizations, and its approver answers for
+    // all of them. Reach follows the rows, under the same two checks as above.
+    if (scope === 'partner' && intent.partnerId && intent.actionName === 'manage_accounting_sync' && intent.arguments.action === 'push_bulk') {
+      const invoiceIds = Array.isArray(intent.arguments.invoiceIds)
+        ? intent.arguments.invoiceIds.filter((id): id is string => typeof id === 'string' && UUID_RE.test(id)) : [];
+      const rows = invoiceIds.length === 0 ? [] : await db
+        .selectDistinct({ orgId: invoices.orgId })
+        .from(invoices)
+        .innerJoin(organizations, eq(organizations.id, invoices.orgId))
+        // The organizations a live session reaches (`computeAccessibleOrgIds`), no more.
+        .where(and(
+          inArray(invoices.id, invoiceIds), eq(invoices.partnerId, intent.partnerId), eq(organizations.partnerId, intent.partnerId),
+          inArray(organizations.status, ['active', 'trial']), ne(organizations.type, UNASSIGNED_POOL_ORG_TYPE), isNull(organizations.deletedAt),
+        ));
+      accessibleOrgIds = [...new Set([...accessibleOrgIds, ...rows.map((row) => row.orgId).filter((orgId) => permsCanAccessOrg(perms, orgId))])];
     }
 
     const { orgCondition, canAccessOrg } = buildOrgAccessClosures(accessibleOrgIds);

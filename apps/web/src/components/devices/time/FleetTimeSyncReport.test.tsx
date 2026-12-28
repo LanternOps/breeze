@@ -1,15 +1,16 @@
 import '@/lib/i18n';
-import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import FleetTimeSyncReport from './FleetTimeSyncReport';
-import DomainGroupView from './DomainGroupView';
-import type { FleetTimeResult, FleetTimeRow } from './fleetTypes';
+import type { FleetTimeDomainSummary, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 const m = vi.hoisted(() => ({
   fetch: vi.fn(),
   download: vi.fn(),
   sites: vi.fn(),
   currentOrgId: null as string | null,
+  can: vi.fn((_resource: string, _action: string) => true),
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: m.can }) }));
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: m.fetch,
   registerOrgIdProvider: vi.fn(),
@@ -77,6 +78,7 @@ const response = (value: unknown, ok = true) =>
 beforeEach(() => {
   window.location.hash = '';
   m.currentOrgId = null;
+  m.can.mockReset().mockReturnValue(true);
   m.fetch.mockReset().mockResolvedValue(response(result([row('Member')])));
   m.download.mockReset();
   m.sites.mockReset().mockResolvedValue([]);
@@ -87,6 +89,7 @@ it('keeps filters and view in the hash and sends scoped transport filters', asyn
   fireEvent.change(screen.getByTestId('time-filter-health'), {
     target: { value: 'warning' },
   });
+  m.fetch.mockResolvedValue(response({ data: [], total: 0, page: 1, limit: 50 }));
   fireEvent.change(screen.getByTestId('time-view'), {
     target: { value: 'domain' },
   });
@@ -99,37 +102,6 @@ it('keeps filters and view in the hash and sends scoped transport filters', asyn
       ),
     ).toBe(true),
   );
-});
-it('pins the context PDC once and marks an unenrolled PDC within caller visibility', () => {
-  const pdc = row('PDC', 'pdc_emulator');
-  const value = {
-    ...result([row('Member'), pdc]),
-    domains: [
-      {
-        orgId: org,
-        domainDns: 'example.com',
-        pdcEnrolled: true,
-        pdcExpected: true,
-        pdc,
-      },
-    ],
-  };
-  const { rerender } = render(<DomainGroupView result={value} />);
-  expect(
-    screen
-      .getAllByTestId(/^time-row-/)
-      .map((e) => e.getAttribute('data-testid')),
-  ).toEqual(['time-row-PDC', 'time-row-Member']);
-  rerender(
-    <DomainGroupView
-      result={{
-        ...value,
-        data: [row('Member')],
-        domains: [{ ...value.domains[0]!, pdcEnrolled: false, pdc: null }],
-      }}
-    />,
-  );
-  expect(screen.getByTestId('time-pdc-warning')).toBeTruthy();
 });
 it('shows no-data and stale observations explicitly', async () => {
   const empty = row('NoData');
@@ -271,6 +243,7 @@ it('does not download a partial body when the CSV stream fails', async () => {
 });
 it('clears hidden site and page filters when the global organization changes', async () => {
   window.location.hash = 'siteId=22222222-2222-4222-8222-222222222222&page=3';
+  m.currentOrgId = '44444444-4444-4444-8444-444444444444';
   const { rerender } = render(<FleetTimeSyncReport />);
   await screen.findByTestId('time-row-Member');
   m.currentOrgId = org;
@@ -295,4 +268,246 @@ it('offers retry after load failure and distinguishes an empty report', async ()
   await screen.findByTestId('time-load-error');
   fireEvent.click(screen.getByTestId('time-retry'));
   await screen.findByTestId('time-empty');
+});
+
+describe('By domain', () => {
+  const domain = (over: Partial<FleetTimeDomainSummary> = {}): FleetTimeDomainSummary => ({
+    orgId: org,
+    orgName: 'Customer',
+    domainDns: 'example.com',
+    devices: 57,
+    health: { healthy: 50, warning: 0, critical: 7, unknown: 0 },
+    pdcExpected: true,
+    pdcEnrolled: false,
+    pdc: null,
+    ...over,
+  });
+  const none = domain({
+    domainDns: null, devices: 3, pdcExpected: false,
+    health: { healthy: 1, warning: 0, critical: 0, unknown: 2 },
+  });
+  const domains = (data: FleetTimeDomainSummary[], total = data.length, page = 1) =>
+    response({ data, total, page, limit: 50 });
+  const lastRequest = () => {
+    const [path, query] = String(m.fetch.mock.calls.at(-1)![0]).split('?');
+    return { path, ...Object.fromEntries(new URLSearchParams(query)) };
+  };
+  const answer = (value: Response) =>
+    m.fetch.mockImplementation(async (url: string) =>
+      url.startsWith('/time-status/domains?') ? value : response(result([row('Member')])));
+
+  it('asks the server for the domains and lists each with its numbers over all pages', async () => {
+    window.location.hash = 'view=domain&health=&role=member&page=2';
+    answer(domains([domain(), none], 120, 2));
+    render(<FleetTimeSyncReport />);
+    const rows = await screen.findAllByTestId('time-domain-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('example.com');
+    expect(within(rows[0]!).getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
+    expect(rows[1]).toHaveTextContent('No reported AD domain');
+    expect(lastRequest()).toEqual({ path: '/time-status/domains', page: '2', limit: '50', role: 'member' });
+    expect(screen.queryByTestId('time-domain-page-note')).toBeNull();
+    expect(screen.getByTestId('time-count')).toHaveTextContent('120');
+    // The pages are pages of domains: 100 of 120 are read.
+    expect(screen.getByTestId('time-next')).toBeEnabled();
+  });
+
+  it('opens exactly the counted devices from each number, and back', async () => {
+    window.location.hash = 'view=domain&role=member&page=2';
+    answer(domains([domain(), none]));
+    render(<FleetTimeSyncReport />);
+    const [first, second] = await screen.findAllByTestId('time-domain-row');
+    const link = (rowElement: HTMLElement, key: string) =>
+      rowElement.querySelector<HTMLAnchorElement>(`[data-testid="time-domain-${key}"]`);
+    expect(link(first!, 'devices')).toHaveTextContent('57');
+    expect(link(first!, 'critical')).toHaveTextContent('7');
+    // Nothing to open.
+    expect(link(first!, 'warning')).toBeNull();
+    window.location.hash = link(first!, 'critical')!.getAttribute('href')!;
+    await waitFor(() => expect(lastRequest()).toEqual({
+      path: '/time-status', page: '1', limit: '50', role: 'member', health: 'critical', domain: 'example.com', orgId: org,
+    }));
+    expect(screen.getByTestId('time-view')).toHaveValue('list');
+    expect(screen.getByTestId('time-filter-domain')).toHaveTextContent('example.com');
+    window.location.hash = link(second!, 'devices')!.getAttribute('href')!;
+    await waitFor(() => expect(lastRequest()).toEqual({
+      path: '/time-status', page: '1', limit: '50', role: 'member', noDomain: 'true', orgId: org,
+    }));
+    expect(screen.getByTestId('time-filter-domain')).toHaveTextContent('No reported AD domain');
+    fireEvent.click(await screen.findByTestId('time-clear-domain'));
+    await waitFor(() => expect(lastRequest()).not.toHaveProperty('noDomain'));
+    expect(screen.queryByTestId('time-filter-domain')).toBeNull();
+  });
+
+  it('names the time source of a domain where it is known', async () => {
+    window.location.hash = 'view=domain';
+    const pdc = row('PDC', 'pdc_emulator');
+    pdc.view.status = {
+      method: 'provider_api', source: 'time.example.net', sourceKind: 'ntp_peer',
+      lastSuccessfulSyncAt: null, lastSyncError: null, stratum: null, pollIntervalSeconds: null,
+    };
+    answer(domains([domain({ pdc, pdcEnrolled: true }), domain({ domainDns: 'other.example' }), none]));
+    render(<FleetTimeSyncReport />);
+    const [known, missing, noDomain] = await screen.findAllByTestId('time-domain-source');
+    expect(known).toHaveTextContent('time.example.net');
+    expect(known!.querySelector('a')).toHaveAttribute('href', '/devices/PDC');
+    expect(missing!.querySelector('[data-testid="time-pdc-warning"]')).not.toBeNull();
+    expect(noDomain!.querySelector('[data-testid="time-pdc-warning"]')).toBeNull();
+  });
+
+  it('does not draw the rows of one view in the other', async () => {
+    let finish!: (value: Response) => void;
+    m.fetch.mockImplementation((url: string) =>
+      url.startsWith('/time-status/domains?')
+        ? new Promise<Response>((resolve) => { finish = resolve; })
+        : Promise.resolve(response(result([row('Member')]))));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    fireEvent.change(screen.getByTestId('time-view'), { target: { value: 'domain' } });
+    expect(screen.queryByTestId('time-row-Member')).toBeNull();
+    fireEvent.change(screen.getByTestId('time-view'), { target: { value: 'list' } });
+    await screen.findByTestId('time-row-Member');
+    finish(domains([domain()]));
+    await waitFor(() => expect(screen.queryByTestId('time-domain-row')).toBeNull());
+    expect(screen.getByTestId('time-row-Member')).toBeTruthy();
+  });
+
+  it('drops the domain with the organization it belongs to', async () => {
+    for (const filter of ['domain=example.com', 'noDomain=1']) {
+      window.location.hash = `${filter}&orgId=${org}`;
+      const { unmount } = render(<FleetTimeSyncReport />);
+      await screen.findByTestId('time-row-Member');
+      expect(screen.getByTestId('time-filter-domain')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('time-clear-org'));
+      await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toMatch(/domain=/i));
+      unmount();
+    }
+  });
+
+  it('leaves out a domain that is longer than the API takes', async () => {
+    window.location.hash = `domain=${'a'.repeat(256)}`;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('domain=');
+    expect(screen.queryByTestId('time-filter-domain')).toBeNull();
+  });
+});
+
+describe('the list of devices', () => {
+  const site = '33333333-3333-4333-8333-333333333333';
+  const page = (data: FleetTimeRow[], over: Partial<FleetTimeResult> = {}) => response({ ...result(data), ...over });
+  const tick = (id: string) => fireEvent.click(screen.getByTestId(`time-sync-select-${id}`));
+  const posts = () => m.fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
+
+  it('links the device, its organization and its site', async () => {
+    m.fetch.mockResolvedValue(page([{ ...row('Member'), siteId: site, siteName: 'Main office' }]));
+    render(<FleetTimeSyncReport />);
+    const line = within(await screen.findByTestId('time-row-Member'));
+    expect(line.getByRole('link', { name: 'Member' })).toHaveAttribute('href', '/devices/Member');
+    expect(line.getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
+    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/settings/sites/${site}`);
+  });
+
+  it('ticks devices in their own rows, over more than one page, and sends the command to all of them', async () => {
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return response({ command: { id: 'c', delivery: 'delivered' } });
+      return String(url).includes('page=2') ? page([row('Third')], { total: 51, page: 2 }) : page([row('First'), row('Second')], { total: 51 });
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    tick('Second');
+    fireEvent.click(screen.getByTestId('time-next'));
+    await screen.findByTestId('time-row-Third');
+    tick('Third');
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected');
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await screen.findByTestId('time-sync-outcome-Third');
+    expect(posts()).toEqual(['/devices/First/commands', '/devices/Third/commands']);
+    // What became of the commands stays when the list is read again.
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    expect(screen.getByTestId('time-sync-outcome-First')).toBeInTheDocument();
+  });
+
+  it('forgets the ticked devices when a filter shows other ones', async () => {
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    tick('Member');
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
+    fireEvent.change(screen.getByTestId('time-filter-health'), { target: { value: 'critical' } });
+    await waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
+    expect(await screen.findByTestId('time-sync-select-Member')).not.toBeChecked();
+  });
+
+  it('sends nothing to a device that a refresh took off the list, and keeps what became of the commands', async () => {
+    let listed = [row('Recovered'), row('Critical')];
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return response({ command: { id: 'c', delivery: 'delivered' } });
+      if (/^\/devices\/.*time-status$/.test(String(url))) return response({ timezone: { expected: { windowsId: 'UTC' } } });
+      return page(listed);
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Recovered');
+    tick('Recovered');
+    tick('Critical');
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await screen.findByTestId('time-sync-outcome-Critical');
+
+    listed = [row('Critical')];
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('time-row-Recovered')).toBeNull());
+    await screen.findByTestId('time-row-Critical');
+    expect(screen.queryByTestId('time-selected-count')).toBeNull();
+    expect(screen.getByTestId('time-sync-set-timezone')).toBeDisabled();
+    expect(screen.getByTestId('time-sync-outcome-Recovered')).toBeInTheDocument();
+
+    tick('Critical');
+    m.fetch.mockClear();
+    fireEvent.click(screen.getByTestId('time-sync-set-timezone'));
+    fireEvent.click(await screen.findByTestId('time-sync-confirm-timezone'));
+    await screen.findByTestId('time-sync-outcome-Critical');
+    await waitFor(() => expect(posts()).toEqual(['/devices/Critical/commands']));
+  });
+
+  it('says why a device cannot be ticked and why a command cannot be used', async () => {
+    const silent = row('Silent');
+    silent.view.state = 'not_reported';
+    m.fetch.mockResolvedValue(page([silent]));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Silent');
+    expect(screen.getByTestId('time-sync-select-Silent')).toBeDisabled();
+    expect(screen.getByTestId('time-sync-select-Silent')).toHaveAttribute('title', 'No time data yet');
+    for (const id of ['time-sync-resync', 'time-sync-set-timezone']) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.getByTestId(id)).toHaveAttribute('title', 'Tick devices in the list first.');
+    }
+  });
+
+  it('offers no commands and no ticks to a reader who may not run commands', async () => {
+    m.can.mockImplementation((resource, action) => !(resource === 'devices' && action === 'execute'));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(screen.queryByTestId('time-sync-resync')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+});
+
+describe('the organization', () => {
+  it('is chosen in the header only; one that the address names is shown and can be left', async () => {
+    window.location.hash = `orgId=${org}`;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(screen.queryByRole('combobox', { name: /Organization/ })).toBeNull();
+    expect(screen.getByTestId('time-filter-org')).toHaveTextContent('Customer');
+    fireEvent.click(screen.getByTestId('time-clear-org'));
+    await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('orgId='));
+    expect(screen.queryByTestId('time-filter-org')).toBeNull();
+  });
+
+  it('is not repeated when the header names one', async () => {
+    m.currentOrgId = org;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(screen.queryByTestId('time-filter-org')).toBeNull();
+  });
 });

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 
 /*
- * Breeze Assist reads the device-prompt catalog and the brand contrast maths
+ * Breeze Assist reads the device-prompt catalog, brand contrast maths and request subject utility
  * straight from packages/shared (#10190, plan P3) instead of depending on
  * @breeze/shared: that package's barrels pull in zod and the API's types,
  * which Assist deliberately does not ship (see src/lib/messageMarkdown.tsx).
@@ -20,6 +20,10 @@ const BRAND_CONTRAST_FILE = fileURLToPath(
   new URL('../../packages/shared/src/utils/brandContrast.ts', import.meta.url),
 );
 
+const ASSIST_SUBJECT_FILE = fileURLToPath(
+  new URL('../../packages/shared/src/utils/assistRequestSubject.ts', import.meta.url),
+);
+
 export const promptCatalogAliases = [
   {
     find: /^@prompt-catalog\/(catalog\/[a-z]+\.json|negotiate|sanitize)(\?.*)?$/,
@@ -30,7 +34,11 @@ export const promptCatalogAliases = [
     find: /^@breeze-brand-contrast(\?.*)?$/,
     replacement: `${BRAND_CONTRAST_FILE}$1`,
   },
+  {
+    find: /^@breeze-assist-subject(\?.*)?$/,
+    replacement: `${ASSIST_SUBJECT_FILE}$1`,
+  },
 ];
 
 /** The directories the dev server may serve outside apps/helper. */
-export const promptCatalogFsAllow = [PROMPT_CATALOG_DIR, BRAND_CONTRAST_FILE];
+export const promptCatalogFsAllow = [PROMPT_CATALOG_DIR, BRAND_CONTRAST_FILE, ASSIST_SUBJECT_FILE];

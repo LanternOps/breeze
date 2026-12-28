@@ -49,6 +49,7 @@
  * arguments.
  */
 
+import { runVerdictSql } from './aiAgents/runVerdict';
 import { AI_AGENT_ACTING_KINDS, AI_AGENT_RUN_STATUSES, type AiAgentKind, type AiAgentRunStatus } from '@breeze/shared';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -258,7 +259,7 @@ export function registerAiAgentGovernanceTools(aiTools: Map<string, AiTool>): vo
         status: aiAgentRuns.status, profile: aiAgentRuns.profile,
         startedAt: aiAgentRuns.startedAt, finishedAt: aiAgentRuns.finishedAt,
         resolvedModel: aiAgentRuns.resolvedModel, costCents: aiAgentRuns.costCents,
-        runVerdict: sql<string | null>`${aiAgentRuns.outcome}->>'runVerdict'`,
+        runVerdict: runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status),
       }).from(aiAgentRuns).where(and(...conditions)).orderBy(desc(aiAgentRuns.startedAt)).limit(limit);
       return JSON.stringify({ runs, showing: runs.length });
     },

@@ -76,7 +76,15 @@ const EXPECTED_VERSION_WARNING = {
 
 const DOCUMENT_PROP = {
   type: 'object',
-  description: 'Flow document v1: version 1, name, optional description, trigger, inputs, and steps (id, tool, input, optional when/forEach).',
+  description: 'Flow document v2: version 2, name, triggers, quietPeriodMinutes, inputs, steps (id, tool, input, optional when/forEach). v1 (one trigger) still works.',
+  properties: {
+    triggers: {
+      type: 'array',
+      description: "0-5 items: {kind:'schedule',cron,timezone} (max 3), {kind:'event',eventType,filter?} (one per type), {kind:'webhook',auth?} (max 1). [] = on demand only.",
+      items: { type: 'object' },
+    },
+    quietPeriodMinutes: { type: 'integer', description: '0-1440, default 60. A device runs once per period, whichever trigger fires. Use 0 when every event or slot must run.' },
+  },
 } as const;
 
 export function registerFlowTools(aiTools: Map<string, AiTool>): void {
@@ -145,7 +153,12 @@ export function registerFlowTools(aiTools: Map<string, AiTool>): void {
       const resolved = await resolveFlowOwnerForCaller(auth, { ownerScope: ownerScopeOf(input.ownerScope), orgId: str(input.orgId) }, 'read');
       if ('error' in resolved) return { error: resolved.error };
       const { validateFlowDocument } = await import('./flowValidator');
-      const { document: _document, ...validation } = await validateFlowDocument(recordOf(input.document), { owner: resolved.owner });
+      const { restrictedReferenceReach } = await import('./flows/ownedReferences');
+      const callerReach = restrictedReferenceReach(auth);
+      const { document: _document, ...validation } = await validateFlowDocument(
+        recordOf(input.document),
+        callerReach ? { owner: resolved.owner, callerReach } : { owner: resolved.owner },
+      );
       return validation;
     }),
   });
@@ -274,7 +287,9 @@ export function registerFlowTools(aiTools: Map<string, AiTool>): void {
       const { listFlowRuns } = await import('./flows/runService');
       const status = RUN_STATUSES.includes(input.status as string) ? (input.status as never) : undefined;
       const limit = typeof input.limit === 'number' ? Math.min(50, Math.max(1, Math.trunc(input.limit))) : undefined;
-      return listFlowRuns(auth, { flowId: str(input.flowId), orgId: str(input.orgId), status, limit });
+      // The cursors are the web page's: the tool has no input for them.
+      const { runs, total } = await listFlowRuns(auth, { flowId: str(input.flowId), orgId: str(input.orgId), status, limit });
+      return { runs, total };
     }),
   });
 

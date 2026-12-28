@@ -24,6 +24,13 @@ export const TICKET_REPLY_HOLD_CODES = [
   'reply_multi_requester_ticket',
   'reply_claim_unsupported',
   'reply_intent_invalid',
+  // W07 (#4176, W00 C9): the org's effective mode is no longer `review`; the
+  // ticket's mail would go out through an M365 mailbox whose recipients are not
+  // pinned (#12268 W1); the text carries a link other than the ticket's portal
+  // link, or a data: URI.
+  'reply_mode_inactive',
+  'reply_channel_unpinned',
+  'reply_content_disallowed',
 ] as const;
 export type TicketReplyHoldCode = (typeof TICKET_REPLY_HOLD_CODES)[number];
 

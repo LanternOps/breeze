@@ -1,6 +1,7 @@
 // LegacyFreezeNotice.tsx
 import { Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export function LegacyFreezeNotice({ policyId }: { policyId: string }) {
   const { t } = useTranslation('policies');
@@ -18,6 +19,7 @@ export function LegacyFreezeNotice({ policyId }: { policyId: string }) {
           data-testid="legacy-freeze-link"
           className="mt-1 inline-block text-primary underline-offset-2 hover:underline"
           href={`/configuration-policies/${policyId}#monitors`}
+          onClick={(event) => claimSamePageHashClick(event)}
         >
           {t('configurationPolicies.featureTabs.legacyFreeze.link')}
         </a>

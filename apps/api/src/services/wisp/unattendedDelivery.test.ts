@@ -27,7 +27,10 @@ import {
   deliverWispUnattended,
   readPresenceBounded,
   wispWithdrawalReasonInWords,
+  wispWithdrawalReasonOfError,
 } from './unattendedDelivery';
+import { TenantInactiveCommandRefusedError } from '../tenantWorkEligibility';
+import { ParkedDeviceCommandRefusedError } from '../unassignedPool/deliveryEligibility';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -86,6 +89,17 @@ describe('wispWithdrawalReasonInWords never says a restart ran (B-21)', () => {
     for (const reason of WISP_WITHDRAWAL_REASONS) {
       expect(wispWithdrawalReasonInWords(reason), reason).not.toMatch(/\brestarted\b|\bearlier restart (?!attempt)/);
     }
+  });
+});
+
+describe('wispWithdrawalReasonOfError', () => {
+  it('a refusal for a tenant that is not active withdraws the attempt as a refusal, not a fault', () => {
+    expect(wispWithdrawalReasonOfError(new TenantInactiveCommandRefusedError('device-1', 'script'))).toBe('release:other');
+    expect(wispWithdrawalReasonOfError(new ParkedDeviceCommandRefusedError('device-1', 'script'))).toBe('release:other');
+  });
+
+  it('any other error is a fault (null), which the claim reports before withdrawing', () => {
+    expect(wispWithdrawalReasonOfError(new Error('insert failed'))).toBeNull();
   });
 });
 

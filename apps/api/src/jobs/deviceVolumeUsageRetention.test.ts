@@ -115,10 +115,11 @@ describe('device volume usage retention worker', () => {
     );
   });
 
-  it('applies the floor to a job payload too', async () => {
+  it('keeps the server window when a job payload asks for a shorter one', async () => {
     mocks.prune.mockResolvedValue({ deleted: 0, batches: 1, hasMore: false });
     await run({ retentionDays: 30 });
-    expect(render(mocks.prune.mock.calls[0]![0].where).params).toEqual(['2025-12-03']);
+    // 2026-12-03 minus the 1095-day server window, not minus 30.
+    expect(render(mocks.prune.mock.calls[0]![0].where).params).toEqual(['2023-12-04']);
   });
 
   it('records the run with the rows deleted and whether more remain', async () => {

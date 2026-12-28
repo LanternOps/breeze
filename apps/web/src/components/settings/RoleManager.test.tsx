@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
+import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, RoleUsersModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
@@ -413,6 +414,45 @@ describe('PermissionMatrix — renders sparsely from catalog', () => {
   });
 });
 
+describe('RoleFormModal — opening', () => {
+  // React runs passive effects some time after the window is on the page. A form
+  // that is filled there overwrites what was typed in between.
+  it.each(['edit', 'clone'] as const)('%s: keeps what is typed the moment the window is on the page', async (mode) => {
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, status: 200, json: async () => ({ permissions: [], resourceLabels: {}, actionLabels: {} }) } as Response);
+    const role = { id: 'r1', name: 'Child', description: null, scope: 'organization', isSystem: false, userCount: 0, createdAt: '2026-01-01', updatedAt: '2026-01-01', permissions: [] } as unknown as Role;
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const wasActEnv = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false; // as in a browser: nothing flushes the effects for us
+    try {
+      const modal = (isOpen: boolean) => (
+        <RoleFormModal isOpen={isOpen} mode={mode} role={isOpen ? role : null} onSubmit={vi.fn()} onCancel={vi.fn()} />
+      );
+      const typed = new Promise<HTMLInputElement>((resolve) => {
+        new MutationObserver((_, observer) => {
+          const name = document.querySelector<HTMLInputElement>('input[placeholder="e.g., Technician"]');
+          if (!name) return;
+          observer.disconnect();
+          fireEvent.change(name, { target: { value: 'Dup' } });
+          resolve(name);
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      root.render(modal(false));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      root.render(modal(true));
+      const name = await typed;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(name).toHaveValue('Dup');
+    } finally {
+      root.unmount();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      env.IS_REACT_ACT_ENVIRONMENT = wasActEnv;
+      container.remove();
+    }
+  });
+});
+
 describe('RoleFormModal — submits catalog-valid pairs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -586,5 +626,82 @@ describe('RoleFormModal — submits catalog-valid pairs', () => {
       expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Role B');
     });
     expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('B');
+  });
+});
+
+describe('PermissionMatrix — accessible names', () => {
+  it('names every checkbox by its resource and action', () => {
+    render(<PermissionMatrix catalog={sampleCatalog} permissions={[{ resource: 'devices', action: 'write' }]} onChange={() => {}} />);
+    expect(screen.getByRole('checkbox', { name: 'Devices: Write' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Alerts: Acknowledge' })).not.toBeChecked();
+  });
+});
+
+describe('role windows are dialogs', () => {
+  const role: Role = {
+    id: 'custom-1', name: 'Technician', description: null, scope: 'partner', isSystem: false,
+    userCount: 0, createdAt: '2026-05-21T00:00:00Z', updatedAt: '2026-05-21T00:00:00Z', permissions: [],
+  };
+  const escape = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Escape' });
+  const hasFocus = (el: HTMLElement) => waitFor(() => expect(el.contains(document.activeElement)).toBe(true));
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(sampleCatalog));
+  });
+
+  function openForm(loading = false) {
+    const onCancel = vi.fn();
+    render(<RoleFormModal isOpen mode="edit" role={role} onSubmit={vi.fn()} onCancel={onCancel} loading={loading} />);
+    return { onCancel, dialog: screen.getByRole('dialog', { name: 'Edit Role' }) };
+  }
+
+  it('the form takes the focus, and Escape closes it while nothing was changed', async () => {
+    const { onCancel, dialog } = openForm();
+    await hasFocus(dialog);
+    escape(dialog);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape asks before typed input is lost', async () => {
+    const { onCancel, dialog } = openForm();
+    const name = within(dialog).getByLabelText('Name');
+    fireEvent.change(name, { target: { value: 'Senior technician' } });
+    escape(dialog);
+    const question = (await screen.findByTestId('settings-discard-dialog')).closest<HTMLElement>('[role="dialog"]')!;
+    expect(onCancel).not.toHaveBeenCalled();
+
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(name).toHaveValue('Senior technician');
+    expect(onCancel).not.toHaveBeenCalled();
+
+    escape(dialog);
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape does nothing while the role is being saved', () => {
+    const { onCancel, dialog } = openForm(true);
+    escape(dialog);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('the delete window closes on Escape', async () => {
+    const onCancel = vi.fn();
+    render(<DeleteRoleModal isOpen role={role} onConfirm={vi.fn()} onCancel={onCancel} />);
+    const dialog = screen.getByRole('dialog', { name: 'Delete role' });
+    await hasFocus(dialog);
+    escape(dialog);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('the users window closes on Escape and its close button has a name', async () => {
+    const onClose = vi.fn();
+    render(<RoleUsersModal isOpen role={role} users={[]} onClose={onClose} />);
+    const dialog = screen.getByRole('dialog');
+    await hasFocus(dialog);
+    escape(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

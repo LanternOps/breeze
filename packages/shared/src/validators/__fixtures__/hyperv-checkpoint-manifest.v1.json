@@ -1,0 +1,140 @@
+{
+  "id": "hyperv-app01-1764867000-a1b2c3d4",
+  "backupKind": "hyperv_checkpoint",
+  "checkpointSchemaVersion": 1,
+  "vmId": "9c5b1f7a-2d3e-4b6c-8a9f-0e1d2c3b4a59",
+  "vmName": "APP01",
+  "checkpointId": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+  "checkpointName": "breeze-backup-a1b2c3d4e5f6",
+  "checkpointType": "ProductionOnly",
+  "consistencyType": "application",
+  "originalCheckpointType": "Production",
+  "generation": 2,
+  "configurationVersion": "11.0",
+  "vtpm": true,
+  "timestamp": "2025-12-04T16:50:00Z",
+  "size": 35437886976,
+  "disks": [
+    {
+      "nodeId": "d0",
+      "parentNodeId": null,
+      "blobSha256": "99a8a0d798250de2b4443821dbcbab9c64719c26327488ec09834987b84ff61e",
+      "diskFormat": "VHDX",
+      "diskType": "Dynamic",
+      "restorePath": "Virtual Hard Disks/APP01.vhdx",
+      "virtualSize": 136365211648
+    },
+    {
+      "nodeId": "d1",
+      "parentNodeId": "d0",
+      "blobSha256": "d9b748c4e3ccf08bcc552f34686831b9a20d01fc1953d73af643a06ed933e5b4",
+      "diskFormat": "VHDX",
+      "diskType": "Differencing",
+      "restorePath": "Virtual Hard Disks/APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx",
+      "virtualSize": 136365211648
+    },
+    {
+      "nodeId": "d2",
+      "parentNodeId": null,
+      "blobSha256": "db0fb19d1219670e1fb448b7d92920aa41e90a2c3a3c08feae76d65b9df4db1f",
+      "diskFormat": "VHDX",
+      "diskType": "Dynamic",
+      "restorePath": "Virtual Hard Disks/data.vhdx",
+      "virtualSize": 107374182400
+    },
+    {
+      "nodeId": "d3",
+      "parentNodeId": null,
+      "blobSha256": "6f3879cc00429b002c6dc5c159005f2a4b012da19624577f22e48546eff512bb",
+      "diskFormat": "VHDX",
+      "diskType": "Fixed",
+      "restorePath": "Virtual Hard Disks/data~3.vhdx",
+      "virtualSize": 10737418240
+    }
+  ],
+  "attachments": [
+    {
+      "controllerType": "SCSI",
+      "controllerNumber": 0,
+      "controllerLocation": 0,
+      "configDiskPath": "D:\\Hyper-V\\APP01\\Virtual Hard Disks\\APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx",
+      "leafNodeId": "d1"
+    },
+    {
+      "controllerType": "SCSI",
+      "controllerNumber": 0,
+      "controllerLocation": 1,
+      "configDiskPath": "D:\\Hyper-V\\APP01\\Virtual Hard Disks\\data.vhdx",
+      "leafNodeId": "d2"
+    },
+    {
+      "controllerType": "SCSI",
+      "controllerNumber": 0,
+      "controllerLocation": 2,
+      "configDiskPath": "E:\\Data\\APP01\\data.vhdx",
+      "leafNodeId": "d3"
+    }
+  ],
+  "files": [
+    {
+      "role": "disk",
+      "nodeId": "d0",
+      "sourcePath": "Virtual Hard Disks/APP01.vhdx",
+      "backupPath": "snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx",
+      "size": 18253611008,
+      "modTime": "2025-12-01T03:14:07Z",
+      "checksum": "99a8a0d798250de2b4443821dbcbab9c64719c26327488ec09834987b84ff61e"
+    },
+    {
+      "role": "disk",
+      "nodeId": "d1",
+      "sourcePath": "Virtual Hard Disks/APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx",
+      "backupPath": "snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx",
+      "size": 1073741824,
+      "modTime": "2025-12-04T16:50:02Z",
+      "checksum": "d9b748c4e3ccf08bcc552f34686831b9a20d01fc1953d73af643a06ed933e5b4"
+    },
+    {
+      "role": "disk",
+      "nodeId": "d2",
+      "sourcePath": "Virtual Hard Disks/data.vhdx",
+      "backupPath": "snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data.vhdx",
+      "size": 5368709120,
+      "modTime": "2025-12-04T16:50:02Z",
+      "checksum": "db0fb19d1219670e1fb448b7d92920aa41e90a2c3a3c08feae76d65b9df4db1f"
+    },
+    {
+      "role": "disk",
+      "nodeId": "d3",
+      "sourcePath": "Virtual Hard Disks/data~3.vhdx",
+      "backupPath": "snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data~3.vhdx",
+      "size": 10737483264,
+      "modTime": "2025-12-04T16:50:02Z",
+      "checksum": "6f3879cc00429b002c6dc5c159005f2a4b012da19624577f22e48546eff512bb"
+    },
+    {
+      "role": "vmcx",
+      "sourcePath": "Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmcx",
+      "backupPath": "snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmcx",
+      "size": 98304,
+      "modTime": "2025-12-04T16:50:01Z",
+      "checksum": "f637648bc222cc24d9d88f44fa7f8b9bdf4c4bc1b4b9cf417c5e7a9b33028d38"
+    },
+    {
+      "role": "vmgs",
+      "sourcePath": "Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmgs",
+      "backupPath": "snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmgs",
+      "size": 4194304,
+      "modTime": "2025-12-04T16:50:01Z",
+      "checksum": "9bf5e94bb35f80e279e305c959f46241f4ad66e7f46dca26f052052895b45c17"
+    },
+    {
+      "role": "vmrs",
+      "sourcePath": "Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.VMRS",
+      "backupPath": "snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.VMRS",
+      "size": 49152,
+      "modTime": "2025-12-04T16:50:01Z",
+      "checksum": "c7ecd2d2bbbdc0447ca5146d496442e31f08cdb37a2fe92780c4d160017963ff"
+    }
+  ]
+}

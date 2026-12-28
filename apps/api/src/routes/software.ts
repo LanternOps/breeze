@@ -1,8 +1,9 @@
+import { uploadDir } from '../config/sharedStorage';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator, optionalJsonValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, eq, sql, desc, like, or, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, sql, desc, ilike, isNotNull, like, or, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import {
   softwareCatalog,
@@ -21,6 +22,7 @@ import {
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import { writeRouteAudit, type RouteAuditInput } from '../services/auditEvents';
 import { resolveDeploymentTargets } from '../services/deploymentTargetResolver';
+import { checkGroupTargetsForSave } from '../services/groupTargetSaveRule';
 import {
   getOrganizationSoftwareDownloadPolicy,
   setOrganizationSoftwareDownloadPolicy,
@@ -42,7 +44,6 @@ import {
 import { captureException, captureMessage } from '../services/sentry';
 import { unlink, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { softwareUploadRoutes } from './softwareUploads';
@@ -79,8 +80,10 @@ import {
   isImmutableBuiltin,
   nullOrgCatalogBranches,
   platformSchema,
+  duplicateVersionRefusal,
   prepareSoftwareVersionCreate,
   prepareSoftwareVersionUpdate,
+  installerChangeSiteDenial,
   resolveCatalogListScope,
   updateCatalogSchema,
   updateVersionSchema,
@@ -102,6 +105,11 @@ import {
   retrySoftwareDeployment,
   type PendingInstallDeliveries,
 } from '../services/softwareDeploymentOps';
+import {
+  deploymentListFilterFields,
+  SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES,
+} from '../services/softwareDeploymentQueries';
+import { escapeLike } from '../utils/sql';
 
 // Moved to services (W12); re-exported so existing importers keep working.
 export {
@@ -130,6 +138,17 @@ async function denyUnlessDevicesExecute(c: Context): Promise<Response | null> {
   const res = await requireSoftwareExecute(c, async () => { allowed = true; });
   if (allowed) return null;
   return res ?? c.json({ error: 'Install scripts require the devices.execute permission' }, 403);
+}
+
+/**
+ * A write that changes what runs on devices (an uploaded installer, a promote;
+ * services/softwareInstallerChange.ts): the site ceiling, then devices.execute.
+ * Returns the denial response, or null.
+ */
+async function denyInstallerChange(c: Context, auth: AuthContext): Promise<Response | null> {
+  const siteDenied = installerChangeSiteDenial(auth);
+  if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
+  return denyUnlessDevicesExecute(c);
 }
 
 /**
@@ -170,16 +189,23 @@ function getLimitOffset(query: { limit?: string; offset?: string }) {
 // Zod schemas
 // ---------------------------------------------------------------------------
 
-const categorySchema = z.enum([
-  'browser', 'utility', 'compression', 'productivity',
-  'communication', 'developer', 'media', 'security'
-]);
+// Free text in the table (createCatalogSchema; an import stores 'application'),
+// so the lists filter on any stored value, not on a fixed set.
+const categorySchema = z.string().min(1).max(100);
 
 const listCatalogSchema = z.object({
   search: z.string().optional(),
   q: z.string().optional(),
   category: categorySchema.optional(),
   platform: platformSchema.optional(),
+  // Where the install comes from: an enabled package-manager method, or a
+  // stored version (uploaded file or URL).
+  source: z.enum(['winget', 'brew', 'installer']).optional(),
+  // Only the packages that an integration provides (integrationProvider set).
+  integrationsOnly: z.enum(['true', 'false']).optional(),
+  // Adds `categories`: every category of the library, whatever the page and
+  // the other filters.
+  includeCategories: z.enum(['true', 'false']).optional(),
   page: z.string().optional(),
   limit: z.string().optional()
 });
@@ -188,6 +214,30 @@ const catalogSearchSchema = z.object({
   q: z.string().min(1),
   category: categorySchema.optional()
 });
+
+/** Name, vendor or description holds the typed text: case ignored, `%`, `_` and `\` taken as text. */
+function catalogSearchCondition(typed: string): SQL {
+  const term = `%${escapeLike(typed)}%`;
+  return or(
+    ilike(softwareCatalog.name, term),
+    ilike(softwareCatalog.vendor, term),
+    ilike(softwareCatalog.description, term),
+  )!;
+}
+
+/** The same sources as the badges on a library card (methodKinds, versionCount below). */
+function catalogSourceCondition(source: 'winget' | 'brew' | 'installer'): SQL {
+  if (source === 'installer') {
+    return sql`EXISTS (SELECT 1 FROM software_versions WHERE software_versions.catalog_id = ${softwareCatalog}.id)`;
+  }
+  const kinds = source === 'winget' ? sql`('winget')` : sql`('homebrew_cask', 'homebrew_formula')`;
+  return sql`EXISTS (
+    SELECT 1 FROM software_install_methods
+    WHERE software_install_methods.catalog_id = ${softwareCatalog}.id
+      AND software_install_methods.enabled
+      AND software_install_methods.kind IN ${kinds}
+  )`;
+}
 
 const catalogIdParamSchema = z.object({ id: z.string().guid() });
 
@@ -208,7 +258,8 @@ function safeUrlHost(rawUrl: string): string {
 }
 
 const listDeploymentsSchema = z.object({
-  status: z.enum(['pending', 'in_progress', 'completed', 'completed_with_errors', 'failed', 'cancelled']).optional(),
+  ...deploymentListFilterFields,
+  scheduleType: z.enum(SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES).optional(),
   page: z.string().optional(),
   limit: z.string().optional()
 });
@@ -255,7 +306,11 @@ softwareRoutes.get(
     const searchTerm = query.search ?? query.q;
 
     if ('empty' in scopeResult) {
-      return c.json({ data: [], pagination: { page, limit, total: 0 } });
+      return c.json({
+        data: [],
+        pagination: { page, limit, total: 0 },
+        ...(query.includeCategories === 'true' ? { categories: [] } : {}),
+      });
     }
 
     const conditions: SQL[] = [activeCatalog];
@@ -266,22 +321,18 @@ softwareRoutes.get(
     if (scopeResult.orgCondition) {
       conditions.push(or(scopeResult.orgCondition, ...nullOrgCatalogBranches(auth))!);
     }
+    const libraryScope = and(...conditions);
     if (searchTerm) {
-      const term = `%${searchTerm}%`;
-      conditions.push(
-        or(
-          like(softwareCatalog.name, term),
-          like(softwareCatalog.vendor, term),
-          like(softwareCatalog.description, term)
-        )!
-      );
+      conditions.push(catalogSearchCondition(searchTerm));
     }
     if (query.category) {
       conditions.push(eq(softwareCatalog.category, query.category));
     }
+    if (query.source) conditions.push(catalogSourceCondition(query.source));
+    if (query.integrationsOnly === 'true') conditions.push(isNotNull(softwareCatalog.integrationProvider));
     const whereClause = conditions.length > 0 ? and(...conditions)! : sql`true`;
 
-    const [items, countResult] = await Promise.all([
+    const [items, countResult, categoryRows] = await Promise.all([
       db.select({
         id: softwareCatalog.id,
         orgId: softwareCatalog.orgId,
@@ -320,12 +371,18 @@ softwareRoutes.get(
         .limit(limit)
         .offset(offset),
       db.select({ count: sql<number>`count(*)` }).from(softwareCatalog)
-        .where(whereClause)
+        .where(whereClause),
+      query.includeCategories === 'true'
+        ? db.selectDistinct({ category: softwareCatalog.category }).from(softwareCatalog)
+          .where(and(libraryScope, isNotNull(softwareCatalog.category)))
+          .orderBy(softwareCatalog.category)
+        : null,
     ]);
 
     return c.json({
       data: items,
-      pagination: { page, limit, total: Number(countResult[0]?.count ?? 0) }
+      pagination: { page, limit, total: Number(countResult[0]?.count ?? 0) },
+      ...(categoryRows ? { categories: categoryRows.map((row) => row.category).filter(Boolean) } : {}),
     });
   }
 );
@@ -401,17 +458,12 @@ softwareRoutes.get(
     const { orgId } = orgResult;
 
     const query = c.req.valid('query');
-    const term = `%${query.q}%`;
     // Same widening as GET /catalog — search must not return a narrower set
     // than the list it searches.
     const conditions = [
       activeCatalog,
       or(eq(softwareCatalog.orgId, orgId), ...nullOrgCatalogBranches(auth))!,
-      or(
-        like(softwareCatalog.name, term),
-        like(softwareCatalog.vendor, term),
-        like(softwareCatalog.description, term)
-      )!
+      catalogSearchCondition(query.q),
     ];
     if (query.category) {
       conditions.push(eq(softwareCatalog.category, query.category));
@@ -685,7 +737,7 @@ softwareRoutes.post(
     // (which `c.req.parseBody()` does before the handler runs). Peak heap is now
     // constant regardless of file size — the OOM vector from #1408. The file's
     // extension is validated in `onFile` before any bytes are written to disk.
-    const tempDir = join(tmpdir(), 'breeze-uploads');
+    const tempDir = uploadDir();
     await mkdir(tempDir, { recursive: true });
     const tempPath = join(tempDir, `${randomUUID()}.upload`);
 
@@ -736,7 +788,9 @@ softwareRoutes.post(
       }
 
       const fileType = ext.slice(1); // remove leading dot
-      const architecture = typeof fields.architecture === 'string' ? fields.architecture : null;
+      const architecture = typeof fields.architecture === 'string' ? fields.architecture.trim() || null : null;
+      const duplicate = await duplicateVersionRefusal(catalogId, version, architecture);
+      if (duplicate) return c.json(duplicate.body, duplicate.status);
       const releaseNotes = typeof fields.releaseNotes === 'string' ? fields.releaseNotes : null;
       let silentInstallArgs = typeof fields.silentInstallArgs === 'string' ? fields.silentInstallArgs : null;
       let silentUninstallArgs = typeof fields.silentUninstallArgs === 'string' ? fields.silentUninstallArgs : null;
@@ -812,12 +866,12 @@ softwareRoutes.post(
       if (placeholderError) return c.json(placeholderError, 400);
 
       // #6958: a script runs as SYSTEM/root (devices.execute), and the install
-      // spec is checked before any bytes reach object storage.
+      // spec is checked before any bytes reach object storage. An uploaded
+      // installer becomes the latest version, which armed auto-install picks
+      // up, so the upload itself needs devices.execute too.
+      const installerDenied = await denyInstallerChange(c, auth);
+      if (installerDenied) return installerDenied;
       const scriptsEnabled = hasInstallScript({ preInstallScript, postInstallScript });
-      if (scriptsEnabled) {
-        const executeDenied = await denyUnlessDevicesExecute(c);
-        if (executeDenied) return executeDenied;
-      }
       const specError = installSpecError({
         fileType,
         supportedOs,
@@ -949,6 +1003,8 @@ softwareRoutes.patch(
       return c.json(prepared.body, prepared.status);
     }
     const { updates } = prepared;
+    // Every field sent already held its value: nothing written, no audit.
+    if (Object.keys(updates).length === 0) return c.json({ data: prepared.existingVersion });
 
     const [updated] = await db.update(softwareVersions)
       .set(updates)
@@ -991,6 +1047,10 @@ softwareRoutes.post(
     if (isImmutableBuiltin(catalogItem, auth)) {
       return c.json({ error: BUILTIN_PACKAGE_IMMUTABLE }, 403);
     }
+    // Promoting changes which version armed auto-install and `latest`
+    // deployments run.
+    const installerDenied = await denyInstallerChange(c, auth);
+    if (installerDenied) return installerDenied;
 
     const [existingVersion] = await db.select().from(softwareVersions)
       .where(and(
@@ -1076,12 +1136,14 @@ softwareRoutes.get(
     const query = c.req.valid('query');
     const { page, limit } = getPagination(query);
 
-    // ?status= is accepted but ignored — see listSoftwareDeployments.
     return c.json(await listSoftwareDeployments({
       auth,
       permissions: c.get('permissions') as UserPermissions | undefined,
       orgId,
       status: query.status,
+      scheduleType: query.scheduleType,
+      createdFrom: query.createdFrom,
+      createdBefore: query.createdBefore,
       page,
       limit,
     }));
@@ -1150,6 +1212,14 @@ softwareRoutes.post(
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const { orgId } = orgResult;
 
+    // The save rule for a groups target (groupTargetSaveRule.ts): a broken
+    // group refuses the deployment; one refused only for device-reported
+    // fields is kept and named in a warning.
+    const groupCheck = payload.targetType === 'groups'
+      ? await checkGroupTargetsForSave(payload.targetIds ?? [], { orgId }, auth)
+      : { ok: true as const, warnings: [] };
+    if (!groupCheck.ok) return c.json(groupCheck.body, 400);
+
     const result = await createSoftwareDeploymentFromRequest({
       auth,
       permissions: c.get('permissions') as UserPermissions | undefined,
@@ -1159,9 +1229,74 @@ softwareRoutes.post(
       deliveries,
       audit: routeAudit(c),
     });
+    const succeeded = result.status >= 200 && result.status < 300;
+    if (succeeded && groupCheck.warnings.length > 0) {
+      return c.json({ ...result.body, warnings: groupCheck.warnings }, result.status);
+    }
     return c.json(result.body, result.status);
   })
 );
+
+// #13163: the body and `configuration` are strict too, so a key this route
+// does not read (e.g. scheduledAt, maintenanceWindowId) is refused rather
+// than stripped — stripping it turned a request meant for "later" into an
+// immediate deployment. zod 4 applies an object's `error` callback only to
+// issues that object raises itself, and each callback answers only
+// `unrecognized_keys`, so the custom message covers its unknown keys and
+// nothing else.
+const legacyDeploySchema = z.strictObject({
+  softwareId: z.string().guid(),
+  version: z.string().min(1).max(64),
+  // #13152: strict, so a target key this route does not resolve is refused
+  // rather than stripped and silently ignored. There is no siteIds: the
+  // shared software target resolver has no sites target
+  // (resolveSoftwareTargetDeviceIds refuses one as not implemented).
+  targets: z
+    .strictObject(
+      {
+        deviceIds: z.array(z.string().guid()).max(1000).optional(),
+        deviceGroupIds: z.array(z.string().guid()).max(100).optional(),
+      },
+      {
+        error: (issue) =>
+          issue.code === 'unrecognized_keys'
+            ? `${issue.keys.join(', ')} not supported — this endpoint targets deviceIds and deviceGroupIds only`
+            : undefined,
+      },
+    )
+    .optional(),
+  configuration: z
+    .strictObject(
+      {
+        scheduleType: z.enum(['immediate', 'scheduled', 'maintenance_window']).optional(),
+      },
+      {
+        error: (issue) =>
+          issue.code === 'unrecognized_keys'
+            ? `${issue.keys.join(', ')} not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment`
+            : undefined,
+      },
+    )
+    .optional(),
+}, {
+  error: (issue) =>
+    issue.code === 'unrecognized_keys'
+      ? `${issue.keys.join(', ')} not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options`
+      : undefined,
+}).superRefine((data, ctx) => {
+  // Reject what never runs (#1.4): this legacy route carries no scheduledAt
+  // or maintenanceWindowId field, so a non-immediate deployment created here
+  // can never be picked up by the scheduler — it would sit pending forever.
+  const scheduleType = data.configuration?.scheduleType ?? 'immediate';
+  if (scheduleType !== 'immediate') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['configuration', 'scheduleType'],
+      message:
+        'Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
+    });
+  }
+});
 
 // POST /deploy - Legacy deployment endpoint (no in-repo caller; kept for API clients)
 softwareRoutes.post(
@@ -1169,84 +1304,27 @@ softwareRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireSoftwareExecute,
   requireMfa(),
-  zValidator(
-    'json',
-    // #13163: the body and `configuration` are strict too, so a key this route
-    // does not read (e.g. scheduledAt, maintenanceWindowId) is refused rather
-    // than stripped — stripping it turned a request meant for "later" into an
-    // immediate deployment. zod 4 applies an object's `error` callback only to
-    // issues that object raises itself, and each callback answers only
-    // `unrecognized_keys`, so the custom message covers its unknown keys and
-    // nothing else.
-    z.strictObject({
-      softwareId: z.string().guid(),
-      version: z.string().min(1).max(64),
-      // #13152: strict, so a target key this route does not resolve is refused
-      // rather than stripped and silently ignored. There is no siteIds: the
-      // shared software target resolver has no sites target
-      // (resolveSoftwareTargetDeviceIds refuses one as not implemented).
-      targets: z
-        .strictObject(
-          {
-            deviceIds: z.array(z.string().guid()).max(1000).optional(),
-            deviceGroupIds: z.array(z.string().guid()).max(100).optional(),
-          },
-          {
-            error: (issue) =>
-              issue.code === 'unrecognized_keys'
-                ? `${issue.keys.join(', ')} not supported — this endpoint targets deviceIds and deviceGroupIds only`
-                : undefined,
-          },
-        )
-        .optional(),
-      configuration: z
-        .strictObject(
-          {
-            scheduleType: z.enum(['immediate', 'scheduled', 'maintenance_window']).optional(),
-          },
-          {
-            error: (issue) =>
-              issue.code === 'unrecognized_keys'
-                ? `${issue.keys.join(', ')} not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment`
-                : undefined,
-          },
-        )
-        .optional(),
-    }, {
-      error: (issue) =>
-        issue.code === 'unrecognized_keys'
-          ? `${issue.keys.join(', ')} not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options`
-          : undefined,
-    }).superRefine((data, ctx) => {
-      // Reject what never runs (#1.4): this legacy route carries no scheduledAt
-      // or maintenanceWindowId field, so a non-immediate deployment created here
-      // can never be picked up by the scheduler — it would sit pending forever.
-      const scheduleType = data.configuration?.scheduleType ?? 'immediate';
-      if (scheduleType !== 'immediate') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['configuration', 'scheduleType'],
-          message:
-            'Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
-        });
-      }
-    })
-  ),
+  zValidator('json', legacyDeploySchema),
   // #7347 — self-managed: every row commits before any push (commitThenDeliver).
   async (c) => commitThenDeliver(c, async (deliveries) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
-    const partnerGroupIds = await findPartnerOwnedGroupIds(body.targets?.deviceGroupIds ?? []);
+    const deviceGroupIds = body.targets?.deviceGroupIds ?? [];
+    const partnerGroupIds = await findPartnerOwnedGroupIds(deviceGroupIds);
     if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 
     const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const { orgId } = orgResult;
 
+    // The save rule for the named groups (groupTargetSaveRule.ts), before
+    // anything is read or written.
+    const groupCheck = await checkGroupTargetsForSave(deviceGroupIds, { orgId }, auth);
+    if (!groupCheck.ok) return c.json(groupCheck.body, 400);
+
     const softwareId = body.softwareId;
     const version = body.version;
     const deviceIds = body.targets?.deviceIds ?? [];
-    const deviceGroupIds = body.targets?.deviceGroupIds ?? [];
 
     // Look up the catalog item + version. RLS restricts visibility to the caller's
     // org rows + partner-scoped NULL-org rows (built-in EDR packages, and — for
@@ -1353,7 +1431,11 @@ softwareRoutes.post(
     });
 
     // Legacy response shape: full row under `data` plus a top-level `id`.
-    return c.json({ data: result.deployment, id: result.deploymentId }, 201);
+    return c.json({
+      data: result.deployment,
+      id: result.deploymentId,
+      ...(groupCheck.warnings.length > 0 ? { warnings: groupCheck.warnings } : {}),
+    }, 201);
   })
 );
 

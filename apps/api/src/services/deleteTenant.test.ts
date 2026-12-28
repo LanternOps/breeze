@@ -32,7 +32,7 @@ vi.mock('./tenantLifecycle', () => ({
   }),
 }));
 
-import { runDeleteTenant } from './deleteTenant';
+import { registerDeleteTenantTool, runDeleteTenant } from './deleteTenant';
 import { db } from '../db';
 import { writeAuditEvent } from './auditEvents';
 import { revokePartnerTenantAccess } from './tenantLifecycle';
@@ -49,7 +49,8 @@ function makeAuth(overrides: Partial<AuthContext> = {}): AuthContext {
     token: {} as AuthContext['token'],
     partnerId: PARTNER_ID,
     orgId: ORG_ID,
-    scope: 'organization',
+    scope: 'partner',
+    partnerOrgAccess: 'all',
     accessibleOrgIds: [ORG_ID],
     orgCondition: () => undefined,
     canAccessOrg: () => true,
@@ -215,5 +216,72 @@ describe('delete_tenant', () => {
     );
     expect(JSON.parse(out)).toMatchObject({ soft_deleted: true });
     errSpy.mockRestore();
+  });
+});
+describe('delete_tenant needs full partner access', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['an organization-scoped caller', { scope: 'organization' as const, partnerOrgAccess: undefined }],
+    ['a partner caller with access to selected organizations only', { scope: 'partner' as const, partnerOrgAccess: 'selected' as const, principal: { kind: 'user_session' as const } }],
+  ])('refuses %s and deletes nothing', async (_label, over) => {
+    mockSelectPartner({ id: PARTNER_ID, name: 'Acme Corp', deletedAt: null });
+    mockUpdateSuccess();
+    const out = await runDeleteTenant(
+      { tenant_id: PARTNER_ID, confirmation_phrase: 'delete acme corp permanently' },
+      makeAuth(over as Partial<AuthContext>),
+    );
+    expect(JSON.parse(out)).toMatchObject({ code: 'PARTNER_WIDE_ACCESS_REQUIRED' });
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+    expect(revokePartnerTenantAccess).not.toHaveBeenCalled();
+  });
+
+  it('refuses before an approval is filed for a caller without full partner access', () => {
+    const tools = new Map<string, any>();
+    registerDeleteTenantTool(tools);
+    const validate = tools.get('delete_tenant')!.validateBeforeFiling;
+    expect(validate).toBeTypeOf('function');
+    const input = { tenant_id: PARTNER_ID, confirmation_phrase: 'delete acme corp permanently' };
+    expect(validate(input, makeAuth({ scope: 'organization' }))).toMatchObject({ ok: false });
+    expect(validate(input, makeAuth())).toEqual({ ok: true });
+  });
+});
+
+
+// One row per caller shape. A partner-scoped API key keeps the tool it was
+// built for; a signed-in person must hold access to every organization; an
+// organization-scoped caller never qualifies.
+describe('delete_tenant caller shapes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const input = { tenant_id: PARTNER_ID, confirmation_phrase: 'delete acme corp permanently' };
+  const shapes: Array<[string, Partial<AuthContext>, boolean]> = [
+    ['a partner-scoped API key', { principal: { kind: 'api_key', apiKeyId: 'key-1' }, scope: 'partner', partnerOrgAccess: undefined, orgId: null }, true],
+    ['an organization-scoped API key', { principal: { kind: 'api_key', apiKeyId: 'key-2' }, scope: 'organization', partnerOrgAccess: undefined }, false],
+    ['a partner user with access to all organizations', { principal: { kind: 'user_session' }, scope: 'partner', partnerOrgAccess: 'all', orgId: null }, true],
+    ['a partner user with access to selected organizations', { principal: { kind: 'user_session' }, scope: 'partner', partnerOrgAccess: 'selected', orgId: null }, false],
+    ['an organization user', { principal: { kind: 'user_session' }, scope: 'organization', partnerOrgAccess: undefined }, false],
+    ['a partner MCP sign-in, which never carries organization access', { principal: { kind: 'oauth_grant', grantId: 'g-1' }, scope: 'partner', partnerOrgAccess: undefined, orgId: null }, false],
+  ];
+
+  it.each(shapes.map(([label, over, allowed]) => ({ label, over, allowed })))('$label: allowed=$allowed at filing and in the handler', async ({ over, allowed }) => {
+    mockSelectPartner({ id: PARTNER_ID, name: 'Acme Corp', deletedAt: null });
+    mockUpdateSuccess();
+    const tools = new Map<string, any>();
+    registerDeleteTenantTool(tools);
+    const verdict = tools.get('delete_tenant')!.validateBeforeFiling(input, makeAuth(over));
+    expect(verdict.ok).toBe(allowed);
+
+    const out = JSON.parse(await runDeleteTenant(input, makeAuth(over)));
+    if (allowed) {
+      expect(out).toMatchObject({ soft_deleted: true });
+    } else {
+      expect(out).toMatchObject({ code: 'PARTNER_WIDE_ACCESS_REQUIRED' });
+      expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+    }
   });
 });

@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 A backup you can't restore is worthless. The Verification tab helps you continuously validate that your backups are recoverable and measure how prepared each device is for a recovery scenario.
 
@@ -63,11 +64,25 @@ Breeze runs verifications automatically on a schedule:
 | Check | Frequency | What it does |
 |-------|-----------|-------------|
 | **Post-backup integrity** | Every 10 minutes | Validates the most recent completed backup when the device is available |
-| **Weekly test restore** | Sundays at 03:38 UTC | Runs a restore test for recent backups when the device is available |
+| **Scheduled test restore** | Planned daily at 03:38 UTC, run over the following 20 hours | Test-restores each device's latest backup on a rolling schedule (see below) |
 | **Readiness score recalculation** | Daily at 02:18 UTC | Updates recovery readiness scores for all devices |
 | **Timeout detection** | Every 5 minutes | Flags verifications that have been running too long |
 
 No setup is needed — automated verifications run as soon as backup is configured. If a device is offline when a scheduled verification window arrives, Breeze skips that run and logs the skip instead of creating a synthetic verification record.
+
+### Scheduled test restore coverage
+
+<BetaNote feature="backup_test_restore" />
+
+Test restores are scheduled per organization, so every organization with backups gets them, whatever its size:
+
+- **Every device with a completed backup is test-restored about every 28 days.** A device is due again 21 days after its last test restore. Each day, each organization tests at most one twenty-eighth of its devices (rounded up), least recently tested first.
+- **Critical devices are test-restored about weekly**, ahead of the daily share. A device is critical when it carries the `critical`, `tier0` or `tier1` tag, or its backup configuration marks it critical.
+- **Each day's test restores are spread over about 20 hours** instead of starting at once, and the start time for a device changes from day to day.
+- **A device that could not be reached is tried again.** It stays due, moves behind the organization's other due devices, and is tried at a different time on a later day.
+- Manual test restores count. A device you test-restored yourself is not tested again until it is due.
+
+The **Verification** tab lists each device's test restores. The backup dashboard device table and the backup status report show each device's last test restore and its result.
 
 ---
 

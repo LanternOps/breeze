@@ -129,6 +129,8 @@ async function defaultSurfaceTurn(): Promise<SurfaceTurnRunner> {
 }
 
 const SUMMARY_MAX = 200;
+/** The saved failure summary keeps the provider's reason in full (#14453); the model list shortens it for display. */
+export const VERIFICATION_SUMMARY_MAX = 2450;
 /** Stored when the run itself could not happen; fixed text, so it can carry nothing secret. */
 const COULD_NOT_RUN_SUMMARY = 'Verification could not run; try again.';
 /** Each in-process request is capped by the harness (60 s, 1 retry); the child grant covers the whole run. */
@@ -165,7 +167,7 @@ function proxyToken(proxyUrl: string): string | null {
 function summarize(result: FidelityCheckResult, secrets: ReadonlyArray<string | null>): string | null {
   if (result.passed) return null;
   const first = result.steps.find((s) => !s.ok);
-  return scrubSecrets(first ? `${first.name}: ${first.detail ?? 'failed'}` : 'verification failed', secrets, SUMMARY_MAX);
+  return scrubSecrets(first ? `${first.name}: ${first.detail ?? 'failed'}` : 'verification failed', secrets, VERIFICATION_SUMMARY_MAX);
 }
 
 type WindowOffering = Parameters<typeof resolveEffectiveContextWindow>[0] & { contextWindowObservedAt?: Date | null };

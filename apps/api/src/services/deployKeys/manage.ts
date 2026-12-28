@@ -41,7 +41,7 @@
  */
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { partnerDeployKeys, type PartnerDeployKey } from '../../db/schema';
+import { partnerDeployKeys, partners, type PartnerDeployKey } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { canManagePartnerWidePolicies } from '../partnerWideAccess';
 import { consumeStepUpGrant, type StepUpGrantBinding } from '../mfaStepUpGrant';
@@ -49,9 +49,17 @@ import { lockActorAssurance } from '../stepUpActorAssurance';
 import { lockLiveUserSession } from '../unassignedPool/assignParkedDeviceSteps';
 import { lockPartnerHoldingArea } from '../unassignedPool/holdingAreaLock';
 import { getOrCreateUnassignedPoolOrg } from '../unassignedPool/poolOrg';
-import { DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE, DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER } from '../unassignedPool/limits';
+import {
+  DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE,
+  DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER,
+  DEPLOY_KEY_MAX_PARKED,
+  DEPLOY_KEY_MAX_TTL_DAYS,
+  DEPLOY_KEY_MAX_USAGE,
+  PARKED_DEVICES_PER_PARTNER_MAX,
+} from '../unassignedPool/limits';
+import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import { expireDevicesParkedByDeployKey, type ExpireByKeyResult } from '../unassignedPool/incidentActions';
-import { readDeployKeyEligibility, type DeployKeyIneligibleReason } from './eligibility';
+import { readDeployKeyEligibility, type DeployKeyEligibility, type DeployKeyIneligibleReason } from './eligibility';
 import { generateDeployKey, hashDeployKey } from './keyFormat';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -202,20 +210,112 @@ async function consumeStepUpInTransaction(tx: Tx, auth: AuthContext, stepUp: Dep
   return assured && consumeStepUpGrant(stepUp.grantId, stepUp.binding);
 }
 
-export async function listDeployKeys(actor: DeployKeyActor): Promise<{ ok: true; keys: DeployKeyView[] } | DeployKeyRefusal> {
+/** A listed key, with the devices it holds parked right now. */
+export type DeployKeyListItem = DeployKeyView & { parkedCount: number };
+
+/**
+ * Everything the key-management page needs in one read (#8318 wave D-2): the
+ * keys, how full the holding area is, the partner switch and whether a key can
+ * be issued now (and if not, why), and the ceilings the mint form is held to.
+ * The page disables mint and rotate only for the reason the server would give.
+ */
+export interface DeployKeyListing {
+  ok: true;
+  keys: DeployKeyListItem[];
+  holdingArea: { parkedCount: number; parkedCap: number };
+  enrollment: {
+    /** `partners.deploy_key_enrollment_enabled`. */
+    switchEnabled: boolean;
+    /** Mint, rotate and enrollment are refused while this is false. */
+    eligible: boolean;
+    reason: Exclude<DeployKeyIneligibleReason, 'partner_not_found'> | null;
+  };
+  limits: {
+    maxTtlDays: number;
+    maxUsage: number;
+    maxParked: number;
+    maxActivePerImage: number;
+    maxActivePerPartner: number;
+  };
+}
+
+/**
+ * Live devices of the partner's holding org, by the key named in each one's
+ * LATEST `enrolled` ledger row: the same rule as the per-key cap
+ * (countDevicesParkedByDeployKey), for every key at once. `total` counts every
+ * live parked device, as the partner cap does (admitParkedEnrollment).
+ */
+async function readParkedCounts(partnerId: string): Promise<{ byKey: Map<string, number>; total: number }> {
+  const rows = await db.execute<{ deploy_key_id: string | null; n: number }>(sql`
+    SELECT latest.deploy_key_id, count(*)::int AS n
+      FROM devices d
+      JOIN organizations o ON o.id = d.org_id
+      LEFT JOIN LATERAL (
+        SELECT e.deploy_key_id FROM device_pool_assignment_events e
+         WHERE e.device_id = d.id AND e.event_type = 'enrolled'
+         ORDER BY e.created_at DESC, e.id DESC
+         LIMIT 1
+      ) latest ON true
+     WHERE o.partner_id = ${partnerId}::uuid
+       AND o.type = ${UNASSIGNED_POOL_ORG_TYPE}
+       AND d.status <> 'decommissioned'
+     GROUP BY latest.deploy_key_id`);
+  const byKey = new Map<string, number>();
+  let total = 0;
+  for (const row of rows as unknown as Array<{ deploy_key_id: string | null; n: number }>) {
+    const n = Number(row.n);
+    total += n;
+    if (row.deploy_key_id) byKey.set(row.deploy_key_id, n);
+  }
+  return { byKey, total };
+}
+
+export async function listDeployKeys(actor: DeployKeyActor): Promise<DeployKeyListing | DeployKeyRefusal> {
   if (!canManagePartnerWidePolicies(actor.auth)) return DENIED();
-  const rows = await inSystemContext(() => db
-    .select(VIEW_COLUMNS)
-    .from(partnerDeployKeys)
-    .where(eq(partnerDeployKeys.partnerId, actor.partnerId))
-    .orderBy(
-      desc(sql`(${partnerDeployKeys.status} = 'active' AND ${partnerDeployKeys.expiresAt} > now())`),
-      desc(partnerDeployKeys.createdAt),
-      desc(partnerDeployKeys.id),
-    )
-    .limit(LIST_LIMIT));
+  const read = await inSystemContext(async () => {
+    const rows = await db
+      .select(VIEW_COLUMNS)
+      .from(partnerDeployKeys)
+      .where(eq(partnerDeployKeys.partnerId, actor.partnerId))
+      .orderBy(
+        desc(sql`(${partnerDeployKeys.status} = 'active' AND ${partnerDeployKeys.expiresAt} > now())`),
+        desc(partnerDeployKeys.createdAt),
+        desc(partnerDeployKeys.id),
+      )
+      .limit(LIST_LIMIT);
+    const [partner] = await db
+      .select({ switchEnabled: partners.deployKeyEnrollmentEnabled })
+      .from(partners)
+      .where(eq(partners.id, actor.partnerId))
+      .limit(1);
+    const eligibility: DeployKeyEligibility = await readDeployKeyEligibility(db, actor.partnerId);
+    const parked = await readParkedCounts(actor.partnerId);
+    return { rows, switchEnabled: partner?.switchEnabled === true, eligibility, parked };
+  });
+  if (!read.eligibility.eligible && read.eligibility.reason === 'partner_not_found') return ineligible('partner_not_found');
   const now = Date.now();
-  return { ok: true, keys: rows.map((r) => toView(r as DeployKeyRow, now)) };
+  return {
+    ok: true,
+    keys: read.rows.map((r) => ({
+      ...toView(r as DeployKeyRow, now),
+      parkedCount: read.parked.byKey.get(r.id) ?? 0,
+    })),
+    holdingArea: { parkedCount: read.parked.total, parkedCap: PARKED_DEVICES_PER_PARTNER_MAX },
+    enrollment: {
+      switchEnabled: read.switchEnabled,
+      eligible: read.eligibility.eligible,
+      reason: read.eligibility.eligible
+        ? null
+        : (read.eligibility.reason as Exclude<DeployKeyIneligibleReason, 'partner_not_found'>),
+    },
+    limits: {
+      maxTtlDays: DEPLOY_KEY_MAX_TTL_DAYS,
+      maxUsage: DEPLOY_KEY_MAX_USAGE,
+      maxParked: DEPLOY_KEY_MAX_PARKED,
+      maxActivePerImage: DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE,
+      maxActivePerPartner: DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER,
+    },
+  };
 }
 
 export interface MintDeployKeyInput {

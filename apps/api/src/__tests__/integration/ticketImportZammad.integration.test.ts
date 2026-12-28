@@ -540,7 +540,8 @@ describe('the Zammad 7.2.x module through the import worker (fake Zammad over HT
       ],
       categories: [{ sourceGroupKey: '2', sourceGroupName: 'Support', categoryId: fx.categoryId }],
     }, options);
-    const usersBefore = await getTestDb().select({ id: users.id }).from(users).where(eq(users.partnerId, fx.partner.id));
+    // Ordered: the comparison below is about which users exist, and Postgres returns unordered rows in any order.
+    const usersBefore = await getTestDb().select({ id: users.id }).from(users).where(eq(users.partnerId, fx.partner.id)).orderBy(users.id);
 
     // The dry run predicts Dana, Grace (110, the fallback) and Ivan (116, the fallback), once each, in Acme.
     const dry = await startImportRun(fx, 'dry_run');
@@ -576,7 +577,7 @@ describe('the Zammad 7.2.x module through the import worker (fake Zammad over HT
     // Carol, 103's owner, matches no user: the ticket is unassigned with the note, and no user is created.
     const c103 = await commentsOf(t.get('103')!.id);
     expect(c103.find((c) => c.sourceId === 'note:103:owner:5')!.content).toBe('Owner in Zammad: Carol Gone <carol.gone@former.example.test>');
-    expect(await getTestDb().select({ id: users.id }).from(users).where(eq(users.partnerId, fx.partner.id))).toEqual(usersBefore);
+    expect(await getTestDb().select({ id: users.id }).from(users).where(eq(users.partnerId, fx.partner.id)).orderBy(users.id)).toEqual(usersBefore);
     expect(await getTestDb().select().from(contacts).where(eq(contacts.email, 'carol.gone@former.example.test'))).toEqual([]);
 
     // The delta pass resumes the changed tickets and creates nothing.

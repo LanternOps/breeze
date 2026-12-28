@@ -18,6 +18,9 @@ export const TUNNEL_HTTP_OUTCOMES = [
   'gate_denied',
   'rate_limited',
   'budget_unavailable',
+  // This process cannot yet prove that it holds the agent socket a ticket names
+  // (503, #13656 W3a1). Not auth_failed: nothing is wrong with the bearer.
+  'owner_unavailable',
   // A full tunnel's wait queue (#11464): at its depth, or the bounded wait ran out.
   // Kept apart from rate_limited so a saturated or slow device reads differently
   // from a user spending a budget.
@@ -47,4 +50,30 @@ for (const mode of TUNNEL_HTTP_MODES) {
 
 export function recordTunnelHttpOutcome(mode: TunnelHttpMode, outcome: TunnelHttpOutcome): void {
   tunnelHttpRequests.inc({ mode, outcome });
+}
+
+/**
+ * Device HTML/CSS bodies above the rewrite size bound (routes/tunnelHttpRewriteBody.ts),
+ * by mode and by what happened: passed through unrewritten, or refused with 502.
+ */
+export const TUNNEL_HTTP_REWRITE_OVERSIZE_METRIC = 'tunnel_http_rewrite_oversize_total';
+
+export const TUNNEL_HTTP_REWRITE_OVERSIZE_ACTIONS = ['passthrough', 'refuse'] as const;
+export type TunnelHttpRewriteOversizeAction = (typeof TUNNEL_HTTP_REWRITE_OVERSIZE_ACTIONS)[number];
+
+const tunnelHttpRewriteOversize: Counter<'mode' | 'action'> =
+  (metricsRegistry.getSingleMetric(TUNNEL_HTTP_REWRITE_OVERSIZE_METRIC) as Counter<'mode' | 'action'> | undefined)
+  ?? new Counter({
+    name: TUNNEL_HTTP_REWRITE_OVERSIZE_METRIC,
+    help: 'Network Proxy HTML/CSS bodies above the rewrite size bound, by mode and action (passthrough|refuse)',
+    labelNames: ['mode', 'action'] as const,
+    registers: [metricsRegistry],
+  });
+
+for (const mode of TUNNEL_HTTP_MODES) {
+  for (const action of TUNNEL_HTTP_REWRITE_OVERSIZE_ACTIONS) tunnelHttpRewriteOversize.inc({ mode, action }, 0);
+}
+
+export function recordTunnelRewriteOversize(mode: TunnelHttpMode, action: TunnelHttpRewriteOversizeAction): void {
+  tunnelHttpRewriteOversize.inc({ mode, action });
 }

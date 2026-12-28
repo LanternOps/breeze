@@ -18,7 +18,7 @@ export function defaultTicketTypeForSource(
   opts: { plannedWork?: boolean } = {}
 ): TicketType {
   if (opts.plannedWork) return 'service_request';
-  // portal | email | alert | manual | api | ai: intake cannot tell an outage
+  // portal | email | alert | manual | api | ai | assist: intake cannot tell an outage
   // from a request without NLP (out of scope), so the honest default is the
   // reactive one. A later `default_ticket_type` on intake forms / catalog
   // items plugs in at the caller, as an explicit type.

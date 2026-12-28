@@ -126,7 +126,7 @@ func TestShipperHoldsTheBatchThatMeetsTheFirstParkedRefusal(t *testing.T) {
 	f := newSeamFixture(t, true, 0)
 	var assigned atomic.Bool
 	var requests atomic.Int32
-	var delivered atomic.Int32
+	delivered := make(chan int, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		if !assigned.Load() {
@@ -147,7 +147,10 @@ func TestShipperHoldsTheBatchThatMeetsTheFirstParkedRefusal(t *testing.T) {
 			t.Errorf("decode: %v", err)
 			return
 		}
-		delivered.Add(int32(len(body.Logs)))
+		select {
+		case delivered <- len(body.Logs):
+		case <-r.Context().Done():
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
@@ -168,8 +171,13 @@ func TestShipperHoldsTheBatchThatMeetsTheFirstParkedRefusal(t *testing.T) {
 		s.Enqueue(e)
 	}
 	waitFor(t, "entries pulled into the batch", func() bool { return len(s.buffer) == 0 })
+	entered := st.Changed()
 	fireTick(t, f)
-	waitFor(t, "the refused request parks the device", st.Parked)
+	select {
+	case <-entered:
+	case <-time.After(hangGuard):
+		t.Fatal("timed out waiting for the refused request to park the device")
+	}
 	// Held from then on: further ticks send nothing.
 	fireTick(t, f)
 	fireTick(t, f)
@@ -183,8 +191,49 @@ func TestShipperHoldsTheBatchThatMeetsTheFirstParkedRefusal(t *testing.T) {
 	assigned.Store(true)
 	st.ObserveBeat(true)
 	st.ObserveBeat(false)
-	waitFor(t, "the refused entries ship on assignment", func() bool { return delivered.Load() == 3 })
+	select {
+	case got := <-delivered:
+		if got != 3 {
+			t.Fatalf("delivered on assignment = %d entries, want 3", got)
+		}
+	case <-time.After(hangGuard):
+		t.Fatal("timed out waiting for the refused entries to ship on assignment")
+	}
 	if got := s.DroppedLogCount(); got != 0 {
 		t.Fatalf("dropped = %d, want 0", got)
+	}
+}
+
+func TestShipperKeepsRefusedChunkWhenInputBufferIsFull(t *testing.T) {
+	st := parked.New()
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 2 {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"device_pending_assignment"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := NewShipper(ShipperConfig{
+		ServerURL:  func() string { return srv.URL },
+		AgentID:    "test-agent",
+		AuthToken:  testToken("tok"),
+		HTTPClient: parked.WrapClient(srv.Client(), st),
+		Parked:     st,
+	})
+	for _, e := range makeEntries(cap(s.buffer)) {
+		s.Enqueue(e)
+	}
+	batch := makeEntries(maxEntriesPerShipRequest + 1)
+	want := batch[maxEntriesPerShipRequest].Message
+	held := s.shipHeld(batch)
+	if got, wantDepth := s.HealthSnapshot().QueueDepth, len(s.buffer)+1; got != wantDepth {
+		t.Fatalf("depth with one refused entry = %d, want %d", got, wantDepth)
+	}
+	if len(held) != 1 || held[0].Message != want {
+		t.Fatalf("held = %v, want only %q", held, want)
+	}
+	if got := s.DroppedLogCount(); got != 0 {
+		t.Fatalf("dropped = %d, want the refused chunk held for assignment", got)
 	}
 }

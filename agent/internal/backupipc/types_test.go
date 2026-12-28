@@ -201,3 +201,26 @@ func TestClampVerifyCommandTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestSeedStopGrace(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, payload string
+		want                   time.Duration
+	}{
+		{"ordinary", CommandBackupRun, `{}`, 0},
+		{"null", CommandBackupRun, `{"seed":null}`, 0},
+		{"invalid", CommandBackupRun, `{"seed":`, 0},
+		{"another workload", CommandMSSQLBackup, `{"seed":{}}`, 0},
+		{"first seed", CommandBackupRun, `{"seed":{"seriesId":null,"stopPublishSeconds":60}}`, time.Minute},
+		{"lower bound", CommandBackupRun, `{"seed":{}}`, time.Second},
+		{"upper bound", CommandBackupRun, `{"seed":{"stopPublishSeconds":901}}`, 15 * time.Minute},
+		{"auto slice", CommandBackupRun, `{"seed":{"autoSlice":true,"stopPublishSeconds":900}}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := BackupCommandRequest{CommandType: tc.command, Payload: []byte(tc.payload)}
+			if got := req.SeedStopGrace(); got != tc.want {
+				t.Fatalf("stop grace = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

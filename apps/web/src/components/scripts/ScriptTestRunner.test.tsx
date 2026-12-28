@@ -2,7 +2,9 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ScriptTestRunner from './ScriptTestRunner';
 
-const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
+const { fetchWithAuthMock, showToastMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn(), showToastMock: vi.fn() }));
+
+vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 // The live session list (GET /devices/:id/sessions/live) needs devices:execute
@@ -45,6 +47,48 @@ describe('ScriptTestRunner', () => {
   // in milliseconds of wall clock instead of minutes — the deadline path is
   // untestable with real timers.
   const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  describe('no answer to the start', () => {
+    const runs = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).endsWith('/execute')).length;
+    const start = async (isDirty = false) => {
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice, { ...onlineDevice, id: 'other', hostname: 'other-box' }] });
+        if (url === `/scripts/${SCRIPT_ID}/execute`) throw new TypeError('Failed to fetch');
+        return jsonResponse({}, 404);
+      });
+      const props = { scriptId: SCRIPT_ID, osTypes: ['windows' as const], onSaveChanges: async () => true };
+      const view = render(<ScriptTestRunner {...props} isDirty={isDirty} />);
+      await screen.findByText('test-box');
+      fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+      fireEvent.click(screen.getByTestId('test-run-button'));
+      return (dirty: boolean) => view.rerender(<ScriptTestRunner {...props} isDirty={dirty} />);
+    };
+
+    it('says that the outcome is not known, with a link to the runs, and keeps Run inactive', async () => {
+      await start();
+      expect(await screen.findByTestId('test-run-not-known')).toHaveTextContent('it is not known whether the script was queued');
+      expect(showToastMock).toHaveBeenCalledTimes(1);
+      expect(showToastMock.mock.calls[0]![0]).toMatchObject({ type: 'warning', action: { label: 'Open the list of runs' } });
+      expect(screen.getByTestId('test-run-button')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('test-run-button'));
+      expect(runs()).toBe(1);
+    });
+
+    it('offers Run again for another device', async () => {
+      await start();
+      await screen.findByTestId('test-run-not-known');
+      fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: 'other' } });
+      expect(screen.getByTestId('test-run-button')).toBeEnabled();
+      expect(screen.queryByTestId('test-run-not-known')).toBeNull();
+    });
+
+    it('offers Run again after the script was edited', async () => {
+      const edit = await start();
+      await screen.findByTestId('test-run-not-known');
+      edit(true);
+      await waitFor(() => expect(screen.getByTestId('test-run-button')).toBeEnabled());
+    });
+  });
 
   it('gives the test device select a real accessible name (#7156)', async () => {
     render(
@@ -927,6 +971,54 @@ describe('ScriptTestRunner — run context (#4888)', () => {
 
     await waitFor(() => expect(postBodies()).toHaveLength(1));
     expect(postBodies()[0]).toMatchObject({ runAs: 'user', targetSessionId: 3 });
+  });
+
+  it('offers a session target for a script saved to run as the user, and names that identity with it', async () => {
+    mockRun(ON_DEMAND_DEVICE);
+    render(
+      <ScriptTestRunner
+        scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false}
+        onSaveChanges={async () => true} scriptRunAs="user"
+      />
+    );
+    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
+    expect(screen.getByTestId('test-run-context')).toHaveValue('');
+    fireEvent.change(screen.getByTestId('test-run-session-target'), { target: { value: '3' } });
+    fireEvent.click(screen.getByTestId('test-run-button'));
+
+    await waitFor(() => expect(postBodies()).toHaveLength(1));
+    expect(postBodies()[0]).toMatchObject({ runAs: 'user', targetSessionId: 3 });
+  });
+
+  it.each(['user', ''])('a session chosen for one device is not sent to another one (run as "%s")', async (choice) => {
+    const OTHER_ID = '99999999-9999-4999-8999-999999999999';
+    mockRun(ON_DEMAND_DEVICE);
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url.startsWith('/devices') && !url.endsWith('/sessions/live')
+        ? jsonResponse({ data: [ON_DEMAND_DEVICE, { ...ON_DEMAND_DEVICE, id: OTHER_ID, hostname: 'other-box' }] })
+        : answer(url, init)));
+    render(
+      <ScriptTestRunner
+        scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false}
+        onSaveChanges={async () => true} scriptRunAs="user"
+      />
+    );
+    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    if (choice) fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: choice } });
+    await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('test-run-session-target'), { target: { value: '3' } });
+
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: OTHER_ID } });
+    await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
+    expect(screen.getByTestId('test-run-session-target')).toHaveValue('');
+    fireEvent.click(screen.getByTestId('test-run-button'));
+    await waitFor(() => expect(postBodies()).toHaveLength(1));
+    expect(postBodies()[0]).toMatchObject({ deviceIds: [OTHER_ID] });
+    expect(postBodies()[0]).not.toHaveProperty('targetSessionId');
   });
 
   // #13072: the console at the Windows sign-in screen is listed for the desktop

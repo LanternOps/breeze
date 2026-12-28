@@ -4,12 +4,15 @@ description: Connect Huntress, SentinelOne and (API only) Bitdefender GravityZon
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 <Aside type="caution">
-  The EDR UI — the `/security/edr` fleet page, the Security-tab EDR panel on device pages (including the isolate, release and scan actions and their history), the Security dashboard summary and coverage panel, and the push switch on a connection — is hidden by default. It is surfaced only when the web image is built with the environment variable `PUBLIC_ENABLE_EDR_INTEGRATIONS=true`; the published web image does not set it. This is a **build-time web flag**: the value is baked into the web bundle at image-build time and cannot be toggled at runtime via `.env`. The API sync jobs and all EDR endpoints operate regardless of this flag, and security-agent coverage on the **Software → Policies** compliance view needs no flag (see [Deploy from a configuration policy](#deploy-from-a-configuration-policy)).
+  The EDR UI — the `/security/edr` fleet page, the Security-tab EDR panel on device pages (including the isolate, release and scan actions and their history), the Security dashboard summary and coverage panel, and the push switch on a connection — is hidden by default. It is surfaced only when the web image is built with the environment variable `PUBLIC_ENABLE_EDR_INTEGRATIONS=true`; the published web image does not set it. This is a **build-time web flag**: the value is baked into the web bundle at image-build time and cannot be toggled at runtime via `.env`. The API sync jobs and all EDR endpoints operate regardless of this flag, and security-agent coverage on the **Fleet → Software Policies** compliance view needs no flag (see [Deploy from a configuration policy](#deploy-from-a-configuration-policy)).
 </Aside>
 
 Breeze integrates with leading Endpoint Detection and Response (EDR) platforms to give you a unified view of endpoint security across your managed fleet. Instead of switching between your RMM and EDR consoles, you can view threat data, agent coverage, and incident details directly in Breeze.
+
+<BetaNote feature="edr_framework" detail="This applies to providers that connect through the EDR provider framework." />
 
 Other EDR products (starting with Bitdefender GravityZone) connect through the [EDR provider framework](/features/edr-provider-framework/) instead.
 
@@ -44,10 +47,10 @@ The Huntress integration syncs agent inventory and incident reports from your Hu
 ### Setting Up Huntress
 
 <Steps>
-1. Set your scope selector to **All orgs**, then navigate to **Integrations**, open the **Security** tab, and select **Huntress**. Huntress is configured once for the whole partner.
+1. Set your scope selector to **All orgs**, then navigate to **Settings → Integrations**, open the **Security** tab, and select **Huntress**. Huntress is configured once for the whole partner.
 2. Provide a **name** for the integration (e.g., "Production Huntress").
 3. Enter your **Huntress API Key** and **API Secret** as shown in the Huntress portal. Paste each value into its own field — do not paste a Base64-encoded combination of the two; Breeze formats the API request automatically. Both values are encrypted at rest using AES before being stored.
-4. Enter your **Deployment Account Key**. This key is found on the Huntress agent-download page in your Huntress portal and is required to enable one-click Huntress deployment from Breeze's **Software → Deployment** catalog.
+4. Enter your **Deployment Account Key**. This key is found on the Huntress agent-download page in your Huntress portal and is required to enable one-click Huntress deployment from Breeze's **Fleet → Software** catalog.
 5. Optionally provide your **Huntress account ID**. (A custom API base URL can be set via the Breeze API; the default is `https://api.huntress.io/v1`.)
 6. Optionally provide a **webhook secret** for signature verification on incoming webhook payloads.
 7. Click **Save & Connect**. An initial sync is automatically scheduled.
@@ -67,7 +70,7 @@ Huntress can push event notifications to Breeze in real time via webhooks.
 
 #### Getting the webhook URL and secret from Breeze
 
-You no longer need to hand-build the webhook URL. With your scope set to **All orgs**, open **Integrations > Security > Huntress**. Once the integration is connected, the **Inbound webhook** section shows:
+You no longer need to hand-build the webhook URL. With your scope set to **All orgs**, open **Settings > Integrations > Security > Huntress**. Once the integration is connected, the **Inbound webhook** section shows:
 
 <Steps>
 1. The exact, region-correct **Webhook URL** to paste into Huntress, with a **Copy** button. The URL includes an `integrationId` query parameter that tells Breeze which partner the events belong to — keep it in the URL.
@@ -115,7 +118,7 @@ If multiple active integrations match the same account and no explicit integrati
 Because the Huntress integration is partner-scoped, Breeze discovers the organizations in your Huntress account during each sync and lets you map each one to a Breeze organization. Mapping an organization attributes its agents and incidents to the correct customer, so organization users only see their own data.
 
 <Steps>
-1. With your scope selector set to **All orgs**, open **Integrations > Security > Huntress** and find the **Organization mapping** section.
+1. With your scope selector set to **All orgs**, open **Settings > Integrations > Security > Huntress** and find the **Organization mapping** section.
 2. Review the list of Huntress organizations discovered during sync, each shown with its agent and incident counts.
 3. For each Huntress organization, select the Breeze organization it should map to.
 4. The mapping saves immediately. Agents and incidents from that Huntress organization are attributed to the selected Breeze organization.
@@ -193,7 +196,7 @@ The SentinelOne integration provides deeper operational capabilities beyond data
 ### Setting Up SentinelOne
 
 <Steps>
-1. Set your scope selector to **All orgs**, then navigate to **Integrations**, open the **Security** tab, and select **SentinelOne**. SentinelOne is configured once for the whole partner.
+1. Set your scope selector to **All orgs**, then navigate to **Settings → Integrations**, open the **Security** tab, and select **SentinelOne**. SentinelOne is configured once for the whole partner.
 2. Provide a **name** for the integration.
 3. Enter your **SentinelOne management console URL** (e.g., `https://usea1.sentinelone.net`).
 4. Enter your **SentinelOne API token**. This is encrypted at rest before being stored.
@@ -269,7 +272,7 @@ The following SentinelOne operations require MFA verification before they can be
 SentinelOne organizes agents into "Sites." Breeze lets you map SentinelOne sites to Breeze organizations, enabling multi-tenant EDR management from a single SentinelOne console.
 
 <Steps>
-1. With your scope selector set to **All orgs**, open **Integrations > Security > SentinelOne** and find the **Site mapping** section.
+1. With your scope selector set to **All orgs**, open **Settings > Integrations > Security > SentinelOne** and find the **Site mapping** section.
 2. Review the list of discovered SentinelOne sites, each shown with its agent count.
 3. For each SentinelOne site, select the Breeze organization it should map to. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned.
 4. The mapping saves immediately.
@@ -370,19 +373,19 @@ Once a company is mapped, Breeze syncs in the background: endpoint inventory hou
 
 ## Promote to Incident
 
-From the `/security/edr` fleet page or from a device's **Security** tab, you can escalate a Huntress incident or a SentinelOne threat directly into a tracked Breeze incident. Click **Promote to incident** on the item, confirm the pre-filled title and severity (mapped from the EDR severity level), and Breeze creates the incident and navigates you to it. The promotion records the source (Huntress or SentinelOne), the original title, any affected device, and the detection time as the incident's detected-at timestamp.
+From the `/security/edr` fleet page or from a device's **Security** tab, you can escalate a Huntress incident or a SentinelOne threat directly into a tracked Breeze incident. Click **Promote to incident** on the item. Breeze names the device and the threat and asks you to confirm; it then creates the incident, with a severity mapped from the EDR severity level, and links to it. The promotion records the source (Huntress or SentinelOne), the original title, any affected device, and the detection time as the incident's detected-at timestamp.
 
-Promotion uses the standard `POST /incidents` endpoint and follows normal incident-creation permissions.
+Promotion uses the standard `POST /incidents` endpoint and follows normal incident-creation permissions. Users without them do not see the action.
 
 ---
 
 ## Deploying EDR Agents
 
-Once a Huntress or SentinelOne integration is connected, both vendors appear as built-in deployment packages under **Software → Deployment**. Until then, partner users see each one listed under **Built-in packages** on the software catalog with a **Connect in Integrations** link. You can push the EDR agent to any managed device — or group of devices — with a single click, without leaving Breeze.
+Once a Huntress or SentinelOne integration is connected, both vendors appear as built-in deployment packages under **Fleet → Software → Catalog**. Until then, partner users see each one listed under **Built-in packages** on the software catalog with a **Connect in Integrations** link. You can push the EDR agent to any managed device — or group of devices — with a single click, without leaving Breeze.
 
 ### Huntress
 
-Huntress deployment is fully built in: no binary upload is required. Breeze uses the **Deployment Account Key** you entered during integration setup to generate and deliver the Huntress installer to the target device. Simply navigate to **Software → Deployment**, select **Huntress** from the catalog, choose your target devices, and click **Deploy**.
+Huntress deployment is fully built in: no binary upload is required. Breeze uses the **Deployment Account Key** you entered during integration setup to generate and deliver the Huntress installer to the target device. Simply navigate to **Fleet → Software → Catalog**, select **Huntress** from the catalog, choose your target devices, and click **Deploy**.
 
 ### SentinelOne
 
@@ -390,7 +393,7 @@ SentinelOne deployment requires a one-time setup step: upload the SentinelOne MS
 
 <Steps>
 1. Download the SentinelOne Windows MSI from your SentinelOne management console.
-2. Navigate to **Software → Deployment** in Breeze and open the **SentinelOne** catalog entry.
+2. Navigate to **Fleet → Software → Catalog** in Breeze and open the **SentinelOne** catalog entry.
 3. On its **Versions** tab, upload the MSI using the **Upload package** option. Leave the install arguments blank to use the package's own template, `SITE_TOKEN={s1_site_token} /q /NORESTART`.
 4. Select your target devices and click **Deploy**.
 </Steps>
@@ -413,7 +416,7 @@ Both Huntress and SentinelOne deployment packages can also be driven through [Au
 
 ### Deploy from a configuration policy
 
-From v0.124.0 you can keep the agent installed across a whole scope instead of pushing it device by device. Open a configuration policy, switch **Deploy Huntress** or **Deploy SentinelOne** on in its **Security Agents** tab, and assign the policy — it can be partner-wide. Every in-scope Windows device whose organization is mapped in that vendor's integration gets the agent with that organization's own keys (Huntress organization keys, SentinelOne site tokens); unmapped organizations are skipped and read **Not applicable**, with no failed deployments. Breeze generates a read-only managed software policy for the rollout and evaluates coverage per device — **Covered**, **Gap**, **Vendor only**, **Vendor offline**, **Mismatched org**, **Not applicable** or **Pending** — on the **Software → Policies** compliance view. A device that falls into **Gap** raises a medium alert.
+From v0.124.0 you can keep the agent installed across a whole scope instead of pushing it device by device. Open a configuration policy, switch **Deploy Huntress** or **Deploy SentinelOne** on in its **Security Agents** tab, and assign the policy — it can be partner-wide. Every in-scope Windows device whose organization is mapped in that vendor's integration gets the agent with that organization's own keys (Huntress organization keys, SentinelOne site tokens); unmapped organizations are skipped and read **Not applicable**, with no failed deployments. Breeze generates a read-only managed software policy for the rollout and evaluates coverage per device — **Covered**, **Gap**, **Vendor only**, **Vendor offline**, **Mismatched org**, **Not applicable** or **Pending** — on the **Fleet → Software Policies** compliance view. A device that falls into **Gap** raises a medium alert.
 
 SentinelOne needs the built-in SentinelOne package to have a Windows MSI as its latest version, with install arguments that include `SITE_TOKEN={s1_site_token}`; otherwise the policy save is refused with a link to the package's **Versions** tab. If that installer later goes away (the latest version is removed or changed so it is no longer a deployable MSI), nothing is installed and every reached Windows device that does not have SentinelOne yet reads **Not applicable · Installer not uploaded** (devices already running it keep their coverage state), with an **Upload the installer** link to that **Versions** tab. An organization with no SentinelOne site mapping reads **Organization not mapped to the vendor**. Endpoints the SentinelOne console stops returning are marked absent at the next sync and drop out of coverage. Turning a vendor off stops enforcement but never uninstalls the agent. Control D and NextDNS are DNS-filtering vendors configured through the same Security Agents policy (coming soon; see [DNS filtering vendors](/features/configuration-policies/#dns-filtering-vendors)). See [Security Agents](/features/configuration-policies/#security-agents) and [Managed security agent policies](/features/software-policies/#managed-security-agent-policies).
 
@@ -457,7 +460,7 @@ Sync jobs are processed through a background queue. If a sync fails (for example
 
 ## Disconnecting SentinelOne or Huntress
 
-A partner admin can disconnect either integration with **Disconnect** on its tab in **Integrations**. It needs the same access as connecting: partner scope with access to all organizations, `orgs:write`, and MFA. Organization-scoped users cannot disconnect it.
+A partner admin can disconnect either integration with **Disconnect** on its tab in **Settings → Integrations**. It needs the same access as connecting: partner scope with access to all organizations, `orgs:write`, and MFA. Organization-scoped users cannot disconnect it.
 
 Disconnecting stops the integration and deletes its stored secrets:
 
@@ -530,7 +533,7 @@ Mounted at `/api/v1/edr`. Connection, test, sync and mapping changes need partne
 
 ## Automation Events
 
-Both integrations emit platform events that can trigger [automations](/features/automations/) and outbound webhooks. Select these event types in the automation builder (**Automations > Create > Event** trigger) to react to security activity — for example, creating a ticket when a critical incident is reported, or notifying the on-call channel when an endpoint is isolated.
+Both integrations emit platform events that can trigger [automations](/features/automations/) and outbound webhooks. Select these event types in the automation builder (**Fleet → Automations > Create > Event** trigger) to react to security activity — for example, creating a ticket when a critical incident is reported, or notifying the on-call channel when an endpoint is isolated.
 
 | Event type | Fires when |
 |------------|------------|

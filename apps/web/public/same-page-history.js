@@ -14,7 +14,10 @@
   // stop it. This classic script runs while the document is parsed, before
   // the router module, so its listener runs first. An island registers a
   // claim (lib/samePageHistory.ts); a claim that returns true has handled the
-  // step, and the router and every later listener never see it.
+  // step, and the router and every later listener never see it. Claims are
+  // asked in the order they were made; one made with `first` goes ahead of
+  // them (the question about unsaved work, lib/unsavedWork.ts: a step that is
+  // taken back must reach no other claim, and neither must the way back).
   //
   // Loaded by every layout that renders <ClientRouter />: the router is
   // installed by the first page a session loads (often /login, which then
@@ -23,8 +26,9 @@
   if (window.__breezeSamePageHistory) return;
   var claims = [];
   window.__breezeSamePageHistory = {
-    claim: function (fn) {
-      claims.push(fn);
+    claim: function (fn, options) {
+      if (options && options.first) claims.unshift(fn);
+      else claims.push(fn);
       return function () {
         var index = claims.indexOf(fn);
         if (index >= 0) claims.splice(index, 1);

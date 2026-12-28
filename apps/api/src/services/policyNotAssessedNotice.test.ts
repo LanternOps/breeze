@@ -131,7 +131,7 @@ describe('policy.not_assessed → owner notice', () => {
       orgId: ORG_ID,
       type: 'system',
       priority: 'high',
-      link: `/policies/${POLICY_ID}`,
+      link: '/configuration-policies',
       metadata: expect.objectContaining({ event: 'policy.not_assessed', reason: 'probe_cap', ownerScope: 'partner', policyId: POLICY_ID }),
     });
     expect(notice.title).toContain('Partner baseline');

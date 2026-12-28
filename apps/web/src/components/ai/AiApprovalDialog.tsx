@@ -21,18 +21,21 @@ import { navigateTo } from "@/lib/navigation";
 import { useRunContextLabel } from "../common/RunContext";
 import ScriptProposalApprovalCard from "./ScriptProposalApprovalCard";
 import ApprovalContentPreview from "./ApprovalContentPreview";
-import type { AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
+import ApprovalParameters from "./ApprovalParameters";
+import ApprovalAskReason from "./ApprovalAskReason";
+import ApprovalDeviceList from "../approvals/ApprovalDeviceList";
+import type { AiApprovalAskReason, AiApprovalDeviceList, AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
 import { useStableT } from '@/lib/i18n/useStableT';
 import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
+import { ApprovalReauthEntry } from "../approvals/ApprovalReauthField";
+import { useApprovalReauth } from "../approvals/useApprovalReauth";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 
 // Fallback only: the product default (also `AI_APPROVAL_TIMEOUT_DEFAULT_MINUTES`
 // in @breeze/shared) for an approval card whose server didn't send
 // `approvalWindowMs` yet (#6475 — older API build). Plan approvals use their
 // own separate 10-min timeout.
 const AUTO_DENY_MS = 5 * 60 * 1000;
-
-/** Keys that are internal identifiers — not useful to show the user */
-const HIDDEN_INPUT_KEYS = new Set(["deviceId", "orgId", "siteId", "sessionId"]);
 
 interface ActiveSessionInfo {
   username: string;
@@ -60,6 +63,12 @@ interface AiApprovalDialogProps {
    * subject, who a public reply emails, and the reply itself.
    */
   ticketContext?: AiApprovalTicketContext;
+  /**
+   * #14795: the devices an assistant software removal is pinned to, named by
+   * the server under the viewer's access (the rest counted), so the card lists
+   * them instead of leaving only raw ids in the collapsed parameters.
+   */
+  deviceList?: AiApprovalDeviceList;
   onApprove: () => void;
   onReject: () => void;
   /**
@@ -125,6 +134,8 @@ interface AiApprovalDialogProps {
   scriptRunContext?: AiScriptRunContext | null;
   /** W06: the call conflicts with a remembered standing instruction; shown as a red banner above the description. */
   standingInstructionConflict?: AiStandingInstructionConflict;
+  /** #11990: why a person is asked, decided by the server; shown as one line under the description. */
+  askReason?: AiApprovalAskReason;
   /** Called after a successful inline decide so the parent clears pendingApproval. */
   onIntentDecided?: () => void;
   /**
@@ -190,14 +201,6 @@ export function RunContextRow({ ctx }: { ctx: AiScriptRunContext }) {
       </span>
     </div>
   );
-}
-
-function filterInput(input: Record<string, unknown>): Record<string, unknown> {
-  const filtered: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(input)) {
-    if (!HIDDEN_INPUT_KEYS.has(k)) filtered[k] = v;
-  }
-  return filtered;
 }
 
 function formatIdle(minutes: number, justNow: string): string {
@@ -300,6 +303,7 @@ export default function AiApprovalDialog({
   input,
   deviceContext,
   ticketContext,
+  deviceList,
   onApprove,
   onReject,
   intentBacked,
@@ -310,6 +314,7 @@ export default function AiApprovalDialog({
   approvalExpiresAt,
   scriptRunContext,
   standingInstructionConflict,
+  askReason,
   onIntentDecided,
   resolution,
   policyRefusal,
@@ -336,6 +341,9 @@ export default function AiApprovalDialog({
   >("idle");
   const [decidedAs, setDecidedAs] = useState<"approve" | "deny" | null>(null);
   const [intentError, setIntentError] = useState<string | null>(null);
+  // #13279: the critical (L4) re-auth, asked for once the server answers an
+  // approve with `reauth_required` (this card is not told the risk tier).
+  const reauth = useApprovalReauth();
 
   const canSelfDecide = Boolean(intentBacked && selfApprovalRequestId);
   // #9534: whether Approve runs a WebAuthn ceremony up front — the same rule
@@ -359,6 +367,20 @@ export default function AiApprovalDialog({
     decideStateRef.current = intentDecideState;
   }, [intentDecideState]);
 
+  // #13279: a card that can no longer be approved here (decided, unusable,
+  // no approver device, or ended elsewhere) drops any typed re-auth — the
+  // field is gone, so the secret must not stay in memory behind it.
+  const { forget: forgetReauth } = reauth;
+  const approveClosed =
+    Boolean(resolution) ||
+    intentDecideState === "decided" ||
+    intentDecideState === "unavailable" ||
+    intentDecideState === "needs_device";
+  useEffect(() => {
+    if (approveClosed && selfApprovalRequestId) forgetReauth(selfApprovalRequestId);
+    // `forgetReauth` is a fresh closure each render; the closed state is the input.
+  }, [approveClosed, selfApprovalRequestId]);
+
   const handleIntentDecision = async (
     decision: "approve" | "deny",
     opts?: { acknowledgedPatterns?: string[] },
@@ -375,15 +397,26 @@ export default function AiApprovalDialog({
     )
       return;
     if (decision === "approve" && intentDecideState === "needs_device") return;
+    const approvalId = selfApprovalRequestId;
+    // #13279: once the server has asked for the critical re-auth, an approve
+    // waits for it (the proposal card's own Approve cannot be disabled).
+    if (decision === "approve" && !reauth.ready(approvalId)) {
+      setIntentError(reauth.message("reauthRequired"));
+      return;
+    }
     const priorState = intentDecideState;
     setIntentDecideState("deciding");
     setIntentError(null);
+    // Taken (and cleared) for this one approve; a deny never carries it.
+    const secret = decision === "approve" ? reauth.take(approvalId) : undefined;
+    let secretSent = false;
     // Topology M4-D3: a fresh-factor tool's APPROVE must carry a WebAuthn
     // assertion made for this decision (no proofless attempt, no reused grant).
     const freshFactor = decision === "approve" && FRESH_APPROVER_FACTOR_TOOLS.has(toolName);
     const decideOpts = {
       ...(opts?.acknowledgedPatterns ? { acknowledgedPatterns: opts.acknowledgedPatterns } : {}),
       ...(freshFactor ? { freshFactor: true } : {}),
+      ...(decision === "approve" ? reauth.decideOpts(secret, () => { secretSent = true; }) : {}),
     };
     try {
       const outcome = await decideIntentApproval(
@@ -391,12 +424,12 @@ export default function AiApprovalDialog({
         decision,
         undefined,
         approvalScope,
-        // Only ever passed for a proposal-backed run's Approve or a
-        // fresh-factor approve — omitted entirely (not even as `undefined`)
-        // so a plain intent decide keeps calling with its original 4 arguments.
+        // Every approve passes options (at least its `reauth_required`
+        // copy); a deny passes none, so it keeps its original 4 arguments.
         ...(Object.keys(decideOpts).length ? [decideOpts] : []),
       );
       if (outcome === "needs_device") {
+        // Approve is gone in this state; the effect above drops the secret.
         setIntentDecideState("needs_device");
         return;
       }
@@ -404,6 +437,7 @@ export default function AiApprovalDialog({
       // (e.g. a synced passkey or a reused grant fell short). Retryable: keep
       // Approve on screen for another scan.
       if (outcome === "fresh_factor_required") {
+        reauth.keepUnsent(approvalId, secret, secretSent);
         setIntentError(t("aiApprovalDialog.freshFactorRequired"));
         setIntentDecideState("idle");
         return;
@@ -416,6 +450,7 @@ export default function AiApprovalDialog({
       // 409/410 the intent is still pending — it now waits on somebody else —
       // and clearing it would unmount the card before this line is read.
       if (outcome === "not_sole_approver") {
+        reauth.forget(approvalId);
         setIntentError(t("aiApprovalDialog.notSoleApprover"));
         setIntentDecideState("unavailable");
         return;
@@ -424,6 +459,7 @@ export default function AiApprovalDialog({
       // (already toasted as an error with the reason). Terminal, and never
       // shown as "approved".
       if (outcome === "refused") {
+        reauth.forget(approvalId);
         setIntentError(t("aiApprovalDialog.refusedToast"));
         setIntentDecideState("unavailable");
         onIntentDecided?.();
@@ -433,6 +469,7 @@ export default function AiApprovalDialog({
       // but don't depend on that — settle into a decided state so the button
       // never sits frozen on "Waiting for verification…" if the clear lags.
       // Still non-idle, so the double-submit guard above holds.
+      reauth.forget(approvalId);
       setDecidedAs(decision);
       setIntentDecideState("decided");
       onIntentDecided?.();
@@ -454,8 +491,19 @@ export default function AiApprovalDialog({
         else if (token === "digest_mismatch")
           setIntentError(t("aiApprovalDialog.contentChanged"));
         else setIntentError(t("aiApprovalDialog.alreadyDecided"));
+        reauth.forget(approvalId);
         setIntentDecideState("unavailable");
         onIntentDecided?.();
+        return;
+      }
+      // #13279: the critical re-auth's own failures — asked for, or the
+      // password/code refused, throttled or uncheckable — in the inbox's copy.
+      // Retryable: the card stays on its field with the secret cleared (put
+      // back only when no POST carried it).
+      const reauthKind = reauth.failure(approvalId, err, secret, secretSent);
+      if (reauthKind) {
+        setIntentError(reauth.message(reauthKind));
+        setIntentDecideState("idle");
         return;
       }
       // Never surface err.message: a failed WebAuthn ceremony throws a
@@ -537,8 +585,6 @@ export default function AiApprovalDialog({
   const countdown = `${minutes}:${seconds.toString().padStart(2, "0")}`;
   const progressPct = (remainingMs / windowMs) * 100;
 
-  const visibleInput = filterInput(input);
-  const hasVisibleInput = Object.keys(visibleInput).length > 0;
   // W03 (#5612): a proposal-backed run_script carries only a proposal id and
   // a device list in `input` — spec §2.1 names that raw JSON dump as the
   // defect being fixed, since the approver never sees the code or the
@@ -627,6 +673,7 @@ export default function AiApprovalDialog({
       <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
         {description}
       </p>
+      <ApprovalAskReason reason={askReason} testId={`${testIdPrefix}-ask-reason`} />
 
       {intentBacked && !canSelfDecide && !resolution && (
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -668,6 +715,7 @@ export default function AiApprovalDialog({
           <p>{t("aiApprovalDialog.policyRefused")}</p>
           <a
             href={approvalsPageHref(policyRefusal.approvalRequestId)}
+            onClick={(event) => claimSamePageHashClick(event)}
             data-testid={`${testIdPrefix}-open-approvals`}
             className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
           >
@@ -685,6 +733,10 @@ export default function AiApprovalDialog({
           collapsed parameters below. */}
       <ApprovalContentPreview toolName={toolName} input={input} ticketContext={ticketContext} />
 
+      {deviceList && (
+        <ApprovalDeviceList list={deviceList} testId={`${testIdPrefix}-device-list`} className="mt-2 text-xs" />
+      )}
+
       {proposalId ? (
         <ScriptProposalApprovalCard
           proposalId={proposalId}
@@ -698,16 +750,7 @@ export default function AiApprovalDialog({
           onChanged={onIntentDecided}
         />
       ) : (
-        hasVisibleInput && (
-          <details className="mt-2 group">
-            <summary className="cursor-pointer text-xs text-gray-500 hover:text-gray-400 select-none">
-              {t("aiApprovalDialog.showParameters")}
-            </summary>
-            <pre className="mt-1 max-h-24 overflow-auto rounded bg-gray-100 px-3 py-2 text-xs text-gray-500 dark:bg-gray-900 dark:text-gray-400">
-              {JSON.stringify(visibleInput, null, 2)}
-            </pre>
-          </details>
-        )
+        <ApprovalParameters input={input} className="mt-2" />
       )}
 
       {/* Legacy (non-intent) Tier-2 path — unchanged, but suppressed for a
@@ -756,6 +799,18 @@ export default function AiApprovalDialog({
           Suppressed for a proposal-backed run: the card's own Approve/Deny
           buttons call handleIntentDecision directly (see onApprove/onReject
           above), so this row would otherwise duplicate them. */}
+      {/* #13279: the critical re-auth, once the server has asked for it. Shown
+          for a proposal-backed run too: its card's Approve sends it. */}
+      {canSelfDecide &&
+        selfApprovalRequestId &&
+        reauth.required(selfApprovalRequestId) &&
+        !resolution &&
+        (intentDecideState === "idle" || intentDecideState === "deciding") && (
+        <ApprovalReauthEntry
+          {...reauth.entryProps(selfApprovalRequestId, intentDecideState === "deciding", () => setIntentError(null))}
+        />
+      )}
+
       {canSelfDecide &&
         !proposalId &&
         !resolution &&
@@ -766,7 +821,10 @@ export default function AiApprovalDialog({
             <button
               type="button"
               data-testid={`${testIdPrefix}-approve`}
-              disabled={intentDecideState === "deciding"}
+              disabled={
+                intentDecideState === "deciding" ||
+                (selfApprovalRequestId !== undefined && !reauth.ready(selfApprovalRequestId))
+              }
               onClick={() => handleIntentDecision("approve")}
               className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-green-500 disabled:opacity-50"
             >

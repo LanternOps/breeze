@@ -71,7 +71,7 @@ describe('helper feature link create default (OD-11)', () => {
 
   it('does not add enabled to other feature types', async () => {
     const stored = insertingTx();
-    await addFeatureLink('policy-1', 'pam', null, {});
+    await addFeatureLink('policy-1', 'pam', null, {}, undefined, undefined, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
     expect(stored.inline).not.toHaveProperty('enabled');
   });
 
@@ -84,9 +84,11 @@ describe('helper feature link create default (OD-11)', () => {
         const chain: any = {};
         chain.from = vi.fn(() => chain);
         chain.where = vi.fn(() => chain);
-        chain.limit = vi.fn(() => Promise.resolve([
+        const rows = [
           { id: 'link-1', configPolicyId: 'policy-1', featureType: 'helper', featurePolicyId: null, inlineSettings: { enabled: false } },
-        ]));
+        ];
+        // updateFeatureLink reads its link with .limit(1).for('update').
+        chain.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
         return chain;
       }),
       update: vi.fn(() => ({ set })),

@@ -13,6 +13,7 @@ const authState = {
 vi.mock('../../stores/auth', () => ({
   AuthSessionExpiredError: class AuthSessionExpiredError extends Error {},
   AuthThrottledError: class AuthThrottledError extends Error {},
+  AuthRefreshUnavailableError: class AuthRefreshUnavailableError extends Error {},
   apiEnableSmsMfa: vi.fn(),
   apiEnableTotpMfa: vi.fn(),
   apiEnrollPasskey: vi.fn(),
@@ -28,13 +29,17 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 vi.mock('./MFASetupForm', () => ({
-  default: ({ onSubmit }: { onSubmit: (code: string) => void }) => (
-    <button data-testid="confirm-totp" onClick={() => onSubmit('123456')}>Confirm TOTP</button>
+  default: ({ onSubmit, errorMessage }: { onSubmit: (code: string) => void; errorMessage?: string }) => (
+    <>
+      <button data-testid="confirm-totp" onClick={() => onSubmit('123456')}>Confirm TOTP</button>
+      {errorMessage && <p data-testid="totp-form-error">{errorMessage}</p>}
+    </>
   ),
 }));
 
 import ForcedMfaSetupPage from './ForcedMfaSetupPage';
 import {
+  AuthRefreshUnavailableError,
   apiEnableSmsMfa,
   apiEnableTotpMfa,
   apiEnrollPasskey,
@@ -165,5 +170,30 @@ describe('ForcedMfaSetupPage policy-driven enrollment', () => {
     await waitFor(() => expect(commitMfaEnrollmentIfCurrent).toHaveBeenCalledWith(1, 'sms', replacement.tokens));
     expect(screen.queryByTestId('enrollment-recovery-codes')).not.toBeInTheDocument();
     expect(screen.queryByTestId('enrollment-continue')).not.toBeInTheDocument();
+  });
+});
+
+// #13507: a refresh with no verdict keeps the session; the page says it is
+// reconnecting, not "Network error", and not signed out.
+describe('ForcedMfaSetupPage when the refresh gives no verdict', () => {
+  const RECONNECTING = /couldn't reach the server.*still signed in/i;
+
+  it('starting setup: shows reconnecting copy, not a network error', async () => {
+    vi.mocked(fetchWithAuth).mockRejectedValue(new AuthRefreshUnavailableError());
+    render(<ForcedMfaSetupPage />);
+    await enterPasswordAndContinue();
+    await waitFor(() => expect(screen.getByText(RECONNECTING)).toBeInTheDocument());
+    expect(screen.queryByText(/^network error$/i)).not.toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('confirming the code: shows reconnecting copy, not a network error', async () => {
+    vi.mocked(apiEnableTotpMfa).mockRejectedValue(new AuthRefreshUnavailableError());
+    render(<ForcedMfaSetupPage />);
+    await enterPasswordAndContinue();
+    fireEvent.click(await screen.findByTestId('confirm-totp'));
+    await waitFor(() => expect(screen.getByText(RECONNECTING)).toBeInTheDocument());
+    expect(screen.queryByText(/^network error$/i)).not.toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 });

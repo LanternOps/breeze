@@ -2,13 +2,13 @@
  * Wisp W02 — delegation grant routes (Wisp design §4.2; w00 "Routes (final
  * names)" + A29). Mounted at /api/v1/wisp.
  *
- *   GET   /grants/preview?orgId=&grantId=&unattendedReads=true&assessmentAutonomy= → { scope, ceilingSnapshot, ceilingHash }
+ *   GET   /grants/preview?orgId=&grantId=&unattendedReads=true&unattendedEventLogs=true&assessmentAutonomy= → { scope, ceilingSnapshot, ceilingHash }
  *                                     (w00 A4; #12956 W03b: a built level, pinned in the snapshot and its hash;
  *                                     400 level_not_available when Act within policy is not available. With
  *                                     grantId the scope is that grant's own; an orgId that differs is 400 scope_mismatch)
  *   POST  /grants                     { orgId, stepUpGrantId } → 201 WispGrantDto
  *   GET   /grants?view=mine|partner   → { grants }
- *   POST  /grants/:id/refresh         { stepUpGrantId, unattendedReads?: true, assessmentAutonomy?: built level } → WispGrantDto
+ *   POST  /grants/:id/refresh         { stepUpGrantId, unattendedReads?: true, unattendedEventLogs?: true, assessmentAutonomy?: built level } → WispGrantDto
  *                                     (#12956 W03b: the only raise; 400 level_not_available, 409 step_up_unavailable
  *                                     (2FA off), 409 grant_changed (the grant changed while refreshing))
  *   POST  /grants/:id/revoke          → { success: true }
@@ -92,6 +92,8 @@ export type WispGrantDto = {
   unattendedReads: boolean;
   /** #10973: the current revision pins the switch, whether or not it is on now. */
   unattendedReadsPinned: boolean;
+  /** The second consent on that switch, the named event logs: effective on the current revision. */
+  unattendedEventLogs: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to this grant's budget. */
   summaryRefine: boolean;
   /** #12956: the live assessment autonomy level. */
@@ -120,6 +122,7 @@ function toDto(grant: WispGrant, selectable: BuiltAssessmentAutonomyLevel[]): Wi
     floorTickMinutes: grant.floorTickMinutes,
     unattendedReads: grant.unattendedReads === true,
     unattendedReadsPinned: grant.unattendedReadsPinned === true,
+    unattendedEventLogs: grant.unattendedEventLogs === true,
     summaryRefine: grant.summaryRefine === true,
     assessmentAutonomy: grant.assessmentAutonomy,
     assessmentAutonomySelectable: selectable,
@@ -230,12 +233,14 @@ const builtLevel = z.enum(ASSESSMENT_AUTONOMY_BUILT_LEVELS);
 const refreshBody = z.object({
   stepUpGrantId: z.string().min(1).max(200),
   unattendedReads: z.literal(true).optional(),
+  unattendedEventLogs: z.literal(true).optional(),
   assessmentAutonomy: builtLevel.optional(),
 }).strict();
 const previewQuery = z.object({
   orgId: uuid.optional(),
   grantId: uuid.optional(),
   unattendedReads: z.literal('true').optional(),
+  unattendedEventLogs: z.literal('true').optional(),
   assessmentAutonomy: builtLevel.optional(),
 });
 const listQuery = z.object({ view: z.enum(['mine', 'partner']).optional() });
@@ -270,7 +275,7 @@ const authOf = (c: Context): AuthContext => c.get('auth') as AuthContext;
 
 wispRoutes.get('/grants/preview', zValidator('query', previewQuery), async (c) => {
   const auth = authOf(c);
-  const { orgId, grantId, unattendedReads, assessmentAutonomy } = c.req.valid('query');
+  const { orgId, grantId, unattendedReads, unattendedEventLogs, assessmentAutonomy } = c.req.valid('query');
   try {
     const preview = await previewGrantCeiling({
       auth,
@@ -278,6 +283,7 @@ wispRoutes.get('/grants/preview', zValidator('query', previewQuery), async (c) =
       // names must match it. A create preview without orgId is partner-wide.
       scope: { partnerId: auth.partnerId!, ...(orgId ? { orgId } : grantId ? {} : { orgId: null }) },
       ...(unattendedReads ? { unattendedReads: true as const } : {}),
+      ...(unattendedEventLogs ? { unattendedEventLogs: true as const } : {}),
       ...(grantId ? { refreshGrantId: grantId } : {}),
       ...(assessmentAutonomy ? { assessmentAutonomy } : {}),
     });
@@ -326,6 +332,7 @@ wispRoutes.post('/grants/:id/refresh', requireMfa(), zValidator('json', refreshB
       grantId,
       stepUpGrantId: body.stepUpGrantId,
       ...(body.unattendedReads ? { unattendedReads: true as const } : {}),
+      ...(body.unattendedEventLogs ? { unattendedEventLogs: true as const } : {}),
       ...(body.assessmentAutonomy ? { assessmentAutonomy: body.assessmentAutonomy } : {}),
     });
     return c.json(await dtoOf(grant));

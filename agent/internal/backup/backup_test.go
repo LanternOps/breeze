@@ -184,7 +184,7 @@ func TestRunBackupContextExternalCancel(t *testing.T) {
 
 // TestRunBackupContext_StopPreservesRemotePrefixAndJournal exercises the
 // checkpoint journal through the full manager wiring (RunBackupContext
-// opens the real journal via GetStagingDir()+backupIdentity, not a
+// opens the real journal in the protected folder, not a
 // hand-built one): a stopped run must leave both the partial remote prefix
 // and the on-disk journal file in place.
 func TestRunBackupContext_StopPreservesRemotePrefixAndJournal(t *testing.T) {
@@ -227,25 +227,16 @@ func TestRunBackupContext_StopPreservesRemotePrefixAndJournal(t *testing.T) {
 		t.Errorf("stop with an active journal must not clean up the partial remote prefix, deletes=%v", backing.deleteCalls)
 	}
 
-	entries, err := os.ReadDir(stagingDir)
-	if err != nil {
-		t.Fatalf("ReadDir: %v", err)
-	}
-	found := false
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "backup-journal-") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("expected a checkpoint journal file to remain in the staging dir after a stopped run, entries=%v", entries)
+	name := journalFileName(journalIdentity(provider, []string{dir}))
+	if _, err := os.Stat(pathpkg.Join(defaultTestJournal(t), name)); err != nil {
+		t.Errorf("missing checkpoint after stopped run: %v", err)
 	}
 }
 
 // TestRunBackupContext_ExcludesOwnCheckpointJournal proves #5581's third
 // fix directly through the full manager wiring: a run whose configured
 // backup path is an ANCESTOR of its own checkpoint-journal directory
-// (StagingDir) must never upload the journal file it is itself writing to
+// (formerly StagingDir) must never upload journal files from
 // as ordinary backup content — that file grows across the run by
 // construction (Record appends an entry per uploaded file), which is
 // exactly the #5581 "manifest describes stale bytes" failure mode, and it
@@ -317,7 +308,7 @@ func TestRunBackupContext_StaleJournalDiscardedWithoutRemoteCleanup(t *testing.T
 	// using a real (non-shrunk) maxAge so seeding it doesn't itself race the
 	// staleness check.
 	identity := backupIdentity(provider, []string{tmpDir})
-	staleJournal, _, err := openSnapshotJournal(stagingDir, identity, time.Hour)
+	staleJournal, _, err := openSnapshotJournal(defaultTestJournal(t), identity, time.Hour)
 	if err != nil {
 		t.Fatalf("openSnapshotJournal failed: %v", err)
 	}
@@ -1819,7 +1810,7 @@ func TestRunBackupContext_ResumeWithPublishedManifest_SucceedsEvenIfSourceGone(t
 	stagingDir := t.TempDir()
 
 	identity := backupIdentity(provider, []string{tmpDir})
-	journal, _, err := openSnapshotJournal(stagingDir, identity, journalMaxAge)
+	journal, _, err := openSnapshotJournal(defaultTestJournal(t), identity, journalMaxAge)
 	if err != nil {
 		t.Fatalf("openSnapshotJournal failed: %v", err)
 	}

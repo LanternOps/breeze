@@ -8,6 +8,7 @@ export const COMPLIANCE_DEVICE_STATUSES = [
   'all',
   'compliant',
   'needs-patches',
+  'not-scanned',
   'failed',
   'critical',
   'reboot',
@@ -28,6 +29,8 @@ export interface ComplianceDeviceDetail {
   status: string | null;
   orgId: string | null;
   pendingReboot: boolean | null;
+  /** `devices.last_patch_scan_at`: the last full scan the device reported. */
+  lastPatchScanAt?: Date | null;
 }
 
 /** The legacy `devicesNeedingPatches` entry (kept byte-compatible). */
@@ -73,13 +76,15 @@ export interface ComplianceDeviceRow {
   pendingReboot: boolean;
   lastInstalledAt: string | null;
   lastScannedAt: string | null;
-  compliant: boolean;
+  /** Null: never scanned and no image known to be stale, so not measured. */
+  compliant: boolean | null;
 }
 
 export interface ComplianceDeviceCounts {
   all: number;
   compliant: number;
   needsPatches: number;
+  notScanned: number;
   failed: number;
   critical: number;
   reboot: number;
@@ -94,14 +99,30 @@ export interface OutstandingTotals {
   critical: number;
 }
 
-/** round(compliant / total * 100); an empty fleet is 0, never NaN. */
-export function devicePercent(compliantDevices: number, totalDevices: number): number {
-  if (totalDevices <= 0) return 0;
-  return Math.round((compliantDevices / totalDevices) * 100);
+/** round(compliant / measured * 100); null when no device was measured. */
+export function devicePercent(compliantDevices: number, measuredDevices: number): number | null {
+  if (measuredDevices <= 0) return null;
+  return Math.round((compliantDevices / measuredDevices) * 100);
 }
 
 function toIso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
+}
+
+/**
+ * The newest time the device was scanned: the last check of one of its patch
+ * rows, or its last full scan, which may have found nothing.
+ */
+export function newestScanTime(lastChecked: string | null | undefined, lastFullScan: Date | null | undefined): string | undefined {
+  if (!lastFullScan) return lastChecked ?? undefined;
+  if (lastChecked && Date.parse(lastChecked) >= lastFullScan.getTime()) return lastChecked;
+  return lastFullScan.toISOString();
+}
+
+/** Devices that need an update first, then the ones not measured, then the compliant ones. */
+function complianceRank({ compliant }: ComplianceDeviceRow): number {
+  if (compliant === null) return 1;
+  return compliant ? 2 : 0;
 }
 
 function compareRows(a: ComplianceDeviceRow, b: ComplianceDeviceRow): number {
@@ -110,19 +131,20 @@ function compareRows(a: ComplianceDeviceRow, b: ComplianceDeviceRow): number {
     || b.pendingPatches - a.pendingPatches
     // A stale-image-only device (0 pending) still needs an update: list it
     // ahead of compliant devices rather than interleaved by id.
-    || Number(a.compliant) - Number(b.compliant)
+    || complianceRank(a) - complianceRank(b)
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   );
 }
 
 /**
- * One row per counted device. A device is compliant exactly when it has no
- * `devicesNeedingPatches` entry, which is how the route derives
- * compliantDevices, so the row set and the summary cannot disagree.
+ * One row per counted device. A device is compliant when it sent a patch scan
+ * and has no `devicesNeedingPatches` entry. The counts are taken from these
+ * rows, so the row set and the summary cannot disagree.
  */
 export function buildComplianceDeviceRows(
   details: readonly ComplianceDeviceDetail[],
   needingById: ReadonlyMap<string, NeedingDevice>,
+  scannedDevices: ReadonlySet<string>,
 ): ComplianceDeviceRow[] {
   const rows = details.map((d): ComplianceDeviceRow => {
     const n = needingById.get(d.id);
@@ -147,8 +169,8 @@ export function buildComplianceDeviceRows(
       // a compliant device that installed patches and awaits a restart shows.
       pendingReboot: Boolean(d.pendingReboot ?? n?.pendingReboot),
       lastInstalledAt: n?.lastInstalledAt ?? null,
-      lastScannedAt: n?.lastScannedAt ?? null,
-      compliant: n === undefined,
+      lastScannedAt: newestScanTime(n?.lastScannedAt, d.lastPatchScanAt) ?? null,
+      compliant: n ? false : scannedDevices.has(d.id) ? true : null,
     };
   });
   return rows.sort(compareRows);
@@ -156,8 +178,9 @@ export function buildComplianceDeviceRows(
 
 const STATUS_PREDICATES: Record<ComplianceDeviceStatus, (row: ComplianceDeviceRow) => boolean> = {
   all: () => true,
-  compliant: (r) => r.compliant,
-  'needs-patches': (r) => !r.compliant,
+  compliant: (r) => r.compliant === true,
+  'needs-patches': (r) => r.compliant === false,
+  'not-scanned': (r) => r.compliant === null,
   failed: (r) => r.failedMissing > 0,
   critical: (r) => r.criticalMissing > 0,
   reboot: (r) => r.pendingReboot,
@@ -175,6 +198,7 @@ export function summarizeComplianceDevices(rows: readonly ComplianceDeviceRow[])
       all: rows.length,
       compliant: count('compliant'),
       needsPatches: count('needs-patches'),
+      notScanned: count('not-scanned'),
       failed: count('failed'),
       critical: count('critical'),
       reboot: count('reboot'),
@@ -215,7 +239,6 @@ export function pageComplianceDevices(
  */
 export function complianceDeviceListFields(
   rows: readonly ComplianceDeviceRow[],
-  compliantDevices: number,
   query: { status?: ComplianceDeviceStatus; search?: string; limit?: number; offset?: number },
 ) {
   const status = query.status ?? 'all';
@@ -225,7 +248,9 @@ export function complianceDeviceListFields(
   const { deviceCounts, outstandingTotals } = summarizeComplianceDevices(rows);
   const page = pageComplianceDevices(rows, { status, search: search ?? undefined, limit, offset });
   return {
-    devicePercent: devicePercent(compliantDevices, rows.length),
+    devicePercent: devicePercent(deviceCounts.compliant, rows.length - deviceCounts.notScanned),
+    // Beside the percentage: the devices it does not speak about.
+    notScannedDevices: deviceCounts.notScanned,
     failedDevices: deviceCounts.failed,
     deviceCounts,
     outstandingTotals,

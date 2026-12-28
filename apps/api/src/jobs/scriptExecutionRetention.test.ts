@@ -173,11 +173,12 @@ describe('script execution retention (#4342 W2)', () => {
     expect(mod.__testOnly.DEFAULT_OUTPUT_RETENTION_DAYS).toBe(200);
     expect(warn.mock.calls.some((c) => String(c[0]).includes('SCRIPT_EXECUTION_OUTPUT_RETENTION_DAYS'))).toBe(true);
 
-    // The same clamp applies to a job payload.
+    // The same clamp applies to a job payload (which may lengthen the row
+    // window, never shorten it).
     warn.mockClear();
-    await mod.runScriptExecutionRetention({ outputRetentionDays: 300, retentionDays: 100 });
+    await mod.runScriptExecutionRetention({ outputRetentionDays: 300, retentionDays: 250 });
     const knobs = runTargetsMock.mock.calls[0]![0].map((x: { knobs: { retentionDays: number } }) => x.knobs.retentionDays);
-    expect(knobs).toEqual([100, 100, 100]);
+    expect(knobs).toEqual([250, 250, 250]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });

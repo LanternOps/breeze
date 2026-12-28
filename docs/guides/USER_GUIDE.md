@@ -234,7 +234,7 @@ From the device detail page, you can perform various actions:
 | **Decommission** | Remove device from monitoring |
 
 **Maintenance Mode:**
-When performing planned maintenance, enable maintenance mode to temporarily suppress alerts. Set an end time for automatic return to normal monitoring.
+When performing planned maintenance, start maintenance to temporarily suppress alerts. Set an end time for automatic return to normal monitoring.
 
 ---
 

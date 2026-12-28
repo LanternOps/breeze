@@ -4,9 +4,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import postgres, { type Sql } from 'postgres';
-import { expect, it } from 'vitest';
+import { afterAll, expect, it } from 'vitest';
 import { configurationPolicies } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
+import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -467,6 +468,13 @@ runDb('revalidates a descending-UUID bulk physical target statement atomically',
       WHERE id = ANY(ARRAY[${targetHigh}::uuid, ${targetLow}::uuid])
     `);
   }
+});
+
+// The idempotency test below replays 2026-08-01-a alone, which re-creates the
+// backup-reference triggers that 2026-08-01-b drops (#13920).
+afterAll(async () => {
+  if (!process.env.DATABASE_URL) return;
+  await replayMigration('2026-08-01-b-serialize-backup-policy-references.sql');
 });
 
 runDb('serialization migration is idempotent and installs private statement triggers', async () => {

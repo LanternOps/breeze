@@ -7,8 +7,8 @@ import { patches } from '../../db/schema';
  * Writes to the shared `patches` catalog from agent patch reports (#13150).
  *
  * `patches` is one global row per `(source, external_id)`, and agent reports
- * write it inside the request-long agent transaction, so any row lock taken
- * here is held until the whole request commits. Every device that reports the
+ * write it inside the one transaction that stores the whole report, so any row
+ * lock taken here is held until that report's last row is written. Every device that reports the
  * same update meets on the same row. Two rules keep that from serialising or
  * deadlocking a fleet patch run:
  *
@@ -25,9 +25,9 @@ import { patches } from '../../db/schema';
  *    find, with the same no-change guard.
  *
  * Nothing in production deletes `patches` rows, so an id from the pre-read
- * stays valid for the rest of the request; `writeCatalogRow` relies on that
- * when it reuses the id for an unchanged row. A job that ever deletes catalog
- * rows (retention, merge) must revisit this.
+ * stays valid for the rest of the report's transaction; `writeCatalogRow`
+ * relies on that when it reuses the id for an unchanged row. A job that ever
+ * deletes catalog rows (retention, merge) must revisit this.
  */
 
 type PatchCatalogExecutor = Pick<Database, 'insert' | 'update' | 'select'>;

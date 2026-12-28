@@ -223,6 +223,14 @@ describe('human network-isolation routes', () => {
     expect((await request(endpoints[0])).status).toBe(status);
   });
 
+  it.each([0, 1])('a tenant that is not active answers 409 TENANT_INACTIVE (endpoint %i)', async (index) => {
+    const endpoint = endpoints[index]!;
+    endpoint.service.mockResolvedValue({ error: 'tenant_inactive' });
+    const res = await request(endpoint);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+  });
+
   it('passes the allowlistReason through in the invalid_allowlist body', async () => {
     h.start.mockResolvedValue({ error: 'invalid_allowlist', allowlistReason: 'server_url_missing' });
     const res = await request(endpoints[0]);

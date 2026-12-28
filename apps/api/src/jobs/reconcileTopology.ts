@@ -1,8 +1,10 @@
+import { isIP } from 'node:net';
 import * as dbModule from '../db';
 import { networkTopology, discoveredAssets } from '../db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DiscoveredHostResult, DeviceAdjacency, FdbEntry } from './discoveryWorker';
 import { withLegacyCollectorAbsence } from '../services/topology/legacyDeleteCause';
+import { isDiscoveryTargetAuthorized, type DiscoveryJobTargets } from '../services/topology/discoveryDispatch';
 
 const { db } = dbModule;
 
@@ -26,6 +28,8 @@ export type AssetMatchIndex = {
   byMac: Map<string, string>;
   byIp: Map<string, string>;
   bySysName: Map<string, string>;
+  /** Each asset's own stored address, for checking a MAC-resolved source against the job's targets. */
+  ipById: Map<string, string>;
 };
 
 export type InfraEdgeUpsert = {
@@ -44,6 +48,29 @@ export type InfraEdgeUpsert = {
 
 function normMac(v: string | undefined | null): string {
   return (v ?? '').toLowerCase().replace(/[^0-9a-f]/g, '');
+}
+
+/**
+ * The agent walks only SNMP responders among the hosts it scanned, so each
+ * adjacency block's source must be a valid address that the same result's host
+ * list names AND that lies inside the scan targets the server recorded for the
+ * job (`discoveryJobTargets`). The host list arrives with the adjacency, so it
+ * cannot vouch for a source on its own. Any other block is dropped before it
+ * can create edges or put a source's existing edges in scope for age-out.
+ */
+export function adjacencyFromScannedHosts(
+  hosts: readonly Pick<DiscoveredHostResult, 'ip'>[],
+  adjacency: DeviceAdjacency[],
+  targets: DiscoveryJobTargets,
+): DeviceAdjacency[] {
+  const scanned = new Set(hosts.map((h) => h.ip).filter((ip) => isIP(ip) !== 0));
+  const kept = adjacency.filter((block) => isIP(block.sourceDeviceIp) !== 0
+    && scanned.has(block.sourceDeviceIp)
+    && isDiscoveryTargetAuthorized(block.sourceDeviceIp, targets));
+  if (kept.length < adjacency.length) {
+    console.warn(`[reconcileTopology] Dropped ${adjacency.length - kept.length} adjacency block(s) whose source is not a host of this scan inside the job's targets`);
+  }
+  return kept;
 }
 
 export function buildInfraEdges(
@@ -225,14 +252,39 @@ async function buildAssetIndex(orgId: string, siteId: string): Promise<AssetMatc
   const byMac = new Map<string, string>();
   const byIp = new Map<string, string>();
   const bySysName = new Map<string, string>();
+  const ipById = new Map<string, string>();
   for (const r of rows) {
     if (r.mac) byMac.set(normMac(r.mac), r.id);
-    if (r.ip) byIp.set(r.ip, r.id);
+    if (r.ip) {
+      byIp.set(r.ip, r.id);
+      ipById.set(r.id, r.ip);
+    }
     const snmpName = (r.snmp as { sysName?: string } | null)?.sysName;
     if (r.sysName) bySysName.set(r.sysName, r.id);
     if (snmpName) bySysName.set(snmpName, r.id);
   }
-  return { byMac, byIp, bySysName };
+  return { byMac, byIp, bySysName, ipById };
+}
+
+/**
+ * The asset a walked adjacency block came from: the asset at its source
+ * address (already checked to be a scanned host inside the job's targets), or
+ * else the asset its reported chassis MAC names, but only when that asset's
+ * own address is inside the job's targets too. The chassis MAC is reported by
+ * the agent and could otherwise name any switch of the site.
+ */
+function resolveWalkedSourceId(
+  block: DeviceAdjacency,
+  assetIndex: AssetMatchIndex,
+  targets: DiscoveryJobTargets,
+): string | undefined {
+  const byIp = assetIndex.byIp.get(block.sourceDeviceIp);
+  if (byIp) return byIp;
+  if (!block.sourceChassisId) return undefined;
+  const byMac = assetIndex.byMac.get(normMac(block.sourceChassisId));
+  if (!byMac) return undefined;
+  const assetIp = assetIndex.ipById.get(byMac);
+  return assetIp && isDiscoveryTargetAuthorized(assetIp, targets) ? byMac : undefined;
 }
 
 /**
@@ -247,14 +299,11 @@ async function buildAssetIndex(orgId: string, siteId: string): Promise<AssetMatc
 export function computeWalkedSourceIds(
   adjacency: DeviceAdjacency[],
   assetIndex: AssetMatchIndex,
+  targets: DiscoveryJobTargets,
 ): Set<string> {
   const walked = new Set<string>();
   for (const block of adjacency) {
-    const sourceId =
-      assetIndex.byIp.get(block.sourceDeviceIp) ??
-      (block.sourceChassisId
-        ? assetIndex.byMac.get(normMac(block.sourceChassisId))
-        : undefined);
+    const sourceId = resolveWalkedSourceId(block, assetIndex, targets);
     if (sourceId) walked.add(sourceId);
   }
   return walked;
@@ -263,10 +312,12 @@ export function computeWalkedSourceIds(
 export async function reconcileTopology(
   orgId: string,
   siteId: string,
-  _hosts: DiscoveredHostResult[],
-  adjacency: DeviceAdjacency[],
+  hosts: DiscoveredHostResult[],
+  reportedAdjacency: DeviceAdjacency[],
+  targets: DiscoveryJobTargets,
 ): Promise<void> {
-  if (!adjacency || adjacency.length === 0) {
+  const adjacency = adjacencyFromScannedHosts(hosts ?? [], reportedAdjacency ?? [], targets);
+  if (adjacency.length === 0) {
     // No device was walked this scan → no source is in scope → delete NOTHING.
     // (An empty/missing adjacency must never wipe the site.)
     await ageOutMeasuredEdges(orgId, siteId, [], new Set());
@@ -275,7 +326,7 @@ export async function reconcileTopology(
 
   const assetIndex = await buildAssetIndex(orgId, siteId);
   const edges = buildInfraEdges(orgId, siteId, adjacency, assetIndex);
-  const walkedSourceIds = computeWalkedSourceIds(adjacency, assetIndex);
+  const walkedSourceIds = computeWalkedSourceIds(adjacency, assetIndex, targets);
 
   for (const e of edges) {
     await db
@@ -321,12 +372,7 @@ export async function reconcileTopology(
   let totAttached = 0;
   let anyFdbUpserted = false;
   for (const deviceAdj of adjacency) {
-    const switchAssetId =
-      assetIndex.byIp.get(deviceAdj.sourceDeviceIp) ??
-      (deviceAdj.sourceChassisId
-        ? assetIndex.byMac.get(normMac(deviceAdj.sourceChassisId))
-        : undefined) ??
-      null;
+    const switchAssetId = resolveWalkedSourceId(deviceAdj, assetIndex, targets) ?? null;
     const r = computeFdbAttachments(deviceAdj, switchAssetId, assetIndex.byMac);
     totUnknownMac += r.skippedUnknownMac;
     totUplink += r.skippedUplinkPort;

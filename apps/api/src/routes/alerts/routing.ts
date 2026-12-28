@@ -24,6 +24,7 @@ import { PERMISSIONS } from '../../services/permissions';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import {
   DeliveryWriteError,
+  assertChannelsWritable,
   assertDefaultRowPatch,
   escalationPolicyCompatible,
   upsertDefaultRow,
@@ -163,6 +164,12 @@ routingRoutes.post(
 
       if (data.escalationPolicyId && !(await escalationPolicyCompatible(data.escalationPolicyId, owner))) {
         return c.json({ error: ESCALATION_POLICY_AXIS_MESSAGE }, 400);
+      }
+      try {
+        await assertChannelsWritable(data.channelIds, owner, auth);
+      } catch (error) {
+        if (error instanceof DeliveryWriteError) return c.json({ error: error.message }, error.status);
+        throw error;
       }
 
       const [rule] = await db
@@ -305,6 +312,14 @@ routingRoutes.patch(
         );
         if (!canAccessUpdatedSites) {
           return c.json({ error: 'Routing rule sites are outside your permitted sites' }, 403);
+        }
+      }
+      if (updates.channelIds !== undefined) {
+        try {
+          await assertChannelsWritable(updates.channelIds, owner, auth, { keep: existing.channelIds });
+        } catch (error) {
+          if (error instanceof DeliveryWriteError) return c.json({ error: error.message }, error.status);
+          throw error;
         }
       }
 

@@ -131,7 +131,7 @@ names, re-checked against `origin/main` when the wave starts and again before en
 migration must not sort after ours; the pre-push hook checks this):
 
 - W1a: `2027-02-04-100000-device-groups-description-created-by.sql`
-- W2a: `2027-02-04-110000-saved-filters-converted-at.sql`
+- W2a: `2027-02-04-110000-saved-filters-converted-at.sql` (as built: `2027-02-11-120000-saved-filters-converted-at.sql`)
 - ~~W5b~~: no slot; moved to #13183 (Q3 b)
 - W6b: `<date after the newest>-drop-saved-filters.sql`
 
@@ -162,6 +162,18 @@ site children only), so the `ADD COLUMN` needs no export lock. Both group create
 `routes/groups.ts` (partner :645-669, org :674+) and `manage_groups` create (`aiToolsFleet.ts` create
 branch) set `createdBy: auth.user.id` and accept `description` (max 1000).
 
+**As built (W1a, #13185).** Every create and update goes through `services/deviceGroupSave.ts`:
+`createOrgDeviceGroup` / `createPartnerDeviceGroup` take `createdBy: string | null` (required) and
+`description`; the org and partner patches take `description` (`null` clears it). Callers pass
+`createdBy` from their authenticated user: `POST /groups` (both owner kinds), the legacy
+`POST /devices/groups` (now through `createOrgDeviceGroup`) and `manage_groups` create. Migration
+`2027-02-11-110000-device-groups-description-created-by.sql` (FK `device_groups_created_by_users_id_fk`).
+`manage_groups:create` writes a users FK, so it is in `USER_OWNED_RELEASE_ACTIONS`
+(`jobs/intentReleaseWorker.ts`) and checks `approverReleaseMismatch` before the write. The tool takes
+`description` (create and update, max 1000) and the approval impact text shows it quoted and escaped
+(`describeGroupSaveImpact`); a description whose shown text exceeds `MAX_GROUP_DESCRIPTION_TEXT`
+(2000) is refused before filing. The group routes return `description` (redacted to `null`).
+
 ### C2. Group evaluation state (W1a)
 
 `mapGroupRow` (`routes/groups.ts:341`, mapping :360-363) returns for every group the caller may see
@@ -178,6 +190,22 @@ Org groups: `failedOrgs` is 0; `state` is `pending` while `evaluatedRevision < f
 on success only, sets `evaluatedRevision = greatest(evaluatedRevision, <read revision>)` and
 `evaluatedAt = now()` (precedent: `jobs/partnerGroupEvaluationJobs.ts:161-162`).
 
+**As built (W1a, #13185).** The state is computed by `groupEvaluationState`
+(`services/deviceGroupEvaluationState.ts`). A save evaluates an org group in its own transaction, so
+a create or a `PATCH` of the rule, the site, or a change to dynamic bumps `filterRevision`, evaluates,
+stamps and answers `current`; a refused save (400, 409, 422) changes neither counter; the groups the
+save re-evaluates are stamped too. An org group is `pending` only while its evaluated revision is
+behind (every group that existed before W1a, until its first stamp, which `initial_stamp` queues).
+An org group with no rule in effect (static, dynamic with no rule, or dynamic with a stored value that
+is not a rule: `hasEvaluableRule` in `services/deviceGroupFilterShape.ts`, the same test
+`evaluateGroupMembership` applies) is `{ state: 'current', evaluatedAt: null, failedOrgs: 0 }`. A queued
+evaluation of a group whose stored value is not a rule (`{}`, `false`, `""`) does not evaluate it: it
+answers `unreadable_rule`, logs a warning naming the group, and under the row lock sets
+`evaluatedRevision = greatest(evaluatedRevision, filterRevision)` (no `evaluatedAt`, membership
+untouched), so neither the pending backstop (C5) nor the initial stamp, which also requires
+`evaluated_revision < filter_revision`, queues it again. The stamp writes the group row, so every
+caller holds that row's lock first (C3).
+
 ### C3. Org-group evaluation queue (W1a)
 
 File `apps/api/src/jobs/orgGroupEvaluationJobs.ts`. Queue `org-group-evaluation`, worker concurrency 2,
@@ -192,14 +220,30 @@ export function requestOrgGroupEvaluationAfterCommit(groupId: string, reason: Or
 
 jobId `org-group-eval:<groupId>` coalesces; the processor runs
 `runOutsideDbContext(() => withSystemDbAccessContext(() => evaluateGroupMembership(groupId)))`.
+
+**As built (W1a, #13185).** BullMQ refuses `:` in a custom job id, so the id is
+`org-group-eval-<groupId>` (`orgGroupEvaluationJobId`); a request while the job runs adds a
+follow-up (`org-group-eval-<groupId>-follow-up`). Delay 2 s, `attempts: 3`, exponential backoff.
+The reason union adds `'referenced_group_changed'`. The processor is
+`processOrgGroupEvaluation(data, deps)`, which runs `evaluateOrgGroupUnderRowLock`
+(`services/orgGroupEvaluation.ts`): in one fresh system transaction it takes the group's row lock with
+the save path's `lockGroupRows` (moved to `services/deviceGroupRowLocks.ts`), then evaluates and
+stamps. When the members changed it enqueues `requestOrgGroupEvaluation(id, 'referenced_group_changed')`
+for each org group whose rule references the group directly (`orgGroupsReferencing`); nothing when
+nothing changed. The fan-out is at least once: the worker (`processOrgGroupEvaluationJob`) sets
+`fanOutOwed` on the job's data (`job.updateData`) before evaluating and clears it once every
+referencing group is enqueued; a failed read or enqueue throws (`AggregateError` for enqueues), and a
+retry that starts with the mark set fans out even when its own evaluation changes nothing. The 6-hourly software sweep (`runPartnerGroupSweep`) evaluates org groups through
+`processOrgGroupEvaluation(..., 'periodic_sweep')`. `initial_stamp` runs at worker init, guarded by
+the Redis marker `device-groups:org-initial-stamp:done:v1`, set only when every enqueue succeeded.
 Dispatcher for callers that hold either owner kind, `apps/api/src/services/groupEvaluationRequests.ts`:
 
 ```ts
 export function requestGroupEvaluation(group: { id: string; orgId: string | null }, reason: OrgGroupEvaluationReason): Promise<void>;
 ```
 
-Partner groups go to the existing partner queue (`requestPartnerGroupEvaluationAfterCommit`), org
-groups to C3.
+Partner groups go to the existing partner queue (`schedulePartnerGroupEvaluation`, awaited, so a
+failed enqueue reaches the caller), org groups to C3.
 
 ### C4. Refresh endpoint (W1a)
 
@@ -211,6 +255,14 @@ request per group per 60 s via Redis `SET group-refresh:<id> 1 NX EX 60`; a seco
 `filterConditions` answers 400. Success: 202 `{ data: { evaluation } }` (C2 shape, state `pending`).
 New error code in `packages/shared/src/constants/errorCodes.ts`; its `errors.json` copy lands with
 the web wave that shows it (W3a).
+
+**As built (W1a, #13185).** A group with a stored value that is not a rule answers 400 as a group with
+no rule does (`hasEvaluableRule`, C2). The 429 also sets a `Retry-After` header. The window and the enqueue are
+`queueGroupRefresh` (`services/groupEvaluationRequests.ts`). With no Redis, or when claiming the
+window fails, the route answers 503 (fail closed: the window cannot be enforced). The enqueue (either
+owner kind) is awaited for at most 5 s (`GROUP_REFRESH_ENQUEUE_TIMEOUT_MS`); a failed or timed-out
+enqueue releases the window (a failed release is logged) and answers 503 with no audit row. Audit
+action `device_group.refresh`, written only when the evaluation was queued.
 
 ### C5. Status-transition and time-relative re-evaluation (W1a)
 
@@ -234,6 +286,18 @@ the web wave that shows it (W3a).
   cron key `device-group-time-relative-sweep` in `jobs/scheduleRegistry.ts`, four runs an hour on
   minutes ≡ 2 (mod 5) that `scheduleRegistry.contract.test.ts:540` accepts (the registry is dense;
   pick by running the test). Maximum lag stated in docs: 15 minutes.
+  **As built (W1a, #13185):** `'12,27,42,57 * * * *'` (sub-hourly, so outside the coarse collision
+  check; the quarter-hour set in the ≡ 2 lane with the fewest coarse neighbours). The sweep has its own
+  queue and worker (`timeRelativeGroupSweep` in the worker registry); partner groups go to
+  `schedulePartnerGroupEvaluation`. Each run is also the backstop for org groups that read `pending`:
+  a second, separately named discovery (`timeRelativeGroupSweep.pendingDiscovery`: org-owned, dynamic,
+  rule not null, `evaluated_revision < filter_revision`, id order, `PENDING_BACKSTOP_BATCH` = 500 per
+  run, a warning when the batch is full) queues them with reason `'pending_backstop'` (added to the
+  C3 union) through `requestOrgGroupEvaluation`, skipping any the time-relative pass already queued.
+  It covers a queued evaluation that exhausted its attempts and an initial stamp whose discovery or
+  enqueue failed (the stamp's marker is set when its jobs are queued, not when they have run). A
+  failure of either discovery or of any enqueue fails the run. The result is
+  `{ orgGroups, partnerGroups, pendingGroups }`.
 
 ### C6. Per-device discovery by SQL overlap (W1a)
 
@@ -253,7 +317,7 @@ it in the same task and move its test cases).
 - File `apps/api/src/jobs/savedFilterConversion.ts`:
 
 ```ts
-export type SavedFilterSkipReason = 'invalid_json' | 'invalid_filter' | 'partner_group_reference' | 'cycle' | 'id_conflict';
+export type SavedFilterSkipReason = 'invalid_json' | 'invalid_filter' | 'partner_group_reference' | 'cycle' | 'id_conflict' | 'evaluation_failed';
 export interface SavedFilterConversionReport {
   mode: 'report' | 'enforce';
   rows: number; alreadyConverted: number; converted: number; wouldConvert: number;
@@ -288,6 +352,47 @@ export function classifySavedFilter(row: SavedFilterRow): { ok: true; filter: Fi
 - CLI `apps/api/scripts/saved-filter-conversion-report.ts`, package script
   `saved-filter-conversion:report`: runs `runSavedFilterConversion('report')` once and prints the JSON.
 - Groups with `evaluated_at IS NULL` among converted ids are re-enqueued on each run (lost enqueue).
+
+**As built (W2a, #13187).** Amended by the wave brief; these win over the text above.
+- **Through the save service.** The job writes no `device_groups` row itself. It calls
+  `createConvertedOrgDeviceGroup` (`services/deviceGroupSave.ts`), the service's one fixed-id entry:
+  it takes the saved filter's `id`, `createdBy`, `description`, `createdAt` and `updatedAt`, refuses to
+  run outside system scope, and is reached by no route (`deviceGroupSave.conversionEntry.test.ts`).
+  It runs `checkConvertedOrgGroup` (the rule's shape, `validateFilter`, the partner-wide reference
+  check pinned to the org's own partner with `findPartnerOwnedGroupIdsOfPartner`, self-reference and
+  cycle over `readOrgRuleGroups(orgId)`, the referencing-group walk and its limit, and an org-scoped
+  id conflict), then the save path's sorted row locks on the id and every referencing group, the
+  insert, the evaluation and the re-evaluation of the referencing groups, in one savepoint.
+- **Evaluation is in the conversion transaction**, so a converted group is `current` on commit.
+  `requestOrgGroupEvaluationAfterCommit(id, 'conversion')` and the re-enqueue of converted ids with
+  `evaluated_at IS NULL` are not built.
+- `SavedFilterSkipReason` adds `'evaluation_failed'`: the save refused (a referencing group that
+  cannot be evaluated, more referencing groups than one save re-evaluates, a lock race that is not a
+  retry) or could not evaluate (timeout, deadline). Nothing is written; the row is tried again after
+  a backoff of about 1, 2, 4 hours (±20% jitter, at most 24 hours) kept in Redis under
+  `saved-filter-conversion:backoff:<id>:<updated_at>` (7-day TTL), so an edit resets it.
+- `classifySavedFilter(row, partnerId): Promise<{ ok: true } | { ok: false; reason; details }>` is
+  async (it reads the org's rules and partner groups) and reuses `checkConvertedOrgGroup`. A row past
+  the referencing-group limit classifies `ok` (enforce attempts it and counts `evaluation_failed`).
+- `runSavedFilterConversion(mode, options?)`; options `orgIds`, `store`, `now`, `perOrgLimit` (25),
+  `rowDeadlineMs` (60 s), `beforeMark` (test seam). The report adds `rowsInUnavailableOrgs`,
+  `deferred` (backoff, or over the per-org limit) and `retryNextRun` (org busy, or the row changed).
+  `report` writes nothing and evaluates nothing; its `evaluation_failed` is always 0.
+- **Per row (enforce):** one system transaction with `lock_timeout` 10 s and `statement_timeout` =
+  the row deadline; `pg_try_advisory_xact_lock(hashtextextended('saved_filter_conversion:<orgId>', 0))`
+  (busy → retry next run, no backoff); the org row `FOR SHARE`, refused unless its status is in
+  `AUTOMATION_ELIGIBLE_ORG_STATUSES` and `deleted_at IS NULL` (so no group for an org whose erasure or
+  merge has started; a merge fence waits for a running conversion); the save; then
+  `UPDATE saved_filters SET converted_at = now() WHERE id AND org_id AND updated_at = <as read> AND
+  converted_at IS NULL`. Zero rows rolls the whole attempt back (retry next run). No `saved_filters`
+  row lock is held before that mark. A unique violation on the insert (another org holds the id) is
+  `id_conflict`.
+- **Bounded work:** at most 25 due rows per org per run, taken one per org in turn.
+- Audits after commit: `device_group.converted_from_saved_filter` (resource `device_group`);
+  `device_group.saved_filter_conversion_skipped` (resource `saved_filter`) at most once per row per
+  day (`saved-filter-conversion:skip-audit:<id>`, `SET NX EX 86400`), none without Redis.
+- Cron key `saved-filter-conversion`, `'22 * * * *'`; a startup job at worker init; `off` enqueues
+  nothing and removes the schedule. Migration `2027-02-11-120000-saved-filters-converted-at.sql`.
 
 ### C8. `/filters` shim (W2a, lives until W6b)
 
@@ -328,6 +433,10 @@ siteId, software.installed, tags, custom field). Options: `--org-groups=10,50,20
 `{ data: Array<{ id; orgId; name; description: string | null; conditions: unknown; reason: SavedFilterSkipReason; details: string[] }> }`
 — rows with `converted_at IS NULL` that `classifySavedFilter` refuses, recomputed on read. Removed in
 W6b.
+
+**As built (W2a, #13187).** Also lists rows with a recorded evaluation failure from the job's retry
+state (`reason: 'evaluation_failed'`, `details` from the failure); nothing is evaluated on read. The
+handler is `routes/groupsUnconverted.ts`, registered in `routes/groups.ts` before `/:id`.
 
 ### C11. Web components (W3)
 

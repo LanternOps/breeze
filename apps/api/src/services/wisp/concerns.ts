@@ -267,6 +267,19 @@ export async function resolveConcernBySignature(
 }
 
 /**
+ * Stamp the run that assessed these LIVE concerns, in one statement. Leaves
+ * `updated_at` alone: listing a concern in a prompt is not a change to it
+ * (#12948).
+ */
+export async function stampConcernsAssessed(ids: string[], runId: string): Promise<void> {
+  if (ids.length === 0) return;
+  await inSystemContext(async () => {
+    await db.update(wispConcerns).set({ lastAssessedRunId: runId })
+      .where(and(inArray(wispConcerns.id, ids), inArray(wispConcerns.status, [...LIVE_CONCERN_STATUSES])));
+  });
+}
+
+/**
  * Patch the given fields of a LIVE concern; evidence is replaced, not merged.
  * No-op on an unknown id and on a concern that was resolved or dismissed
  * meanwhile (a run that read it open must not bump a closed one — the routes'
@@ -512,6 +525,22 @@ export async function snoozeConcern(id: string, by: { grantId: string; userId: s
       .returning({ id: wispConcerns.id });
     if (parked.length > 0) incWispConcern('snoozed');
   });
+}
+
+/** Snooze ended: a `snoozed` concern with no recipient still snoozed (or all gone) reads `open` again. */
+export async function wakeSnoozedConcerns(): Promise<number> {
+  // SKIP LOCKED: a concern mid snooze/dismiss (they hold the row lock) waits for the next tick.
+  const woken = await inSystemContext(() => db.update(wispConcerns)
+    .set({ status: 'open', updatedAt: sql`now()` })
+    .where(and(
+      eq(wispConcerns.status, 'snoozed'),
+      sql`${wispConcerns.id} IN (SELECT c.id FROM wisp_concerns c WHERE c.status = 'snoozed'
+        AND NOT EXISTS (SELECT 1 FROM wisp_concern_recipients r WHERE r.concern_id = c.id
+          AND r.dismissed_at IS NULL AND r.snoozed_until > now())
+        FOR UPDATE SKIP LOCKED)`,
+    ))
+    .returning({ id: wispConcerns.id }));
+  return woken.length;
 }
 
 export async function markAnswered(concernId: string, grantId: string, at: Date): Promise<void> {

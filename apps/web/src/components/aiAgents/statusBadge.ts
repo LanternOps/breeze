@@ -71,6 +71,16 @@ export function runStatusTone(status: string): BadgeTone {
   }
 }
 
+/**
+ * #13285 — a run that ended without finishing its review (failed, cancelled,
+ * expired, skipped, blocked) has no verdict: "No action needed" would claim a
+ * review that never happened, and "Pending" would claim one is still coming.
+ */
+export function isUnreviewedTerminalStatus(status: string | null | undefined): boolean {
+  return status === 'failed' || status === 'cancelled' || status === 'expired'
+    || status === 'skipped' || status === 'blocked';
+}
+
 /** Verdict → tone, matching RunsListPage's verdictBadgeClass map. */
 export function verdictTone(verdict: string): BadgeTone {
   switch (verdict) {

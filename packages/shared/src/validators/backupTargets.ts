@@ -79,9 +79,21 @@ export const fileTargetsSchema = z.object({
   excludes: backupExcludePatternsSchema.optional(),
 });
 
+// Hyper-V backup method (#13125 W07a). `export` is today's Export-VM path and
+// the default; `checkpoint` takes a production checkpoint and uploads the
+// disks in place. The server dispatches `checkpoint` only when the
+// BACKUP_HYPERV_CHECKPOINT rollout flag allows the device's organization and
+// the helper reports the checkpoint capability; otherwise `export` runs.
+export const HYPERV_BACKUP_METHODS = ['export', 'checkpoint'] as const;
+export type HypervBackupMethod = (typeof HYPERV_BACKUP_METHODS)[number];
+
 export const hypervTargetsSchema = z.object({
   consistencyType: z.enum(['application', 'crash']).default('application'),
   excludeVms: z.array(z.string()).default([]),
+  method: z.enum(HYPERV_BACKUP_METHODS).default('export'),
+  // Checkpoint method only: permit a crash-consistent (Standard) checkpoint
+  // when the guest refuses a production one. Ignored by the export method.
+  crashConsistentFallback: z.boolean().default(false),
 });
 
 // Hyper-V staging location set on a backup policy (#13125 W03): where the
@@ -206,6 +218,9 @@ export const backupInlineSettingsSchema = z
     // Hyper-V staging location (#13125 W03). Top-level, not in targets: the
     // API stores it as targets.stagingDir and drops any raw targets.stagingDir.
     stagingDir: hypervStagingDirSchema.optional(),
+    // "Skip application caches" for file backups (#14580). Top-level, stored
+    // as targets.skipAppCaches. Absent means on.
+    skipAppCaches: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     const schema = targetsMap[data.backupMode];
@@ -235,6 +250,8 @@ export const backupProfileLinkedInlineSettingsSchema = z.object({
   // Hyper-V staging location (#13125 W03), used when the profile backs up
   // Hyper-V. Declared so this stripping object keeps it.
   stagingDir: hypervStagingDirSchema.optional(),
+  // "Skip application caches" (#14580), used when the profile backs up files.
+  skipAppCaches: z.boolean().optional(),
 });
 
 // ── Backup profiles (docs/superpowers/specs/backup/2026-07-13-backup-profiles-design.md)
@@ -269,6 +286,8 @@ export const backupProfileSelectionsSchema = z
         enabled: z.boolean().default(false),
         consistencyType: z.enum(['application', 'crash']).default('application'),
         excludeVms: z.array(z.string()).default([]),
+        method: z.enum(HYPERV_BACKUP_METHODS).default('export'),
+        crashConsistentFallback: z.boolean().default(false),
       })
       .optional(),
     mssql: z

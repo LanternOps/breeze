@@ -91,15 +91,18 @@ func TestWSCQueriedOnWorkstation(t *testing.T) {
 		}
 	})
 
-	t.Run("no products registered", func(t *testing.T) {
-		host := &fakeWSCHost{queryOut: "\r\n"}
-		installFakeWSCHost(t, host)
+	// An empty answer is unknown, not "no product on" (#14481).
+	for name, out := range map[string]string{"empty": "\r\n", "null": "null", "empty array": "[]"} {
+		t.Run("no products listed: "+name, func(t *testing.T) {
+			host := &fakeWSCHost{queryOut: out}
+			installFakeWSCHost(t, host)
 
-		products, err := getWindowsSecurityCenterProductsFor("windows")
-		if err != nil || products != nil {
-			t.Fatalf("products = %v, err = %v; want nil, nil", products, err)
-		}
-	})
+			products, err := getWindowsSecurityCenterProductsFor("windows")
+			if !errors.Is(err, errWSCNoProducts) || errors.Is(err, ErrNotSupported) || products != nil {
+				t.Fatalf("products = %v, err = %v; want nil, errWSCNoProducts", products, err)
+			}
+		})
+	}
 }
 
 // Off Windows the query is never attempted and the product type is not read.

@@ -97,6 +97,9 @@ const (
 	// InstallIssueUnmanagedInstall: deploy is off and the installed Assist was
 	// not installed by the agent, so the agent leaves it alone (#10185).
 	InstallIssueUnmanagedInstall = "unmanaged_install"
+	// InstallIssueNoDesktopSession: Assist is installed but the Linux agent
+	// found no desktop session to start it in for the signed-in user (#13216).
+	InstallIssueNoDesktopSession = "no_desktop_session"
 )
 
 // notInstalledIssueLocked is the heartbeat code for the waiting branch of

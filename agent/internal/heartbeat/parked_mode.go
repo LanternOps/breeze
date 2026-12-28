@@ -162,9 +162,9 @@ func (h *Heartbeat) onParkedTransition(ev parked.Event) {
 	if ev.Transition == parked.Left {
 		h.resumeAfterParked(time.Now())
 		// A full beat leaves the state at its end, after the identity block
-		// it carried was applied while still parked: fetch the logo that
+		// it carried was applied while still parked: fetch the assets that
 		// beat announced now, not one beat later. Non-blocking.
-		h.maybeFetchPromptLogo()
+		h.maybeFetchPromptBranding()
 	}
 }
 

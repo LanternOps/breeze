@@ -1,27 +1,18 @@
+import { useStartChat } from "./startChat/useStartChat";
+import { DeviceActionMenuItems } from "./DeviceActionMenuItems";
 import { useEffect, useState } from "react";
 import {
   Monitor,
-  MoreVertical,
   Network,
   Package,
-  Terminal,
-  RotateCcw,
-  FileCode,
-  Pencil,
   Trash2,
 } from "lucide-react";
-import type { Device, DeviceStatus, OSType } from "./DeviceList";
-import {
-  actionGateHint,
-  isCommandQueueable,
-  notOnlineTitle,
-  notQueueableTitle,
-} from "./bulkActionGating";
+import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { fetchWithAuth } from "../../stores/auth";
-import { usePermissions } from "../../lib/permissions";
 import { acquire, DEFAULT_FETCH_LIMIT } from "@/lib/fetchLimiter";
 import { formatLastSeen } from "@/lib/formatTime";
 import { asRecord, toPercent, toPercentNullable } from "@/lib/deviceUtils";
+import { shownDeviceStatus } from "@/lib/maintenanceResource";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { EntityLink } from "@/components/shared/EntityLink";
@@ -33,6 +24,8 @@ type DeviceCardProps = {
   timezone?: string;
   onClick?: (device: Device) => void;
   onAction?: (action: string, device: Device) => void;
+  /** Names the customer: for a list of all organizations. */
+  showOrganization?: boolean;
 };
 
 type MetricHistoryPoint = {
@@ -223,9 +216,9 @@ export default function DeviceCard({
   timezone,
   onClick,
   onAction,
+  showOrganization = false,
 }: DeviceCardProps) {
   const { t } = useTranslation("devices");
-  const [menuOpen, setMenuOpen] = useState(false);
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "empty" | "error"
   >("loading");
@@ -272,7 +265,8 @@ export default function DeviceCard({
         const parsed = await loadMetricHistory(device.id, controller.signal);
         if (isCancelled) return;
 
-        if (parsed.length === 0) {
+        // One sample draws no line: a trend needs two.
+        if (parsed.length < 2) {
           setMetricHistory([]);
           setHistoryState("empty");
           return;
@@ -300,40 +294,26 @@ export default function DeviceCard({
   const ramHistory =
     historyState === "ready" ? metricHistory.map((point) => point.ram) : [];
 
-  // Action gating for the card menu (#2488). The grid view previously had no
-  // gates at all, so Run Script/Reboot fired on decommissioned devices and
-  // Remote Terminal fired doomed requests on offline ones.
-  //   - queued commands (Run Script, Reboot) run on reconnect and are refused
-  //     by the API only for decommissioned devices -> isCommandQueueable, the
-  //     same predicate the list row menu and bulk bar use.
-  //   - Remote Terminal is a live session and genuinely needs a connected
-  //     agent -> status === 'online', matching DeviceActions.
-  // Tooltips come from the shared helpers so this card names the ACTUAL status
-  // ("Device is quarantined") rather than a blanket "Device is not online".
-  const commandQueueable = isCommandQueueable(device.status);
+  // The badge follows the maintenance lease; the live readings follow the connection.
+  const shownStatus = shownDeviceStatus(device);
   const online = device.status === "online";
   // Round once: the row may carry a raw float; text and thresholds use the same value.
-  const cpuPercent = toPercent(device.cpuPercent);
-  const ramPercent = toPercent(device.ramPercent);
-  const liveSessionTitle = notOnlineTitle(device.status, t);
-  // UX gate; the terminal session (routes/remote) requires remote.access.
-  const { can } = usePermissions();
-  const canRemoteTerminal = can("remote", "access");
-  const queuedCommandTitle = notQueueableTitle(device.status, t);
-  // `title` alone is unreachable on touch and for AT (a disabled button leaves
-  // the tab order), so the reason is also rendered as visible text below the
-  // menu and referenced by aria-describedby. Pattern: QuoteActions (#1975).
-  const gateHint = actionGateHint(device.status, t);
-  const gateHintId = `device-${device.id}-action-gate-hint`;
+  // No sample stays null: a dash, never 0% (#14306).
+  const cpuPercent = device.cpuPercent === null ? null : toPercent(device.cpuPercent);
+  const ramPercent = device.ramPercent === null ? null : toPercent(device.ramPercent);
+  const startChat = useStartChat();
 
   return (
+    <>
+    {startChat.dialog}
     <div
       onClick={() => onClick?.(device)}
       className="group relative cursor-pointer rounded-lg border bg-card p-4 shadow-xs transition hover:border-primary/50 hover:shadow-md"
     >
-      <div className="flex items-start justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+      {/* The name gives way and truncates; the actions keep their width. */}
+      <div data-testid="device-card-header" className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
             {isNetwork ? (
               // A discovered asset has no OS, so `osIcons[""]` would fall back
               // to the generic monitor glyph — the same one a workstation gets.
@@ -346,22 +326,31 @@ export default function DeviceCard({
               osIcons[device.os] || <Monitor className="h-5 w-5" />
             )}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              {/* #9037: same name the list row leads with; hostname on hover. */}
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              {/* #9037: same name the list row leads with; in full, with the hostname, on hover. */}
               <h3
                 data-testid={`device-card-title-${device.id}`}
-                className="font-medium"
-                title={device.displayName && device.displayName !== device.hostname ? device.hostname : undefined}
+                className="truncate font-medium"
+                title={device.displayName && device.displayName !== device.hostname ? `${device.displayName} (${device.hostname})` : device.hostname}
               >
-                {device.displayName || device.hostname}
+                {isManual ? (
+                  // It has no page of its own: its card opens the dialog that edits it.
+                  device.displayName || device.hostname
+                ) : (
+                  <EntityLink
+                    kind={isNetwork ? "networkDevice" : "device"}
+                    id={device.id}
+                    name={device.displayName || device.hostname}
+                  />
+                )}
               </h3>
               <span
-                className={`h-2 w-2 rounded-full ${statusColors[device.status]}`}
+                className={`h-2 w-2 shrink-0 rounded-full ${statusColors[shownStatus]}`}
                 aria-hidden="true"
               />
               <span className="sr-only">
-                {t(/* i18n-dynamic */ statusFullLabelKeys[device.status])}
+                {t(/* i18n-dynamic */ statusFullLabelKeys[shownStatus])}
               </span>
             </div>
             {isNetwork ? (
@@ -388,7 +377,7 @@ export default function DeviceCard({
               </span>
             ) : (
               <>
-                <p data-testid={`device-card-os-${device.id}`} className="text-xs text-muted-foreground">
+                <p data-testid={`device-card-os-${device.id}`} className="truncate text-xs text-muted-foreground">
                   {formatDeviceSummaryOs(device.os, device.osVersion)}
                 </p>
                 <DeviceAttentionPills
@@ -406,7 +395,7 @@ export default function DeviceCard({
           // add/edit modal via onClick, same as the list) and Delete (routes
           // through onAction("delete-manual", ...) into the same confirm-
           // gated funnel as the list row and the bulk bar).
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               data-testid={`device-${device.id}-edit-manual`}
@@ -447,147 +436,12 @@ export default function DeviceCard({
               e.stopPropagation();
               onClick?.(device);
             }}
-            className="rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
+            className="shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
           >
             {t("deviceList.view")}
           </button>
         ) : (
-          <div className="relative">
-            <button
-              type="button"
-              data-testid={`device-${device.id}-actions-menu`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setMenuOpen(!menuOpen);
-              }}
-              aria-label={`Actions for ${device.hostname}`}
-              className="flex h-8 w-8 items-center justify-center rounded-md opacity-40 transition hover:bg-muted hover:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <MoreVertical className="h-4 w-4" />
-            </button>
-            {menuOpen && (
-              <div className="absolute right-0 top-full z-10 mt-1 w-48 rounded-md border bg-card shadow-lg">
-                {canRemoteTerminal && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAction?.("terminal", device);
-                      setMenuOpen(false);
-                    }}
-                    disabled={!online}
-                    title={liveSessionTitle}
-                    aria-describedby={!online ? gateHintId : undefined}
-                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                  >
-                    <Terminal className="h-4 w-4" />
-                    {t("deviceCard.remoteTerminal")}{" "}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAction?.("run-script", device);
-                    setMenuOpen(false);
-                  }}
-                  disabled={!commandQueueable}
-                  title={queuedCommandTitle}
-                  aria-describedby={!commandQueueable ? gateHintId : undefined}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                >
-                  <FileCode className="h-4 w-4" />
-                  {t("deviceCard.runScript")}{" "}
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAction?.("reboot", device);
-                    setMenuOpen(false);
-                  }}
-                  disabled={!commandQueueable}
-                  title={queuedCommandTitle}
-                  aria-describedby={!commandQueueable ? gateHintId : undefined}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  {t("deviceCard.reboot")}{" "}
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAction?.("edit-details", device);
-                    setMenuOpen(false);
-                  }}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-                >
-                  <Pencil className="h-4 w-4" />
-                  {t("deviceCard.editDetails")}{" "}
-                </button>
-                <hr className="my-1" />
-                {device.status === "decommissioned" ? (
-                  <>
-                    <button
-                      type="button"
-                      data-testid={`device-${device.id}-action-restore`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onAction?.("restore", device);
-                        setMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-success hover:bg-success/10"
-                    >
-                      <RotateCcw className="h-4 w-4" />
-                      {t("deviceCard.restore")}{" "}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`device-${device.id}-action-permanent-delete`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onAction?.("permanent-delete", device);
-                        setMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      {t("deviceCard.permanentlyDelete")}
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid={`device-${device.id}-action-remove`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAction?.("decommission", device);
-                      setMenuOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    {t("deviceCard.decommission")}{" "}
-                  </button>
-                )}
-                {gateHint && (
-                  // Visible so the reason survives touch (no hover) and does not
-                  // depend on focusing a disabled button, which is impossible.
-                  <>
-                    <hr className="my-1" />
-                    <p
-                      id={gateHintId}
-                      data-testid={`device-${device.id}-action-gate-hint`}
-                      className="px-4 py-2 text-xs text-muted-foreground"
-                    >
-                      {gateHint}
-                    </p>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          <DeviceActionMenuItems device={device} onAction={onAction} startChat={startChat} />
         )}
       </div>
 
@@ -625,13 +479,15 @@ export default function DeviceCard({
                   data-testid={`device-card-${key}-${device.id}`}
                   className={online ? "font-medium" : "font-medium text-muted-foreground"}
                 >
-                  {online ? `${percent}%` : t("deviceList.text")}
+                  {online && percent !== null ? `${percent}%` : t("deviceList.text")}
                 </span>
               </div>
               {historyState === "ready" && (
                 <div
                   className={
-                    percent > 80
+                    percent === null
+                      ? "text-muted-foreground"
+                      : percent > 80
                       ? "text-destructive"
                       : percent > 60
                         ? "text-warning"
@@ -655,13 +511,22 @@ export default function DeviceCard({
         </div>
       )}
 
-      <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
-        <EntityLink kind="site" id={device.siteId} name={device.siteName} tone="muted" />
-        <span>
+      <div className="mt-4 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate" data-testid={`device-card-place-${device.id}`}>
+          {showOrganization && device.orgName && (
+            <>
+              <EntityLink kind="org" id={device.orgId} name={device.orgName} tone="muted" />
+              {device.siteName ? " · " : ""}
+            </>
+          )}
+          <EntityLink kind="site" id={device.siteId} name={device.siteName} tone="muted" />
+        </span>
+        <span className="shrink-0">
           {t("deviceCard.lastSeen")}{" "}
           {formatLastSeen(device.lastSeen, effectiveTimezone)}
         </span>
       </div>
     </div>
+    </>
   );
 }

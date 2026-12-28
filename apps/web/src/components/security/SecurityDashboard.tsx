@@ -6,7 +6,6 @@ import {
   ChevronRight,
   KeyRound,
   Loader2,
-  Lock,
   RefreshCw,
   Shield,
   ShieldCheck,
@@ -27,10 +26,20 @@ import {
 import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
+import { MissingValue } from "../shared/states/MissingValue";
+import { adminIssueLabel, severityLabel } from "./securityLabels";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
+import EncryptionOverviewCard, { useEncryptionCounts } from "./EncryptionOverviewCard";
+import { chartDate } from "./chartDate";
+import { POSTURE_DEVICES_MAX } from "./securityPosture";
+import { PageHeader } from "../shared/PageHeader";
+import { encodeVulnHash } from "../vulnerabilities/vulnHash";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type Priority = "critical" | "high" | "medium" | "low";
 type Recommendation = {
   id: string;
@@ -41,10 +50,12 @@ type Recommendation = {
 type AdminDevice = {
   id: string;
   name: string;
+  hostname?: string;
   issue?: string;
 };
 type SecurityOverview = {
-  securityScore: number;
+  /** `null` when no device was measured, which is not a score of 0. */
+  securityScore: number | null;
   // `unknown` = devices whose agent collector failed or never reported (#8252);
   // counted on their own, never folded into unprotected / disabled.
   antivirus: {
@@ -57,14 +68,11 @@ type SecurityOverview = {
     disabled: number;
     unknown: number;
   };
-  encryption: {
-    bitlockerEnabled: number;
-    bitlockerPartial: number;
-    filevaultEnabled: number;
-    filevaultPartial: number;
-    total: number;
-  };
-  passwordCompliance: number;
+  encryption: { total: number };
+  /** How many devices comply, as the Password Policy page counts them; null when the answer does not say it. */
+  passwordPolicy: PasswordPolicyShare | null;
+  /** `null` when the answer does not say it. */
+  totalDevices: number | null;
   adminAudit: {
     defaultAccounts: number;
     weakAccounts: number;
@@ -77,6 +85,25 @@ type SecurityOverview = {
     score: number;
   }>;
 };
+type PasswordPolicyShare = {
+  compliant: number;
+  /** Compliant and non-compliant devices: the ones whose policy is known. */
+  measured: number;
+  /** Devices that sent a report without a readable password policy. */
+  unknown: number;
+  notReported: number;
+  /** Of the measured devices; null when there is none. */
+  percent: number | null;
+};
+/** How many devices reported their administrators, and how many have an issue. */
+type AdminReporting = {
+  devicesWithIssues: number;
+  notReported: number;
+  reported: number;
+  total: number;
+};
+/** `/security/dashboard` sends at most this many flagged devices. */
+const FLAGGED_DEVICES_MAX = 10;
 type VulnerabilitySummary = {
   critical: number;
   high: number;
@@ -97,10 +124,10 @@ const priorityOrder: Record<Priority, number> = {
   low: 3,
 };
 const priorityStyles: Record<Priority, string> = {
-  critical: "bg-red-500/15 text-red-700 border-red-500/30",
-  high: "bg-orange-500/15 text-orange-700 border-orange-500/30",
-  medium: "bg-yellow-500/15 text-yellow-800 border-yellow-500/30",
-  low: "bg-blue-500/15 text-blue-700 border-blue-500/30",
+  critical: SEVERITY_CHIP.critical,
+  high: SEVERITY_CHIP.high,
+  medium: SEVERITY_CHIP.medium,
+  low: SEVERITY_CHIP.low,
 };
 const severityStyles: Record<Priority, string> = {
   critical: "bg-red-500",
@@ -109,17 +136,12 @@ const severityStyles: Record<Priority, string> = {
   low: "bg-blue-500",
 };
 const defaultOverview: SecurityOverview = {
-  securityScore: 0,
+  securityScore: null,
   antivirus: { protected: 0, unprotected: 0, unknown: 0 },
   firewall: { enabled: 0, disabled: 0, unknown: 0 },
-  encryption: {
-    bitlockerEnabled: 0,
-    bitlockerPartial: 0,
-    filevaultEnabled: 0,
-    filevaultPartial: 0,
-    total: 0,
-  },
-  passwordCompliance: 0,
+  encryption: { total: 0 },
+  passwordPolicy: null,
+  totalDevices: null,
   adminAudit: {
     defaultAccounts: 0,
     weakAccounts: 0,
@@ -159,30 +181,46 @@ const pickNumber = (...values: unknown[]): number =>
   pickOptionalNumber(...values) ?? 0;
 const clamp = (value: number, min = 0, max = 100) =>
   Math.min(Math.max(value, min), max);
+const clampScore = (value: number | undefined): number | null =>
+  value === undefined ? null : clamp(value);
 const getScoreMeta = (score: number): ScoreMeta => {
   if (score >= 80) {
     return {
       labelKey: "securitySecurityDashboard.strong",
-      text: "text-emerald-600",
+      text: "text-success-ink",
       bar: "bg-emerald-500",
-      badge: "bg-emerald-500/10 text-emerald-700 border-emerald-500/30",
+      badge: "bg-success/10 text-success-ink border-success/30",
     };
   }
   if (score >= 60) {
     return {
       labelKey: "securitySecurityDashboard.elevated",
-      text: "text-amber-600",
+      text: "text-warning-ink",
       bar: "bg-amber-500",
-      badge: "bg-amber-500/10 text-amber-700 border-amber-500/30",
+      badge: "bg-warning/10 text-warning-ink border-warning/30",
     };
   }
   return {
     labelKey: "securitySecurityDashboard.highRisk",
-    text: "text-red-600",
+    text: "text-destructive-ink",
     bar: "bg-red-500",
-    badge: "bg-red-500/10 text-red-700 border-red-500/30",
+    badge: "bg-destructive/10 text-destructive-ink border-destructive/30",
   };
 };
+/** The sentence of `/security/score` for a score no device was measured for. */
+function NotMeasured({ testId }: { testId: string }) {
+  const { t } = useTranslation("security");
+  return (
+    <div data-testid={testId}>
+      <p className="text-sm font-medium">
+        {t("securityScoreDetailPage.notMeasuredTitle")}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {t("securityScoreDetailPage.notMeasuredDescription")}
+      </p>
+    </div>
+  );
+}
 const normalizeTrendData = (
   raw: unknown,
 ): Array<{
@@ -286,7 +324,12 @@ const normalizeAdminAudit = (raw: unknown) => {
   const devices = deviceList
     .map((entry, index) => {
       const item = getRecord(entry);
-      const name = item.name ?? item.deviceName ?? item.hostname ?? item.asset;
+      // `name` is the hostname; the display name travels beside it.
+      const hostname = item.name ?? item.deviceName ?? item.hostname ?? item.asset;
+      const name = deviceDisplayLabel(
+        typeof item.displayName === "string" ? item.displayName : null,
+        hostname == null ? null : String(hostname),
+      );
       if (!name) return null;
       const issue =
         typeof item.issue === "string"
@@ -297,9 +340,14 @@ const normalizeAdminAudit = (raw: unknown) => {
               ? item.summary
               : undefined;
       const device: AdminDevice = {
-        id: String(item.id ?? name ?? index),
-        name: String(name),
+        id: String(item.id ?? hostname ?? index),
+        name,
       };
+      const secondaryHostname = deviceSecondaryHostname(
+        name,
+        hostname == null ? null : String(hostname),
+      );
+      if (secondaryHostname) device.hostname = secondaryHostname;
       if (issue !== undefined) {
         device.issue = issue;
       }
@@ -332,11 +380,18 @@ const normalizeAdminAudit = (raw: unknown) => {
     devices,
   };
 };
+const normalizePasswordPolicy = (raw: unknown): PasswordPolicyShare | null => {
+  const record = getRecord(raw);
+  const [compliant, nonCompliant, unknown, notReported] = [record.compliant, record.nonCompliant, record.unknown, record.notReported].map(parseNumber);
+  if (compliant === undefined || nonCompliant === undefined || unknown === undefined || notReported === undefined) return null;
+  const measured = compliant + nonCompliant;
+  return { compliant, measured, unknown, notReported, percent: measured > 0 ? Math.round((compliant / measured) * 100) : null };
+};
 const normalizeOverview = (raw: unknown): SecurityOverview => {
   const record = getRecord(raw);
   const data = isRecord(record.data) ? record.data : record;
-  const securityScore = clamp(
-    pickNumber(
+  const securityScore = clampScore(
+    pickOptionalNumber(
       data.securityScore,
       data.score,
       data.overallScore,
@@ -383,36 +438,13 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
   const encryptionRecord = getRecord(
     data.encryption ?? data.diskEncryption ?? data.encryptionStatus,
   );
-  const bitlockerEnabled = pickNumber(
-    encryptionRecord.bitlockerEnabled,
-    encryptionRecord.bitlocker,
-    encryptionRecord.windowsEnabled,
-    encryptionRecord.bitlockerCount,
-  );
-  const filevaultEnabled = pickNumber(
-    encryptionRecord.filevaultEnabled,
-    encryptionRecord.filevault,
-    encryptionRecord.macosEnabled,
-    encryptionRecord.filevaultCount,
-  );
-  const bitlockerPartial = pickNumber(encryptionRecord.bitlockerPartial);
-  const filevaultPartial = pickNumber(encryptionRecord.filevaultPartial);
   const encryptionTotal = pickOptionalNumber(
     encryptionRecord.total,
     encryptionRecord.devices,
     encryptionRecord.deviceCount,
     data.totalDevices,
   );
-  const passwordCompliance = clamp(
-    pickNumber(
-      data.passwordPolicyCompliance,
-      data.passwordCompliance,
-      getRecord(data.passwordPolicy).compliance,
-      getRecord(data.passwordPolicy).percentage,
-      getRecord(data.passwordPolicy).score,
-      getRecord(data.password).compliance,
-    ),
-  );
+  const passwordPolicy = normalizePasswordPolicy(data.passwordPolicy);
   const adminAudit = normalizeAdminAudit(
     data.adminAccountAudit ??
       data.adminAccounts ??
@@ -444,14 +476,9 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
       disabled: firewallDisabled,
       unknown: firewallUnknown,
     },
-    encryption: {
-      bitlockerEnabled,
-      bitlockerPartial,
-      filevaultEnabled,
-      filevaultPartial,
-      total: encryptionTotal ?? bitlockerEnabled + filevaultEnabled,
-    },
-    passwordCompliance,
+    encryption: { total: encryptionTotal ?? 0 },
+    passwordPolicy,
+    totalDevices: parseNumber(data.totalDevices) ?? null,
     adminAudit,
     recommendations,
     trend,
@@ -468,6 +495,16 @@ const normalizeVulnerabilities = (raw: unknown): VulnerabilitySummary => {
   const medium = pickNumber(by.medium);
   const low = pickNumber(by.low);
   return { critical, high, medium, low, total: critical + high + medium + low };
+};
+/** `null` when the answer does not say it: then the card must not claim it either. */
+const normalizeAdminReporting = (raw: unknown): AdminReporting | null => {
+  const summary = getRecord(getRecord(raw).summary);
+  const total = parseNumber(summary.totalDevices);
+  const devicesWithIssues = parseNumber(summary.devicesWithIssues);
+  const notReported = parseNumber(summary.notReported);
+  if (total === undefined || devicesWithIssues === undefined || notReported === undefined)
+    return null;
+  return { devicesWithIssues, notReported, reported: total - notReported, total };
 };
 const fetchJson = async (url: string) => {
   const response = await fetchWithAuth(url);
@@ -498,7 +535,22 @@ export default function SecurityDashboard({
   const [overview, setOverview] = useState<SecurityOverview | null>(null);
   const [vulnerabilities, setVulnerabilities] =
     useState<VulnerabilitySummary | null>(null);
+  // Each answer keeps the organization it is about: a failed overview read keeps
+  // the earlier one on screen, and the counts must not be another organization's.
+  const [overviewOrgId, setOverviewOrgId] = useState<string | null>(null);
+  const [adminAnswer, setAdminAnswer] = useState<{
+    orgId: string | null;
+    reporting: AdminReporting;
+  } | null>(null);
+  const adminReporting =
+    adminAnswer?.orgId === overviewOrgId ? (adminAnswer?.reporting ?? null) : null;
+  // The admin counts are a read of their own: only their card waits for it.
+  const [adminPending, setAdminPending] = useState(true);
   const [loading, setLoading] = useState(true);
+  // Also while the devices on screen are still those of another organization.
+  const adminLoading =
+    !adminReporting &&
+    (adminPending || (loading && adminAnswer?.orgId !== overviewOrgId));
   // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
   // the same "failed" bit as a 500 and offered a Retry that could never
   // succeed (#2429).
@@ -509,21 +561,47 @@ export default function SecurityDashboard({
     overview: "none",
     vulnerabilities: "none",
   });
+  // When everything on screen was last read: a refresh that failed, also in
+  // part, leaves older numbers there, and the time with them. The encryption
+  // card says its own failure.
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [settled, setSettled] = useState(false);
+  const encryption = useEncryptionCounts();
   // Monotonic request id: a slow response for the previous org must not
   // overwrite the data for the org just switched to.
   const requestSeq = useRef(0);
   const fetchSecurityData = useCallback(async () => {
     const seq = ++requestSeq.current;
     const isCurrent = () => seq === requestSeq.current;
+    const orgId = useOrgStore.getState().currentOrgId ?? null;
     setLoading(true);
+    setAdminPending(true);
+    void (async () => {
+      // The dashboard answer counts every device and cuts its list of flagged
+      // ones, so the card reads the audit's own counts. A failure is said in
+      // the card, not in the page banner: every other card is unaffected.
+      let reporting: AdminReporting | null = null;
+      try {
+        reporting = normalizeAdminReporting(
+          await fetchJson("/security/admin-audit?limit=1"),
+        );
+      } catch (err) {
+        console.warn("[SecurityDashboard] admin audit counts failed:", err);
+      }
+      if (!isCurrent()) return;
+      setAdminAnswer(reporting && { orgId, reporting });
+      setAdminPending(false);
+    })();
     const failures: { overview: LoadErrorKind; vulnerabilities: LoadErrorKind } =
       { overview: "none", vulnerabilities: "none" };
     await Promise.all([
       (async () => {
         try {
           const overviewData = await fetchJson("/security/dashboard");
-          if (isCurrent()) setOverview(normalizeOverview(overviewData));
+          if (isCurrent()) {
+            setOverview(normalizeOverview(overviewData));
+            setOverviewOrgId(orgId);
+          }
         } catch (err) {
           // Keep any previously loaded data on refresh failure rather than
           // clobbering the dashboard with fabricated zeros.
@@ -542,7 +620,9 @@ export default function SecurityDashboard({
     ]);
     if (!isCurrent()) return;
     setLoadFailures(failures);
-    setLastUpdated(new Date());
+    const outcomes = Object.values(failures);
+    if (outcomes.includes("none") && !outcomes.includes("other")) setLastUpdated(new Date());
+    setSettled(true);
     setLoading(false);
   }, []);
   // Refetch when the header switcher changes org (#9642). fetchWithAuth reads the
@@ -551,9 +631,15 @@ export default function SecurityDashboard({
   useEffect(() => {
     fetchSecurityData();
   }, [fetchSecurityData, currentOrgId]);
+  const reloadEncryption = encryption.reload;
+  const refreshAll = useCallback(() => {
+    void fetchSecurityData();
+    reloadEncryption();
+  }, [fetchSecurityData, reloadEncryption]);
+  const score = overview?.securityScore ?? null;
   const scoreMeta = useMemo(
-    () => (overview ? getScoreMeta(overview.securityScore) : null),
-    [overview],
+    () => (score === null ? null : getScoreMeta(score)),
+    [score],
   );
   const ovData = overview ?? defaultOverview;
   const vulnData = vulnerabilities ?? defaultVulnerabilities;
@@ -583,13 +669,7 @@ export default function SecurityDashboard({
   const firewallUnknownPercent = firewallTotal
     ? Math.round((ovData.firewall.unknown / firewallTotal) * 100)
     : 0;
-  const encryptionEnabledTotal =
-    ovData.encryption.bitlockerEnabled + ovData.encryption.filevaultEnabled;
-  const encryptionTotal = ovData.encryption.total || encryptionEnabledTotal;
-  const encryptionPercent = encryptionTotal
-    ? Math.round((encryptionEnabledTotal / encryptionTotal) * 100)
-    : 0;
-  const passwordCompliance = clamp(ovData.passwordCompliance);
+  const { passwordPolicy } = ovData;
   const sortedRecommendations = useMemo(
     () =>
       [...ovData.recommendations].sort(
@@ -597,7 +677,7 @@ export default function SecurityDashboard({
       ),
     [ovData.recommendations],
   );
-  const isInitialLoading = loading && !lastUpdated;
+  const isInitialLoading = loading && !settled;
   // NB: these are LoadErrorKind strings now, so they must be compared against
   // 'none' — a bare truthiness check would treat "none" as a failure.
   const anyLoadFailed =
@@ -621,7 +701,7 @@ export default function SecurityDashboard({
     !anyLoadFailed &&
     antivirusTotal === 0 &&
     firewallTotal === 0 &&
-    encryptionTotal === 0 &&
+    ovData.encryption.total === 0 &&
     ovData.adminAudit.deviceCount === 0 &&
     ovData.trend.length === 0 &&
     ovData.recommendations.length === 0 &&
@@ -649,26 +729,50 @@ export default function SecurityDashboard({
     },
   ];
   const adminDevices = ovData.adminAudit.devices.slice(0, 3);
+  const flaggedDevices = Math.max(
+    adminReporting?.devicesWithIssues ?? 0,
+    ovData.adminAudit.devices.length,
+  );
+  const flaggedCountIsMinimum =
+    !adminReporting && ovData.adminAudit.devices.length >= FLAGGED_DEVICES_MAX;
+  const noDeviceReportedAdmins =
+    adminReporting?.reported === 0 && flaggedDevices === 0;
+  const noAdminDevices = (adminReporting?.total ?? ovData.totalDevices) === 0;
+  const adminCount = (value: number) =>
+    // A zero is a reading only when some device reported.
+    value === 0 && !adminReporting?.reported ? (
+      adminLoading ? (
+        <span aria-hidden="true" className="text-muted-foreground">
+          …
+        </span>
+      ) : (
+        <MissingValue
+          reason={
+            noAdminDevices
+              ? "notApplicable"
+              : adminReporting
+                ? "notReported"
+                : "unknown"
+          }
+        />
+      )
+    ) : (
+      formatNumber(value)
+    );
 
   const pageHeader = (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-      <div>
-        <h1 className="text-xl font-semibold">
-          {t("securitySecurityDashboard.security")}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            "securitySecurityDashboard.trackProtectionCoverageVulnerabilitiesAndPolicyCompliance",
-          )}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
+    <PageHeader
+      title={t("securitySecurityDashboard.security")}
+      description={t(
+        "securitySecurityDashboard.trackProtectionCoverageVulnerabilitiesAndPolicyCompliance",
+      )}
+      actions={<>
         {/* Refresh is an error-recovery affordance here; on a fully-denied
             dashboard it could only 403 again, so it is withheld. */}
         {!bothDenied && (
           <button
             type="button"
-            onClick={fetchSecurityData}
+            onClick={refreshAll}
             title={t("securitySecurityDashboard.refreshTooltip")}
             className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted"
             disabled={loading}
@@ -688,8 +792,8 @@ export default function SecurityDashboard({
             })}
           </span>
         )}
-      </div>
-    </div>
+      </>}
+    />
   );
 
   // Nothing on this dashboard is readable by this user. Terminate the render
@@ -738,7 +842,7 @@ export default function SecurityDashboard({
             {anyTransient && (
               <button
                 type="button"
-                onClick={fetchSecurityData}
+                onClick={refreshAll}
                 data-testid="security-dashboard-retry"
                 className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
               >
@@ -798,9 +902,11 @@ export default function SecurityDashboard({
                         scoreMeta ? scoreMeta.text : "text-muted-foreground",
                       )}
                     >
-                      {overview ? Math.round(overview.securityScore) : "—"}
+                      {score === null ? "—" : Math.round(score)}
                     </span>
-                    <span className="text-sm text-muted-foreground">/ 100</span>
+                    {(score !== null || !overview) && (
+                      <span className="text-sm text-muted-foreground">/ 100</span>
+                    )}
                   </div>
                 </div>
                 <div
@@ -813,7 +919,7 @@ export default function SecurityDashboard({
                 </div>
               </div>
               <div className="mt-4 space-y-2">
-                {overview && scoreMeta ? (
+                {score !== null && scoreMeta ? (
                   <>
                     <div
                       className={cn(
@@ -828,7 +934,7 @@ export default function SecurityDashboard({
                         className={cn(
                           "h-2 rounded-full",
                           scoreMeta.bar,
-                          widthPercentClass(overview.securityScore),
+                          widthPercentClass(score),
                         )}
                       />
                     </div>
@@ -837,12 +943,19 @@ export default function SecurityDashboard({
                       <span>100</span>
                     </div>
                   </>
+                ) : overview ? (
+                  <NotMeasured testId="security-overview-score-not-measured" />
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     {t("securitySecurityDashboard.dataUnavailable")}
                   </p>
                 )}
               </div>
+              {(ovData.totalDevices ?? 0) >= POSTURE_DEVICES_MAX && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {t("securitySecurityDashboard.postureCapped", { limit: formatNumber(POSTURE_DEVICES_MAX) })}
+                </p>
+              )}
               <div className="mt-4 flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">
                   {t("securitySecurityDashboard.overallPosture")}
@@ -875,7 +988,7 @@ export default function SecurityDashboard({
                 {!overview || overview.trend.length === 0 ? (
                   <div className="flex h-full items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
                     {overview
-                      ? t("securitySecurityDashboard.noDataAvailable")
+                      ? t("securityScoreDetailPage.notMeasuredTitle")
                       : t("securitySecurityDashboard.dataUnavailable")}
                   </div>
                 ) : (
@@ -887,6 +1000,7 @@ export default function SecurityDashboard({
                       />
                       <XAxis
                         dataKey="timestamp"
+                        tickFormatter={chartDate}
                         tick={{ fontSize: 10 }}
                         className="text-muted-foreground"
                       />
@@ -895,11 +1009,11 @@ export default function SecurityDashboard({
                         tick={{ fontSize: 10 }}
                         className="text-muted-foreground"
                       />
-                      <Tooltip wrapperClassName="chart-tooltip" />
+                      <Tooltip wrapperClassName="chart-tooltip" labelFormatter={chartDate} />
                       <Line
                         type="monotone"
                         dataKey="score"
-                        name="Score"
+                        name={t("securitySecurityDashboard.securityScore")}
                         stroke="#22c55e"
                         strokeWidth={2}
                         dot={false}
@@ -946,7 +1060,7 @@ export default function SecurityDashboard({
                   vulnerabilityRows.map((row) => (
                     <a
                       key={row.label}
-                      href={`/security/vulnerabilities#severity=${row.severity}`}
+                      href={`/vulnerabilities${encodeVulnHash({ tab: "cves", status: "open", severity: row.severity })}`}
                       className="-mx-2 flex items-center justify-between rounded-md px-2 py-1 text-sm hover:bg-muted/50"
                     >
                       <div className="flex items-center gap-2">
@@ -975,7 +1089,7 @@ export default function SecurityDashboard({
                   {t("securitySecurityDashboard.acrossAllAssets")}
                 </span>
                 <a
-                  href="/security/vulnerabilities"
+                  href="/vulnerabilities"
                   className="inline-flex items-center gap-1 text-primary hover:underline"
                 >
                   {t("securitySecurityDashboard.viewDetails")}
@@ -1148,92 +1262,7 @@ export default function SecurityDashboard({
               </div>
             </div>
 
-            <div data-testid="security-overview-encryption-card" className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-sm font-semibold">
-                    {t("securitySecurityDashboard.encryptionStatus")}
-                  </p>
-                  {overview && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("securitySecurityDashboard.devicesReviewed", {
-                        count: encryptionTotal,
-                        countLabel: formatNumber(encryptionTotal),
-                      })}
-                    </p>
-                  )}
-                </div>
-                <div className="rounded-full border bg-muted/30 p-2.5">
-                  <Lock className="h-4 w-4 text-muted-foreground" />
-                </div>
-              </div>
-              <div className="mt-4 space-y-3">
-                {overview ? (
-                  <>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {t("securitySecurityDashboard.bitlockerEnabled")}
-                      </span>
-                      <span className="font-medium">
-                        {formatNumber(overview.encryption.bitlockerEnabled)}
-                      </span>
-                    </div>
-                    {overview.encryption.bitlockerPartial > 0 && (
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-muted-foreground">
-                          {t("securitySecurityDashboard.bitlockerPartial")}
-                        </span>
-                        <span className="font-medium">
-                          {formatNumber(overview.encryption.bitlockerPartial)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {t("securitySecurityDashboard.filevaultEnabled")}
-                      </span>
-                      <span className="font-medium">
-                        {formatNumber(overview.encryption.filevaultEnabled)}
-                      </span>
-                    </div>
-                    {overview.encryption.filevaultPartial > 0 && (
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-muted-foreground">
-                          {t("securitySecurityDashboard.filevaultPartial")}
-                        </span>
-                        <span className="font-medium">
-                          {formatNumber(overview.encryption.filevaultPartial)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="h-2 w-full rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          "h-2 rounded-full bg-violet-500",
-                          widthPercentClass(encryptionPercent),
-                        )}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {t("securitySecurityDashboard.dataUnavailable")}
-                  </p>
-                )}
-              </div>
-              <div className="mt-4 flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">
-                  {t("securitySecurityDashboard.diskProtection")}
-                </span>
-                <a
-                  href="/security/encryption"
-                  className="inline-flex items-center gap-1 text-primary hover:underline"
-                >
-                  {t("securitySecurityDashboard.viewDetails")}
-                  <ChevronRight className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
+            <EncryptionOverviewCard read={encryption} />
 
             <div data-testid="security-overview-password-card" className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-4">
               <div className="flex items-start justify-between">
@@ -1242,7 +1271,7 @@ export default function SecurityDashboard({
                     {t("securitySecurityDashboard.passwordPolicy")}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {t("securitySecurityDashboard.complianceRate")}
+                    {t("securitySecurityDashboard.compliantDevices")}
                   </p>
                 </div>
                 <div className="rounded-full border bg-muted/30 p-2.5">
@@ -1250,24 +1279,52 @@ export default function SecurityDashboard({
                 </div>
               </div>
               <div className="mt-4 space-y-3">
-                {overview ? (
+                {passwordPolicy ? (
                   <>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-3xl font-semibold">
-                        {Math.round(passwordCompliance)}%
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("securitySecurityDashboard.compliant")}
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          "h-2 rounded-full bg-emerald-500",
-                          widthPercentClass(passwordCompliance),
-                        )}
-                      />
-                    </div>
+                    {passwordPolicy.percent === null ? (
+                      <p className="text-sm font-medium" data-testid="security-overview-password-not-measured">
+                        {t("securitySecurityDashboard.passwordNoData")}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="text-3xl font-semibold" data-testid="security-overview-password-percent">
+                            {passwordPolicy.percent}%
+                          </span>
+                          <span className="text-xs text-muted-foreground" data-testid="security-overview-password-measured">
+                            {t("securitySecurityDashboard.passwordCompliantOf", {
+                              count: passwordPolicy.measured,
+                              compliant: formatNumber(passwordPolicy.compliant),
+                              measured: formatNumber(passwordPolicy.measured),
+                            })}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-muted">
+                          <div
+                            className={cn(
+                              "h-2 rounded-full bg-emerald-500",
+                              widthPercentClass(passwordPolicy.percent),
+                            )}
+                          />
+                        </div>
+                      </>
+                    )}
+                    {passwordPolicy.notReported > 0 && (
+                      <p className="text-xs text-muted-foreground" data-testid="security-overview-password-not-reported">
+                        {t("securitySecurityDashboard.passwordNotReported", {
+                          count: passwordPolicy.notReported,
+                          countLabel: formatNumber(passwordPolicy.notReported),
+                        })}
+                      </p>
+                    )}
+                    {passwordPolicy.unknown > 0 && (
+                      <p className="text-xs text-muted-foreground" data-testid="security-overview-password-unknown">
+                        {t("securitySecurityDashboard.passwordUnknown", {
+                          count: passwordPolicy.unknown,
+                          countLabel: formatNumber(passwordPolicy.unknown),
+                        })}
+                      </p>
+                    )}
                   </>
                 ) : (
                   <p className="text-xs text-muted-foreground">
@@ -1295,11 +1352,17 @@ export default function SecurityDashboard({
                   <p className="text-sm font-semibold">
                     {t("securitySecurityDashboard.adminAccountAudit")}
                   </p>
-                  {overview && (
+                  {overview && (flaggedDevices > 0 || Boolean(adminReporting?.reported)) && (
                     <p className="text-xs text-muted-foreground">
-                      {t("securitySecurityDashboard.devicesFlagged", {
-                        count: formatNumber(overview.adminAudit.deviceCount),
-                      })}
+                      {flaggedCountIsMinimum
+                        ? t("securitySecurityDashboard.devicesFlaggedAtLeast", {
+                            count: flaggedDevices,
+                            countLabel: formatNumber(flaggedDevices),
+                          })
+                        : t("securitySecurityDashboard.devicesFlagged", {
+                            count: flaggedDevices,
+                            countLabel: formatNumber(flaggedDevices),
+                          })}
                     </p>
                   )}
                 </div>
@@ -1315,7 +1378,7 @@ export default function SecurityDashboard({
                         {t("securitySecurityDashboard.defaultAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
-                        {formatNumber(overview.adminAudit.defaultAccounts)}
+                        {adminCount(overview.adminAudit.defaultAccounts)}
                       </p>
                     </div>
                     <div>
@@ -1323,11 +1386,12 @@ export default function SecurityDashboard({
                         {t("securitySecurityDashboard.weakAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
-                        {formatNumber(overview.adminAudit.weakAccounts)}
+                        {/* No agent sends the age of a password yet, so 0 is not "none is old". */}
+                        {overview.adminAudit.weakAccounts === 0 ? t("securityDeviceList.notReported") : adminCount(overview.adminAudit.weakAccounts)}
                       </p>
                     </div>
                   </div>
-                  <div className="mt-4">
+                  <div className="mt-4 space-y-2">
                     {adminDevices.length > 0 ? (
                       <div className="divide-y">
                         {adminDevices.map((device) => (
@@ -1336,37 +1400,75 @@ export default function SecurityDashboard({
                             href={`/devices/${device.id}`}
                             className="-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-2 text-xs hover:bg-muted/50"
                           >
-                            <div>
+                            <div className="min-w-0">
                               <p className="font-medium">{device.name}</p>
+                              {device.hostname && (
+                                <p
+                                  className="truncate text-muted-foreground"
+                                  title={device.hostname}
+                                >
+                                  {device.hostname}
+                                </p>
+                              )}
                               {device.issue && (
                                 <p className="text-muted-foreground">
-                                  {device.issue}
+                                  {adminIssueLabel(device.issue, t)}
                                 </p>
                               )}
                             </div>
                             <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                           </a>
                         ))}
-                        {overview.adminAudit.devices.length >
-                          adminDevices.length && (
+                        {flaggedDevices > adminDevices.length && (
                           <a
                             href="/security/admin-audit"
                             className="block py-2 text-xs text-primary hover:underline"
                           >
-                            {t("securitySecurityDashboard.moreDevices", {
-                              count:
-                                overview.adminAudit.devices.length -
-                                adminDevices.length,
-                            })}
+                            {flaggedCountIsMinimum
+                              ? t("securitySecurityDashboard.viewAllFlagged")
+                              : t("securitySecurityDashboard.moreDevices", {
+                                  count: flaggedDevices - adminDevices.length,
+                                })}
                           </a>
                         )}
                       </div>
                     ) : (
-                      <p className="text-xs text-muted-foreground">
-                        {t(
-                          "securitySecurityDashboard.noWeakAdminAccountsDetected",
-                        )}
+                      flaggedDevices === 0 &&
+                      Boolean(adminReporting?.reported) && (
+                        <p className="text-xs text-muted-foreground">
+                          {t(
+                            "securitySecurityDashboard.noWeakAdminAccountsDetected",
+                          )}
+                        </p>
+                      )
+                    )}
+                    {adminLoading ? (
+                      <p
+                        role="status"
+                        data-testid="security-overview-admin-loading"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {t("common:states.loading")}
                       </p>
+                    ) : noAdminDevices ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t("securitySecurityDashboard.adminNoDevices")}
+                      </p>
+                    ) : !adminReporting ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t("securitySecurityDashboard.adminReportingUnknown")}
+                      </p>
+                    ) : (
+                      adminReporting.notReported > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {t("securitySecurityDashboard.adminNotReported", {
+                            count: adminReporting.notReported,
+                            countLabel: formatNumber(
+                              adminReporting.notReported,
+                            ),
+                          })}
+                        </p>
+                      )
                     )}
                   </div>
                 </>
@@ -1431,7 +1533,7 @@ export default function SecurityDashboard({
                             priorityStyles[rec.priority],
                           )}
                         >
-                          {rec.priority}
+                          {severityLabel(rec.priority, t)}
                         </span>
                       </div>
                     </div>

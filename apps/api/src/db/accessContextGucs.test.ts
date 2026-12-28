@@ -485,6 +485,141 @@ describe('#8052 single-statement RLS prologue', { timeout: 30_000 }, () => {
       expect(issued).toHaveLength(2);
       expect(transactionConfigs).toEqual([undefined, { isolationLevel: 'serializable' }]);
     });
+
+    describe('the request statement budget (set by the user-facing auth middlewares)', () => {
+      const loadBudget = () => import('./requestStatementBudget');
+      const withBudgetSql = `${BASE_PROLOGUE_SQL}, set_config('statement_timeout', $8, true)`;
+
+      it('a fresh non-system transaction opened inside a marked request carries the budget', async () => {
+        const issued = captureTx();
+        const { withDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () => withDbAccessContext(ORG_CONTEXT, async () => 'ok'));
+
+        expect(issued).toHaveLength(1);
+        expect(issued[0]!.sql).toBe(withBudgetSql);
+        expect(issued[0]!.params).toEqual([...BASE_PARAMS, '25000']);
+      });
+
+      it('the same transaction outside any marked request is unchanged', async () => {
+        const issued = captureTx();
+        const { withDbAccessContext } = await loadDb();
+        await withDbAccessContext(ORG_CONTEXT, async () => 'ok');
+
+        expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
+      });
+
+      it('a fresh system-scope transaction is exempt from the budget', async () => {
+        const issued = captureTx();
+        const { withSystemDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () => withSystemDbAccessContext(async () => 'ok', 'budgetTest'));
+
+        expect(issued).toHaveLength(1);
+        expect(statementTimeoutCount(issued[0]!)).toBe(0);
+      });
+
+      it('an explicit option on a system-scope transaction still applies', async () => {
+        const issued = captureTx();
+        const { withDbAccessContext, systemDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () =>
+          withDbAccessContext(systemDbAccessContext('budgetTest'), async () => 'ok', { statementTimeoutMs: 7_000 }));
+
+        expect(issued[0]!.params.at(-1)).toBe('7000');
+        expect(statementTimeoutCount(issued[0]!)).toBe(1);
+      });
+
+      it('an explicit positive limit wins over the budget', async () => {
+        const issued = captureTx();
+        const { withDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () =>
+          withDbAccessContext(ORG_CONTEXT, async () => 'ok', { statementTimeoutMs: 90_000 }));
+
+        expect(issued[0]!.sql).toBe(withBudgetSql);
+        expect(issued[0]!.params).toEqual([...BASE_PARAMS, '90000']);
+      });
+
+      it('an explicit 0 wins over the budget: no limit is set', async () => {
+        const issued = captureTx();
+        const { withDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () =>
+          withDbAccessContext(ORG_CONTEXT, async () => 'ok', { statementTimeoutMs: 0 }));
+
+        expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
+        expect(issued[0]!.params).toEqual(BASE_PARAMS);
+      });
+
+      it('options carrying only isolationLevel still inherit the budget', async () => {
+        const issued = captureTx();
+        const { withDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () =>
+          withDbAccessContext(ORG_CONTEXT, async () => 'ok', { isolationLevel: 'serializable' }));
+
+        expect(issued[0]!.params).toEqual([...BASE_PARAMS, '25000']);
+        // The limit rides in the prologue, never in the transaction config.
+        expect(transactionConfigs).toEqual([{ isolationLevel: 'serializable' }]);
+      });
+
+      it('a budget of 0 (the limit turned off) adds nothing', async () => {
+        const issued = captureTx();
+        const { withDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(0, () => withDbAccessContext(ORG_CONTEXT, async () => 'ok'));
+
+        expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
+      });
+
+      it('withResolvedRequestDbAccessContext keeps its explicit limit; the budget does not replace it', async () => {
+        process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '45000';
+        const issued = captureTx();
+        const { withResolvedRequestDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () => withResolvedRequestDbAccessContext(RESOLVED, async () => 'ok'));
+
+        expect(issued).toHaveLength(2);
+        expect(issued[0]!.params.at(-1)).toBe('45000');
+        expect(statementTimeoutCount(issued[0]!)).toBe(1);
+        // The narrowing prologue never carries a limit.
+        expect(statementTimeoutCount(issued[1]!)).toBe(0);
+      });
+
+      it('withResolvedDbAccessContext (system-scope opener) without an option is exempt', async () => {
+        const issued = captureTx();
+        const { withResolvedDbAccessContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () => withResolvedDbAccessContext(RESOLVED, async () => 'ok'));
+
+        expect(issued).toHaveLength(2);
+        expect(statementTimeoutCount(issued[0]!)).toBe(0);
+        expect(statementTimeoutCount(issued[1]!)).toBe(0);
+      });
+
+      it('withArchivedOrgReadContext: SET TRANSACTION READ ONLY first, then the budget in its one prologue', async () => {
+        const issued = captureTx();
+        const { withArchivedOrgReadContext } = await loadDb();
+        const { runWithRequestStatementBudget } = await loadBudget();
+        await runWithRequestStatementBudget(25_000, () => withArchivedOrgReadContext([ORG_A], async () => 'ok'));
+
+        expect(issued).toHaveLength(2);
+        expect(issued[0]!.sql).toBe('SET TRANSACTION READ ONLY');
+        expect(issued[1]!.sql.startsWith(WEDGED_BACKEND_PROLOGUE_QUERY_PREFIX)).toBe(true);
+        expect(statementTimeoutCount(issued[1]!)).toBe(1);
+        expect(issued[1]!.params.at(-1)).toBe('25000');
+      });
+
+      it('withArchivedOrgReadContext outside a marked request is unchanged', async () => {
+        const issued = captureTx();
+        const { withArchivedOrgReadContext } = await loadDb();
+        await withArchivedOrgReadContext([ORG_A], async () => 'ok');
+
+        expect(issued).toHaveLength(2);
+        expect(statementTimeoutCount(issued[1]!)).toBe(0);
+      });
+    });
   });
 
   it('constructs the request drizzle instance without the relational schema', async () => {

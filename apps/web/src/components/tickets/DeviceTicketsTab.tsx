@@ -2,13 +2,26 @@ import { useCallback, useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import EarlierChats from '../endpointMessages/EarlierChats';
 import SlaChip from './SlaChip';
 import { statusConfig, priorityConfig, type TicketSummary } from './ticketConfig';
 import { cn } from '@/lib/utils';
 
-export default function DeviceTicketsTab({ deviceId, orgId }: { deviceId: string; orgId?: string }) {
+type DeviceTicketsProps = { deviceId: string; orgId?: string };
+
+export default function DeviceTicketsTab(props: DeviceTicketsProps) {
+  return (
+    <>
+      <TicketList {...props} />
+      <EarlierChats {...props} />
+    </>
+  );
+}
+
+function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -25,6 +38,7 @@ export default function DeviceTicketsTab({ deviceId, orgId }: { deviceId: string
       if (res.ok) {
         const body = await res.json();
         setTickets((body.data ?? []) as TicketSummary[]);
+        setTotal(body.pagination?.total ?? 0);
       } else {
         setError(true);
       }
@@ -57,6 +71,12 @@ export default function DeviceTicketsTab({ deviceId, orgId }: { deviceId: string
   }
 
   return (
+    <>
+    {total > tickets.length && (
+      <p className="px-4 py-2.5 text-sm text-muted-foreground">
+        {t('deviceTicketsTab.newestShown', { shown: tickets.length, count: total })}
+      </p>
+    )}
     <ul className="divide-y" data-testid="device-tickets-list">
       {tickets.map((ticket) => (
         <li key={ticket.id}>
@@ -78,5 +98,6 @@ export default function DeviceTicketsTab({ deviceId, orgId }: { deviceId: string
         </li>
       ))}
     </ul>
+    </>
   );
 }

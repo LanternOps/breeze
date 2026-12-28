@@ -25,7 +25,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DispatchOutcome } from '../services/agentCommandRelay';
 
-const { mockDb, queueMock, agentRelayMock, decryptMock, eqCalls } = vi.hoisted(() => ({
+const { mockDb, queueMock, agentRelayMock, decryptMock, eqCalls, tenantStateMock } = vi.hoisted(() => ({
+  // The dispatch-time tenant re-read; 'active' unless a test says otherwise.
+  tenantStateMock: vi.fn(async (_orgId: string): Promise<'active' | 'draining' | null> => 'active'),
   mockDb: {
     select: vi.fn(),
     insert: vi.fn(),
@@ -134,6 +136,11 @@ vi.mock('../services/snmpSecrets', () => ({
 
 vi.mock('./workerObservability', () => ({
   attachWorkerObservability: vi.fn(),
+}));
+
+vi.mock('../services/tenantStatus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/tenantStatus')>()),
+  getAgentTenantState: tenantStateMock,
 }));
 
 import { __testables, enqueueSnmpPoll, shutdownSnmpWorker } from './snmpWorker';
@@ -292,7 +299,124 @@ describe('snmpWorker org authority (#3226)', () => {
     agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
     queueMock.getJob.mockResolvedValue(null);
     queueMock.add.mockResolvedValue({ id: 'job-1' });
+    tenantStateMock.mockReset();
+    tenantStateMock.mockResolvedValue('active');
     await shutdownSnmpWorker();
+  });
+
+  describe('a sent poll is recorded as the device\'s pending poll', () => {
+    it('writes the sent command id as the pending poll id when the poll is counted', async () => {
+      wireDispatchSelects(LIVE_ORG, 'agent-1');
+
+      await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
+
+      const sent = agentRelayMock.dispatchCommandToAgent.mock.calls[0] as unknown as [string, { id: string }];
+      const dispatchWrite = updatePayloads.find((payload) => 'consecutiveFailures' in payload);
+      expect(dispatchWrite?.pendingPollId).toBe(sent[1].id);
+    });
+
+    it('gives each poll a new id that cannot be derived from the device and the time', async () => {
+      wireDispatchSelects(LIVE_ORG, 'agent-1');
+      await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
+      wireDispatchSelects(LIVE_ORG, 'agent-1');
+      await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
+
+      const ids = agentRelayMock.dispatchCommandToAgent.mock.calls.map((call) => (call as unknown as [string, { id: string }])[1].id);
+      expect(ids).toHaveLength(2);
+      expect(ids[0]).not.toBe(ids[1]);
+      for (const id of ids) {
+        expect(id).toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      }
+    });
+  });
+
+  describe('the tenant is re-read before a poll is sent', () => {
+    it('a poll queued before its organization was suspended is not sent and decrypts nothing', async () => {
+      tenantStateMock.mockResolvedValue(null);
+      wireDispatchSelects(LIVE_ORG, 'agent-1');
+
+      const out = await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
+
+      expect(out).toEqual({ dispatched: false, agentId: null });
+      expect(tenantStateMock).toHaveBeenCalledWith(LIVE_ORG);
+      expect(decryptMock).not.toHaveBeenCalled();
+      expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+      // Not counted against the device: only the attempt stamp is written.
+      expect(updateLog).toEqual(['attemptStamp']);
+    });
+
+    it('a poll for an offboarding organization is not sent', async () => {
+      tenantStateMock.mockResolvedValue('draining');
+      wireDispatchSelects(LIVE_ORG, 'agent-1');
+
+      const out = await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
+
+      expect(out).toEqual({ dispatched: false, agentId: null });
+      expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    it('the immediate poll a route enqueues for a suspended organization is not sent', async () => {
+      tenantStateMock.mockResolvedValue(null);
+      await enqueueSnmpPoll(DEVICE_ID, LIVE_ORG);
+      const [, data] = queueMock.add.mock.calls.at(-1) as unknown as [string, { type: 'poll-device'; deviceId: string; orgId: string }];
+      wireDispatchSelects(LIVE_ORG, 'agent-1');
+
+      const out = await processPollDevice(data);
+
+      expect(out).toEqual({ dispatched: false, agentId: null });
+      expect(tenantStateMock).toHaveBeenCalledWith(LIVE_ORG);
+      expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    it('a poll for an active organization is sent', async () => {
+      wireDispatchSelects(LIVE_ORG, 'agent-1');
+
+      const out = await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
+
+      expect(out).toEqual({ dispatched: true, agentId: 'agent-1' });
+      expect(tenantStateMock).toHaveBeenCalledWith(LIVE_ORG);
+      expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a device switched off after it was scheduled', () => {
+    function wireDeviceRow(row: Record<string, unknown>, agentId = 'agent-1') {
+      mockDb.select
+        .mockReturnValueOnce(selectChain([row]) as never)
+        .mockReturnValueOnce(selectChain([{ oids: [{ oid: '1.3.6.1.2.1.1.3.0' }] }]) as never);
+      wireAgentSelects([{ agentId }]);
+    }
+
+    it('is not polled: no secret is decrypted and no command is sent', async () => {
+      wireDeviceRow({ ...deviceRow(LIVE_ORG), isActive: false });
+
+      const out = await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
+
+      expect(out).toEqual({ dispatched: false, agentId: null });
+      expect(decryptMock).not.toHaveBeenCalled();
+      expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+      // Not counted as a failed poll either: only the attempt stamp is written.
+      expect(updateLog).toEqual(['attemptStamp']);
+    });
+
+    it('a switched-off device whose job carries a stale org still fails loudly as an org mismatch', async () => {
+      wireDeviceRow({ ...deviceRow(LIVE_ORG), isActive: false });
+
+      await expect(
+        processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: STALE_ORG }),
+      ).rejects.toThrow(/does not match live device org/);
+      expect(decryptMock).not.toHaveBeenCalled();
+      expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    it('an active device is still polled', async () => {
+      wireDeviceRow({ ...deviceRow(LIVE_ORG), isActive: true });
+
+      const out = await processPollDevice({ type: 'poll-device', deviceId: DEVICE_ID, orgId: LIVE_ORG });
+
+      expect(out).toEqual({ dispatched: true, agentId: 'agent-1' });
+      expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('worker-side fence: the live device row is the only org authority', () => {

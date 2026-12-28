@@ -105,6 +105,92 @@ If an email service is configured, the invitee receives an invitation email with
 
 Removing a user from a scope (`DELETE /users/:id`) deletes the association record (`partner_users` or `organization_users`) but does **not** delete the underlying user account. This means the user can be re-invited later.
 
+### Changes that affect the whole account
+
+Some member changes reach the whole account, not only its membership in your partner or organisation: an MFA reset clears every factor on the account, a removal, a role change or an access-review revocation signs the account out everywhere, and a resent invite activates the account. From v0.132.0, these changes are refused with `403` when the account also has access you do not manage:
+
+| You act from | The change is refused when the account | Message shown |
+|---|---|---|
+| A partner | is a platform administrator, belongs to another partner, or is also a member of a customer organisation | "This user also has access outside this partner. Contact support to make this change." (or "This user is also a member of a customer organization. Contact support to make this change.") |
+| An organisation | is a platform administrator, has a partner membership, or belongs to another organisation | "This user also has access outside this organization. Ask your service provider's administrator to make this change." |
+
+Partner staff and customer organisation members are meant to be separate accounts. If one person needs both, give them two accounts so each side can manage its own.
+
+### Invite someone into an organisation
+
+A partner member can invite people into one of the partner's organisations, and manage that organisation's members, without signing in to the organisation. You need a partner membership with access to **every** organisation (`orgAccess: all`). A member limited to selected organisations, or with no organisation access, is refused with `403`, even for an organisation they can reach. API keys and other non-interactive callers are refused too.
+
+In the console, open **Organizations**, choose the organisation, and open its **Users** tab. It lists the people who sign in for that organisation, with their role and the sites they can reach. The tab appears only if you have access to every organisation and `users:read`, and not for an archived organisation. From there you can:
+
+- **Invite user.** Give a name, an email address and an organisation role. Under **Site access**, keep **All sites** or choose **Specific sites**; this part needs `sites:read`. A member's sites can't be changed later from this tab.
+- **Resend invite** to someone who hasn't accepted yet. The link sent before stops working.
+- **Change role.** The member is signed out everywhere.
+- **Reset MFA.** See [Admin MFA Reset](#admin-mfa-reset-lost-authenticator).
+- **Remove.** The member loses access to the organisation and is signed out everywhere. You can invite them again later.
+
+You see only the actions your role allows. When one is refused, Breeze says why and what to do next. The rest of this section gives the rules behind each refusal.
+
+The routes take the organisation in the path (`/orgs/:orgId/users/...`) and ask for the same permissions as their `/users` counterparts: `users:read` to list, `users:invite` to invite or resend, `users:write` to change a role or reset MFA, `users:delete` to remove. Every change needs an MFA-satisfied session. An organisation you can't reach, or one that is suspended, answers `404`.
+
+```json
+{
+  "email": "tech@customer.example",
+  "name": "Jane Doe",
+  "roleId": "<org-role-uuid>",
+  "siteIds": ["<site-uuid>"]
+}
+```
+
+- **Roles.** Only organisation roles can be given: the built-in organisation roles (Org Admin, Org Technician, Org Viewer and the like) and the organisation's own custom roles. A partner role or another organisation's custom role is refused with `400 Invalid role for this scope`. You can't give a role with permissions your own partner role doesn't hold.
+- **Sites.** Omit `siteIds` for access to every site. Given `siteIds` must all belong to the organisation. An empty list is refused with `400`: omit the field instead.
+- **Other fields.** `orgAccess`, `orgIds` and `deviceGroupIds` are refused with `400`.
+- **People who already have an account.** The invite is refused with `409` when the person is on your partner team (`PARTNER_MEMBER_USE_MOVE`), or is a member of another of your organisations, suspended ones included (`MEMBER_OF_ANOTHER_ORG`). Someone already in this organisation gets the usual `409 User already exists in this scope`.
+
+Role changes, removals, MFA resets and resent invites from these routes follow the rules in [Changes that affect the whole account](#changes-that-affect-the-whole-account), at organisation scope: they are refused with `403` for anyone who also has a partner membership (your own colleagues included), belongs to another organisation, or is a platform administrator. You can remove an organisation's only Org Admin, then invite a new one.
+
+These changes are recorded in the organisation's audit log under the usual actions (`user.invite`, `user.invite.resend`, `user.role.assign`, `user.remove`, `user.mfa_reset`), with `actorScope: "partner"` in the details. The organisation's own administrators with `audit:read` see them.
+
+### Move a team member into an organisation
+
+A partner member with access to every organisation can move someone off the partner team and into one of the partner's organisations, in one step.
+
+**In the web console.** On **Settings → Users**, open the person's row and choose **Move to organization…**. The dialog asks for the organisation, the role and the sites, and shows what the move ends before anything is sent, including the active API keys the person created. The same dialog opens from an organisation's **Users** tab: inviting a colleague there is refused, and the refusal offers to move them into that organisation. The action appears only with access to every organisation and both `users:invite` and `users:delete`. When two-factor authentication is on, you confirm with a passkey or an authenticator code; the dialog does not offer SMS codes.
+
+**Through the API.** `POST /users/:id/move-to-org`. It needs `users:invite` **and** `users:delete`, an interactive session with MFA, and, while two-factor authentication is on, a step-up grant from `POST /auth/mfa/step-up` for operation `user_move_org`, bound to `{ userId, orgId, roleId, siteIds }`. A grant minted for another person, organisation, role or site set is refused.
+
+```json
+{
+  "orgId": "<org-uuid>",
+  "roleId": "<org-role-uuid>",
+  "siteIds": ["<site-uuid>"],
+  "stepUpGrant": "<grant-uuid>"
+}
+```
+
+Roles and sites follow the same rules as an [invite into an organisation](#invite-someone-into-an-organisation). The answer is `200 { userId, orgId, roleId, siteIds }`.
+
+**What changes.** The person's partner membership is deleted and an organisation membership is created; their account is homed in the organisation. They are signed out everywhere: sessions, refresh tokens, MCP OAuth grants and live remote sessions end. Their password, MFA factors and passkeys stay, so they sign in as before and land in the organisation (under its SSO when the organisation enforces it). Every human API key they created, on any organisation of your partner, is revoked. Keys of organisation service principals they created are left working; the audit row lists them so they can be rotated. Open tickets of other organisations assigned to them are unassigned when they can no longer work them. There is no single call that undoes a move.
+
+**When the move is refused.** Nothing is written, and the response carries a `code`:
+
+| Status | Code | When |
+|---|---|---|
+| `403` | `USER_MOVE_SELF` | You named yourself. |
+| `404` | `NOT_FOUND` | The person is not on your partner team, or you can't reach the organisation. |
+| `403` | `USER_MOVE_PLATFORM_ADMIN` | The person is a platform administrator. |
+| `409` | `USER_MOVE_OTHER_PARTNER` | The person also belongs to another partner, or to an organisation of another partner. |
+| `409` | `USER_MOVE_PARTNER_MISMATCH` | The account is homed under another partner. |
+| `409` | `USER_MOVE_HAS_ORG_MEMBERSHIP` | The person is already a member of one of your organisations (`orgIds` lists them). |
+| `409` | `USER_MOVE_OWNS_SERVICE_PRINCIPALS` | The person owns active partner service principals (`servicePrincipals` lists them). Disable them first: once the owner leaves the team, no key of theirs works. |
+| `409` | `USER_MOVE_NOT_ACTIVE` | The account is invited or disabled. Remove an invited person and invite them into the organisation instead. |
+| `409` | `USER_MOVE_NO_SIGN_IN` | The person has no password and the organisation has no active SSO provider, so they could not sign in. |
+| `403` | `USER_MOVE_OUTRANKED` | The person's partner role is above yours. |
+| `400` / `403` | `VALIDATION_FAILED` / `ACCESS_DENIED` | The role is not an organisation role of this organisation, or is above your own permissions; or `siteIds` is empty or names a site of another organisation. |
+| `403` | `STEP_UP_REQUIRED` | No grant, or one that is stale, used or bound to something else. |
+| `409` | `CONFLICT` | The person's role or your own access changed while the request ran, or the organisation can't take members now. Retry. |
+
+**Audit.** The partner's log gets `user.move_to_org.source`, with the previous partner role and organisation access and the revoked keys. The organisation's log gets `user.move_to_org.target`, with the role, sites and the number of revoked keys on that organisation, and nothing about your other customers. Each revoked key gets an `api_key.revoke` row on its own organisation. A refused move records `user.move_to_org.refused` in the partner's log, except the first request of a step-up flow that carries no grant yet.
+
 ### Self-Service Profile
 
 Authenticated users can view and update their own profile at `GET /users/me` and `PATCH /users/me` without any special permissions. Updatable fields are `name`, `email`, and `preferences`. Avatars are managed separately via `POST /users/me/avatar` (upload) and `DELETE /users/me/avatar` (remove) -- `PATCH /users/me` rejects an `avatarUrl` field with `400` rather than silently dropping it.
@@ -318,7 +404,7 @@ To replace the codes for an active MFA configuration, call `POST /auth/mfa/recov
 
 ### Admin MFA Reset (Lost Authenticator)
 
-When a user has lost their authenticator **and** has no recovery codes, an administrator can reset their MFA so they can sign in again: open **Settings → Users**, find the user, and choose **Reset MFA** (also available as `POST /users/:id/mfa/reset`).
+When a user has lost their authenticator **and** has no recovery codes, an administrator can reset their MFA so they can sign in again: open **Settings → Users**, find the user, and choose **Reset MFA** (also available as `POST /users/:id/mfa/reset`). For a member of one of a partner's organisations, a partner administrator can use the **Users** tab on the organisation's page instead (see [Invite someone into an organisation](#invite-someone-into-an-organisation)).
 
 The reset:
 
@@ -359,7 +445,7 @@ A **wrong `currentPassword`** also returns `400`, with the stable body `{ "error
 
 ## Single Sign-On (SSO)
 
-Breeze supports SSO at the organisation or partner level via **OpenID Connect (OIDC)**. SAML schema support is defined but not yet implemented. Organisation providers sign in a customer's users; a partner-owned provider signs in the MSP's own technicians — see [Partner-Wide SSO](/reference/sso/#partner-wide-sso-technician-login).
+Breeze supports SSO at the organisation or partner level via **OpenID Connect (OIDC)**. Organisation providers sign in a customer's users; a partner-owned provider signs in the MSP's own technicians — see [Partner-Wide SSO](/reference/sso/#partner-wide-sso-technician-login).
 
 ### Provider Configuration
 
@@ -383,7 +469,7 @@ Provider status can be `active`, `inactive`, or `testing`. Only `active` provide
 <Steps>
 1. The browser navigates to `GET /sso/login/:orgId`. Breeze generates a PKCE challenge, state, and nonce, stores them in an `sso_sessions` record, and redirects to the identity provider's authorization URL.
 2. The user authenticates with the identity provider.
-3. The identity provider redirects back to `GET /sso/callback` with an authorization code.
+3. The identity provider redirects back to the provider's redirect URI, `GET /sso/callback/:providerId` (or the shared `GET /sso/callback` for a provider that has not switched; see [Single Sign-On](/reference/sso/#redirect-uris)), with an authorization code.
 4. Breeze exchanges the code for tokens, verifies the ID token claims, retrieves user info, and maps attributes.
 5. If the user does not exist and `autoProvision` is enabled, a new user and organisation membership are created.
 6. A short-lived token exchange code is generated and the user is redirected to the application with `#ssoCode=...`.
@@ -413,7 +499,7 @@ Enforcement of the Force MFA flag is itself gated by the `MFA_FORCE_FOR_PARTNER_
 
 **Enrolment grace window (v0.113.0+).** When enforcement is on (the default), a user who lands in a Force MFA role and has *never* held an MFA factor is not walled off immediately. Breeze grants a one-time enrolment window — **14 days** by default, configurable per partner through the `security.mfaEnrollmentGraceDays` security setting up to a maximum of 30 (0 disables the window) — timed by the database clock, not the user's device. During the window the dashboard shows a dismissible banner (*"Your role will require two-factor authentication. Enrol by &lt;date&gt;"* with a **Set up 2FA** button) and the user receives an email when the window opens and a reminder three days before the deadline. The window is **nonrenewable**: signing in again, a role change, toggling the environment variable, or an administrator resetting the user's factors never extends it, though a partner can shorten it. Once the deadline passes the `428` wall above applies exactly as before; sessions and API keys created during the window are not revoked. Users who have held a factor at any point get no window.
 
-**The variable gates the *role* flag only.** MFA required by an organisation's or partner's own security settings (**Require MFA** under Settings → Security) is enforced regardless of what `MFA_FORCE_FOR_PARTNER_ADMIN` is set to — it is not a global switch for turning MFA requirements off. In particular, every new partner is created with **Require MFA** on — through self-registration, by a platform administrator, and the first partner a production install creates on first boot — so its admin still gets forced enrolment at first sign-in, with no grace window, even when `MFA_FORCE_FOR_PARTNER_ADMIN` is `false`. Development and test installs (`NODE_ENV` other than `production`) seed their first partner with **Require MFA** off so the local `admin@breeze.local` account can sign in without a factor. To skip enrollment on a self-hosted dev stack, turn **Require MFA** off under Settings → Security as well (or pin the flag off *and* create the partner without it). Related: a settings change that *would* lock out users who have already enrolled is now refused outright with `409 mfa_policy_would_lock_out_users` and a count of the users affected, rather than applied and discovered at the next sign-in.
+**The variable gates the *role* flag only.** MFA required by an organisation's or partner's own security settings (**Require MFA** under Settings → Partner → Security, or Organizations → (organization) → Settings → Security) is enforced regardless of what `MFA_FORCE_FOR_PARTNER_ADMIN` is set to — it is not a global switch for turning MFA requirements off. In particular, every new partner is created with **Require MFA** on — through self-registration, by a platform administrator, and the first partner a production install creates on first boot — so its admin still gets forced enrolment at first sign-in, with no grace window, even when `MFA_FORCE_FOR_PARTNER_ADMIN` is `false`. Development and test installs (`NODE_ENV` other than `production`) seed their first partner with **Require MFA** off so the local `admin@breeze.local` account can sign in without a factor. To skip enrollment on a self-hosted dev stack, turn **Require MFA** off under Settings → Partner → Security as well (or pin the flag off *and* create the partner without it). Related: a settings change that *would* lock out users who have already enrolled is now refused outright with `409 mfa_policy_would_lock_out_users` and a count of the users affected, rather than applied and discovered at the next sign-in.
 
 ### Permission Model
 
@@ -486,7 +572,7 @@ The authoritative list of assignable permissions is also available at runtime vi
 There is no `view` or `update` action -- read access is `read`, and a write/create/update is `write` (or `create` for the one resource, `agent_rollback`, that uses it). Additionally, the wildcard permission `*:*` grants full administrative access.
 
 <Aside type="note">
-  Opening and using the AI assistant (chat sessions, your own session history, the org's AI usage figures) requires `ai_sessions:use`. It is granted by default to **Org Admin**, **Org Technician** and **Partner Technician**; Partner Admin holds it through `*:*`. Viewer and billing roles do not get it, and the assistant button, the **Wisp** navigation entry and the `/wisp` and `/ai/chat` pages (both need `ai_sessions:use`) are all hidden for them. The permission only opens the conversation: every tool the assistant calls is checked against the same permission its HTTP route requires, so it cannot do anything the user could not do by hand. Setting the org's AI budget and flagging another user's session still need `organizations:write`. **Upgrading:** built-in roles receive the new key automatically; a custom role that was given `organizations:write` specifically so its users could open the assistant must be granted `ai_sessions:use` under **Settings → Users & Roles**, or its users lose chat.
+  Opening and using the AI assistant (chat sessions, your own session history, the org's AI usage figures) requires `ai_sessions:use`. It is granted by default to **Org Admin**, **Org Technician** and **Partner Technician**; Partner Admin holds it through `*:*`. Viewer and billing roles do not get it, and the assistant button, the **Wisp** navigation entry and the `/wisp` and `/ai/chat` pages (both need `ai_sessions:use`) are all hidden for them. The permission only opens the conversation: every tool the assistant calls is checked against the same permission its HTTP route requires, so it cannot do anything the user could not do by hand. Setting the org's AI budget and flagging another user's session still need `organizations:write`. **Upgrading:** built-in roles receive the new key automatically; a custom role that was given `organizations:write` specifically so its users could open the assistant must be granted `ai_sessions:use` under **Settings → Roles**, or its users lose chat.
 </Aside>
 
 <Aside type="note">
@@ -660,7 +746,7 @@ Use `POST /roles/:id/clone` to duplicate an existing role (including system role
 }
 ```
 
-The cloned role copies all permissions and the `forceMfa` setting from the source and is created as a non-system role owned by your partner or organisation. Because the clone is a custom role, its MFA requirement can then be changed with `PATCH /roles/:id`.
+The cloned role copies all permissions and the `forceMfa` setting from the source. It also keeps the source's parent role when you may assign it; otherwise the clone is created without a parent, the response says `parentRoleOmitted: true`, and `missingPermissions` lists what the source inherited and the clone lacks. To decide the parent yourself, send `parentRoleId`: a role ID, or `null` for no parent. It is checked as on `POST /roles`, and a parent you may not use is refused with `400` or `403` and nothing is created. The clone is created as a non-system role owned by your partner or organisation. Because the clone is a custom role, its MFA requirement can then be changed with `PATCH /roles/:id`.
 
 ### Deleting Roles
 
@@ -692,6 +778,21 @@ All user endpoints are mounted under `/api/v1/users` and require JWT authenticat
 | `POST` | `/users/:id/role` | `users:write` | Assign a different role to a user. |
 | `POST` | `/users/:id/mfa/reset` | `users:write` + MFA-satisfied session | Clear another user's MFA so they re-enroll at next login (lost-authenticator recovery). Refused for your own account. |
 | `GET` | `/users/roles` | `users:read` | List available roles for the current scope. |
+
+### Organisation Member Endpoints (partner side)
+
+Mounted under `/api/v1/orgs`. Partner token with access to every organisation, interactive session only. See [Invite someone into an organisation](#invite-someone-into-an-organisation). Not to be confused with `/client-ai/orgs/:orgId/users`, which lists the organisation's portal users.
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| `GET` | `/orgs/:orgId/users` | `users:read` | List the organisation's members. |
+| `POST` | `/orgs/:orgId/users/invite` | `users:invite` + MFA | Invite someone into the organisation. |
+| `POST` | `/orgs/:orgId/users/:userId/resend-invite` | `users:invite` + MFA | Resend a pending invitation. |
+| `POST` | `/orgs/:orgId/users/:userId/role` | `users:write` + MFA | Give a member another organisation role. |
+| `DELETE` | `/orgs/:orgId/users/:userId` | `users:delete` + MFA | Remove a member from the organisation. |
+| `POST` | `/orgs/:orgId/users/:userId/mfa/reset` | `users:write` + MFA | Clear a member's MFA so they re-enroll at next login. |
+
+`POST /users/:id/move-to-org` (`users:invite` + `users:delete` + MFA + a `user_move_org` step-up grant) moves a partner team member into one of these organisations. See [Move a team member into an organisation](#move-a-team-member-into-an-organisation).
 
 ### Role Endpoints
 
@@ -758,7 +859,8 @@ SSO endpoints are mounted under `/api/v1/sso`.
 | `POST` | `/sso/providers/:id/status` | Authenticated | Set provider status (`active`, `inactive`, `testing`). |
 | `POST` | `/sso/providers/:id/test` | Authenticated | Test OIDC provider discovery. |
 | `GET` | `/sso/login/:orgId` | Public | Initiate SSO login (redirects to identity provider). |
-| `GET` | `/sso/callback` | Public | OIDC callback handler. |
+| `GET` | `/sso/callback/:providerId` | Public | OIDC callback for one provider. |
+| `GET` | `/sso/callback` | Public | Shared OIDC callback, for providers that have not switched to their own redirect URI. |
 | `POST` | `/sso/exchange` | Public | Exchange SSO code for JWT tokens. |
 | `GET` | `/sso/check/:orgId` | Public | Check if an organisation has SSO enabled. |
 

@@ -46,6 +46,7 @@ import {
   testEcExpressConnection,
   lookupEcExpressProducts,
   redactProviderError,
+  TD_SYNNEX_EC_EXPRESS_MAX_RESPONSE_BYTES,
 } from './tdSynnexEcExpress';
 import { createCatalogItem } from './catalogService';
 
@@ -346,6 +347,29 @@ describe('tdSynnexEcExpress service', () => {
       expect(setArg.lastTestError).toBe('TD SYNNEX authentication failed');
     });
 
+    it('caps the vendor response body at 16 MiB', async () => {
+      mocks.db.select.mockReturnValueOnce(selectChain([fullRow]));
+      mocks.safeFetch.mockResolvedValueOnce(xmlResponse(PA_NOTFOUND_XML));
+      mocks.db.update.mockReturnValueOnce(updateChain([{ ...fullRow, lastTestStatus: 'success', lastTestError: null }]));
+
+      await testEcExpressConnection(actor);
+
+      expect(mocks.safeFetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ maxBytes: 16 * 1024 * 1024 }));
+      expect(TD_SYNNEX_EC_EXPRESS_MAX_RESPONSE_BYTES).toBe(16 * 1024 * 1024);
+    });
+
+    it('a response over the cap is a provider error, recorded as a failed test', async () => {
+      mocks.db.select.mockReturnValueOnce(selectChain([fullRow]));
+      const tooLarge = Object.assign(new Error('response body exceeded maxBytes (16777216)'), { name: 'ResponseTooLargeError' });
+      mocks.safeFetch.mockResolvedValueOnce({ ok: true, status: 200, text: () => Promise.reject(tooLarge) });
+      const updateChainMock = updateChain([]);
+      mocks.db.update.mockReturnValueOnce(updateChainMock);
+
+      await expect(testEcExpressConnection(actor))
+        .rejects.toMatchObject({ code: 'EC_PROVIDER_ERROR', message: 'TD SYNNEX response was too large' });
+      expect(updateChainMock.set.mock.calls[0]![0].lastTestStatus).toBe('failed');
+    });
+
     it('throws EC_NOT_CONFIGURED when no integration row exists', async () => {
       mocks.db.select.mockReturnValueOnce(selectChain([]));
 
@@ -431,6 +455,19 @@ it('imports a product into the catalog with a distributor snapshot', async () =>
   // Task 2's vendor-identity normalizer prefers this top-level field over raw.manufacturer.
   expect((arg.attributes as any).distributor.manufacturer).toBe('Dell');
   expect(enrichMocks.enrichDistributorListing).not.toHaveBeenCalled(); // aiCleanup unset → no AI
+});
+
+it.each([
+  [false, undefined, false],
+  [true, undefined, true],
+  [false, true, true], // the caller's own answer wins
+])('auto-tax hardware %s, item taxable %s: stored as %s', async (autoTaxHardware, taxable, expected) => {
+  const createSpy = vi.mocked(createCatalogItem).mockResolvedValue({ id: 'item-tax' } as any);
+  mocks.db.select.mockReset();
+  mocks.db.select.mockReturnValue(selectChain([{ autoTaxHardware }]));
+  const product = { source: 'td_synnex_ec_express' as const, synnexSku: '1', mfgPartNo: 'M', manufacturer: 'Dell', status: 'ACTIVE', name: 'Dock', description: null, currency: 'USD', cost: 10, msrp: 20, discount: null, totalQty: 1, warehouses: [], weight: null, parcelShippable: 'Y', raw: {} };
+  await importEcExpressCatalogItem({ product, item: { name: 'Dock', unitPrice: 20, taxable } }, actor, dbCtx);
+  expect(createSpy.mock.calls.at(-1)![0].taxable).toBe(expected);
 });
 
 it('stores the cost as NULL (not partner currency) when the distributor feed currency is null (#3775 review #2)', async () => {

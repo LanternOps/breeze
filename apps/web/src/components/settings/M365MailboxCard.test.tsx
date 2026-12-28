@@ -5,7 +5,11 @@ const { fetchWithAuth, grantedActions } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   grantedActions: new Set<string>(['ticket_mailbox:read', 'ticket_mailbox:admin']),
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: any[]) => fetchWithAuth(...a) }));
+const account = vi.hoisted(() => ({ canManagePartnerWide: true }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: any[]) => fetchWithAuth(...a),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: account }),
+}));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({
     can: (resource: string, action: string) => grantedActions.has(`${resource}:${action}`),
@@ -35,6 +39,7 @@ vi.mock('../../lib/runAction', () => {
         opts.onUnauthorized?.();
         throw new ActionError('Unauthorized', 401);
       }
+      if (res.status >= 400) throw new ActionError(opts.errorFallback, res.status);
       return opts.parseSuccess ? opts.parseSuccess(data) : data;
     },
   };
@@ -42,6 +47,8 @@ vi.mock('../../lib/runAction', () => {
 
 import M365MailboxCard from './M365MailboxCard';
 import { showToast } from '../shared/Toast';
+import { navigateTo } from '@/lib/navigation';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 function jsonRes(body: any, ok = true, status = 200) {
   return { ok, status, json: async () => body };
@@ -51,9 +58,29 @@ describe('M365MailboxCard', () => {
   beforeEach(() => {
     fetchWithAuth.mockReset();
     vi.mocked(showToast).mockClear();
+    account.canManagePartnerWide = true;
     grantedActions.clear();
     grantedActions.add('ticket_mailbox:read');
     grantedActions.add('ticket_mailbox:admin');
+  });
+
+  it('without access to all organizations Re-test and Disconnect are off, with the reason', async () => {
+    account.canManagePartnerWide = false;
+    const row = { displayName: null, lastPolledAt: null, lastMessageAt: null };
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [
+      { ...row, id: 'c1', mailboxAddress: 'error@a.com', status: 'error' },
+      { ...row, id: 'c2', mailboxAddress: 'reauth@a.com', status: 'reauth_required' },
+    ] }));
+    render(<M365MailboxCard />);
+    await screen.findByText('error@a.com');
+    const reason = 'Re-testing or disconnecting a mailbox requires full partner org access.';
+    const controls = [
+      screen.getByRole('button', { name: 'Re-test' }), ...screen.getAllByRole('button', { name: 'Disconnect' })];
+    expect(controls).toHaveLength(3);
+    for (const control of controls) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(reason);
+    }
   });
 
   it('hides the mailbox surface and does not fetch without read permission', () => {
@@ -129,12 +156,13 @@ describe('M365MailboxCard', () => {
     expect(screen.getByText(/connected/i)).toBeTruthy();
   });
 
-  it('does NOT render gmail rows in the Microsoft card (a gmail reconnect here would convert it to m365)', async () => {
+  it('does not offer Microsoft actions for Gmail or IMAP mailboxes', async () => {
     fetchWithAuth.mockResolvedValueOnce(
       jsonRes({
         connections: [
           { id: 'm', provider: 'm365', mailboxAddress: 'support@a.com', displayName: 'Support', status: 'connected', lastPolledAt: null, lastMessageAt: null },
           { id: 'g', provider: 'gmail', mailboxAddress: 'help@client.example', displayName: 'Help', status: 'reauth_required', lastPolledAt: null, lastMessageAt: null },
+          { id: 'i', provider: 'imap', mailboxAddress: 'help@imap.example', displayName: 'IMAP', status: 'connected', lastPolledAt: null, lastMessageAt: null },
         ],
       }),
     );
@@ -143,6 +171,7 @@ describe('M365MailboxCard', () => {
     // The gmail row is filtered out entirely — its address never appears and no
     // Microsoft reconnect/retest control is offered for it.
     expect(screen.queryByText('help@client.example')).not.toBeInTheDocument();
+    expect(screen.queryByText('help@imap.example')).not.toBeInTheDocument();
   });
 
   it('Connect posts the address and redirects the browser to authUrl', async () => {
@@ -366,35 +395,35 @@ describe('M365MailboxCard', () => {
     });
   });
 
-  it('Re-test calls the retest endpoint', async () => {
-    fetchWithAuth
-      .mockResolvedValueOnce(
-        jsonRes({
-          connections: [
-            {
-              id: 'c1',
-              mailboxAddress: 'support@a.com',
-              displayName: null,
-              status: 'error',
-              lastPolledAt: null,
-              lastMessageAt: null,
-              lastError: 'Graph returned 403',
-            },
-          ],
-        }),
-      )
-      .mockResolvedValueOnce(jsonRes({ ok: true }))
-      .mockResolvedValueOnce(jsonRes({ connections: [] }));
-    render(<M365MailboxCard />);
-    const retest = await screen.findByRole('button', { name: /re-test/i });
-    expect(screen.queryByText('Graph returned 403')).not.toBeInTheDocument();
-    fireEvent.click(retest);
-    await waitFor(() =>
-      expect(fetchWithAuth).toHaveBeenCalledWith(
-        expect.stringContaining('/tickets/mailbox/connections/c1/retest'),
-        expect.objectContaining({ method: 'POST' }),
-      ),
-    );
+  describe('Re-test', () => {
+    const failing = { id: 'c1', mailboxAddress: 'support@a.com', displayName: null, status: 'error', lastPolledAt: null, lastMessageAt: null };
+    const retest = async (answer: unknown) => {
+      fetchWithAuth
+        .mockResolvedValueOnce(jsonRes({ connections: [failing] }))
+        .mockResolvedValueOnce(answer)
+        .mockResolvedValue(jsonRes({ connections: [{ ...failing, verificationError: 'Read again' }] }));
+      render(<M365MailboxCard />);
+      fireEvent.click(await screen.findByRole('button', { name: /re-test/i }));
+      // Whatever came out of it, the list is read again.
+      expect(await screen.findByText('Read again')).toBeInTheDocument();
+      expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/mailbox/connections/c1/retest', { method: 'POST' });
+    };
+
+    it('says that the mailbox works', async () => {
+      await retest(jsonRes({ ok: true }));
+      expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Re-test passed: support@a.com is connected.' });
+    });
+
+    it('says that it does not, and why', async () => {
+      await retest(jsonRes({ ok: false, error: 'Access is denied.' }));
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Re-test of support@a.com failed: Access is denied.' });
+    });
+
+    it('reads the list again when the connection changed meanwhile', async () => {
+      await retest(jsonRes({ error: 'Mailbox connection changed' }, false, 409));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    });
   });
 
   it('renders the sanitized verification reason under the failed status', async () => {
@@ -545,33 +574,23 @@ describe('M365MailboxCard', () => {
     });
   });
 
-  it('Disconnect calls the delete endpoint', async () => {
-    fetchWithAuth
-      .mockResolvedValueOnce(
-        jsonRes({
-          connections: [
-            {
-              id: 'c1',
-              mailboxAddress: 'support@a.com',
-              displayName: null,
-              status: 'connected',
-              lastPolledAt: null,
-              lastMessageAt: null,
-            },
-          ],
-        }),
-      )
-      .mockResolvedValueOnce(jsonRes({ ok: true }))
-      .mockResolvedValueOnce(jsonRes({ connections: [] }));
+  it('asks before it disconnects, and names the mailbox and what stops', async () => {
+    const row = { id: 'c1', mailboxAddress: 'support@a.com', displayName: null, status: 'connected', lastPolledAt: null, lastMessageAt: null };
+    fetchWithAuth.mockResolvedValue(jsonRes({ connections: [row] }));
     render(<M365MailboxCard />);
+    const deletes = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([url]) => url);
+
     fireEvent.click(await screen.findByRole('button', { name: /disconnect/i }));
-    await waitFor(() =>
-      expect(fetchWithAuth).toHaveBeenCalledWith(
-        expect.stringContaining('/tickets/mailbox/connections/c1'),
-        expect.objectContaining({ method: 'DELETE' }),
-      ),
-    );
+    expect(screen.getByTestId('m365-disconnect-dialog')).toHaveTextContent('Email sent to support@a.com no longer becomes tickets');
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(deletes()).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: /disconnect/i }));
+    fireEvent.click(screen.getByTestId('m365-disconnect-confirm'));
+    await waitFor(() => expect(deletes()).toEqual(['/tickets/mailbox/connections/c1']));
+    await waitFor(() => expect(screen.queryByTestId('m365-disconnect-dialog')).toBeNull());
   });
+
   describe('consent callback outcome (#6936)', () => {
     function landOn(search: string) {
       Object.defineProperty(window, 'location', {
@@ -686,5 +705,64 @@ describe('M365MailboxCard', () => {
     expect(await screen.findByTestId('m365-redirect-uri')).toHaveTextContent(
       'https://breeze.example.com/api/v1/tickets/mailbox/callback',
     );
+  });
+
+  it.each([
+    ['answers with an error', () => Promise.resolve(jsonRes({ error: 'Server error' }, false, 500))],
+    ['gets no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('says that the read failed when it %s, and Retry reads again', async (_name, failedRead) => {
+    fetchWithAuth.mockImplementationOnce(failedRead);
+    render(<M365MailboxCard />);
+
+    const error = await screen.findByTestId('m365-mailbox-error');
+    expect(error).toHaveTextContent('Could not load mailboxes.');
+    expect(screen.queryByText('No mailbox connected yet.')).not.toBeInTheDocument();
+
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [] }));
+    fireEvent.click(screen.getByTestId('m365-mailbox-error-retry'));
+    expect(await screen.findByText('No mailbox connected yet.')).toBeInTheDocument();
+    expect(screen.queryByTestId('m365-mailbox-error')).not.toBeInTheDocument();
+  });
+
+  it('never says that no mailbox is connected when the session has ended', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ error: 'Unauthorized' }, false, 401));
+    render(<M365MailboxCard />);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login'));
+    expect(screen.queryByText('No mailbox connected yet.')).not.toBeInTheDocument();
+  });
+});
+
+describe('M365MailboxCard: leaving the page', () => {
+  it('asks while an address is typed, and not once it is cleared', async () => {
+    grantedActions.add('ticket_mailbox:read');
+    grantedActions.add('ticket_mailbox:admin');
+    fetchWithAuth.mockReset().mockResolvedValue(jsonRes({ connections: [] }));
+    render(<PageWithGuard><M365MailboxCard /></PageWithGuard>);
+    const address = await screen.findByLabelText(/mailbox address/i);
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(address, { target: { value: 'support@example.com' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(address, { target: { value: '' } });
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('does not ask on the way to the consent page', async () => {
+    grantedActions.add('ticket_mailbox:read');
+    grantedActions.add('ticket_mailbox:admin');
+    fetchWithAuth.mockReset()
+      .mockResolvedValueOnce(jsonRes({ connections: [] }))
+      .mockResolvedValueOnce(jsonRes({ authUrl: 'https://consent.example.com/x', connectionId: 'c2' }));
+    let asked: boolean | undefined;
+    const assign = vi.fn(() => { asked = asksBeforeLeaving(); });
+    Object.defineProperty(window, 'location', {
+      value: { assign, href: '', hash: '', pathname: '/settings/ticketing' }, writable: true, configurable: true,
+    });
+    render(<PageWithGuard><M365MailboxCard /></PageWithGuard>);
+    fireEvent.change(await screen.findByLabelText(/mailbox address/i), { target: { value: 'support@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /^connect$/i }));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(asked).toBe(false);
+    await waitFor(() => expect(screen.getByLabelText(/mailbox address/i)).toHaveValue(''));
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import type { DeviceVolumeHistoryResponse } from '@breeze/shared';
 import { i18n, loadLocale } from '@/lib/i18n';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 // recharts' ResponsiveContainer needs ResizeObserver, which jsdom does not provide.
 class ResizeObserverStub {
   observe() {}
@@ -269,36 +272,26 @@ describe('DeviceStorageCard', () => {
   });
 
   describe('focus', () => {
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    beforeEach(() => {
-      Element.prototype.scrollIntoView = scrollIntoView;
-      scrollIntoView.mockClear();
-    });
-    afterEach(() => {
-      Element.prototype.scrollIntoView = original;
-    });
-
     it('scrolls itself into view when focused', async () => {
       await renderWith(WINDOWS_FIXTURE, { focused: true });
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
-      expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByTestId('device-storage-card'));
-      expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+      expect(scrollWithinNearest.mock.calls[0][0]).toBe(screen.getByTestId('device-storage-card'));
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('device-storage-card'), { block: 'start', behavior: 'smooth' });
     });
 
     it('does not scroll when not focused, and scrolls again only on a new focus', async () => {
       fetchWithAuth.mockResolvedValue(okJson(WINDOWS_FIXTURE));
       const { rerender } = render(<DeviceStorageCard deviceId="dev-1" />);
       await screen.findAllByTestId('device-storage-volume');
-      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(scrollWithinNearest).not.toHaveBeenCalled();
       rerender(<DeviceStorageCard deviceId="dev-1" focused />);
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
       await userEvent.click(screen.getByTestId('device-storage-range-30d'));
       await screen.findAllByTestId('device-storage-volume');
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
       rerender(<DeviceStorageCard deviceId="dev-1" focused={false} />);
       rerender(<DeviceStorageCard deviceId="dev-1" focused />);
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
     });
   });
 });
