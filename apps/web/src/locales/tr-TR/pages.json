@@ -334,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Bağlı uygulamalar",
-    "description": "OAuth üzerinden kiracınıza erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
+    "description": "OAuth üzerinden iş ortağınızın verilerine erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Organizasyon ayarları",

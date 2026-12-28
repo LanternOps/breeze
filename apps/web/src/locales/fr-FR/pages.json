@@ -334,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Applications connectées",
-    "description": "Clients IA autorisés à accéder à votre organisation via OAuth. Révoquez l'accès à tout moment — le jeton de l'application sera rejeté dans les 10 minutes."
+    "description": "Clients IA autorisés à accéder aux données de votre partenaire via OAuth. Révoquez l'accès à tout moment — le jeton de l'application sera rejeté dans les 10 minutes."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Paramètres de l'organisation",
