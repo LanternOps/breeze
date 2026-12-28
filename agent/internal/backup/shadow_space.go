@@ -31,6 +31,9 @@ var (
 	shadowLossRetry   = 1500 * time.Millisecond
 )
 
+// shadowDriveFull is the free space below which a drive counts as full.
+const shadowDriveFull = 1 << 30
+
 // shadowLossSlack is how long before the last sight of a copy an event can still
 // be about its loss.
 const shadowLossSlack = 5 * time.Second
@@ -247,7 +250,10 @@ func (w *shadowSpaceWatch) explain(live sourceLivenessFn) sourceLivenessFn {
 		}
 		s := drive.ShadowStorage
 		if !known {
-			s = vss.ShadowStorage{Volume: volume, StorageVolume: volume, FreeBytes: -1}
+			s = vss.ShadowStorage{Volume: volume, FreeBytes: -1}
+		}
+		if loss == vss.ShadowLossNoRoom && s.FreeBytes >= 0 && s.FreeBytes < shadowDriveFull {
+			loss = vss.ShadowLossFull
 		}
 		log.Warn("Windows had no room for the shadow copy", "volume", s.Volume, "storageVolume", s.StorageVolume,
 			"limitBytes", s.LimitBytes, "usedBytes", s.UsedBytes, "olderCopies", s.OlderCopies, "eventFound", loss != vss.ShadowLossUnknown, "error", err.Error())
@@ -398,13 +404,20 @@ func (e *shadowSpaceLostError) Unwrap() error { return e.cause }
 // Error keeps the command at the end, where it is easy to copy.
 func (e *shadowSpaceLostError) Error() string {
 	s := e.storage
-	text := fmt.Sprintf("The VSS shadow copy of %s was lost during the backup", s.Volume)
-	if e.loss == vss.ShadowLossBusy {
-		// A higher limit does not make the drive faster.
-		return text + fmt.Sprintf(" because %s was too busy for Windows to make room for the copy in time.%s Plan the backup for a time when %s is less busy",
-			s.StorageVolume, e.progress, s.StorageVolume)
+	drive := s.StorageVolume
+	if drive == "" {
+		drive = "the drive that keeps the copy"
 	}
-	if e.loss == vss.ShadowLossUnknown {
+	text := fmt.Sprintf("The VSS shadow copy of %s was lost during the backup", s.Volume)
+	switch e.loss {
+	case vss.ShadowLossBusy:
+		// A higher limit does not make the drive faster.
+		return text + fmt.Sprintf(" because %s was too busy for Windows to make room for the copy in time.%s Plan the backup for a time when %s is less busy", drive, e.progress, drive)
+	case vss.ShadowLossFull:
+		return text + fmt.Sprintf(" because %s was full and Windows had no space left for the copy.%s Free up space on %s before the next backup", drive, e.progress, drive)
+	case vss.ShadowLossNoRoom:
+		return text + fmt.Sprintf(" because Windows could not make more room for the copy on %s.%s Check the free space on %s and the errors in the Windows System log", drive, e.progress, drive)
+	case vss.ShadowLossUnknown:
 		text += ", most likely"
 	}
 	text += " because the space that Windows allows for shadow copies ran out"
@@ -415,7 +428,7 @@ func (e *shadowSpaceLostError) Error() string {
 	if command := shadowLimitCommand(s); command != "" {
 		return text + " To allow more space, run this in Command Prompt as administrator on the device: " + command
 	}
-	return text + fmt.Sprintf(" Free up space on %s and then raise the limit with vssadmin resize shadowstorage", s.StorageVolume)
+	return text + fmt.Sprintf(" Free up space on %s and then raise the limit with vssadmin resize shadowstorage", drive)
 }
 
 // stopped is the error of the run that ended there.

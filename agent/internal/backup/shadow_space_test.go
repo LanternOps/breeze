@@ -108,6 +108,24 @@ func TestShadowSpaceTexts(t *testing.T) {
 	if err := sourceGoneError(lost, "id", 0, 0, 0, true); err.Error() != want {
 		t.Errorf("got  %s\nwant %s", err, want)
 	}
+	lost.loss = vss.ShadowLossFull
+	want = "The VSS shadow copy of C: was lost during the backup because D: was full and Windows had no space left for the copy. Free up space on D: before the next backup"
+	if err := sourceGoneError(lost, "id", 0, 0, 0, true); err.Error() != want {
+		t.Errorf("got  %s\nwant %s", err, want)
+	}
+	lost.loss = vss.ShadowLossNoRoom
+	want = "The VSS shadow copy of C: was lost during the backup because Windows could not make more room for the copy on D:. " +
+		"Check the free space on D: and the errors in the Windows System log"
+	if err := sourceGoneError(lost, "id", 0, 0, 0, true); err.Error() != want {
+		t.Errorf("got  %s\nwant %s", err, want)
+	}
+	// Without a reading nobody knows which drive keeps the copies.
+	lost.loss, lost.storage.StorageVolume = vss.ShadowLossFull, ""
+	want = "The VSS shadow copy of C: was lost during the backup because the drive that keeps the copy was full and Windows had no space left for the copy. " +
+		"Free up space on the drive that keeps the copy before the next backup"
+	if err := sourceGoneError(lost, "id", 0, 0, 0, true); err.Error() != want {
+		t.Errorf("got  %s\nwant %s", err, want)
+	}
 	// Windows named the limit, but its size could not be read.
 	lost.loss, lost.storage = vss.ShadowLossLimit, vss.ShadowStorage{Volume: "C:", StorageVolume: "C:", FreeBytes: -1}
 	want = "The VSS shadow copy of C: was lost during the backup because the space that Windows allows for shadow copies ran out. " +
@@ -257,6 +275,12 @@ func TestShadowSpaceLossIsLookedUp(t *testing.T) {
 			"because the space that Windows allows", 1, 0},
 		{"busy, although nearly full", gbytes(910), 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossBusy, nil },
 			"because C: was too busy", 1, 0},
+		{"the drive was full", gbytes(910), 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossFull, nil },
+			"because C: was full", 1, 0},
+		{"no more room, no reason", gbytes(910), 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossNoRoom, nil },
+			"because Windows could not make more room for the copy on C:", 1, 0},
+		{"busy, nothing else known", -1, 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossBusy, nil },
+			"because the drive that keeps the copy was too busy", 1, 0},
 		{"written a moment later", gbytes(300), 0, func(n int) (vss.ShadowLoss, error) { return vss.ShadowLoss(n - 1), nil },
 			"because the space that Windows allows", 2, shadowLossRetry},
 		{"nothing written, nearly full", gbytes(910), 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossUnknown, nil },
@@ -620,6 +644,38 @@ func TestShadowSpaceWithoutASightOfTheCopy(t *testing.T) {
 				if len(got) != 1 || got[0].UsedBytes != tc.want || got[0].HighestUsedBytes != gbytes(910) {
 					t.Errorf("recorded %+v", got)
 				}
+			})
+		})
+	}
+}
+
+// 35 says that the storage could not grow, not why.
+func TestShadowSpaceNoRoomOnAFullDrive(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		free int64
+		want string
+	}{
+		{"nothing free", 0, "because D: was full"},
+		{"almost nothing free", testGB - 1, "because D: was full"},
+		{"space free", testGB, "because Windows could not make more room for the copy on D:"},
+		{"unknown", -1, "because Windows could not make more room for the copy on D:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w, root, provider := watchProvider(t, func() (map[string]vss.ShadowStorage, error) {
+					s := shadowSpaceOf("C:", "D:", gbytes(929), gbytes(300))
+					s.FreeBytes = tc.free
+					return map[string]vss.ShadowStorage{"C:": s}, nil
+				})
+				provider.loss = func(string, string, time.Time) (vss.ShadowLoss, error) { return vss.ShadowLossNoRoom, nil }
+				w.poke()
+				synctest.Wait()
+				err := w.explain(func(string) error { return errSourceSnapshotGone })(root)
+				if !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "vssadmin") {
+					t.Error(err)
+				}
+				reported(w, err)
 			})
 		})
 	}
