@@ -126,7 +126,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     fireEvent.click(await screen.findByTestId('vuln-group-remediate-sw:google chrome|'));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Google Chrome');
     expect(remediate).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).not.toHaveAttribute('aria-disabled', 'true'));
     fireEvent.click(screen.getByTestId('vuln-remediate-confirm'));
     await waitFor(() => expect(remediate).toHaveBeenCalledWith(['a', 'b'], undefined));
   });
@@ -145,7 +145,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     fireEvent.click(await desktop.findByTestId('remediate-a'));
     expect(await screen.findByRole('dialog')).toHaveTextContent('CVE-1');
     expect(api.remediateVuln).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).not.toHaveAttribute('aria-disabled', 'true'));
     fireEvent.click(screen.getByTestId('vuln-remediate-confirm'));
     await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a'], undefined));
   });
@@ -174,7 +174,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     expect(screen.getByTestId('vulnerability-row-a')).toBeInTheDocument();
     expect(screen.queryByTestId('vulnerability-row-b')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('vuln-group-remediate-sw:google chrome|'));
-    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('vuln-remediate-confirm')).not.toHaveAttribute('aria-disabled', 'true'));
     fireEvent.click(screen.getByTestId('vuln-remediate-confirm'));
     await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a'], undefined));
     fireEvent.click(screen.getByTestId('vuln-show-critical'));
