@@ -98,7 +98,7 @@ describe.runIf(!!process.env.DATABASE_URL)('Defender detections', () => {
     });
     await inOrg(a.orgId, () => computeAndPersistOrgSecurityPosture(a.orgId));
     const posture = await inOrg(a.orgId, () => getLatestSecurityPostureForDevice(a.id));
-    expect(posture!.factors.av_health.evidence.activeThreats).toBe(2);
+    expect(posture!.factors.av_health.evidence?.activeThreats).toBe(2);
   });
 
   it('gives two devices their own rows, and RLS refuses a row for another org', async () => {
