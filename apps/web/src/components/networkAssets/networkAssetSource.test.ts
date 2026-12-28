@@ -143,11 +143,15 @@ describe('the filters the list takes', () => {
       { operator: 'OR', conditions: [{ field: 'type', operator: 'equals', value: 'printer' }, { field: 'approval', operator: 'contains', value: 'x' }] },
       { field: 'reachability', operator: 'equals', value: 'responding' },
     ));
-    expect(answer).toEqual([[1], [2, 1], [3]].map((path) => ({ path, reason: 'Filter cannot be read' })));
+    expect(answer).toEqual([[1], [2, 1], [3]].map((path) => ({ path, reason: 'This list cannot be filtered by that.' })));
   });
 
   it('a condition without a value says that', () => {
     expect(refused(and(pending, { field: 'manufacturer', operator: 'contains', value: '' }))).toEqual([{ path: [1], reason: 'This condition has no value' }]);
+  });
+
+  it('a network that cannot be read is named, as in the filter bar', () => {
+    expect(refused(and({ field: 'network', operator: 'in', value: ['10.0.0.0/24', '10.0.0.0/99'] }))).toEqual([{ path: [0], reason: '"10.0.0.0/99": not a valid CIDR range or IP address' }]);
   });
 
   it('refuses an empty group inside the filter, which the server refuses', () => {

@@ -1,23 +1,14 @@
 // The requests of the network asset list: a page of `GET /network/assets`, the
 // numbers of `GET /network/assets/summary`, and which filters the server takes.
 import { useEffect, useRef } from 'react';
-import {
-  checkListFilterBounds,
-  checkNetworkAssetFilter,
-  type FilterCondition,
-  type FilterConditionGroup,
-  type NetworkAssetListRow,
-  type NetworkAssetSummary,
-} from '@breeze/shared';
+import type { NetworkAssetListRow, NetworkAssetSummary } from '@breeze/shared';
 import { extractApiError } from '@/lib/apiError';
-import { i18n } from '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
-import { completeConditionsOnly } from '../shared/filter/completeConditionsOnly';
-import { isGroup } from '../shared/filter/filterGroup';
-import type { FilterSupport, FilterSupports } from '../shared/filter/types';
+import type { FilterSupports } from '../shared/filter/types';
 import type { ListLoadError, ListSource } from '../shared/list/types';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { readBody, useRead, type Read } from '../shared/states/useRead';
+import { networkAssetFilterSupports } from './networkAssetFilters';
 
 /** The whole request: what "read this page again" asks for is what was asked before. */
 export type NetworkAssetQuery = { url: string };
@@ -27,39 +18,14 @@ const DEFAULT_SORT = { key: 'lastSeen', dir: 'desc' } as const;
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE = 10_000;
 const MAX_SEARCH = 200;
-const MAX_FILTER_LENGTH = 8000;
 
 const withParams = (path: string, params: URLSearchParams) => (params.size > 0 ? `${path}?${params}` : path);
 
 /** The search as the server takes it. Cutting can leave half of a character, which it refuses. */
 const searchText = (raw: string) => raw.trim().slice(0, MAX_SEARCH).replace(/[\0\p{Surrogate}]/gu, '').trim();
 
-/**
- * Which filters the server takes. Each condition is checked in a group of its
- * own, because the shared check stops at the first it refuses and names no place.
- */
-export const networkAssetSupports: FilterSupports = (filter): FilterSupport => {
-  const blank = completeConditionsOnly(i18n.t('common:filterBar.noValue'))(filter);
-  const unsupported = blank.ok ? [] : [...blank.unsupported];
-  const isRefused = (path: number[]) => unsupported.some((u) => u.path.join('.') === path.join('.'));
-  const unreadable = i18n.t('common:filterBar.unreadable.chip');
-  const walk = (entry: FilterCondition | FilterConditionGroup, path: number[]): void => {
-    if (isGroup(entry)) {
-      // An empty filter is no filter; an empty group inside one is refused.
-      if (entry.conditions.length === 0 && path.length > 0) unsupported.push({ path, reason: unreadable });
-      entry.conditions.forEach((c, i) => walk(c, [...path, i]));
-    } else if (!isRefused(path) && checkNetworkAssetFilter({ operator: 'AND', conditions: [entry] }, 'api')) {
-      unsupported.push({ path, reason: unreadable });
-    }
-  };
-  walk(filter, []);
-
-  const tooLarge = i18n.t('errors:FILTER_TOO_LARGE');
-  const bounds = checkListFilterBounds(filter);
-  if (bounds) unsupported.push({ path: bounds.path.filter((step) => typeof step === 'number'), reason: tooLarge });
-  else if (JSON.stringify(filter).length > MAX_FILTER_LENGTH) unsupported.push({ path: [], reason: tooLarge });
-  return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
-};
+/** Which filters the server takes. */
+export const networkAssetSupports: FilterSupports = networkAssetFilterSupports('api');
 
 const failure = (kind: ListLoadError['kind'], message = ''): ListLoadError => ({ kind, message });
 

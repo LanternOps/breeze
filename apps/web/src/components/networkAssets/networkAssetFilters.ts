@@ -162,8 +162,11 @@ function refusalOf(condition: FilterCondition, side: 'api' | 'printers'): string
     const value = [condition.value as unknown].flat().find((v) => refused({ field: 'network', operator: 'equals', value: v } as FilterCondition));
     return i18n.t('discovery:discoveryProfileForm.validation.invalidCidr', { value: String(value) });
   }
-  return i18n.t('common:filterBar.unreadable.chip');
+  return i18n.t('networkAssets:filters.notHere');
 }
+
+/** The longest `filter` parameter `networkAssetListQuerySchema` reads. */
+const MAX_FILTER_LENGTH = 8000;
 
 /**
  * Whether a list can apply a whole filter, by the shared rules and the size the API reads. It names
@@ -172,13 +175,17 @@ function refusalOf(condition: FilterCondition, side: 'api' | 'printers'): string
 export const networkAssetFilterSupports = (side: 'api' | 'printers'): FilterSupports => (filter) => {
   const unsupported: Array<{ path: number[]; reason: string }> = [];
   const bounds = checkListFilterBounds(filter);
-  if (bounds) unsupported.push({ path: bounds.path.filter((step) => typeof step === 'number'), reason: i18n.t('common:filterBar.unreadable.chip') });
-  const walk = (group: FilterConditionGroup, path: number[]) =>
+  if (bounds) unsupported.push({ path: bounds.path.filter((step) => typeof step === 'number'), reason: i18n.t('errors:FILTER_TOO_LARGE') });
+  else if (JSON.stringify(filter).length > MAX_FILTER_LENGTH) unsupported.push({ path: [], reason: i18n.t('errors:FILTER_TOO_LARGE') });
+  const walk = (group: FilterConditionGroup, path: number[]): void => {
+    // An empty filter is no filter; an empty group inside one is refused.
+    if (group.conditions.length === 0 && path.length > 0) unsupported.push({ path, reason: i18n.t('common:filterBar.unreadable.chip') });
     group.conditions.forEach((entry, i) => {
       if (isGroup(entry)) return walk(entry, [...path, i]);
       const reason = refusalOf(entry, side);
       if (reason) unsupported.push({ path: [...path, i], reason });
     });
+  };
   // Not into one nested past the limit, however deep it goes.
   if (bounds?.kind !== 'depth') walk(filter, []);
   return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
