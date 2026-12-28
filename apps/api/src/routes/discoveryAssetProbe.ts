@@ -53,7 +53,7 @@ discoveryAssetProbeRoutes.post(
       if ('error' in resolved) return { denied: resolved } as const;
       return { asset: resolved.asset, stamp: await stampAssetProbe(resolved.asset) } as const;
     });
-    if ('denied' in start) return c.json({ error: start.denied.error }, start.denied.status);
+    if (start.denied) return c.json({ error: start.denied.error }, start.denied.status);
     const { asset, stamp } = start;
     if ('refused' in stamp) return c.json(stamp.refused.body, stamp.refused.status);
 
