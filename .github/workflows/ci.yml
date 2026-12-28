@@ -620,12 +620,9 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     env:
-      # tsc on apps/api (dense Drizzle types) + astro check exceed Node's
-      # default heap. The old single api program needed ~9.9 GB and OOMed at
-      # 8 GB (2026-09-18); since #6270 it is split into two project-reference
-      # programs of ~7.2 GB each, which also passed at 8 GB. By 2026-12 the
-      # build peaked at ~12 GB of heap and ran out of memory at a 12 GB cap,
-      # so the cap is 14 GB (peak resident memory ~13.5 GB at this cap).
+      # astro check exceeds the default Node heap: it peaks at ~9 GB of resident
+      # memory. apps/api uses the native TypeScript 7 compiler, which has no
+      # Node heap and ignores this.
       NODE_OPTIONS: --max-old-space-size=14336
     steps:
       - name: Checkout
@@ -655,7 +652,7 @@ jobs:
       # both (#6270). Together the two cover every file the old
       # `tsc --noEmit -p apps/api/tsconfig.json` did.
       - name: Run TypeScript type check
-        run: pnpm exec tsc --build apps/api/tsconfig.tests.json
+        run: pnpm --filter @breeze/api typecheck
 
       # packages/shared is consumed through source imports, so apps/api's tsc
       # only reaches the files it happens to import; its own test files were

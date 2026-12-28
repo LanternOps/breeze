@@ -2,7 +2,7 @@
   // Runtime-code half of the api type check (#6270). A composite project so it
   // emits .d.ts, which tsconfig.tests.json type-checks against instead of
   // re-checking all of src inside one ~10 GB program. Run both with:
-  //   tsc -b apps/api/tsconfig.tests.json
+  //   pnpm --filter @breeze/api typecheck
   // tsconfig.json (the full single program) is unchanged for the IDE and tsup.
   "extends": "./tsconfig.json",
   "compilerOptions": {
