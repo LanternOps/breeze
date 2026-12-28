@@ -103,6 +103,7 @@ import { envFlag } from '../config/env';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { CronOccurrenceCache } from '../services/aiAgents/sweepOccurrence';
+import { scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import {
   effectiveSchedule,
   resolveEffectiveSchedulesForPartner,
@@ -216,7 +217,7 @@ interface DueBaselineRow {
  */
 async function loadDueBaselines(): Promise<DueBaselineRow[]> {
   const { db } = dbModule;
-  return db
+  const rows = await db
     .select({
       id: aiAgentSchedules.id,
       agentId: aiAgentSchedules.agentId,
@@ -234,7 +235,10 @@ async function loadDueBaselines(): Promise<DueBaselineRow[]> {
       eq(aiAgentSchedules.enabled, true),
       eq(aiAgents.enabled, true),
       isNull(aiAgents.disabledAt),
-    )) as Promise<DueBaselineRow[]>;
+    )) as DueBaselineRow[];
+  // A schedule that cannot be evaluated is named once a day; no occurrence is found for it.
+  for (const row of rows) scheduleIsEvaluable({ kind: 'ai_agent_schedule', id: row.id }, row.cron, row.timezone);
+  return rows;
 }
 
 /**

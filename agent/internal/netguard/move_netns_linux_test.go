@@ -175,7 +175,7 @@ func askSNMP(ctx context.Context, b Binding, target string) {
 	for ctx.Err() == nil {
 		c, err := snmppoll.NewClient(snmppoll.SNMPClientConfig{Target: target, Timeout: 2 * time.Millisecond, Retries: 3, Auth: snmppoll.SNMPAuth{Community: "fixture"},
 			LocalAddr: netip.AddrPortFrom(b.SourceAddress, 0).String(), Control: b.Control(), Context: ctx, NoPacketLog: true,
-			BeforeSend: func() error { return b.AwaitProof(ctx, CredentialProofAge) }, MaySend: func() bool { return b.MaySend("snmp") }})
+			BeforeSend: func() error { return b.AwaitProof(ctx, CredentialDatagramAge) }, MaySend: func() bool { return b.MaySend("snmp") }})
 		if err != nil {
 			continue
 		}

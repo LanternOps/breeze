@@ -3,11 +3,13 @@ import { CheckCircle2, Database, HardDrive, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useHashState } from '@/lib/useHashState';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
+import { JOB_LIST_KEYS, jobListAcrossOrgSwitch } from './backupJobFilter';
 import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { ALL_TABS, BackupTabStrip, ENCRYPTION_TAB, tabLabel, useBackupTab, type BackupTab } from './BackupTabStrip';
@@ -31,6 +33,7 @@ import { usePermissions } from '@/lib/permissions';
 import { mayReadTab } from './backupTabAccess';
 import AccessDenied from '../shared/AccessDenied';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
+import { PageHeader } from '../shared/PageHeader';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import FeatureGate from '../shared/FeatureGate';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
@@ -96,9 +99,6 @@ function HypervRestorePanel({ orgId }: { orgId: string }) {
   );
 }
 
-/** What the full job list keeps in the address. */
-const JOB_LIST_KEYS = ['job', 'q', 'class', 'config', 'filters', 'group', 'sort', 'page', 'size'];
-
 /** That part of the overview's address as one text; undefined when it holds none of it. */
 function jobListOfHash(hash: string): string | undefined {
   const { tab, params } = parseHashGrammar(hash, ALL_TABS);
@@ -138,6 +138,18 @@ function BackupDashboardInner() {
   useEffect(() => {
     if (linkedList) setShowAllJobs(true);
   }, [linkedList]);
+  // Opened by its button instead, the list is where the person is already. It closes with its tab.
+  const openedByButton = useRef(false);
+  useEffect(() => {
+    if (activeTab !== 'overview') openedByButton.current = false;
+  }, [activeTab]);
+  // The link whose list was brought into view: Back to it leaves the page where it is.
+  const broughtIntoView = useRef<string | null>(null);
+  const bringJobsIntoView = (card: HTMLElement) => {
+    if (linkedList === null || openedByButton.current || broughtIntoView.current === linkedList) return;
+    broughtIntoView.current = linkedList;
+    scrollWithinNearest(card, { block: 'start' });
+  };
   const mayRead = useMayReadTab();
   const { permissions, can } = usePermissions();
   const mayReadOrg = !permissions || can('organizations', 'read');
@@ -146,6 +158,7 @@ function BackupDashboardInner() {
   const [nothingBackedUp, setNothingBackedUp] = useState(false);
   const changeShowAllJobs = (show: boolean) => {
     setShowAllJobs(show);
+    openedByButton.current = show;
     if (show) return;
     // The address keeps nothing of a list that is closed, so a reload does not open it again.
     setLinkedList(null);
@@ -454,6 +467,7 @@ function BackupDashboardInner() {
           nothingBackedUp={nothingBackedUp}
           showAllJobs={showAllJobs}
           setShowAllJobs={changeShowAllJobs}
+          onJobsFirstRead={bringJobsIntoView}
           error={error}
           overdueTotal={overdueTotal}
           attentionTotal={attentionTotal}
@@ -571,24 +585,34 @@ function BackupAllOrganizations() {
 // the gate resolves loading/error/empty/fleet before the data component — with
 // all its fetch effects — ever mounts without an org.
 export default function BackupDashboard() {
+  const { t } = useTranslation(['backup', 'common']);
   const scope = useOrgScope();
   // A link to a tab still means that tab once an organization is chosen from the
   // view of all. Registered here, because the choice changes the view before the
-  // switch asks what to keep. Between two organizations nothing is kept: the hash
-  // can name a snapshot of the first.
+  // switch asks what to keep. Between two organizations only a filter of the job
+  // list that means the same in both is: the rest of the hash can name a snapshot,
+  // a job or a configuration of the first.
   const cameFromAll = useRef(false);
   if (scope.status === 'resolved' && scope.scope === 'all') cameFromAll.current = true;
-  useEffect(() => keepHashAcrossOrgSwitch(() => (cameFromAll.current ? window.location.hash : null)), []);
+  useEffect(() => keepHashAcrossOrgSwitch(() => {
+    if (cameFromAll.current) return window.location.hash;
+    return jobListOfHash(window.location.hash) === undefined ? null : jobListAcrossOrgSwitch(window.location.hash);
+  }), []);
   // The org gate renders OrgRequiredState for scope 'all' (OrgRequiredGate.tsx:40),
   // which would hide the very view all-organizations mode exists to show. The
   // fleet view needs no org — and /backup/dashboard and /backup/usage-history
   // both 400 without one — so it is resolved before the gate.
-  if (scope.status === 'resolved' && scope.scope === 'all') {
-    return <BackupAllOrganizations />;
-  }
   return (
-    <OrgRequiredGate>
-      <BackupDashboardInner />
-    </OrgRequiredGate>
+    <div className="space-y-6">
+      {/* Named as in the menu. The same on every tab and in every state, so that the tabs never move. */}
+      <PageHeader testId="backup-header" title={t('common:nav.deviceBackup')} />
+      {scope.status === 'resolved' && scope.scope === 'all' ? (
+        <BackupAllOrganizations />
+      ) : (
+        <OrgRequiredGate>
+          <BackupDashboardInner />
+        </OrgRequiredGate>
+      )}
+    </div>
   );
 }

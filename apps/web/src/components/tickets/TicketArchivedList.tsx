@@ -59,7 +59,7 @@ function TicketArchivedList({ tickets, loading, config = null, onRestore, restor
 
   if (tickets.length === 0) {
     return onClearFilters ? (
-      <NoMatchState variant="plain" onClearFilters={onClearFilters} testId="tickets-archived-no-match" />
+      <NoMatchState object={t('common:stateParts.objects.tickets')} variant="plain" onClearFilters={onClearFilters} testId="tickets-archived-no-match" />
     ) : (
       <EmptyState
         variant="plain"

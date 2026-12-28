@@ -344,6 +344,7 @@ async function updateDraft(auth: AuthContext, flowId: string, input: SaveDraftFl
   const callerReach = restrictedReferenceReach(auth);
   const checked = await validateFlowDocument(adoptFlowTriggerIds(input.document, storedFlowTriggers(existing.definition)), {
     owner,
+    storedDefinition: existing.definition,
     ...(input.scriptReadExecutor ? { scriptReadExecutor: input.scriptReadExecutor } : {}),
     ...(callerReach ? { callerReach } : {}),
   });

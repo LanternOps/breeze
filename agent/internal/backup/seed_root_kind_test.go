@@ -103,12 +103,15 @@ func (s *seriesServer) settleKind(t *testing.T, mode string) {
 	if closed == nil || closed.CoverageKind != selectionComplete {
 		t.Fatalf("closing %+v", j.SeedResult)
 	}
-	if j.Status != jobStatusCompleted || j.ErrorCount != 0 || j.Warning != "" || j.SeedResult.UnknownSubtrees != 0 {
+	if j.Status != jobStatusCompleted || j.ErrorCount != 0 || j.Warning != "" && !strings.HasPrefix(j.Warning, "1"+linkedRootNote) || j.SeedResult.UnknownSubtrees != 0 {
 		t.Errorf("status %s errors %d unknown %d warning %q", j.Status, j.ErrorCount, j.SeedResult.UnknownSubtrees, j.Warning)
 	}
 	assertRestorable(t, closed)
 	o, err := s.run(t, 100, "ordinary")
 	ordinary := autoManifest(t, s, o, err)
+	if j.Warning != o.Warning {
+		t.Errorf("closing backup says %q, ordinary backup %q", j.Warning, o.Warning)
+	}
 	if got, want := kindRows(closed), kindRows(ordinary); !slices.Equal(got, want) {
 		t.Errorf("closing backup\n%s\nordinary backup\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

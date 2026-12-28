@@ -5,12 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // (and " (Beta)" in their accessible name) without waiting for /config; a
 // hidden entry stays out until the server previews it.
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+const preferences = vi.hoisted(() => ({ current: {} as { navPins?: string[] } }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: fetchWithAuthMock,
   useAuthStore: Object.assign(
-    (selector: (s: { user: { isPlatformAdmin: boolean; permissions: Array<{ resource: string; action: string }> } }) => unknown) =>
-      selector({ user: { isPlatformAdmin: true, permissions: [{ resource: '*', action: '*' }] } }),
+    (selector: (s: { user: { isPlatformAdmin: boolean; permissions: Array<{ resource: string; action: string }>; preferences: { navPins?: string[] } } }) => unknown) =>
+      selector({ user: { isPlatformAdmin: true, permissions: [{ resource: '*', action: '*' }], preferences: preferences.current } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -108,13 +109,15 @@ describe('Sidebar feature maturity', () => {
     expect(await screen.findByRole('link', { name: betaName('Disaster Recovery'), hidden: true })).toHaveAttribute('href', '/dr');
   });
 
-  it('names a beta link with " (Beta)" in the icon rail, without the visible tag', async () => {
+  it('names a pinned beta link with " (Beta)" in the icon rail, without the visible tag', async () => {
+    preferences.current = { navPins: ['/incidents'] };
     localStorage.setItem('sidebar-mode', 'collapsed');
     const { container } = render(<Sidebar currentPath="/" />);
     const link = await screen.findByRole('link', { name: betaName('Security Response'), hidden: true });
     expect(link).toHaveAttribute('href', '/incidents');
     const tag = container.querySelector('a[href="/incidents"] [data-testid="maturity-badge-security_incidents"]');
     expect(tag?.querySelector('[aria-hidden="true"]')).toBeNull();
+    preferences.current = {};
   });
 
   it('keeps the hidden Cloud Backup entry out until the server previews it', async () => {

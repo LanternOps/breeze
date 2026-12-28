@@ -133,8 +133,8 @@ const namespaceDuplicateBaselines = {
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
     // +1 #5288: titles.jobs — "Jobs" is the same loanword in pt-BR.
-    'pages.json': 17, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: Backup, Webhooks (x2), OneDrive, Scripts, Logs, EDR, Software (x2), one settings-card title (Sites), and titles.settingsSites "Sites" (#9794). +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
-    'patches.json': 38, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +4 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale; missingApps.appCount_one/appCount_other use the same word "app" as English // +2 not-found and no-match states: patchList.object and patchDetails.object are the English words "patches" and "patch"
+    'pages.json': 16, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: Webhooks (x2), OneDrive, Scripts, Logs, EDR, Software (x2), one settings-card title (Sites), and titles.settingsSites "Sites" (#9794). +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
+    'patches.json': 42, // +4 patches list on the shared filter bar (#14895): patchFilters.os.* and patchFilters.sources.* are product names (Windows, macOS, Linux, Microsoft, Apple), less the same names of the source chips they replace and patchFilters.category is the loanword "Patch" // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +4 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale; missingApps.appCount_one/appCount_other use the same word "app" as English // +2 not-found and no-match states: patchList.object and patchDetails.object are the English words "patches" and "patch"
     'peripherals.json': 4,
     'policies.json': 357,
     'portal.json': 3,
@@ -276,7 +276,7 @@ const namespaceDuplicateBaselines = {
     // +1: nav.variables — "Variables" is the same word in Spanish.
     // +1: nav.software (left-nav reorg, #4202) — "Software" is the same word
     // in Spanish.
-    'common.json': 92, // +2 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names); // +2 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 W06: lists.separator ", " is punctuation
+    'common.json': 93, // +1: stateParts.objects.tickets "tickets" is the word the Spanish pages use; // +2 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names); // +2 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 W06: lists.separator ", " is punctuation
     // +5 W09 (#4777, RMM custom-field import): rmmCustomFieldImport.sources
     // product names (Datto RMM / NinjaOne / ConnectWise Automate / N-central)
     // plus one of dateFormat.iso / mapping.fieldKeyPlaceholder — both literal
@@ -335,7 +335,7 @@ const namespaceDuplicateBaselines = {
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
     'pages.json': 17, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Webhooks (x2), OneDrive, Scripts, EDR, Roles, Variables, Software (x2), Tickets, and Ticket (singular). +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
-    'patches.json': 25, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +4 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale; missingApps.appCount_one/appCount_other use the same word "app" as English
+    'patches.json': 28, // +3 patches list on the shared filter bar (#14895): patchFilters.os.* and patchFilters.sources.* are product names (Windows, macOS, Linux, Microsoft, Apple), less the same names of the source chips they replace // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +4 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale; missingApps.appCount_one/appCount_other use the same word "app" as English
     'peripherals.json': 4,
     'policies.json': 241,
     'portal.json': 4,
@@ -395,7 +395,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 4,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 19, // W07: Breeze Assist and Portal (pinned below)
+    'tickets.json': 22, // W07: Breeze Assist and Portal (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +1 (grouped overview): grouped.mac 'MAC' is an identical es-419 acronym.
@@ -471,7 +471,7 @@ const namespaceDuplicateBaselines = {
     // +1: nav.variables — "Variables" is identical in French.
     // +1: nav.sectionAdministration (left-nav reorg, #4202) —
     // "Administration" is identical in French.
-    'common.json': 116, // +1 #14898: recordPage.siteObject "site" is the word the French site record uses; // +1 #13856: list.pager "Pagination" / "Page {{page}}" are the same words in French; // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
+    'common.json': 121, // +5: stateParts.objects "sites", "sessions", "tickets", "incidents" and "scripts" are the same words in French; // +1 #14898: recordPage.siteObject "site" is the word the French site record uses; // +1 #13856: list.pager "Pagination" / "Page {{page}}" are the same words in French; // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
     // +6 W09 (#4777, RMM custom-field import): rmmCustomFieldImport.sources
     // product names (Datto RMM / NinjaOne / ConnectWise Automate / N-central)
     // plus dateFormat.iso "ISO (2026-12-31)" and mapping.fieldKeyPlaceholder
@@ -536,7 +536,7 @@ const namespaceDuplicateBaselines = {
     // scripts.json made titles.scripts an intentional cognate ("Script" is the
     // standard fr-FR loanword) on top of the pre-existing ones.
     'pages.json': 16, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Extension, Incidents, Webhooks (x2), OneDrive, EDR, Variables, Ticket(s) (x2), Scripts, and one settings-card title (Sites).
-    'patches.json': 31, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel, heldVersions.columns.actions are the same word as English // +2 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale
+    'patches.json': 33, // +2 patches list on the shared filter bar (#14895): patchFilters.os.* and patchFilters.sources.* are product names (Windows, macOS, Linux, Microsoft, Apple), less the same names of the source chips they replace // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel, heldVersions.columns.actions are the same word as English // +2 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale
     'peripherals.json': 9,
     'policies.json': 204,
     'portal.json': 4,
@@ -617,7 +617,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 2,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 28, // W07: Breeze Assist (pinned below)
+    'tickets.json': 30, // W07: Breeze Assist (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // Topology (#5997): 'Configuration', 'Diagnostics', 'Site' and
     // targetFields.port 'Port' are identical fr-FR cognates.
@@ -691,7 +691,7 @@ const namespaceDuplicateBaselines = {
     // +1: nav.variables — "Variables" is identical in French.
     // +1: nav.sectionAdministration (left-nav reorg, #4202) —
     // "Administration" is identical in French.
-    'common.json': 118, // +1 #14898: recordPage.siteObject "site" is the word the French site record uses; // +1 #13856: list.pager "Pagination" / "Page {{page}}" are the same words in French; // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
+    'common.json': 122, // +4: stateParts.objects "sites", "sessions", "incidents" and "scripts" are the same words in French; // +1 #14898: recordPage.siteObject "site" is the word the French site record uses; // +1 #13856: list.pager "Pagination" / "Page {{page}}" are the same words in French; // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
     // +6 W09 (#4777, RMM custom-field import): rmmCustomFieldImport.sources
     // product names (Datto RMM / NinjaOne / ConnectWise Automate / N-central)
     // plus dateFormat.iso "ISO (2026-12-31)" and mapping.fieldKeyPlaceholder
@@ -753,7 +753,7 @@ const namespaceDuplicateBaselines = {
     // here) made titles.scripts an intentional cognate ("Script" is the
     // standard loanword) on top of the pre-existing ones.
     'pages.json': 16, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Extension, Incidents, Webhooks (x2), OneDrive, EDR, Variables, Ticket(s) (x2), Scripts, and one settings-card title (Sites).
-    'patches.json': 31, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel, heldVersions.columns.actions are the same word as English // +2 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale
+    'patches.json': 33, // +2 patches list on the shared filter bar (#14895): patchFilters.os.* and patchFilters.sources.* are product names (Windows, macOS, Linux, Microsoft, Apple), less the same names of the source chips they replace // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel, heldVersions.columns.actions are the same word as English // +2 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale
     'peripherals.json': 9,
     'policies.json': 204,
     'portal.json': 4,
@@ -985,8 +985,8 @@ const namespaceDuplicateBaselines = {
     'organizations.json': 6, // W01 #5075: cognate — "Tickets"; +2 W02: device status "Online"/"Offline" are identical cognates in de-DE
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
-    'pages.json': 20, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: Backup, CIS Benchmarks, Dashboard, Webhooks (x2), OneDrive, Patches, EDR, Software (x2), Tickets, Ticket (singular), and two settings-card titles (Ticketing, Single Sign-On); +1 system page W02: titles.adminSystem "System". +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
-    'patches.json': 39, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +2 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel are the same word as English // +2 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale
+    'pages.json': 19, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Dashboard, Webhooks (x2), OneDrive, Patches, EDR, Software (x2), Tickets, Ticket (singular), and two settings-card titles (Ticketing, Single Sign-On); +1 system page W02: titles.adminSystem "System". +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
+    'patches.json': 43, // +4 patches list on the shared filter bar (#14895): patchFilters.os.* and patchFilters.sources.* are product names (Windows, macOS, Linux, Microsoft, Apple), less the same names of the source chips they replace and patchFilters.category is the loanword "Patch" // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +2 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel are the same word as English // +2 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale
     'peripherals.json': 4,
     'policies.json': 205,
     'portal.json': 4,
@@ -1049,7 +1049,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 2,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 19, // W07: Breeze Assist and Portal (pinned below)
+    'tickets.json': 21, // W07: Breeze Assist and Portal (pinned below); +1 #14903 ticketRecord.heading: "Ticket" is this catalog's own word
     'toolSources.json': 1,
     // Topology (#5997): 'Name', 'Revision' and targetFields.hostname/port
     // ('Hostname'/'Port') are identical de-DE cognates.
@@ -1168,8 +1168,8 @@ const namespaceDuplicateBaselines = {
     'organizations.json': 6, // W01 #5075: "Workspace: {{orgName}}" — Workspace is the Italian UI term; +2 W02: device status "Online"/"Offline" are identical cognates in it-IT
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
-    'pages.json': 15, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: Backup, CIS Benchmarks, Dashboard, OneDrive, EDR, Software (x2), Ticket, and two settings-card titles (Ticketing, SSO) — proper nouns/acronyms/loanwords. +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
-    'patches.json': 29, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale; missingApps.appCount_one "{{count}} app" is the same word as English // +1 not-found state: patchDetails.object is the English word "patch"
+    'pages.json': 14, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Dashboard, OneDrive, EDR, Software (x2), Ticket, and two settings-card titles (Ticketing, SSO) — proper nouns/acronyms/loanwords. +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
+    'patches.json': 33, // +4 patches list on the shared filter bar (#14895): patchFilters.os.* and patchFilters.sources.* are product names (Windows, macOS, Linux, Microsoft, Apple), less the same names of the source chips they replace and patchFilters.category is the loanword "Patch" // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale; missingApps.appCount_one "{{count}} app" is the same word as English // +1 not-found state: patchDetails.object is the English word "patch"
     'peripherals.json': 4,
     'policies.json': 363,
     'portal.json': 9,
@@ -1223,7 +1223,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 3,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 12, // W07: Breeze Assist and Email (pinned below)
+    'tickets.json': 15, // W07: Breeze Assist and Email (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +2 (grouped overview): grouped.mac 'MAC' and grouped.gateway 'Gateway' are identical it-IT cognates/acronyms.
@@ -1322,7 +1322,7 @@ const namespaceDuplicateBaselines = {
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
     'pages.json': 8, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, OneDrive, EDR — proper nouns/acronyms. +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
-    'patches.json': 18, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +2 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale
+    'patches.json': 21, // +3 patches list on the shared filter bar (#14895): patchFilters.os.* and patchFilters.sources.* are product names (Windows, macOS, Linux, Microsoft, Apple), less the same names of the source chips they replace // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +2 missing app column (#14618): missingApps.app and missingApps.appNoPrevious are only placeholders and an arrow, identical in every locale
     'peripherals.json': 4,
     // +8: package-manager software library — OS names ("Windows", "macOS",
     // "Linux" in both addPackageModal and deploymentWizard) and package-manager

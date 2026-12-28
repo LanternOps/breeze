@@ -271,6 +271,14 @@ func (c *seedCheckpoint) drainPermissions(visit func(SnapshotFile) error) error 
 	})
 }
 
+func sameOwner(a, b *FileOwner) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func samePathUsers(a, b *PathUsers) bool {
+	return a == b || a != nil && b != nil && a.Unknown == b.Unknown && slices.Equal(a.UIDs, b.UIDs)
+}
+
 // Match restore metadata, independent of shadow paths and descriptor table order.
 // A fresh object with the same digest also represents the same file contents.
 func sameReconcileEntry(old, f SnapshotFile, prior, merged []string) bool {
@@ -280,7 +288,7 @@ func sameReconcileEntry(old, f SnapshotFile, prior, merged []string) bool {
 		old.Checksum != f.Checksum || old.BackupPath != f.BackupPath && f.Checksum == "" {
 		return false
 	}
-	if old.Owner != f.Owner && (old.Owner == nil || f.Owner == nil || *old.Owner != *f.Owner) {
+	if !sameOwner(old.Owner, f.Owner) || !samePathUsers(old.PathUsers, f.PathUsers) {
 		return false
 	}
 	if old.SDIndex <= 0 || f.SDIndex <= 0 {

@@ -12,6 +12,7 @@ import { compareBaselineScan, normalizeBaselineScanSchedule } from '../services/
 import { enqueueDiscoveryScanAfterCommit } from './discoveryWorker';
 import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import { attachWorkerObservability } from './workerObservability';
+import { scanScheduleDue } from './scanScheduleDue';
 import {
   resolveBaselineDispatchAuthority,
   type BaselineBlockedReason
@@ -131,10 +132,7 @@ async function processScheduleScans(): Promise<{ enqueued: number; blocked: numb
       authorityGeneration: networkBaselines.authorityGeneration
     })
     .from(networkBaselines)
-    .where(
-      sql`COALESCE((${networkBaselines.scanSchedule}->>'enabled')::boolean, false) = true
-          AND COALESCE((${networkBaselines.scanSchedule}->>'nextScanAt')::timestamptz, now()) <= ${now.toISOString()}::timestamptz`
-    );
+    .where(scanScheduleDue(networkBaselines.scanSchedule, { enabledByDefault: false, now }));
 
   if (dueBaselines.length === 0) {
     return { enqueued: 0, blocked: 0 };

@@ -104,7 +104,7 @@ let sent: Sent[] = [];
 
 function serve(state: StateId, os: 'windows' | 'macos' = 'windows') {
   const answers: Record<string, unknown> = {
-    'commands': { command: { id: 'c1', delivery: 'live' } },
+    'commands': state === 'offline' ? { id: 'c1', delivery: 'queued_offline', deliverBy: null } : { command: { id: 'c1', delivery: 'live' } },
     'restore': { success: true },
     'maintenance': { success: true },
     'homebrew-bootstrap': { success: true },
@@ -115,6 +115,8 @@ function serve(state: StateId, os: 'windows' | 'macos' = 'windows') {
   };
   h.fetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
+    // A question about the policy, not a message: the dialog asks it when it opens.
+    if (url === '/endpoint-messages/availability') return Response.json({ available: true });
     if (method !== 'GET') {
       sent.push({ method, path: url, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined });
       if (String(init.body).includes('"wake"')) return Response.json({ relay: { hostname: 'relay-01' }, broadcast: '10.0.0.255' });
@@ -233,16 +235,16 @@ const rowsFor = (os: 'windows' | 'macos') => ACTION_TABLE.filter((row) =>
 function expectedOffer(state: StateId, os: 'windows' | 'macos'): Map<string, string | null> {
   const expected = new Map<string, string | null>();
   for (const row of rowsFor(os)) {
-    const reason = row.offer[state];
+    const offer = row.offer[state];
+    const reason = os === 'macos' && offer === null ? row.onMac ?? null : offer;
     if (reason === undefined) continue;
     const missing = row.permissions.some((p) => h.denied.has(p));
     if (missing && row.withoutPermission === undefined) continue;
-    if (row.power && !h.phone && !STATE_IS_ONLINE.has(state)) continue;
+    if (row.power && !h.phone && state === 'decommissioned') continue;
     expected.set(row.label, missing ? row.withoutPermission! : reason);
   }
   return expected;
 }
-const STATE_IS_ONLINE = new Set<StateId>(['online', 'isolated', 'maintenance']);
 
 async function expectTable(state: StateId, os: 'windows' | 'macos' = 'windows') {
   const found = await offered();
@@ -384,6 +386,11 @@ const RUNS: Run[] = [
     answer: press('Reboot'), sends: command('reboot'), says: { type: 'success', message: 'Reboot: command sent to alpha-01' },
   },
   {
+    label: 'Reboot when online', state: 'offline',
+    asks: ['Reboot when online', 'alpha-01 is not online. The reboot is queued and runs when the device checks in again.'],
+    answer: press('Reboot when online'), sends: command('reboot'), says: { type: 'success', message: 'Runs when the device is online' },
+  },
+  {
     label: 'Reboot in safe mode',
     asks: ['Reboot to Safe Mode', 'Are you sure you want to reboot alpha-01 into Safe Mode with Networking? The device will boot into a minimal Windows environment with network access.'],
     answer: () => { byTestId('restart-bitlocker-none'); press('Reboot to Safe Mode')(); },
@@ -463,6 +470,13 @@ const RUNS: Run[] = [
     sends: { method: 'POST', path: `/devices/${ID}/maintenance`, body: { enable: false } },
     says: { type: 'success', message: 'Maintenance ended on alpha-01' },
   },
+  {
+    label: 'Lock', asks: ['Lock device', 'Lock the screen of alpha-01? The person who is signed in must enter their password again. Nothing is closed.'],
+    answer: press('Lock'), sends: command('lock'), says: { type: 'success', message: 'Lock: command sent to alpha-01' },
+  },
+  // Their own dialogs send; those have their own tests.
+  { label: 'Send message', asks: ['Send'] },
+  { label: 'Add to group', asks: ['Add to group'] },
   {
     label: 'Remove', asks: ['Remove alpha-01?', 'What should happen to the Breeze agent?'],
     answer: () => { byTestId('remove-choice-leave'); byTestId('device-actions-remove-confirm'); },
@@ -899,6 +913,9 @@ describe('an answer that comes after the person has gone on', () => {
     await showOther(view);
     await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(h.toast).toHaveBeenLastCalledWith({ type: 'error', message: 'Failed to delete alpha-01' });
+    expect(h.toast).toHaveBeenLastCalledWith({
+      type: 'error',
+      message: 'Failed to delete alpha-01. No agent uninstall was queued for this device (it was removed with the agent left installed).',
+    });
   });
 });

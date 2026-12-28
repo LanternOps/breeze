@@ -5,6 +5,9 @@
  * Uses streaming input mode via StreamingSessionManager for persistent sessions.
  */
 
+import { aiSessionContentVisible } from '../services/aiSessionContentAccess';
+import { aiSessionRecordOwner } from '../services/aiRecordOwner';
+import { auditPartnerRowCondition, auditPartnerScopeId } from '../services/auditReadScope';
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
@@ -65,9 +68,10 @@ import {
 import { normalizeAlertThresholds, evaluateAiBudgetThresholds } from '../services/aiBudgetAlerts';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { aiSessions, aiMessages, aiToolExecutions, auditLogs, organizations, devices, actionIntents, scriptProposals, scriptExecutions, aiScriptLaneState } from '../db/schema';
-import { eq, and, desc, gte, inArray, lte, count, sql as drizzleSql, type SQL } from 'drizzle-orm';
+import { eq, and, or, isNull, desc, gte, inArray, lte, count, sql as drizzleSql, type SQL } from 'drizzle-orm';
 import { REVEAL_WINDOW_DAYS } from '../services/actionIntents/resultSecrets';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { withDeviceNames } from './aiSessionDevices';
 import {
   createAiSessionSchema as sharedCreateAiSessionSchema,
   sendAiMessageSchema,
@@ -274,7 +278,8 @@ aiRoutes.post(
         action: 'ai.session.create',
         resourceType: 'ai_session',
         resourceId: session.id,
-        resourceName: body.title
+        // Free text, and the author may work on another organization: the session keeps it.
+        ...(aiSessionRecordOwner(auth).orgId ? { resourceName: body.title } : {}),
       });
       return c.json(session, 201);
     } catch (err) {
@@ -312,7 +317,7 @@ aiRoutes.get(
       limit: (query.limit ? parseInt(query.limit, 10) : 20) || 20
     });
 
-    return c.json({ data: sessions });
+    return c.json({ data: await withDeviceNames(auth, c.get('permissions') as UserPermissions | undefined, sessions) });
   }
 );
 
@@ -344,8 +349,11 @@ aiRoutes.get(
     }
 
     const limit = Math.min(parseInt(c.req.query('limit') ?? '20', 10) || 20, 50);
-    const results = await searchSessions(auth, query, { limit });
-    return c.json({ data: results });
+    const { results, truncated } = await searchSessions(auth, query, { limit });
+    return c.json({
+      data: await withDeviceNames(auth, c.get('permissions') as UserPermissions | undefined, results),
+      truncated,
+    });
   }
 );
 
@@ -789,7 +797,11 @@ aiRoutes.post(
     let resolved = false;
     if (body.status === 'resolved') {
       try {
-        await changeTicketStatus(ticket.id, { status: 'resolved' }, { resolutionNote: body.resolutionNote }, actor);
+        // Staff only: the chat's form does not say that the requester sees this
+        // note, and the new ticket has no requester address to e-mail it to.
+        await changeTicketStatus(
+          ticket.id, { status: 'resolved' }, { resolutionNote: body.resolutionNote, resolutionNoteStaffOnly: true }, actor,
+        );
         resolved = true;
       } catch (err) {
         console.error(`[AI] Ticket ${ticket.id} created but resolve failed:`, err);
@@ -1895,7 +1907,7 @@ aiRoutes.get(
     const offset = parseInt(c.req.query('offset') ?? '0', 10) || 0;
     const flagged = c.req.query('flagged') === 'true' ? true : undefined;
 
-    const sessions = await getSessionHistory(orgId, { limit, offset, flagged }, await resolveTopologySessionVisibility(auth));
+    const sessions = await getSessionHistory(orgId, { limit, offset, flagged }, await resolveTopologySessionVisibility(auth), aiSessionContentVisible(auth), auth.user.id);
     return c.json({ data: sessions });
   }
 );
@@ -1927,8 +1939,12 @@ aiRoutes.get(
       ? new Date(sinceParam)
       : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000); // Default: last 7 days
 
+    // A tool call whose organization is not known is in the partner's own trail (aiRecordOwner.ts).
+    const partnerTrail = auditPartnerScopeId(auth);
     const conditions: SQL[] = [
-      eq(auditLogs.orgId, orgId),
+      partnerTrail
+        ? or(eq(auditLogs.orgId, orgId), and(isNull(auditLogs.orgId), eq(auditLogs.partnerId, partnerTrail), auditPartnerRowCondition(auth)))!
+        : eq(auditLogs.orgId, orgId),
       gte(auditLogs.timestamp, since),
       drizzleSql`(${auditLogs.action} LIKE 'ai.security.%' OR ${auditLogs.action} LIKE 'ai.tool.%')`,
     ];
@@ -1948,6 +1964,7 @@ aiRoutes.get(
     const events = await db
       .select({
         id: auditLogs.id,
+        orgId: auditLogs.orgId,
         timestamp: auditLogs.timestamp,
         actorType: auditLogs.actorType,
         actorEmail: auditLogs.actorEmail,
@@ -2086,6 +2103,7 @@ aiRoutes.get(
         createdAt: aiToolExecutions.createdAt,
         completedAt: aiToolExecutions.completedAt,
         intentId: aiToolExecutions.intentId,
+        contentVisible: aiSessionContentVisible(auth),
         requestEnd: shownRequestEnd,
         tempPasswordState: drizzleSql<'available' | 'revealed' | 'expired' | null>`CASE
           WHEN ${actionIntents.id} IS NULL THEN NULL
@@ -2111,10 +2129,11 @@ aiRoutes.get(
       truncated: total > executions.length,
       summary: { total, byStatus, byTool },
       timeSeries,
-      executions: executions.map(({ requestEnd, ...execution }) => ({
+      executions: executions.map(({ contentVisible, requestEnd, ...execution }) => ({
         ...execution,
-        errorMessage: shownExecutionError(execution.errorMessage, requestEnd),
-        toolInput: redactPersistedToolInput(execution.toolInput),
+        toolInput: contentVisible ? redactPersistedToolInput(execution.toolInput) : null,
+        errorMessage: contentVisible ? shownExecutionError(execution.errorMessage, requestEnd) : null,
+        contentWithheld: !contentVisible,
       })),
     });
   }

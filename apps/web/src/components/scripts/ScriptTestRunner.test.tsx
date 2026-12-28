@@ -973,6 +973,54 @@ describe('ScriptTestRunner — run context (#4888)', () => {
     expect(postBodies()[0]).toMatchObject({ runAs: 'user', targetSessionId: 3 });
   });
 
+  it('offers a session target for a script saved to run as the user, and names that identity with it', async () => {
+    mockRun(ON_DEMAND_DEVICE);
+    render(
+      <ScriptTestRunner
+        scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false}
+        onSaveChanges={async () => true} scriptRunAs="user"
+      />
+    );
+    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
+    expect(screen.getByTestId('test-run-context')).toHaveValue('');
+    fireEvent.change(screen.getByTestId('test-run-session-target'), { target: { value: '3' } });
+    fireEvent.click(screen.getByTestId('test-run-button'));
+
+    await waitFor(() => expect(postBodies()).toHaveLength(1));
+    expect(postBodies()[0]).toMatchObject({ runAs: 'user', targetSessionId: 3 });
+  });
+
+  it.each(['user', ''])('a session chosen for one device is not sent to another one (run as "%s")', async (choice) => {
+    const OTHER_ID = '99999999-9999-4999-8999-999999999999';
+    mockRun(ON_DEMAND_DEVICE);
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url.startsWith('/devices') && !url.endsWith('/sessions/live')
+        ? jsonResponse({ data: [ON_DEMAND_DEVICE, { ...ON_DEMAND_DEVICE, id: OTHER_ID, hostname: 'other-box' }] })
+        : answer(url, init)));
+    render(
+      <ScriptTestRunner
+        scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false}
+        onSaveChanges={async () => true} scriptRunAs="user"
+      />
+    );
+    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    if (choice) fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: choice } });
+    await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('test-run-session-target'), { target: { value: '3' } });
+
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: OTHER_ID } });
+    await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
+    expect(screen.getByTestId('test-run-session-target')).toHaveValue('');
+    fireEvent.click(screen.getByTestId('test-run-button'));
+    await waitFor(() => expect(postBodies()).toHaveLength(1));
+    expect(postBodies()[0]).toMatchObject({ deviceIds: [OTHER_ID] });
+    expect(postBodies()[0]).not.toHaveProperty('targetSessionId');
+  });
+
   // #13072: the console at the Windows sign-in screen is listed for the desktop
   // picker (no user, signInScreen:true); a user-context test run cannot target it.
   it('does not offer the sign-in screen console as a session target', async () => {

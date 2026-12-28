@@ -32,6 +32,13 @@ vi.mock('../../lib/authScope', () => {
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved' as const, claims: claims() }) };
 });
 
+// Whether a released agent reports patch outcomes; the real value is still false.
+const outcomes = vi.hoisted(() => ({ released: false }));
+vi.mock('@breeze/shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@breeze/shared')>()),
+  patchOutcomesReleased: () => outcomes.released,
+}));
+
 import PatchesPage from './PatchesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
@@ -48,6 +55,7 @@ const activeTabText = () =>
 describe('PatchesPage hash grammar (#9791 C)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    outcomes.released = false;
     useFeaturesStore.setState({
       loaded: false,
       configOk: false,
@@ -105,6 +113,33 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     await waitFor(() => expect(activeTabText().trim()).toMatch(/missing apps/i));
     await screen.findByTestId('missing-apps-list');
     expect(window.location.hash).toBe('#missing-apps');
+  });
+
+  // No released agent reports an app that is missing after an update, so the list is always empty.
+  it('does not list Missing apps while no agent reports them', async () => {
+    window.history.replaceState({}, '', '/patches');
+    render(<PatchesPage />);
+    await screen.findByTestId('compliance-tab');
+    expect(screen.getByTestId('patch-tab-jobs')).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-tab-missing-apps')).toBeNull();
+  });
+
+  it('takes Missing apps out of the tabs again when its address is left', async () => {
+    window.history.replaceState({}, '', '/patches#missing-apps');
+    render(<PatchesPage />);
+    await screen.findByTestId('missing-apps-list');
+    fireEvent.click(screen.getByTestId('patch-tab-jobs'));
+    await waitFor(() => expect(screen.queryByTestId('patch-tab-missing-apps')).toBeNull());
+    expect(window.location.hash).toBe('#jobs');
+  });
+
+  it('lists Missing apps after Jobs once agents report them', async () => {
+    outcomes.released = true;
+    window.history.replaceState({}, '', '/patches');
+    render(<PatchesPage />);
+    await screen.findByTestId('compliance-tab');
+    const ids = screen.getAllByTestId(/^patch-tab-/).map((tab) => tab.dataset.testid);
+    expect(ids.indexOf('patch-tab-missing-apps')).toBe(ids.indexOf('patch-tab-jobs') + 1);
   });
 
   it('#held-versions selects the Held versions tab, after Patches (#14134)', async () => {

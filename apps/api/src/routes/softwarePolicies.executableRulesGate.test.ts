@@ -50,8 +50,9 @@ vi.mock('../middleware/auth', () => ({
 
 vi.mock('../jobs/softwareComplianceWorker', () => ({ scheduleSoftwareComplianceCheck: vi.fn() }));
 vi.mock('../jobs/softwareRemediationWorker', () => ({ scheduleSoftwareRemediation: vi.fn(async () => 1) }));
-vi.mock('../services/softwarePolicyService', () => ({
-  normalizeSoftwarePolicyRules: (r: any) => ({ software: r.software ?? [], executable: r.executable, allowUnknown: r.allowUnknown }),
+vi.mock('../services/softwarePolicyService', async (importOriginal) => ({
+  // The real normalizer.
+  normalizeSoftwarePolicyRules: (await importOriginal<typeof import('../services/softwarePolicyService')>()).normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
   readSoftwarePolicyAutoInstall: () => false,
 }));

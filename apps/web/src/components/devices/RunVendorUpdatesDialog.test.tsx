@@ -251,3 +251,13 @@ describe('RunVendorUpdatesDialog', () => {
     expect(confirm()).toBeDisabled();
   });
 });
+
+it('stays open on Escape while its request is under way', async () => {
+  fetchMock.mockReturnValue(new Promise(() => {}));
+  const { onClose } = renderDialog();
+  await userEvent.click(whenFinished());
+  await userEvent.click(confirm());
+  expect(screen.getByTestId('run-vendor-updates-cancel')).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+});

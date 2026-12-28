@@ -41,7 +41,7 @@ func TestAwaitProof_FreshProofCostsNothing(t *testing.T) {
 }
 
 func TestProofAgesAreTheDecidedOnes(t *testing.T) {
-	if CredentialProofAge != 5*time.Second || ProbeProofAge != 15*time.Second {
+	if CredentialProofAge != 5*time.Second || CredentialDatagramAge != 2*time.Second || ProbeProofAge != 15*time.Second {
 		t.Fatal(CredentialProofAge, ProbeProofAge)
 	}
 }

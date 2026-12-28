@@ -12,6 +12,11 @@ import (
 // fileOwner is a no-op on Windows: SnapshotFile.Owner stays nil there.
 func fileOwner(_ os.FileInfo) *FileOwner { return nil }
 
+// linkPathReader records nothing on Windows, as fileOwner does.
+type linkPathReader struct{}
+
+func (*linkPathReader) users(_ string, _ os.FileInfo, _ string) *PathUsers { return nil }
+
 // restoreCanApplyOwnership is always false on Windows (no Unix chown).
 func restoreCanApplyOwnership() bool { return false }
 

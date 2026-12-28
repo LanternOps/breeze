@@ -14,7 +14,9 @@
       },
       "showCost": "Show cost",
       "hideCost": "Hide cost",
-      "notStarted": "Not started"
+      "notStarted": "Not started",
+      "refreshFailed": "The list could not be updated. It shows the runs as of {{time}}.",
+      "agentsFailed": "The agents could not be read, so this filter is not complete."
     },
     "detail": {
       "notFoundDescription": "This run may have been deleted, or the link may be out of date.",
@@ -101,7 +103,8 @@
         "evidence": "The data it needed could not be read.",
         "unexpected": "It ended with an unexpected error.",
         "other": "Error code: {{code}}"
-      }
+      },
+      "refreshFailed": "The run could not be updated. This page shows it as of {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Fix memory",
@@ -189,15 +192,38 @@
     "principalDescription": "Description",
     "scopes": "Scopes",
     "noScopes": "No scopes granted",
+    "statuses": {
+      "active": "Active",
+      "disabled": "Disabled",
+      "expired": "Expired"
+    },
+    "keyStatuses": {
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked"
+    },
+    "expiresOn": "Expires {{date}}",
+    "expiredOn": "Expired {{date}}. Its keys no longer work, and no new key can be issued.",
+    "neverExpires": "Never expires",
     "sourceCidrs": "Source IPs or CIDRs (one per line)",
     "writeScopeRestrictionsRequired": "The enrollment-keys:write scope requires an expiry date and at least one source IP or CIDR.",
     "expiresAt": "Expires at",
+    "expiryIncomplete": "Pick a full date and time, or clear the field.",
     "save": "Save",
     "cancel": "Cancel",
     "issueKey": "Issue key",
     "issue": "Issue",
+    "keyExpiresAt": "Expires at (leave empty for a key that never expires)",
+    "keyExpiryInvalid": "Pick a full date and time in the future.",
+    "keyRateLimit": "Rate limit in requests per hour (leave empty for the default)",
+    "keyRateLimitInvalid": "Enter a whole number from {{min}} to {{max}}.",
     "keyName": "Key name",
     "prefix": "Masked prefix",
+    "expiry": "Expires",
+    "lastUsed": "Last used",
+    "neverUsed": "Never used",
+    "rateLimit": "Rate limit",
+    "perHour": "{{limit}} per hour",
     "status": "Status",
     "actions": "Actions",
     "rotate": "Rotate",
@@ -211,11 +237,15 @@
     "copyNow": "Copy this key now",
     "copy": "Copy",
     "copied": "Copied",
+    "copyFailed": "The key was not copied. Select it above and copy it by hand before you close this window.",
     "oneTimeWarning": "This plaintext key is shown once and cannot be retrieved later.",
     "done": "Done",
     "owner": "Owner",
     "unknownOwner": "Unknown user",
     "ownerOnlyTooltip": "Only {{owner}} can issue or rotate keys",
+    "principalExpiredTooltip": "This service principal has expired. It needs a later expiry first.",
+    "principalDisabledTooltip": "This service principal is disabled. It has to be enabled first.",
+    "keyExpiredTooltip": "An expired key cannot be rotated.",
     "ownerOnlyScopeTooltip": "Only {{owner}} can add scopes",
     "ownerOnlyEditNotice": "You can rename, narrow or shorten this principal. Only {{owner}} can add scopes, extend its expiry or loosen its source IPs.",
     "ownerOnlyWidening": "Only {{owner}} can extend the expiry or loosen the source IPs. Undo those changes to save.",
@@ -1664,6 +1694,7 @@
     "saveNow": "Save this enrollment key now. It will not be shown again.",
     "copied": "Copied",
     "copyKey": "Copy key",
+    "copyFailed": "The key was not copied. Select it above and copy it by hand before you dismiss this message: it is shown only once.",
     "dismiss": "Dismiss",
     "hideExpired": "Hide expired",
     "deleteExpired": "Delete expired",
@@ -1675,7 +1706,9 @@
     "usage": "Usage",
     "expires": "Expires",
     "empty": "No enrollment keys found. Create one to get started.",
+    "emptyExpiredHidden": "No valid enrollment keys. Expired keys are hidden.",
     "copyShortCode": "Copy short code",
+    "shortCodeCopyFailed": "The short code was not copied. Select it in the list and copy it by hand.",
     "never": "Never",
     "downloadInstaller": "Download pre-configured installer",
     "downloading": "Downloading...",
@@ -1701,7 +1734,9 @@
     "createASite": "Create a site",
     "maxUsage": "Max Usage (optional)",
     "defaultDeviceLimit": "{{count}} (org default)",
+    "defaultDeviceLimitUnread": "Default of the organization, or 1 device",
     "expiresAtHelp": "Leave blank for {{duration}} (org default).",
+    "expiresAtHelpUnread": "Leave blank for the default of the organization, or of this server if it has none.",
     "usageFromDefault": "default",
     "usageFromDefaultTitle": "Device limit came from the organization default.",
     "maxUsageHelp": "Maximum number of agents that can enroll with this key.",
@@ -1710,7 +1745,6 @@
     "deleteTitle": "Delete Enrollment Key",
     "deleteConfirm": "Are you sure you want to delete <name>{{name}}</name>? This action cannot be undone.",
     "deleteWarning": "Agents will no longer be able to enroll using this key.",
-    "deleting": "Deleting...",
     "deleteKey": "Delete Key",
     "rotateTitle": "Rotate Enrollment Key",
     "rotateConfirm": "Rotate \"{{name}}\" now? Devices that are already enrolled are not affected. For everything else:",
@@ -2734,10 +2768,11 @@
     "user": "User",
     "role": "Role",
     "permissions": "Permissions",
-    "lastActive": "Last Active",
+    "lastLogin": "Last login",
     "decision": "Decision",
     "reason": "Reason",
     "more": "more",
+    "showFewer": "Show fewer",
     "reasonOptional": "Reason (optional)",
     "approve": "Approve",
     "revoke": "Revoke",
@@ -2763,6 +2798,8 @@
     "completeWithRevocations_one": "This will complete the review and revoke access for {{count}} user. Continue?",
     "completeWithRevocations_other": "This will complete the review and revoke access for {{count}} users. Continue?",
     "completeConfirm": "This will complete the review. Continue?",
+    "completeLosesReasons": "A reason that you typed is not saved and will be lost.",
+    "completeTitle": "Complete {{name}}?",
     "selectUser": "Select {{name}}",
     "completeWithRevocations": "This will complete the review and revoke access for {{count}} user(s). Continue?",
     "failedToFetchAccessReviews": "Failed to fetch access reviews",
@@ -2778,6 +2815,7 @@
     "fallbackRequestFailed": "The notification request failed.",
     "failedToCreateAccessReview": "Failed to create access review",
     "failedToUpdateDecision": "Failed to update decision",
+    "savedButNotReadAgain": "The decision was saved, but the review could not be read again. What others decided since may be missing.",
     "failedToFetchReviewForReport": "Failed to fetch review for report",
     "failedToFetchReviewDetailsForReport": "Failed to fetch review details for report",
     "failedToCompleteReview": "Failed to complete review",
@@ -2874,7 +2912,13 @@
     "usageLoadFailed": "The AI usage could not be loaded",
     "sessionsLoadFailed": "The AI sessions could not be loaded",
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
-    "noFlaggedSessions": "No flagged AI sessions"
+    "noFlaggedSessions": "No flagged AI sessions",
+    "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
+    "sessionStatus": {
+      "active": "Active",
+      "closed": "Closed",
+      "expired": "Expired"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3081,7 +3125,8 @@
       "confirmDisable": "Confirm disable",
       "reenable": "Re-enable",
       "runs": "Runs",
-      "runNow": "Run now"
+      "runNow": "Run now",
+      "openRun": "Open run"
     },
     "toasts": {
       "saved": "Agent saved",
@@ -3529,7 +3574,14 @@
           "attachedToTicket": "Attached to the ticket as an internal note",
           "attachFailed": "Could not attach the file to that ticket",
           "attachedButCommentFailed": "The file was attached, but the ticket note could not be added",
-          "downloadExpired": "This file has expired and is no longer available to download."
+          "downloadExpired": "This file has expired and is no longer available to download.",
+          "kinds": {
+            "input_capture": "Input",
+            "step_script": "Step script",
+            "step_stdout": "Step output",
+            "output": "Output",
+            "report": "Report"
+          }
         },
         "workspace": {
           "title": "What ran in the workspace",
@@ -3542,7 +3594,14 @@
           "exitCode": "exit",
           "timedOut": "timed out",
           "noExitCode": "no exit code",
-          "artifactExpired": "expired"
+          "artifactExpired": "expired",
+          "statuses": {
+            "creating": "Starting",
+            "ready": "Ready",
+            "destroying": "Being removed",
+            "destroyed": "Removed",
+            "destroy_failed": "Could not be removed"
+          }
         },
         "progress": {
           "title": "Progress"
@@ -3817,7 +3876,8 @@
         "agentFallback": "Helpdesk agent",
         "omittedSiteRestricted": "Hidden because your access is limited to some sites.",
         "empty": "No AI drafts or ticket approvals in this period.",
-        "truncated": "Showing the 100 busiest rows."
+        "truncated": "Showing the 100 busiest rows.",
+        "unknownOrganization": "Unknown organization"
       }
     },
     "wispTrust": {
@@ -5526,6 +5586,10 @@
       "discardNewTitle": "Discard this new agent?",
       "discardNewMessage": "The agent has not been created yet. Leaving discards everything you entered.",
       "leaveConfirm": "This agent has unsaved changes. Leave this page and discard them?"
+    },
+    "linkedAgent": {
+      "disabled": "The linked agent “{{name}}” is disabled. You can re-enable it below.",
+      "gone": "The linked agent no longer exists, or you cannot see it."
     }
   },
   "apiKeyForm": {
@@ -5539,18 +5603,20 @@
     "executeCommandsAndScriptsViaAIMCP": "Execute commands and scripts via AI/MCP",
     "aPIKeyCreated": "API Key Created",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Your new API key has been created successfully.",
+    "aPIKeyRotated": "API Key Rotated",
+    "keyHasANewValue": "\"{{name}}\" has a new key. The old one no longer works.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "This key will only be shown once. Please copy and store it securely.",
     "yourAPIKey": "Your API Key",
     "copied": "Copied",
     "copy": "Copy",
+    "copyFailed": "The key was not copied. Select it above and copy it by hand before you close this window.",
     "done": "Done",
     "name": "Name",
     "myAPIKey": "My API Key",
     "expiration": "Expiration",
     "neverExpires": "Never expires",
     "rateLimitRequestsPerHour": "Rate Limit (requests per hour)",
-    "leaveEmptyForDefault": "Leave empty for default",
-    "optionalLeaveEmptyToUseTheDefaultRateLimit": "Optional. Leave empty to use the default rate limit.",
+    "rateLimitHint": "Optional. Left empty, the key may make {{limit}} requests an hour.",
     "scopes": "Scopes",
     "selectAll": "Select all",
     "clearAll": "Clear all",
@@ -5608,6 +5674,7 @@
     "status": "Status",
     "scopes": "Scopes",
     "created": "Created",
+    "createdBy": "Created by",
     "lastUsed": "Last Used",
     "expires": "Expires",
     "rateLimit": "Rate Limit",
@@ -5893,7 +5960,7 @@
   },
   "changePasswordForm": {
     "currentPasswordIsRequired": "Current password is required",
-    "passwordMustBeAtLeast8Characters": "Password must be at least 8 characters",
+    "passwordRule": "Use 8 to 128 characters, with a lowercase letter, an uppercase letter and a number.",
     "confirmYourNewPassword": "Confirm your new password",
     "passwordsDoNotMatch": "Passwords do not match",
     "newPasswordMustBeDifferentFromCurrentPassword": "New password must be different from current password",
@@ -5904,7 +5971,7 @@
     "strong": "Strong",
     "enterAPassword": "Enter a password",
     "changePassword": "Change password",
-    "updateYourPasswordToKeepYourAccountSecure": "Update your password to keep your account secure.",
+    "signsYouOut": "Changing your password signs you out everywhere, here too, and closes your live remote sessions.",
     "currentPassword": "Current password",
     "enterYourCurrentPassword": "Enter your current password",
     "newPassword": "New password",
@@ -5940,10 +6007,11 @@
     "loadingConnectedApps": "Loading connected apps…",
     "redirectingToSignIn": "Redirecting to sign in…",
     "noConnectedAppsYet": "No connected apps yet",
-    "whenSomeoneAuthorizesAnMCPClientClaudeAiChatGPTCursorAga": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) against your tenant, it will appear here so you can revoke access at any time.",
+    "emptyHint": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) to access your partner's data, it will appear here so you can revoke access at any time.",
     "app": "App",
     "registered": "Registered",
     "lastUsed": "Last used",
+    "never": "Never",
     "actions": "Actions",
     "requestFailed": "Request failed ({{status}})",
     "notEnabledTitle": "Connected apps are not enabled on this server",
@@ -6093,11 +6161,12 @@
     "name": "Name",
     "yourName": "Your name",
     "email": "Email",
-    "emailCannotBeChangedContactSupportForAssistance": "Email cannot be changed. Contact support for assistance.",
+    "emailCannotBeChangedHere": "Your email address cannot be changed on this page.",
     "passkeys": "Passkeys",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Manage passkeys that can be used as multi-factor authentication for your account.",
     "loadingPasskeys": "Loading passkeys...",
     "lastUsedAt": "Last used: {{date}}",
+    "neverUsed": "Never used",
     "rename": "Rename",
     "noPasskeysAreRegisteredForThisAccount": "No passkeys are registered for this account.",
     "addPasskey": "Add passkey",
@@ -6111,7 +6180,7 @@
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
-    "passwordChangedSuccessfully": "Password changed successfully",
+    "passwordChanged": "Password changed. You are signed out everywhere, here too. Sign in with the new password.",
     "multiFactorAuthenticationEnabledSuccessfully": "Multi-factor authentication enabled successfully",
     "multiFactorAuthenticationDisabled": "Multi-factor authentication disabled",
     "newRecoveryCodesGenerated": "New recovery codes generated",
@@ -6287,6 +6356,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Loading roles...",
+    "accessDenied": "You don't have permission to manage roles.",
     "tryAgain": "Try again",
     "roles": "Roles",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Manage user roles and permissions. System roles cannot be modified.",
@@ -6302,6 +6372,8 @@
     "failedToCreateRole": "Failed to create role",
     "failedToUpdateRole": "Failed to update role",
     "failedToCloneRole": "Failed to clone role",
+    "cannotCloneWildcard": "\"{{name}}\" cannot be cloned: it holds permissions for everything (*), and a custom role lists each permission. Create a new role instead.",
+    "cannotCloneNotHeld": "You cannot clone \"{{name}}\": it has permissions that you do not have ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Role cloned, but applying the edited permissions failed. Edit the new role to retry.",
     "failedToDeleteRole": "Failed to delete role",
     "anErrorOccurred": "An error occurred",
@@ -7383,7 +7455,9 @@
       "externalId": "External ID",
       "externalSystem": "External system",
       "timezone": "Timezone",
-      "organizationRequired": "Map the organization column to continue."
+      "organizationRequired": "Map the organization column to continue.",
+      "leftOut_one": "{{count}} row without an organization name is left out.",
+      "leftOut_other": "{{count}} rows without an organization name are left out."
     },
     "mode": {
       "label": "Existing organizations",
@@ -7602,6 +7676,8 @@
       "remove": "Remove policy assignment",
       "allOrgPolicies": "All policies for {{organization}}",
       "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level.",
+      "assignedToast": "“{{policy}}” is assigned to this site.",
+      "removedToast": "“{{policy}}” is no longer assigned to this site.",
       "appliedTitle": "Also applies here",
       "appliedHelp": "For most features the closest level wins. Open a device to see what is in effect on it, including policies assigned to that device alone.",
       "appliedEmpty": "No other configuration policies apply here.",
@@ -7713,6 +7789,11 @@
     "title": "Sites",
     "count": "{{filtered}} of {{total}} sites",
     "searchPlaceholder": "Search sites",
+    "removedDevices_one": "{{count}} removed",
+    "removedDevices_other": "{{count}} removed",
+    "viewRemovedDevicesAt": "view removed devices at {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} removed device still belongs to this site. Delete it permanently first.",
+    "deleteBlockedByRemoved_other": "{{count}} removed devices still belong to this site. Delete them permanently first.",
     "actions": {
       "add": "Add site",
       "open": "Open",
@@ -8087,7 +8168,7 @@
       "invite": "Invite user",
       "resendInvite": "Resend invite",
       "manageMobileDevices": "Manage this user's mobile devices",
-      "devices": "Devices",
+      "mobileDevices": "Mobile devices",
       "resetMfa": "Reset MFA"
     },
     "searchLabel": "Search users",
@@ -8097,6 +8178,12 @@
       "all": "All sites",
       "count_one": "{{count}} site",
       "count_other": "{{count}} sites"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organization",
+      "count_other": "{{count}} organizations",
+      "unnamed_one": "{{count}} that is not in your list",
+      "unnamed_other": "{{count}} that are not in your list"
     },
     "columns": {
       "siteAccess": "Site access",
@@ -8108,8 +8195,7 @@
     "status": {
       "active": "Active",
       "invited": "Invited",
-      "suspended": "Suspended",
-      "pending": "Pending"
+      "disabled": "Disabled"
     },
     "mfaStatus": {
       "enrolled": "Enrolled",
@@ -8134,9 +8220,7 @@
     "never": "Never",
     "actions": {
       "tryAgain": "Try again",
-      "saveChanges": "Save changes",
-      "removing": "Removing...",
-      "resetting": "Resetting..."
+      "saveChanges": "Save changes"
     },
     "errors": {
       "fetchUsers": "Failed to fetch users",
@@ -8164,8 +8248,7 @@
     },
     "remove": {
       "title": "Remove User",
-      "messagePrefix": "Are you sure you want to remove",
-      "messageSuffix": " They will lose access immediately."
+      "message": "Remove {{name}} ({{email}})? They lose access immediately."
     },
     "toasts": {
       "noInviteLink": "{{email}} was not sent an invitation: no invite link could be created. Resend the invite later.",
@@ -8182,8 +8265,7 @@
     },
     "resetMfa": {
       "title": "Reset MFA?",
-      "messagePrefix": "This removes the second factor for",
-      "messageSuffix": " They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
+      "message": "This removes the second factor for {{name}} ({{email}}). They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
       "confirm": "Reset MFA"
     }
   },
@@ -8251,6 +8333,8 @@
     "title": "Variables",
     "description": "Define a value once — a vendor site token, an internal repo URL — and reference it from scripts instead of hardcoding it per customer.",
     "loading": "Loading variables…",
+    "valueUnreadable": "The stored value cannot be read. Enter it again.",
+    "replacedByOwn": "Not used for {{organization}}, which has its own value.",
     "actions": {
       "add": "New variable",
       "save": "Save",
@@ -8275,13 +8359,14 @@
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "Available to every customer you manage.",
-      "thisOrg": "This organization"
+      "thisOrg": "This organization",
+      "oneOrg": "One organization"
     },
     "issues": {
       "key": "Enter a key of lowercase letters, digits and underscores, starting with a letter.",
       "value": "Enter a value.",
       "unsecret": "Enter a replacement value to stop treating this variable as a secret.",
-      "org": "Select an organization before creating an organization-scoped variable."
+      "org": "Choose the organization the variable is for."
     },
     "empty": {
       "title": "No variables yet",
@@ -8302,6 +8387,7 @@
     },
     "toasts": {
       "saved": "Variable saved",
+      "savedForOrg": "Variable saved for {{organization}}. Select that organization to see it in the list.",
       "saveFailed": "Could not save the variable",
       "deleted": "Variable deleted",
       "deleteFailed": "Could not delete the variable"

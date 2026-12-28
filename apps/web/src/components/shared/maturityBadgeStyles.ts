@@ -15,8 +15,14 @@ export const MATURITY_BANNER_CHIP_CLASS = `${MATURITY_BADGE_CLASS} mt-0.5 shrink
 export const MATURITY_BANNER_TEXT_CLASS = 'text-sm leading-relaxed text-muted-foreground';
 
 /**
- * Outline tag for nav rows, tabs and rails. `currentColor` keeps it legible on
- * an active (primary) row; the recipe matches the sidebar's existing nav tag.
+ * Outline tag for tabs. `currentColor` keeps it legible on
+ * an active (primary) row.
  */
 export const MATURITY_TAG_CLASS =
   'shrink-0 rounded border border-current px-1.5 chart-legend-xs font-medium opacity-80';
+
+/**
+ * The menu's label: plain text, no box. In a list of links a box outranks the
+ * group headings. The row sets the colour (muted, or the active row's own).
+ */
+export const MATURITY_NAV_TAG_CLASS = 'shrink-0 text-xs font-medium';

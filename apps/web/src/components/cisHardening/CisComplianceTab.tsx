@@ -39,6 +39,7 @@ export default function CisComplianceTab({ refreshKey }: CisComplianceTabProps) 
 
       <CisListView
         list={list}
+        object={t('common:stateParts.objects.devices')}
         label={t('cisHardeningCisHardeningPage.tabs.compliance')}
         loadingLabel={t('cisHardeningCisComplianceTab.loading')}
         emptyText={t('cisHardeningCisComplianceTab.empty')}

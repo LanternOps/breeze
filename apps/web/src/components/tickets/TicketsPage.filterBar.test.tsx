@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   history.pushState(null, '', '/tickets');
-  auth.permissions = [{ resource: 'tickets', action: 'manage' }];
+  auth.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
   auth.scope = 'partner';
   list = () => json({ data: [ticket(1), ticket(2)], pagination: { total: 2 } });
   probe = () => json({ pagination: { total: 0 } });
@@ -304,7 +304,7 @@ describe('a filter that cannot be read or sent holds the list', () => {
     open('/tickets#T-7&filters=garbage&comment=c9');
     await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-7'));
     expect(screen.getByTestId('ticket-workbench-mock')).toHaveAttribute('data-comment', 'c9');
-    expect(listUrls()).toEqual(['/tickets?search=T-7&limit=5']);
+    expect(listUrls()).toEqual(['/tickets?search=T-7&showMerged=true&limit=100']);
   });
 
   it('an answer for the list before never fills a held one, and its selection and questions go', async () => {
@@ -405,6 +405,20 @@ describe('the keys act on a row that is on screen', () => {
     expect(hash()).toBe(at);
     expect(screen.queryByTestId('tickets-focus')).toBeNull();
   };
+
+  it.each([
+    ['who may only read', [{ resource: 'tickets', action: 'read' }]],
+    ['whose permissions are still loading', undefined],
+  ])('`a` assigns nothing for a person %s', async (_name, permissions) => {
+    auth.permissions = permissions;
+    open('/tickets');
+    await board();
+    press('j');
+    press('a');
+    await tick(20);
+    expect(assigned()).toEqual([]);
+    expect(showToast).not.toHaveBeenCalled();
+  });
 
   it('nothing when the read of a filter failed', async () => {
     await activeRow();
@@ -819,7 +833,7 @@ describe('what could not be read', () => {
     await screen.findByTestId('tickets-focus-error');
     await tick(20);
     expect(screen.getByTestId('tickets-focus-error')).toBeInTheDocument();
-    expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+    expect(screen.queryByTestId('tickets-deeplink-not-found')).toBeNull();
     list = (url) => json({ data: url.includes('search=') ? [ticket(7)] : [] });
     fireEvent.click(screen.getByTestId('tickets-focus-error-retry'));
     await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-7'));
@@ -832,7 +846,7 @@ describe('what could not be read', () => {
       open('/tickets#T-7');
       const failed = await screen.findByTestId('tickets-lookup-failed');
       expect(failed).toHaveTextContent('Ticket T-7 could not be loaded.');
-      expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+      expect(screen.queryByTestId('tickets-deeplink-not-found')).toBeNull();
       const lists = listUrls().filter((u) => !u.includes('search=')).length;
       list = () => json({ data: [ticket(7)] });
       fireEvent.click(screen.getByTestId('tickets-lookup-failed-retry'));
@@ -863,9 +877,9 @@ describe('what could not be read', () => {
     expect(screen.getByTestId('ticket-workbench-mock')).toBe(pane);
   });
 
-  it('a number the server does not know is not in this view', async () => {
+  it('a number the server does not know is not found', async () => {
     open('/tickets#T-7');
-    expect(await screen.findByTestId('tickets-deeplink-absent')).toHaveTextContent('Ticket T-7 is not in this view.');
+    expect(await screen.findByTestId('tickets-deeplink-not-found')).toHaveTextContent('Ticket T-7: It may have been deleted');
     expect(screen.queryByTestId('tickets-lookup-failed')).toBeNull();
   });
 
@@ -905,7 +919,7 @@ describe('what an empty or failed queue says (F16, F17)', () => {
   it('an empty archive under a search never reads "No archived tickets"', async () => {
     list = () => json({ data: [] });
     open('/tickets#queue=archived&q=vpn');
-    expect(await screen.findByText('No results match')).toBeInTheDocument();
+    expect(await screen.findByText('No tickets match')).toBeInTheDocument();
     expect(screen.queryByText('No archived tickets.')).toBeNull();
   });
 
@@ -932,5 +946,36 @@ describe('what an empty or failed queue says (F16, F17)', () => {
     await board();
     expect(listUrls()).toHaveLength(before + 1);
     expect(screen.queryByTestId('tickets-error')).toBeNull();
+  });
+});
+
+describe('what the queue offers', () => {
+  it.each([
+    ['tickets:write', [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }], true],
+    ['the read permission alone', [{ resource: 'tickets', action: 'read' }], false],
+    ['permissions not loaded yet', undefined, false],
+  ])('%s: New ticket, the tick boxes and the bulk bar', async (_name, permissions, offered) => {
+    auth.permissions = permissions;
+    open('/tickets');
+    await board();
+    expect(screen.queryByTestId('tickets-create-button') !== null).toBe(offered);
+    expect(screen.queryByTestId('ticket-select-tk-1') !== null).toBe(offered);
+    expect(screen.queryByTestId('tickets-select-all-header') !== null).toBe(offered);
+    press('j');
+    press('x');
+    await tick(20);
+    expect(screen.queryByTestId('tickets-bulk-bar') !== null).toBe(offered);
+  });
+
+  it.each([
+    ['tickets:write', [{ resource: 'tickets', action: 'write' }], true],
+    ['the read permission alone', [{ resource: 'tickets', action: 'read' }], false],
+  ])('%s: New ticket in an empty queue', async (_name, permissions, offered) => {
+    auth.permissions = permissions;
+    list = () => json({ data: [], pagination: { total: 0 } });
+    open('/tickets');
+    await screen.findByTestId('tickets-empty');
+    expect(screen.queryByTestId('tickets-empty-create') !== null).toBe(offered);
+    expect(screen.getByTestId('tickets-empty-closed')).toBeInTheDocument();
   });
 });

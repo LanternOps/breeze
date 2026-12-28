@@ -54,6 +54,7 @@ vi.mock('../db', async (importOriginal) => ({
 }));
 
 vi.mock('../db/schema', () => ({
+  drExecutions: { id: 'dre.id', executionType: 'dre.executionType' },
   deviceCommands: {
     id: 'dc.id',
     type: 'dc.type',
@@ -207,6 +208,82 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     expect(r.cancelled).toEqual([]);
   });
 
+  describe('restore commands of a DR rehearsal', () => {
+    const RUN = '66666666-6666-4666-8666-666666666666';
+    /** What the run's own row says; null = no row; an Error = the read fails. */
+    const claim = async (type: string, payload: Record<string, unknown>, run: string | null | Error) => {
+      const reads = vi.fn();
+      const savepoints = vi.fn();
+      const limit = async () => {
+        if (run instanceof Error) throw run;
+        return run ? [{ executionType: run }] : [];
+      };
+      const handle = {
+        ...(tx() as Record<string, unknown>),
+        transaction: async (fn: (sp: unknown) => Promise<unknown>) => {
+          savepoints();
+          return fn({
+            execute: async (q: unknown) => requesterActiveMock(q),
+            select: () => { reads(); return { from: () => ({ where: () => ({ limit }) }) }; },
+          });
+        },
+      } as never;
+      return { ...(await partitionClaimable(handle, device, [row({ type, payload })])), reads, savepoints };
+    };
+    const WITHOUT_FORM = ['vm_restore_from_backup', 'vm_instant_boot', 'hyperv_restore', 'mssql_restore', 'bmr_recover'];
+
+    it.each(WITHOUT_FORM.flatMap((type) => ['rehearsal', 'failover', 'x', undefined].map((said) => [type, said] as const)))(
+      '%s: refused when the row says rehearsal and the payload says %s', async (type, executionType) => {
+        const r = await claim(type, { drExecutionId: RUN, executionType }, 'rehearsal');
+        expect(r.cancelled).toEqual([{ id: 'c1', reason: 'rehearsal_not_supported' }]);
+        expect(r.claimable).toEqual([]);
+      },
+    );
+
+    it.each(WITHOUT_FORM.flatMap((type) => ['failover', 'failback'].flatMap((run) =>
+      [run, 'rehearsal', undefined].map((said) => [type, run, said] as const))))(
+      '%s: delivered when the row says %s and the payload says %s', async (type, run, executionType) => {
+        const r = await claim(type, { drExecutionId: RUN, executionType }, run);
+        expect(r.claimable.map((x) => x.id)).toEqual(['c1']);
+        expect(r.cancelled).toEqual([]);
+      },
+    );
+
+    it.each([[RUN], ['not-an-id'], [undefined]])('without a readable row the payload decides (drExecutionId %s)', async (drExecutionId) => {
+      for (const type of WITHOUT_FORM) {
+        const refused = await claim(type, { drExecutionId, executionType: 'rehearsal' }, null);
+        expect(refused.cancelled).toEqual([{ id: 'c1', reason: 'rehearsal_not_supported' }]);
+        for (const executionType of ['failover', 'failback', 'x', undefined]) {
+          const delivered = await claim(type, { drExecutionId, executionType }, null);
+          expect(delivered.claimable.map((x) => x.id)).toEqual(['c1']);
+          expect(delivered.cancelled).toEqual([]);
+        }
+      }
+    });
+
+    it.each(['rehearsal', 'failover'])('a failed read of the row holds a command that says %s for the next claim', async (executionType) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const r = await claim('hyperv_restore', { drExecutionId: RUN, executionType }, new Error('connection lost'));
+      expect(r.held).toEqual([{ id: 'c1', reason: 'eligibility_check_failed' }]);
+      expect(r.claimable).toEqual([]);
+      expect(r.cancelled).toEqual([]);
+      errorSpy.mockRestore();
+    });
+
+    it('a rebuild, a restore outside DR and any other command are delivered without a query', async () => {
+      for (const [type, payload] of [
+        ['bare_metal_rebuild', { drExecutionId: RUN, executionType: 'rehearsal' }],
+        ['hyperv_restore', {}],
+        ['list_processes', { drExecutionId: RUN, executionType: 'rehearsal' }],
+      ] as const) {
+        const r = await claim(type, payload, 'rehearsal');
+        expect(r.claimable.map((x) => x.id)).toEqual(['c1']);
+        expect(r.reads).not.toHaveBeenCalled();
+        expect(r.savepoints).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   // #12321 — a row carrying the BitLocker-suspend key is never handed to an
   // agent: not a row queued before the write-time fence existed, not one that
   // reached the table some other way. Checked ahead of the drain and teardown
@@ -322,6 +399,24 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     expect(mac.cancelled[0]!.error).toBe('Lock cancelled: the device now runs macOS, where Lock is not supported, so the lock was never sent.');
     const dev = await partitionClaimable(tx(), { ...device, agentVersion: 'dev' }, [row({ id: 'lock', type: 'lock' })]);
     expect(dev.cancelled).toMatchObject([{ id: 'lock', reason: 'lock_no_longer_supported', detail: { skipReason: 'lockAgentUpgrade' } }]);
+  });
+
+  it.each(['0.133.9', '', null])('a queued threat restore for a device whose agent now reports %j is cancelled, with a readable reason', async (agentVersion) => {
+    const r = await partitionClaimable(tx(), { ...device, agentVersion }, [row({ id: 'restore', type: 'security_threat_restore' })]);
+    expect(r.claimable).toEqual([]);
+    expect(r.cancelled).toEqual([{
+      id: 'restore',
+      reason: 'threat_restore_not_supported',
+      detail: { agentVersion, minAgentVersion: '0.134.0' },
+      error: `Restore cancelled: restoring a quarantined file needs Breeze agent 0.134.0 or later, and this device now runs ${agentVersion || 'an unknown version'}. The file stays in quarantine. Update the agent, then restore the file again.`,
+    }]);
+  });
+
+  it('a queued threat restore is delivered while the agent still has the version it needs; quarantine and remove need none', async () => {
+    const restore = await partitionClaimable(tx(), { ...device, agentVersion: '0.134.0' }, [row({ id: 'restore', type: 'security_threat_restore' })]);
+    expect(restore.claimable.map((x) => x.id)).toEqual(['restore']);
+    const others = [row({ id: 'q', type: 'security_threat_quarantine' }), row({ id: 'r', type: 'security_threat_remove' })];
+    expect((await partitionClaimable(tx(), { ...device, agentVersion: '0.133.9' }, others)).claimable.map((x) => x.id)).toEqual(['q', 'r']);
   });
 
   it('#14375: the lock check leaves other types alone, old agent or not', async () => {

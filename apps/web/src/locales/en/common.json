@@ -21,6 +21,12 @@
     "pendingApprovals": "{{count}} pending approvals",
     "pendingApprovals_one": "{{count}} pending approval",
     "pendingApprovals_other": "{{count}} pending approvals",
+    "activeAlerts": "{{shown}} active alerts",
+    "activeAlerts_one": "{{shown}} active alert",
+    "activeAlerts_other": "{{shown}} active alerts",
+    "myOpenTickets": "{{shown}} open tickets assigned to you",
+    "myOpenTickets_one": "{{shown}} open ticket assigned to you",
+    "myOpenTickets_other": "{{shown}} open tickets assigned to you",
     "tickets": "Tickets",
     "incidents": "Security Response",
     "remoteAccess": "Remote Access",
@@ -73,7 +79,6 @@
     "aiAgents": "AI Agents",
     "customFields": "Custom Fields",
     "variables": "Variables",
-    "moreSettings": "More settings",
     "users": "Users",
     "roles": "Roles",
     "sso": "SSO",
@@ -85,15 +90,15 @@
     "connectedAppsAdmin": "Connected Apps",
     "sectionSecurity": "Security",
     "sectionBackup": "Backup",
-    "sectionReporting": "Reporting",
+    "sectionReporting": "Reports",
     "sectionSettings": "Settings",
     "sectionExtensions": "Extensions",
     "llmProviderCatalog": "LLM Provider Catalog",
     "aiKillSwitch": "AI Kill Switch",
     "wisp": "Wisp",
     "sectionAi": "AI",
-    "sectionFleetManagement": "Fleet Management",
-    "sectionBilling": "Billing",
+    "sectionFleetManagement": "Fleet",
+    "sectionBilling": "Service & Billing",
     "sectionAdministration": "Administration",
     "software": "Software",
     "softwareInventory": "Software Inventory",
@@ -101,7 +106,6 @@
     "securityOverview": "Overview",
     "aiRisk": "AI governance",
     "deviceBackup": "Device Backup",
-    "sectionServiceDesk": "Service Desk",
     "serviceManagement": "Service Management",
     "ticketing": "Ticketing",
     "deliverableTemplates": "Deliverable Templates",
@@ -113,10 +117,6 @@
     "aiModels": "AI Models",
     "autopay": "Autopay",
     "payments": "Payments",
-    "ticketsIncidents": "Incidents",
-    "ticketsServiceRequests": "Service Requests",
-    "ticketsProblems": "Problems",
-    "ticketsChanges": "Change Requests",
     "endpointMessages": "Messages",
     "securityDetectionRules": "Detection Rules",
     "planAndFeatures": "Plan & features",
@@ -129,7 +129,13 @@
     "impact": "Impact",
     "aiKnowledgeSources": "Knowledge sources",
     "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server.",
-    "patchAdvisories": "Patch Advisories"
+    "patchAdvisories": "Patch Advisories",
+    "headingManage": "Manage",
+    "headingRun": "Run",
+    "headingRespond": "Respond",
+    "headingProtect": "Protect",
+    "headingComply": "Comply",
+    "headingRecords": "Records"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -224,6 +230,7 @@
     "required": "Required"
   },
   "runContext": {
+    "needsScriptWrite": "To run a script as another identity than the saved one, you need permission to edit scripts.",
     "label": "Run as",
     "scriptDefault": "Script default",
     "scriptDefaultNamed": "Script default ({{context}})",
@@ -234,6 +241,7 @@
     "userInSession": "Logged-in user (session {{session}})",
     "sessionLabel": "Target session",
     "sessionAny": "Any active session",
+    "sessionForUserScripts": "The session applies to scripts saved to run as the logged-in user.",
     "effectiveLabel": "Run context"
   },
   "shared": {
@@ -566,6 +574,7 @@
         "refusedGroup": "This filter reaches no devices when it runs: it uses a device group that cannot be the target of a run.",
         "runReaches": "A run started now reaches:"
       },
+      "refusedFilter": "This filter cannot be used as a target: it matches on details that a device reports about itself ({{fields}}), so a device could decide on its own whether it is a target. Use other fields, such as site or operating system, or choose a device group instead.",
       "groupsLoading": "Loading device groups…",
       "groupsFailed": "The device groups could not be loaded",
       "ownerChange": {
@@ -961,7 +970,17 @@
       "closeMenu": "Close menu",
       "recent": "Recent",
       "hideRecent": "Hide recent",
-      "showRecent": "Show recent"
+      "showRecent": "Show recent",
+      "pinned": "Pinned",
+      "pinPage": "Pin {{page}}",
+      "unpinPage": "Unpin {{page}}",
+      "pinsFull": "You can pin up to {{count}} pages. Unpin one first.",
+      "pinSaveFailed": "Could not save your pinned pages",
+      "containsCurrentPage": "Contains the current page",
+      "pinHint": "Point to a page below to pin it.",
+      "approvalsUnknown": "Could not check for approvals",
+      "alertsUnknown": "Could not check for alerts",
+      "ticketsUnknown": "Could not check for tickets"
     },
     "orgRequired": {
       "title": "Select an organization",
@@ -1098,16 +1117,14 @@
         "recentResults": {
           "response": "Response",
           "time": "Time",
-          "title": "Recent Results"
+          "title_one": "Last result",
+          "title_other": "Last {{count}} results",
+          "title_many": "Last {{count}} results"
         },
         "status": {
           "degraded": "Degraded"
         },
         "time": {
-          "daysAgo": "{{count}}d ago",
-          "hoursAgo": "{{count}}h ago",
-          "justNow": "Just now",
-          "minutesAgo": "{{count}}m ago",
           "never": "Never"
         },
         "types": {
@@ -1161,7 +1178,8 @@
           "response": "Response",
           "target": "Target",
           "monitor": "Monitor",
-          "openMonitor": "Open monitor"
+          "openMonitor": "Open monitor",
+          "asset": "Network asset"
         },
         "loading": "Loading monitors...",
         "messages": {
@@ -1171,10 +1189,6 @@
           "degraded": "Degraded"
         },
         "time": {
-          "daysAgo": "{{count}}d ago",
-          "hoursAgo": "{{count}}h ago",
-          "justNow": "Just now",
-          "minutesAgo": "{{count}}m ago",
           "never": "Never"
         },
         "types": {
@@ -1184,6 +1198,7 @@
           "tcpPort": "TCP Port"
         },
         "notConverted": "Not converted",
+        "openAsset": "Open network asset",
         "regionLabel": "Network check results"
       },
       "NetworkCheckConversionBanner": {
@@ -1325,7 +1340,8 @@
           "username": "Username or email"
         },
         "help": {
-          "defaultQueue": "Optional. Used when creating tickets from Breeze alerts."
+          "defaultQueue": "Optional. Used when creating tickets from Breeze alerts.",
+          "providerFixed": "The provider of a saved connection cannot be changed. Add a new connection for another provider."
         },
         "keepExisting": "(leave blank to keep existing)",
         "placeholders": {
@@ -1360,6 +1376,7 @@
           "credentials": "Credentials"
         },
         "testDirtyHint": "Save first — Test checks the stored credentials, not your unsaved edits.",
+        "testAfterSave": "You can test the connection from Edit once it is saved.",
         "validation": {
           "nameRequired": "Connection name is required",
           "validUrl": "Must be a valid URL"
@@ -1441,13 +1458,18 @@
           "editTitle": "Edit PSA Connection"
         },
         "subtitle": "Test PSA connections and import companies as organizations.",
+        "success": {
+          "created": "Connection \"{{name}}\" added",
+          "updated": "Connection \"{{name}}\" saved",
+          "paused": "Connection \"{{name}}\" paused",
+          "resumed": "Connection \"{{name}}\" resumed",
+          "deleted": "Connection \"{{name}}\" deleted"
+        },
         "test": {
           "failedMessage": "Unable to connect to the PSA provider.",
           "failedTitle": "Connection failed",
           "successMessage": "PSA credentials are valid.",
           "successTitle": "Connection successful",
-          "testing": "Testing {{name}}",
-          "title": "Connection Test Result",
           "verifyHelp": "Check this connection's server address, credentials and API permissions.",
           "ticketsNotResumed": "The credentials work, but alert tickets are still paused. Test the connection again to resume them."
         },
@@ -1472,6 +1494,9 @@
         "ticketCount": "{{filtered}} of {{total}} tickets",
         "title": "Alert tickets",
         "unlinked": "Unlinked",
+        "notCreated": "Not created",
+        "notCreatedYet": "Not created yet",
+        "noTicketNumber": "No ticket number",
         "loadFailed": "The alert tickets could not be loaded"
       },
       "PsaAlertTicketingActivity": {
@@ -1483,6 +1508,7 @@
         "actionFailed": "Could not update ticket activity.",
         "actionSucceeded": "Ticket activity updated.",
         "help": "Re-drive retries failed creates and alerts without company links. Mark handled stops work on the mapping without changing the PSA ticket.",
+        "helpListedOnly": "Rejected tickets and ambiguous company links are listed, but cannot be re-driven or marked handled here.",
         "empty": "No tickets need attention.",
         "viewAlert": "View alert",
         "createAnyway": "Create anyway",
@@ -1520,6 +1546,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} delivery attempts",
         "empty": "No delivery attempts yet.",
+        "emptyAfterRetention": "No delivery attempts to show. Finished attempts are deleted after a while (90 days by default), so the counts in the list can include attempts that are no longer kept.",
         "headers": {
           "action": "Action",
           "event": "Event",
@@ -1527,9 +1554,15 @@
           "timestamp": "Timestamp"
         },
         "retrying": "Retrying...",
+        "attempts_one": "Tried {{count}} time",
+        "attempts_other": "Tried {{count}} times",
+        "nextTry": "Next try: {{time}}",
+        "organizationNotListed": "Organization not in your list",
+        "organizationNameUnavailable": "Organization name not available",
         "status": {
           "failed": "Failed",
           "pending": "Pending",
+          "waiting": "Waiting to try again",
           "success": "Success"
         },
         "title": "Delivery History"
@@ -1746,7 +1779,8 @@
           "noPayloadTemplate": "No payload template saved yet.",
           "payloadPreview": "Payload template preview",
           "testEvent": "Test event",
-          "testEventHelp": "Sends a sample payload for the selected event to this endpoint.",
+          "testEventHelp": "Sends the same fixed test message for every event, under the name of the selected event. Its data holds only message, timestamp and webhookId, not the data of a real event.",
+          "inactiveNote": "This webhook is disabled. Turn it on to send a test or to retry a delivery.",
           "title": "Webhook details"
         },
         "emptySelection": "Select a webhook to view delivery history and testing tools.",
@@ -2072,6 +2106,8 @@
         },
         "ticketFallback": "ticket",
         "stopTimer": "Stop timer",
+        "longTimer": "Time entry saved. The timer ran for {{duration}}. If you stopped working earlier, correct the end.",
+        "openEntry": "Open the entry",
         "descriptionPlaceholder": "What did you work on?",
         "billable": "Billable",
         "stopAndSave": "Stop & save"
@@ -2082,6 +2118,8 @@
           "approvedImmutable": "Approved entries can only be changed by an admin.",
           "notOwnEntry": "You can only edit your own time entries.",
           "entryBilled": "This entry has been invoiced and can't be deleted. Void the invoice first.",
+          "entryBilledEdit": "This entry has been invoiced. Only its description can still be changed.",
+          "entryDrawnByBlock": "This entry was taken from a block of prepaid hours. Only its description can still be changed.",
           "notOwnEntryDelete": "You can only delete your own time entries.",
           "entryDeleteLost": "The entry changed while it was being deleted. Reload and try again.",
           "entryNotFound": "This entry no longer exists."
@@ -2098,6 +2136,10 @@
           "bulkApproved": "{{count}} approved",
           "bulkUnapproved": "{{count}} unapproved",
           "entryUpdated": "Entry updated",
+          "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
+          "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
+          "entryListed": "Entry updated. The timesheet lists it under {{day}}.",
+          "approvalRemoved": "Its approval was removed, so it has to be approved again.",
           "entryDeleted": "Entry deleted"
         },
         "skipped": {
@@ -2134,6 +2176,19 @@
         "nonBillable": "non-billable",
         "running": "running",
         "editEntry": "Edit entry {{entry}}",
+        "linkMissing": "The entry of this link is not in this week. It may have been moved or deleted.",
+        "times": {
+          "start": "Start",
+          "end": "End",
+          "startDay": "Start day",
+          "startTime": "Start time",
+          "endDay": "End day",
+          "endTime": "End time",
+          "duration": "Duration: {{duration}}",
+          "missing": "Enter a day and a time.",
+          "skipped": "This time does not exist on that day, because the clocks go forward. Enter another time.",
+          "endNotAfterStart": "The end must be after the start."
+        },
         "total": "Total: {{duration}}",
         "billableTotal": "Billable: {{duration}}",
         "billedVsWorked": "{{worked}} h worked · {{billed}} h billed",
@@ -2177,7 +2232,8 @@
           "deviceType": "Core Switch",
           "description": "High-throughput switches with multiple uplinks",
           "oidName": "System Uptime",
-          "oidDescription": "What this OID measures"
+          "oidDescription": "What this OID measures",
+          "oidSearch": "For example 1.3.6.1.2.1.1.3.0 or sysUpTime"
         },
         "oidList": "OID list",
         "oidListDescription": "Configure the OIDs that power metrics and thresholds.",
@@ -2199,10 +2255,25 @@
         "searchByOidOrName": "Search by OID or name",
         "loadingOidBrowser": "Loading OID browser...",
         "noMatchingOids": "No matching OIDs found.",
+        "oidBrowserMore": "Showing {{shown}} of {{count}} OIDs. Narrow the search to find the others.",
         "noDescriptionProvided": "No description provided.",
         "validatingOids": "Validating OIDs...",
         "saving": "Saving...",
-        "saveTemplate": "Save template"
+        "saveTemplate": "Save template",
+        "saved": "Template \"{{name}}\" saved",
+        "builtInReadOnly": "Built-in templates cannot be changed. Make a copy to change it.",
+        "readOnly": "You can read SNMP templates, but not change them.",
+        "makeCopy": "Make a copy",
+        "needsOrg": "Choose the organization that this template belongs to.",
+        "copyName": "{{name}} (copy)",
+        "unsaved": {
+          "title": "Discard unsaved changes?",
+          "message": "The changes to \"{{name}}\" are not saved. Opening another template discards them.",
+          "messageNew": "The new template is not saved. Opening another one discards it.",
+          "discard": "Discard changes",
+          "keep": "Keep editing",
+          "leave": "The changes to the SNMP template are not saved. Leave the page?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
@@ -2242,13 +2313,6 @@
           "maintenance": "Maintenance",
           "unknown": "Unknown"
         },
-        "relative": {
-          "never": "Never",
-          "justNow": "Just now",
-          "minutesAgo": "{{count}}m ago",
-          "hoursAgo": "{{count}}h ago",
-          "daysAgo": "{{count}}d ago"
-        },
         "errors": {
           "fetchAssets": "Failed to fetch monitoring assets",
           "loadDetails": "Failed to load monitoring details",
@@ -2272,10 +2336,13 @@
         "summary": {
           "configured": "Configured",
           "snmpWarnings": "SNMP Warnings",
-          "shown": "Shown"
+          "shown": "Without filters"
         },
         "assets": "Assets",
         "assetsDescription": "Unified view of SNMP polling and network checks per discovered asset.",
+        "search": "Search name or IP address",
+        "allTypes": "All types",
+        "allStates": "All statuses",
         "table": {
           "asset": "Asset",
           "overall": "Overall",
@@ -2354,6 +2421,7 @@
           "collecting": "Collecting",
           "partial": "Partial",
           "no_template": "No template",
+          "no_agent": "No agent in the site",
           "failing": "Failing",
           "paused": "Paused",
           "never_polled": "Never polled",
@@ -2422,15 +2490,6 @@
       "FindingsFeed": {
         "title": "Fleet Findings",
         "description": "Cross-device patterns worth one action instead of many",
-        "filters": {
-          "orgLabel": "Filter by organization",
-          "kindLabel": "Filter by finding type",
-          "severityLabel": "Filter by severity",
-          "statusLabel": "Filter by status",
-          "allOrgs": "All organizations",
-          "allKinds": "All finding types",
-          "allSeverities": "All severities"
-        },
         "kinds": {
           "metricAnomalyPattern": "Metric anomaly",
           "logCorrelation": "Log correlation",
@@ -2449,7 +2508,6 @@
           "resolved": "Resolved"
         },
         "status": {
-          "active": "Open & acknowledged",
           "dismissed": "Dismissed",
           "resolved": "Resolved"
         },
@@ -2460,8 +2518,6 @@
         "loadMore": "Load more",
         "empty": {
           "title": "Fleet is clean",
-          "noMatchesTitle": "No matching findings",
-          "body": "No findings match these filters right now.",
           "orgTitle": "{{name}} has no findings",
           "orgTitleNameless": "This organization has no findings",
           "bodyClean": "No open or acknowledged findings right now."
@@ -2874,7 +2930,7 @@
         "steps": {
           "navigate": {
             "title": "Navigate your tools",
-            "description": "Your most-used tools are always visible. Expand sections like Security or Operations to find more."
+            "description": "Your daily pages are always at the top. Pin the other pages you use often, or open an area like Fleet or Security to find more."
           },
           "search": {
             "title": "Search anything",
@@ -3196,7 +3252,10 @@
     },
     "onedrive": {
       "presetLabel": "Reporting OneDrive state",
-      "empty": "No devices are reporting OneDrive state yet. Enable the OneDrive Helper feature on a configuration policy and assign it to your devices — they report on the next heartbeat after the policy applies.",
+      "description": "OneDrive across your devices: sign-in, Known Folder Move protection and library mount drift.",
+      "emptyTitle": "No devices are reporting OneDrive state yet",
+      "empty": "Enable the OneDrive Helper feature on a configuration policy and assign it to your devices. They report on the next heartbeat after the policy applies.",
+      "openPolicies": "Open configuration policies",
       "deviceLoading": "Loading OneDrive state…",
       "deviceLoadFailed": "The OneDrive state could not be loaded",
       "deviceEmpty": "No OneDrive state reported yet — the agent reports on its next heartbeat after a policy applies.",
@@ -3224,11 +3283,11 @@
         "redirected": "{{redirected}}/{{total}} redirected"
       },
       "filters": {
-        "kfmProtected": "KFM protected",
-        "kfmGap": "KFM gap",
+        "kfmProtected": "Known Folder Move: protected",
+        "kfmGap": "Known Folder Move: not protected",
         "hasDrift": "Has drift",
-        "kfmFolders": "KFM folders reported",
-        "kfmRedirected": "KFM folders redirected"
+        "kfmFolders": "Known Folder Move: folders reported",
+        "kfmRedirected": "Known Folder Move: folders redirected"
       },
       "driftReasons": {
         "not_mounted": "Not mounted",
@@ -3326,14 +3385,18 @@
       "retire": "Retire steps",
       "success": "Steps retired.",
       "failed": "Could not retire the steps.",
-      "empty": "No reviewed steps yet. Save steps from a suggestion to see them here."
+      "empty": "No reviewed steps yet. Save steps from a suggestion to see them here.",
+      "newestOnly": "Only the newest {{count}} reviewed steps are shown.",
+      "confirmTitle": "Retire these steps?",
+      "confirmBody": "Retired steps are no longer suggested and leave this list."
     },
     "empty": "No fixes remembered yet. Fixes appear here after they are run and their outcome is observed.",
     "loadMore": "Load more",
     "never": "Never",
     "retry": "Try again",
     "errors": {
-      "loadFailed": "Could not load fix memory."
+      "loadFailed": "Could not load fix memory.",
+      "loadMoreFailed": "Could not load more fixes. The ones above are still shown."
     }
   },
   "islandError": {
@@ -3476,7 +3539,6 @@
       "refreshFailed": "This could not be refreshed. What is shown may be out of date."
     },
     "noMatch": {
-      "title": "No results match",
       "titleFor": "No {{object}} match",
       "description": "Try removing a filter or changing the search.",
       "clearFilters": "Clear filters"
@@ -3491,6 +3553,37 @@
       "notApplicable": "Not applicable",
       "unknown": "Unknown",
       "none": "None"
+    },
+    "objects": {
+      "sites": "sites",
+      "catalogItems": "catalog items",
+      "configurationPolicies": "configuration policies",
+      "peripheralPolicies": "peripheral policies",
+      "events": "events",
+      "checks": "check results",
+      "sessions": "sessions",
+      "tickets": "tickets",
+      "deployments": "deployments",
+      "packages": "packages",
+      "threats": "threats",
+      "incidents": "incidents",
+      "devices": "devices",
+      "networkAssets": "network assets",
+      "networkChecks": "network checks",
+      "recommendations": "recommendations",
+      "updateRings": "update rings",
+      "installs": "installs",
+      "baselines": "baselines",
+      "remediations": "remediations",
+      "elevationRequests": "elevation requests",
+      "findings": "findings",
+      "scripts": "scripts",
+      "backupJobs": "backup jobs",
+      "monitors": "monitors",
+      "flows": "flows",
+      "applications": "applications",
+      "alerts": "alerts",
+      "deviceGroups": "device groups"
     }
   },
   "filterBar": {
@@ -3528,6 +3621,38 @@
       "missing": "Could not be read:",
       "condition": "A condition",
       "group": "A group of conditions"
+    },
+    "heldBack": "Not applied yet:"
+  },
+  "fleetFindingFilters": {
+    "kind": "Finding type",
+    "severity": "Severity",
+    "object": "findings",
+    "organization": "Organization",
+    "organizationNotKnown": "Organization: name not known",
+    "selectLoaded": "Select all loaded findings",
+    "newestOnly": "Only the newest {{formatted}} resolved findings are shown.",
+    "refused": {
+      "nested": "Conditions on findings can only be joined with AND, outside a group",
+      "twice": "The list takes one condition on this field",
+      "notHere": "The findings list cannot be filtered by this",
+      "organization": "One organization is chosen at the top of the page. Choose All organizations there to filter by another",
+      "resolvedAlone": "Resolved findings can only be listed on their own, without another status"
+    },
+    "dismiss": {
+      "action": "Dismiss",
+      "title_one": "Dismiss {{formatted}} finding?",
+      "title_other": "Dismiss {{formatted}} findings?",
+      "message": "Dismissed findings leave the list of open and acknowledged ones. Each can be reopened later.",
+      "note": "Note (optional)",
+      "noteOnEach": "The note is stored on every finding that is dismissed.",
+      "noteOneOrganization": "The selected findings belong to several organizations. A note can be given for the findings of one organization.",
+      "onlyActive": "Only open and acknowledged findings can be dismissed",
+      "done_one": "{{formatted}} finding dismissed",
+      "done_other": "{{formatted}} findings dismissed",
+      "partial": "{{dismissed}} of {{total}} findings dismissed",
+      "noAnswer": "no answer came, so it is not known whether it was dismissed",
+      "failed": "it could not be dismissed"
     }
   },
   "recordPage": {
@@ -3546,5 +3671,11 @@
   },
   "stepUp": {
     "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
+  },
+  "deviceConditionPicker": {
+    "search": "Search devices",
+    "none": "No devices match",
+    "failed": "Devices could not be loaded",
+    "label": "Device"
   }
 }

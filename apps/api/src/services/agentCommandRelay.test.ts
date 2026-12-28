@@ -57,12 +57,14 @@ import {
   relayQueueOwner,
   releaseRelaySendClaim,
   relayShardOwnerKey,
+  RELAY_WITHDRAW_BUDGET_MS,
   sealRelayAck,
   type DispatchOutcome,
   sealRelayCommand,
   shutdownAgentCommandRelayQueue,
   writeRelayAck,
 } from './agentCommandRelay';
+import { RELAY_PERMIT_TTL_MS } from './agentCommandRelayPermit';
 import { earlierFollowUps, FOLLOW_UP_TURN_MS, followUpAfterCommit, hasExpiredFollowUp } from './commandResultFollowUp';
 import { isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
@@ -177,6 +179,16 @@ describe('send claims (at-most-once)', () => {
     expect(await claimRelaySend('agent-1', 'cmd-1')).toBe('already-sent');
     expect(await claimRelaySend('agent-1', 'cmd-1')).toBe('in-flight');
     expect(redisMock.eval.mock.calls[0]?.[2]).toBe('agent-relay-claim:agent-1:cmd-1');
+  });
+
+  it('takes the relay\'s permit in the same script, and says when there is none to take (#15336)', async () => {
+    redisMock.eval.mockResolvedValueOnce(1).mockResolvedValueOnce(3);
+    const permit = { relayId: 'relay-1', serverRunId: 'run-1' };
+    expect(await claimRelaySend('agent-1', 'cmd-1', permit)).toBe('claimed');
+    expect(await claimRelaySend('agent-1', 'cmd-1', permit)).toBe('no-permit');
+    expect(redisMock.eval.mock.calls[0]!.slice(1)).toEqual([
+      2, 'agent-relay-claim:agent-1:cmd-1', 'agent-relay-permit:relay-1', '60000', 'run-1', String(RELAY_PERMIT_TTL_MS),
+    ]);
   });
 
   it('claim helpers throw on Redis failure (the consumer must NOT treat unknown claim state as claimable)', async () => {
@@ -741,6 +753,164 @@ describe('dispatchCommandToAgent facade', () => {
     }
   });
 
+  // The scripts themselves run on a real Redis in agentCommandRelayPermit.integration.test.ts.
+  describe('an owner that takes a permit before it writes (#15336)', () => {
+    const PERMIT_KEY = /^agent-relay-permit:/;
+    let open: () => unknown;
+    let withdraw: () => unknown;
+    const withdrawals = () => redisMock.eval.mock.calls.filter(([, , , second]) => String(second).startsWith('agent-relay-claim:'));
+
+    beforeEach(() => {
+      vi.mocked(isAgentConnected).mockReturnValue(false);
+      vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'inst-9', connectionToken: 'tok-9' });
+      open = () => Promise.resolve('run-1');
+      withdraw = () => Promise.resolve(1);
+      redisMock.get.mockResolvedValue(null);
+      redisMock.eval.mockImplementation((_script: string, keys: number, permitKey: string, second: string) => {
+        expect(keys).toBe(2);
+        expect(permitKey).toMatch(PERMIT_KEY);
+        return second === 'agent-relay-shard:inst-9' ? open() : withdraw();
+      });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      redisMock.get.mockReset();
+      redisMock.eval.mockReset();
+    });
+
+    /** Dispatches, and says when it was answered. */
+    function dispatched() {
+      const startedAt = Date.now();
+      const run: { outcome?: DispatchOutcome; after?: number } = {};
+      const done = dispatchCommandToAgent('agent-1', command).then((outcome) => { run.outcome = outcome; run.after = Date.now() - startedAt; });
+      return { run, done };
+    }
+    const outcomes = async (outcome: string) => (await metricsRegistry.getSingleMetric(AGENT_RELAY_OUTCOMES_METRIC)!.get())
+      .values.find((v) => v.labels.outcome === outcome)?.value ?? 0;
+
+    it('the job names the Redis run that holds the permit, which was opened before the enqueue', async () => {
+      redisMock.get.mockImplementation(sealedAckFor({ status: 'sent', via: 'relay' }));
+      const { run, done } = dispatched();
+      await done;
+
+      expect(run.outcome).toEqual({ status: 'sent', via: 'relay' });
+      const { permitRunId, relayId } = fakeQueue.add.mock.calls[0]![1];
+      expect(permitRunId).toBe('run-1');
+      expect(redisMock.eval).toHaveBeenCalledTimes(1);
+      expect(redisMock.eval.mock.calls[0]!.slice(1)).toEqual([2, `agent-relay-permit:${relayId}`, 'agent-relay-shard:inst-9', String(RELAY_PERMIT_TTL_MS)]);
+      expect(redisMock.eval.mock.invocationCallOrder[0]!).toBeLessThan(fakeQueue.add.mock.invocationCallOrder[0]!);
+    });
+
+    it('no answer and the permit withdrawn: expired, so the caller releases its claim', async () => {
+      const before = await outcomes('withdrawn');
+      const { run, done } = dispatched();
+      await vi.advanceTimersByTimeAsync(RELAY_TRANSPORT_DEADLINE_MS);
+      await done;
+
+      expect(run.outcome).toEqual({ status: 'expired' });
+      expect(dispatchDisposition(run.outcome!)).toBe('not_delivered');
+      const { relayId } = fakeQueue.add.mock.calls[0]![1];
+      expect(withdrawals()).toHaveLength(1);
+      expect(withdrawals()[0]!.slice(1)).toEqual([2, `agent-relay-permit:${relayId}`, 'agent-relay-claim:agent-1:cmd-9', 'run-1', String(RELAY_PERMIT_TTL_MS)]);
+      expect(fakeQueue.add).toHaveBeenCalledTimes(1);
+      expect(await outcomes('withdrawn')).toBe(before + 1);
+    });
+
+    it('it is not withdrawn while the owner may still write', async () => {
+      const { done } = dispatched();
+      await vi.advanceTimersByTimeAsync(RELAY_DELIVERY_DEADLINE_MS);
+      expect(withdrawals()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(RELAY_TRANSPORT_DEADLINE_MS);
+      await done;
+      // The caller can take its whole budget, and the permit is still there then.
+      expect(RELAY_TRANSPORT_DEADLINE_MS - RELAY_WITHDRAW_BUDGET_MS).toBeGreaterThan(RELAY_DELIVERY_DEADLINE_MS);
+      expect(RELAY_PERMIT_TTL_MS).toBeGreaterThan(RELAY_TRANSPORT_DEADLINE_MS);
+    });
+
+    it.each([
+      ['the owner has taken it', () => Promise.resolve(0)],
+      ['Redis fails', () => Promise.reject(new Error('connection reset'))],
+      ['Redis does not answer', () => new Promise(() => {})],
+    ])('the permit cannot be withdrawn (%s): indeterminate at the absolute deadline', async (_why, answer) => {
+      withdraw = answer;
+      const { run, done } = dispatched();
+      await vi.advanceTimersByTimeAsync(RELAY_TRANSPORT_DEADLINE_MS - 1);
+      expect(run.outcome).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(200);
+      await done;
+      expect(run.outcome).toEqual({ status: 'indeterminate' });
+      expect(run.after).toBeLessThanOrEqual(RELAY_TRANSPORT_DEADLINE_MS + 100);
+    });
+
+    it('an answer that arrives while the permit could not be withdrawn still counts', async () => {
+      withdraw = () => {
+        redisMock.get.mockImplementation(sealedAckFor({ status: 'sent', via: 'relay' }));
+        return Promise.resolve(0);
+      };
+      const { run, done } = dispatched();
+      await vi.advanceTimersByTimeAsync(RELAY_TRANSPORT_DEADLINE_MS);
+      await done;
+      expect(run.outcome).toEqual({ status: 'sent', via: 'relay' });
+    });
+
+    it.each(['indeterminate', 'send_failed', 'a status of a newer build'])('an owner that answered "%s" is believed: nothing is withdrawn', async (status) => {
+      redisMock.get.mockImplementation(sealedAckFor({ status }));
+      const { run, done } = dispatched();
+      await vi.advanceTimersByTimeAsync(RELAY_TRANSPORT_DEADLINE_MS);
+      await done;
+      expect(run.outcome).toEqual({ status: 'indeterminate' });
+      expect(withdrawals()).toHaveLength(0);
+    });
+
+    it('an enqueue that never settles is withdrawn too: a job stored later finds no permit', async () => {
+      fakeQueue.add.mockReturnValueOnce(new Promise(() => {}));
+      const { run, done } = dispatched();
+      await vi.advanceTimersByTimeAsync(RELAY_TRANSPORT_DEADLINE_MS);
+      await done;
+      expect(run.outcome).toEqual({ status: 'expired' });
+      expect(withdrawals()).toHaveLength(1);
+    });
+
+    it('an enqueue that is rejected after it was issued is withdrawn at once: the job may have been stored', async () => {
+      fakeQueue.add.mockRejectedValueOnce(new Error('connection reset'));
+      const { run, done } = dispatched();
+      await done;
+      expect(run.outcome).toEqual({ status: 'expired' });
+      expect(withdrawals()).toHaveLength(1);
+      expect(redisMock.get).not.toHaveBeenCalled();
+    });
+
+    it('nor is one that was rejected and can not be withdrawn anything but indeterminate', async () => {
+      fakeQueue.add.mockRejectedValueOnce(new Error('connection reset'));
+      withdraw = () => Promise.resolve(0);
+      const { run, done } = dispatched();
+      await done;
+      expect(run.outcome).toEqual({ status: 'indeterminate' });
+    });
+
+    it('a permit that cannot be opened does not block the relay: the job has none, and no answer is indeterminate', async () => {
+      open = () => Promise.reject(new Error('a script may not call INFO'));
+      const { run, done } = dispatched();
+      await vi.advanceTimersByTimeAsync(RELAY_TRANSPORT_DEADLINE_MS + 200);
+      await done;
+      expect(run.outcome).toEqual({ status: 'indeterminate' });
+      expect(fakeQueue.add.mock.calls[0]![1]).not.toHaveProperty('permitRunId');
+      expect(withdrawals()).toHaveLength(0);
+    });
+
+    it('a permit that hangs past the budget answers infrastructure_error: nothing was enqueued', async () => {
+      open = () => new Promise(() => {});
+      const { run, done } = dispatched();
+      await vi.advanceTimersByTimeAsync(RELAY_TRANSPORT_DEADLINE_MS);
+      await done;
+      expect(run.outcome).toMatchObject({ status: 'infrastructure_error', message: expect.stringMatching(/before enqueue \(permit\)/) });
+      expect(fakeQueue.add).not.toHaveBeenCalled();
+    });
+  });
+
   it('a held-DB-context refusal is logged (rate-limited), so a silent heartbeat fallback is visible', async () => {
     __resetRelayRedisFailureLogForTests();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -796,6 +966,7 @@ describe('dispatchCommandToAgent facade', () => {
     // The ack poll cannot even get a client: a throw its own catch cannot absorb.
     const realGetRedis = (await import('./redis')).getRedis;
     vi.mocked(realGetRedis).mockImplementationOnce(() => redisMock as never) // isRelayShardLive
+      .mockImplementationOnce(() => redisMock as never) // openRelayPermit
       .mockImplementationOnce(() => { throw new Error('redis client gone'); }); // awaitRelayAck
 
     await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'indeterminate' });

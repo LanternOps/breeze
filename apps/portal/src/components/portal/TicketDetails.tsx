@@ -399,6 +399,20 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
         </section>
       )}
 
+      {ticket.resolutionNote?.trim() && (
+        <section className="mt-7 border-t border-border/70 pt-5">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Resolution
+          </h2>
+          <div
+            className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]"
+            data-testid="ticket-resolution-note"
+          >
+            {ticket.resolutionNote}
+          </div>
+        </section>
+      )}
+
       <section className="mt-7 border-t border-border/70 pt-5">
         <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           Activity

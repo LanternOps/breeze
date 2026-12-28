@@ -24,7 +24,7 @@ const LOCATION_LINK =
 
 const PILL = "inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium";
 
-const STATUS_ROLE: Record<DeviceStatus, StatusPillRole> = {
+export const STATUS_ROLE: Record<DeviceStatus, StatusPillRole> = {
   online: "success",
   offline: "danger",
   maintenance: "warning",

@@ -179,10 +179,13 @@ type has one layout.
 | Type | What it is | Skeleton |
 |---|---|---|
 | List | many of one object | `PageHeader` with the primary action on the right; filter bar; table with `SortableTh` headers; paging |
-| Record | one object | `RecordPage` (`components/shared/record/`): header with name, status, whose it is and actions; tabs with Overview first; its own loading, no access, not found and error states |
+| Record | one object | `RecordPage` (`components/shared/record/`): a header card with name, status, whose it is and actions; tabs with Overview first; its own loading, no access, not found and error states |
 | Editor | create or change one object | form, one Save (settings rule 7) |
 | Overview | a dashboard or report | tiles that click through to the list they count (#6721) |
 
+- **Pages that are tabs of one area** (Alerts, Automations) share one title above
+  the tabs, drawn by the area's tab strip. They open with `TabIntro`, one sentence
+  with the primary action on the right, in place of `PageHeader`.
 - **Lists** sort and page on the server whenever the list can exceed one page.
   Lists people select from (devices, alerts, tickets, patches) use numbered
   pages with a page-size choice and a total. Logs and histories use "load more".

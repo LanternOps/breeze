@@ -268,6 +268,138 @@ describe('#8959 autoRemove through manage_software_policy', () => {
   });
 });
 
+describe('the list-wide automatic uninstall option through manage_software_policy', () => {
+  const plain = [{ name: 'Example Toolbar', vendor: 'Example' }];
+  const armed = { name: 'Blocked', mode: 'blocklist', enforceMode: true, remediationOptions: { autoUninstall: true }, rules: { software: plain } };
+  const withMfa = () => ({ ...makeAuth(), token: { mfa: true } }) as unknown as AuthContext;
+  const run = async (input: Record<string, unknown>, auth = withMfa()) => JSON.parse(await handler()(input, auth));
+  const allowExecute = (allowed: boolean) => vi.mocked(hasPermission).mockImplementation(
+    (_perms: unknown, resource: string, action: string) => allowed || !(resource === 'devices' && action === 'execute'),
+  );
+  beforeEach(() => allowExecute(true));
+
+  const CREATE = { action: 'create', name: 'Blocked', mode: 'blocklist', enforceMode: true, software: plain, remediationOptions: { autoUninstall: true } };
+  const UPDATES: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    ['turns the option on', { remediationOptions: null }, { remediationOptions: { autoUninstall: true } }],
+    ['turns enforcement on with the option stored', { enforceMode: false }, { enforceMode: true }],
+    ['adds a rule to a list with the option stored', {}, { software: [...plain, { name: 'Second Title' }] }],
+  ];
+
+  it('a create with the option on needs devices.execute and MFA from the person', async () => {
+    mockDb.insert.mockImplementation(() => chain([policyRow(armed)]));
+    allowExecute(false);
+    expect((await run(CREATE)).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    allowExecute(true);
+    expect((await run(CREATE, makeAuth())).code).toBe('MFA_REQUIRED');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect((await run(CREATE)).success).toBe(true);
+  });
+
+  it.each(UPDATES)('an update that %s needs devices.execute and MFA from the person', async (_label, row, input) => {
+    const existing = policyRow({ ...armed, ...row });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    captureUpdate(existing);
+    const update = { action: 'update', policyId: POLICY_ID, ...input };
+    allowExecute(false);
+    expect((await run(update)).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    allowExecute(true);
+    expect((await run(update, makeAuth())).code).toBe('MFA_REQUIRED');
+    expect(mockDb.update).not.toHaveBeenCalled();
+    expect((await run(update)).success).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['renames an armed list', { name: 'Renamed' }],
+    ['turns the option off', { remediationOptions: { autoUninstall: false } }],
+  ])('an update that %s needs neither', async (_label, input) => {
+    allowExecute(false);
+    const existing = policyRow(armed);
+    mockDb.select.mockImplementation(() => chain([existing]));
+    captureUpdate(existing);
+    expect((await run({ action: 'update', policyId: POLICY_ID, ...input }, makeAuth())).success).toBe(true);
+  });
+});
+
+describe('an allowlist with the option on, through manage_software_policy', () => {
+  const plain = [{ name: 'Example Toolbar', vendor: 'Example' }, { name: 'Second Title' }];
+  const armed = {
+    name: 'Allowed', mode: 'allowlist', enforceMode: true, remediationOptions: { autoUninstall: true },
+    rules: { software: plain, allowUnknown: false },
+  };
+  const allowing = { rules: { software: plain, allowUnknown: true } };
+  const withMfa = () => ({ ...makeAuth(), token: { mfa: true } }) as unknown as AuthContext;
+  const run = async (input: Record<string, unknown>, auth = withMfa()) => JSON.parse(await handler()(input, auth));
+  const allowExecute = (allowed: boolean) => vi.mocked(hasPermission).mockImplementation(
+    (_perms: unknown, resource: string, action: string) => allowed || !(resource === 'devices' && action === 'execute'),
+  );
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['makes an armed blocklist an allowlist', { mode: 'blocklist' }, { mode: 'allowlist', software: plain }],
+    ['takes a rule away', {}, { software: [plain[0]] }],
+    ['stops allowing unknown software and nothing else', allowing, { allowUnknown: false }],
+  ])('an update that %s needs devices.execute and MFA from the person', async (_label, row, input) => {
+    const existing = policyRow({ ...armed, ...row });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    captureUpdate(existing);
+    const update = { action: 'update', policyId: POLICY_ID, ...input };
+    allowExecute(false);
+    expect((await run(update)).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    allowExecute(true);
+    expect((await run(update, makeAuth())).code).toBe('MFA_REQUIRED');
+    expect(mockDb.update).not.toHaveBeenCalled();
+    expect((await run(update)).success).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['adds a rule', {}, { software: [...plain, { name: 'Third Title' }] }],
+    ['allows unknown software', {}, { allowUnknown: true }],
+    ['replaces the rules of a list that allows unknown software', allowing, { software: [plain[0]] }],
+  ])('an update that %s needs neither', async (_label, row, input) => {
+    allowExecute(false);
+    const existing = policyRow({ ...armed, ...row });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    captureUpdate(existing);
+    expect((await run({ action: 'update', policyId: POLICY_ID, ...input }, makeAuth())).success).toBe(true);
+  });
+});
+
+describe('an allowlist that permits no software and automatic uninstall, through manage_software_policy', () => {
+  const ON = { enforceMode: true, remediationOptions: { autoUninstall: true } };
+  const empty = { name: 'Allowed', rules: { software: [], allowUnknown: false, executable: [{ name: 'setup.exe' }] } };
+  const withMfa = () => ({ ...makeAuth(), token: { mfa: true } }) as unknown as AuthContext;
+  const update = async (row: Record<string, unknown>, input: Record<string, unknown>) => {
+    const existing = policyRow({ ...empty, ...row });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    captureUpdate(existing);
+    return JSON.parse(await handler()({ action: 'update', policyId: POLICY_ID, ...input }, withMfa()));
+  };
+  beforeEach(() => {
+    vi.mocked(hasPermission).mockImplementation(() => true);
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['turns both on', {}, ON],
+    ['turns enforcement on', { remediationOptions: { autoUninstall: true } }, { enforceMode: true }],
+    ['turns the option on', { enforceMode: true }, { remediationOptions: { autoUninstall: true } }],
+    ['sets it active', { ...ON, isActive: false }, { isActive: true }],
+    ['makes it an allowlist', { ...ON, mode: 'blocklist' }, { mode: 'allowlist' }],
+  ])('an update that %s is refused and writes nothing', async (_label, row, input) => {
+    expect(await update(row, input)).toMatchObject({
+      code: 'SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY', field: 'remediationOptions.autoUninstall',
+    });
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['renames it', { name: 'Renamed' }],
+    ['turns enforcement off', { enforceMode: false }],
+    ['adds a software rule', { software: [{ name: 'Example Notes' }] }],
+  ])('an update that %s is saved while the policy is so already', async (_label, input) => {
+    const out = await update(ON, input);
+    expect(out.success, JSON.stringify(out)).toBe(true);
+  });
+});
+
 describe('manage_software_policy update writes only the row its gates judged', () => {
   it('when the row changed since it was judged: SOFTWARE_POLICY_CHANGED and nothing after the write', async () => {
     const existing = policyRow({ name: 'Blocked', mode: 'blocklist', approvalGeneration: 41 });

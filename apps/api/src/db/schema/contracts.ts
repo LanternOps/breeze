@@ -2,7 +2,7 @@ import type { DeviceRole, RolloverPolicy } from '@breeze/shared';
 import { desc, sql } from 'drizzle-orm';
 import {
   pgTable, uuid, text, varchar, integer, boolean, numeric, jsonb, date, char,
-  timestamp, pgEnum, index, uniqueIndex
+  timestamp, pgEnum, index, uniqueIndex, check
 } from 'drizzle-orm/pg-core';
 import { partners, organizations } from './orgs';
 import { users } from './users';
@@ -136,8 +136,25 @@ export const contractBillingPeriods = pgTable('contract_billing_periods', {
   periodEnd: date('period_end').notNull(),
   // invoice_id FK created in SQL (ON DELETE SET NULL) to avoid coupling contract history to invoice deletion.
   invoiceId: uuid('invoice_id'),
-  generatedAt: timestamp('generated_at').defaultNow().notNull()
+  generatedAt: timestamp('generated_at').defaultNow().notNull(),
+  // The invoice that Breeze issues and mails by itself (contracts.auto_issue),
+  // remembered until that is done. Written and read by services/contractAutoIssue.ts
+  // only; migration 2027-03-02-130100 has the meaning of each state.
+  autoIssueState: text('auto_issue_state').$type<'pending' | 'done' | 'left' | 'failed'>(),
+  autoIssueOwedAt: timestamp('auto_issue_owed_at', { withTimezone: true }),
+  autoIssueAttempts: integer('auto_issue_attempts').notNull().default(0),
+  autoIssueNextAttemptAt: timestamp('auto_issue_next_attempt_at', { withTimezone: true }),
+  // invoices.updated_at as billing left the draft. Compare in SQL only: a JS Date loses the microseconds.
+  autoIssueDraftUpdatedAt: timestamp('auto_issue_draft_updated_at'),
+  autoIssuedAt: timestamp('auto_issued_at', { withTimezone: true }),
+  // Mails handed to the mail server whose end nobody knows. Two at most.
+  autoIssueUnconfirmedMails: integer('auto_issue_unconfirmed_mails').notNull().default(0),
+  autoIssueLastError: text('auto_issue_last_error')
 }, (t) => [
+  check('contract_billing_periods_auto_issue_state_chk',
+    sql`${t.autoIssueState} IS NULL OR ${t.autoIssueState} IN ('pending', 'done', 'left', 'failed')`),
+  index('contract_billing_periods_auto_issue_pending_idx').on(t.autoIssueNextAttemptAt)
+    .where(sql`${t.autoIssueState} = 'pending'`),
   uniqueIndex('contract_billing_periods_contract_period_uq').on(t.contractId, t.periodStart),
   index('contract_billing_periods_org_idx').on(t.orgId),
   // Composite-FK target for cbp_outcomes_period_org_fk (#3205 W07). Built

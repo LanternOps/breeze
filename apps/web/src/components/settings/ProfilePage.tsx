@@ -15,7 +15,7 @@ import TicketPushoverSettings from './TicketPushoverSettings';
 import EmailNotificationSettings from './EmailNotificationSettings';
 import ApproverDevicesSection from './ApproverDevicesSection';
 import ThemingSettings from './ThemingSettings';
-import CharacterKeyShortcutsSettings from './CharacterKeyShortcutsSettings';
+import CharacterKeyShortcutsSettings, { CHARACTER_KEY_SHORTCUTS_ANCHOR } from './CharacterKeyShortcutsSettings';
 import { alternateReauthTier, pickReauthTier, type ReauthTier } from './StepUpPrompt';
 import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
 import { totpEnrolledAfterPrimaryChange } from '../../lib/mfaFactorState';
@@ -29,6 +29,7 @@ import {
 import type { MfaMethod, PasskeyAuthenticationOptions, PasskeyRegistrationOptions, Tokens, UserPreferences } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useAvatarBlobUrl } from '@/lib/avatarBlobCache';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -36,6 +37,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { ErrorState } from '../shared/states/ErrorState';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import {
   stashSsoReauthIntent,
   takeSsoReauthIntent,
@@ -44,6 +46,7 @@ import {
 } from '@/lib/ssoReauthIntent';
 import { clearSsoReauthGrant, readSsoReauthGrant, stashSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { useScrollToHash } from '../../lib/useScrollToHash';
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 /**
@@ -53,6 +56,11 @@ import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
  * apps/api/src/routes/auth/helpers.ts. Branch on the code, never the text.
  */
 const SSO_REAUTH_MANAGE_DEAD_GRANT_CODES = new Set(['sso_reauth_required', 'sso_reauth_grant_expired']);
+
+/** The section with the user's own notification cards. */
+const NOTIFICATIONS_ANCHOR = 'notifications';
+/** Sections that links from other places name in the hash. */
+const LINKED_ANCHORS = [CHARACTER_KEY_SHORTCUTS_ANCHOR, NOTIFICATIONS_ANCHOR];
 
 const createProfileSchema = (t: TFunction) => z.object({
   name: z.string().trim()
@@ -250,13 +258,6 @@ function formatBytes(n: number): string {
   return `${formatNumber(n / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 }
 
-function formatPasskeyDate(value?: string | null): string {
-  if (!value) return 'Never';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Unknown';
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
 type ProfilePageProps = {
   initialUser?: User;
 };
@@ -412,6 +413,10 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     if (!initialUser) void fetchUser();
   }, [initialUser, fetchUser]);
 
+  // The sections are drawn once the user is known. `#ssoReauthGrant=` is no
+  // anchor and stays the business of the SSO effect below.
+  useScrollToHash(LINKED_ANCHORS, Boolean(user) && !isLoadingUser);
+
   const loadPasskeys = useCallback(async () => {
     try {
       setIsLoadingPasskeys(true);
@@ -564,7 +569,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     currentPassword: string;
     newPassword: string;
     confirmPassword: string;
-  }) => {
+  }): Promise<boolean> => {
     setPasswordError(undefined);
     setPasswordSuccess(undefined);
     try {
@@ -585,9 +590,11 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         throw new Error(errorData.message ?? t('profilePage.failedToChangePassword'));
       }
 
-      setPasswordSuccess(t('profilePage.passwordChangedSuccessfully'));
+      setPasswordSuccess(t('profilePage.passwordChanged'));
+      return true;
     } catch (error) {
       setPasswordError(error instanceof Error ? error.message : t('profilePage.failedToChangePassword'));
+      return false;
     } finally {
       setIsChangingPassword(false);
     }
@@ -1835,7 +1842,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   if (userLoadError && !user) {
     return (
       <div className="mx-auto max-w-2xl space-y-8">
-        <h1 className="text-xl font-semibold tracking-tight">{t('profilePage.profileSettings')}</h1>
+        <PageHeader title={t('profilePage.profileSettings')} />
         <ErrorState
           title={t('profilePage.failedToLoadProfileData')}
           message={userLoadError.message}
@@ -1858,11 +1865,10 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   return (
     <UnsavedFormsContext.Provider value={registerForm}>
     <div className="mx-auto max-w-2xl space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('profilePage.profileSettings')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t('profilePage.manageYourAccountSettingsAndSecurityPreferences')}</p>
-      </div>
+      <PageHeader
+        title={t('profilePage.profileSettings')}
+        description={t('profilePage.manageYourAccountSettingsAndSecurityPreferences')}
+      />
 
       {/* Profile Information */}
       <form
@@ -1972,7 +1978,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
             className="h-10 w-full rounded-md border bg-muted px-3 text-sm text-muted-foreground"
           />
           <p className="text-xs text-muted-foreground">
-            {t('profilePage.emailCannotBeChangedContactSupportForAssistance')}</p>
+            {t('profilePage.emailCannotBeChangedHere')}</p>
         </div>
 
         {profileError && (
@@ -2105,7 +2111,9 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
                       <p className="truncate text-sm font-medium">{passkey.name || t('profilePage.passkey')}</p>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      {t('profilePage.lastUsedAt', { date: formatPasskeyDate(passkey.lastUsedAt) })}
+                      {passkey.lastUsedAt
+                        ? t('profilePage.lastUsedAt', { date: formatDate(passkey.lastUsedAt) })
+                        : t('profilePage.neverUsed')}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -2216,8 +2224,11 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         preferences={user?.preferences}
         onSaved={(preferences) => setUser(prev => (prev ? { ...prev, preferences } : prev))}
       />
-      <TicketPushoverSettings />
-      <EmailNotificationSettings />
+      {/* The notification panel in the header links here (#15408). */}
+      <div id={NOTIFICATIONS_ANCHOR} className="scroll-mt-4 space-y-8 md:scroll-mt-6">
+        <TicketPushoverSettings />
+        <EmailNotificationSettings />
+      </div>
 
       {/* Onboarding */}
       <div className="rounded-lg border bg-card p-6 shadow-xs">

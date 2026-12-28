@@ -67,7 +67,7 @@ const STATUSES: DeviceStatus[] = ['online', 'offline', 'maintenance', 'decommiss
 function listRegistry(all = false): Map<DeviceActionId, DeviceAction> {
   const can = (r: PermissionResource, a: PermissionAction) => all || allowed(r, a);
   const handlers = Object.fromEntries(DEVICE_ACTION_IDS.map((id) => [id, async () => {}]));
-  return new Map(buildDeviceActions({ t, can, handlers, messagingEnabled: false }).map((a) => [a.id as DeviceActionId, a]));
+  return new Map(buildDeviceActions({ t, can, handlers, messagingEnabled: true }).map((a) => [a.id as DeviceActionId, a]));
 }
 
 const label = (id: DeviceActionId) => listRegistry(true).get(id)!.label;
@@ -171,33 +171,38 @@ describe.each(CONNECTION_STATES)('a %s agent: the record page gives the list\'s 
     }
   });
 
-  it('live sessions and the power menu give the reason the list\'s Connect gives', () => {
+  it('live sessions give the reason the list\'s Connect gives; the Power menu opens exactly when the list offers Reboot', () => {
     render(<DeviceActions device={{ ...base, status }} />);
     const reason = listReason('connect', status);
     const connect = screen.getByRole('button', { name: /^connect desktop/i });
     const power = screen.getByTestId('device-power-menu');
     if (reason === undefined) {
       expect(connect).not.toBeDisabled();
-      expect(power).not.toHaveAttribute('aria-disabled');
     } else {
       expect(connect).toHaveAttribute('title', reason);
       expect(screen.getByRole('button', { name: /remote tools/i })).toHaveAttribute('title', reason);
-      expect(power).toHaveAttribute('title', reason);
     }
+    const rebootReason = listReason('reboot', status);
+    if (rebootReason === undefined) expect(power).not.toHaveAttribute('aria-disabled');
+    else expect(power).toHaveAttribute('title', rebootReason);
   });
 });
 
 describe.each(CONNECTION_STATES)('a %s agent at phone width', (status) => {
-  it('live actions and the power commands give the reason the list\'s Connect gives', async () => {
+  it('live actions and the power commands but Reboot give the reason the list\'s Connect gives', async () => {
     h.phone = true;
     render(<DeviceActions device={{ ...base, status }} />);
     await openMore();
     const reason = listReason('connect', status);
-    for (const id of ['connect-desktop', 'remote-tools', 'refresh-inventory', 'reboot', 'reboot-safe-mode', 'force-reboot', 'shutdown']) {
+    for (const id of ['connect-desktop', 'remote-tools', 'refresh-inventory', 'reboot-safe-mode', 'force-reboot', 'shutdown']) {
       const item = document.querySelector<HTMLElement>(`[role="menuitem"][data-device-action="${id}"]`)!;
       expect(item.getAttribute('aria-disabled'), id).toBe(reason === undefined ? null : 'true');
       if (reason !== undefined) expect(item, id).toHaveTextContent(reason);
     }
+    const reboot = document.querySelector<HTMLElement>('[role="menuitem"][data-device-action="reboot"]')!;
+    const rebootReason = listReason('reboot', status);
+    expect(reboot.getAttribute('aria-disabled')).toBe(rebootReason === undefined ? null : 'true');
+    if (rebootReason !== undefined) expect(reboot).toHaveTextContent(rebootReason);
   });
 });
 

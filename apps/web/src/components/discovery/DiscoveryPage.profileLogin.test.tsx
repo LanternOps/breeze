@@ -7,6 +7,7 @@ import { showToast } from '../shared/Toast';
 import '@/lib/i18n';
 
 // The SNMP login of a discovery profile, through the page with its real form: what a save sends, and what holds it.
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 const orgStoreState = {

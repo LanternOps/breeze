@@ -60,7 +60,7 @@ describe('SoftwareInventory drawer state in the hash', () => {
     // #7947 W3: titles take bulk actions, so the rows can be ticked; the bar shows once one is.
     expect(within(table).getByTestId('software-titles-table-select-page')).toBeInTheDocument();
     expect(screen.queryByTestId('software-titles-bulk')).not.toBeInTheDocument();
-    expect(screen.getByTestId('software-titles-search')).toHaveAttribute('placeholder', 'Filter this list by software name...');
+    expect(screen.getByTestId('software-titles-search')).toHaveAttribute('placeholder', 'Search software names');
   });
 
   it('opens the drawer from a link', async () => {

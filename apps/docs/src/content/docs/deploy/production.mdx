@@ -163,9 +163,15 @@ The customer portal is served under the `/portal` path on your main domain (for 
    the API crash-loops instead of starting.
 
    ```bash
-   BREEZE_BOOTSTRAP_ADMIN_EMAIL=you@yourdomain.com
-   BREEZE_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -base64 24)"
+   sed -i "s|^BREEZE_BOOTSTRAP_ADMIN_EMAIL=.*|BREEZE_BOOTSTRAP_ADMIN_EMAIL=you@yourdomain.com|" .env
+   sed -i "s|^BREEZE_BOOTSTRAP_ADMIN_PASSWORD=.*|BREEZE_BOOTSTRAP_ADMIN_PASSWORD=$(openssl rand -base64 24)|" .env
+
+   # Shows the generated password for your first login
+   grep '^BREEZE_BOOTSTRAP_ADMIN_PASSWORD=' .env
    ```
+
+   Run these in a shell. Do not paste a `$(…)` command into `.env`: Docker
+   Compose does not run commands there, so the text itself becomes the password.
 
    <Aside type="caution">
      The password must be at least 16 characters and can't look like a
@@ -245,16 +251,20 @@ The customer portal is served under the `/portal` path on your main domain (for 
 
 The monitoring stack lives in a separate compose overlay file (`docker-compose.monitoring.yml`) and includes Prometheus, Grafana, Alertmanager, Loki, Alloy, and database exporters.
 
+With [several API containers](/deploy/scaling/#several-api-containers), do not run the command below: it leaves out their Compose file. Follow [Monitoring several API containers](/deploy/scaling/#monitoring-several-api-containers).
+
 To deploy with monitoring:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 ```
 
-Add a Grafana password to `.env`:
+To keep the stack, name both files in `.env`, so that every `docker compose` command, the upgrade script and the boot service use them. See [Keep the stack across upgrades and reboots](/monitoring/stack/#keep-the-stack-across-upgrades-and-reboots).
+
+Generate a Grafana password. The command writes it into `.env`:
 
 ```bash
-GRAFANA_ADMIN_PASSWORD=$(openssl rand -base64 16 | tr -d '/+=')
+sed -i "s|^GRAFANA_ADMIN_PASSWORD=.*|GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)|" .env
 ```
 
 Grafana is available at `http://127.0.0.1:3000` (localhost only by default).
@@ -307,6 +317,8 @@ Since v0.112.0 every release publishes a **signed image inventory** — `release
 
 ## Resource Tuning
 
+[Prerequisites](/getting-started/prerequisites/#measured-sizes) has the server sizes that we measured. [Scaling](/deploy/scaling/) shows when to move the background jobs to their own container, and how to run more than one API container (Beta).
+
 Override default resource limits via environment variables:
 
 ```bash
@@ -316,11 +328,12 @@ REDIS_MAXMEMORY=512mb
 
 ### Redis Authentication
 
-Redis password authentication is **required in production**. The API will refuse to start if `REDIS_URL` doesn't carry a password. The secret-generation loop above already produces `REDIS_PASSWORD`; pair it with a `REDIS_URL` that uses it:
+Redis password authentication is **required in production**. The API will refuse to start if `REDIS_URL` doesn't carry a password. The secret-generation commands above already write `REDIS_PASSWORD` and a `REDIS_URL` that uses it. To set them again, run in a shell:
 
 ```bash
-REDIS_PASSWORD=$(openssl rand -hex 32)
-REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
+REDIS_PASSWORD="$(openssl rand -hex 32)"
+sed -i "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=${REDIS_PASSWORD}|" .env
+sed -i "s|^REDIS_URL=.*|REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379|" .env
 ```
 
 The `docker-compose.yml` passes `REDIS_PASSWORD` to the Redis container automatically. See [Environment Variables](/deploy/environment/) for details.

@@ -207,6 +207,11 @@ function mockDeviceLookup(device: ReturnType<typeof createTestDevice> | null) {
   } as any);
 }
 
+/** The look for a reboot that is already waiting for the device (#14905): none is. */
+function mockNoWaitingReboot() {
+  mockDeviceLookup(null);
+}
+
 describe('device endpoints (authenticated)', () => {
   let app: Hono;
 
@@ -261,7 +266,9 @@ describe('device endpoints (authenticated)', () => {
 
       mockUserLookup();
       mockDeviceLookup(deviceOne);
+      mockNoWaitingReboot();
       mockDeviceLookup(deviceTwo);
+      mockNoWaitingReboot();
       mockDeviceLookup(deviceThree);
 
       // #5128: the bulk command handler now goes through the one enqueue

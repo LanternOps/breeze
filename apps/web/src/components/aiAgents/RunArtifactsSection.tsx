@@ -52,7 +52,7 @@ export default function RunArtifactsSection({ artifacts, orgId }: {
           <li key={a.id} data-testid={`run-artifact-row-${a.id}`} className="rounded border p-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{a.name}</span>
-              <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{a.kind}</span>
+              <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{t(/* i18n-dynamic */ `aiAgentsPage.runs.detail.artifacts.kinds.${a.kind}`)}</span>
               <span className="text-xs text-muted-foreground">{formatBytes(a.bytes)}</span>
               <span className="text-xs text-muted-foreground">{a.createdByTool}</span>
               <a

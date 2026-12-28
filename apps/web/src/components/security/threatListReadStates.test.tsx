@@ -9,6 +9,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import ThreatList from './ThreatList';
+import { follow, threatFilterKeys } from './threatFilterTestKit';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
 import { answer, deferred, FAULTS, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
 
@@ -27,11 +28,11 @@ beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
 afterEach(() => { window.history.replaceState(null, '', window.location.pathname); });
 
 const LISTS = [
-  { name: 'Threats page', id: 'security-vulnerabilities', List: VulnerabilitiesPage, denied: 'security-vulnerabilities-denied' },
-  { name: 'Threats tab', id: 'security-threat-list', List: ThreatList, denied: 'security-threat-list-denied' },
+  { name: 'Threats page', id: 'security-vulnerabilities', List: VulnerabilitiesPage, denied: 'security-vulnerabilities-denied', head: '', prefix: '' },
+  { name: 'Threats tab', id: 'security-threat-list', List: ThreatList, denied: 'security-threat-list-denied', head: 'threats&', prefix: 'threats.' },
 ];
 
-describe.each(LISTS)('$name', ({ id, List, denied }) => {
+describe.each(LISTS)('$name', ({ id, List, denied, head, prefix }) => {
   it.each(FAULTS)('shows only the failure after %s; Retry reads again and keeps the focus', async (_name, fault) => {
     const routes: Record<string, Handler> = { [URL_]: fault };
     serve(fetchWithAuth, routes);
@@ -62,7 +63,7 @@ describe.each(LISTS)('$name', ({ id, List, denied }) => {
     render(<List />);
     await screen.findAllByText('Emotet');
     routes[URL_] = FAULTS[0]![1];
-    fireEvent.change(screen.getByDisplayValue('All severities'), { target: { value: 'low' } });
+    follow(`#${head}${threatFilterKeys({ severity: 'low' }, prefix)}`);
     expect(await screen.findByTestId(`${id}-error`)).toBeInTheDocument();
     expect(screen.queryByText('Emotet')).toBeNull();
   });
@@ -71,10 +72,10 @@ describe.each(LISTS)('$name', ({ id, List, denied }) => {
     serve(fetchWithAuth, { [URL_]: rows([]) });
     render(<List />);
     expect(await screen.findByTestId(`${id}-none`)).toBeInTheDocument();
-    fireEvent.change(screen.getByDisplayValue('All severities'), { target: { value: 'low' } });
+    follow(`#${head}${threatFilterKeys({ severity: 'low' }, prefix)}`);
     fireEvent.click(await screen.findByTestId(`${id}-no-match-clear-filters`));
     expect(await screen.findByTestId(`${id}-none`)).toBeInTheDocument();
-    expect(screen.getByDisplayValue('All severities')).toBeInTheDocument();
+    expect(window.location.hash).not.toContain('filters=');
   });
 });
 
@@ -110,9 +111,9 @@ describe('Threats page', () => {
 
   it('an older answer does not replace a newer one', async () => {
     const first = deferred<Response>();
-    serve(fetchWithAuth, { [`${URL_}?page=1&limit=50&severity=low`]: rows(['Newer']), [URL_]: () => first.promise });
+    serve(fetchWithAuth, { [`${URL_}?limit=50&severity=low&page=1`]: rows(['Newer']), [URL_]: () => first.promise });
     render(<VulnerabilitiesPage />);
-    fireEvent.change(await screen.findByDisplayValue('All severities'), { target: { value: 'low' } });
+    follow(`#${threatFilterKeys({ severity: 'low' })}`);
     await screen.findAllByText('Newer');
     first.resolve(await rows(['Older'])(''));
     await settle();
@@ -127,7 +128,7 @@ describe('Threats page: another filter after a failure', () => {
     serve(fetchWithAuth, { [URL_]: (url) => (url.includes('severity=low') ? slow.promise : answer({}, 500)) });
     render(<VulnerabilitiesPage />);
     await screen.findByTestId('security-vulnerabilities-error');
-    fireEvent.change(screen.getByDisplayValue('All severities'), { target: { value: 'low' } });
+    follow(`#${threatFilterKeys({ severity: 'low' })}`);
     await settle();
     expect(screen.queryByTestId('security-vulnerabilities-error')).toBeNull();
     slow.resolve(await rows(['Emotet'])(''));

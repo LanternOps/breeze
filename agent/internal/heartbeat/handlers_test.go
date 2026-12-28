@@ -69,6 +69,8 @@ var allCommandTypes = []string{
 	tools.CmdNetworkDiagnostic, tools.CmdNetworkDiagnosticCancel,
 	tools.CmdNetworkPing, tools.CmdNetworkTcpCheck,
 	tools.CmdNetworkHttpCheck, tools.CmdNetworkDnsCheck,
+	tools.CmdSnmpPollGuarded, tools.CmdNetworkPingGuarded, tools.CmdNetworkTcpCheckGuarded,
+	tools.CmdNetworkHttpCheckGuarded, tools.CmdNetworkDnsCheckGuarded,
 
 	// handlers_security.go init()
 	tools.CmdSecurityCollectStatus, tools.CmdSecurityScan,

@@ -396,7 +396,9 @@
         "bulkFailed": "Bulk {{verb}} failed. Retry.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} skipped{{failedText}}",
         "failedSuffix": ", {{failed}} failed",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "cancelled",
+        "deletedVerb": "deleted"
       },
       "cancelConfirm": {
         "title": "Cancel contracts",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Contract"
       },
-      "viewContract": "View contract",
       "notLinked": "Not linked",
       "rowSubtitle": "Accepted with quote {{quoteNumber}} by {{signer}} on {{date}}",
       "rowSubtitleNoQuote": "Signed by {{signer}} on {{date}}",
@@ -769,7 +770,8 @@
         "closed": "Declined / voided / expired"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "The certified copy couldn’t be produced for this agreement — the original file was downloaded instead."
+      "certifiedUnavailable": "The certified copy couldn’t be produced for this agreement — the original file was downloaded instead.",
+      "linked": "Linked to a contract"
     },
     "templateEditor": {
       "usage": "Used on {{quotes}} quotes · {{signed}} signed agreements",
@@ -1521,6 +1523,7 @@
         "noEmailService": "Proposal marked Sent, but no email was delivered — email is not configured on this server.",
         "pdfRenderFailed": "Proposal marked Sent, but the PDF could not be generated, so no email was delivered. Check the attached contract files, then resend.",
         "sendFailed": "Proposal marked Sent, but the email could not be delivered. Check the address, then resend.",
+        "sendUnconfirmed": "Proposal marked Sent, but Breeze could not confirm that the email went out. Ask the customer if it arrived, or resend.",
         "shareLinkHint": "Use \"{{action}}\" on this proposal to copy the link and send it yourself."
       },
       "sendError": "Could not send the proposal.",
@@ -1666,7 +1669,10 @@
             "success": "Order recorded",
             "title": "Mark items ordered",
             "tracking": "Tracking number",
-            "vendor": "Vendor"
+            "vendor": "Vendor",
+            "qtyWrong": "Enter a quantity above 0 for {{items}}.",
+            "leftOut_one": "{{count}} selected line was left out because it is already on order.",
+            "leftOut_other": "{{count}} selected lines were left out because they are already on order."
           },
           "markOrdered": "Mark ordered",
           "receive": "Mark received",
@@ -1679,6 +1685,11 @@
             "ordered": "Ordered",
             "partiallyReceived": "Partly received",
             "received": "Received"
+          },
+          "cancelConfirm": {
+            "title": "Cancel this order line?",
+            "message": "The order of {{qty}} × {{item}} will be marked as cancelled. The line can then be ordered again.",
+            "keep": "Keep line"
           }
         },
         "itemCount_one": "{{count}} item",
@@ -1821,7 +1832,8 @@
       "syncedMinutesAgo": "synced {{count}}m ago",
       "syncedUnknown": "sync time unknown",
       "toBeDiscontinued": "To be discontinued",
-      "warehouses": "Warehouses: {{list}}"
+      "warehouses": "Warehouses: {{list}}",
+      "limitReached": "Showing the first {{shown}} products. Narrow the search to find others."
     },
     "document": {
       "deviceSet": {
@@ -1842,7 +1854,8 @@
         "loadError": "Could not load the customer view of this proposal.",
         "retry": "Try again",
         "signatureInert": "Your customer signs here"
-      }
+      },
+      "downloadError": "Could not download the quote PDF."
     },
     "page": {
       "accessDenied": "You don't have permission to view quotes.",
@@ -1854,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} skipped{{failedText}}",
         "send": "Send",
         "sentVerb": "sent",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} failed"
       },
       "bulkDelete": {
         "message_one": "Delete the selected quote? Only DRAFT quotes are deleted; this cannot be undone.",
@@ -2425,7 +2439,35 @@
       "pushed": "Invoice pushed to {{provider}}.",
       "pushFailed": "Failed to push the invoice to {{provider}}.",
       "voidedHint": "This invoice is voided — there is nothing to push to {{provider}}.",
-      "remoteDeletedHint": "This invoice was deleted in {{provider}}. Pushing again would create a duplicate — resolve it in {{provider}} first."
+      "remoteDeletedHint": "This invoice was deleted in {{provider}}. Pushing again would create a duplicate — resolve it in {{provider}} first.",
+      "question": {
+        "title": "Is this invoice in {{provider}} already?",
+        "differs": "{{provider}} has an invoice {{number}} for this customer, but its amount or its currency is not the same.",
+        "several": "{{provider}} has more than one invoice {{number}} for this customer.",
+        "takenByCustomer": "Invoice {{number}} in {{provider}} belongs to another customer. This invoice may be there under another number.",
+        "takenByInvoice": "Invoice {{number}} in {{provider}} is another invoice. This invoice may be there under another number.",
+        "otherNumber": "{{provider}} has no invoice {{number}}, but it has one for this customer with the same date and amount.",
+        "absent": "Breeze could not find this invoice in {{provider}}. An earlier push was never confirmed, so it may still be there.",
+        "nothingSent": "Nothing was sent.",
+        "inBreeze": "This invoice in Breeze",
+        "remoteId": "ID {{id}}",
+        "roleSameCustomer": "Same customer.",
+        "roleOtherCurrency": "Same customer, another currency.",
+        "roleOtherCustomer": "Belongs to another customer.",
+        "roleOtherInvoice": "Belongs to another invoice in Breeze.",
+        "link": "Link this invoice",
+        "linkHint": "Linking changes nothing in {{provider}}. From then on, changes and payments of this invoice go to the linked one.",
+        "create": "Create a new one",
+        "createHint": "Create a new one only if you looked in {{provider}} and this invoice is not there.",
+        "noCreateHint": "Breeze does not create a second invoice {{number}} for this customer. If the invoice in {{provider}} is a different one, change its number there, then look again.",
+        "later": "Decide later",
+        "decide": "Compare and decide",
+        "linked": "Invoice linked in {{provider}}.",
+        "stale": "This was decided already, or the invoice in {{provider}} changed. Nothing was sent. If it is not synced yet, look again.",
+        "ownOtherCustomer": "{{provider}} has this invoice, but it belongs to another customer there.",
+        "fixCustomerHint": "Correct the customer in {{provider}}, or link this organization to that customer in Breeze. Then look again.",
+        "lookAgain": "Look again"
+      }
     }
   },
   "invoiceDocument": {
@@ -2458,7 +2500,8 @@
     "stale": {
       "done": "Your change went through, but this invoice could not be read again. What you see here may be old.",
       "unknown": "This invoice could not be read again. What you see here may be old."
-    }
+    },
+    "fromContract": "From contract {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "You don't have permission to view invoices.",
@@ -2477,7 +2520,8 @@
       "providerQueued": "{{enqueued}} queued for {{provider}}",
       "providerQueuedPartial": "{{enqueued}} queued for {{provider}}, {{skipped}} skipped",
       "providerQueuedFailed": "{{enqueued}} queued for {{provider}}, {{skipped}} skipped, {{failed}} failed to queue",
-      "providerFailed": "Failed to queue the {{provider}} push. Retry."
+      "providerFailed": "Failed to queue the {{provider}} push. Retry.",
+      "failedSuffix": ", {{failed}} failed"
     },
     "bulkDelete": {
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",
@@ -2931,18 +2975,18 @@
     "turnOff": "Turn off",
     "cancel": "Cancel",
     "processingWarning": "Future automatic payments will stop. A bank payment already processing cannot be recalled.",
-    "unasked_one": "{{count}} client not yet asked",
-    "unasked_other": "{{count}} clients not yet asked",
+    "unasked_one": "{{count}} organization not yet asked",
+    "unasked_other": "{{count}} organizations not yet asked",
     "sendNow": "Send now",
     "dismiss": "Dismiss",
     "select": "Select",
-    "client": "Client",
+    "client": "Organization",
     "statusLabel": "Status",
     "method": "Payment method",
     "selectClient": "Select {{name}}",
-    "empty": "No clients found.",
-    "requestedCount_one": "Request sent to {{count}} client.",
-    "requestedCount_other": "Requests sent to {{count}} clients.",
+    "empty": "No organizations found.",
+    "requestedCount_one": "Request sent to {{count}} organization.",
+    "requestedCount_other": "Requests sent to {{count}} organizations.",
     "chargeDate": "Charge on or around {{date}}",
     "excludeInvoice": "Exclude this invoice from automatic payments",
     "excludeRefusedProcessing": "This invoice's payment is already processing and can't be stopped. You can exclude the invoice once the payment completes or fails.",
@@ -3066,7 +3110,7 @@
     },
     "needsAttention": {
       "method_unusable": "The saved payment method can't be charged.",
-      "stripe_account_changed": "The connected Stripe account changed after this client enrolled.",
+      "stripe_account_changed": "The connected Stripe account changed after this organization enrolled.",
       "key_missing_permissions": "The Stripe key is missing permissions that automatic payments need.",
       "verification_failed": "Bank account verification failed."
     },
@@ -3115,7 +3159,7 @@
     },
     "notEnabled": {
       "title": "Automatic payments aren't enabled for your account",
-      "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your clients."
+      "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your organizations."
     },
     "invalidOffsetDays": "Enter a whole number of days from 0 to 60, or leave blank to inherit.",
     "invalidCapAmount": "Enter an amount above zero, with at most two decimals.",
@@ -3127,9 +3171,10 @@
     "listStale": "The list could not be read again. The statuses below may be old.",
     "sendNowConfirm": {
       "title": "Send the requests now?",
-      "message_one": "{{count}} client gets an email that asks for automatic payment:",
-      "message_other": "{{count}} clients get an email that asks for automatic payment:"
-    }
+      "message_one": "{{count}} organization gets an email that asks for automatic payment:",
+      "message_other": "{{count}} organizations get an email that asks for automatic payment:"
+    },
+    "selectFirst": "Select at least one organization."
   },
   "reminders": {
     "title": "Payment reminders",

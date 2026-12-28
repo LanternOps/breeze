@@ -128,7 +128,9 @@ Approved actions execute immediately. Rejected actions are logged and the AI is 
 
 If what the request refers to changes while it waits — the script is edited, the quote or invoice is revised, the organization's state moves on — the approved action does **not** run against the drifted content. It fails with a content-changed error instead, and the AI has to raise a fresh request.
 
-**An approval goes to the organization the action changes** (v0.127.0). When a partner technician asks the assistant to change a customer organization other than the one their session is open on, the approval request is filed in that organization and goes to its approvers. A request that names an organization or record the technician cannot access is refused, not filed elsewhere.
+**An approval goes to the organization the action changes** (v0.127.0). When a partner technician asks the assistant to change a customer organization other than the one their session is open on, the approval request is filed in that organization and goes to the people who may approve it there (see [Who can approve](#who-can-approve)). A request that names an organization or record the technician cannot access is refused, not filed elsewhere.
+
+A tool call is recorded in an organization's audit log when Breeze can confirm that it concerns only that organization. Otherwise a partner technician's call is recorded at the partner level: choose **All organizations** in the audit log to see it. Technicians limited to some organizations see the partner-level records of AI tool calls only for their own chats.
 
 #### Approval mode
 
@@ -142,7 +144,7 @@ The **approval mode** decides how a chat asks before running gated actions. It a
 | **Hybrid plan** | Like action plan, plus live screenshots between steps and a persistent **Stop** button. |
 
 - **Partner default:** **Settings → Partner → AI Approvals**.
-- **Organization:** **Settings → Organization → AI**, in the **AI approval mode** card. A partner-set mode overrides the organization's and locks the field.
+- **Organization:** **Organizations → (organization) → Settings → AI**, in the **AI approval mode** card. A partner-set mode overrides the organization's and locks the field.
 
 #### Approval timeout
 
@@ -150,7 +152,7 @@ A chat turn that is waiting on an approval is held open, so the wait is bounded.
 
 - **Default:** 5 minutes. **Range:** 5 to 60 minutes.
 - **Partner default:** **Settings → Partner → AI Approvals**. Applies to every organization that has not set its own value.
-- **Organization override:** **Settings → Organization → AI**. Choose a value to override the partner default, or **Inherit** to follow it. The organization's value always wins. The selector shows the inherited value and where it comes from.
+- **Organization override:** **Organizations → (organization) → Settings → AI**. Choose a value to override the partner default, or **Inherit** to follow it. The organization's value always wins. The selector shows the inherited value and where it comes from.
 - A change applies from the next chat message. It does not change a wait that is already in progress.
 
 **A timeout never approves anything.** When the timeout elapses with no decision:
@@ -173,10 +175,17 @@ Opening the assistant at all requires the **`ai_sessions:use`** permission, gran
 
 Approving or rejecting a **four-eyes** action requires the **`approvals:decide`** permission. It is granted by default to **Org Admin** (and to Partner Admin through its full-access role) and is deliberately **not** granted to Org Technician or Org Viewer. Approving a **supervised** action needs no extra permission — only the requester's own permission for the underlying action, which was already checked when the AI proposed it.
 
-To let another role approve four-eyes actions, add `approvals:decide` to it under **Settings → Users & Roles**. See [Users and Roles](/reference/users-and-roles/).
+Some four-eyes actions are the partner's side of the business, and the organization's own approvers are not asked for them:
+
+- **Partner staff who can access the organization** approve issuing or voiding an invoice, recording or voiding a payment, activating or cancelling a contract and generating its invoice, sending a quote, submitting a Pax8 order, opening sensitive data in the customer portal, changing an organization's status, and deleting a ticket checklist template. Moving a ticket to another organization needs someone who can access both.
+- **Partner staff with access to all organizations** approve what reaches past one organization: creating an organization, deleting the partner account, pushing invoices to accounting, deleting a mapped email domain, and deleting or creating a template, form, channel or policy that belongs to the partner.
+
+If you are the only person at the partner who can approve such an action, you approve your own request as described above.
+
+To let another role approve four-eyes actions, add `approvals:decide` to it under **Settings → Roles**. See [Users and Roles](/reference/users-and-roles/).
 
 <Aside type="note">
-  If an organization has no user whose role grants `approvals:decide`, a four-eyes request has nobody who can act on it and is automatically cancelled rather than left pending indefinitely.
+  If nobody who may approve a four-eyes request holds `approvals:decide` (for a partner action, nobody at the partner), it has nobody who can act on it and is automatically cancelled rather than left pending indefinitely.
 </Aside>
 
 #### Pending approvals survive a restart
@@ -226,7 +235,7 @@ A self-hosted or smaller model usually retries and re-plans more than Claude doe
 Every per-tool limit becomes `ceil(limit × multiplier)`. At a multiplier of 3, for example, `run_script` allows 15 requests per 5 minutes instead of 5. The window stays the same. The multiplier applies to the built-in assistant and to the [MCP Server](/features/mcp-server/#per-tool-rate-limits).
 
 - The multiplier can only raise a limit. It never lowers or removes one. The API rejects a value outside 1–10, and a stored value that is out of range is treated as 1.
-- You set it in the same two places as the other budget fields (see [Configuring thresholds](#configuring-thresholds)): **Org settings → AI** for one organisation, or the **AI Budgets & Limits** tab of Partner Settings for every organisation under the partner. A partner value overrides the organisation value and locks the field.
+- You set it in the same two places as the other budget fields (see [Configuring thresholds](#configuring-thresholds)): **Organizations → (organization) → Settings → AI** for one organisation, or the **AI Budgets & Limits** tab of Partner Settings for every organisation under the partner. A partner value overrides the organisation value and locks the field.
 - The organisation of the current call selects the multiplier: the chat session's organisation, or the MCP API key's organisation. A partner-scoped MCP caller that has no organisation uses the partner's value. Because the counter is shared across organisations, a user who works in two organisations with different multipliers is checked against the limit of the organisation they are working in now.
 - **AI governance → Rate Limits** shows the limits that are in effect for the selected organisation, with the multiplier applied, and shows the default next to each limit that was raised.
 
@@ -406,7 +415,7 @@ When billing is not configured, AI usage is unlimited — cost tracking still re
 
 ### Turning AI on or off for every organisation
 
-The AI on/off switch lives on each organisation's **Org settings → AI** tab. The **AI Budgets & Limits** tab of Partner Settings has a matching **AI for all organizations** control with three choices:
+The AI on/off switch lives on each organisation's **Organizations → (organization) → Settings → AI** tab. The **AI Budgets & Limits** tab of Partner Settings has a matching **AI for all organizations** control with three choices:
 
 - **Not set, each organization decides** (the default): each organisation keeps its own switch.
 - **On for every organization**: AI is on everywhere, and organisations can't turn it off.
@@ -431,10 +440,10 @@ Alerts are delivered to active users with the `billing:manage` permission, wheth
 
 The threshold ladder is configured in two places:
 
-- **Organisation**: **Org settings → AI** (v0.114.0+; previously on the AI Usage page). The **AI Usage** page itself is now usage-only, and shows a read-only **Effective budget** panel with each field's value and where it came from (Set by partner, Set by organization, or Default).
+- **Organisation**: **Organizations → (organization) → Settings → AI** (v0.114.0+; previously on the AI Usage page). The **AI Usage** page itself is now usage-only, and shows a read-only **Effective budget** panel with each field's value and where it came from (Set by partner, Set by organization, or Default).
 - **Partner**: the **AI Budgets & Limits** tab of Partner Settings, which can set a value that applies across every organisation under the partner.
 
-A partner-set value locks the corresponding field in **Org settings → AI**: the field is grayed out and shows a **Managed by partner** note, so the org can see the value but can't edit or submit it. If every field is locked, the org's Save button is disabled entirely. A partner-scoped user with permission to manage partner-wide policies also sees a **View partner-wide budgets** link from the locked field straight to the Partner Settings AI Budgets & Limits tab.
+A partner-set value locks the corresponding field in **Organizations → (organization) → Settings → AI**: the field is grayed out and shows a **Managed by partner** note, so the org can see the value but can't edit or submit it. If every field is locked, the org's Save button is disabled entirely. A partner-scoped user with permission to manage partner-wide policies also sees a **View partner-wide budgets** link from the locked field straight to the Partner Settings AI Budgets & Limits tab.
 
 Either field takes two kinds of input: leave it empty to inherit (the org inherits the partner value, or the 50/80/95 default when the partner sets nothing), or type an explicit ladder of up to five whole percentages, such as `60, 90`. Turning pre-cap warnings off entirely requires storing an empty list, which the UI cannot produce; do that through `PUT /ai/budget` with `"alertThresholdPercents": []`. The 100% cap-reached alert still fires regardless.
 
@@ -456,7 +465,7 @@ All rejected inputs are logged in the security event trail accessible via the Ri
 
 ## AI data & privacy
 
-What the AI may read from a customer's devices, and how long the outputs of its tool calls are kept, is set by an **AI data & privacy** policy (v0.124.0+). The partner default lives under **Partner Settings → AI Features**; each organization can override it on its own **AI** tab. An override can only **tighten** the partner default, never loosen it — the stricter choices are simply not offered. A blank value inherits, and each card says where the value in force comes from: this organization, the partner default, or the Breeze default.
+What the AI may read from a customer's devices, and how long the outputs of its tool calls are kept, is set by an **AI data & privacy** policy (v0.124.0+). The partner default lives under **Settings → Partner → AI Features**; each organization can override it on its own **AI** tab. An override can only **tighten** the partner default, never loosen it — the stricter choices are simply not offered. A blank value inherits, and each card says where the value in force comes from: this organization, the partner default, or the Breeze default.
 
 ### AI device file reads
 
@@ -549,7 +558,7 @@ The AI assistant can query, manage, and operate backups, disaster recovery plans
 | `restore_hyperv_vm` | 3 | Restore a Hyper-V VM from backup. Needs a second approver |
 | `restore_mssql_database` | 3 | Restore a SQL Server database. Needs a second approver |
 | `restore_c2c_items` | 3 | Restore cloud-to-cloud backup items by id. Needs a second approver |
-| `execute_dr_plan` | 3 | Run a DR rehearsal, failover or failback. Every `executionType` needs a second approver, because a rehearsal of a non-bare-metal group runs the same restore as a failover. The approval covers every recovery group of the plan; if the plan changes after approval, the run is refused |
+| `execute_dr_plan` | 3 | Run a DR rehearsal, failover or failback. Every `executionType` needs a second approver. A rehearsal runs only bare-metal rebuild groups; a plan with any other step type is refused, with the names of the groups. The approval covers every recovery group of the plan; if the plan changes after approval, the run is refused |
 
 Tier 3 actions in this table are approved by the requesting user unless the row says they need a second approver. A headless AI agent can call any of these tools, but every Tier 3 call becomes a proposal that a person approves. None of these actions can be pre-authorized for an in-product AI agent.
 
@@ -635,7 +644,7 @@ These tools change security settings or act on devices. They are available in AI
 | `trigger_agent_restart` | 3 | Restart a silent agent through the watchdog (needs `devices.recover_agent`) |
 | `trigger_agent_upgrade` | 3 | Bring an agent to the version it is meant to run. It never overrides an agent version pin, never re-pushes a version the agent already has, and never downgrades |
 | `manage_software_policy` (list/get) | 1 | Read software policies. No approval needed |
-| `manage_software_policy` (create/update/delete) | 3 | Change software policies |
+| `manage_software_policy` (create/update/delete) | 3 | Change software policies. Changing the mode to or from allowlist needs the software list in the same call. A policy that installs software automatically can only be switched off |
 | `manage_browser_policy` (list) | 1 | List browser policies. No approval needed |
 | `manage_browser_policy` (create/update/apply) | 3 | Change browser policies or roll one out to devices |
 | `manage_peripheral_policy` (create/update/disable/add_exception/remove_exception) | 3 | Create or change peripheral (USB) policies and exceptions |
@@ -830,7 +839,7 @@ These tools read and change how your organizations are billed: rate cards and wo
 | `manage_billing_profiles` (create/update/archive/set_rows/clone/create_work_type/update_work_type) | 3 | Change rate cards or work types. They price every organization of the partner, so every change is approved and needs full partner access. The previous values come back with the result. Archiving a work type, and AI price-list edits after a card is created, are done in the web app |
 | `manage_billing_profiles` (set_org_profile/clear_org_profile) | 3 | Choose, or clear, the rate card one organization is billed by |
 | `manage_billing_settings` (get_partner/get_org/currency_impact/reporting_totals) | 1 | Invoice defaults, one organization's tax, terms, billing contact and address, a preview of what an organization currency change would leave behind, and approximate totals across currencies |
-| `manage_billing_settings` (update_partner) | 3 | Change invoice defaults for every organization: currency, tax, invoice prefix and terms, footer, terms and conditions, automatic emails and the seller contact. Needs full partner access. Agreement reminder defaults are set on Billing → Agreements |
+| `manage_billing_settings` (update_partner) | 3 | Change invoice defaults for every organization: currency, tax, invoice prefix and terms, footer, terms and conditions, automatic emails and the seller contact. Needs full partner access. Agreement reminder defaults are set on Settings → Billing → Agreements |
 | `manage_billing_settings` (update_org) | 3 | Change one organization's tax, payment terms, billing contact (who receives its quotes and invoices) or billing address. A currency change and the rate-card assignment are made elsewhere |
 | `manage_contract_templates` (list/get/get_version/usage) | 1 | Agreement templates, their versions and where each is used. Version bodies are read one at a time with `get_version` |
 | `manage_contract_templates` (create/update) | 2 | Create or rename an organization's agreement template. For a partner-wide template, pass `ownerScope: partner`; the change is then approved and needs full partner access |
@@ -1024,7 +1033,7 @@ When a model declines, Breeze:
 
 ### Configuring a refusal fallback
 
-An administrator can give a model a **refusal fallback** under **Partner Settings → AI Providers & Models**. The fallback must be another enabled model on the **same connection**, so it never changes who pays for the request. On the Claude API, Breeze asks Anthropic to retry the turn on the fallback model in the same request. On a catalog provider, Breeze retries once itself. The turn is billed at the rate of the model that served it.
+An administrator can give a model a **refusal fallback** under **Settings → Partner → AI Providers & Models**. The fallback must be another enabled model on the **same connection**, so it never changes who pays for the request. On the Claude API, Breeze asks Anthropic to retry the turn on the fallback model in the same request. On a catalog provider, Breeze retries once itself. The turn is billed at the rate of the model that served it.
 
 ## Choosing a model in chat
 
@@ -1036,7 +1045,7 @@ When your partner allows it, the chat composer has a model menu. It lists the mo
 
 Your choice applies from your next message. While the model reasons, the chat shows **Thinking…**. Under each answer, the chat shows the model and options that actually answered. A model can decline a request and hand it to another, and Fast can be unavailable for a moment, so this can differ from what you picked.
 
-Administrators can lock a feature to one model under **Partner Settings → AI Providers & Models → Defaults by feature** (turn off **Users may choose**). The menu is then hidden for that feature.
+Administrators can lock a feature to one model under **Settings → Partner → AI Providers & Models → Defaults by feature** (turn off **Users may choose**). The menu is then hidden for that feature.
 
 From v0.124.0 a partner can hold more than one Anthropic connection under **AI Providers & Models**. Only the first takes over the features that used the platform key, and models found on a later connection arrive disabled until an administrator enables them. See [Bring your own LLM key](/features/bring-your-own-llm-key/).
 
@@ -1052,7 +1061,7 @@ An agent's settings include a **Model** field: use the AI agents default, or pic
 
 ### Backup models
 
-Each feature's default model can have an ordered list of up to five **backup models** (**Partner Settings → AI Providers & Models → Defaults by feature**). Breeze moves to the next usable backup when the model:
+Each feature's default model can have an ordered list of up to five **backup models** (**Settings → Partner → AI Providers & Models → Defaults by feature**). Breeze moves to the next usable backup when the model:
 
 - is disabled or retired, or its connection stops working;
 - is rate-limited, overloaded or returns a server error;
@@ -1084,7 +1093,7 @@ A role you leave unset uses the AI agents default. An agent pinned to a specific
 
 ### Organization overrides
 
-**Organization Settings → AI → Model defaults** can narrow a feature's backup list (or set it to no backups) and can turn cross-funding failover off. An organization cannot add backups the partner did not allow, and cannot turn cross-funding failover on. An organization that overrides the AI agents default keeps the partner's triage, analysis and remediation defaults, within the models it allows.
+**Organizations → (organization) → Settings → AI → Model defaults** can narrow a feature's backup list (or set it to no backups) and can turn cross-funding failover off. An organization cannot add backups the partner did not allow, and cannot turn cross-funding failover on. An organization that overrides the AI agents default keeps the partner's triage, analysis and remediation defaults, within the models it allows.
 
 ### Usage
 

@@ -78,9 +78,9 @@ Each individual CIS check produces one of these results:
 |--------|-------------|
 | `pending_approval` | Remediation requested but awaiting administrator approval |
 | `queued` | Approved and queued for dispatch to the agent |
-| `in_progress` | Agent is executing the remediation |
+| `in_progress` | Dispatched: waiting for the device to check in, or running on it |
 | `completed` | Remediation completed successfully |
-| `failed` | Remediation failed during execution |
+| `failed` | Remediation failed during execution, or ended without a result from the device |
 | `cancelled` | Remediation was rejected or cancelled |
 
 ### Approval Statuses
@@ -386,7 +386,7 @@ Authorization: Bearer <token>
 | `baselineId` | UUID | No | Baseline to reference (resolved from latest result if not provided) |
 | `baselineResultId` | UUID | No | Specific scan result to remediate against (uses latest if not provided) |
 | `checkIds` | string[] | Yes | CIS check IDs to remediate (1-100). Must be currently failing checks |
-| `action` | string | No | `apply` (default) or `rollback` |
+| `action` | string | No | `apply` (default). `rollback` is not available and is refused, see [Undoing a fix by hand](#undoing-a-fix-by-hand) |
 | `reason` | string | No | Reason for the remediation request (max 1,000 chars) |
 
 <Aside type="caution">
@@ -449,6 +449,29 @@ An approved remediation is dispatched under its approver's authority. It returns
 - it was approved more than 7 days ago and still has not been dispatched.
 
 Someone with `devices:execute` and MFA must approve it again.
+
+### Devices that are offline
+
+A device that is offline can still receive an approved fix for up to 7 days after its approval; the fix stays `in_progress` while it waits, and it is cancelled if the person who requested it or the person who approved it is no longer active, or no longer holds `devices:execute` for the device, when the device checks in. A fix that waits is not changed or withdrawn when the baseline changes or a later scan passes. A fix whose device never checked in becomes `failed` and its `details.error` says that nothing was changed; if the device received the fix but never reported back, it says that the change may have been applied, so run a scan to check.
+
+### Undoing a fix by hand
+
+Breeze cannot roll back a CIS fix yet. An otherwise valid request with `"action": "rollback"` answers `501` with the code `CIS_ROLLBACK_NOT_AVAILABLE`, and nothing is changed. A rollback request made before this refusal was added cannot be approved: the approval answers `409` with the same code and lists the requests in `rollbackActionIds`, and nothing in that approval is applied. Reject those requests to close them. One that was already approved but not yet dispatched closes as `failed`.
+
+A finished fix keeps a rollback hint: the command or setting that a person can use on the device to undo it.
+
+1. Open **CIS Benchmarks**, then the **Remediations** tab, and expand the completed remediation that first applied the fix. The API returns the same data as `rollbackHint`, `beforeState` and `afterState` in `GET /cis/remediations`; use a row whose `action` is `apply`, because an earlier `rollback` row holds the state after the fix.
+2. Compare **Before** with the **Rollback hint**. **Before** is what the device had when the fix ran. Do not run the hint without checking these cases:
+   - The hint contains a placeholder such as `<previous_value>`: take the value from **Before**.
+   - **Before** is empty, for example because `PermitRootLogin` was not set: remove the line that the fix added instead of setting an empty value.
+   - Windows Firewall: the hint turns the firewall off for all profiles. Breeze does not record which profiles were off, so turn off only a profile that you know was off.
+   - Linux kernel module: the hint also loads the module. If **Before** shows `moduleLoaded` as `false`, only delete the file and leave out the `modprobe` command.
+3. Run the command or change the setting on the device, with administrator or root rights.
+4. For a Linux kernel setting (`sysctl`), also remove its line from `/etc/sysctl.d/99-cis.conf`. The hint restores the running value only, and that file applies the fix again at the next restart.
+
+A fix that ended without a result has no hint, although its change may have been applied. Run a scan and look at the setting on the device before you change anything.
+
+After you undo a fix, the check fails again at the next scan, because the device no longer meets it. To leave it out of the score, add it to the baseline's exclusions.
 
 ### Listing Remediation Actions
 

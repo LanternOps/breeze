@@ -699,6 +699,23 @@ A partner-wide group can filter on **Tags**, which an organization-owned policy 
 
 ## Bulk operations on groups
 
+### Running a script on groups
+
+On the **Device Groups** page, tick one or more groups and choose **Run script** in the bar above the list. It needs the `scripts:execute` permission. Choose the script and how it runs, then check the question before you confirm: it shows how many devices the run covers, how many come from each group, and which organizations they are in. A device that is in several of the groups is counted, and runs the script, once.
+
+The groups are resolved by the rules in [How groups are resolved](/features/scripts/#how-groups-are-resolved). The question says what is left out:
+
+- A [reviewed group](#reviewed-groups) runs on its admitted devices. The question shows how many proposals are not admitted and, for an organization's group, links to them.
+- A group that is [skipped as an execution target](#dynamic-groups-as-execution-targets) adds no device. The question names the reason and how many devices are left out.
+- If your access is limited to sites, devices at other sites are left out and counted.
+- A partner-wide group needs a partner user with access to all organizations. For anyone else the page names the group and runs nothing.
+
+If the devices change between the question and your confirmation, for example because a device joined a group or was admitted, nothing runs. The question comes back with the present number, and you confirm again. One run takes at most 500 devices.
+
+The number covers the devices of the groups, whatever the script. When it runs, each device goes through the [pre-execution checks](/features/scripts/#pre-execution-checks): a decommissioned device, or one with an operating system the script does not support, is counted but does not run the script. The message after the run says on how many devices it was queued, and why not on the others.
+
+### Groups as a deployment target
+
 Groups integrate with the deployment system as a target type. When creating a deployment (script execution, patch rollout, software install, or policy push), you can target one or more groups instead of listing individual devices.
 
 The deployment target configuration accepts group IDs:
@@ -714,6 +731,8 @@ The deployment target configuration accepts group IDs:
 ```
 
 The deployment system resolves group membership at execution time, so dynamic group changes are reflected automatically.
+
+### Changing many members at once
 
 For quick bulk membership changes on static groups, use the batch endpoints:
 
@@ -775,7 +794,7 @@ All group endpoints require authentication and one of the following scopes: `org
 | `GET` | `/:id` | Get a single group |
 | `PATCH` | `/:id` | Update a group. Set `description` to a string of up to 1000 characters or to `null` to clear it. Optional `expectedUpdatedAt` (the group's `updatedAt` as you last read it): when the group was saved since, the update answers `409` `GROUP_CHANGED` and changes nothing. |
 | `POST` | `/:id/evaluate` | Queue a [Refresh](#evaluation-status-and-refresh) for a dynamic group with a rule. Returns `202`. |
-| `DELETE` | `/:id` | Delete a group (fails if it has child groups) |
+| `DELETE` | `/:id` | Delete a group (fails if it has child groups). See [Cannot delete a group](#cannot-delete-a-group) for the permissions that its policy assignments need |
 | `GET` | `/:id/devices` | List devices in a group |
 | `POST` | `/:id/devices` | Add devices to a static group |
 | `DELETE` | `/:id/devices/:deviceId` | Remove a device from a static group |
@@ -899,10 +918,17 @@ The feature uses three tables:
 
 - Groups with **child groups** cannot be deleted. The API returns: *"Cannot delete group with child groups"*. Delete or reassign children first.
 - Deleting a group removes all its membership records automatically.
+- Deleting a group also removes the configuration policy assignments on it, so its devices follow the next policy that applies to them. Depending on that policy, the delete needs more than the right to delete a group:
+  - The next policy runs a script or a command, in an automation or to remediate a compliance rule: the `scripts:execute` permission, and access to each script it names. An enabled automation also needs the `devices:execute` permission and MFA.
+  - The next policy deploys software or uninstalls software by itself: the `devices:execute` permission and MFA.
+  - The next policy carries **Privileged Access** settings or enforces executable rules, or an assigned policy carries **Privileged Access** settings: the `pam:manage_policy` permission and MFA.
+
+  Without it the API answers `403`, or `400` for a script you cannot use, and the group, its devices and its assignments stay as they are.
+- A group with an assignment that your account cannot remove, such as one of a partner-wide policy for an organization user, is not deleted. The API answers `409` with code `GROUP_HAS_OTHER_ASSIGNMENTS`. A person who manages policies for all organizations must remove the assignment first.
 
 ### Deleting a group that reports use
 
-From the release after v0.133.0, the delete confirmation in the web app says which reports are limited to the group, with a link to each. It names up to 20 and counts the rest. For a partner-wide group it also names the [multi-org report series](/features/reports/#multi-org-reports-one-per-organization) that use it, if you can manage them.
+From v0.134.0, the delete confirmation in the web app says which reports are limited to the group, with a link to each. It names up to 20 and counts the rest. For a partner-wide group it also names the [multi-org report series](/features/reports/#multi-org-reports-one-per-organization) that use it, if you can manage them.
 
 You can still delete the group. Each of those reports then fails its next run with the reason `scope_group_unavailable`, and produces no report, until you choose another group for it or remove the group from it.
 

@@ -1,6 +1,7 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTicketAiAssist } from './useTicketAiAssist';
+import { runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { getApprovalAssertion } from '../../stores/authenticator';
 import type { TicketAiDraft } from './ticketWorkbenchTypes';
@@ -31,7 +32,7 @@ const afterMutation = vi.fn();
 
 function setup() {
   return renderHook(() => useTicketAiAssist({
-    ticket: null, ticketId: 'tk-1', afterMutation, resolveDraftId: null, setResolveDraftId: vi.fn(), t,
+    ticket: null, ticketId: 'tk-1', afterMutation, setResolveDraftId: vi.fn(), runAction, messageText: () => (m: string) => m, t,
   }));
 }
 
@@ -149,5 +150,75 @@ describe('useTicketAiAssist draft list (W07 #4176)', () => {
     const { result } = setup();
     await act(async () => { await result.current.refetchAiDrafts('tk-1'); });
     expect(result.current.draftContent).toEqual({ 'draft-1': 'Saved edit', 'draft-2': 'Note' });
+  });
+});
+
+describe('useTicketAiAssist: an answer changes only the ticket it is for', () => {
+  const ticketOf = (id: string) => ({ id, mergedIntoTicketId: null }) as never;
+  let answer: ((r: Response) => void) | undefined;
+  const open = async (setResolveDraftId = vi.fn()) => {
+    answer = undefined;
+    fetchMock.mockReset();
+    showToast.mockReset();
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const id = url.split('/')[2]!;
+      if (init?.method === 'POST') return new Promise<Response>((r) => { answer = r; });
+      if (url.endsWith('/triage-suggestion')) return json(200, { enabled: true, suggestion: { categoryId: null, priority: 'high', reason: id } });
+      if (url.endsWith('/ai-proposal')) return json(200, { data: { runId: `run-${id}`, proposal: { summary: id } } });
+      return json(200, { data: [{ ...draft, id: `draft-${id}` }] });
+    });
+    const hook = renderHook(({ id }) => useTicketAiAssist({
+      ticket: tickets[id as 'tk-a' | 'tk-b'], ticketId: id, afterMutation, setResolveDraftId, runAction, messageText: () => (m: string) => m, t,
+    }), { initialProps: { id: 'tk-a' } });
+    await waitFor(() => expect(hook.result.current.aiProposal?.runId).toBe('run-tk-a'));
+    await waitFor(() => expect(hook.result.current.triageSuggestion).toMatchObject({ reason: 'tk-a' }));
+    await waitFor(() => expect(hook.result.current.aiDrafts).toHaveLength(1));
+    const next = async () => {
+      hook.rerender({ id: 'tk-b' });
+      await waitFor(() => expect(hook.result.current.aiProposal?.runId).toBe('run-tk-b'));
+      await waitFor(() => expect(hook.result.current.triageSuggestion).toMatchObject({ reason: 'tk-b' }));
+    };
+    return { ...hook, next, setResolveDraftId };
+  };
+  const tickets = { 'tk-a': ticketOf('tk-a'), 'tk-b': ticketOf('tk-b') };
+  const land = () => act(async () => { answer!(json(200, { success: true })); });
+
+  it.each(['applyTriageSuggestion', 'rejectTriageSuggestion'] as const)('%s of A leaves the suggestion of B, and its buttons', async (name) => {
+    const { result, next } = await open();
+    act(() => { void result.current[name](); });
+    await next();
+    expect(result.current.applyingTriage || result.current.rejectingTriage).toBe(false);
+    await land();
+    expect(result.current.triageSuggestion).toMatchObject({ reason: 'tk-b' });
+  });
+
+  it('a note posted for A leaves the proposal of B', async () => {
+    const { result, next } = await open();
+    act(() => { void result.current.postAiProposalNote('Note'); });
+    await next();
+    expect(result.current.postingProposal).toBe(false);
+    await land();
+    expect(result.current.aiProposal?.runId).toBe('run-tk-b');
+  });
+
+  it('on its own ticket the card goes', async () => {
+    const { result } = await open();
+    act(() => { void result.current.applyTriageSuggestion(); });
+    expect(result.current.applyingTriage).toBe(true);
+    await land();
+    expect(result.current.triageSuggestion).toBeNull();
+    expect(result.current.applyingTriage).toBe(false);
+  });
+
+  it('a draft of A discarded late does not take the draft from the resolve form of B', async () => {
+    const setResolveDraftId = vi.fn();
+    const { result, next } = await open(setResolveDraftId);
+    act(() => { void result.current.discardAiDraft({ ...draft, id: 'draft-tk-a' }); });
+    await next();
+    await land();
+    let held: string | null = 'draft-tk-b';
+    for (const [change] of setResolveDraftId.mock.calls) held = typeof change === 'function' ? change(held) : change;
+    expect(held).toBe('draft-tk-b');
   });
 });

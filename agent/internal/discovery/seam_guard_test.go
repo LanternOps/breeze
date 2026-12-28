@@ -22,31 +22,38 @@ import (
 // connection or start a program. A package this test does not know counts as one
 // that can.
 
-// guardedSources are the packages a guarded scan runs through, and its handler.
+// guardedSources are the packages a guarded scan or check runs through, and the
+// handlers. The checks share their files with the unguarded ones.
 var guardedSources = []string{"*.go", "../snmppoll/*.go", "../netguard/*.go", "../netbind/*.go", "../gatewayproof/*.go",
-	"../netattach/*.go", "../collectors/networkcontext/*.go", "../heartbeat/handlers_network_guarded.go"}
+	"../netattach/*.go", "../collectors/networkcontext/*.go", "../heartbeat/handlers_network_guarded.go",
+	"../heartbeat/handlers_probe_guarded.go", "../heartbeat/handlers_monitor.go", "../heartbeat/handlers_network.go", "../heartbeat/monitor_net*.go"}
 
 // harmlessImports open nothing. Of the packages in this repository: they send
 // nothing to the network that is scanned, or are themselves guardedSources.
-var harmlessImports = regexp.MustCompile(`^(bufio|bytes|cmp|context|crypto/rand|crypto/sha256|encoding/(binary|hex|json|xml)|errors|fmt|io|io/fs|log/slog|maps|math|math/big|math/rand/v2|net/netip` +
+var harmlessImports = regexp.MustCompile(`^(bufio|bytes|cmp|context|crypto/rand|crypto/sha256|encoding/(binary|hex|json|xml)|errors|fmt|io|io/fs|log/slog|maps|math|math/big|math/rand/v2|net/netip|net/url` +
 	`|path/filepath|regexp|runtime|runtime/debug|slices|sort|strconv|strings|sync|sync/atomic|time|unicode|unicode/utf8` +
 	`|github\.com/google/uuid|github\.com/gopacket/gopacket|github\.com/gopacket/gopacket/layers|golang\.org/x/net/bpf|golang\.org/x/net/ipv4` +
-	`|github\.com/breeze-rmm/agent/internal/(atomicrename|collectors/networkcontext|discovery|logging|netbind|observability|remote/tools|topologycanon|wire))$`)
+	`|github\.com/breeze-rmm/agent/internal/(atomicrename|collectors/networkcontext|config|logging|netbind|observability|remote/tools|topologycanon|wire))$`)
 
 // harmlessNames are what a file may use of a package that can also open
 // something. Every other name of it must be in allowedOpens.
 var harmlessNames = map[string]*regexp.Regexp{
 	"net": regexp.MustCompile(`^(Addr|CIDRMask|Conn|DNSError|Err[A-Z]\w*|Error|Flag(Loopback|Running|Up)|HardwareAddr|IP|IPAddr|IPMask|IPNet|IPv4|Interface|InterfaceBy(Index|Name)|Interfaces` +
-		`|JoinHostPort|PacketConn|Parse(CIDR|IP|MAC)|TCPAddr|UDPAddr)$`),
+		`|JoinHostPort|SplitHostPort|PacketConn|Parse(CIDR|IP|MAC)|TCPAddr|UDPAddr)$`),
 	"os":                    regexp.MustCompile(`^(CreateTemp|Err[A-Z]\w*|File|Getpid|Lstat|MkdirAll|Open|ReadDir|ReadFile|Readlink|Remove|Rename|SameFile|Stat)$`),
 	"syscall":               regexp.MustCompile(`^(RawConn|Errno|E[A-Z]+)$`),
 	"golang.org/x/net/icmp": regexp.MustCompile(`^(Echo|Message|ParseMessage)$`),
 	"github.com/gosnmp/gosnmp": regexp.MustCompile(`^(AES\w*|Asn1BER|Auth(NoPriv|Priv)|AuthorizationError|Counter(32|64)|DES|EndOfMibView|Err[A-Z]\w*|Gauge32|Integer|MD5|NewLogger|No[A-Z]\w*|Null|OctetString` +
 		`|SHA\d*|SNMPError|Snmp(PDU|Packet|V3\w*|Version)|TimeTicks|ToBigInt|Uinteger32|UserSecurityModel|UsmSecurityParameters|Version(1|2c|3)|WalkFunc)$`),
-	"net/http": regexp.MustCompile(`^(Header|Method\w+|Status\w+)$`),
+	"net/http":   regexp.MustCompile(`^(ErrUseLastResponse|Header|Method\w+|NewRequestWithContext|Request|Status\w+)$`),
+	"crypto/tls": regexp.MustCompile(`^Config$`),
+	// Not the scans: a scanner without a binding does not run as a guarded one, but
+	// PingSweep and ScanARP take any.
+	"github.com/breeze-rmm/agent/internal/discovery": regexp.MustCompile(`^(Adjacency\w+|CollectSNMPBound|DeviceAdjacency|DiscoveredHost|HTTPAdjacencyPoster|LegacyAdjacencyFromSections` +
+		`|NewScanner|OpenAdjacencyState|ParseAdjacencyDispatch|PingBound|PingResult|SNMPCredential|ScanConfig|Scanner|Section\w+|TargetPhysical)$`),
 	"github.com/breeze-rmm/agent/internal/httputil":     regexp.MustCompile(`^RetryConfig$`),
-	"github.com/breeze-rmm/agent/internal/snmppoll":     regexp.MustCompile(`^(OctetStringToText|SNMP(Auth|Client|ClientConfig|Version)|SnmpStatusError|Version(1|2c|3)|\w+OID|AssembleFdbV2|Fdb(Column|Status\w+|Tables|V2Row)|NewFdbColumn|Parse(Auth|Priv)Protocol|VLANMappingComplete)$`),
-	"github.com/breeze-rmm/agent/internal/netguard":     regexp.MustCompile(`^(Binding|CredentialProofAge|Err[A-Z]\w*|ExpectedGateway|MaxObserved|MismatchError|ProbeProofAge|RepeatedProbeAge)$`),
+	"github.com/breeze-rmm/agent/internal/snmppoll":     regexp.MustCompile(`^(OctetStringToText|SNMP(Auth|Client|ClientConfig|Device|Metric|Version)|SnmpStatusError|Cadence(Fast|Slow)|Default(Mode|PollLimits)|ErrCode\w+|Mode(Get|Walk)|OIDSpec|PollLimits|SpecsFromOIDs|Version(1|2c|3)|\w+OID|AssembleFdbV2|Fdb(Column|Status\w+|Tables|V2Row)|NewFdbColumn|Parse(Auth|Priv)Protocol|VLANMappingComplete)$`),
+	"github.com/breeze-rmm/agent/internal/netguard":     regexp.MustCompile(`^(Answers|Binding|CredentialDatagramAge|CredentialProofAge|Err[A-Z]\w*|ExpectedGateway|MaxObserved|MismatchError|ProbeProofAge|RepeatedProbeAge)$`),
 	"github.com/breeze-rmm/agent/internal/netattach":    regexp.MustCompile(`^Attachment$`),
 	"github.com/breeze-rmm/agent/internal/gatewayproof": regexp.MustCompile(`^(Err[A-Z]\w*|Interface)$`),
 	"github.com/breeze-rmm/agent/internal/procspawn":    regexp.MustCompile(`^$`),
@@ -58,7 +65,7 @@ var harmlessNames = map[string]*regexp.Regexp{
 // use of the package p.
 var allowedOpens = map[string][]string{
 	// The probes of the scan, all behind the openers variable.
-	"netops.go": {"net.DialTimeout", "net.LookupAddr", "icmp.ListenPacket", "procspawn.Command", "snmppoll.NewClient"},
+	"netops.go": {"net.DialTimeout", "net.LookupAddr", "icmp.ListenPacket", "procspawn.Command", "snmppoll.CollectMetrics", "snmppoll.NewClient"},
 	"arp.go":    {"pcap.OpenLive"},
 	// The upload to the Breeze API, through the heartbeat's client and after the
 	// last proof. It is no probe of the network.
@@ -66,11 +73,16 @@ var allowedOpens = map[string][]string{
 	"../snmppoll/client.go":  {"gosnmp.GoSNMP"},
 	// The session, and the dialers of the binding.
 	"../heartbeat/handlers_network_guarded.go": {"netguard.Begin"},
-	"../netguard/binding.go":                   {"net.Dialer", "net.ListenConfig", "net.Resolver", "net.UDPConn"},
-	"../netguard/hub.go":                       {"netattach.Current"},
-	"../netguard/proof.go":                     {"gatewayproof.Prove"},
-	"../netguard/linger_unix.go":               {"syscall.Linger", "syscall.SOL_SOCKET", "syscall.SO_LINGER", "syscall.SetsockoptLinger"},
-	"../netguard/linger_windows.go":            {"syscall.Handle", "syscall.Linger", "syscall.SOL_SOCKET", "syscall.SO_LINGER", "syscall.SetsockoptLinger"},
+	"../heartbeat/handlers_probe_guarded.go":   {"netguard.Acquire", "netguard.Lease"},
+	// The transport dials through the binding, and the resolver is the binding's.
+	"../heartbeat/monitor_net_bound.go": {"http.Client", "http.Transport", "net.Resolver"},
+	// What the unguarded checks open; see TestGuardedChecksNeverUseTheSystemsNet.
+	"../heartbeat/monitor_net.go":   {"discovery.PingSweep", "http.Client", "http.Transport", "net.DialTimeout", "net.Dialer", "net.LookupIP", "net.Resolver", "snmppoll.CollectMetrics"},
+	"../netguard/binding.go":        {"net.Dialer", "net.ListenConfig", "net.Resolver", "net.UDPConn"},
+	"../netguard/hub.go":            {"netattach.Current"},
+	"../netguard/proof.go":          {"gatewayproof.Prove"},
+	"../netguard/linger_unix.go":    {"syscall.Linger", "syscall.SOL_SOCKET", "syscall.SO_LINGER", "syscall.SetsockoptLinger"},
+	"../netguard/linger_windows.go": {"syscall.Handle", "syscall.Linger", "syscall.SOL_SOCKET", "syscall.SO_LINGER", "syscall.SetsockoptLinger"},
 	// The socket options that bind.
 	"../netbind/bind_darwin.go":  {"import syscall"},
 	"../netbind/bind_linux.go":   {"import syscall"},
@@ -213,33 +225,35 @@ func TestNoSocketOpensOutsideTheSeam(t *testing.T) {
 // and a package it does not know. Each of these is refused in every package.
 func TestSeamGuardSeesOpens(t *testing.T) {
 	for src, want := range map[string]string{
-		`import "net"; func f() { net.Dial("tcp", "x") }`:                                    "net.Dial",
-		`import n "net"; func f() { n.LookupHost("x") }`:                                     "net.LookupHost",
-		`import n "net"; func f() { n.Dial("tcp", "x") }`:                                    "net.Dial",
-		`import "net"; var d = net.Dialer{}`:                                                 "net.Dialer",
-		`import "net"; var c net.ListenConfig`:                                               "net.ListenConfig",
-		`import "net"; func f() { net.DefaultResolver.LookupAddr(nil, "x") }`:                "net.DefaultResolver",
-		`import "net"; func f() { net.ResolveUDPAddr("udp", "x") }`:                          "net.ResolveUDPAddr",
-		`import "net"; func f() { net.SomethingNew() }`:                                      "net.SomethingNew",
-		`import . "net"; func f() { Dial("tcp", "x") }`:                                      "import net",
-		`import "crypto/tls"; func f() { tls.Dial("tcp", "x", nil) }`:                        "import crypto/tls",
-		`import x "crypto/tls"; func f() { x.Dial("tcp", "x", nil) }`:                        "import crypto/tls",
-		`import "net/smtp"; func f() { smtp.Dial("x") }`:                                     "import net/smtp",
-		`import "github.com/breeze-rmm/agent/internal/snmppoll"; var f = snmppoll.NewClient`: "snmppoll.NewClient",
-		`import "net/http"; var c = http.Client{}`:                                           "http.Client",
-		`import "os/exec"; var f = exec.Command`:                                             "exec.Command",
-		`import "os"; var f = os.StartProcess`:                                               "os.StartProcess",
-		`import "syscall"; func f() { syscall.Socket(2, 1, 0) }`:                             "syscall.Socket",
-		`import "golang.org/x/sys/unix"; func f() { unix.Socket(2, 1, 0) }`:                  "import golang.org/x/sys/unix",
-		`import "golang.org/x/sys/windows"; var f = windows.Socket`:                          "import golang.org/x/sys/windows",
-		`import "golang.org/x/net/icmp"; var f = icmp.ListenPacket`:                          "icmp.ListenPacket",
-		`import "github.com/gopacket/gopacket/pcap"; var f = pcap.OpenOffline`:               "pcap.OpenOffline",
-		`import "example.com/unknown"; var f = unknown.F`:                                    "import example.com/unknown",
-		`import _ "example.com/unknown"`:                                                     "import example.com/unknown",
-		`import "C"`:                                                                         "import C",
-		"import _ \"unsafe\"\n//go:linkname dial net.dial\nfunc dial()":                      "import unsafe",
+		`import "net"; func f() { net.Dial("tcp", "x") }`:                                      "net.Dial",
+		`import n "net"; func f() { n.LookupHost("x") }`:                                       "net.LookupHost",
+		`import n "net"; func f() { n.Dial("tcp", "x") }`:                                      "net.Dial",
+		`import "net"; var d = net.Dialer{}`:                                                   "net.Dialer",
+		`import "net"; var c net.ListenConfig`:                                                 "net.ListenConfig",
+		`import "net"; func f() { net.DefaultResolver.LookupAddr(nil, "x") }`:                  "net.DefaultResolver",
+		`import "net"; func f() { net.ResolveUDPAddr("udp", "x") }`:                            "net.ResolveUDPAddr",
+		`import "net"; func f() { net.SomethingNew() }`:                                        "net.SomethingNew",
+		`import . "net"; func f() { Dial("tcp", "x") }`:                                        "import net",
+		`import "crypto/tls"; func f() { tls.Dial("tcp", "x", nil) }`:                          "tls.Dial",
+		`import x "crypto/tls"; func f() { x.Dial("tcp", "x", nil) }`:                          "tls.Dial",
+		`import "net/smtp"; func f() { smtp.Dial("x") }`:                                       "import net/smtp",
+		`import "github.com/breeze-rmm/agent/internal/snmppoll"; var f = snmppoll.NewClient`:   "snmppoll.NewClient",
+		`import "net/http"; var c = http.Client{}`:                                             "http.Client",
+		`import "github.com/breeze-rmm/agent/internal/discovery"; var f = discovery.PingSweep`: "discovery.PingSweep",
+		`import "os/exec"; var f = exec.Command`:                                               "exec.Command",
+		`import "os"; var f = os.StartProcess`:                                                 "os.StartProcess",
+		`import "syscall"; func f() { syscall.Socket(2, 1, 0) }`:                               "syscall.Socket",
+		`import "golang.org/x/sys/unix"; func f() { unix.Socket(2, 1, 0) }`:                    "import golang.org/x/sys/unix",
+		`import "golang.org/x/sys/windows"; var f = windows.Socket`:                            "import golang.org/x/sys/windows",
+		`import "golang.org/x/net/icmp"; var f = icmp.ListenPacket`:                            "icmp.ListenPacket",
+		`import "github.com/gopacket/gopacket/pcap"; var f = pcap.OpenOffline`:                 "pcap.OpenOffline",
+		`import "example.com/unknown"; var f = unknown.F`:                                      "import example.com/unknown",
+		`import _ "example.com/unknown"`:                                                       "import example.com/unknown",
+		`import "C"`:                                                                           "import C",
+		"import _ \"unsafe\"\n//go:linkname dial net.dial\nfunc dial()":                        "import unsafe",
 	} {
-		for _, path := range []string{"probe.go", "../netguard/probe.go", "../netguard/session.go", "../heartbeat/handlers_network_guarded.go"} {
+		for _, path := range []string{"probe.go", "../netguard/probe.go", "../netguard/session.go", "../heartbeat/handlers_network_guarded.go",
+			"../heartbeat/handlers_probe_guarded.go", "../heartbeat/handlers_monitor.go"} {
 			hits := unallowed(t, path, "package p; "+src)
 			if len(hits) == 0 || hits[0].Name != want {
 				t.Errorf("%s: %s: %v, want %s", path, src, hits, want)
@@ -251,10 +265,44 @@ func TestSeamGuardSeesOpens(t *testing.T) {
 	}
 }
 
+// systemNet opens what the system chooses. Only the five unguarded handlers may run a
+// check with it.
+func TestGuardedChecksNeverUseTheSystemsNet(t *testing.T) {
+	unguarded := []string{"handleNetworkDnsCheck", "handleNetworkHttpCheck", "handleNetworkPing", "handleNetworkTcpCheck", "handleSnmpPoll"}
+	var users []string
+	for _, path := range sourceFiles(t, "../heartbeat/*.go") {
+		for _, d := range parseFile(t, path).Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			ofSystemNet := false
+			if fn.Recv != nil {
+				id, isIdent := fn.Recv.List[0].Type.(*ast.Ident)
+				ofSystemNet = isIdent && id.Name == "systemNet"
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok && (id.Name == "unguardedNet" || id.Name == "systemNet") {
+					users = append(users, fn.Name.Name)
+				}
+				return true
+			})
+			// Beside it, monitor_net.go opens nothing.
+			if path == "../heartbeat/monitor_net.go" && !ofSystemNet {
+				t.Errorf("%s has %s, which is not a method of systemNet", path, fn.Name.Name)
+			}
+		}
+	}
+	slices.Sort(users)
+	if !slices.Equal(users, unguarded) {
+		t.Errorf("the system's net is used in %v, want %v", users, unguarded)
+	}
+}
+
 // Within netops.go each open is in one of the openers' own functions, and
 // nothing but the openers variable refers to those.
 func TestSystemOpenersAreReachedOnlyThroughTheVariable(t *testing.T) {
-	private := map[string]bool{"systemDialTCP": true, "systemListenICMP": true, "systemNewSNMPClient": true, "systemLookupAddr": true, "systemNeighbors": true, "scanARPWith": true}
+	private := map[string]bool{"systemDialTCP": true, "systemListenICMP": true, "systemNewSNMPClient": true, "systemCollectSNMP": true, "systemLookupAddr": true, "systemNeighbors": true, "scanARPWith": true}
 	for _, path := range sourceFiles(t, "*.go") {
 		f := parseFile(t, path)
 		for _, d := range f.Decls {

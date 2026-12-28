@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
+import { AuditCorrectionMark, useAuditCorrectionText } from './AuditCorrectionMark';
 import { AuditResultChip } from './AuditResultChip';
 import {
   appendFilterParams,
@@ -98,6 +99,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const { can } = usePermissions();
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
+  const correctionText = useAuditCorrectionText();
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
   // Newest first is the order of the whole trail. The page holds one part of it,
   // so an order by another column would sort that part only and is not offered.
@@ -114,6 +116,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const [totalCount, setTotalCount] = useState(0);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
+  // Counts what the detail view was asked to show, so a late answer cannot replace a newer choice.
+  const latestSelection = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
   const [showFilters, setShowFilters] = useState(false);
@@ -221,6 +225,32 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const handleLastSevenDays = () => {
     const rest = activeFilters ?? { actions: [], resources: [], search: '' };
     handleApplyFilters({ ...rest, datePreset: '7d', startDate: undefined, endDate: undefined });
+  };
+
+  const selectEntry = (entry: AuditLogEntry | null) => {
+    latestSelection.current += 1;
+    setSelectedEntry(entry);
+  };
+
+  /** Shows the entry that the open one corrects, or that corrects it. It can be on another page. */
+  const openLinkedEntry = async (id: string) => {
+    const onPage = entries.find(entry => entry.id === id);
+    if (onPage) return selectEntry(onPage);
+
+    const selection = ++latestSelection.current;
+    const outdated = () => selection !== latestSelection.current;
+    try {
+      const response = await fetchWithAuth(`/audit-logs/logs/${encodeURIComponent(id)}`, { orgIdOverride: orgId });
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return;
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const linked = normalizeAuditEntry(await response.json());
+      if (!outdated()) selectEntry(linked);
+    } catch {
+      if (!outdated()) showToast({ type: 'error', message: stableT('audit.correction.loadFailed') });
+    }
   };
 
   const toggleExpanded = (id: string) => {
@@ -498,6 +528,13 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                           <ShieldCheck className="h-3.5 w-3.5" />
                           {formatAuditAction(entry.action)}
                         </span>
+                        {entry.correction && (
+                          <AuditCorrectionMark
+                            outcome={entry.correction.outcome}
+                            sentence={correctionText.sentence(entry.correction)}
+                            className="mt-1"
+                          />
+                        )}
                       </td>
                       <td className="px-4 py-4 text-sm">
                         <AuditResultChip result={entry.result} />
@@ -519,7 +556,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                           </p>
                           <button
                             type="button"
-                            onClick={() => setSelectedEntry(entry)}
+                            onClick={() => selectEntry(entry)}
                             className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                           >
                             <Eye className="h-3.5 w-3.5" />
@@ -573,7 +610,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                               )}
                               <button
                                 type="button"
-                                onClick={() => setSelectedEntry(entry)}
+                                onClick={() => selectEntry(entry)}
                                 className="mt-2 text-xs font-semibold text-primary hover:underline"
                               >
                                 {t('audit.auditLogViewer.expanded.reviewFullSnapshot')}
@@ -673,7 +710,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         <AuditLogDetail
           entry={selectedEntry}
           isOpen={Boolean(selectedEntry)}
-          onClose={() => setSelectedEntry(null)}
+          onClose={() => selectEntry(null)}
+          onOpenEntry={(id) => void openLinkedEntry(id)}
         />
       )}
     </div>

@@ -142,7 +142,7 @@
         "alsoNotified": "Também notificados:",
         "removeChannel": "Parar de notificar {{name}}"
       },
-      "meaning": "Só conta como falha uma ação que não pode ser iniciada ou enviada; uma ação ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma ação faz depois no dispositivo não interrompe nada e não notifica ninguém."
+      "meaning": "Só conta como falha uma ação que não pode ser iniciada ou enviada; uma ação ignorada por causa de um dispositivo offline (com a opção Ignorar), de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma ação faz depois no dispositivo não interrompe nada e não notifica ninguém. Quando um dispositivo offline é deixado de fora com a opção Ignorar, as ações restantes só são executadas nesse dispositivo com Continuar."
     },
     "actions": {
       "saveAutomation": "Salvar job",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "O trabalho na fila aguarda o dispositivo e é executado na próxima conexão, ou expira após 7 dias. Ignorar faz a etapa falhar imediatamente."
+      "whenOffline": "O trabalho na fila aguarda o dispositivo e é executado na próxima conexão, ou expira após 7 dias. Ignorar deixa o dispositivo de fora: a etapa é registrada como ignorada, não como falha. Com Interromper execução ou Parar e notificar, as ações seguintes também são ignoradas nesse dispositivo; com Continuar, elas ainda são executadas."
     },
     "placeholders": {
       "name": "Verificação diária de manutenção",
@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "“{{name}}” ativado",
       "disabled": "“{{name}}” desativado",
-      "deleted": "“{{name}}” excluído"
+      "deleted": "“{{name}}” excluído",
+      "deletedWithFlow_one": "“{{name}}” excluído. O fluxo de onde o job foi movido de volta está desativado.",
+      "deletedWithFlow_other": "“{{name}}” excluído. Os {{count}} fluxos de onde o job foi movido de volta estão desativados."
     }
   },
   "executionDetails": {
@@ -1084,6 +1086,16 @@
       "docsLink": "Documentação de campos personalizados"
     }
   },
+  "scriptFilters": {
+    "category": "Detalhes do script",
+    "search": "Pesquisar scripts",
+    "builtIn": "Scripts integrados",
+    "unknownOrganization": "Organização desconhecida",
+    "includesNeverRun": "Inclui scripts que nunca foram executados",
+    "orNever": "{{condition}}, ou nunca",
+    "wholeMonths": "Para meses, use apenas números inteiros",
+    "notHere": "A lista de scripts não pode ser filtrada por isto"
+  },
   "scriptList": {
     "never": "Nunca",
     "relativeTime": {
@@ -1092,11 +1104,9 @@
       "hoursAgo": "há {{count}} h",
       "daysAgo": "há {{count}} d"
     },
-    "searchPlaceholder": "Pesquisar scripts...",
     "filters": {
       "allCategories": "Todas as categorias",
-      "allLanguages": "Todas as linguagens",
-      "allOs": "Todos os SOs"
+      "allLanguages": "Todas as linguagens"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1115,7 +1125,6 @@
       "os": "SO",
       "lastRun": "Última execução"
     },
-    "empty": "Nenhum script encontrado. Tente ajustar a busca ou os filtros.",
     "actions": {
       "duplicateTitle": "Duplicar script"
     },
@@ -1387,8 +1396,7 @@
     "provenanceTitle": "Procedência",
     "reviewSummary": "Resumo da revisão",
     "approvedBy": "Aprovado por",
-    "evidenceErased": "Evidência da revisão apagada",
-    "allOrigins": "Todas as origens"
+    "evidenceErased": "Evidência da revisão apagada"
   },
   "scriptProposalDetail": {
     "loading": "Carregando…",

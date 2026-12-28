@@ -81,6 +81,7 @@
     "loading": "Chargement des billets...",
     "loadFailed": "Les billets n’ont pas été chargés.",
     "empty": "Aucun billet pour cet appareil.",
+    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
     "status": {
       "new": "Nouveau",
       "open": "Ouvert",
@@ -588,9 +589,6 @@
     "importedOnly": "Importés seulement"
   },
   "ticketWorkbench": {
-    "notFound": "Billet non trouvé. Il se peut qu’il ait été supprimé, ou que vous n’y ayez peut-être pas accès.",
-    "loadFailed": "Impossible de charger le billet.",
-    "backToQueue": "Retour à la file d’attente",
     "ticketSubject": "Sujet du billet",
     "subjectEditButton": "Modifier le sujet",
     "openFullPage": "Ouvrir la page entière",
@@ -1107,6 +1105,16 @@
       "LINK_GONE": "Ce lien a déjà été supprimé."
     }
   },
+  "ticketRecord": {
+    "object": "billet",
+    "heading": "Billet {{number}}",
+    "message": "Billet {{number}} : {{message}}",
+    "errorTitle": "Impossible de lire le billet",
+    "notFoundDetail": "Il a peut-être été supprimé, ou vous n’y avez pas accès.",
+    "backToQueue": "Retour à la file d’attente",
+    "number": "Numéro",
+    "requester": "Demandeur"
+  },
   "ticketFocus": {
     "navLabel": "Navigation entre billets",
     "backTo": "Retour à {{tab}}",
@@ -1115,7 +1123,6 @@
     "next": "Billet suivant",
     "firstOnPage": "C’est le premier billet de cette page",
     "lastOnPage": "C’est le dernier billet de cette page",
-    "more": "Plus d'actions",
     "sections": "Sections du billet",
     "tabs": {
       "conversation": "Échanges",

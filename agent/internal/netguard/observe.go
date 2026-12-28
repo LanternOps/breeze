@@ -10,6 +10,8 @@ import (
 type Observer struct {
 	// Report: the system reported change n at this time.
 	Report func(n uint64, at time.Time)
+	// Proof: the gateway was asked at this time; ok: it answered. nil: not told.
+	Proof func(at time.Time, ok bool)
 	// Hold: no sender could go on between from and to, because of a report or
 	// else because the last proof was too old. ok: the gateway answered again.
 	Hold func(from, to time.Time, reported, ok bool)

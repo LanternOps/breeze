@@ -60,7 +60,8 @@ const BASE_CONFIG = {
   builderType: 'template',
   dataSource: 'alerts',
   columns: ['severity', 'title', 'createdAt'],
-  filterConditions: [{ id: 'filter-a1', logic: 'and', field: 'severity', operator: 'is', value: 'critical' }],
+  filterConditions: [{ id: 'filter-a1', logic: 'and', field: 'severity', operator: 'is', value: '' }],
+  filters: { severity: ['critical'] },
   schedule: { time: '08:00', day: 'monday' },
   exportFormats: ['pdf'],
 };
@@ -68,7 +69,8 @@ const BASE_CONFIG = {
 const TWIN_CONFIG = {
   exportFormats: ['pdf'],
   schedule: { day: 'Monday', time: '8:00' },
-  filterConditions: [{ value: 'critical', operator: 'is', field: 'severity', logic: 'and', id: 'filter-zz' }],
+  filterConditions: [{ value: '', operator: 'is', field: 'severity', logic: 'and', id: 'filter-zz' }],
+  filters: { severity: ['critical'] },
   columns: ['severity', 'title', 'createdAt'],
   dataSource: 'alerts',
   builderType: 'template',
@@ -159,7 +161,8 @@ async function seedEvidence(orgId: string, deliverableId: string, reportId: stri
  * evidence) and rA2 (older duplicate, linked by dA2, contact bob, CC cc, 1 run,
  * evidence). Bravo Law (B): rB1 (twin config, CC upper-case, contact cara, 1 run)
  * plus a portal row, a site-restricted row and a site-filtered row that must
- * never be touched. Churned Co (C, suspended): a matching row. One-time row in A.
+ * never be touched, and a row with a rule nobody ever applied (rRuled).
+ * Churned Co (C, suspended): a matching row. One-time row in A.
  */
 async function seedGroup(f: Fixture) {
   const u = f.admin.id;
@@ -180,8 +183,9 @@ async function seedGroup(f: Fixture) {
     executionScopeSiteIds: [f.siteB.id],
     executionScopeFingerprint: siteScopeFingerprint({ version: 1, kind: 'restricted', orgId: f.orgB.id, siteIds: [f.siteB.id] }),
   });
-  const rSites = await seedReport(f.orgA.id, u, { config: { ...BASE_CONFIG, filters: { siteIds: [randomUUID()] } } });
+  const rSites = await seedReport(f.orgA.id, u, { config: { ...BASE_CONFIG, filters: { ...BASE_CONFIG.filters, siteIds: [randomUUID()] } } });
   const rOneTime = await seedReport(f.orgA.id, u, { schedule: 'one_time' });
+  const rRuled = await seedReport(f.orgB.id, u, { config: { ...BASE_CONFIG, dataSource: { type: 'alerts', severity: 'high' } } });
 
   const ann = await seedContact(f.orgA.id, 'ann@acme.test');
   const bob = await seedContact(f.orgA.id, 'bob@acme.test');
@@ -199,7 +203,7 @@ async function seedGroup(f: Fixture) {
   const evA1 = await seedEvidence(f.orgA.id, dA1, rA1, runA1a);
   const evA2 = await seedEvidence(f.orgA.id, dA2, rA2, runA2);
 
-  return { rA1, rA2, rB1, rC1, rPortal, rRestricted, rSites, rOneTime, ann, bob, cara, dA1, dA2, evA1, evA2, runA2 };
+  return { rA1, rA2, rB1, rC1, rPortal, rRestricted, rSites, rOneTime, rRuled, ann, bob, cara, dA1, dA2, evA1, evA2, runA2 };
 }
 
 function asAdmin<T>(f: Fixture, fn: (tx: Tx) => Promise<T>, extraOrgIds: string[] = []): Promise<T> {
@@ -259,7 +263,7 @@ describe('Combine service on real Postgres (series W04)', () => {
     expect(group!.sharedCc).toEqual(['cc@msp.test']);
     expect(group!.conflictingCc).toEqual([{ email: 'extra@msp.test', reportIds: [s.rA1] }]);
     const listed = group!.orgs.flatMap((o) => o.rows.map((r) => r.reportId));
-    for (const excluded of [s.rC1, s.rPortal, s.rRestricted, s.rSites, s.rOneTime]) {
+    for (const excluded of [s.rC1, s.rPortal, s.rRestricted, s.rSites, s.rOneTime, s.rRuled]) {
       expect(listed).not.toContain(excluded);
     }
   });
@@ -315,13 +319,38 @@ describe('Combine service on real Postgres (series W04)', () => {
     expect(new Set(recipients.map((r) => r.mode))).toEqual(new Set(['add']));
 
     // Review Focus #2 and the rest of the exclusion list: untouched.
-    for (const id of [s.rC1, s.rPortal, s.rRestricted, s.rSites, s.rOneTime]) {
+    for (const id of [s.rC1, s.rPortal, s.rRestricted, s.rSites, s.rOneTime, s.rRuled]) {
       expect(await reportRow(id)).toMatchObject({ seriesId: null, archivedAt: null });
     }
     // 'selected' mode sends nothing new: no child in Delta Clinic.
     const deltaChildren = await getTestDb().select().from(reports)
       .where(and(eq(reports.orgId, f.orgD.id), isNotNull(reports.seriesId)));
     expect(deltaChildren).toHaveLength(0);
+  });
+
+  runDb("reports with the same filter of their own combine, and every child holds it", async () => {
+    const f = await seedFixture();
+    const selection = {
+      version: 1,
+      filter: { operator: 'AND', conditions: [{ field: 'severity', operator: 'equals', value: 'critical' }] },
+      columns: ['title', 'severity'],
+    };
+    const schedule = { time: '08:00', day: 'monday' };
+    const inA = await seedReport(f.orgA.id, f.admin.id, { config: { schedule, selection } });
+    // Saved by the old builder first: its dead keys do not split the group.
+    const inB = await seedReport(f.orgB.id, f.admin.id, { config: { ...BASE_CONFIG, filters: undefined, builderType: undefined, schedule, selection } });
+    const otherOrder = await seedReport(f.orgD.id, f.admin.id, { config: { schedule, selection: { ...selection, columns: ['severity', 'title'] } } });
+
+    const input = await inputFor(f, { ccResolution: { include: [], drop: [] } });
+    expect([...input.reportIds].sort()).toEqual([inA, inB].sort());
+    const result = await asAdmin(f, (tx) => combineIntoSeries(input, adminAuth(f), tx));
+
+    for (const id of [inA, inB]) {
+      const child = await reportRow(id);
+      expect(child).toMatchObject({ seriesId: result.seriesId, seriesRevision: 1, archivedAt: null });
+      expect((child.config as Record<string, unknown>).selection).toEqual(selection);
+    }
+    expect(await reportRow(otherOrder)).toMatchObject({ seriesId: null, archivedAt: null });
   });
 
   runDb("'all' mode: no target rows, the new org gets a child with no customer recipients", async () => {

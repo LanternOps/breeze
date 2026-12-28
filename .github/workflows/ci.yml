@@ -354,6 +354,7 @@ jobs:
 
       - name: Guard guided setup behavior
         run: |
+          bash scripts/check-guided-setup-compose-files.sh
           bash scripts/check-guided-setup-compose-rewrites.sh
           bash scripts/check-guided-setup-default-project.sh
           bash scripts/check-selfhost-db-urls.sh
@@ -445,6 +446,12 @@ jobs:
       # Caddyfile (#11647); keep it able to parse the current repo file.
       - name: Test Caddy route parity checker
         run: node --test --test-timeout=300000 scripts/prod/caddy-route-parity.test.mjs
+        timeout-minutes: 10
+
+      # Operators run this script against production to roll the API processes
+      # of a multi-API stack (#14774). The test runs it against a fake docker.
+      - name: Test multi-API roll script
+        run: node --test --test-timeout=300000 scripts/prod/multi-api-roll.test.mjs
         timeout-minutes: 10
 
       - name: Test mobile native CI contract
@@ -2673,6 +2680,22 @@ jobs:
           grep -q '^--- PASS: TestNetns' "$RUNNER_TEMP/guard-root.log"
           grep -q '^--- PASS: TestBoundOpeners_ListenICMPUsesBinding' "$RUNNER_TEMP/guard-root.log"
 
+      # The system's own links on the way to a file, and the owner and set-ID
+      # bit of a restored file. Only root can set either up, so the step above
+      # does not reach them. The count fails the step if a test does not run.
+      - name: Run file place tests that need root (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -o pipefail
+          go test -c -o "$RUNNER_TEMP/tools.test" ./internal/remote/tools
+          go test -c -o "$RUNNER_TEMP/security.test" ./internal/security
+          sudo "$RUNNER_TEMP/tools.test" -test.run '^TestFolderPlainFollowsOnlyTheSystemsOwnLink$' -test.v 2>&1 | tee "$RUNNER_TEMP/place-root.log"
+          sudo "$RUNNER_TEMP/security.test" -test.run '^TestFilePlaceRestoreAsRootGivesOwnerAndSetIDBack$' -test.v 2>&1 | tee -a "$RUNNER_TEMP/place-root.log"
+          passes="$(grep -c '^--- PASS: Test' "$RUNNER_TEMP/place-root.log" || true)"
+          [ "$passes" -eq 2 ] || { echo "expected 2 passes, got $passes: a test was skipped, renamed or removed"; exit 1; }
+
       # Two users of the store need its fault points as well: the agent's intake
       # (a full disk, a hanging fsync, every step failing) and the simulator's
       # model, which is compared with the real store flush by flush.
@@ -2996,11 +3019,14 @@ jobs:
       # Windows half of binding a socket to an interface (IP_UNICAST_IF), and the
       # Windows readers behind the guarded scan. No cgo, no remote/desktop.
       # ./internal/discovery: the scan itself, with the openers a test replaces.
+      #
+      # ./internal/collectors/hwhealth finds and starts vendor tools. Which folders it
+      # accepts is decided by Windows permissions, so those tests run only here. No cgo.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach ./internal/gatewayproof ./internal/netbind ./internal/netguard ./internal/discovery
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/collectors/hwhealth ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach ./internal/gatewayproof ./internal/netbind ./internal/netguard ./internal/discovery
 
       # See the same step in test-agent: these tests exist only under the tag.
       - name: Run Windows command store fault-point tests (must not skip)
@@ -3539,23 +3565,43 @@ jobs:
 
       # File copy and move across junctions and 8.3 short names: a folder must
       # not be copied into itself through a junction, and a short name must not
-      # replace another file. They run by name for the same reason as the step
-      # above, which also switches short names on for the temp volume. The tests
-      # skip where no junction can be made; here one can, so a skip fails.
+      # replace another file. TestFolderPlain opens the folder of a file with no
+      # link or junction on the way, which quarantine and restore use. They run
+      # by name for the same reason as the step above, which also switches short
+      # names on for the temp volume. The tests skip where no junction can be
+      # made; here one can, so a skip fails.
       - name: Run Windows folder copy tests (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/remote/tools -run '^TestFolder(Junction|ShortName)' -v 2>&1
+          $out = go test ./internal/remote/tools -run '^TestFolder(Junction|ShortName|Plain)' -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the folder copy tests SKIPPED" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 5) { throw "expected exactly 5 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 17) { throw "expected exactly 17 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # Quarantine, remove and restore of a threat's file: nothing is
+      # overwritten, and on Windows no link is followed. These run by name; the
+      # other tests of internal/security run in the Linux job.
+      - name: Run Windows quarantine place tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/security -run '^TestFilePlace' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the quarantine place tests SKIPPED" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 21) { throw "expected exactly 21 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # sd_windows.go/winpriv_windows.go are the HiveNightmare-class fix
       # (CVE-2021-36934) this wave depends on: a rebuilt C:\ with no
@@ -3858,23 +3904,51 @@ jobs:
 
       # Junctions backed up as links and recreated on restore (#7325). These
       # plant real junctions with `mklink /J` and restore one to another
-      # location; the rest of the junction logic is covered by the portable
-      # tests in test-agent. internal/backup is excluded from the bare package
-      # list above, so name the tests and assert they PASSED.
+      # location. The RestoreLinks tests restore content that was backed up
+      # through a junction or link beside the link itself, and check that
+      # nothing is written through a junction already in the target. The
+      # LinkedRoot tests select a link itself, or a folder where a volume is
+      # mounted, and read the job's note. The rest
+      # of the junction logic is covered by the portable tests in test-agent.
+      # internal/backup is excluded from the bare package list above, so name
+      # the tests and assert they PASSED.
       - name: Run Windows junction backup/restore tests (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/backup -run '^Test(PlatformSkippedReparsePoint_ClassifiesRealJunction|CollectBackupFiles_JunctionCapturedNotTraversed|Junction_BackupRestoreRoundTripOnWindows)$' -v 2>&1
+          $out = go test ./internal/backup -run '^Test(PlatformSkippedReparsePoint_ClassifiesRealJunction|CollectBackupFiles_JunctionCapturedNotTraversed|Junction_BackupRestoreRoundTripOnWindows|RestoreLinks_ContentBehindLinksOnWindows|RestoreLinks_NeverWritesThroughAnExistingJunctionOnWindows|LinkedRoot(IsReported|IsNotFollowed|sMakeOneNote|LeadsNowhere|FolderSelectedInAnotherCase|InParts|Junction|JunctionAlone|MountedVolume|FolderOnAMountedVolume|AtAReparsePoint|sLookOnceAtEachPath|sStopWithTheRun)|MountedRootsMakeANoteOfTheirOwn|DriveNote)$' -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the junction tests SKIPPED - junction capture/restore has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 3) { throw "expected exactly 3 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 20) { throw "expected exactly 20 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # Two source names that are one place in the target: the restore keeps the
+      # first file and reports the other. One test backs up a folder made
+      # case-sensitive with fsutil, one meets a file through its 8.3 name, so
+      # those names are switched on first. A folder that cannot be made
+      # case-sensitive fails its tests. internal/backup is excluded from the
+      # bare package list above, so select the tests by their prefix and assert
+      # that all PASSED.
+      - name: Run Windows restore tests for names that clash (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          fsutil 8dot3name set (Split-Path -Qualifier $env:TEMP) 0 | Out-Null
+          $out = go test ./internal/backup -run '^TestRestorePlaces_' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the tests for names that clash SKIPPED - they have no live coverage here" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 39) { throw "expected exactly 39 top-level PASS lines, got $passes - a TestRestorePlaces_ test was renamed, removed, or added without updating this count" }
 
       # WOF-compressed files and cloud placeholders (#7326). These compress a
       # real file with `compact /exe`, register a throwaway Cloud Files sync
@@ -4173,14 +4247,22 @@ jobs:
   # concurrency logic under test is platform-independent. Windows-only
   # concurrency is covered by the agent's own windows race jobs.
   test-agent-race:
-    name: Test Agent (race)
+    name: Test Agent (race, shard ${{ matrix.shard }}/2)
     runs-on: macos-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
-    # Room for a whole-run retry (W1, #10744). "go test -race" first attempts took
-    # 23.2 and 27.6 min on 2026-12-16 (16.5 median / 19.2 max in late October;
-    # macOS runners vary ~2×), and the 45-min budget refused both retries.
-    # 2 × 27.6 = 55.2, so a 60-min budget fits one (first attempt up to 30 min).
+    # Two shards, so that a whole-shard retry fits (#15190): as one job the run
+    # had grown to 27-35 min, more than half of the 60-min retry budget.
+    strategy:
+      fail-fast: false # A red shard must not hide the result of the other.
+      matrix:
+        # `first`: slow packages to start first, so that they overlap the rest.
+        include:
+          - shard: 1
+            first: ./internal/heartbeat ./internal/backup
+          - shard: 2
+            first: ./internal/yarascan/...
+    # Room for a whole-shard retry (W1, #10744); macOS runners vary ~2×.
     # retry-shard's --budget-minutes is this minus a 5-min setup allowance.
     timeout-minutes: 65
     # The flaky ledger is read from the BASE commit, never the PR head
@@ -4225,19 +4307,38 @@ jobs:
         working-directory: agent
         run: go mod download
 
-      # Start the two slow yarascan packages early so they overlap other tests.
-      # Go runs each package once per attempt, even when both patterns match.
-      - name: go test -race ./...
+      # Shard 1 takes what matches SHARD_1 (about half of the test time), shard 2
+      # takes everything else, so a new package is always in exactly one of them.
+      - name: Choose the packages of this shard
+        working-directory: agent
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+          SHARD: ${{ matrix.shard }}
+          SHARD_1: '/(internal/backup|internal/heartbeat|cmd/breeze-backup)(/|$)'
+        run: |
+          all="$(go list ./...)"
+          case "${SHARD}" in
+            1) packages="$(grep -E "${SHARD_1}" <<< "${all}")" ;;
+            2) packages="$(grep -vE "${SHARD_1}" <<< "${all}")" ;;
+          esac
+          echo "${packages}"
+          # go test without a package would test the current directory only.
+          [ -n "${packages}" ]
+          echo "RACE_PACKAGES=${packages//$'\n'/ }" >> "${GITHUB_ENV}"
+
+      # Go runs each package once per attempt, even when it is named twice.
+      - name: go test -race
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 60 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 20m ${{ matrix.first }} ${RACE_PACKAGES}
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: flake-report-agent-race
+          name: flake-report-agent-race-${{ matrix.shard }}
           path: flake-report-*.json
           if-no-files-found: ignore
           retention-days: 14

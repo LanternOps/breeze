@@ -264,7 +264,7 @@ describe('TemplatesTab', () => {
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', message: 'Multi-factor authentication is required' })
+        expect.objectContaining({ type: 'error', message: 'Multi-factor authentication is required. Sign out and sign in again with your second factor.' })
       )
     );
     expect(showToast).toHaveBeenCalledTimes(1);

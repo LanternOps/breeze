@@ -14,7 +14,7 @@ import { lockSitesForNetworkGate } from './siteLock';
 export type LockedProfileForSave = {
   id: string; orgId: string; siteId: string; networkId: string | null; snmpGrantMode: 'unrestricted' | 'bound';
   subnets: string[] | null; excludeIps: string[] | null; snmpCommunities: string[] | null; snmpCredentials: unknown;
-  deepScan: boolean | null; pinnedDeviceId: string | null; updatedAt: Date;
+  deepScan: boolean | null; pinnedDeviceId: string | null; schedule: unknown; enabled: boolean; updatedAt: Date;
 };
 
 /**
@@ -40,6 +40,8 @@ export async function lockProfileForSave(input: {
       snmpCredentials: discoveryProfiles.snmpCredentials,
       deepScan: discoveryProfiles.deepScan,
       pinnedDeviceId: discoveryProfiles.pinnedDeviceId,
+      schedule: discoveryProfiles.schedule,
+      enabled: discoveryProfiles.enabled,
       updatedAt: discoveryProfiles.updatedAt,
     })
     .from(discoveryProfiles)

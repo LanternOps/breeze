@@ -85,6 +85,7 @@
     "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
     "openInApprovals": "Open in Approvals",
     "codeRejected": "That code was not accepted. Each code works once, so wait for the next code from your authenticator app and try again.",
+    "partnerApproverRequired": "This action is the partner's own, so someone at the partner needs to approve it, not the organization it concerns.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
     "noApproverDevice": "Approving your own request requires Touch ID / Windows Hello.",
     "freshFactorRequired": "This check needs a fresh passkey confirmation (Touch ID, Windows Hello or a hardware key) made for this approval. Try again.",
@@ -183,7 +184,9 @@
       "session": "Direct session",
       "sessionHint": "Work on this yourself. Breeze AI acts in this chat and asks here for any approval it needs.",
       "wispHint": "Your standing assistant. Wisp hands longer jobs to specialists and reports back."
-    }
+    },
+    "listTruncated": "Only your {{count}} newest conversations are read here. Search to find older ones.",
+    "searchTruncated": "There may be more matches. Type more to narrow the search."
   },
   "aiConversationMove": {
     "openInAssistant": "Open in Breeze AI",
@@ -548,11 +551,26 @@
       "autoDraft": "Couldn't auto-draft from this conversation — you can fill in the ticket manually.",
       "createTicket": "Could not create the ticket.",
       "restore": "This conversation could not be loaded.",
-      "restoreHint": "Its messages are still saved. Try again to read them."
+      "restoreHint": "Its messages are still saved. Try again to read them.",
+      "rename": "Failed to rename chat",
+      "start": "Failed to create session",
+      "send": "Failed to send message",
+      "abortPlan": "Failed to abort plan",
+      "pause": "Failed to pause AI",
+      "interrupt": "Could not interrupt the response",
+      "flag": "Failed to flag session",
+      "unflag": "Failed to unflag session"
     },
     "createTicket": "Create Ticket",
     "dismiss": "Dismiss",
-    "conversation": "Conversation"
+    "conversation": "Conversation",
+    "sessionClosed": "The conversation in this tab has been closed. Your next message starts a new one.",
+    "openTicket": "Open ticket",
+    "ticketCreated": "Ticket {{number}} created",
+    "ticketCreatedResolved": "Ticket {{number}} created and resolved",
+    "ticketNotResolved": "Ticket created, but it could not be resolved automatically — please resolve it manually.",
+    "ticketTimeNotLogged": "Ticket created, but the time entry could not be logged.",
+    "newChat": "New Chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

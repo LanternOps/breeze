@@ -9,6 +9,7 @@ export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { refusedJobFilterMessage } from '../filters/refusedTargetFilter';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
@@ -27,6 +28,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { readWholeList } from '@/lib/readWholeList';
 import { wasNeverSent } from '@/lib/neverSent';
 import { ErrorState, LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { TabIntro } from '../shared/TabIntro';
 import { JOBS_CHANGED_EVENT } from './AutomationsTabStrip';
 
 type ModalMode = 'closed' | 'delete' | 'history' | 'run';
@@ -386,7 +388,7 @@ export default function AutomationsPage() {
           ? t('automationsPage.toast.enabled', { name: automation.name })
           : t('automationsPage.toast.disabled', { name: automation.name }),
         onUnauthorized: handleSessionExpired,
-        friendly: conversionErrorMessage,
+        friendly: (code, _message, body) => refusedJobFilterMessage(code, body) ?? conversionErrorMessage(code),
       });
       setAutomations(prev =>
         prev.map(a => (a.id === automation.id ? { ...a, enabled } : a))
@@ -420,13 +422,16 @@ export default function AutomationsPage() {
 
     setSubmitting(true);
     try {
-      await runAction({
+      await runAction<{ disabledFlows?: { id: string }[] }>({
         request: () =>
           fetchWithAuth(`/automations/${selectedAutomation.id}`, {
             method: 'DELETE'
           }),
         errorFallback: t('automationsPage.errors.delete'),
-        successMessage: t('automationsPage.toast.deleted', { name: selectedAutomation.name }),
+        // A job that was moved back from Flows takes its flow off with it.
+        successMessage: ({ disabledFlows }) => disabledFlows?.length
+          ? t('automationsPage.toast.deletedWithFlow', { name: selectedAutomation.name, count: disabledFlows.length })
+          : t('automationsPage.toast.deleted', { name: selectedAutomation.name }),
         onUnauthorized: handleSessionExpired,
         friendly: conversionErrorMessage,
       });
@@ -501,7 +506,6 @@ export default function AutomationsPage() {
   if (error && automations.length === 0) {
     return (
       <StateRegion label={t('automationsPage.title')} className="space-y-6">
-        <h1 className="text-xl font-semibold tracking-tight">{t('automationsPage.title')}</h1>
         <LoadErrorState
           error={error.kind === 'forbidden' ? error : { ...error, message: undefined }}
           title={t('automationsPage.errors.fetch')}
@@ -514,13 +518,9 @@ export default function AutomationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('automationsPage.title')}</h1>
-          <p className="text-muted-foreground">{t('automationsPage.description')}</p>
-        </div>
-        {/* #12310: always the Job form. A flow can only be drafted in AI chat, so
-            sending "New job" to Flows left people with nowhere to create one. */}
+      <TabIntro actions={(
+        /* #12310: always the Job form. A flow can only be drafted in AI chat, so
+            sending "New job" to Flows left people with nowhere to create one. */
         <a
           href="/jobs/new"
           data-testid="automations-new"
@@ -529,7 +529,9 @@ export default function AutomationsPage() {
           <Plus className="h-4 w-4" />
           {t('automationsPage.actions.new')}
         </a>
-      </div>
+      )}>
+        {t('automationsPage.description')}
+      </TabIntro>
 
       {flowsOn && (
         <JobsMigrationBanner

@@ -118,12 +118,21 @@ func routePrefix(m *route.RouteMessage) (netip.Prefix, error) {
 	}
 	return netip.PrefixFrom(ip, bits).Masked(), nil
 }
+
+// isPerHostRoute reports a route that macOS made by itself for one remote host:
+// cloned from the route that covers the host when a connection starts, or learned
+// from a redirect. It is a trace of traffic, not configuration, so it stays on the
+// device. The API applies the same rule to reports of older agents
+// (apps/api/src/services/topology/perHostRows.ts).
+func isPerHostRoute(flags int) bool {
+	return flags&syscall.RTF_HOST != 0 && flags&(syscall.RTF_WASCLONED|syscall.RTF_DYNAMIC) != 0
+}
 func parseDarwinRoutes(messages []route.Message, keys map[int]string) ([]RouteRow, error) {
 	rows := []RouteRow{}
 	var failures []error
 	for _, message := range messages {
 		m, ok := message.(*route.RouteMessage)
-		if !ok || m.Flags&syscall.RTF_LLINFO != 0 {
+		if !ok || m.Flags&syscall.RTF_LLINFO != 0 || isPerHostRoute(m.Flags) {
 			continue
 		}
 		prefix, e := routePrefix(m)

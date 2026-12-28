@@ -34695,10 +34695,22 @@
   height: 3.5rem !important;
 }
 
-/* Sidebar nav rows: px-3 py-2 → px-2 py-1.5 */
-[data-density='compact'] .sidebar-nav a:not([data-document-root], [data-document-root] *) {
+/* Menu rows: links and area headers together, so the rows keep one rhythm.
+   The brand band follows the header, whose bottom line it continues. */
+[data-density='compact'] [data-nav-row='main']:not([data-document-root], [data-document-root] *) {
   padding-top: 0.375rem !important;
   padding-bottom: 0.375rem !important;
+}
+[data-density='compact'] [data-nav-row='page']:not([data-document-root], [data-document-root] *) {
+  padding-top: 0.1875rem !important;
+  padding-bottom: 0.1875rem !important;
+}
+[data-density='compact'] [data-nav-row='recent']:not([data-document-root], [data-document-root] *) {
+  padding-top: 0.125rem !important;
+  padding-bottom: 0.125rem !important;
+}
+[data-density='compact'] [data-nav-brand]:not([data-document-root], [data-document-root] *) {
+  height: 3.5rem !important;
 }
 
 /* Dense -------------------------------------------------------------------- */
@@ -34757,9 +34769,20 @@
   height: 3rem !important;
 }
 
-[data-density='dense'] .sidebar-nav a:not([data-document-root], [data-document-root] *) {
+[data-density='dense'] [data-nav-row='main']:not([data-document-root], [data-document-root] *) {
   padding-top: 0.25rem !important;
   padding-bottom: 0.25rem !important;
+}
+[data-density='dense'] [data-nav-row='page']:not([data-document-root], [data-document-root] *) {
+  padding-top: 0.125rem !important;
+  padding-bottom: 0.125rem !important;
+}
+[data-density='dense'] [data-nav-row='recent']:not([data-document-root], [data-document-root] *) {
+  padding-top: 0.0625rem !important;
+  padding-bottom: 0.0625rem !important;
+}
+[data-density='dense'] [data-nav-brand]:not([data-document-root], [data-document-root] *) {
+  height: 3rem !important;
 }
 
 /* Toast bottom anchor (#2151). ToastContainer reads --breeze-toast-bottom; a

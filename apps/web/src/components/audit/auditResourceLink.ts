@@ -31,9 +31,25 @@ function idIsNotTheSubject({ action, details }: { action: string; details?: stri
 }
 
 /**
+ * The organization of these entries was merged into another one or erased, and
+ * its page answers "not found". `requested` is the only one of a merge that the
+ * surviving organization keeps; the server writes it when the merge starts. A
+ * failed merge (`org.merge.failed`, `unfenced_by_sweeper`) leaves the organization.
+ */
+const ORGANIZATION_IS_GONE: ReadonlySet<string> = new Set([
+  'org.merge.requested',
+  'org.merge.completed',
+  'org.merge.erasure_enqueued',
+  'org.merge.stamped_by_sweeper',
+  'org.merge.shell_stamp_failed',
+  'tenant.erasure.completed',
+  'tenant.erasure.deferred_evidence_hold',
+]);
+
+/**
  * The page of an entry's resource, or null when there is nothing to open: the
  * type has no page, the entry carries no id or is about several things, the
- * entry is about its removal, or the person may not open it.
+ * entry is about its removal or its merge into another one, or the person may not open it.
  */
 export function auditResourceLink(
   entry: { action: string; resourceType: string; resourceId?: string; details?: string },
@@ -45,5 +61,6 @@ export function auditResourceLink(
   // The organization page answers nobody who signed in to one organization.
   if (page.kind === 'org' && getJwtClaims().scope === 'organization') return null;
   if (/[._](delete|deleted|remove|removed|purge|purged)$/.test(entry.action)) return null;
+  if (page.kind === 'org' && ORGANIZATION_IS_GONE.has(entry.action)) return null;
   return can(page.resource, 'read') ? { kind: page.kind, id: entry.resourceId } : null;
 }

@@ -18,7 +18,8 @@ const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth,
   handleSessionExpired: vi.fn(),
-  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me' } })
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } })
 }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p1' }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p1' } }) }));
 

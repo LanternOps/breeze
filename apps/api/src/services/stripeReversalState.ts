@@ -18,6 +18,7 @@ import { invoiceStripePayments, stripeConnectAccounts, stripeFinancialEvents } f
 import { markInvoiceRefunded, recomputeInvoiceStatus } from './invoiceService';
 import { markSiblingRevocationIntentInTx } from './stripeSessionRevocation';
 import { emitInvoiceEvent } from './invoiceEvents';
+import { onlinePaymentDay } from './partnerCalendarDay';
 import { fromMinorUnits, toMinorUnits } from './stripeMoney';
 import {
   partialRefundDivergenceMessage,
@@ -498,7 +499,7 @@ export async function applyStripeFinancialEvent(stripeEventId: string): Promise<
         invoiceId: mapping.invoiceId, orgId: mapping.orgId,
         amount: fromMinorUnits(targetMinor, mapping.currency), method: mapping.paymentMethodType === 'us_bank_account' ? 'ach_debit' : 'card',
         reference: mapping.stripePaymentIntentId,
-        receivedAt: mapping.paymentReceivedAt ?? mapping.createdAt.toISOString().slice(0, 10),
+        receivedAt: onlinePaymentDay(mapping.paymentReceivedAt ?? mapping.createdAt.toISOString().slice(0, 10), invoice.issueDate),
         recordedBy: null, note: 'Restored after Stripe dispute resolution',
       }).returning();
       if (!payment) throw new Error('Failed to restore Stripe invoice payment');

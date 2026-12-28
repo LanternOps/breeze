@@ -64,6 +64,7 @@ import {
   reserveNewSnapshotId,
   type SnapshotIdReservation,
 } from './backupSnapshotIdReservations';
+import { earlierBackupTooOld, markStartedOver } from './backupUnfinishedNotice';
 import { conditionalWriteProbeDue, readConditionalWrites, scheduleConditionalWriteProbe } from './backupStorageCapabilityProbe';
 import {
   MAX_PARTS,
@@ -95,8 +96,10 @@ import {
   HeadBucket,
   STORAGE_HEAD_CONCURRENCY,
   STORAGE_SESSION_CALL_BURST,
+  STORAGE_SESSION_CALLS_PER_MINUTE,
   STORAGE_SESSION_MAX_BATCH,
   STORAGE_SESSION_OBJECT_BURST,
+  STORAGE_SESSION_OBJECT_MAX_RATE,
   storageSessionControlRate,
 } from './backupStorageSessionBudget';
 import { drizzleBrokeredReadStore } from './backupStorageSessionStore';
@@ -119,14 +122,27 @@ import { BACKUP_WRITE_GATED_COMMAND_TYPES, MIN_BACKUP_WRITE_PROTOCOL_VERSION } f
 
 export const STORAGE_WRITE_CAPABILITIES = ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume', 'digest_put', 'head'] as const;
 export const STORAGE_WRITE_PART_SIZE_BYTES = 64 * 1024 * 1024;
-/** Lifetime ceilings of one write session (calls, and presigned URLs issued). */
-export const STORAGE_WRITE_SESSION_MAX_CALLS = 200_000;
-export const STORAGE_WRITE_SESSION_MAX_OBJECTS = 2_000_000;
+/**
+ * What one seed slice may spend (calls, and presigned URLs issued). The helper
+ * ends the slice before that, and has the same numbers built in.
+ */
+export const STORAGE_WRITE_SLICE_MAX_CALLS = 200_000;
+export const STORAGE_WRITE_SLICE_MAX_OBJECTS = 2_000_000;
 /**
  * Absolute session deadline: the longest a backup job may run before the
  * stale-job reaper fails it (its absolute timeout, 24 h).
  */
 export const STORAGE_WRITE_SESSION_DEADLINE_MS = 24 * 60 * 60 * 1000;
+/**
+ * Lifetime ceilings of one write session. An ordinary backup cannot plan for
+ * them and fails when it meets one, so the rate limit and the deadline must
+ * always end the session first: they are what the highest rate allows until
+ * the deadline (backupStorageSessionBudget.ts sizes read sessions the same way).
+ */
+export const STORAGE_WRITE_SESSION_MAX_CALLS =
+  STORAGE_SESSION_CALL_BURST + STORAGE_SESSION_CALLS_PER_MINUTE * (STORAGE_WRITE_SESSION_DEADLINE_MS / 60_000);
+export const STORAGE_WRITE_SESSION_MAX_OBJECTS =
+  STORAGE_SESSION_OBJECT_BURST + STORAGE_SESSION_OBJECT_MAX_RATE * (STORAGE_WRITE_SESSION_DEADLINE_MS / 1000);
 export const STORAGE_WRITE_LIST_MAX_KEYS = 1000;
 export const STORAGE_WRITE_DELETE_MAX_KEYS = 1000;
 /** The helper's publish lease object; the only key deletable after sealing. */
@@ -289,7 +305,7 @@ export function buildWriteEnvelope(input: {
     snapshotId: input.snapshotId,
     capabilities: [...STORAGE_WRITE_CAPABILITIES, ...(input.manifestSegments ? ['manifest_segments_v1'] : [])],
     ...(input.seedSlice ? {
-      limits: { maxCalls: STORAGE_WRITE_SESSION_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SESSION_MAX_OBJECTS },
+      limits: { maxCalls: STORAGE_WRITE_SLICE_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SLICE_MAX_OBJECTS },
     } : {}),
     maxBatch: STORAGE_SESSION_MAX_BATCH,
     partSizeBytes: STORAGE_WRITE_PART_SIZE_BYTES,
@@ -588,6 +604,7 @@ export async function mintBackupWriteSession(
     const existing = await findReservedForJob(input.jobId);
     let snapshotId: string;
     let generationOfReservation: number;
+    let startsOver = false;
     if (existing) {
       // The redelivered session writes under the root recorded at the first
       // mint, never the destination's current one. One this server cannot
@@ -645,6 +662,8 @@ export async function mintBackupWriteSession(
         keyRoot,
       }, { now, random: deps.random });
       generationOfReservation = 1;
+      // The helper asks for an earlier backup only while it has a record of it.
+      startsOver = await earlierBackupTooOld(input.jobId, now);
     }
     const [g] = await db
       .select({ g: max(backupStorageSessions.generation) })
@@ -677,7 +696,9 @@ export async function mintBackupWriteSession(
       reservationGeneration: generationOfReservation,
       conditionalWrites,
     });
-    await db.update(backupJobs).set({ snapshotId, updatedAt: now }).where(eq(backupJobs.id, input.jobId));
+    await db.update(backupJobs)
+      .set({ snapshotId, updatedAt: now, ...(startsOver ? { seedResult: markStartedOver() } : {}) })
+      .where(eq(backupJobs.id, input.jobId));
     return { snapshotId, sessionId };
   });
   if ('refused' in minted) {
@@ -1647,7 +1668,8 @@ export type ResumeJobView = { status: string; baseSnapshotId: string | null };
 export type ResumeDecision =
   | { kind: 'read_only' }
   | { kind: 'write'; takeover: boolean }
-  | { kind: 'refuse' }
+  /** `too_old`: nothing but its age keeps the id from being continued. */
+  | { kind: 'refuse'; reason?: 'too_old' }
   | { kind: 'wait'; retryAfterSeconds: number };
 
 function dispatchedBase(job: ResumeJobView): string | null {
@@ -1704,7 +1726,7 @@ export function decideResumeTarget(
   if (target.state === 'reserved' && sameJob) return { kind: 'write', takeover: false };
   if (target.state !== 'reserved' && target.state !== 'abandoned') return { kind: 'refuse' };
   if (sameJob || target.publishedSnapshotDbId !== null) return { kind: 'refuse' };
-  if (now.getTime() - target.createdAt.getTime() > SNAPSHOT_TAKEOVER_MAX_AGE_MS) return { kind: 'refuse' };
+  if (now.getTime() - target.createdAt.getTime() > SNAPSHOT_TAKEOVER_MAX_AGE_MS) return { kind: 'refuse', reason: 'too_old' };
   if (LIVE_JOB_STATUSES.includes(prior.status)) return { kind: 'wait', retryAfterSeconds: RESUME_WAIT_SECONDS };
   if (target.state === 'abandoned' && target.uploadsSweptAt === null) {
     return { kind: 'wait', retryAfterSeconds: RESUME_WAIT_SECONDS };
@@ -1764,7 +1786,15 @@ async function resumePhase(
     jobs.get(session.jobId!) ?? null,
     now,
   );
-  if (decision.kind === 'refuse') return { status: 409, code: 'not_resumable' };
+  if (decision.kind === 'refuse') {
+    // The helper only learns that it must start fresh. The job says why.
+    if (decision.reason === 'too_old' && snapshotKeyRootOf(target!)) {
+      await db.update(backupJobs).set({ seedResult: markStartedOver(), updatedAt: now })
+        // A part of a large first backup begins only that part again.
+        .where(and(eq(backupJobs.id, session.jobId!), isNull(backupJobs.seedOrdinal)));
+    }
+    return { status: 409, code: 'not_resumable' };
+  }
   if (decision.kind === 'wait') {
     return { status: 409, code: 'previous_writer_active', retryAfterSeconds: decision.retryAfterSeconds };
   }

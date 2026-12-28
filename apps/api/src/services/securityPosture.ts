@@ -6,6 +6,7 @@ import {
   deviceConnections,
   devicePatches,
   devices,
+  OUTSTANDING_DEVICE_PATCH_STATUSES,
   patches,
   securityPostureOrgSnapshots,
   securityPostureSnapshots,
@@ -620,7 +621,13 @@ async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
       })
       .from(devicePatches)
       .innerJoin(patches, eq(devicePatches.patchId, patches.id))
-      .where(inArray(devicePatches.deviceId, deviceIds))
+      // The score is installed / (installed + outstanding). A 'missing' row is
+      // one the last scan no longer reported, and a failed install is counted
+      // while the device still reports the patch as pending.
+      .where(and(
+        inArray(devicePatches.deviceId, deviceIds),
+        inArray(devicePatches.status, ['installed', ...OUTSTANDING_DEVICE_PATCH_STATUSES]),
+      ))
       .groupBy(devicePatches.deviceId, EFFECTIVE_PATCH_SEVERITY_SQL, devicePatches.status),
     db
       .select({

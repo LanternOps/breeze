@@ -3478,7 +3478,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         baselineId: uuid.optional(),
         baselineResultId: uuid.optional(),
         checkIds: z.array(z.string().min(1).max(120)).min(1).max(100),
-        action: z.enum(['apply', 'rollback']).optional(),
+        action: z.enum(['apply']).optional(),
         reason: z.string().max(1000).optional(),
       },
       makeHandler('apply_cis_remediation')

@@ -58,7 +58,7 @@ import {
 } from '../permissions';
 import { resolveUsersWithPermissionForOrg, type PermissionPair } from '../usersWithPermission';
 import { canMutateOrgWideGovernance } from '../siteCeilingAccess';
-import { resolvePartnerAxisApprovers } from './partnerAxisApprover';
+import { resolvePartnerAxisApprovers, resolvePartnerStaffApprovers } from './partnerAxisApprover';
 
 /**
  * Resolve the distinct user ids eligible to decide an action intent for
@@ -107,6 +107,12 @@ export interface ResolveIntentApproversOpts {
    */
   requirePartnerAxis?: boolean;
   /**
+   * The same for an action the organization is the other party to (`isPartnerSideAction`):
+   * the partner's `approvals:decide` holders who reach these organizations (`partnerStaffOrgIds`),
+   * with no org members.
+   */
+  requirePartnerStaff?: readonly string[];
+  /**
    * Review finding #1: invoked with the ceiling-filter diagnostics whenever
    * the filter actually ran (i.e. whenever
    * `resolveIntentApproversWithDiagnostics` would return non-null
@@ -147,6 +153,8 @@ export async function resolveIntentApproversWithDiagnostics(
 ): Promise<{ approvers: string[]; diagnostics: ResolveIntentApproversDiagnostics | null }> {
   const deciders = opts?.requirePartnerAxis
     ? await resolvePartnerAxisApprovers(orgId)
+    : opts?.requirePartnerStaff
+    ? await resolvePartnerStaffApprovers(opts.requirePartnerStaff)
     : await resolveUsersWithPermissionForOrg(orgId, PERMISSIONS.APPROVALS_DECIDE);
   let eligible = deciders;
   if (opts?.alsoRequire && eligible.length > 0) {

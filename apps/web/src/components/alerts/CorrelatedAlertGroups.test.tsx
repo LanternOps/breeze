@@ -24,6 +24,10 @@ import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPa
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+  hasPermission: () => true,
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -274,7 +278,7 @@ describe('CorrelatedAlertGroups', () => {
     localStorageStub.clear();
     // useMlFeatureFlags only fetches when an org is active; seed one so the
     // flag-driven (enabled/disabled) branches resolve under test.
-    useOrgStore.setState({ currentOrgId: 'org-1' });
+    useOrgStore.setState({ serviceManagementMode: 'native', currentOrgId: 'org-1' });
   });
 
   it('renders grouped alert summary and expanded members', async () => {
@@ -421,7 +425,7 @@ describe('CorrelatedAlertGroups', () => {
     render(<CorrelatedAlertGroups />);
 
     await screen.findAllByText('High CPU on SRV-01');
-    fireEvent.click(screen.getAllByRole('button', { name: /Explain incident/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Explain group/i })[0]);
 
     expect(await screen.findByText('A recent service restart lines up with the alert burst.')).toBeInTheDocument();
     expect(screen.getByText('Review recent changes')).toBeInTheDocument();
@@ -651,7 +655,7 @@ it.each([
   ['backup_workload', 'Microsoft 365 mail backup · Customer', '/backup'],
 ] as const)('links a %s correlation to its subject and omits device remediation', async (ownerKind, subjectName, href) => {
   vi.clearAllMocks();
-  useOrgStore.setState({ currentOrgId: 'org-1' });
+  useOrgStore.setState({ serviceManagementMode: 'native', currentOrgId: 'org-1' });
   const subject = { ownerKind, topologySiteId: ownerKind === 'topology_site' ? 'site-1' : null, subjectName, deviceId: ownerKind === 'topology_site' ? 'origin-1' : null };
   mockGroupsResponse({ group: {
     ...groupPayload,
@@ -666,13 +670,13 @@ it.each([
   }
   expect(container.querySelector('a[href*="/devices/"]')).toBeNull();
 
-  fireEvent.click(screen.getAllByRole('button', { name: /Explain incident/i })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: /Explain group/i })[0]);
   await waitFor(() => expect(remediationPanelMock).toHaveBeenCalled());
   for (const [props] of remediationPanelMock.mock.calls) {
     expect(props).toEqual(expect.objectContaining({ sourceType: 'rca', sourceId: GROUP_ID, orgId: ORG_ID }));
     expect(props.deviceId).toBeUndefined();
   }
 
-  fireEvent.click(screen.getByRole('button', { name: /High CPU on SRV-01/ }));
+  fireEvent.click(screen.getByRole('button', { name: /High CPU on SRV-01/, expanded: true }));
   expect(screen.getByRole('link', { name: subjectName })).toHaveAttribute('href', href);
 });

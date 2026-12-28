@@ -42,6 +42,13 @@
     "entry_mismatch": "Die Dateianzahl stimmt nicht mit dem vorherigen Wiederherstellungspunkt überein. Wiederholen Sie die Sicherung, um einen Wiederherstellungspunkt zu erstellen.",
     "newer_backup": "Eine neuere Sicherung wurde zuerst fertig. Breeze hat das neuere Ergebnis behalten. Sie müssen nichts tun."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Von vorn begonnen",
+    "startedOver": "Die frühere, nicht abgeschlossene Sicherung war älter als 4,5 Tage und konnte nicht fortgesetzt werden. Diese Sicherung hat wieder von vorn begonnen.",
+    "startedOverHelp": "Was hilft: die nächste Ausführung früher starten (häufigerer Zeitplan oder „{{button}}“), weniger Daten sichern, eine schnellere Verbindung nutzen, das Gerät seltener neu starten.",
+    "willNotFinishLabel": "Die Zeit reicht nicht aus",
+    "willNotFinish": "Bei der jetzigen Geschwindigkeit braucht diese Sicherung noch etwa {{need}}. Die letzte Ausführung, die sie fortsetzen kann, muss innerhalb dieser Zeit beginnen: {{left}}. Sie kann höchstens 24 Stunden dauern."
+  },
   "seedJobs": {
     "checkpointed": "Prüfpunkt hochgeladen",
     "uploading": "Hochladen",
@@ -129,10 +136,6 @@
     "tryAgain": "Versuchen Sie es erneut",
     "backupJobs": "Backup-Jobs",
     "trackJobExecutionStatusAndTroubleshootErrors": "Verfolgen Sie den Status der Auftragsausführung und beheben Sie Fehler.",
-    "searchDevice": "Gerät suchen",
-    "searchDevice2": "Gerät suchen...",
-    "filterByStatus": "Nach Status filtern",
-    "allStatus": "Alle Status",
     "running": "Wird ausgeführt",
     "failed": "Fehlgeschlagen",
     "completed": "Abgeschlossen",
@@ -140,8 +143,6 @@
     "partial": "Teilweise",
     "queued": "In der Warteschlange",
     "cancelled": "Abgebrochen",
-    "filterByConfig": "Nach Konfiguration filtern",
-    "allConfigs": "Alle Konfigurationen",
     "device": "Gerät",
     "config": "Konfiguration",
     "type": "Typ",
@@ -151,7 +152,6 @@
     "size": "Größe",
     "errors": "Fehler",
     "actions": "Aktionen",
-    "noBackupJobsMatchYourFilters": "Keine Sicherungsjobs entsprechen Ihren Filtern.",
     "cancel": "Abbrechen",
     "stop": "Stoppen",
     "failedToCancelJob": "Auftrag konnte nicht abgebrochen werden",
@@ -210,12 +210,16 @@
     "alreadyStopped": "Bereits gestoppt",
     "linkedJobNotFound": "Der Backup-Auftrag dieses Links wurde nicht gefunden. Möglicherweise wurde er gelöscht oder er gehört zu einer anderen Organisation."
   },
+  "backupJobFilters": {
+    "category": "Backup-Job",
+    "search": "Nach Gerät oder Konfiguration suchen",
+    "notHere": "Die Liste der Backup-Jobs kann hiernach nicht gefiltert werden"
+  },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Noch keine Anbieter-Zeitleiste verfügbar.",
     "storageUsageTrendByProviderOverTime": "Trend der Speichernutzung nach Anbieter im Zeitverlauf",
     "providerUsageHistoryChart": "Diagramm zum Verlauf der Anbieternutzung",
     "total": "Insgesamt",
-    "backupOverview": "Backup-Übersicht",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Überwachen Sie Schutzabdeckung, Speichertrends und aktuelle Aktivitäten.",
     "runAllBackups": "Führen Sie alle Backups durch",
     "noBackupMetricsYetConfigureABackupPolicy": "Noch keine Backup-Metriken. Konfigurieren Sie eine Sicherungsrichtlinie, um mit der Verfolgung der Schutzabdeckung zu beginnen.",
@@ -1317,7 +1321,10 @@
     "executeErrorInvalidStepConfig": "Start nicht möglich: Eine Wiederherstellungsgruppe hat eine ungültige Schrittkonfiguration. Bearbeiten Sie die Gruppe und korrigieren Sie ihre Einstellungen.",
     "executeErrorResourceNotFound": "Start nicht möglich: Ein von diesem Plan referenzierter Snapshot existiert nicht mehr. Bearbeiten Sie die betroffene Gruppe und wählen Sie einen aktuellen Snapshot.",
     "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert.",
-    "executeErrorStepTypeUnavailable": "Start nicht möglich: Dieser Plan enthält eine Gruppe, deren Schritttyp auf diesem Server nicht verfügbar ist. Ändern Sie den Schritttyp dieser Gruppe und starten Sie den Plan erneut."
+    "executeErrorStepTypeUnavailable": "Start nicht möglich: Dieser Plan enthält eine Gruppe, deren Schritttyp auf diesem Server nicht verfügbar ist. Ändern Sie den Schritttyp dieser Gruppe und starten Sie den Plan erneut.",
+    "rehearsalBlocked": "Dieser Plan kann nicht geprobt werden: Eine Probe führt nur Schritte des Typs Bare-Metal-Neuaufbau aus, und zwar auf einem Rebuild-Host.",
+    "rehearsalBlockedGroups": "Gruppen, die nicht geprobt werden können: {{groups}}.",
+    "rehearsalBlockedNext": "Testen Sie diese Wiederherstellungen separat oder verschieben Sie diese Gruppen in einen eigenen Plan."
   },
   "dRExecutionView": {
     "executionDetails": "Ausführungsdetails",
@@ -1395,6 +1402,7 @@
     "chooseAStepTypeForEachGroup": "Wählen Sie für jede Wiederherstellungsgruppe einen Schritttyp.",
     "rebuildWaitTimeoutOutOfRange": "Das Wartezeitlimit für den Bare-Metal-Neuaufbau muss eine ganze Zahl zwischen {{min}} und {{max}} Minuten sein.",
     "rebuildOutputDirMustBeAbsolute": "Das Ausgabeverzeichnis für den Bare-Metal-Neuaufbau muss ein absoluter Pfad sein (beginnend mit \"/\" oder mit einem Windows-Laufwerk wie C:\\) und darf höchstens {{max}} Zeichen lang sein.",
+    "rebuildHostNotShown": "Der Rebuild-Host von „{{group}}“ wird Ihnen nicht angezeigt. Wählen Sie einen Rebuild-Host, bevor Sie Ausgabeverzeichnis oder Wartezeitlimit ändern.",
     "partialSaveFailure": "Ein Teil dieses Plans wurde vor dem Fehler gespeichert, daher können Plan und Liste jetzt voneinander abweichen. Beheben Sie das Problem und speichern Sie erneut. Server meldet: {{message}}"
   },
   "dRPlanGroupCard": {
@@ -1423,6 +1431,7 @@
     },
     "rebuildHost": "Rebuild-Host",
     "rebuildHostHint": "Muss dasselbe Betriebssystem wie die geprobten Geräte ausführen; Breeze lehnt ein nicht passendes Paar beim Start ab. Beim Failover wird stattdessen auf jedem Gerät das Wiederherstellungsmedium gestartet.",
+    "rebuildHostWithheld": "Ein Rebuild-Host ist festgelegt, wird Ihnen aber nicht angezeigt. Er bleibt unverändert, solange Sie keinen anderen wählen.",
     "rebuildHostOs": "Betriebssystem des Hosts",
     "rebuildHostOsLinux": "Linux-Hosts",
     "rebuildHostOsWindows": "Windows-Hosts",

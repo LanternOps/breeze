@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { devices, securityScans } from '../db/schema';
 import { isCronDue } from '../services/cronDue';
+import { reportUnevaluableSchedule, scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
@@ -15,7 +16,7 @@ import {
   resolvePartnerTimezoneForOrg,
   type SecurityScanSchedulable,
 } from '../services/featureConfigResolver';
-import { securityScanCron, type SecurityScanSettings } from '@breeze/shared';
+import { isValidIanaTimezone, securityScanCron, type SecurityScanSettings } from '@breeze/shared';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { parsePositiveIntEnv, scheduledScanQueueTtlMinutes } from '../services/securityScanSweepConfig';
 import { claimAndDispatchScan, type ClaimOutcome, type DispatchScanJobData } from './securityScanClaim';
@@ -349,6 +350,15 @@ export async function processSchedulePolicies(now: Date): Promise<{
       }
       timezone = timezoneByOrg.get(entry.orgId)!;
     }
+    const row = { kind: 'security_scan_policy', id: entry.configPolicyId } as const;
+    if (!isValidIanaTimezone(timezone)) {
+      // The zone is the partner's setting, not this policy's: UTC, as reports
+      // and patch schedules do.
+      reportUnevaluableSchedule(row, 'unknown_partner_time_zone');
+      timezone = 'UTC';
+    }
+    const cron = securityScanCron(entry.settings);
+    if (cron && !scheduleIsEvaluable(row, cron, timezone)) continue;
     if (!shouldScheduleSecurityScan(entry.settings, timezone, now)) continue;
 
     const queued = await schedulePolicyScans(entry, now, skippedMacosDeviceIds);

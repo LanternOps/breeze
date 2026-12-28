@@ -179,6 +179,13 @@ const LIVE: readonly string[] = [
   // self-consistent class for them.
   'network_discovery',
   'network_discovery_guarded',
+  // Like the base types, which are sent to a connected agent only: a check is one
+  // measurement for one interval, and a late one is of no use.
+  'snmp_poll_guarded',
+  'network_ping_guarded',
+  'network_tcp_check_guarded',
+  'network_http_check_guarded',
+  'network_dns_check_guarded',
   'update_agent',
   'update_watchdog',
   'restart_agent',
@@ -296,6 +303,11 @@ const EXTRA_ROUTE_TYPES: readonly string[] = [
   'wake',
   'network_discovery',
   'network_discovery_guarded',
+  'snmp_poll_guarded',
+  'network_ping_guarded',
+  'network_tcp_check_guarded',
+  'network_http_check_guarded',
+  'network_dns_check_guarded',
   'update_agent',
   'update_watchdog',
   'restart_agent',

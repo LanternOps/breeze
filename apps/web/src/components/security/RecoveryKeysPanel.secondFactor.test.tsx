@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, restoreAccessTokenFromCookie: vi.fn(async () => true),
+  registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
   apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, restoreAccessTokenFromCookie: vi.fn(async () => true),
+  registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
   apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })) }));
 
 import RecoveryKeysPanel from './RecoveryKeysPanel';
