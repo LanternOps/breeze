@@ -116,11 +116,14 @@ function parseArcSealers(draft: string): string[] {
 function TrustedArcSealers({
   connection,
   canAdminMailbox,
+  blockedReasonId,
   onSaved,
   onUnauthorized,
 }: {
   connection: MailboxConnectionDTO;
   canAdminMailbox: boolean;
+  /** The id of the text that says why this person cannot change it. Absent = they can. */
+  blockedReasonId: string | undefined;
   onSaved: () => Promise<void>;
   onUnauthorized: () => void;
 }) {
@@ -187,9 +190,11 @@ function TrustedArcSealers({
           <span className="font-medium">{t('m365Mailbox.gatewayLabel')}</span>
           <input
             data-testid="m365-arc-sealers-input"
-            className="rounded border bg-background px-2 py-1 text-sm"
+            className="rounded border bg-background px-2 py-1 text-sm disabled:opacity-50"
             value={draft}
             placeholder={t('m365Mailbox.gatewayPlaceholder')}
+            disabled={blockedReasonId !== undefined}
+            aria-describedby={blockedReasonId}
             onChange={(e) => setDraft(e.target.value)}
           />
         </label>
@@ -205,7 +210,8 @@ function TrustedArcSealers({
           <button
             type="button"
             data-testid="m365-arc-sealers-save"
-            disabled={saving || Boolean(invalid) || tooMany}
+            disabled={saving || Boolean(invalid) || tooMany || blockedReasonId !== undefined}
+            aria-describedby={blockedReasonId}
             className="text-sm text-primary hover:underline disabled:opacity-50"
             onClick={() => void save()}
           >
@@ -250,7 +256,7 @@ function powershellSnippet(mailbox: string, appId: string | null): string {
 
 function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean }) {
   const { t } = useTranslation('settings');
-  // The routes behind Re-test and Disconnect ask for partner-wide access too.
+  // The routes behind Re-test, Disconnect and the mail gateway ask for partner-wide access too.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const [connections, setConnections] = useState<MailboxConnectionDTO[]>([]);
   const [appId, setAppId] = useState<string | null>(null);
@@ -509,6 +515,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                 <TrustedArcSealers
                   connection={c}
                   canAdminMailbox={canAdminMailbox}
+                  blockedReasonId={partnerWideReason}
                   onSaved={refresh}
                   onUnauthorized={onUnauthorized}
                 />

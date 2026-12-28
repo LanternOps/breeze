@@ -1960,7 +1960,7 @@
     "disconnectMessage": "Los correos enviados a {{address}} dejan de convertirse en tickets y las respuestas ya no se envían desde ese buzón. Los tickets existentes se conservan. Para volver a usarlo hay que conectarlo de nuevo.",
     "title": "Buzón de soporte de Microsoft 365",
     "description": "Conecte su buzón de correo de soporte compartido para que el correo electrónico del cliente se convierta en tickets y desde allí se envíen las respuestas. No se requieren MX ni cambios de reenvío.",
-    "changeNeedsPartnerWide": "Volver a probar o desconectar un buzón requiere acceso completo a las organizaciones del socio.",
+    "changeNeedsPartnerWide": "Volver a probar o desconectar un buzón, o cambiar su puerta de enlace de correo, requiere acceso completo a las organizaciones del socio.",
     "status": {
       "pending_consent": "Pendiente de consentimiento",
       "connected": "Conectado",
@@ -2020,6 +2020,7 @@
   "gmailMailbox": {
     "title": "Buzón de soporte de Google Workspace",
     "description": "Conecta un buzón de Google Workspace para que los correos de los clientes se conviertan en tickets. Se usa la delegación en todo el dominio, así que no hay cambios de MX ni de reenvío, ni redirección OAuth.",
+    "changeNeedsPartnerWide": "Conectar, cambiar o desconectar un buzón requiere acceso completo a las organizaciones del socio.",
     "connectHint": "El buzón se lee con la conexión de cuenta de servicio de Google Workspace de la organización seleccionada, que conserva su credencial. Para un buzón del partner (como tu propio help@), elige la organización cuyo Workspace contiene el buzón. Ingresa el buzón de soporte compartido para conectarlo.",
     "status": {
       "pending_consent": "Pendiente",
@@ -9277,6 +9278,9 @@
       "description": "Cada ticket nuevo creado desde el correo entrante se asigna a esta persona cuando ninguna regla de enrutamiento lo asigna. Si no puede acceder a la organización del ticket, queda sin asignar.",
       "label": "Asignado predeterminado",
       "unavailable": "Usuario no disponible",
+      "nameNotShown": "Hay una persona elegida (nombre no mostrado)",
+      "changeNeedsPartnerWide": "Cambiar el asignado predeterminado requiere acceso completo a las organizaciones del socio.",
+      "changeNeedsPermission": "No tienes permiso para cambiar el asignado predeterminado.",
       "saveFailed": "No se pudo guardar el asignado de respaldo. Inténtalo de nuevo.",
       "saved": "Asignado de respaldo guardado",
       "loadFailed": "No se pudo cargar el asignado de respaldo."

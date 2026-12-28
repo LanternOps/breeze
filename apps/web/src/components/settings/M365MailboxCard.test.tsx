@@ -64,7 +64,7 @@ describe('M365MailboxCard', () => {
     grantedActions.add('ticket_mailbox:admin');
   });
 
-  it('without access to all organizations Re-test and Disconnect are off, with the reason', async () => {
+  it('without access to all organizations Re-test, Disconnect and the mail gateway are off, with the reason', async () => {
     account.canManagePartnerWide = false;
     const row = { displayName: null, lastPolledAt: null, lastMessageAt: null };
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [
@@ -73,10 +73,11 @@ describe('M365MailboxCard', () => {
     ] }));
     render(<M365MailboxCard />);
     await screen.findByText('error@a.com');
-    const reason = 'Re-testing or disconnecting a mailbox requires full partner org access.';
+    const reason = 'Re-testing or disconnecting a mailbox, or changing its mail gateway, requires full partner org access.';
     const controls = [
-      screen.getByRole('button', { name: 'Re-test' }), ...screen.getAllByRole('button', { name: 'Disconnect' })];
-    expect(controls).toHaveLength(3);
+      screen.getByRole('button', { name: 'Re-test' }), ...screen.getAllByRole('button', { name: 'Disconnect' }),
+      ...screen.getAllByTestId('m365-arc-sealers-input'), ...screen.getAllByTestId('m365-arc-sealers-save')];
+    expect(controls).toHaveLength(7);
     for (const control of controls) {
       expect(control).toBeDisabled();
       expect(control).toHaveAccessibleDescription(reason);

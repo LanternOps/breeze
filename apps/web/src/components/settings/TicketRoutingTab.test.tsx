@@ -10,6 +10,7 @@ const { scopeState, claimsState, showToast } = vi.hoisted(() => ({
     defaultOwnerScope: 'organization' as 'organization' | 'partner',
     canManagePartnerWide: true,
     canWriteTickets: true,
+    canWriteOrgs: true,
   },
   claimsState: { scope: 'partner' as 'partner' | 'organization', orgId: null as string | null },
   showToast: vi.fn(),
@@ -21,7 +22,8 @@ vi.mock('../../stores/auth', () => ({
     sel({ user: { canManagePartnerWide: scopeState.canManagePartnerWide } }),
 }));
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ can: (resource: string, action: string) => `${resource}:${action}` !== 'tickets:write' || scopeState.canWriteTickets }),
+  usePermissions: () => ({ can: (resource: string, action: string) =>
+    ({ 'tickets:write': scopeState.canWriteTickets, 'organizations:write': scopeState.canWriteOrgs })[`${resource}:${action}`] ?? true }),
 }));
 vi.mock('../../stores/orgStore', () => {
   const state = {
@@ -167,6 +169,7 @@ beforeEach(async () => {
   scopeState.defaultOwnerScope = 'organization';
   scopeState.canManagePartnerWide = true;
   scopeState.canWriteTickets = true;
+  scopeState.canWriteOrgs = true;
   claimsState.scope = 'partner';
   claimsState.orgId = null;
   rules = [ORG_A, ORG_B, ORG_NOACT, PARTNER_ALL, PARTNER_LIMITED];
@@ -558,6 +561,24 @@ describe('TicketRoutingTab — test a ticket', () => {
 });
 
 describe('InboundFallbackAssigneeEditor', () => {
+  it.each([
+    ['access to all organizations', { canManagePartnerWide: false }, 'Changing the default assignee requires full partner org access.'],
+    ['the permission to change organizations', { canWriteOrgs: false }, 'You do not have permission to change the default assignee.'],
+  ])('without %s it is off, with the reason, and does not call the assignee unavailable', async (_name, missing, reason) => {
+    Object.assign(scopeState, missing);
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      url === '/orgs/partners/me/default-assignee-candidates' ? Promise.resolve(res({ error: 'denied' }, 403)) : base(url, init));
+    render(<TicketRoutingTab />);
+    const select = await screen.findByTestId<HTMLSelectElement>('routing-fallback-assignee-select');
+    await waitFor(() => expect(select.value).toBe('u-1'));
+    expect(select.selectedOptions[0]).toHaveTextContent('A person is chosen (name not shown)');
+    for (const control of [select, screen.getByTestId('routing-fallback-assignee-save')]) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(reason);
+    }
+  });
+
   it('saves the COMPLETE inbound object with the new default assignee', async () => {
     render(<TicketRoutingTab />);
     const editor = await screen.findByTestId('routing-fallback-assignee');

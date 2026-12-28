@@ -1960,7 +1960,7 @@
     "disconnectMessage": "Le email inviate a {{address}} non diventano più ticket e le risposte non partono più da questa cassetta. I ticket esistenti restano. Per usarla di nuovo bisogna riconnetterla.",
     "title": "Cassetta postale di assistenza Microsoft 365",
     "description": "Connetti la cassetta postale condivisa dell'assistenza in modo che le email dei clienti diventino ticket e le risposte vengano inviate da essa. Non sono necessarie modifiche a MX o inoltro.",
-    "changeNeedsPartnerWide": "Per testare di nuovo o disconnettere una casella serve l’accesso completo alle organizzazioni del partner.",
+    "changeNeedsPartnerWide": "Per testare di nuovo o disconnettere una casella, o per modificarne il gateway di posta, serve l’accesso completo alle organizzazioni del partner.",
     "status": {
       "pending_consent": "Consenso in sospeso",
       "connected": "Connesso",
@@ -2020,6 +2020,7 @@
   "gmailMailbox": {
     "title": "Casella di assistenza Google Workspace",
     "description": "Collega una casella Google Workspace per trasformare le email dei clienti in ticket. Viene usata la delega a livello di dominio, quindi non servono modifiche MX o di inoltro né reindirizzamenti OAuth.",
+    "changeNeedsPartnerWide": "Per connettere, modificare o disconnettere una casella serve l’accesso completo alle organizzazioni del partner.",
     "connectHint": "La casella viene letta con la connessione dell'account di servizio Google Workspace dell'organizzazione selezionata, che ne conserva le credenziali. Per una casella del partner (come il tuo help@), scegli l'organizzazione il cui Workspace contiene la casella. Inserisci la casella di assistenza condivisa per collegarla.",
     "status": {
       "pending_consent": "In sospeso",
@@ -9277,6 +9278,9 @@
       "description": "Ogni nuovo ticket creato dalle email in arrivo viene assegnato a questa persona quando nessuna regola di instradamento lo assegna. Se non può accedere all'organizzazione del ticket, resta non assegnato.",
       "label": "Assegnatario predefinito",
       "unavailable": "Utente non disponibile",
+      "nameNotShown": "È scelta una persona (nome non mostrato)",
+      "changeNeedsPartnerWide": "Per modificare l’assegnatario predefinito serve l’accesso completo alle organizzazioni del partner.",
+      "changeNeedsPermission": "Non hai l’autorizzazione per modificare l’assegnatario predefinito.",
       "saveFailed": "Impossibile salvare l'assegnatario di riserva. Riprova.",
       "saved": "Assegnatario di riserva salvato",
       "loadFailed": "Impossibile caricare l'assegnatario di riserva."
