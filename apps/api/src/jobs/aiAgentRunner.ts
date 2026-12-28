@@ -25,6 +25,7 @@
 import { Job, Worker } from 'bullmq';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import { executeAgentRun } from '../services/aiAgents/runLoop';
 import { aiAgentQueueJobDataSchema, type AiAgentQueueJobData } from './queueSchemas';
 import { attachWorkerObservability } from './workerObservability';
@@ -97,6 +98,7 @@ function createAiAgentWorker(): Worker<AiAgentQueueJobData> {
     },
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       // Two concurrent headless runs per API replica. Each drives an LLM loop
       // and a child process, so this is a cost/blast-radius ceiling, not a
       // throughput target.
