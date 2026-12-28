@@ -168,11 +168,13 @@ describe('why the conversation is not open here', () => {
   };
 
   it.each([
-    ['wisp_disabled', 'Wisp is off for this partner', 404],
-    ['grant_inactive', 'The Wisp grant is not active', 409],
-  ])('a refused next session (%s) says that it could not be opened and why, not that the panel moved on', async (code, error, status) => {
+    ['wisp_disabled', 'Wisp is off for this partner', 404, true],
+    ['grant_inactive', 'The Wisp grant is not active', 409, true],
+    ['grant_inactive', 'The Wisp grant is not active', 409, false],
+  ])('a refused next session (%s) says that it could not be opened and why, not that the panel moved on', async (code, error, status, closedFirst) => {
     await start();
     refuseCreate = () => json({ error, code }, status);
+    if (closedFirst) await act(async () => { await useAiStore.getState().closeSession(); });
     await act(async () => { await useAiStore.getState().createSession({ wispGrantId: 'g-1' }); });
     const notice = await screen.findByTestId('wisp-home-thread-failed');
     expect(notice).toHaveTextContent(FAILED);

@@ -194,13 +194,14 @@ export default function WispHomeThread({
   // The panel (or another tab of the store) moved the chat to another conversation: say so rather than show it here.
   const showingThisThread = storeThreadId === wisp.threadId;
   // The store also drops the thread when the server refuses its next session.
-  // Then it holds nothing and the refusal's error: that is a failure, not the
-  // panel moving on. Judged once, as the thread goes: a later error belongs to
+  // Then it holds no other session, and the refusal's error: that is a
+  // failure, not the panel moving on. Judged once, as the thread goes: a later error belongs to
   // whatever the panel shows by then.
   const dropped = active && binding === 'live' && !showingThisThread;
   const judgedDrop = useRef(false);
   useLayoutEffect(() => {
-    if (dropped && !judgedDrop.current && storeSessionId === null && (error !== null || errorCode !== null)) {
+    const another = storeSessionId !== null && storeSessionId !== shownSessionRef.current;
+    if (dropped && !judgedDrop.current && !another && (error !== null || errorCode !== null)) {
       setOpenError(error);
       setBinding('failed');
     }
