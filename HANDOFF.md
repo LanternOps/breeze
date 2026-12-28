@@ -24,8 +24,8 @@ None was fixed already.
 - F22: a route to disconnect or switch off Pax8.
 - F18: a count of only the open high/critical SentinelOne threats.
 - F21: a route to remove a self-hosted UniFi controller (`DELETE /unifi/collectors/:hostId` takes a console id, and a self-hosted one has none).
-- F23: the id of the run that "Sync now" started. Without it, a scheduled sync that ends just after the click looks like the requested one.
-- F23: a SentinelOne sync that stops before it can record a result (the stored token cannot be read) shows as "still running" after about two minutes.
+- F23, SentinelOne only: the id of the run that "Sync now" started, with its end and its last try. Without it the page can only say that a sync ended. (Corrected in round 2: UniFi does not need this, its sync history names the run.)
+- F23, SentinelOne: a sync that stops before it can record a result (the stored token cannot be read) shows as "still running" after about two minutes.
 - F24: an incident closes after two healthy checks in a row, 15 to 60 minutes apart by source. So a repaired connection can stay listed for two hours or more; the page now says so.
 
 ## Look at in a browser (nothing was)
@@ -86,3 +86,45 @@ One private note for the orchestrator: `apps/api/src/routes/sentinelOne.ts`.
 ## Release note
 
 Integrations page: "Sync now" for SentinelOne and UniFi says how the sync ended, UniFi telemetry collectors can be removed, backup connections show when they are inactive or need a new sign-in, and connection problems are read again while the page is open.
+
+Correction from round 2: UniFi says how the requested sync ended; SentinelOne says that a sync ended and when.
+
+## Round 2
+
+Same branch and PR #15525. Tip: `f18214fff3`. `main` had not moved, so there was nothing to merge.
+
+| Point | Result | Seen red first |
+|---|---|---|
+| 1 Slow retry told as failed | fixed. "The last try failed: … Breeze tries again." until the wait of two visible minutes is over; "failed" only then. No earlier "failed": no answer shows which try is the last. | yes: failure told too early; second try after 20 s |
+| 2 Another run counts as the requested one | fixed. "A SentinelOne sync ended at <time>", also for a sync with gaps. Run id is under "Needs the API". | yes: the text tests |
+| 3 Failed first read | fixed in both tabs: the first good read after the request is the start. If the requested sync ended before that read, the page ends with "still running or its status is unavailable". | yes: one test for each tab |
+| 4 UniFi: scheduled run told as the requested one | fixed. Only a run with `trigger: "manual"` whose id is new. The status is used only when there is no new row at all and it says failed. The note above is corrected. | yes: scheduled run first, then the manual one. The case without a row is a guard, green from the start |
+| 5 Question before "Remove collector" | fixed in 8 locales and on the docs page. | yes |
+| 6 Recent list lost | fixed. | yes |
+| 7 Two reads for one return | fixed. One read, none within 10 s of the last one. After a failed read the next return reads again. | yes |
+| 8 SentinelOne disconnected elsewhere | fixed. The page stops, says "SentinelOne is not connected any more." and shows the form to connect. | yes |
+| 9 Polling in a hidden tab | fixed, also for Pax8, which uses the same helper. The limit counts visible time only. | yes: 2 of 3; the one about the limit is a guard, green from the start |
+| 10 Tests that miss the faults | done: second try after 20 s, failed first read, scheduled and manual runs. | yes |
+| 11 Choice at 390 px | fixed. | yes, on the CSS classes; then measured in a browser |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `components/integrations`, `lib/__tests__`, `lib/i18n`, `locales` | 160 files, 2,886 passed, 1 todo |
+| `components/shared`, `components/settings` | 373 files, 5,947 passed |
+| `pnpm pre-pr` (has lint and `astro check`) | 59 passed, 0 failed, 0 skipped |
+| Browser: `/integrations#overview`, mocked API, 390, 1024, 1280 px | the choice is inside its card (at 390 px from 46 to 344, card 16 to 374), no sideways scroll |
+
+17 tests were red before the change, all for the behaviour above.
+
+### Not verified
+
+- The sync texts, the disconnected state and the changed question were not opened in a browser in this round.
+- No real vendor account, no E2E. No second reviewer ran in this session on the round 2 change.
+- Translations not read by native speakers.
+- Pax8 still starts its comparison from the value of the page load (the fault of point 3). It was not in the list and is not changed.
+
+### Refused calls
+
+None.
