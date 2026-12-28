@@ -1,74 +1,107 @@
-# Handoff: spec "Open threats in one place"
+# Handoff: plan "Open threats in one place" (round 3)
 
 - **PR:** #15632 (draft), https://github.com/LanternOps/breeze/pull/15632, branch `docs/spec-one-threat-list`, `Refs #14971`
-- **File:** `docs/superpowers/specs/2026-12-28-open-threats-in-one-place-design.md` (409 lines)
+- **Spec:** `docs/superpowers/specs/2026-12-28-open-threats-in-one-place-design.md`, status approved (2026-12-28), owner questions are decisions in §10
+- **Plan:** `docs/superpowers/plans/2026-12-28-open-threats-in-one-place.md`, 27 waves
 
-## Summary
+## Waves that can start at once
 
-- The one place is the **Threats** page, at the new address `/security/threats`, first under Security, Respond.
-- One list for Breeze scans, SentinelOne, Huntress, Bitdefender GravityZone and Emsisoft. It opens on what is open, worst first.
-- **API:** one new combined read, `GET /security/findings`, over the four tables. No new table, no data migration.
-- **States:** Open, In progress, Contained, Closed. The vendor's own word stays visible.
-- **Actions:** the server says per row what is possible. What a provider cannot do is left out; what is not possible now is disabled with the reason.
-- **Goes away:** the EDR page, the old Threats address, the Threats tab of IOC Scans, findings on Security Response. Old links keep their meaning.
-- **Stay their own pages:** Security Response (tracked incidents), IOC Scans, Detection Rules, Vulnerabilities (CVEs).
-- **Work:** 16 parts of at most about 800 lines, with file owners. The API parts (1, 2a, 2b, 3a) ship in a release before the web parts.
+**W01** (contract), **W02** (locale files) and **W03** (switch in the shared list). They share no file and wait for nothing.
+When W01 and W02 are on `main`, the next three can start: W04, W09a, W16. After W04 and W09a, nine waves can run side by side.
 
-## Round 2
+**Needed from outside:** the pull request that corrects the SentinelOne states (`api/jobs/s1Sync.ts`) is not on `main` yet. W05a waits for it, and W05b, W06, W08 and W17 wait for W05a.
 
-All eight points hold; none was refused.
+## Wave table
 
-| Point | Result | Section |
+| Wave | What | Files it owns (short) | After | Size | Area | Rigor |
+|---|---|---|---|---|---|---|
+| **W01** | Contract: states, row, answer, request | `packages/shared`: `types/securityFindings.ts`, `validators/securityFindings.ts`, both `index.ts` | none | 400 | shared | normal |
+| **W02** | Locale files and their register | 9 new `locales/*/<name>.json`, `translationCoverage.test.ts` | none | 450 | web | normal |
+| **W03** | Shared list: switch for "select all matching" | `shared/list/ObjectList.tsx` and its test | none | 100 | web | normal |
+| **W04** | Rule: what a caller sees, active connections | `securityFindings/rule.ts`, `connections.ts`, `securityIntegrationDisconnect.ts`, `edrProviders/readScope.ts`, `incidents.helpers.ts` | W01 | 750 | API | **high** |
+| **W05a** | The union, its filters and counts | `securityFindings/query.ts` | W04, P0 | 650 | API | **high** |
+| **W05b** | Rows, actions, route | `routes/security/{findings,index}.ts`, `securityFindings/{rows,actions}.ts`, `mcpCoverage.ts` | W05a | 700 | API | **high** |
+| **W06** | One finding, and what was looked at | `securityFindings/{detail,sources}.ts`, `routes/security/findings.ts` | W05b | 600 | API | **high** |
+| **W07** | Incident from a finding | `routes/incidents.ts`, `incidents.validation.ts`, `securityFindings/incidentLink.ts` | W04 | 400 | API | **high** |
+| **W08** | Dashboard number and score | `routes/security/{dashboard,scoreAnswers,helpers}.ts`, `aiToolsSecurityCompliance.ts` | W05a | 500 | API | **high** |
+| **W09a** | List groundwork and the empty places | `threats/`: filters, labels, links, `offeredActions`, test kit, five placeholders; `threatFilters.json` | W01, W02 | 750 | web | normal |
+| **W09b** | Reading the list | `threats/findingsSource.ts` | W09a | 250 | web | normal |
+| **W10** | Old addresses | `threats/oldThreatLinks.ts` | W09a | 400 | web | normal |
+| **W11** | Sending actions | `threats/sendFindingActions.ts`, `lib/edr.ts`, `no-silent-mutations.test.ts` | W09a | 450 | web | **high** |
+| **W12** | Action menu, bulk bar, question, result | `threats/findingActions.tsx`, `ThreatActionDialog.tsx`, `threatActions.json` | W09a | 600 | web | **high** |
+| **W13** | Incident action and link back | `threats/incidentAction.tsx`, `usePromotion.tsx`, `lib/incidents.ts`, `incidentRecord.ts`, `IncidentDetailPage.tsx`, `threatIncident.json` | W09a | 550 | web | normal |
+| **W14** | Drawer | `threats/FindingDrawer.tsx`, `ThreatDetail.tsx`, `ThreatRulePanel.tsx`, `threatDrawer.json` | W09a | 600 | web | normal |
+| **W15a** | Source notes and empty text | `threats/FindingSourceNotes.tsx`, `threatSources.json` | W09a | 400 | web | normal |
+| **W15b** | The list and the page component | `threats/{FindingList,ThreatsPage,findingColumns}.tsx`, `threats.json` | W03, W09b, W15a | 700 | web | normal |
+| **W16** | Provider numbers on the overview | `EdrSummaryPanel.tsx`, `EdrProviderStrip.tsx`, `edrOverview.json` | W02 | 450 | web | normal |
+| **W17** | Switch on: address, navigation | `pages/security/{threats,vulnerabilities}.astro`, `Sidebar.tsx`, palette files, `{common,pages}.json` | W06, W07, W10 to W14, W15b | 300 | web | normal |
+| **W18** | Dashboard card | `dashboard/{dashboardLinks,types}.ts`, `SecurityPostureCard.tsx` | W08, W17 | 300 | web | normal |
+| **W19** | EDR page becomes a redirect | `pages/security/edr.astro`, `EdrRedirect.tsx`, `EdrSummaryPanel.tsx`, `Sidebar.tsx`, `paletteIndex.ts`, `docsMapping.ts` | W16, W17 | 350 | web | normal |
+| **W20** | IOC Scans without the Threats tab | `SecurityScansPage.tsx`, `FleetScans.tsx`, two address suites | W17 | 350 | web | normal |
+| **W21** | Security Response: incidents only | `IncidentsPage.tsx`, `incidentsPage.json` | W17 | 350 | web | normal |
+| **W22** | Device record: one threat list | `DeviceSecurityTab.tsx`, `DeviceEdrPanel.tsx`, `DeviceEdrGenericSection.tsx`, `threats/DeviceThreats.tsx`, `deviceThreats.json` | W17 | 650 | web | **high** |
+| **W23** | Remove what nobody mounts | deletions, `components/security/index.ts`, guards and shared suites, `security.json` | W18 to W22 | 450 | web | normal |
+| **W24** | Documentation | `apps/docs`, `docsIndex.json`, `docs/agents/ui-coherence.md` | W17 to W22 | 350 | docs | normal |
+
+| Step | Waves | Condition |
 |---|---|---|
-| 1. What a caller sees | One table, one rule for all sources, used by rows, one finding, counts, coverage, dashboard and "create incident" | 4.2 |
-| 2. Disconnected sources | Left out before sorting, paging and counting. Active ones are found from the connection ids of findings the caller sees, then an existing lookup that answers yes or no. The framework's connections are added to it | 4.3 |
-| 3. Id of an incident | Mapping table for all four kinds, with the new type for Breeze. The incident answer names its finding, for the link back. Part 3b owns `incidentRecord.ts` and the incident page | 4.5, 6 |
-| 4. Page sizes and selection | 10 to 200 rows, ticks stay over pages, SentinelOne in groups of at most 200 per organization, one result. The shared list has no switch to hide "select all matching", so part 4 adds one | 4.1, 4.5, 6 |
-| 5. Simpler query | Narrow union, plain counts, then details for the page. Part 2a measures on 100,000 rows. The dashboard counts; the score keeps its value | 4.1, 4.6 |
-| 6. Old links | One table, with Breeze-only filters, `removed` and `restored`, `from`, the page, newest first. `#kind=finding` becomes: all sources but Breeze, all states, no incident, disconnected too | 4.7 |
-| 7. Upgrade | API first; a new web against an old API says so. The SentinelOne correction is out of part 1. Stored rows need no migration here: the stored details lack the nested fields, so only reading the threats again corrects them. Part 2a checks that the other pull request does that | 4.8, 6 |
-| 8. Parts | Part 6 owns `lib/edr.ts`, part 2a the source rules, part 5 needs part 3b. Parts 2 and 3 are split in two, so that API and web can ship apart | 6 |
+| 1 | W01, W02, W03 | none: **these three start at once** |
+| 2 | W04, W09a, W16 | W04 needs W01; W09a needs W01 and W02; W16 needs W02 |
+| 3 | W05a, W07 (after W04); W09b, W10, W11, W12, W13, W14, W15a (after W09a) | nine waves side by side |
+| 4 | W05b, W08 (after W05a); W15b (after W03, W09b, W15a) | |
+| 5 | W06 | W05b |
+| 6 | W17 alone | the switch |
+| 7 | W18, W19, W20, W21, W22 | W17 |
+| 8 | W23, W24 | step 7 |
 
-Found while working on point 6: the new list gets a prefix in its address, or a new link would be read as an old one. `/security/edr` moves on in the browser, because
-a server cannot see which tab was asked for.
+**Release:** W17 to W22 go into one release, with W04 to W08 in it or in an earlier one.
+
+## Decided without asking
+
+- **Stage 1 is all of spec §6.** The spec has no numbered stages, so all its parts are planned in full. What spec §8 leaves for later (Defender, "select all matching", the same file as one line, an AI tool) has one short paragraph each.
+- **The wave table replaces the part table of the spec.** Same work, cut finer: 27 waves in place of 16 parts. The page is built unmounted and switched on by one small wave (W17). The spec would have put it at the old address first.
+- **A small wave for the locale files (W02).** One test lists every locale file by name, so without it all web waves would edit that test. It allows six words per file and language that are the same as in English; W23 lowers this to the real count.
+- **Deletions come last, in one wave (W23).** So the waves before it do not meet in shared tests and guards.
+- A system caller names an organization or a partner with a parameter; without one the list answers 400, and the dashboard number is empty.
+- A source type without a reference answers 400 when an incident is created. A finding the caller cannot see answers "not found", for all sources.
+- Sync time and state of a connection are shown only to those who may manage it; others see connected or not.
+- No index is planned. W05a measures; if one is needed, it is a pull request of its own.
+- The skill `superpowers:writing-plans` is not installed here. The plan follows the form of the recent plans in the repository.
 
 Observation: one rule for all sources.
 
-## Decisions for the owner
+one private note for the orchestrator: `apps/api/src/routes/incidents.ts`
 
-| # | Question | Recommendation | If nobody answers |
-|---|---|---|---|
-| Q1 | Does "open" include contained (quarantined) findings? | No, one click shows them | No |
-| Q2 | May the page move to `/security/threats`, with a redirect? | Yes | Yes |
-| Q3 | May the EDR page go entirely, with its provider numbers on the Security overview? | Yes | The EDR page stays; every other part goes ahead |
-| Q4 | With the EDR switch off, does the list show stored provider findings? | Yes | Yes |
-| Q5 | With the EDR switch off, are the actions on them offered? | No. This includes "Create incident"; links stay | No |
-| Q6 | May the dashboard's threat number count all sources? It can rise on the day of the update | Yes, with a release note | Yes |
+## Changes to the spec
 
-**Decided in the spec, worth a look:** with a site limit, a finding without a device is not shown, for any source, and the list says so. Findings of devices that are
-out of service are left out for all sources.
+Status, §10 as decisions, and three places that spoke of open questions. No file the spec names had moved.
 
 ## Review
 
-Round 1: "Review run: in-session reviewer subagent", 13 findings, all worked in. Round 2: each point checked against the code by the author; the new text had no second reviewer.
+"Review run: in-session reviewer subagent", 20 findings, all worked in: tests and guards without an owner, gaps in the contract, an old bookmark that lost its filter after the redirect, three waves that were too big. The corrected text was not reviewed again.
 
 ## Checks
 
 | Check | Result |
 |---|---|
 | `pnpm pre-pr` on the final commit | 58 passed, 0 failed, 0 skipped (no package changed, so no typecheck or lint was selected) |
-| Line limit | 409 of about 420 |
-| API, web, agent and integration suites | not run, left to CI |
+| Files named in the plan | every existing one found on `main`; the others are new files of a wave |
+| Files of waves that can run at the same time | compared by script, no file in two of them |
+| `origin/main` | merged (`76a09809d9`), not moved since |
 
-**Seen red:** nothing. **Refused calls:** none.
+Seen red: nothing. Refused calls: none.
 
 ## Not verified
 
-- No browser, no vendor API, no query plan or time.
-- The separate SentinelOne pull request was not read. Section 6 of the spec names the four results this design needs from it.
-- Line counts per part are estimates.
-- CI and the security review on the new commit had not reported when this was written.
+- The code of the contract was not compiled, and no test of the plan was tried.
+- Nothing was checked in a browser or against a vendor's API. No query was run or timed.
+- Sizes of the waves are estimates.
+- API, web, agent and integration suites are left to CI; its result was not checked.
+
+## Decisions for the owner
+
+None open.
 
 ## Release note
 
-None for this PR (documentation only).
+None for this pull request. Each wave of the plan holds its own draft.
