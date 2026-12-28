@@ -546,13 +546,9 @@
     "actionFailed": "Öneri güncellenemedi.",
     "affectsOrgs": "{{count}} kuruluşu etkiliyor",
     "adminAccounts": "Yönetici Hesapları",
-    "allCategories": "Tüm kategoriler",
-    "allPriorities": "Tüm öncelikler",
-    "allStatuses": "Tüm durumlar",
     "antivirus": "Antivirüs",
     "completed": "Tamamlandı",
     "completeDone": "\"{{title}}\", {{org}} için tamamlandı olarak işaretlendi. Sonraki bir okuma sorunu hâlâ gösterirse yeniden açılır.",
-    "critical": "Kritik",
     "criticalHigh": "Açık kritik + yüksek",
     "devices": "Cihazlar: {{value}}",
     "dismiss": "Kapat",
@@ -562,14 +558,11 @@
     "encryption": "Şifreleme",
     "firewall": "Güvenlik Duvarı",
     "hideSteps": "Adımları gizle",
-    "high": "Yüksek",
     "impact": "Etki: {{value}}",
-    "low": "Düşük",
     "markComplete": "Tamamlandı Olarak İşaretle",
     "reopen": "Yeniden aç",
     "reopenDone": "\"{{title}}\", {{org}} için yeniden açık.",
     "reopensOnReading": "Tamamlanan bir öneri, sonraki bir okuma sorunu hâlâ gösterdiğinde yeniden açılır. Kapatılan öneri, siz yeniden açana kadar kapalı kalır.",
-    "medium": "Orta",
     "next": "Sonraki",
     "loadFailed": "Öneriler yüklenemedi",
     "urgentCountFailed": "Açık kritik ve yüksek öneriler sayılamadı.",
@@ -579,6 +572,20 @@
     "nothingToFixDescription": "Ölçülen cihazlar için bir öneri yok.",
     "open": "Aç",
     "openPage": "{{page}} sayfasını aç",
+    "recommendation": "Öneri",
+    "mixedCauses": "Bu sayı; etkin tehdidi, riskli açık bağlantı noktaları veya eski işletim sistemi olan cihazları birlikte sayar.",
+    "links": {
+      "unprotected": "Şu anda korumasız cihazlar",
+      "activeThreats": "Şu anda etkin tehditler",
+      "firewallOff": "Güvenlik duvarı şu anda kapalı cihazlar",
+      "unencrypted": "Şu anda şifrelenmemiş cihazlar",
+      "partlyEncrypted": "Şu anda kısmen şifrelenmiş cihazlar",
+      "passwordsNonCompliant": "Şu anda parola ilkesine uymayan cihazlar",
+      "manyAdmins": "Şu anda 2’den fazla yöneticisi olan cihazlar",
+      "adminAccounts": "Yönetici hesapları",
+      "defaultAccounts": "Varsayılan yönetici hesapları",
+      "criticalPatches": "Şu anda kritik yamaları eksik cihazlar"
+    },
     "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "passwordPolicy": "Şifre Politikası",
     "patchCompliance": "Yama Uyumluluğu",
@@ -896,6 +903,12 @@
       "twice": "Liste bu alan için tek bir koşul kabul eder",
       "notHere": "Tehdit listeleri buna göre filtrelenemez",
       "days": "İlk gün son günden sonra"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "Öncelik, kategori ve durum yalnızca VE ile birleştirilebilir",
+      "notHere": "Öneriler buna göre filtrelenemez"
     }
   },
   "threatActionDialog": {

@@ -546,13 +546,9 @@
     "actionFailed": "Impossibile aggiornare la raccomandazione.",
     "affectsOrgs": "Interessa {{count}} organizzazioni",
     "adminAccounts": "Account amministratori",
-    "allCategories": "Tutte le categorie",
-    "allPriorities": "Tutte le priorità",
-    "allStatuses": "Tutti gli stati",
     "antivirus": "Antivirus",
     "completed": "Completato",
     "completeDone": "\"{{title}}\" contrassegnato come completato per {{org}}. Si riapre se una lettura successiva mostra ancora il problema.",
-    "critical": "Critico",
     "criticalHigh": "Critici + alti aperti",
     "devices": "Dispositivi: {{value}}",
     "dismiss": "Ignora",
@@ -562,14 +558,11 @@
     "encryption": "Crittografia",
     "firewall": "Firewall",
     "hideSteps": "Nascondi passaggi",
-    "high": "Alto",
     "impact": "Impatto: {{value}}",
-    "low": "Basso",
     "markComplete": "Segna come completato",
     "reopen": "Riapri",
     "reopenDone": "\"{{title}}\" è di nuovo aperto per {{org}}.",
     "reopensOnReading": "Un consiglio completato si riapre quando una lettura successiva mostra ancora il problema. Uno ignorato resta tale finché non lo riapri.",
-    "medium": "Medio",
     "next": "Avanti",
     "loadFailed": "Impossibile caricare le raccomandazioni",
     "urgentCountFailed": "Impossibile contare i consigli critici e alti aperti.",
@@ -579,6 +572,20 @@
     "nothingToFixDescription": "Non ci sono raccomandazioni per i dispositivi misurati.",
     "open": "Aperto",
     "openPage": "Apri {{page}}",
+    "recommendation": "Raccomandazione",
+    "mixedCauses": "Il numero conta insieme i dispositivi con una minaccia attiva, con porte aperte rischiose o con un sistema operativo vecchio.",
+    "links": {
+      "unprotected": "Dispositivi ora non protetti",
+      "activeThreats": "Minacce ora attive",
+      "firewallOff": "Dispositivi con il firewall ora disattivato",
+      "unencrypted": "Dispositivi ora non crittografati",
+      "partlyEncrypted": "Dispositivi ora crittografati in parte",
+      "passwordsNonCompliant": "Dispositivi che ora non rispettano i criteri password",
+      "manyAdmins": "Dispositivi con ora più di 2 amministratori",
+      "adminAccounts": "Account amministratore",
+      "defaultAccounts": "Account amministratore predefiniti",
+      "criticalPatches": "Dispositivi a cui ora mancano patch critiche"
+    },
     "pageOf": "Pagina {{page}} di {{totalPages}}",
     "passwordPolicy": "Criterio password",
     "patchCompliance": "Conformità patch",
@@ -896,6 +903,12 @@
       "twice": "L’elenco accetta una sola condizione per questo campo",
       "notHere": "Gli elenchi delle minacce non possono essere filtrati in base a questo",
       "days": "Il primo giorno è successivo all’ultimo"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "Priorità, categoria e stato possono essere uniti solo con E",
+      "notHere": "Le raccomandazioni non possono essere filtrate in base a questo"
     }
   },
   "threatActionDialog": {

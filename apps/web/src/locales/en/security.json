@@ -546,13 +546,9 @@
     "actionFailed": "Could not update the recommendation.",
     "affectsOrgs": "Affects {{count}} organizations",
     "adminAccounts": "Admin Accounts",
-    "allCategories": "All categories",
-    "allPriorities": "All priorities",
-    "allStatuses": "All statuses",
     "antivirus": "Antivirus",
     "completed": "Completed",
     "completeDone": "\"{{title}}\" marked complete for {{org}}. It opens again if a later reading still shows the problem.",
-    "critical": "Critical",
     "criticalHigh": "Open critical + high",
     "devices": "Devices: {{value}}",
     "dismiss": "Dismiss",
@@ -562,14 +558,11 @@
     "encryption": "Encryption",
     "firewall": "Firewall",
     "hideSteps": "Hide steps",
-    "high": "High",
     "impact": "Impact: {{value}}",
-    "low": "Low",
     "markComplete": "Mark Complete",
     "reopen": "Reopen",
     "reopenDone": "\"{{title}}\" is open again for {{org}}.",
     "reopensOnReading": "A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.",
-    "medium": "Medium",
     "next": "Next",
     "loadFailed": "The recommendations could not be loaded",
     "urgentCountFailed": "The open critical and high recommendations could not be counted.",
@@ -579,6 +572,20 @@
     "nothingToFixDescription": "There is no recommendation for the devices that were measured.",
     "open": "Open",
     "openPage": "Open {{page}}",
+    "recommendation": "Recommendation",
+    "mixedCauses": "The number counts together the devices with an active threat, with risky open ports or with an old operating system.",
+    "links": {
+      "unprotected": "Unprotected devices now",
+      "activeThreats": "Active threats now",
+      "firewallOff": "Devices with the firewall off now",
+      "unencrypted": "Unencrypted devices now",
+      "partlyEncrypted": "Partly encrypted devices now",
+      "passwordsNonCompliant": "Devices that fail the password policy now",
+      "manyAdmins": "Devices with more than 2 administrators now",
+      "adminAccounts": "Administrator accounts",
+      "defaultAccounts": "Default administrator accounts",
+      "criticalPatches": "Devices missing critical patches now"
+    },
     "pageOf": "Page {{page}} of {{totalPages}}",
     "passwordPolicy": "Password Policy",
     "patchCompliance": "Patch Compliance",
@@ -896,6 +903,12 @@
       "twice": "The list takes one condition on this field",
       "notHere": "The threat lists cannot be filtered by this",
       "days": "The first day is after the last day"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "Priority, category and status can only be joined with AND",
+      "notHere": "The recommendations cannot be filtered by this"
     }
   },
   "threatActionDialog": {

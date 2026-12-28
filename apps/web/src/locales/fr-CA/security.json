@@ -546,13 +546,9 @@
     "actionFailed": "Impossible de mettre à jour la recommandation.",
     "affectsOrgs": "Touche {{count}} organisations",
     "adminAccounts": "Comptes administratifs",
-    "allCategories": "Toutes les catégories",
-    "allPriorities": "Toutes les priorités",
-    "allStatuses": "Tous les statuts",
     "antivirus": "Antivirus",
     "completed": "Terminées",
     "completeDone": "« {{title}} » marquée comme terminée pour {{org}}. Elle se rouvre si un relevé ultérieur montre encore le problème.",
-    "critical": "Critique",
     "criticalHigh": "Critiques + élevées ouvertes",
     "devices": "Appareils : {{value}}",
     "dismiss": "Ignorer",
@@ -562,14 +558,11 @@
     "encryption": "Chiffrement",
     "firewall": "Pare-feu",
     "hideSteps": "Cacher les marches",
-    "high": "Élevée",
     "impact": "Impact : {{value}}",
-    "low": "Faible",
     "markComplete": "Marque Complète",
     "reopen": "Rouvrir",
     "reopenDone": "« {{title}} » est de nouveau ouverte pour {{org}}.",
     "reopensOnReading": "Une recommandation terminée se rouvre lorsqu’un relevé ultérieur montre encore le problème. Une recommandation ignorée le reste jusqu’à ce que vous la rouvriez.",
-    "medium": "Moyenne",
     "next": "Suivant",
     "loadFailed": "Impossible de charger les recommandations",
     "urgentCountFailed": "Les recommandations critiques et élevées ouvertes n’ont pas pu être comptées.",
@@ -579,6 +572,20 @@
     "nothingToFixDescription": "Il n'y a aucune recommandation pour les appareils mesurés.",
     "open": "Ouvrir",
     "openPage": "Ouvrir {{page}}",
+    "recommendation": "Recommandation",
+    "mixedCauses": "Le nombre regroupe les appareils ayant une menace active, des ports ouverts à risque ou un ancien système d’exploitation.",
+    "links": {
+      "unprotected": "Appareils actuellement non protégés",
+      "activeThreats": "Menaces actuellement actives",
+      "firewallOff": "Appareils dont le pare-feu est actuellement désactivé",
+      "unencrypted": "Appareils actuellement non chiffrés",
+      "partlyEncrypted": "Appareils actuellement chiffrés en partie",
+      "passwordsNonCompliant": "Appareils actuellement non conformes à la politique de mot de passe",
+      "manyAdmins": "Appareils ayant actuellement plus de 2 administrateurs",
+      "adminAccounts": "Comptes administrateur",
+      "defaultAccounts": "Comptes administrateur par défaut",
+      "criticalPatches": "Appareils auxquels il manque actuellement des correctifs critiques"
+    },
     "pageOf": "Page {{page}} de {{totalPages}}",
     "passwordPolicy": "Politique des mots de passe",
     "patchCompliance": "Conformité aux correctifs",
@@ -896,6 +903,12 @@
       "twice": "La liste accepte une seule condition sur ce champ",
       "notHere": "Les listes de menaces ne peuvent pas être filtrées par ce critère",
       "days": "Le premier jour est après le dernier"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "La priorité, la catégorie et l’état ne peuvent être reliés que par ET",
+      "notHere": "Les recommandations ne peuvent pas être filtrées par ce critère"
     }
   },
   "threatActionDialog": {

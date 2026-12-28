@@ -546,13 +546,9 @@
     "actionFailed": "No se pudo actualizar la recomendación.",
     "affectsOrgs": "Afecta a {{count}} organizaciones",
     "adminAccounts": "Cuentas de administrador",
-    "allCategories": "Todas las categorias",
-    "allPriorities": "Todas las prioridades",
-    "allStatuses": "Todos los estados",
     "antivirus": "antivirus",
     "completed": "Terminado",
     "completeDone": "«{{title}}» marcada como completada para {{org}}. Se vuelve a abrir si una lectura posterior aún muestra el problema.",
-    "critical": "Crítico",
     "criticalHigh": "Abiertas críticas + altas",
     "devices": "Dispositivos: {{value}}",
     "dismiss": "Descartar",
@@ -562,14 +558,11 @@
     "encryption": "Cifrado",
     "firewall": "Cortafuegos",
     "hideSteps": "Ocultar pasos",
-    "high": "Alto",
     "impact": "Impacto: {{value}}",
-    "low": "Bajo",
     "markComplete": "Marcar completo",
     "reopen": "Reabrir",
     "reopenDone": "«{{title}}» está abierta de nuevo para {{org}}.",
     "reopensOnReading": "Una recomendación completada se vuelve a abrir cuando una lectura posterior aún muestra el problema. Una descartada sigue así hasta que la reabra.",
-    "medium": "Medio",
     "next": "Siguiente",
     "loadFailed": "No se pudieron cargar las recomendaciones",
     "urgentCountFailed": "No se pudieron contar las recomendaciones abiertas críticas y altas.",
@@ -579,6 +572,20 @@
     "nothingToFixDescription": "No hay ninguna recomendación para los dispositivos medidos.",
     "open": "Abierto",
     "openPage": "Abrir {{page}}",
+    "recommendation": "Recomendación",
+    "mixedCauses": "El número suma los dispositivos con una amenaza activa, con puertos abiertos riesgosos o con un sistema operativo antiguo.",
+    "links": {
+      "unprotected": "Dispositivos desprotegidos ahora",
+      "activeThreats": "Amenazas activas ahora",
+      "firewallOff": "Dispositivos con el firewall desactivado ahora",
+      "unencrypted": "Dispositivos sin cifrar ahora",
+      "partlyEncrypted": "Dispositivos cifrados parcialmente ahora",
+      "passwordsNonCompliant": "Dispositivos que no cumplen la política de contraseñas ahora",
+      "manyAdmins": "Dispositivos con más de 2 administradores ahora",
+      "adminAccounts": "Cuentas de administrador",
+      "defaultAccounts": "Cuentas de administrador predeterminadas",
+      "criticalPatches": "Dispositivos a los que ahora les faltan parches críticos"
+    },
     "pageOf": "Página {{page}} de {{totalPages}}",
     "passwordPolicy": "Política de contraseñas",
     "patchCompliance": "Cumplimiento de parches",
@@ -896,6 +903,12 @@
       "twice": "La lista acepta una sola condición para este campo",
       "notHere": "Las listas de amenazas no se pueden filtrar por esto",
       "days": "El primer día es posterior al último"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "La prioridad, la categoría y el estado solo se pueden unir con Y",
+      "notHere": "Las recomendaciones no se pueden filtrar por esto"
     }
   },
   "threatActionDialog": {

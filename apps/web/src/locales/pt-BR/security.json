@@ -546,13 +546,9 @@
     "actionFailed": "Não foi possível atualizar a recomendação.",
     "affectsOrgs": "Afeta {{count}} organizações",
     "adminAccounts": "Contas de administrador",
-    "allCategories": "Todas as categorias",
-    "allPriorities": "Todas as prioridades",
-    "allStatuses": "Todos os status",
     "antivirus": "Antivírus",
     "completed": "Concluído",
     "completeDone": "\"{{title}}\" marcada como concluída para {{org}}. Ela reabre se uma leitura posterior ainda mostrar o problema.",
-    "critical": "Crítica",
     "criticalHigh": "Críticas + altas abertas",
     "devices": "Dispositivos: {{value}}",
     "dismiss": "Descartar",
@@ -562,14 +558,11 @@
     "encryption": "Criptografia",
     "firewall": "Firewall",
     "hideSteps": "Ocultar etapas",
-    "high": "Alta",
     "impact": "Impacto: {{value}}",
-    "low": "Baixa",
     "markComplete": "Marcar como concluída",
     "reopen": "Reabrir",
     "reopenDone": "\"{{title}}\" está aberta novamente para {{org}}.",
     "reopensOnReading": "Uma recomendação concluída reabre quando uma leitura posterior ainda mostra o problema. Uma dispensada continua assim até você reabri-la.",
-    "medium": "Média",
     "next": "Próximo",
     "loadFailed": "Não foi possível carregar as recomendações",
     "urgentCountFailed": "Não foi possível contar as recomendações críticas e altas abertas.",
@@ -579,6 +572,20 @@
     "nothingToFixDescription": "Não há nenhuma recomendação para os dispositivos medidos.",
     "open": "Aberto",
     "openPage": "Abrir {{page}}",
+    "recommendation": "Recomendação",
+    "mixedCauses": "O número reúne os dispositivos com uma ameaça ativa, com portas abertas arriscadas ou com um sistema operacional antigo.",
+    "links": {
+      "unprotected": "Dispositivos desprotegidos agora",
+      "activeThreats": "Ameaças ativas agora",
+      "firewallOff": "Dispositivos com o firewall desativado agora",
+      "unencrypted": "Dispositivos não criptografados agora",
+      "partlyEncrypted": "Dispositivos parcialmente criptografados agora",
+      "passwordsNonCompliant": "Dispositivos que não cumprem a política de senha agora",
+      "manyAdmins": "Dispositivos com mais de 2 administradores agora",
+      "adminAccounts": "Contas de administrador",
+      "defaultAccounts": "Contas de administrador padrão",
+      "criticalPatches": "Dispositivos sem correções críticas agora"
+    },
     "pageOf": "Página {{page}} de {{totalPages}}",
     "passwordPolicy": "Política de senha",
     "patchCompliance": "Conformidade de patches",
@@ -896,6 +903,12 @@
       "twice": "A lista aceita uma única condição para este campo",
       "notHere": "As listas de ameaças não podem ser filtradas por isso",
       "days": "O primeiro dia é posterior ao último"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "A prioridade, a categoria e o status só podem ser unidos com E",
+      "notHere": "As recomendações não podem ser filtradas por isso"
     }
   },
   "threatActionDialog": {

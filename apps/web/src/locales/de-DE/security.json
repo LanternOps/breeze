@@ -546,13 +546,9 @@
     "actionFailed": "Die Empfehlung konnte nicht aktualisiert werden.",
     "affectsOrgs": "Betrifft {{count}} Organisationen",
     "adminAccounts": "Admin-Konten",
-    "allCategories": "Alle Kategorien",
-    "allPriorities": "Alle Prioritäten",
-    "allStatuses": "Alle Status",
     "antivirus": "Antivirus",
     "completed": "Abgeschlossen",
     "completeDone": "„{{title}}“ für {{org}} als erledigt markiert. Sie wird wieder geöffnet, wenn ein späterer Messwert das Problem noch zeigt.",
-    "critical": "Kritisch",
     "criticalHigh": "Offen: kritisch + hoch",
     "devices": "Geräte: {{value}}",
     "dismiss": "Schließen",
@@ -562,14 +558,11 @@
     "encryption": "Verschlüsselung",
     "firewall": "Firewall",
     "hideSteps": "Schritte ausblenden",
-    "high": "Hoch",
     "impact": "Auswirkungen: {{value}}",
-    "low": "Niedrig",
     "markComplete": "Als abgeschlossen markieren",
     "reopen": "Wieder öffnen",
     "reopenDone": "„{{title}}“ ist für {{org}} wieder offen.",
     "reopensOnReading": "Eine erledigte Empfehlung wird wieder geöffnet, wenn ein späterer Messwert das Problem noch zeigt. Eine verworfene bleibt verworfen, bis Sie sie wieder öffnen.",
-    "medium": "Mittel",
     "next": "Als nächstes",
     "loadFailed": "Die Empfehlungen konnten nicht geladen werden",
     "urgentCountFailed": "Die offenen kritischen und hohen Empfehlungen konnten nicht gezählt werden.",
@@ -579,6 +572,20 @@
     "nothingToFixDescription": "Für die gemessenen Geräte gibt es keine Empfehlung.",
     "open": "Offen",
     "openPage": "{{page}} öffnen",
+    "recommendation": "Empfehlung",
+    "mixedCauses": "Die Zahl fasst Geräte mit einer aktiven Bedrohung, mit riskanten offenen Ports oder mit einem alten Betriebssystem zusammen.",
+    "links": {
+      "unprotected": "Derzeit ungeschützte Geräte",
+      "activeThreats": "Derzeit aktive Bedrohungen",
+      "firewallOff": "Geräte mit derzeit ausgeschalteter Firewall",
+      "unencrypted": "Derzeit unverschlüsselte Geräte",
+      "partlyEncrypted": "Derzeit teilweise verschlüsselte Geräte",
+      "passwordsNonCompliant": "Geräte, die die Kennwortrichtlinie derzeit nicht erfüllen",
+      "manyAdmins": "Geräte mit derzeit mehr als 2 Administratoren",
+      "adminAccounts": "Administratorkonten",
+      "defaultAccounts": "Standard-Administratorkonten",
+      "criticalPatches": "Geräte, denen derzeit kritische Patches fehlen"
+    },
     "pageOf": "Seite {{page}} von {{totalPages}}",
     "passwordPolicy": "Passwortrichtlinie",
     "patchCompliance": "Patch-Konformität",
@@ -896,6 +903,12 @@
       "twice": "Die Liste nimmt nur eine Bedingung für dieses Feld an",
       "notHere": "Die Bedrohungslisten können hiernach nicht gefiltert werden",
       "days": "Der erste Tag liegt nach dem letzten Tag"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "Priorität, Kategorie und Status können nur mit UND verknüpft werden",
+      "notHere": "Die Empfehlungen können hiernach nicht gefiltert werden"
     }
   },
   "threatActionDialog": {
