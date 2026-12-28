@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Informations sur les actifs",
     "confirmUnlink": "Déconnecter cet appareil ?",
-    "detailsUnavailableDescription": "Nous n’avons pas pu charger le dossier de cet appareil. Il se peut qu’il ait été supprimé ou que vous n’y ayez peut-être pas accès.",
+    "detailsUnavailableDescription": "Nous n’avons pas pu charger cet actif réseau. Il a peut-être été supprimé ou vous n’y avez pas accès.",
     "detailsUnavailableTitle": "Détails indisponibles",
-    "deviceDetailsTitle": "Détails de l’appareil",
+    "deviceDetailsTitle": "Détails de l’actif réseau",
     "errors": {
       "generic": "Une erreur s’est produite"
     },
@@ -17,7 +17,7 @@
       "tags": "Étiquettes (séparées par des virgules)"
     },
     "lastSeen": "Dernière détection {{time}}",
-    "loadingDetails": "Chargement des détails de l’appareil…",
+    "loadingDetails": "Chargement des détails de l’actif réseau…",
     "networkDetailsTitle": "Détails du réseau",
     "noOpenPorts": "Aucun port ouvert détecté.",
     "noSnmpData": "Aucune donnée SNMP n’a été collectée — l’appareil n’a peut-être pas répondu ou n’a pas été interrogé via SNMP. Vérifiez que la méthode SNMP est activée et que la chaîne de communauté est définie dans le profil de découverte.",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "Même appareil que {{name}}",
     "peek": {
       "manageTitle": "Gérer cet actif",
-      "manageDescription": "L’identité, la surveillance, l’association et la suppression se gèrent sur la page de l’appareil.",
-      "openDevicePage": "Ouvrir la page de l’appareil",
+      "manageDescription": "L’identité, la surveillance, l’association et la suppression se gèrent sur la page de l’actif.",
+      "openDevicePage": "Ouvrir l’actif réseau",
       "settings": "Paramètres…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Dernière détection · {{source}} {{age}}",
@@ -73,6 +73,7 @@
       "lastSeen": "Dernière apparition"
     },
     "description": "Examinez les actifs détectés dans votre environnement.",
+    "search": "Rechercher un nom, une adresse IP ou MAC",
     "empty": "Aucun bien découvert pour l’instant.",
     "emptyFiltered": "Aucun élément ne correspond aux filtres actuels.",
     "errors": {
@@ -198,15 +199,16 @@
       "description": "Configurez le périmètre réseau, les méthodes de balayage et les paramètres de planification.",
       "editTitle": "Modifier le profil de découverte",
       "newTitle": "Nouveau profil de découverte",
+      "unsaved": {
+        "title": "Abandonner les modifications non enregistrées ?",
+        "message": "Les modifications du profil de découverte « {{name}} » ne sont pas enregistrées. Fermer le formulaire les abandonne.",
+        "messageNew": "Le nouveau profil de découverte n’est pas enregistré. Fermer le formulaire l’abandonne.",
+        "discard": "Abandonner les modifications",
+        "keep": "Continuer la modification",
+        "leave": "Les modifications du profil de découverte ne sont pas enregistrées. Quitter la page ?"
+      },
       "updateProfile": "Mettre à jour le profil",
       "updating": "Mise à jour..."
-    },
-    "relative": {
-      "daysAgo": "{{count}}d",
-      "hoursAgo": "{{count}}h",
-      "justNow": "À l’instant",
-      "minutesAgo": "{{count}}m",
-      "monthsAgo": "{{count}}mo"
     },
     "schedule": {
       "cron": "Calendrier de Cron",
@@ -234,8 +236,8 @@
       "profileUpdated": "Profil de découverte « {{name}} » mis à jour",
       "profileDeleted": "Profil de découverte « {{name}} » supprimé",
       "profileMoved": "Profil déplacé vers {{site}}.",
-      "assetsMoved_one": "{{count}} appareil réseau déplacé",
-      "assetsMoved_other": "{{count}} appareils réseau déplacés",
+      "assetsMoved_one": "{{count}} actif réseau déplacé",
+      "assetsMoved_other": "{{count}} actifs réseau déplacés",
       "agentLinksRemoved_one": "{{count}} lien d'agent supprimé",
       "agentLinksRemoved_other": "{{count}} liens d'agent supprimés",
       "monitorsReattached_one": "{{count}} moniteur rattaché",
@@ -357,10 +359,10 @@
       "portScan": "Analyse des ports TCP"
     },
     "siteMove": {
-      "notice": "Ce profil analysera désormais depuis le nouveau site. Les appareils déjà découverts restent sur le site actuel sauf si vous les déplacez.",
-      "moveAssets_one": "Déplacer aussi le {{count}} appareil réseau découvert par ce profil vers le nouveau site",
-      "moveAssets_other": "Déplacer aussi les {{count}} appareils réseau découverts par ce profil vers le nouveau site",
-      "moveAssetsUnknown": "Déplacer aussi les appareils réseau découverts par ce profil vers le nouveau site"
+      "notice": "Ce profil analysera désormais depuis le nouveau site. Les actifs réseau déjà découverts restent sur le site actuel sauf si vous les déplacez.",
+      "moveAssets_one": "Déplacer aussi le {{count}} actif réseau découvert par ce profil vers le nouveau site",
+      "moveAssets_other": "Déplacer aussi les {{count}} actifs réseau découverts par ce profil vers le nouveau site",
+      "moveAssetsUnknown": "Déplacer aussi les actifs réseau découverts par ce profil vers le nouveau site"
     },
     "scanAgentHelp": {
       "automatic": "Un agent en ligne de ce site ayant une adresse dans l'un des sous-réseaux est privilégié.",

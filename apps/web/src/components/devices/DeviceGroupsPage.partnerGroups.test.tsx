@@ -59,6 +59,16 @@ describe('partner device groups', () => {
       expect(scopes).toContainEqual({ groupIds: ['partner-group'] });
     });
   });
+  it.each([
+    ['one customer', { currentOrgId: 'org-1', allOrgs: false }, false],
+    ['all customers', { currentOrgId: null, allOrgs: true }, true],
+  ])('with %s in the switcher, the count opens the Devices page only when that shows the same devices', async (_name, scope, linked) => {
+    useOrgStore.setState(scope as never);
+    serve(); render(<DeviceGroupsPage />);
+    const count = await screen.findByTestId('group-device-count-partner-group');
+    expect(count).toHaveTextContent('1 device');
+    expect(count.tagName === 'A').toBe(linked);
+  });
   it.each(['pending', 'partial'])('shows %s evaluation status', async (state) => {
     serve([{ ...partner, evaluation: { ...partner.evaluation, state, failedOrgs: 2 } }]); render(<DeviceGroupsPage />);
     const status = await screen.findByTestId('group-evaluation-partner-group');

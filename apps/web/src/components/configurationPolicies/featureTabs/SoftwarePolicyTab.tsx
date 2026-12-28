@@ -49,8 +49,13 @@ export default function SoftwarePolicyTab({
   const meta = FEATURE_META.software_policy;
   const linkedPolicy = useLinkedPolicySummary<PolicySummary>(meta.fetchUrl, selectedPolicyId);
   const linkedPolicySummary = linkedPolicy.data;
+  // Save was clicked with no policy chosen.
+  const [choiceMissing, setChoiceMissing] = useState(false);
   const handleSave = async () => {
-    if (!selectedPolicyId) return;
+    if (!selectedPolicyId) {
+      setChoiceMissing(true);
+      return;
+    }
     clearError();
     const result = await save(existingLink?.id ?? null, {
       featureType: "software_policy",
@@ -116,6 +121,11 @@ export default function SoftwarePolicyTab({
               onSelect={setSelectedPolicyId}
               policyOrgId={orgId}
             />
+          )}
+          {choiceMissing && !selectedPolicyId && (
+            <p data-field-error className="mt-2 text-sm text-destructive-ink">
+              {i18n.t("policies:configurationPolicies.featureTabs.policyLinkSelector.chooseFirst")}
+            </p>
           )}
         </div>
 

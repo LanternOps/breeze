@@ -7,7 +7,7 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me' } })
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } })
 }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope, orgId: null, partnerId: 'p1' }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: mocks.scope, orgId: null, partnerId: 'p1' } }) }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: mocks.showToast }));
@@ -110,14 +110,13 @@ describe('creating an access review', () => {
 
 describe('completing an access review', () => {
   it('gives the reason from the server when it is refused, and keeps the window open', async () => {
-    vi.stubGlobal('confirm', () => true);
     answers['POST /access-reviews/rev-1/complete'] = () => json({ error: 'Review is already completed' }, 400);
     render(<AccessReviewPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Complete Review' }));
+    fireEvent.click(await screen.findByTestId('access-review-complete-confirm'));
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Review is already completed' })));
     expect(screen.getByRole('button', { name: 'Complete Review' })).toBeInTheDocument();
-    vi.unstubAllGlobals();
   });
 });
 
