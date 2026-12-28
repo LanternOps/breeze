@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
@@ -149,10 +149,11 @@ describe('chips of the users, roles and API keys pages clear 4.5:1 in both theme
   });
 
   it('role type and required MFA', () => {
-    render(<RoleManager roles={[{ ...role, forceMfa: true }, { ...role, id: 's', name: 'Built in', isSystem: true }]} />);
-    expectReadable(chip('Custom'));
-    expectReadable(chip('System'));
-    expectReadable(screen.getByTestId('role-mfa-required-badge'));
+    render(<RoleManager roles={[{ ...role, forceMfa: true }, { ...role, id: 's', name: 'Built in', isSystem: true }]} onViewUsers={() => {}} />);
+    const table = within(screen.getByTestId('roles-list-table'));
+    expectReadable(table.getByText('Custom'));
+    expectReadable(table.getByText('System'));
+    expectReadable(table.getByTestId('role-mfa-required-badge'));
   });
 
   it.each([['active', 'Active'], ['invited', 'Invited'], ['disabled', 'Disabled']])('status in the users window of a role: %s', (status, label) => {

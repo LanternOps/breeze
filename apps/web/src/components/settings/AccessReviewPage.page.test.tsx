@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,9 +7,9 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (selector: (state: unknown) => unknown) => selector({
+  useAuthStore: Object.assign((selector: (state: unknown) => unknown) => selector({
     user: { id: 'u-me', permissions: mocks.granted.map((grant) => ({ resource: grant.split(':')[0], action: grant.split(':')[1] })) },
-  }),
+  }), { getState: () => ({ user: { id: 'u-me' } }) }),
 }));
 vi.mock('@/lib/authScope', () => {
   const claims = { scope: 'partner', orgId: null, partnerId: 'p1' };
@@ -26,6 +26,8 @@ let items: ReturnType<typeof person>[];
 const completed = () => mocks.fetchWithAuth.mock.calls.filter(([url]) => String(url).endsWith('/complete')).length;
 
 beforeEach(() => {
+  window.location.hash = '';
+  window.localStorage.clear();
   vi.clearAllMocks();
   mocks.granted = ['*:*'];
   items = [person('ada', 'approved'), person('ben', 'revoked')];
@@ -39,7 +41,7 @@ beforeEach(() => {
 
 async function open() {
   render(<AccessReviewPage />);
-  fireEvent.click(await screen.findByRole('button', { name: /^(Review|View)$/ }));
+  fireEvent.click((await screen.findAllByRole('button', { name: /^(Review|View)$/ }))[0]!);
   return screen.findByRole('dialog', { name: 'Q4 Review' });
 }
 
@@ -57,6 +59,8 @@ describe('AccessReviewPage', () => {
       reader.readAsText(csv!);
     });
     expect(text).toContain('Last login');
+    expect(text).toContain('"Status","In Progress"');
+    expect(text).not.toContain('in_progress');
     expect(text).not.toContain('Last Active');
     vi.unstubAllGlobals();
   });
@@ -117,9 +121,9 @@ describe('AccessReviewPage', () => {
     });
     for (const name of ['Next', 'Next', 'Create Review']) fireEvent.click(await within(dialog).findByRole('button', { name }));
     await waitFor(() => expect(mocks.fetchWithAuth.mock.calls.filter(([url, init]) => url === '/access-reviews' && !init?.method)).toHaveLength(2));
-    const shown = screen.queryByText('Q4 Review');
+    const shown = screen.queryAllByText('Q4 Review');
     await act(async () => answer(json({ data: [REVIEW] })));
-    expect(shown).not.toBeNull();
+    expect(shown).not.toHaveLength(0);
   });
 
   it('asks before a filled form for a new review is lost', async () => {
@@ -131,5 +135,39 @@ describe('AccessReviewPage', () => {
     expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('writes the report and the permissions in the language of the reader', async () => {
+    let csv: Blob | undefined;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => { csv = blob; return 'blob:x'; }, revokeObjectURL: vi.fn() }));
+    items = [{ ...person('ada', 'approved'), permissions: ['devices:read', '*:*'] } as ReturnType<typeof person>];
+    await loadLocale('de-DE');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    try {
+      render(<AccessReviewPage />);
+      fireEvent.click((await within(await screen.findByTestId('access-reviews-table')).findAllByRole('button', { name: 'Überprüfung' }))[0]!);
+      const dialog = await screen.findByRole('dialog', { name: 'Q4 Review' });
+      expect(within(dialog).queryByText('devices:read')).toBeNull();
+      expect(within(dialog).getByText('Geräte: Lesen')).toBeInTheDocument();
+      expect(within(dialog).getByText('*:*')).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: i18n.t('settings:accessReviewPage.generateReport') }));
+      await waitFor(() => expect(csv).toBeDefined());
+      const text = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsText(csv!);
+      });
+      for (const english of ['Review Name', 'Due Date', 'Permissions', 'Self-Decided', 'devices:read']) expect(text, english).not.toContain(english);
+      expect(text).toContain('"Name der Überprüfung","Q4 Review"');
+      expect(text).toContain('Geräte: Lesen | *:*');
+    } finally {
+      vi.unstubAllGlobals();
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
+  });
+
+  it('leads from a person in the window to that user', async () => {
+    const dialog = await open();
+    expect(within(dialog).getByRole('link', { name: 'ada' })).toHaveAttribute('href', '/settings/users#u-ada');
   });
 });

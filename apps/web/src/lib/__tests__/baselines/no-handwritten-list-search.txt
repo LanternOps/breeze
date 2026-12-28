@@ -34,7 +34,6 @@ components/scripts/ExecutionHistory.tsx
 components/security/HuntressIncidentList.tsx
 components/security/S1ThreatList.tsx
 components/sensitiveData/FindingsTab.tsx
-components/settings/AccessReviewList.tsx
 components/settings/ApiKeyList.tsx
 components/settings/CatalogItemsTab.tsx
 components/settings/OrgRemoteAccessSettings.tsx
