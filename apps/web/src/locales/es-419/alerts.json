@@ -152,6 +152,20 @@
     },
     "dismissHint": "Descartar: quita esta alerta de la lista. No se puede volver a activar; filtre por Estado para verla."
   },
+  "alertStale": {
+    "badge": "Dispositivo sin conexión",
+    "since": "Sin conexión desde {{date}}",
+    "explain": "No llegan lecturas nuevas mientras el dispositivo está sin conexión, por lo que esta alerta puede estar desactualizada.",
+    "filter": "Sin verificar mientras no hay conexión",
+    "filterActive": "Solo alertas sin verificar mientras no hay conexión",
+    "yes": "sí",
+    "no": "no",
+    "summary_one": "{{count}} en un dispositivo sin conexión",
+    "summary_other": "{{count}} en dispositivos sin conexión",
+    "notStaleCount_one": "{{count}} sigue abierta porque el dispositivo ya no está sin conexión",
+    "notStaleCount_other": "{{count}} siguen abiertas porque los dispositivos ya no están sin conexión",
+    "bulkResolve": "Una alerta cuyo dispositivo ya haya vuelto a conectarse queda abierta. Una condición que siga siendo verdadera cuando el dispositivo vuelva genera una alerta nueva después del período de recuperación. Una alerta sobre un evento solo vuelve cuando este ocurre de nuevo."
+  },
   "alertFilters": {
     "category": "Alerta",
     "ofDevice": "Dispositivo: {{name}}",

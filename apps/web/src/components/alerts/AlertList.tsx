@@ -31,6 +31,7 @@ import { DeviceCell } from '@/components/shared/list';
 import { ListPager } from '@/components/shared/list/ListPager';
 import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
+import AlertStaleNote, { type AlertStaleFields } from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 
 export type { AlertSeverity, AlertStatus };
@@ -64,6 +65,8 @@ export type Alert = AlertSubjectFields & {
   resolutionReason?: string | null;
   // Set while suppressed: the end of the suppression, null = no end.
   suppressedUntil?: string | null;
+  stale?: AlertStaleFields['stale'];
+  deviceOfflineSince?: AlertStaleFields['deviceOfflineSince'];
   context?: Record<string, unknown>;
   contextData?: Record<string, unknown>;
   anomalyContext?: MetricAnomalyAlertContext | null;
@@ -379,6 +382,7 @@ export default function AlertList({
                         <p className="text-xs text-muted-foreground truncate max-w-xs">
                           {alert.message}
                         </p>
+                        <AlertStaleNote status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="mt-1" />
                         {hasCorrelationSummary && alertCorrelationDisabled && (
                           <span
                             className="mt-1 inline-flex max-w-full cursor-not-allowed items-center gap-1 rounded-md border border-muted-foreground/30 bg-muted/40 px-1.5 py-0.5 chart-legend-xs font-medium text-muted-foreground"

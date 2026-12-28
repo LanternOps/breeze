@@ -4,7 +4,7 @@ import type { FilterFieldDefinition } from '@breeze/shared';
 import { fieldBaseKey } from '../filters/fieldBaseKey';
 import type { QuickFilter } from '../shared/filter/types';
 import { severityOrder, statusOrder } from './alertConfig';
-import { DEVICE_PREFIX } from './alertFilterQuery';
+import { DEVICE_PREFIX, STALE_ONLY } from './alertFilterQuery';
 
 type T = TFunction<'alerts'>;
 
@@ -29,6 +29,7 @@ export function alertFilterFields(t: T): FilterFieldDefinition[] {
     { ...own, key: 'triggeredAt', label: t('alerts:alertList.triggered'), type: 'datetime', operators: ['withinLast'] },
     // Hidden is the only choice the list has, so this is no yes/no field.
     { ...own, key: 'aiNoise', label: t('alerts:alertFilters.fields.aiNoise'), type: 'enum', operators: ['equals'], ...labelled(['false'], () => t('alerts:alertFilters.aiNoiseHidden')) },
+    { ...own, key: 'stale', label: t('alerts:alertStale.filter'), type: 'enum', operators: ['equals'], ...labelled(['true', 'false'], (v) => (v === 'true' ? t('alerts:alertStale.yes') : t('alerts:alertStale.no'))) },
     { ...own, key: 'deviceId', label: t('alerts:alertList.device'), type: 'string', operators: ['equals'], ...labelled([SOME_ID], () => t('alerts:alertList.device')) },
   ];
 }
@@ -57,4 +58,5 @@ export const alertQuickFilters = (t: T): QuickFilter[] => [
     activeLabel: t('alerts:alertVerdict.hideNoise'),
     condition: { field: 'aiNoise', operator: 'equals', value: false },
   },
+  { id: 'stale', label: t('alerts:alertStale.filter'), activeLabel: t('alerts:alertStale.filterActive'), condition: STALE_ONLY },
 ];
