@@ -2997,6 +2997,11 @@
       "allOrgs": "Alle Organisationen",
       "organization": "Organisation"
     },
+    "filters": {
+      "searchScope": "Regelsätze nach Bezeichnung oder Beschreibung durchsuchen",
+      "notHere": "Die Regelsätze können hiernach nicht gefiltert werden",
+      "ownerNotKnown": "Organisation nicht bekannt"
+    },
     "badges": {
       "builtin": "Integriert",
       "allOrgs": "Alle Organisationen",
@@ -3076,7 +3081,7 @@
         "import": "IOCs importieren",
         "test": "Datei testen"
       },
-      "rename": "Regelsatz umbenennen",
+      "editDetails": "Bezeichnung und Beschreibung bearbeiten",
       "enabled": "Aktiviert",
       "autoQuarantine": "Automatische Quarantäne",
       "autoQuarantineHelp": "Treffende Dateien auf jedem Gerät, das mit diesem Satz scannt, in die Quarantäne verschieben.",
@@ -3100,6 +3105,8 @@
       "errorLine": "Zeile {{line}}:",
       "publishedVersion": "Veröffentlichte Version {{version}}",
       "readOnlyBuiltin": "Der integrierte Regelsatz ist schreibgeschützt. Seine Regeln werden mit Breeze-Versionen aktualisiert.",
+      "readOnlyPermission": "Sie haben keine Berechtigung, Regelsätze zu ändern.",
+      "readOnlyPartnerWide": "Dieser Regelsatz gilt für alle Organisationen. Sie haben keinen Zugriff, um ihn zu ändern.",
       "refreshFailed": "Die Änderung wurde gesendet, aber der Regelsatz konnte nicht neu geladen werden. Die Anzeige ist möglicherweise veraltet."
     },
     "dialog": {

@@ -2997,6 +2997,11 @@
       "allOrgs": "All organizations",
       "organization": "Organization"
     },
+    "filters": {
+      "searchScope": "Search rule sets by name or description",
+      "notHere": "The rule sets cannot be filtered by this",
+      "ownerNotKnown": "Organization not known"
+    },
     "badges": {
       "builtin": "Built-in",
       "allOrgs": "All orgs",
@@ -3076,7 +3081,7 @@
         "import": "Import IOCs",
         "test": "Test a file"
       },
-      "rename": "Rename rule set",
+      "editDetails": "Edit name and description",
       "enabled": "Enabled",
       "autoQuarantine": "Auto-quarantine",
       "autoQuarantineHelp": "Move matching files to quarantine on every device that scans with this set.",
@@ -3100,6 +3105,8 @@
       "errorLine": "Line {{line}}:",
       "publishedVersion": "Published version {{version}}",
       "readOnlyBuiltin": "The built-in rule set is read-only. Its rules update with Breeze releases.",
+      "readOnlyPermission": "You do not have permission to change rule sets.",
+      "readOnlyPartnerWide": "This rule set is for all organizations. You do not have access to change it.",
       "refreshFailed": "The change was sent, but the rule set could not be reloaded. What you see may be out of date."
     },
     "dialog": {

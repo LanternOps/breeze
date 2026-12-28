@@ -2997,6 +2997,11 @@
       "allOrgs": "Toutes les organisations",
       "organization": "Organisation"
     },
+    "filters": {
+      "searchScope": "Rechercher des ensembles de règles par nom ou description",
+      "notHere": "Les ensembles de règles ne peuvent pas être filtrés par ce critère",
+      "ownerNotKnown": "Organisation inconnue"
+    },
     "badges": {
       "builtin": "Intégré",
       "allOrgs": "Toutes les organisations",
@@ -3076,7 +3081,7 @@
         "import": "Importer des IOC",
         "test": "Tester un fichier"
       },
-      "rename": "Renommer l’ensemble de règles",
+      "editDetails": "Modifier le nom et la description",
       "enabled": "Activé",
       "autoQuarantine": "Quarantaine automatique",
       "autoQuarantineHelp": "Déplacer en quarantaine les fichiers correspondants sur chaque appareil qui balaie avec cet ensemble.",
@@ -3100,6 +3105,8 @@
       "errorLine": "Ligne {{line}} :",
       "publishedVersion": "Version publiée {{version}}",
       "readOnlyBuiltin": "L’ensemble de règles intégré est en lecture seule. Ses règles sont mises à jour avec les versions de Breeze.",
+      "readOnlyPermission": "Vous n’avez pas l’autorisation de modifier les ensembles de règles.",
+      "readOnlyPartnerWide": "Cet ensemble de règles vise toutes les organisations. Vous n’avez pas l’accès requis pour le modifier.",
       "refreshFailed": "La modification a été envoyée, mais l’ensemble de règles n’a pas pu être rechargé. L’affichage n’est peut-être pas à jour."
     },
     "dialog": {

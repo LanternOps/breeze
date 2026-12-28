@@ -2997,6 +2997,11 @@
       "allOrgs": "Todas as organizações",
       "organization": "Organização"
     },
+    "filters": {
+      "searchScope": "Pesquisar conjuntos de regras por nome ou descrição",
+      "notHere": "Os conjuntos de regras não podem ser filtrados por isso",
+      "ownerNotKnown": "Organização desconhecida"
+    },
     "badges": {
       "builtin": "Integrado",
       "allOrgs": "Todas as organizações",
@@ -3076,7 +3081,7 @@
         "import": "Importar IOCs",
         "test": "Testar um arquivo"
       },
-      "rename": "Renomear conjunto de regras",
+      "editDetails": "Editar nome e descrição",
       "enabled": "Ativado",
       "autoQuarantine": "Quarentena automática",
       "autoQuarantineHelp": "Mover para a quarentena os arquivos correspondentes em todo dispositivo que faz varredura com este conjunto.",
@@ -3100,6 +3105,8 @@
       "errorLine": "Linha {{line}}:",
       "publishedVersion": "Versão publicada {{version}}",
       "readOnlyBuiltin": "O conjunto de regras integrado é somente leitura. As regras dele são atualizadas com as versões do Breeze.",
+      "readOnlyPermission": "Você não tem permissão para alterar conjuntos de regras.",
+      "readOnlyPartnerWide": "Este conjunto de regras é para todas as organizações. Você não tem acesso para alterá-lo.",
       "refreshFailed": "A alteração foi enviada, mas não foi possível recarregar o conjunto de regras. O que você vê pode estar desatualizado."
     },
     "dialog": {

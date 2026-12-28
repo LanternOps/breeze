@@ -130,7 +130,7 @@ Scheduled scans quarantine only while the user who approved auto-quarantine is a
 
 **Security → Detection Rules** (`/security/detection-rules`, v0.125.0+) is where you manage the YARA rule sets that IOC scans and sweeps use. Every change is checked on the server, with the same compiler devices use, before any device receives it. Scanning with rule sets needs agent 0.124.0 or later; older agents fall back to the built-in legacy signatures.
 
-The list shows each set's owner (**Breeze (built-in)**, **All organizations** or **Organization**), how many rules it has and its published version, with badges such as **Has errors**, **Not published** and **Disabled**.
+The list shows each set's owner (**Breeze (built-in)**, **All organizations** or **Organization**), how many rules it has and its published version, with badges such as **Has errors**, **Not published** and **Disabled**. You can search it by name or description, filter it by status and owner, and sort it by any column; the search, filter and order stay in the page's address, so you can share or bookmark the view. Click a set's name to open it.
 
 ### Rule sets
 
@@ -139,6 +139,8 @@ The list shows each set's owner (**Breeze (built-in)**, **All organizations** or
 3. Save. Breeze checks the rule and, if every rule in the set compiles, publishes the set as a new numbered version ("Saved and published as version N").
 
 There is no separate **Publish** button: adding, editing or deleting a rule republishes the set, and so does turning **Enabled** or **Auto-quarantine** on or off once the set has been published. If a rule does not compile, its row shows the error with the line number, a "Not published: fix the errors below" banner stays up, and devices keep the last good version.
+
+To change a set's name or description, open the set and click the pencil next to its name.
 
 The built-in **Breeze** set is read-only and updates with Breeze releases. A set holds up to 500 rules, each up to 64 KB of source.
 

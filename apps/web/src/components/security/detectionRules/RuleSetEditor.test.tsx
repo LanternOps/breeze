@@ -10,7 +10,8 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../../shared/Toast', () => ({ showToast }));
 
-import RuleSetEditor from './RuleSetEditor';
+import { useAuthStore } from '@/stores/auth';
+import RuleSetEditor, { type EditorTab } from './RuleSetEditor';
 
 const json = (status: number, payload: unknown) =>
   ({
@@ -78,9 +79,14 @@ async function settle() {
 
 const noop = () => {};
 
-function renderEditor() {
+const signIn = (permissions: string[], over: object = {}) => useAuthStore.setState({
+  user: { id: 'u', permissions: permissions.map((p) => ({ resource: p.split(':')[0], action: p.split(':')[1] })), ...over },
+} as never);
+beforeEach(() => signIn(['devices:read', 'devices:write', 'devices:execute']));
+
+function renderEditor(tab: EditorTab = 'rules') {
   return render(
-    <RuleSetEditor setId={current.id} tab="rules" onTabChange={noop} onImported={() => {}} onChanged={noop} onDeleted={noop} />,
+    <RuleSetEditor setId={current.id} tab={tab} onTabChange={noop} onImported={() => {}} onChanged={noop} onDeleted={noop} />,
   );
 }
 
@@ -285,9 +291,9 @@ describe('RuleSetEditor publish outcome (W04-3, Review Focus #1)', () => {
     mutationResponse = json(200, { data: { ...setDetail(), name: 'Renamed' } });
     renderEditor();
     await settle();
-    fireEvent.click(screen.getByTestId('rule-set-rename'));
+    fireEvent.click(screen.getByTestId('rule-set-edit-details'));
     fireEvent.change(screen.getByTestId('rule-set-name-input'), { target: { value: 'Renamed' } });
-    fireEvent.click(screen.getByTestId('rule-set-name-save'));
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
     await settle();
 
     expect(successToasts().map(([t]) => t.message)).toEqual(['Saved']);
@@ -345,5 +351,100 @@ describe('RuleSetEditor Sweep now (#6263 W05 PR C)', () => {
     }
     const preview = fetchWithAuth.mock.calls.find(([u]) => u === '/security/sweeps/preview');
     expect(JSON.parse((preview![1] as RequestInit).body as string).ruleSetIds).toEqual([current.id]);
+  });
+});
+
+describe('The name and the description of a rule set', () => {
+  const patches = () => fetchWithAuth.mock.calls
+    .filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
+    .map(([url, init]) => [url, JSON.parse((init as RequestInit).body as string)]);
+  const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+  const openForm = async () => {
+    renderEditor();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit name and description' }));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    current = setDetail({ description: 'Old text' });
+    mutationResponse = json(200, { data: { ...setDetail(), description: 'New text' } });
+    routeFetch();
+  });
+
+  it('a changed description is sent alone, said, and shown', async () => {
+    await openForm();
+    expect(screen.getByLabelText('Description (optional)')).toHaveValue('Old text');
+    type('rule-set-description-input', '  New text ');
+    current = setDetail({ description: 'New text' });
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(patches()).toEqual([['/security/yara/rule-sets/set-1', { description: 'New text' }]]);
+    expect(successToasts()).toHaveLength(1);
+    expect(screen.queryByTestId('rule-set-description-input')).toBeNull();
+    expect(screen.getByText('New text')).toBeInTheDocument();
+  });
+
+  it('a description can be taken away', async () => {
+    await openForm();
+    type('rule-set-description-input', '');
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(patches()).toEqual([['/security/yara/rule-sets/set-1', { description: '' }]]);
+  });
+
+  it('the typed text stays when the save fails', async () => {
+    mutationResponse = json(500, { error: 'boom' });
+    await openForm();
+    type('rule-set-description-input', 'New text');
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(screen.getByTestId('rule-set-description-input')).toHaveValue('New text');
+    expect(successToasts()).toHaveLength(0);
+  });
+
+  it('text that someone else saved meanwhile is not written over by a change of the name', async () => {
+    await openForm();
+    type('rule-set-name-input', 'New name');
+    // Another change reads the set again while the form is open.
+    current = setDetail({ description: 'Text of a colleague' });
+    fireEvent.click(screen.getByTestId('rule-set-toggle-enabled'));
+    await settle();
+    expect(screen.getByTestId('rule-set-name-input')).toHaveValue('New name');
+    fetchWithAuth.mockClear();
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(patches()).toEqual([['/security/yara/rule-sets/set-1', { name: 'New name' }]]);
+  });
+
+  it('a set without a name cannot be saved', async () => {
+    await openForm();
+    type('rule-set-name-input', '  ');
+    expect(screen.getByTestId('rule-set-details-save')).toBeDisabled();
+  });
+
+  it.each([
+    ['devices:write is missing', ['devices:read'], {}, {}, /do not have permission/],
+    ['it is for all organizations', ['devices:read', 'devices:write'], { canManagePartnerWide: false }, { orgId: null, partnerId: 'p' }, /all organizations/],
+  ])('offers no change when %s, and says why', async (_why, permissions, user, set, reason) => {
+    signIn(permissions, user);
+    current = setDetail(set);
+    renderEditor();
+    await settle();
+    for (const id of ['rule-set-edit-details', 'rule-set-toggle-enabled', 'rule-set-delete', 'rule-add', 'rule-set-tab-import']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    expect(screen.getByTestId('rule-set-readonly')).toHaveTextContent(reason);
+    expect(screen.queryByTestId('rule-set-tab-test') !== null).toBe(permissions.includes('devices:write'));
+    // Starting a sweep runs scans on devices.
+    expect(screen.queryByTestId('rule-set-sweep-now')).toBeNull();
+  });
+
+  it('a link to a tab that the person cannot use shows the rules', async () => {
+    signIn(['devices:read']);
+    renderEditor('import');
+    await settle();
+    expect(screen.getByTestId('rule-set-tab-rules')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('bad_rule')).toBeInTheDocument();
   });
 });

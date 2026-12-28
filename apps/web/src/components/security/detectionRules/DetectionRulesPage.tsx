@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Loader2, Plus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
+import { usePageHistory } from "@/lib/usePageHistory";
+import { usePermissions } from "@/lib/permissions";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import { friendlyFetchError } from "@/lib/utils";
+import { useOrgStore } from "@/stores/orgStore";
 import AccessDenied from "../../shared/AccessDenied";
+import { LoadingState } from "../../shared/states";
 import { UnsavedFormsContext, useUnsavedForms } from "../../settings/unsavedForms";
 import SecurityPageHeader from "../SecurityPageHeader";
 import RuleSetList from "./RuleSetList";
@@ -17,12 +21,15 @@ import { listRuleSets, type YaraRuleSetSummary } from "./ruleSetsApi";
 type Selection = { setId: string; tab: EditorTab } | null;
 
 /**
- * Hash format: empty = list; `#<setId>` = that set's rules; `#<setId>/import`
- * and `#<setId>/test` = the editor's import and test tabs.
+ * Hash format: empty = list; `#<key>=<value>[&…]` = the list with its search,
+ * filter, sort and page (`shared/list`); `#<setId>` = that set's rules;
+ * `#<setId>/import` and `#<setId>/test` = the editor's import and test tabs.
  */
 export function parseDetectionRulesHash(hash: string): Selection | undefined {
-  if (!hash) return undefined;
-  const [setId, tab, ...rest] = hash.split("/");
+  // The list's keys can follow a set; an address that begins with one is the list's own.
+  const first = hash.split("&")[0]!;
+  if (!first || first.includes("=")) return undefined;
+  const [setId, tab, ...rest] = first.split("/");
   if (!setId || rest.length > 0) return undefined;
   if (tab === undefined) return { setId, tab: "rules" };
   if (tab === "import" || tab === "test") return { setId, tab };
@@ -35,40 +42,60 @@ export function detectionRulesHash(sel: Selection): string {
 }
 
 export default function DetectionRulesPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
+  const mayWrite = usePermissions().can("devices", "write");
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [selection, setSelection] = useHashState<Selection>(null, parseDetectionRulesHash);
+  // The list writes its order and page size into the address, so it waits until the
+  // address was read: it can name a set, and the first render does not know it.
+  const [addressRead, setAddressRead] = useState(false);
+  useEffect(() => setAddressRead(true), []);
   const [sets, setSets] = useState<YaraRuleSetSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [error, setError] = useState<string>();
   const [creating, setCreating] = useState(false);
 
+  // Only the newest read may fill the list; `listedOrg`: the organization its rows were read under.
+  const readSeq = useRef(0);
+  const listedOrg = useRef(currentOrgId);
   const load = useCallback(async () => {
+    const seq = ++readSeq.current;
+    if (listedOrg.current !== currentOrgId) {
+      listedOrg.current = currentOrgId;
+      setSets([]);
+      setErrorKind("none");
+    }
     setLoading(true);
     try {
       const rows = await listRuleSets();
+      if (seq !== readSeq.current) return;
       setSets(rows);
       setErrorKind("none");
       setError(undefined);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       console.error("[DetectionRulesPage] list:", err);
       const kind = errorKindOf(err);
       setErrorKind(kind);
       if (kind === "other") setError(friendlyFetchError(err));
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
-  }, []);
+  }, [currentOrgId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  // The list's own address (search, filter, sort) when a set was opened from it: the way back.
+  const listHash = useRef("");
   const select = useCallback(
     (next: Selection) => {
       // The view first: a form that was just saved is gone before the address change is checked for unsaved ones.
       flushSync(() => setSelection(next));
-      window.location.hash = detectionRulesHash(next);
+      window.location.hash = next ? detectionRulesHash(next) : listHash.current;
     },
     [setSelection],
   );
@@ -126,21 +153,25 @@ export default function DetectionRulesPage() {
     );
   }
 
+  const newRuleSet = (testId: string) => (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={() => setCreating(true)}
+      className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+    >
+      <Plus className="h-4 w-4" />
+      {t("detectionRules.newRuleSet")}
+    </button>
+  );
+
   return (
     <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       {header}
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">{t("detectionRules.listHelp")}</p>
-        <button
-          type="button"
-          data-testid="rule-set-new"
-          onClick={() => setCreating(true)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          {t("detectionRules.newRuleSet")}
-        </button>
+        {mayWrite && newRuleSet("rule-set-new")}
       </div>
 
       {creating && (
@@ -154,27 +185,17 @@ export default function DetectionRulesPage() {
         />
       )}
 
-      {errorKind === "other" ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
-        >
-          <span>{error ?? t("detectionRules.loadFailed")}</span>
-          <button
-            type="button"
-            data-testid="detection-rules-retry"
-            onClick={() => void load()}
-            className="rounded-md border border-destructive/40 bg-background px-3 py-1 text-xs font-medium"
-          >
-            {t("common:actions.retry")}
-          </button>
-        </div>
-      ) : loading && sets.length === 0 ? (
-        <div className="flex justify-center py-16">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+      {addressRead ? (
+        <RuleSetList
+          sets={sets}
+          loading={loading}
+          error={errorKind === "other" ? { kind: "network", message: error ?? t("detectionRules.loadFailed") } : null}
+          onRetry={() => void load()}
+          onOpen={() => { listHash.current = window.location.hash; }}
+          emptyAction={mayWrite && !creating && newRuleSet("rule-set-empty-new")}
+        />
       ) : (
-        <RuleSetList sets={sets} onSelect={(id) => leaveView(() => select({ setId: id, tab: "rules" }))} />
+        <LoadingState layout="rows" columns={4} testId="detection-rules-loading" />
       )}
     </div>
     {leaveViewDialog}

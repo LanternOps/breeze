@@ -5,12 +5,14 @@ import "@/lib/i18n";
 import { errorKindOf, HttpError, type LoadErrorKind } from "@/lib/httpError";
 import { ActionError } from "@/lib/runAction";
 import { friendlyFetchError } from "@/lib/utils";
+import { usePermissions } from "@/lib/permissions";
+import { useAuthStore } from "@/stores/auth";
 import AccessDenied from "../../shared/AccessDenied";
 import { NotFoundState } from "../../shared/states";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
-import { useUnsavedForm } from "../../settings/unsavedForms";
 import { showToast } from "../../shared/Toast";
 import RuleSetBadges from "./RuleSetBadges";
+import RuleSetDetailsForm from "./RuleSetDetailsForm";
 import { useOwnerLabel } from "./RuleSetList";
 import RuleSetRules from "./RuleSetRules";
 import RuleEditorDialog from "./RuleEditorDialog";
@@ -70,15 +72,16 @@ export default function RuleSetEditor({
 }) {
   const { t } = useTranslation("security");
   const ownerLabel = useOwnerLabel();
+  const { can, permissions } = usePermissions();
+  const mayWrite = can("devices", "write");
+  const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const [set, setSet] = useState<YaraRuleSetDetail | null>(null);
   const [errorKind, setErrorKind] = useState<LoadErrorKind | "notFound">("none");
   const [loadError, setLoadError] = useState<string>();
   const [lastOutcome, setLastOutcome] = useState<PublishOutcome | null>(null);
   const [dialogRule, setDialogRule] = useState<YaraRuleRow | null | undefined>(undefined);
   const [confirm, setConfirm] = useState<{ kind: "set" } | { kind: "rule"; rule: YaraRuleRow } | null>(null);
-  const [renaming, setRenaming] = useState(false);
-  const [nameDraft, setNameDraft] = useState("");
-  useUnsavedForm(renaming && nameDraft.trim() !== set?.name);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sweeping, setSweeping] = useState(false);
 
@@ -178,7 +181,15 @@ export default function RuleSetEditor({
     );
   }
 
-  const readOnly = set.isBuiltin;
+  // Why the set cannot be changed, as the routes decide it; null when it can.
+  const readOnlyReason = set.isBuiltin
+    ? t("detectionRules.editor.readOnlyBuiltin")
+    : !mayWrite
+      ? t("detectionRules.editor.readOnlyPermission")
+      : set.orgId === null && !managesPartnerWide
+        ? t("detectionRules.editor.readOnlyPartnerWide")
+        : null;
+  const readOnly = readOnlyReason !== null;
   const ruleSuccess = (body: unknown) => publishSuccessMessage(body, set);
 
   const patchSet = async (patch: UpdateRuleSetInput) => {
@@ -254,42 +265,22 @@ export default function RuleSetEditor({
       ? t("sweeps.sweepNowUnpublished")
       : null;
 
-  const tabs: EditorTab[] = readOnly ? ["rules", "test"] : ["rules", "import", "test"];
+  const tabs: EditorTab[] = ["rules", ...(readOnly ? [] : (["import"] as const)), ...(mayWrite ? (["test"] as const) : [])];
+  // An address can name a tab that this person or this set does not have.
+  const shownTab = tabs.includes(tab) ? tab : "rules";
 
   return (
     <div data-testid="rule-set-editor" className="space-y-5">
       <div className="rounded-lg border bg-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            {renaming ? (
-              <form
-                className="flex items-center gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const name = nameDraft.trim();
-                  if (!name || name === set.name) return setRenaming(false);
-                  void patchSet({ name }).then((ok) => ok && setRenaming(false));
-                }}
-              >
-                <input
-                  data-testid="rule-set-name-input"
-                  value={nameDraft}
-                  maxLength={255}
-                  onChange={(e) => setNameDraft(e.target.value)}
-                  className="h-9 rounded-md border bg-background px-3 text-sm"
-                />
-                <button
-                  type="submit"
-                  data-testid="rule-set-name-save"
-                  disabled={busy}
-                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
-                >
-                  {t("common:actions.save")}
-                </button>
-                <button type="button" onClick={() => setRenaming(false)} className="rounded-md border px-3 py-1.5 text-sm">
-                  {t("common:actions.cancel")}
-                </button>
-              </form>
+          <div className="min-w-0 flex-1 basis-80 space-y-1">
+            {editing && !readOnly ? (
+              <RuleSetDetailsForm
+                set={set}
+                busy={busy}
+                onSave={(patch) => void patchSet(patch).then((ok) => ok && setEditing(false))}
+                onClose={() => setEditing(false)}
+              />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-lg font-semibold">{set.name}</h3>
@@ -297,13 +288,10 @@ export default function RuleSetEditor({
                 {!readOnly && (
                   <button
                     type="button"
-                    data-testid="rule-set-rename"
-                    onClick={() => {
-                      setNameDraft(set.name);
-                      setRenaming(true);
-                    }}
-                    aria-label={t("detectionRules.editor.rename")}
-                    title={t("detectionRules.editor.rename")}
+                    data-testid="rule-set-edit-details"
+                    onClick={() => setEditing(true)}
+                    aria-label={t("detectionRules.editor.editDetails")}
+                    title={t("detectionRules.editor.editDetails")}
                     className="rounded-md p-1 text-muted-foreground hover:bg-muted"
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -317,13 +305,16 @@ export default function RuleSetEditor({
                 ? t("detectionRules.editor.publishedVersion", { version: set.publishedVersion })
                 : t("detectionRules.badges.unpublished")}
             </p>
-            {set.description && <p className="text-sm text-muted-foreground">{set.description}</p>}
-            {readOnly && (
+            {!(editing && !readOnly) && set.description && (
+              <p className="whitespace-pre-line break-words text-sm text-muted-foreground">{set.description}</p>
+            )}
+            {/* Not before the permissions are known. */}
+            {(set.isBuiltin || permissions !== undefined) && readOnly && (
               <p data-testid="rule-set-readonly" className="text-xs text-muted-foreground">
-                {t("detectionRules.editor.readOnlyBuiltin")}
+                {readOnlyReason}
               </p>
             )}
-            <div className="pt-1">
+            {can("devices", "execute") && <div className="pt-1">
               <button
                 type="button"
                 data-testid="rule-set-sweep-now"
@@ -344,7 +335,7 @@ export default function RuleSetEditor({
                   {sweepDisabledReason}
                 </p>
               )}
-            </div>
+            </div>}
           </div>
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-2">
@@ -433,11 +424,11 @@ export default function RuleSetEditor({
             key={id}
             type="button"
             role="tab"
-            aria-selected={tab === id}
+            aria-selected={shownTab === id}
             data-testid={`rule-set-tab-${id}`}
             onClick={() => onTabChange(id)}
             className={`border-b-2 px-3 py-2 text-sm font-medium ${
-              tab === id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+              shownTab === id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             {t(/* i18n-dynamic */ `detectionRules.editor.tabs.${id}`)}
@@ -445,7 +436,7 @@ export default function RuleSetEditor({
         ))}
       </div>
 
-      {tab === "rules" && (
+      {shownTab === "rules" && (
         <div className="space-y-3">
           {!readOnly && (
             <div className="flex justify-end">
@@ -470,7 +461,7 @@ export default function RuleSetEditor({
         </div>
       )}
 
-      {tab === "import" && !readOnly && (
+      {shownTab === "import" && (
         <IocImportPanel
           set={set}
           onImported={(body) => {
@@ -480,7 +471,7 @@ export default function RuleSetEditor({
         />
       )}
 
-      {tab === "test" && <RuleTestPanel setId={set.id} />}
+      {shownTab === "test" && <RuleTestPanel setId={set.id} />}
 
       {sweeping && (
         <SweepDialog prefill={{ ruleSetIds: [set.id], ruleSetNames: [set.name] }} onClose={() => setSweeping(false)} />
