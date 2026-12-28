@@ -894,12 +894,15 @@
       "searching": "Searching…",
       "startTyping": "Start typing to search across devices, tickets, scripts, alerts, and settings.",
       "noResults": "No results found. Try a different query.",
+      "searchingIdentifiers": "Searching serial numbers and addresses…",
+      "identifiersFailed": "Serial numbers and addresses could not be searched.",
       "navigationHint": "Use arrows to navigate, Enter to open",
       "closeHint": "Esc to close",
       "sections": {
         "quick-actions": "Quick actions",
         "recent": "Recent",
         "devices": "Devices",
+        "devices-by-identifier": "Devices by address or serial number",
         "scripts": "Scripts",
         "alerts": "Alerts",
         "pages": "Pages",
@@ -907,6 +910,11 @@
         "settings": "Settings",
         "recent-devices": "Recent devices",
         "recent-pages": "Recently visited"
+      },
+      "match": {
+        "serialNumber": "Serial number: {{value}}",
+        "macAddress": "MAC address: {{value}}",
+        "ipAddress": "IP address: {{value}}"
       },
       "actions": {
         "newDevice": "New device",

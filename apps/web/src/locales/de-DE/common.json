@@ -894,12 +894,15 @@
       "searching": "Wird gesucht…",
       "startTyping": "Beginnen Sie mit der Eingabe, um Geräte, Tickets, Skripte, Warnmeldungen und Einstellungen zu durchsuchen.",
       "noResults": "Keine Ergebnisse gefunden. Versuchen Sie eine andere Suchanfrage.",
+      "searchingIdentifiers": "Seriennummern und Adressen werden durchsucht…",
+      "identifiersFailed": "Seriennummern und Adressen konnten nicht durchsucht werden.",
       "navigationHint": "Mit den Pfeiltasten navigieren, mit Enter öffnen",
       "closeHint": "Mit Esc schließen",
       "sections": {
         "quick-actions": "Schnellaktionen",
         "recent": "Zuletzt verwendet",
         "devices": "Geräte",
+        "devices-by-identifier": "Geräte nach Adresse oder Seriennummer",
         "scripts": "Skripte",
         "alerts": "Warnmeldungen",
         "pages": "Seiten",
@@ -907,6 +910,11 @@
         "settings": "Einstellungen",
         "recent-devices": "Zuletzt geöffnete Geräte",
         "recent-pages": "Zuletzt besucht"
+      },
+      "match": {
+        "serialNumber": "Seriennummer: {{value}}",
+        "macAddress": "MAC-Adresse: {{value}}",
+        "ipAddress": "IP-Adresse: {{value}}"
       },
       "actions": {
         "newDevice": "Neues Gerät",

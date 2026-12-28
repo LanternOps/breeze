@@ -894,12 +894,15 @@
       "searching": "Ricerca…",
       "startTyping": "Inizia a digitare per eseguire ricerche tra dispositivi, ticket, script, avvisi e impostazioni.",
       "noResults": "Nessun risultato trovato. Prova una query diversa.",
+      "searchingIdentifiers": "Ricerca nei numeri di serie e negli indirizzi…",
+      "identifiersFailed": "Impossibile cercare nei numeri di serie e negli indirizzi.",
       "navigationHint": "Usa le frecce per navigare, Invio per aprire",
       "closeHint": "Esc per chiudere",
       "sections": {
         "quick-actions": "Azioni rapide",
         "recent": "Recente",
         "devices": "Dispositivi",
+        "devices-by-identifier": "Dispositivi per indirizzo o numero di serie",
         "scripts": "Script",
         "alerts": "Avvisi",
         "pages": "Pagine",
@@ -907,6 +910,11 @@
         "settings": "Impostazioni",
         "recent-devices": "Dispositivi recenti",
         "recent-pages": "Visitati di recente"
+      },
+      "match": {
+        "serialNumber": "Numero di serie: {{value}}",
+        "macAddress": "Indirizzo MAC: {{value}}",
+        "ipAddress": "Indirizzo IP: {{value}}"
       },
       "actions": {
         "newDevice": "Nuovo dispositivo",

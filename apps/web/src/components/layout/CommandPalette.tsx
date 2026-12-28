@@ -16,6 +16,7 @@ import {
   Sparkles,
   Terminal,
   Ticket,
+  Workflow,
   Zap,
   type LucideIcon
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import { getPartnersMe } from '../../lib/api/partnersMe';
 import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
 import { hasPermission } from '../../lib/permissions';
 import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
+import { identifierLookup } from '../../lib/paletteIdentifiers';
 import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useUiStore } from '../../stores/uiStore';
@@ -42,7 +44,11 @@ import { ticketStatusSchema, type FeatureKey } from '@breeze/shared';
 import type { NavGateContext } from '../../lib/navGates';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
-type SearchCategory = 'devices' | 'organizations' | 'sites' | 'scripts' | 'alerts' | 'tickets' | 'pages' | 'settings';
+type SearchCategory = 'devices' | 'organizations' | 'sites' | 'scripts' | 'flows' | 'alerts' | 'tickets' | 'pages' | 'settings';
+
+/** What a device was found by when it was not its name; the keys of `layout.search.match`. */
+const MATCH_FIELDS = ['serialNumber', 'macAddress', 'ipAddress'] as const;
+type DeviceMatch = { field: (typeof MATCH_FIELDS)[number]; value: string };
 
 type SearchResult = {
   id?: string;
@@ -53,6 +59,7 @@ type SearchResult = {
   /** The result's customer (#11803). null = partner-wide (no single customer). */
   orgId?: string | null;
   orgName?: string | null;
+  match?: DeviceMatch;
 };
 
 type CommandItem = {
@@ -85,6 +92,7 @@ const CATEGORY_ORDER: SearchCategory[] = [
   'organizations',
   'sites',
   'scripts',
+  'flows',
   'alerts',
   'tickets',
   'pages',
@@ -124,6 +132,12 @@ const CATEGORY_CONFIG: Record<
     baseHref: '/scripts',
     detailHref: (id) => `/scripts/${id}`
   },
+  flows: {
+    label: 'Flows',
+    icon: Workflow,
+    baseHref: '/flows',
+    detailHref: (id) => `/flows/${id}`
+  },
   alerts: {
     label: 'Alerts',
     icon: Bell,
@@ -158,11 +172,12 @@ const SITE_RECORD_TABS = [
 ] as const;
 
 // Section headings that reuse an existing common.json key instead of
-// `layout.search.sections.<id>`: the Sites, Organizations and Tickets headings
+// `layout.search.sections.<id>`: the Sites, Organizations, Flows and Tickets headings
 // are the nav's own names.
 const SECTION_LABEL_KEYS: Partial<Record<SearchCategory, string>> = {
   organizations: 'nav.organizations',
   sites: 'nav.sites',
+  flows: 'nav.flows',
   tickets: 'nav.tickets',
 };
 
@@ -241,6 +256,14 @@ const pickDescription = (record: Record<string, unknown>): string | undefined =>
   );
 };
 
+const pickMatch = (value: unknown): DeviceMatch | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  const field = MATCH_FIELDS.find((known) => known === record.field);
+  const text = pickString(record.value);
+  return field && text ? { field, value: text } : undefined;
+};
+
 // A type this build does not know (a newer API) has no section: undefined, and
 // the row is ignored.
 const pickType = (record: Record<string, unknown>): SearchCategory | undefined => {
@@ -275,7 +298,8 @@ const normalizeResults = (payload: unknown): SearchResult[] => {
       // Only an explicit null means partner-wide; an absent key (an older API)
       // means "unknown" and gets no label.
       orgId: record.orgId === null ? null : pickString(record.orgId),
-      orgName: pickString(record.orgName) ?? null
+      orgName: pickString(record.orgName) ?? null,
+      match: pickMatch(record.match)
     });
   };
 
@@ -355,7 +379,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
 }
 
 export default function CommandPalette() {
-  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets', 'billing']);
+  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets', 'billing', 'flows']);
   // Open state lives in the ui store so the "/" shortcut (useGlobalShortcuts)
   // and any other island can open the same palette.
   const open = useUiStore((s) => s.isCommandPaletteOpen);
@@ -404,6 +428,10 @@ export default function CommandPalette() {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
+  // Devices found by a part of an address: a second, slower request that starts
+  // when the names are shown. Drawn below everything else, so no row moves.
+  const [lateDevices, setLateDevices] = useState<SearchResult[]>([]);
+  const [lookupState, setLookupState] = useState<'idle' | 'pending' | 'failed'>('idle');
   const [activeIndex, setActiveIndex] = useState(-1);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -427,84 +455,12 @@ export default function CommandPalette() {
   }, [query]);
 
   useEffect(() => {
-    if (!open) return;
-    if (!debouncedQuery) {
-      setResults([]);
-      setErrorMessage(null);
-      setIsLoading(false);
-      return;
-    }
-
-    let isActive = true;
-    setIsLoading(true);
-    setErrorMessage(null);
-    // Drop the previous query's results now, not when the new ones land:
-    // anything still in `results` stays keyboard-selectable, so it must not
-    // be something the user can no longer see.
-    setResults([]);
-
-    const performSearch = async () => {
-      try {
-        const params = new URLSearchParams({ q: debouncedQuery });
-        const hinted = Boolean(selectedOrgId && !narrowed);
-        if (hinted) params.set('preferOrgId', selectedOrgId!);
-        // orgIdOverride null = never inject the ambient org: the header's
-        // customer must not silently narrow the search.
-        let response = await fetchWithAuth(`/search?${params.toString()}`, {
-          orgIdOverride: narrowed ? selectedOrgId : null,
-        });
-        if (!isActive) return;
-        // The hint is optional: a stale or revoked header customer must not
-        // block a search the user did not narrow. Ask once more without it.
-        if (hinted && response.status === 403) {
-          params.delete('preferOrgId');
-          response = await fetchWithAuth(`/search?${params.toString()}`, { orgIdOverride: null });
-          if (!isActive) return;
-        }
-
-        if (!response.ok) {
-          // A 403 on a narrowed search is the server refusing that org (a
-          // stale or revoked selection, #9612), not a dead session.
-          if (response.status === 403 && narrowed) {
-            setResults([]);
-            setErrorMessage("You don't have access to the selected organization.");
-            return;
-          }
-          // Auth errors mean an expired/absent session, not "no matches" — say
-          // so explicitly instead of rendering the empty-results copy, which
-          // would imply the data is gone.
-          if (response.status === 401 || response.status === 403) {
-            setResults([]);
-            setErrorMessage('Your session expired. Sign in to search.');
-            return;
-          }
-          throw new Error('Search failed');
-        }
-
-        const data = await response.json();
-        setResults(normalizeResults(data));
-      } catch (error: unknown) {
-        if (!isActive) return;
-        setResults([]);
-        setErrorMessage('Unable to load search results.');
-      } finally {
-        if (!isActive) return;
-        setIsLoading(false);
-      }
-    };
-
-    performSearch();
-
-    return () => {
-      isActive = false;
-    };
-  }, [debouncedQuery, open, selectedOrgId, narrowed]);
-
-  useEffect(() => {
     if (open) return;
     setQuery('');
     setDebouncedQuery('');
     setResults([]);
+    setLateDevices([]);
+    setLookupState('idle');
     setErrorMessage(null);
     setIsLoading(false);
     setActiveIndex(-1);
@@ -680,6 +636,117 @@ export default function CommandPalette() {
     alertCorrelationEnabled,
   }), [autopayEnabled, preAssignmentEnabled, holdingAreaTriage, vendorUpdatesEnabled, alertCorrelationEnabled, isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiOperatorTasksEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
 
+  // Flows are asked for and shown only while the menu links to them: the one
+  // Automations entry is visible and the server has flows on (navItemHref).
+  const offersFlows = flowsEnabled === true && isNavEntryVisible('/jobs', gateCtx);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!debouncedQuery) {
+      setResults([]);
+      setLateDevices([]);
+      setLookupState('idle');
+      setErrorMessage(null);
+      setIsLoading(false);
+      return;
+    }
+
+    let isActive = true;
+    setIsLoading(true);
+    setErrorMessage(null);
+    // Drop the previous query's results now, not when the new ones land:
+    // anything still in `results` stays keyboard-selectable, so it must not
+    // be something the user can no longer see.
+    setResults([]);
+    setLateDevices([]);
+    setLookupState('idle');
+    const lookup = identifierLookup(debouncedQuery);
+
+    const findByAddress = async (params: URLSearchParams, shown: Set<string>) => {
+      setLookupState('pending');
+      try {
+        const response = await fetchWithAuth(`/search?${params.toString()}`, {
+          orgIdOverride: narrowed ? selectedOrgId : null,
+        });
+        if (!response.ok) throw new Error(`Search by address answered ${response.status}`);
+        const found = normalizeResults(await response.json());
+        if (!isActive) return;
+        // The answer holds the names again: only what an address found is new.
+        setLateDevices(found.filter((result) => result.type === 'devices' && result.match && !shown.has(`devices:${result.id}`)));
+        setLookupState('idle');
+      } catch (error: unknown) {
+        if (!isActive) return;
+        console.warn('[CommandPalette] search by address failed', error);
+        setLookupState('failed');
+      }
+    };
+
+    const performSearch = async () => {
+      try {
+        const params = new URLSearchParams({ q: debouncedQuery });
+        const hinted = Boolean(selectedOrgId && !narrowed);
+        if (hinted) params.set('preferOrgId', selectedOrgId!);
+        // An older API ignores both and answers by name, without flows.
+        if (lookup === 'at-once') params.set('deviceFields', 'identifiers');
+        if (offersFlows) params.set('include', 'flows');
+        // orgIdOverride null = never inject the ambient org: the header's
+        // customer must not silently narrow the search.
+        let response = await fetchWithAuth(`/search?${params.toString()}`, {
+          orgIdOverride: narrowed ? selectedOrgId : null,
+        });
+        if (!isActive) return;
+        // The hint is optional: a stale or revoked header customer must not
+        // block a search the user did not narrow. Ask once more without it.
+        if (hinted && response.status === 403) {
+          params.delete('preferOrgId');
+          response = await fetchWithAuth(`/search?${params.toString()}`, { orgIdOverride: null });
+          if (!isActive) return;
+        }
+
+        if (!response.ok) {
+          // A 403 on a narrowed search is the server refusing that org (a
+          // stale or revoked selection, #9612), not a dead session.
+          if (response.status === 403 && narrowed) {
+            setResults([]);
+            setErrorMessage("You don't have access to the selected organization.");
+            return;
+          }
+          // Auth errors mean an expired/absent session, not "no matches" — say
+          // so explicitly instead of rendering the empty-results copy, which
+          // would imply the data is gone.
+          if (response.status === 401 || response.status === 403) {
+            setResults([]);
+            setErrorMessage('Your session expired. Sign in to search.');
+            return;
+          }
+          throw new Error('Search failed');
+        }
+
+        const found = normalizeResults(await response.json());
+        if (!isActive) return;
+        setResults(found);
+        if (lookup === 'after-names') {
+          params.delete('include');
+          params.set('deviceFields', 'identifiers');
+          void findByAddress(params, new Set(found.map((result) => `${result.type}:${result.id}`)));
+        }
+      } catch (error: unknown) {
+        if (!isActive) return;
+        setResults([]);
+        setErrorMessage('Unable to load search results.');
+      } finally {
+        if (!isActive) return;
+        setIsLoading(false);
+      }
+    };
+
+    performSearch();
+
+    return () => {
+      isActive = false;
+    };
+  }, [debouncedQuery, open, selectedOrgId, narrowed, offersFlows]);
+
   // Pages and settings results are built client-side (`paletteIndex`), gated
   // like the nav and matched instantly, so they never wait on (or depend on)
   // the server.
@@ -710,7 +777,7 @@ export default function CommandPalette() {
     };
   }, [trimmedQuery, gateCtx, selectedOrgId, organizations, t]);
 
-  const resultItemsByCategory = useMemo(() => {
+  const { resultItemsByCategory, lateDeviceItems } = useMemo(() => {
     const grouped = CATEGORY_ORDER.reduce((acc, category) => {
       acc[category] = [];
       return acc;
@@ -719,7 +786,7 @@ export default function CommandPalette() {
     // Label results with their customer whenever more than one could be in
     // play: the user has several customers, or (org list not loaded yet) the
     // results themselves span several. Never on a narrowed search.
-    const resultOrgs = new Set(results.map((r) => r.orgId).filter((id): id is string => typeof id === 'string'));
+    const resultOrgs = new Set([...results, ...lateDevices].map((r) => r.orgId).filter((id): id is string => typeof id === 'string'));
     // The organization record's tabs this user would see there (#14527), from
     // the record's own registry and gate, minus Overview: the result opens it.
     const orgRecordTabs = visibleOrgRecordTabs(permissions, serviceManagementMode, fullPartnerAccess).filter((tab) => tab !== 'overview');
@@ -728,30 +795,42 @@ export default function CommandPalette() {
     // Tickets are offered only while the nav offers Tickets (#12752).
     const showTickets = isNavEntryVisible(CATEGORY_CONFIG.tickets.baseHref, gateCtx);
 
+    const toItem = (result: SearchResult, index: number): CommandItem => {
+      // A ticket without a readable status name carries its core status code:
+      // say it as the ticket list does. A flow always carries its status code.
+      const coreStatus = result.type === 'tickets' ? ticketStatusSchema.safeParse(result.description).data : undefined;
+      let description = result.description;
+      if (coreStatus) description = t(/* i18n-dynamic */ `ticketQueueList.status.${coreStatus}`, { ns: 'tickets' });
+      if (result.type === 'flows' && description) {
+        description = t(/* i18n-dynamic */ `status.${description}`, { ns: 'flows', defaultValue: description });
+      }
+      // First in the line, so that a long line does not cut it off.
+      if (result.match) {
+        const reason = t(/* i18n-dynamic */ `layout.search.match.${result.match.field}`, { value: result.match.value });
+        description = [reason, description].filter(Boolean).join(' · ');
+      }
+      return {
+        key: `result:${result.type}:${result.id ?? `${result.title}-${index}`}`,
+        title: result.title,
+        description,
+        href: buildResultHref(result),
+        icon: CATEGORY_CONFIG[result.type].icon,
+        kind: 'result',
+        category: result.type,
+        orgLabel: !showOrgLabels
+          ? undefined
+          : result.orgName ?? (result.orgId === null ? t('layout.search.partnerWide') : undefined)
+      };
+    };
+
     results.forEach((result, index) => {
       // The server no longer owns settings results; ignore any from an older API.
       if (result.type === 'settings' || result.type === 'pages') return;
       if (result.type === 'tickets' && !showTickets) return;
-      const key = `result:${result.type}:${result.id ?? `${result.title}-${index}`}`;
-      const orgLabel = !showOrgLabels
-        ? undefined
-        : result.orgName ?? (result.orgId === null ? t('layout.search.partnerWide') : undefined);
-      const href = buildResultHref(result);
-      // A ticket without a readable status name carries its core status code:
-      // say it as the ticket list does.
-      const coreStatus = result.type === 'tickets' ? ticketStatusSchema.safeParse(result.description).data : undefined;
-      grouped[result.type].push({
-        key,
-        title: result.title,
-        description: coreStatus
-          ? t(/* i18n-dynamic */ `ticketQueueList.status.${coreStatus}`, { ns: 'tickets' })
-          : result.description,
-        href,
-        icon: CATEGORY_CONFIG[result.type].icon,
-        kind: 'result',
-        category: result.type,
-        orgLabel
-      });
+      if (result.type === 'flows' && !offersFlows) return;
+      const item = toItem(result, index);
+      const { key, href } = item;
+      grouped[result.type].push(item);
       // An organization offers its record's tabs, each found from its name.
       if (result.type === 'organizations' && result.id) {
         orgRecordTabs.forEach((tab) => {
@@ -784,8 +863,8 @@ export default function CommandPalette() {
 
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
-    return grouped;
-  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, fullPartnerAccess, gateCtx, t]);
+    return { resultItemsByCategory: grouped, lateDeviceItems: lateDevices.map(toItem) };
+  }, [results, lateDevices, offersFlows, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, fullPartnerAccess, gateCtx, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
     const builtSections: Section[] = [];
@@ -851,11 +930,19 @@ export default function CommandPalette() {
           items
         });
       });
+      // Last, because it arrives last: nothing the user reads or has marked moves.
+      pushSection({
+        id: 'devices-by-identifier',
+        label: 'Devices by address or serial number',
+        icon: Monitor,
+        items: lateDeviceItems
+      });
     }
 
     return { sections: builtSections, selectableItems: selectable, indexByKey: indexMap };
   }, [
     localActionMatches,
+    lateDeviceItems,
     localRecentMatches,
     quickActionItems,
     recentDeviceItems,
@@ -1112,7 +1199,23 @@ export default function CommandPalette() {
                   </div>
                 ))}
 
-              {showResults && !isLoading && sections.length === 0 && !errorMessage && (
+              {lookupState === 'pending' && (
+                <div
+                  data-testid="palette-lookup-pending"
+                  className="flex items-center gap-2 border-t px-4 py-3 text-sm text-muted-foreground first:border-t-0"
+                >
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {t('layout.search.searchingIdentifiers')}
+                </div>
+              )}
+
+              {lookupState === 'failed' && (
+                <div role="alert" className="border-t px-4 py-3 text-sm text-destructive first:border-t-0">
+                  {t('layout.search.identifiersFailed')}
+                </div>
+              )}
+
+              {showResults && !isLoading && lookupState === 'idle' && sections.length === 0 && !errorMessage && (
                 <div className="px-4 py-6 text-sm text-muted-foreground">
                   {t('layout.search.noResults')}
                 </div>
