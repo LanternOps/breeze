@@ -914,6 +914,13 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### Unreleased: remote access tools on Linux and NetSupport Manager
+
+The agent now recognizes [remote access and RMM tools on Linux](/features/management-posture/#platform-support), and NetSupport Manager on Windows and Linux. No setting to change, but expect new alerts after the **agent** upgrade:
+
+- Every Linux device that already has one of these tools raises one alert per tool. A Windows device with NetSupport Manager raises one too.
+- An organization can switch off the rule for a tool only after the first alert for that tool there. Tell the people who handle alerts before you update the agents, or update them in stages.
+
 <a id="unreleased-before-you-upgrade-to-the-next-release"></a>
 
 ### v0.134.0: software removal, site pages, deferred patches that wait
