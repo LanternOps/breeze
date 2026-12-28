@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Every status except dismissed",
+    "anySeverity": "Every severity",
+    "severityNotAllowed": "The link asks for one severity. Your role cannot filter by severity, so all of them are shown.",
     "failedToFetchAlertHistory": "Failed to fetch alert history",
     "from": "From",
     "loadingAlertHistory": "Loading alert history...",
@@ -2478,6 +2480,7 @@
       "writeOps": "Write Ops"
     },
     "loading": "Loading performance graphs...",
+    "loadError": "The performance data could not be loaded.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Disk",
@@ -2489,12 +2492,26 @@
     },
     "networkBandwidth": "Network Bandwidth",
     "title": "Performance Graphs",
-    "noSamples": "No samples in the last {{range}}",
+    "noSamples": {
+      "24h": "No samples in the last 24 hours",
+      "7d": "No samples in the last 7 days",
+      "30d": "No samples in the last 30 days"
+    },
+    "range": {
+      "24h": "24h",
+      "7d": "7d",
+      "30d": "30d"
+    },
     "offlineSince": "Device offline · last seen {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Storage",
     "rangeAll": "All",
+    "range": {
+      "30d": "30d",
+      "90d": "90d",
+      "1y": "1y"
+    },
     "rangeAria": "Storage history range",
     "usedFree": "{{used}} used · {{free}} free",
     "usedFreeAsOf": "{{used}} used · {{free}} free · as of {{date}}",

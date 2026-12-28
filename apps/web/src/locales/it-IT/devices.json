@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Tutti gli stati tranne ignorati",
+    "anySeverity": "Tutte le gravità",
+    "severityNotAllowed": "Il link richiede una sola gravità. Il tuo ruolo non può filtrare per gravità, quindi vengono mostrate tutte.",
     "failedToFetchAlertHistory": "Impossibile recuperare la cronologia degli avvisi",
     "from": "Dal",
     "loadingAlertHistory": "Caricamento della cronologia degli avvisi...",
@@ -2478,6 +2480,7 @@
       "writeOps": "Operazioni di scrittura"
     },
     "loading": "Caricamento dei grafici delle prestazioni...",
+    "loadError": "Impossibile caricare i dati sulle prestazioni.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Disco",
@@ -2489,12 +2492,26 @@
     },
     "networkBandwidth": "Larghezza di banda di rete",
     "title": "Grafici delle prestazioni",
-    "noSamples": "Nessun campione nelle ultime {{range}}",
+    "noSamples": {
+      "24h": "Nessun campione nelle ultime 24 ore",
+      "7d": "Nessun campione negli ultimi 7 giorni",
+      "30d": "Nessun campione negli ultimi 30 giorni"
+    },
+    "range": {
+      "24h": "24 ore",
+      "7d": "7 giorni",
+      "30d": "30 giorni"
+    },
     "offlineSince": "Dispositivo offline · ultimo contatto {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Archiviazione",
     "rangeAll": "Tutto",
+    "range": {
+      "30d": "30 giorni",
+      "90d": "90 giorni",
+      "1y": "1 anno"
+    },
     "rangeAria": "Intervallo della cronologia dello spazio su disco",
     "usedFree": "{{used}} usati · {{free}} liberi",
     "usedFreeAsOf": "{{used}} usati · {{free}} liberi · al {{date}}",

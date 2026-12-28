@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Kapatılanlar dışında tüm durumlar",
+    "anySeverity": "Tüm önem dereceleri",
+    "severityNotAllowed": "Bağlantı tek bir önem derecesi istiyor. Rolünüz önem derecesine göre filtreleyemediği için tümü gösteriliyor.",
     "failedToFetchAlertHistory": "Uyarı geçmişi getirilemedi",
     "from": "Başlangıç",
     "loadingAlertHistory": "Uyarı geçmişi yükleniyor...",
@@ -617,7 +619,7 @@
     "alertHistory": "Uyarı Geçmişi",
     "showMore": "Daha fazla göster",
     "statusFilter": "Durum",
-    "to": "'ye",
+    "to": "Bitiş",
     "apply": "Uygula",
     "clear": "Temizle",
     "noAlertsReportedForThisDevice": "Bu cihaz için herhangi bir uyarı bildirilmedi.",
@@ -2478,6 +2480,7 @@
       "writeOps": "Yazma İşlemleri"
     },
     "loading": "Performans grafikleri yükleniyor...",
+    "loadError": "Performans verileri yüklenemedi.",
     "metrics": {
       "cpu": "İşlemci",
       "disk": "Disk",
@@ -2489,12 +2492,26 @@
     },
     "networkBandwidth": "Ağ Bant Genişliği",
     "title": "Performans Grafikleri",
-    "noSamples": "Son {{range}} içinde örnek yok",
+    "noSamples": {
+      "24h": "Son 24 saat içinde örnek yok",
+      "7d": "Son 7 gün içinde örnek yok",
+      "30d": "Son 30 gün içinde örnek yok"
+    },
+    "range": {
+      "24h": "24 saat",
+      "7d": "7 gün",
+      "30d": "30 gün"
+    },
     "offlineSince": "Cihaz çevrimdışı · son görülme {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Depolama",
     "rangeAll": "Tümü",
+    "range": {
+      "30d": "30 gün",
+      "90d": "90 gün",
+      "1y": "1 yıl"
+    },
     "rangeAria": "Depolama geçmişi aralığı",
     "usedFree": "{{used}} kullanımda · {{free}} boş",
     "usedFreeAsOf": "{{used}} kullanımda · {{free}} boş · {{date}} itibarıyla",

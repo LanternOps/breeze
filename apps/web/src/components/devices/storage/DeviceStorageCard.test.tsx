@@ -49,6 +49,7 @@ describe('DeviceStorageCard', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
     fetchWithAuth.mockReset();
+    window.location.hash = '';
   });
 
   afterEach(() => {
@@ -63,6 +64,15 @@ describe('DeviceStorageCard', () => {
     expect(screen.getByTestId('device-storage-range-90d')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('device-storage-range-30d')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('device-storage-range-all')).toHaveTextContent('All');
+  });
+
+  it('opens with the range of the address, and writes another choice there', async () => {
+    window.location.hash = '#performance/storage&perfRange=7d&storageRange=1y';
+    await renderWith(WINDOWS_FIXTURE);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenLastCalledWith('/devices/dev-1/disks/history?range=1y', expect.anything()));
+    expect(screen.getByRole('button', { name: '1y' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: '30d' }));
+    expect(window.location.hash).toBe('#performance/storage&perfRange=7d&storageRange=30d');
   });
 
   it("shows the system drive's pace, date range, need and the estimated marks", async () => {

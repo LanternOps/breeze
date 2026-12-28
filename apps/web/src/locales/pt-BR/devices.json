@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Todos os status, exceto dispensados",
+    "anySeverity": "Todas as gravidades",
+    "severityNotAllowed": "O link pede uma única gravidade. Sua função não pode filtrar por gravidade, por isso todas são exibidas.",
     "failedToFetchAlertHistory": "Falha ao buscar o histórico de alertas",
     "from": "De",
     "loadingAlertHistory": "Carregando histórico de alertas...",
@@ -2478,6 +2480,7 @@
       "writeOps": "Operações de gravação"
     },
     "loading": "Carregando gráficos de desempenho...",
+    "loadError": "Não foi possível carregar os dados de desempenho.",
     "metrics": {
       "cpu": "Processador",
       "disk": "Disco",
@@ -2489,12 +2492,26 @@
     },
     "networkBandwidth": "Largura de banda da rede",
     "title": "Gráficos de desempenho",
-    "noSamples": "Nenhuma amostra nas últimas {{range}}",
+    "noSamples": {
+      "24h": "Nenhuma amostra nas últimas 24 horas",
+      "7d": "Nenhuma amostra nos últimos 7 dias",
+      "30d": "Nenhuma amostra nos últimos 30 dias"
+    },
+    "range": {
+      "24h": "24 h",
+      "7d": "7 dias",
+      "30d": "30 dias"
+    },
     "offlineSince": "Dispositivo offline · visto pela última vez {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Armazenamento",
     "rangeAll": "Tudo",
+    "range": {
+      "30d": "30 dias",
+      "90d": "90 dias",
+      "1y": "1 ano"
+    },
     "rangeAria": "Intervalo do histórico de armazenamento",
     "usedFree": "{{used}} usados · {{free}} livres",
     "usedFreeAsOf": "{{used}} usados · {{free}} livres · em {{date}}",

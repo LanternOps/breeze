@@ -81,7 +81,9 @@ function navigate(hash: string) {
 describe('performanceSectionFromHash', () => {
   it.each([
     ['performance/storage', 'storage'],
+    ['performance/storage&storageRange=1y', 'storage'],
     ['performance', undefined],
+    ['performance&perfRange=7d', undefined],
     ['hardware/storage', undefined],
     ['performance/other', undefined],
     ['', undefined],

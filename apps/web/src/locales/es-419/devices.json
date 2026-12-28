@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Todos los estados excepto descartadas",
+    "anySeverity": "Todas las gravedades",
+    "severityNotAllowed": "El enlace pide una sola gravedad. Tu rol no puede filtrar por gravedad, por lo que se muestran todas.",
     "failedToFetchAlertHistory": "No se pudo recuperar el historial de alertas",
     "from": "Desde",
     "loadingAlertHistory": "Cargando historial de alertas...",
@@ -2478,6 +2480,7 @@
       "writeOps": "Operaciones de escritura"
     },
     "loading": "Cargando gráficos de rendimiento...",
+    "loadError": "No se pudieron cargar los datos de rendimiento.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Disco",
@@ -2489,12 +2492,26 @@
     },
     "networkBandwidth": "Ancho de banda de red",
     "title": "Gráficos de rendimiento",
-    "noSamples": "Sin muestras en las últimas {{range}}",
+    "noSamples": {
+      "24h": "Sin muestras en las últimas 24 horas",
+      "7d": "Sin muestras en los últimos 7 días",
+      "30d": "Sin muestras en los últimos 30 días"
+    },
+    "range": {
+      "24h": "24 h",
+      "7d": "7 días",
+      "30d": "30 días"
+    },
     "offlineSince": "Dispositivo sin conexión · visto por última vez {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Almacenamiento",
     "rangeAll": "Todo",
+    "range": {
+      "30d": "30 días",
+      "90d": "90 días",
+      "1y": "1 año"
+    },
     "rangeAria": "Rango del historial de almacenamiento",
     "usedFree": "{{used}} usados · {{free}} libres",
     "usedFreeAsOf": "{{used}} usados · {{free}} libres · al {{date}}",

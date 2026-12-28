@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Jeder Status außer verworfen",
+    "anySeverity": "Jeder Schweregrad",
+    "severityNotAllowed": "Der Link fragt nach einem Schweregrad. Ihre Rolle kann nicht nach Schweregrad filtern, daher werden alle angezeigt.",
     "failedToFetchAlertHistory": "Der Alarmverlauf konnte nicht abgerufen werden",
     "from": "Von",
     "loadingAlertHistory": "Benachrichtigungsverlauf wird geladen...",
@@ -619,7 +621,7 @@
     "statusFilter": "Status",
     "to": "zu",
     "apply": "Anwenden",
-    "clear": "Verlauf leeren",
+    "clear": "Zurücksetzen",
     "noAlertsReportedForThisDevice": "Für dieses Gerät wurden keine Warnungen gemeldet.",
     "viewAll": "Alle anzeigen",
     "alerts": "Warnungen",
@@ -2478,6 +2480,7 @@
       "writeOps": "Schreibvorgänge"
     },
     "loading": "Leistungsdiagramme werden geladen...",
+    "loadError": "Die Leistungsdaten konnten nicht geladen werden.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Festplatte",
@@ -2489,12 +2492,26 @@
     },
     "networkBandwidth": "Netzwerkbandbreite",
     "title": "Leistungsdiagramme",
-    "noSamples": "Keine Messwerte in den letzten {{range}}",
+    "noSamples": {
+      "24h": "Keine Messwerte in den letzten 24 Stunden",
+      "7d": "Keine Messwerte in den letzten 7 Tagen",
+      "30d": "Keine Messwerte in den letzten 30 Tagen"
+    },
+    "range": {
+      "24h": "24 Std.",
+      "7d": "7 Tage",
+      "30d": "30 Tage"
+    },
     "offlineSince": "Gerät offline · zuletzt gesehen {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Speicher",
     "rangeAll": "Alle",
+    "range": {
+      "30d": "30 Tage",
+      "90d": "90 Tage",
+      "1y": "1 Jahr"
+    },
     "rangeAria": "Zeitraum des Speicherverlaufs",
     "usedFree": "{{used}} belegt · {{free}} frei",
     "usedFreeAsOf": "{{used}} belegt · {{free}} frei · Stand {{date}}",

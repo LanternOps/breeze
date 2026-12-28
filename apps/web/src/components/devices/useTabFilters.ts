@@ -5,7 +5,8 @@ import { useHashState } from '@/lib/useHashState';
 
 /** The keys each tab keeps its filters under (`RecordTab.hashKeys`): they leave the address with the tab. */
 export const TAB_FILTER_KEYS = {
-  alerts: ['alertStatus', 'alertFrom', 'alertTo'],
+  alerts: ['alertStatus', 'alertFrom', 'alertTo', 'alertSeverity', 'alertRows'],
+  performance: ['perfRange', 'storageRange'],
   vulnerabilities: ['vulnStatus', 'vulnShow'],
 } as const;
 

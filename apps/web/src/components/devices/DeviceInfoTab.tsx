@@ -31,7 +31,7 @@ import { useRecordOrgId } from "@/hooks/useRecordOrg";
 import { LoadErrorState, readBody, useRead } from "../shared/states";
 import { formatUptime } from "../../lib/utils";
 import { runAction, ActionError } from "../../lib/runAction";
-import { formatDateTime } from "@/lib/dateTimeFormat";
+import { formatDate as formatDay, formatDateTime } from "@/lib/dateTimeFormat";
 import { DOCS_BASE_URL, isAgentUpdateStuck } from "@breeze/shared";
 import {
   DEVICE_ROLES,
@@ -427,7 +427,7 @@ function WatchdogInstallNotice({ watchdogInstall }: { watchdogInstall: DeviceInf
   const { state } = watchdogInstall;
   if (state !== "gave_up" && state !== "unsupported") return null;
 
-  const since = watchdogInstall.since ? new Date(watchdogInstall.since).toLocaleDateString() : "—";
+  const since = watchdogInstall.since ? formatDay(watchdogInstall.since) : "—";
   let message: React.ReactNode;
   if (state === "unsupported") {
     message = t("deviceInfoTab.watchdogInstall.unsupported", { since });
@@ -537,7 +537,7 @@ function LogShippingRow({ logShipping }: { logShipping: DeviceInfo["logShipping"
     }
     const sinceDate = logShipping?.failingSince ? new Date(logShipping.failingSince) : null;
     const since =
-      sinceDate && !Number.isNaN(sinceDate.getTime()) ? sinceDate.toLocaleDateString() : "—";
+      sinceDate && !Number.isNaN(sinceDate.getTime()) ? formatDay(sinceDate) : "—";
     tooltip = t("deviceInfoTab.logShipping.tooltip.failing", { since, reason });
   } else {
     tooltip =
@@ -746,9 +746,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         setSaveError(err.message);
       } else {
         console.error("Failed to save device role:", err);
-        setSaveError(
-          "Network error. Please check your connection and try again.",
-        );
+        setSaveError(t("recordWords.role.saveFailed"));
       }
     } finally {
       setSavingRole(false);
@@ -789,9 +787,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         setSaveError(err.message);
       } else {
         console.error("Failed to save display name:", err);
-        setSaveError(
-          "Network error. Please check your connection and try again.",
-        );
+        setSaveError(t("recordWords.displayNameSaveFailed"));
       }
     } finally {
       setSavingDisplayName(false);
@@ -849,9 +845,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         setSaveError(err.message);
       } else {
         console.error(`Failed to save custom field "${fieldKey}":`, err);
-        setSaveError(
-          "Network error. Please check your connection and try again.",
-        );
+        setSaveError(t("recordWords.customField.saveFailed", { name: fieldDefs.find((d) => d.fieldKey === fieldKey)?.name ?? fieldKey }));
       }
     } finally {
       setSaving(false);
@@ -1458,7 +1452,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           >
             {(() => {
               const since = info.updateOfferWithheldSince
-                ? new Date(info.updateOfferWithheldSince).toLocaleDateString()
+                ? formatDay(info.updateOfferWithheldSince)
                 : "—";
               switch (info.updateOfferWithheldReason) {
                 case "os_below_minimum":
@@ -1495,7 +1489,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           >
             {(() => {
               const since = info.helperInstallIssueSince
-                ? new Date(info.helperInstallIssueSince).toLocaleDateString()
+                ? formatDay(info.helperInstallIssueSince)
                 : "—";
               switch (helperInstallIssueKey(info.helperInstallIssue)) {
                 case "awaitingServerOffer":

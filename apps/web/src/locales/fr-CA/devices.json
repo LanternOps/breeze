@@ -608,6 +608,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Tous les statuts sauf ignorées",
+    "anySeverity": "Toutes les gravités",
+    "severityNotAllowed": "Le lien demande une seule gravité. Votre rôle ne permet pas de filtrer par gravité; toutes sont donc affichées.",
     "failedToFetchAlertHistory": "Impossible de récupérer l’historique des alertes",
     "from": "Du",
     "loadingAlertHistory": "Historique d’alertes de chargement...",
@@ -2478,6 +2480,7 @@
       "writeOps": "Opérations d’écriture"
     },
     "loading": "Chargement des graphiques de performance...",
+    "loadError": "Impossible de charger les données de performance.",
     "metrics": {
       "cpu": "Processeur",
       "disk": "Disque",
@@ -2489,12 +2492,26 @@
     },
     "networkBandwidth": "Bande passante réseau",
     "title": "Graphiques de performance",
-    "noSamples": "Aucun échantillon sur les dernières {{range}}",
+    "noSamples": {
+      "24h": "Aucun échantillon sur les dernières 24 heures",
+      "7d": "Aucun échantillon sur les 7 derniers jours",
+      "30d": "Aucun échantillon sur les 30 derniers jours"
+    },
+    "range": {
+      "24h": "24 h",
+      "7d": "7 jours",
+      "30d": "30 jours"
+    },
     "offlineSince": "Appareil hors ligne · vu pour la dernière fois {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Stockage",
     "rangeAll": "Tout",
+    "range": {
+      "30d": "30 jours",
+      "90d": "90 jours",
+      "1y": "1 an"
+    },
     "rangeAria": "Plage de l’historique de stockage",
     "usedFree": "{{used}} utilisés · {{free}} libres",
     "usedFreeAsOf": "{{used}} utilisés · {{free}} libres · au {{date}}",
