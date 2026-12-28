@@ -183,6 +183,7 @@ func NewClient(policy Policy) (*http.Client, error) {
 		Proxy:                 nil,
 		DialContext:           pd.DialContext,
 		ForceAttemptHTTP2:     true,
+		HTTP2:                 &http.HTTP2Config{MaxReadFrameSize: 16 << 10}, // golang/go#83655
 		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:   defaultTLSHandshakeTimeout,
 		IdleConnTimeout:       defaultIdleConnTimeout,

@@ -908,3 +908,10 @@ func equalStrings(a, b []string) bool {
 	}
 	return true
 }
+
+func TestClientKeepsHTTP2ReadFrameAt16KiB(t *testing.T) {
+	h2 := baseTransport(t, mustClient(t, testPolicy(newStubResolver(), &dialRecorder{}))).HTTP2
+	if h2 == nil || h2.MaxReadFrameSize != 16<<10 {
+		t.Fatalf("HTTP2 = %+v, want MaxReadFrameSize 16 KiB", h2)
+	}
+}

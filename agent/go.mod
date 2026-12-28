@@ -2,6 +2,9 @@ module github.com/breeze-rmm/agent
 
 go 1.27.5
 
+// Go 1.27 would let SSL_CERT_FILE/DIR replace the Windows and macOS system certificate check.
+godebug x509sslcertoverrideplatform=0
+
 require (
 	github.com/0xrawsec/golang-etw v1.6.2
 	github.com/Microsoft/go-winio v0.6.4
