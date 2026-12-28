@@ -43,6 +43,7 @@ const pdf = () => new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'ru
 
 describe('OrgDocumentsTab (#5573 W03)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/organizations/o1#documents');
     vi.clearAllMocks();
     orgFetch = vi.fn(async (path: string) => {
       if (path.startsWith(`/orgs/${ORG}/documents?`) || path === `/orgs/${ORG}/documents`) return json({ data: [doc()] });
@@ -122,6 +123,8 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     expect(orgFetch.mock.calls[0]![0]).toContain('includeSuperseded=false');
     await userEvent.click(screen.getByTestId('org-documents-show-superseded'));
     await waitFor(() => expect(orgFetch.mock.calls.at(-1)![0]).toContain('includeSuperseded=true'));
+    expect(window.location.hash).toContain('documents.superseded=1');
+    window.history.replaceState(null, '', '/');
   });
 
   it('uploading posts multipart (no Content-Type header) and toasts on success', async () => {

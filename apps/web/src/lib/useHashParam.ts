@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import { parseHashGrammar, writeHashKeys } from './hashParams';
 import { replaceUrl, URL_CHANGE_EVENT } from './replaceUrl';
 
@@ -24,10 +24,12 @@ const read = (key: string) => parseHashGrammar(window.location.hash, []).params[
  */
 export function useHashParam(key: string): [value: string, set: (next: string) => void] {
   const value = useSyncExternalStore(subscribe, () => read(key), () => '');
+  // An answer that arrives after the person left must not write into the next page's address.
+  const ownPath = useRef(typeof window === 'undefined' ? '' : window.location.pathname);
   const set = useCallback(
     (next: string) => {
-      if (next === read(key)) return;
       const { pathname, search, hash } = window.location;
+      if (pathname !== ownPath.current || next === read(key)) return;
       replaceUrl(`${pathname}${search}${writeHashKeys(hash, { [key]: next ? [next] : null }, [])}`);
     },
     [key],

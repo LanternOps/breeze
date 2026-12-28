@@ -8472,6 +8472,7 @@
     "description": "Le persone che il vostro team raggiunge presso questo cliente. Un contatto può essere legato a un sito oppure valere per l’intera organizzazione.",
     "organizationLevel": "Organizzazione",
     "unknownSite": "Sito non disponibile",
+    "objectPlural": "contatti",
     "empty": "Nessun contatto per ora. Aggiungetene uno oppure importate un CSV dal vostro strumento precedente.",
     "loading": "Caricamento dei contatti…",
     "deleteTitle": "Eliminare il contatto?",

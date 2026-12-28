@@ -54,6 +54,7 @@ describe('SiteList', () => {
       ['the e-mail of the contact', 'pat@alpha'],
       ['the phone as written', '902 555'],
       ['the phone without spaces', '9025550100'],
+      ['the phone with other separators', '(902) 555-0100'],
     ])('finds a site by %s, also with only two sites', (_what, text) => {
       render(list({ sites: SITES }));
       search(text);

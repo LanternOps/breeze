@@ -42,6 +42,9 @@ const siteAddressText = (site: Site): string =>
     region: str(site.address?.state),
   });
 
+/** The same digits however their groups are written. */
+const phoneDigits = (text: string) => text.replace(/[\s().+/-]/g, '');
+
 /** Everything the search looks in: name, organization (where the list shows it), the whole address and the contact. */
 function searchText(site: Site, withOrg: boolean): string {
   const { address, contact } = site;
@@ -54,7 +57,7 @@ function searchText(site: Site, withOrg: boolean): string {
     str(contact?.email),
     phone,
     // A number is found however its groups are written.
-    phone?.replace(/[^\d+]/g, ''),
+    phone && phoneDigits(phone),
   ]
     .filter(Boolean)
     .join('\n')
@@ -217,7 +220,12 @@ export default function SiteList({
   }, [t, showOrgColumn, linkOrg, deviceCountHref, removedDevicesHref]);
 
   const matches = useCallback(
-    (site: Site, state: ListQueryState) => searchText(site, showOrgColumn).includes(state.search.trim().toLowerCase()),
+    (site: Site, state: ListQueryState) => {
+      const text = searchText(site, showOrgColumn);
+      const wanted = state.search.trim().toLowerCase();
+      const digits = phoneDigits(wanted);
+      return text.includes(wanted) || (/^\d{4,}$/.test(digits) && text.includes(digits));
+    },
     [showOrgColumn],
   );
   const source = useMemo<ListSource<Site, never>>(() => ({ kind: 'static', rows: sites, matches }), [sites, matches]);
@@ -257,6 +265,7 @@ export default function SiteList({
       getRowId={siteId}
       getRowLabel={siteName}
       rowSelection={false}
+      openRowOnEnter
       actions={actions}
       toolbar={(api) => (
         <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">

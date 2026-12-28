@@ -116,6 +116,21 @@ describe('OrgTicketsTab', () => {
     expect(lastQuery(again).get('search')).toBe('printer');
   });
 
+  it('keeps a space the person typed, and offers Clear when nothing matches', async () => {
+    const orgFetch = vi.fn(async (path: string) =>
+      json(path.includes('search=') ? { data: [], pagination: { total: 0 } } : { data: [ticket()], pagination: { total: 1 } }),
+    ) as unknown as OrgFetch;
+    render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+    await screen.findByText('Printer is down');
+    const box = screen.getByTestId('org-tickets-search');
+    fireEvent.change(box, { target: { value: 'printer ' } });
+    await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBe('printer'));
+    expect(box).toHaveValue('printer ');
+    await userEvent.click(await screen.findByTestId('tickets-filters-clear'));
+    expect(await screen.findByText('Printer is down')).toBeTruthy();
+    expect(box).toHaveValue('');
+  });
+
   it('requests the record org, not the ambient one — the URL orgFetch is called with', async () => {
     const orgFetch = vi.fn(async () => json({ data: [ticket()] })) as unknown as OrgFetch;
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);

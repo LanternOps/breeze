@@ -73,7 +73,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
     const params = new URLSearchParams(tabQuery(tab));
     params.set('limit', String(PAGE_SIZE));
     params.set('page', String(page));
-    if (search) params.set('search', search);
+    if (search.trim()) params.set('search', search.trim());
     // The `.catch` is chained INSIDE the promise handed to `run` — not after
     // it — so a rejection from an already-superseded request (e.g. the user
     // flipped tabs again while this one was still in flight) is caught before
@@ -159,7 +159,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
         <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:ml-auto sm:w-64">
           <SearchBox
             value={search}
-            onChange={(next) => show(setSearch, next.trim())}
+            onChange={(next) => show(setSearch, next)}
             scope={t('tickets:ticketsPage.searchPlaceholder')}
             testId="org-tickets-search"
           />
@@ -197,6 +197,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
             loading={loading}
             config={config}
             hideOrg
+            onClearFilters={search.trim() ? () => show(setSearch, '') : undefined}
           />
           {total !== null && total > PAGE_SIZE && (
             <div className="border-t px-4 py-2">

@@ -8563,6 +8563,7 @@
     "description": "The people your team reaches at this customer. One contact can be pinned to a site or belong to the organization as a whole.",
     "organizationLevel": "Organization",
     "unknownSite": "Site unavailable",
+    "objectPlural": "contacts",
     "empty": "No contacts yet. Add one, or import a CSV from your previous tool.",
     "loading": "Loading contacts…",
     "deleteTitle": "Delete contact?",

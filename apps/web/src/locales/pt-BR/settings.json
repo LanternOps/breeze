@@ -8472,6 +8472,7 @@
     "description": "As pessoas que sua equipe procura neste cliente. Um contato pode ficar preso a um local ou valer para toda a organização.",
     "organizationLevel": "Organização",
     "unknownSite": "Local indisponível",
+    "objectPlural": "contatos",
     "empty": "Nenhum contato ainda. Adicione um ou importe um CSV da sua ferramenta anterior.",
     "loading": "Carregando contatos…",
     "deleteTitle": "Excluir o contato?",

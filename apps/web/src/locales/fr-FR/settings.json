@@ -8472,6 +8472,7 @@
     "description": "Les personnes que votre équipe joint chez ce client. Un contact peut être rattaché à un site ou valoir pour toute l’organisation.",
     "organizationLevel": "Organisation",
     "unknownSite": "Site indisponible",
+    "objectPlural": "contacts",
     "empty": "Aucun contact pour l’instant. Ajoutez-en un, ou importez un CSV depuis votre ancien outil.",
     "loading": "Chargement des contacts…",
     "deleteTitle": "Supprimer le contact ?",

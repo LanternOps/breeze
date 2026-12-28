@@ -8472,6 +8472,7 @@
     "description": "Las personas con las que su equipo habla en este cliente. Un contacto puede quedar fijado a un sitio o valer para toda la organización.",
     "organizationLevel": "Organización",
     "unknownSite": "Sitio no disponible",
+    "objectPlural": "contactos",
     "empty": "Todavía no hay contactos. Agregue uno o importe un CSV de su herramienta anterior.",
     "loading": "Cargando contactos…",
     "deleteTitle": "¿Eliminar el contacto?",

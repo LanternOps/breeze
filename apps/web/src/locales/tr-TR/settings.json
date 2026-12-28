@@ -7546,7 +7546,7 @@
       "tableRowSummary": "{{group}}: {{records}} kayıt, {{notKept}} kayıt korunmayacak",
       "groups": {
         "devices": "Cihazlar",
-        "sites": "Konumlar",
+        "sites": "Siteler",
         "people": "Kişiler, kullanıcılar ve erişim",
         "tickets": "Biletler ve hizmet",
         "billing": "Faturalama ve sözleşmeler",
@@ -8472,6 +8472,7 @@
     "description": "Ekibinizin bu müşteride ulaştığı kişiler. Bir kişi tek bir siteye bağlanabilir ya da kuruluşun tamamı için geçerli olabilir.",
     "organizationLevel": "Kuruluş",
     "unknownSite": "Site kullanılamıyor",
+    "objectPlural": "kişiler",
     "empty": "Henüz kişi yok. Bir tane ekleyin ya da önceki aracınızdan bir CSV içe aktarın.",
     "loading": "Kişiler yükleniyor…",
     "deleteTitle": "Kişi silinsin mi?",

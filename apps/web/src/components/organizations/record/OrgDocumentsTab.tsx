@@ -61,7 +61,8 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
   const [state, setState] = useState<LoadState>(null);
   const [categoryParam, setCategory] = useHashParam('documents.category');
   const category = ORG_DOCUMENT_CATEGORIES.find((c) => c === categoryParam) ?? '';
-  const [includeSuperseded, setIncludeSuperseded] = useState(false);
+  const [supersededParam, setSupersededParam] = useHashParam('documents.superseded');
+  const includeSuperseded = supersededParam === '1';
   const [form, setForm] = useState<FormState>(null);
   const { can } = usePermissions();
   // Every change to the library (upload, replace, delete, the portal mark) asks for this one.
@@ -262,7 +263,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
               type="checkbox"
               data-testid="org-documents-show-superseded"
               checked={includeSuperseded}
-              onChange={(e) => setIncludeSuperseded(e.target.checked)}
+              onChange={(e) => setSupersededParam(e.target.checked ? '1' : '')}
             />
             {tr('showSuperseded')}
           </label>

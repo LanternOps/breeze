@@ -7496,7 +7496,7 @@
         "security": "Sicherheit",
         "integrations": "Integrationen",
         "ai": "KI",
-        "audit": "Überwachungsverlauf",
+        "audit": "Audit-Protokoll",
         "other": "Weitere Datensätze"
       },
       "warningsHeading": "Warnungen",
@@ -8472,6 +8472,7 @@
     "description": "Die Personen, die Ihr Team bei diesem Kunden erreicht. Ein Kontakt kann an einen Standort gebunden sein oder für die gesamte Organisation gelten.",
     "organizationLevel": "Organisation",
     "unknownSite": "Standort nicht verfügbar",
+    "objectPlural": "Kontakte",
     "empty": "Noch keine Kontakte. Legen Sie einen an oder importieren Sie eine CSV-Datei aus Ihrem bisherigen Werkzeug.",
     "loading": "Kontakte werden geladen…",
     "deleteTitle": "Kontakt löschen?",

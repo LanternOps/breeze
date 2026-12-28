@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { URL_CHANGE_EVENT } from './replaceUrl';
 import { useHashParam } from './useHashParam';
 
 describe('useHashParam', () => {
@@ -25,6 +26,13 @@ describe('useHashParam', () => {
     expect([result.current.a[0], result.current.b[0]]).toEqual(['1', '2']);
   });
 
+  it('writes to the address of its own page only', () => {
+    const { result } = renderHook(() => useHashParam('contacts.page'));
+    window.history.replaceState(null, '', '/devices#status=offline');
+    act(() => result.current[1]('2'));
+    expect(window.location.hash).toBe('#status=offline');
+  });
+
   it('follows an address that changes from elsewhere', () => {
     const { result } = renderHook(() => useHashParam('tickets.q'));
     act(() => {
@@ -32,5 +40,10 @@ describe('useHashParam', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(result.current[0]).toBe('late');
+    act(() => {
+      window.history.replaceState(null, '', '#tickets&tickets.q=later');
+      window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+    });
+    expect(result.current[0]).toBe('later');
   });
 });

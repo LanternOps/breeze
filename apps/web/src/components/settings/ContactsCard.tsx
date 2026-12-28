@@ -10,6 +10,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useScopeChange } from '@/hooks/useScopeChange';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
+import { NoMatchState } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
@@ -568,6 +569,10 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
+              {/* A link can name a site this list does not have: it stands here, so it can be taken off. */}
+              {isOrgIdForHash(siteFilter) && siteName(siteFilter) === null && (
+                <option value={siteFilter}>{sitesSettled ? t('contactsCard.unknownSite') : ''}</option>
+              )}
             </select>
           </label>
           <label className="block text-xs">
@@ -779,7 +784,18 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && !loading && contacts.length === 0 && (
+      {!loadError && !loading && contacts.length === 0 && (siteFilter || roleFilter) && (
+        <NoMatchState
+          object={t('contactsCard.objectPlural')}
+          testId="org-contacts-no-match"
+          onClearFilters={() => changeFilter(() => {
+            setSiteFilter('');
+            setRoleFilter('');
+          })}
+        />
+      )}
+
+      {!loadError && !loading && contacts.length === 0 && !siteFilter && !roleFilter && (
         <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-contacts-empty">
           {t('contactsCard.empty')}
         </div>
