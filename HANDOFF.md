@@ -4,6 +4,46 @@ PR: #15613, https://github.com/LanternOps/breeze/pull/15613 (branch `fix/setting
 
 I stopped adding pages at about 2,560 changed lines without locale files, as the brief asks. The PR now has 2,647 (1,425 added, 1,222 removed), after the review fixes.
 
+## Round 2
+
+| # | point | result | note |
+|---|---|---|---|
+| 1 | Download menu of an enrollment key cut off | fixed | Shared `ActionMenu`, same entries and conditions. Its accessible name is "Download pre-configured installer". Seen complete in Chromium with one key. |
+| 2 | Columns on a row of its own | fixed | Roles, custom fields, access reviews. Same row at 1024 and 1280 px, wraps at 390 px. |
+| 3 | Permissions window, number of users | fixed | Names at the left; "33 users" on one line. |
+| 4 | Permission labels | fixed | The four named, from the headings of the pages. Two more for the same reason: fr-CA (`endpoint_messages`, `sso`) and tr-TR (`ai_models`). |
+| 5 | Test against the shared list | added | `permissionLabels.test.ts`: every resource and action, in all 8 languages. |
+| 6 | Typed price gone after a new search | fixed | The window asks only while a price field still holds a typed value. |
+| 7 | `value in statusLabelKeys` | fixed | `Object.hasOwn`. |
+| 8 | Custom fields and permission | fixed | `devices:write`, read in `customFields.ts`, `customFieldImport.ts` and `devices/customFieldImport.ts`. Without it the empty page no longer tells the reader to add a field. |
+| 9 | Start of the CSV | left | No export of the web app writes a byte order mark. |
+
+| test | where | seen red |
+|---|---|---|
+| no Delete on a built-in role | `RolesPage.rows.test.tsx` | with the condition removed |
+| a name asks first with a typed reason, not without | `AccessReviewPage.page.test.tsx` | with the guard switched off |
+| CSV cells with `=`, `+`, `-`, `@` | `AccessReviewPage.page.test.tsx` | with plain quoting |
+| an import window stays while its import runs | `CatalogDistributorDrawer.test.tsx`, `Pax8CatalogDrawer.test.tsx` | with `busy` false |
+| Edit and Delete of a custom field after a sort | `CustomFieldsPage.test.tsx` | with the first loaded row used instead. Delete was broken on its own as well, also red. |
+| labels against the shared list | `permissionLabels.test.ts` | with one German label removed |
+| points 1, 6, 7, 8 | the tests of those components | 9 tests failed against the source before Round 2 |
+
+Points 2 and 3 are layout only: no unit test, seen in Chromium.
+
+| check, after merging `main` | result |
+|---|---|
+| `components/settings` | 276 files, 4,680 passed |
+| `components/shared`, `lib/__tests__`, `lib/i18n`, `locales`, `pageFilterFieldLabels` | 211 files, 3,527 passed, 1 todo |
+| `pnpm pre-pr`, complete | 61 passed, 0 failed, 0 skipped |
+
+After these runs one more commit of `main` was merged (three files in `apps/api/src/services`, nothing in the web app); the checks were not run again.
+
+**Browser:** single pages in Chromium with made-up answers, at 390, 1024 and 1280 px, English only. Not seen there: the frame of the app, a real server, the other languages, the catalog windows, custom fields without `devices:write`.
+
+**No second review:** the independent review of Round 1 is the one review round; the changes of Round 2 were not reviewed by a second reader.
+
+The sections below are from Round 1.
+
 ## Findings
 
 | # | page | finding | result | note |
@@ -110,7 +150,7 @@ The other addresses below `/settings` only redirect. `account/inactive` has no c
 
 ## Not verified
 
-- Nothing was looked at in a browser: not the layout at 390, 1024 and 1280 px, not the mail fallback, not focus in a real browser.
+- In a browser: only what "Round 2" names. Not the mail fallback.
 - Playwright specs were not run. None uses a control changed here; `custom-field-import.spec.ts` opens the import wizard, whose controls are unchanged.
 - The whole web suite, API suites, API typecheck and integration suites: left to CI. No API file is changed.
 - The translations were not read by a native speaker.
@@ -119,7 +159,7 @@ The other addresses below `/settings` only redirect. `account/inactive` has no c
 
 1. The permissions of a role open in a window, no longer below the row: the shared list has no place for a row that opens.
 2. Create Role and New Review are in the page header. Delete of a role and Report of a completed review are in the row menu.
-3. The labels of permissions are kept in the web locales, with the server's label as fallback, else the code. A new permission needs a label there.
+3. The labels of permissions are kept in the web locales, with the server's label as fallback, else the code. A new permission needs a label there; since Round 2 a test asks for it.
 4. In the catalog import windows only a typed price asks before closing, not a search.
 5. The limits for words equal to English in `translationCoverage.test.ts` are raised for es-419, fr-FR and fr-CA, with the reason beside them.
 6. Leaving the page with a typed, unsaved reason in an access review now asks first, because the names in the window are links.
