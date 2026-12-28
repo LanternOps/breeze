@@ -2717,6 +2717,13 @@
         "backToIncidents": "Olaylara geri dön",
         "severity": "Önem derecesi",
         "assignedTo": "Atanan kişi",
+        "sourceFinding": {
+          "heading": "Başlatan",
+          "s1_threat": "SentinelOne tehdidi",
+          "huntress_incident": "Huntress olayı",
+          "edr_detection": "EDR tespiti",
+          "elsewhere": "Seçili olandan başka bir kuruluşa ait. Açmak için sayfanın üst kısmından o kuruluşu seçin."
+        },
         "dates": {
           "detected": "Algılandı",
           "contained": "Kontrol altına alındı",

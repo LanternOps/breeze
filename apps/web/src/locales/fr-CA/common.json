@@ -2717,6 +2717,13 @@
         "backToIncidents": "Retour aux incidents",
         "severity": "Gravité",
         "assignedTo": "Assigné à",
+        "sourceFinding": {
+          "heading": "Déclenché par",
+          "s1_threat": "Menace SentinelOne",
+          "huntress_incident": "Incident Huntress",
+          "edr_detection": "Détection EDR",
+          "elsewhere": "Il appartient à une autre organisation que celle choisie. Choisissez cette organisation en haut de la page pour l’ouvrir."
+        },
         "dates": {
           "detected": "Détecté",
           "contained": "Contenu",

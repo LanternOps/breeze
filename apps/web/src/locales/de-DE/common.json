@@ -2717,6 +2717,13 @@
         "backToIncidents": "Zurück zu den Vorfällen",
         "severity": "Schweregrad",
         "assignedTo": "Zugewiesen an",
+        "sourceFinding": {
+          "heading": "Ausgelöst durch",
+          "s1_threat": "SentinelOne-Bedrohung",
+          "huntress_incident": "Huntress-Vorfall",
+          "edr_detection": "EDR-Erkennung",
+          "elsewhere": "Der Fund gehört zu einer anderen Organisation als der ausgewählten. Wählen Sie diese oben auf der Seite, um ihn zu öffnen."
+        },
         "dates": {
           "detected": "Erkannt",
           "contained": "Eingedämmt",
