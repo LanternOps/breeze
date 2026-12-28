@@ -21,6 +21,14 @@ const RETURN_PATHS = {
   mfa_enrollment: '/auth/mfa/setup',
 } as const;
 
+/**
+ * The browser keeps the signed state cookie for longer than the transaction
+ * lives (`sso_sessions.expires_at`, which alone decides whether the trip can
+ * still complete), so a person who took too long is recognised and returned to
+ * their page with a reason.
+ */
+export const REAUTH_STATE_COOKIE_MAX_AGE_SECONDS = 60 * 60;
+
 const reauthStartSchema = z.object({
   returnTo: z.enum(['profile', 'mfa_enrollment']).default('profile'),
 });

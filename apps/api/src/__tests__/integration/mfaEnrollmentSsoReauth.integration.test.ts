@@ -303,21 +303,30 @@ describe('required MFA enrollment without a password', () => {
     expect(await again.json()).toMatchObject({ code: 'enrollment_grant_expired' });
   });
 
+  it('does not let an enrollment proof manage a factor that exists', async () => {
+    const person = await seedPerson({ deadline: 'passed' });
+    const first = grantOf(await reauthenticate(person));
+    const secret = await startTotp(person, { ssoReauthGrantId: first });
+    const enable = await call(person, 'POST', '/auth/mfa/enable', { code: await generate({ secret }), ssoReauthGrantId: first });
+    const token = (await enable.json() as { tokens: { accessToken: string } }).tokens.accessToken;
+    const { authEpoch, mfaEpoch } = await mfaRow(person.id);
+    const bind = { userId: person.id, authEpoch, mfaEpoch, sid: sidOf(token) };
+    const enrollmentGrant = await mintStepUpGrant({ ...bind, operation: 'enroll_first_factor' });
+
+    const res = await call({ ...person, token }, 'POST', '/auth/mfa/disable', {
+      code: '123456', ssoReauthGrantId: enrollmentGrant,
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'enrollment_grant_expired' });
+    expect(await mfaRow(person.id)).toMatchObject({ mfaEnabled: true });
+  });
+
   it('gives an enrollment-only session nothing but the enrollment', async () => {
     const person = await seedPerson({ deadline: 'passed' });
     const ssoReauthGrantId = grantOf(await reauthenticate(person));
     expect((await call(person, 'GET', '/devices')).status).toBe(428);
     expect((await call(person, 'GET', '/sso/link/options')).status).toBe(428);
     expect((await call(person, 'GET', '/sso/providers')).status).toBe(428);
-    // The grant stands in for a password only where a first factor is enrolled.
-    for (const [method, path] of [
-      ['POST', '/auth/mfa/disable'],
-      ['POST', '/auth/mfa/recovery-codes'],
-    ] as const) {
-      const res = await call(person, method, path, { code: '123456', ssoReauthGrantId });
-      expect(res.status, path).toBeGreaterThanOrEqual(400);
-    }
-    expect((await call(person, 'GET', '/devices')).status).toBe(428);
     // Still usable for its own purpose.
     await startTotp(person, { ssoReauthGrantId });
   });

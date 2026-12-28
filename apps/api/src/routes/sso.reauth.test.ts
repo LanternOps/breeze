@@ -445,6 +445,16 @@ describe('POST /sso/reauth/start', () => {
       expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ redirectUrl: '/settings/profile' }));
     });
 
+    it('binds the browser for longer than the transaction lives, so an expired trip still returns', async () => {
+      primeStart();
+      const cookie = (await start()).headers.get('set-cookie') ?? '';
+      expect(cookie).toContain('breeze_sso_state=');
+      const maxAge = Number(/Max-Age=(\d+)/.exec(cookie)?.[1]);
+      const { expiresAt } = insertValues.mock.calls[0]![0] as { expiresAt: Date };
+      expect(maxAge * 1000).toBeGreaterThan(expiresAt.getTime() - Date.now() + 30 * 60_000);
+      expect(expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+    });
+
     it('returns to the enrollment page for returnTo=mfa_enrollment', async () => {
       primeStart();
       expect((await start(JSON.stringify({ returnTo: 'mfa_enrollment' }))).status).toBe(200);

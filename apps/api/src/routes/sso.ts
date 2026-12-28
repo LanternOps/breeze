@@ -132,7 +132,7 @@ import {
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { createDeviceMoveSsoStepUp } from './ssoDeviceMoveStepUp';
-import { createReauthReturn, parseReauthStartBody } from './ssoReauthReturn';
+import { createReauthReturn, parseReauthStartBody, REAUTH_STATE_COOKIE_MAX_AGE_SECONDS } from './ssoReauthReturn';
 export const ssoRoutes = new Hono();
 const deviceMoveStepUp = createDeviceMoveSsoStepUp({
   getOIDCConfig,
@@ -190,10 +190,10 @@ function buildSsoStateCookieValue(state: string, label = 'sso-login-state'): str
   return createHmac('sha256', secret).update(`${label}:${state}`).digest('hex');
 }
 
-function buildSsoStateCookie(state: string): string | null {
+function buildSsoStateCookie(state: string, maxAgeSeconds = SSO_STATE_COOKIE_MAX_AGE_SECONDS): string | null {
   const value = buildSsoStateCookieValue(state);
   if (!value) return null;
-  return `${SSO_STATE_COOKIE_NAME}=${encodeURIComponent(value)}; Path=${SSO_STATE_COOKIE_PATH}; HttpOnly${buildSsoCookieSecuritySuffix()}; Max-Age=${SSO_STATE_COOKIE_MAX_AGE_SECONDS}`;
+  return `${SSO_STATE_COOKIE_NAME}=${encodeURIComponent(value)}; Path=${SSO_STATE_COOKIE_PATH}; HttpOnly${buildSsoCookieSecuritySuffix()}; Max-Age=${maxAgeSeconds}`;
 }
 
 function buildClearSsoStateCookie(): string {
@@ -2699,7 +2699,7 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
     maxAge: 0,
   });
 
-  const stateCookie = buildSsoStateCookie(state);
+  const stateCookie = buildSsoStateCookie(state, REAUTH_STATE_COOKIE_MAX_AGE_SECONDS);
   if (!stateCookie) {
     return c.json({ error: 'SSO login binding secret is not configured on this instance' }, 500);
   }
