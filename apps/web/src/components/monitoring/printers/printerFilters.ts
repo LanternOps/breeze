@@ -78,7 +78,8 @@ export function filterUsage(orgs: readonly PrinterUsageOrg[], rows: readonly Pri
   });
 }
 
-const STATE_ORDER: Record<PrinterState, number> = {
+/** What needs attention first. */
+export const STATE_ORDER: Record<PrinterState, number> = {
   critical: 0,
   low: 1,
   not_reporting: 2,
@@ -88,7 +89,7 @@ const STATE_ORDER: Record<PrinterState, number> = {
 };
 
 function smallestBy(
-  row: PrinterFleetRow,
+  row: Pick<PrinterFleetRow, 'supplies'>,
   pick: (s: PrinterSupplyView) => number | null,
 ): PrinterSupplyView | null {
   let best: PrinterSupplyView | null = null;
@@ -104,12 +105,12 @@ function smallestBy(
 }
 
 /** The supply with the smallest numeric percent, or null when none has one. */
-export function lowestSupply(row: PrinterFleetRow): PrinterSupplyView | null {
+export function lowestSupply(row: Pick<PrinterFleetRow, 'supplies'>): PrinterSupplyView | null {
   return smallestBy(row, (s) => s.percent);
 }
 
 /** The supply with the soonest run-out estimate, or null when none has one. */
-export function soonestRunOut(row: PrinterFleetRow): PrinterSupplyView | null {
+export function soonestRunOut(row: Pick<PrinterFleetRow, 'supplies'>): PrinterSupplyView | null {
   return smallestBy(row, (s) => s.runsOutInDays);
 }
 

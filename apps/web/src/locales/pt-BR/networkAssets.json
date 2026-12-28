@@ -1,0 +1,129 @@
+{
+  "object": "ativos de rede",
+  "tableLabel": "Ativos de rede",
+  "columns": {
+    "name": "Nome",
+    "organization": "Organização",
+    "site": "Local",
+    "type": "Tipo",
+    "ip": "Endereço IP",
+    "mac": "Endereço MAC",
+    "manufacturer": "Fabricante",
+    "model": "Modelo",
+    "approval": "Aprovação",
+    "monitoring": "Monitoramento",
+    "collection": "Coleta",
+    "reachability": "Acessibilidade",
+    "snmp": "SNMP",
+    "checks": "Verificações de rede",
+    "lastSeen": "Visto por último",
+    "linkedDevice": "Dispositivo vinculado",
+    "profile": "Perfil",
+    "tags": "Etiquetas",
+    "supplies": "Suprimentos",
+    "lowest": "Suprimento mais baixo",
+    "runsOut": "Acaba em",
+    "pages": "Páginas em 30 dias",
+    "lastReading": "Última leitura"
+  },
+  "cells": {
+    "orgAndSite": "{{organization}} · {{site}}",
+    "nameInOrg": "{{name}}, {{organization}}",
+    "neverSeen": "Nunca visto. Adicionado: {{when}}",
+    "never": "Nunca",
+    "checksOf": "{{active}} de {{total}} ativas",
+    "snmpLine": "SNMP {{version}}, a cada {{interval}}",
+    "lastPoll": "Última consulta: {{when}}",
+    "historyMissing": "O histórico de suprimentos é longo demais para ser lido, então não se conhece nenhuma data de término",
+    "reachabilityLine": "{{state}} · {{source}} · {{when}}",
+    "reachabilityNoSort": "A acessibilidade é determinada quando a lista é lida, então não é possível ordenar nem filtrar por ela"
+  },
+  "reachability": {
+    "responding": "Respondendo",
+    "not_responding": "Não responde",
+    "unverified": "Não verificado",
+    "sources": {
+      "network_check": "verificação de rede",
+      "probe": "verificar agora",
+      "scan": "varredura",
+      "unifi": "controladora UniFi",
+      "snmp": "consulta SNMP"
+    }
+  },
+  "approval": {
+    "pending": "Pendente",
+    "approved": "Aprovado",
+    "dismissed": "Descartado"
+  },
+  "monitoring": {
+    "active": "Ativo",
+    "paused": "Pausado",
+    "none": "Não monitorado"
+  },
+  "collection": {
+    "failing": "Com falha",
+    "no_agent": "Nenhum agente no local",
+    "no_template": "Sem modelo",
+    "partial": "Parcial",
+    "never_polled": "Ainda não consultado",
+    "paused": "Em pausa",
+    "collecting": "Coletando",
+    "not_configured": "Não configurado"
+  },
+  "filters": {
+    "category": "Ativos de rede",
+    "network": "Rede",
+    "noAddress": "Sem endereço",
+    "outside": "Fora das redes varridas",
+    "linked": "Vinculado a um dispositivo",
+    "unknownProfile": "Perfil desconhecido",
+    "networkOfOrg": "{{range}}, {{organization}}",
+    "printerState": "Estado da impressora",
+    "runsOutWithin": "Acaba dentro de (dias)",
+    "searchPlaceholder": "Buscar por nome, nome do host, IP, MAC, fabricante ou modelo",
+    "searchPrintersPlaceholder": "Buscar por nome, organização, local, modelo, número de série ou IP"
+  },
+  "tiles": {
+    "pending": "Pendentes",
+    "approved": "Aprovados",
+    "dismissed": "Descartados",
+    "pendingOfType": "Pendentes: {{type}}",
+    "configured": "Monitorados",
+    "active": "Ativos",
+    "paused": "Pausados",
+    "attention": "A coleta precisa de atenção",
+    "unknownCount": "Não foi possível carregar o número"
+  },
+  "actions": {
+    "approve": "Aprovar",
+    "dismiss": "Descartar",
+    "overCap": "Escolha no máximo {{count}} ativos",
+    "oneCustomer": "Descarte os ativos de uma organização por vez",
+    "confirmTitle": "Aprovar os ativos de várias organizações?",
+    "confirmLine": "{{organization}}: {{count}}",
+    "confirmNote": "Todos são aprovados, ou nenhum.",
+    "approved_one": "{{count}} ativo aprovado",
+    "approved_other": "{{count}} ativos aprovados",
+    "dismissed_one": "{{count}} ativo descartado",
+    "dismissed_other": "{{count}} ativos descartados",
+    "approvedSome": "{{changed}} de {{total}} ativos aprovados. Os demais não foram alterados.",
+    "dismissedSome": "{{changed}} de {{total}} ativos descartados. Os demais não foram alterados.",
+    "approvedUncounted": "Os ativos selecionados foram aprovados",
+    "dismissedUncounted": "Os ativos selecionados foram descartados",
+    "approveFailed": "Não foi possível aprovar os ativos selecionados",
+    "dismissFailed": "Não foi possível descartar os ativos selecionados",
+    "approveUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram aprovados. A lista está sendo lida novamente: confira-a antes de tentar de novo.",
+    "dismissUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram descartados. A lista está sendo lida novamente: confira-a antes de tentar de novo."
+  },
+  "pages": {
+    "chooseOrgForTab": "Escolha uma organização para ver esta aba",
+    "chooseOrgToAdd": "Escolha uma organização para adicionar um ativo de rede",
+    "chooseOrgToScan": "Escolha uma organização para iniciar uma varredura",
+    "chooseOrgForUse": "Escolha uma organização para ver isto",
+    "useUnknown": "Escolha uma organização para ver quem usa este modelo antes de excluí-lo",
+    "monitored": "Monitorados",
+    "allDiscovered": "Todos os descobertos",
+    "emptyDiscovery": "Ainda não há ativos de rede",
+    "emptyMonitoring": "Nenhum ativo de rede monitorado"
+  }
+}

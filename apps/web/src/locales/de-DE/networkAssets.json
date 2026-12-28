@@ -1,0 +1,129 @@
+{
+  "object": "Netzwerk-Assets",
+  "tableLabel": "Netzwerk-Assets",
+  "columns": {
+    "name": "Name",
+    "organization": "Organisation",
+    "site": "Standort",
+    "type": "Typ",
+    "ip": "IP-Adresse",
+    "mac": "MAC-Adresse",
+    "manufacturer": "Hersteller",
+    "model": "Modell",
+    "approval": "Genehmigung",
+    "monitoring": "Überwachung",
+    "collection": "Datenerfassung",
+    "reachability": "Erreichbarkeit",
+    "snmp": "SNMP",
+    "checks": "Netzwerkprüfungen",
+    "lastSeen": "Zuletzt gesehen",
+    "linkedDevice": "Verknüpftes Gerät",
+    "profile": "Profil",
+    "tags": "Schlagworte",
+    "supplies": "Verbrauchsmaterial",
+    "lowest": "Niedrigstes Material",
+    "runsOut": "Leer in",
+    "pages": "Seiten in 30 Tagen",
+    "lastReading": "Letzte Messung"
+  },
+  "cells": {
+    "orgAndSite": "{{organization}} · {{site}}",
+    "nameInOrg": "{{name}}, {{organization}}",
+    "neverSeen": "Nie gesehen. Hinzugefügt: {{when}}",
+    "never": "Nie",
+    "checksOf": "{{active}} von {{total}} aktiv",
+    "snmpLine": "SNMP {{version}}, alle {{interval}}",
+    "lastPoll": "Letzte Abfrage: {{when}}",
+    "historyMissing": "Der Verlauf des Verbrauchsmaterials ist zu lang zum Lesen, daher ist kein Datum bekannt, an dem es leer ist",
+    "reachabilityLine": "{{state}} · {{source}} · {{when}}",
+    "reachabilityNoSort": "Die Erreichbarkeit wird beim Lesen der Liste ermittelt, daher kann nicht danach sortiert oder gefiltert werden"
+  },
+  "reachability": {
+    "responding": "Antwortet",
+    "not_responding": "Antwortet nicht",
+    "unverified": "Nicht überprüft",
+    "sources": {
+      "network_check": "Netzwerkprüfung",
+      "probe": "Jetzt prüfen",
+      "scan": "Suchlauf",
+      "unifi": "UniFi-Steuerung",
+      "snmp": "SNMP-Abfrage"
+    }
+  },
+  "approval": {
+    "pending": "Ausstehend",
+    "approved": "Genehmigt",
+    "dismissed": "Verworfen"
+  },
+  "monitoring": {
+    "active": "Aktiv",
+    "paused": "Pausiert",
+    "none": "Nicht überwacht"
+  },
+  "collection": {
+    "failing": "Fehlgeschlagen",
+    "no_agent": "Kein Agent am Standort",
+    "no_template": "Keine Vorlage",
+    "partial": "Teilweise",
+    "never_polled": "Noch nicht abgefragt",
+    "paused": "Pausiert",
+    "collecting": "Daten werden erfasst",
+    "not_configured": "Nicht konfiguriert"
+  },
+  "filters": {
+    "category": "Netzwerk-Assets",
+    "network": "Netzwerk",
+    "noAddress": "Keine Adresse",
+    "outside": "Außerhalb der gescannten Netzwerke",
+    "linked": "Mit einem Gerät verknüpft",
+    "unknownProfile": "Unbekanntes Profil",
+    "networkOfOrg": "{{range}}, {{organization}}",
+    "printerState": "Druckerzustand",
+    "runsOutWithin": "Leer innerhalb von (Tagen)",
+    "searchPlaceholder": "Name, Hostname, IP, MAC, Hersteller oder Modell suchen",
+    "searchPrintersPlaceholder": "Name, Organisation, Standort, Modell, Seriennummer oder IP suchen"
+  },
+  "tiles": {
+    "pending": "Ausstehend",
+    "approved": "Genehmigt",
+    "dismissed": "Verworfen",
+    "pendingOfType": "Ausstehend: {{type}}",
+    "configured": "Überwacht",
+    "active": "Aktiv",
+    "paused": "Pausiert",
+    "attention": "Datenerfassung prüfen",
+    "unknownCount": "Die Anzahl konnte nicht geladen werden"
+  },
+  "actions": {
+    "approve": "Genehmigen",
+    "dismiss": "Verwerfen",
+    "overCap": "Wählen Sie höchstens {{count}} Assets aus",
+    "oneCustomer": "Verwerfen Sie die Assets jeweils nur einer Organisation",
+    "confirmTitle": "Assets mehrerer Organisationen genehmigen?",
+    "confirmLine": "{{organization}}: {{count}}",
+    "confirmNote": "Entweder werden alle genehmigt oder keines.",
+    "approved_one": "{{count}} Asset genehmigt",
+    "approved_other": "{{count}} Assets genehmigt",
+    "dismissed_one": "{{count}} Asset verworfen",
+    "dismissed_other": "{{count}} Assets verworfen",
+    "approvedSome": "{{changed}} von {{total}} Assets genehmigt. Die anderen wurden nicht geändert.",
+    "dismissedSome": "{{changed}} von {{total}} Assets verworfen. Die anderen wurden nicht geändert.",
+    "approvedUncounted": "Die ausgewählten Assets wurden genehmigt",
+    "dismissedUncounted": "Die ausgewählten Assets wurden verworfen",
+    "approveFailed": "Die ausgewählten Assets konnten nicht genehmigt werden",
+    "dismissFailed": "Die ausgewählten Assets konnten nicht verworfen werden",
+    "approveUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets genehmigt wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
+    "dismissUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets verworfen wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen."
+  },
+  "pages": {
+    "chooseOrgForTab": "Wählen Sie eine Organisation aus, um diesen Tab zu sehen",
+    "chooseOrgToAdd": "Wählen Sie eine Organisation aus, um ein Netzwerk-Asset hinzuzufügen",
+    "chooseOrgToScan": "Wählen Sie eine Organisation aus, um einen Scan zu starten",
+    "chooseOrgForUse": "Wählen Sie eine Organisation aus, um dies zu sehen",
+    "useUnknown": "Wählen Sie eine Organisation aus, um vor dem Löschen zu sehen, wer diese Vorlage verwendet",
+    "monitored": "Überwacht",
+    "allDiscovered": "Alle entdeckten",
+    "emptyDiscovery": "Noch keine Netzwerk-Assets",
+    "emptyMonitoring": "Keine überwachten Netzwerk-Assets"
+  }
+}

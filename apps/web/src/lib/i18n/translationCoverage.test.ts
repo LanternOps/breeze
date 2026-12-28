@@ -127,6 +127,7 @@ const namespaceDuplicateBaselines = {
     // "System" (event-log categories), "CPU" (resource select) are identical
     // cognates/loanwords in pt-BR.
     'monitoring.json': 5,
+    'networkAssets.json': 6, // "SNMP" and texts that are only variables
     // +1: updateRingList.badges.manual — "Manual" is spelled identically in
     // pt-BR.
     'organizations.json': 9, // W01 #5075: cognates — "Sites", "{{count}} site(s)"; +2 W02: device status "Online"/"Offline" are identical cognates in pt-BR
@@ -329,6 +330,7 @@ const namespaceDuplicateBaselines = {
     // level), "CPU" (resource select), "Total" (direction select) are
     // identical cognates/loanwords in es-419.
     'monitoring.json': 6,
+    'networkAssets.json': 6, // "SNMP" and texts that are only variables
     // +1: updateRingList.badges.manual — "Manual" is spelled identically in
     // es-419.
     'organizations.json': 4, // W01 #5075: cognate — "Tickets"
@@ -531,6 +533,7 @@ const namespaceDuplicateBaselines = {
     // cognates in fr-FR.
     // +2: printers.usage.orgTotal.pages_one/_other "{{formatted}} page(s)" spell identically in fr-FR.
     'monitoring.json': 9,
+    'networkAssets.json': 7, // "SNMP", "Site", "Type" and texts that are only variables
     'organizations.json': 12, // +1 Trust Center: sections.documentsHeading "Documents" is a fr-FR cognate; W01 #5075: cognates — "Contacts", "Sites", "Tickets", "{{count}} site(s)"; +1 W02: device status "Maintenance" spells identically in fr-FR; +2 W02 account board: orgBoard.meta.sites_one/_other "{{count}} site(s)" spell identically in fr-FR
     // +1 W03 account board: "PSA" is a locale-invariant acronym.
     // +1: PR review fix aligning fr-FR terminology with devices.json/settings.json/
@@ -750,6 +753,7 @@ const namespaceDuplicateBaselines = {
     // cognates in fr-CA.
     // +2: printers.usage.orgTotal.pages_one/_other "{{formatted}} page(s)" spell identically in fr-CA.
     'monitoring.json': 9,
+    'networkAssets.json': 7, // "SNMP", "Site", "Type" and texts that are only variables
     'organizations.json': 11, // +1 Trust Center: sections.documentsHeading "Documents" is a fr-CA cognate; W01 #5075: cognates — "Contacts", "Sites", "{{count}} site(s)"; +1 W02: device status "Maintenance" spells identically in fr-CA; +2 W02 account board: orgBoard.meta.sites_one/_other "{{count}} site(s)" spell identically in fr-CA
     // +1 W03 account board: "PSA" is a locale-invariant acronym.
     // +1: PR review fix aligning fr-CA terminology with fr-FR (fr-CA mirrors it
@@ -984,6 +988,7 @@ const namespaceDuplicateBaselines = {
     // column), "Hardware"/"System" (event-log categories), "CPU" (resource
     // select) are identical cognates/loanwords in de-DE.
     'monitoring.json': 8,
+    'networkAssets.json': 7, // "SNMP", "Name" and texts that are only variables
     // +1: updateRingList.badges.os — "OS: {{severities}}" is an acronym plus an
     // interpolation; German uses the same "OS" acronym.
     'organizations.json': 6, // W01 #5075: cognate — "Tickets"; +2 W02: device status "Online"/"Offline" are identical cognates in de-DE
@@ -1169,6 +1174,7 @@ const namespaceDuplicateBaselines = {
     // cognates/loanwords in it-IT.
     // +1 (sweep F5): conversion.banner.policiesCount_one — "{{count}} policy" matches English; "policy" is the loanword this locale already uses.
     'monitoring.json': 6,
+    'networkAssets.json': 6, // "SNMP" and texts that are only variables
     'organizations.json': 6, // W01 #5075: "Workspace: {{orgName}}" — Workspace is the Italian UI term; +2 W02: device status "Online"/"Offline" are identical cognates in it-IT
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
@@ -1322,6 +1328,7 @@ const namespaceDuplicateBaselines = {
     // #5289 (monitors W02 web): "CPU" (resource select) is the identical
     // acronym in tr-TR.
     'monitoring.json': 1,
+    'networkAssets.json': 6, // "SNMP" and texts that are only variables
     'organizations.json': 5, // W01 #5075: cognate — "{{count}} site"; +1 W02 account board: orgBoard.meta.sites_one "{{count}} site" is the same cognate in tr-TR
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").

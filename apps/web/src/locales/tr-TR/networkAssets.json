@@ -1,0 +1,129 @@
+{
+  "object": "ağ varlıkları",
+  "tableLabel": "Ağ varlıkları",
+  "columns": {
+    "name": "Ad",
+    "organization": "Kuruluş",
+    "site": "Konum",
+    "type": "Tür",
+    "ip": "IP adresi",
+    "mac": "MAC adresi",
+    "manufacturer": "Üretici",
+    "model": "Cihaz modeli",
+    "approval": "Onay",
+    "monitoring": "İzleme",
+    "collection": "Veri toplama",
+    "reachability": "Erişilebilirlik",
+    "snmp": "SNMP",
+    "checks": "Ağ denetimleri",
+    "lastSeen": "Son görülme",
+    "linkedDevice": "Bağlantılı cihaz",
+    "profile": "Profil",
+    "tags": "Etiketler",
+    "supplies": "Sarf malzemeleri",
+    "lowest": "En düşük sarf malzemesi",
+    "runsOut": "Bitiş",
+    "pages": "30 günde sayfa",
+    "lastReading": "Son okuma"
+  },
+  "cells": {
+    "orgAndSite": "{{organization}} · {{site}}",
+    "nameInOrg": "{{name}}, {{organization}}",
+    "neverSeen": "Hiç görülmedi. Eklenme: {{when}}",
+    "never": "Hiçbir zaman",
+    "checksOf": "{{active}}/{{total}} etkin",
+    "snmpLine": "SNMP {{version}}, {{interval}} aralıkla",
+    "lastPoll": "Son sorgulama: {{when}}",
+    "historyMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tarihi bilinmiyor",
+    "reachabilityLine": "{{state}} · {{source}} · {{when}}",
+    "reachabilityNoSort": "Erişilebilirlik liste okunurken belirlenir, bu nedenle buna göre sıralama veya filtreleme yapılamaz"
+  },
+  "reachability": {
+    "responding": "Yanıt veriyor",
+    "not_responding": "Yanıt vermiyor",
+    "unverified": "Doğrulanmamış",
+    "sources": {
+      "network_check": "ağ denetimi",
+      "probe": "şimdi denetle",
+      "scan": "tarama",
+      "unifi": "UniFi denetleyicisi",
+      "snmp": "SNMP yoklaması"
+    }
+  },
+  "approval": {
+    "pending": "Beklemede",
+    "approved": "Onaylandı",
+    "dismissed": "Yok sayıldı"
+  },
+  "monitoring": {
+    "active": "Etkin",
+    "paused": "Duraklatıldı",
+    "none": "İzlenmiyor"
+  },
+  "collection": {
+    "failing": "Başarısız",
+    "no_agent": "Konumda aracı yok",
+    "no_template": "Şablon yok",
+    "partial": "Kısmi",
+    "never_polled": "Henüz sorgulanmadı",
+    "paused": "Duraklatıldı",
+    "collecting": "Veri toplanıyor",
+    "not_configured": "Yapılandırılmamış"
+  },
+  "filters": {
+    "category": "Ağ varlıkları",
+    "network": "Ağ",
+    "noAddress": "Adres yok",
+    "outside": "Taranan ağların dışında",
+    "linked": "Bir cihaza bağlı",
+    "unknownProfile": "Bilinmeyen profil",
+    "networkOfOrg": "{{range}}, {{organization}}",
+    "printerState": "Yazıcı durumu",
+    "runsOutWithin": "Şu süre içinde bitiyor (gün)",
+    "searchPlaceholder": "Ad, ana bilgisayar adı, IP, MAC, üretici veya model ara",
+    "searchPrintersPlaceholder": "Ad, kuruluş, konum, model, seri numarası veya IP ara"
+  },
+  "tiles": {
+    "pending": "Beklemede",
+    "approved": "Onaylandı",
+    "dismissed": "Yok sayıldı",
+    "pendingOfType": "Beklemede: {{type}}",
+    "configured": "İzlenen",
+    "active": "Etkin",
+    "paused": "Duraklatıldı",
+    "attention": "Veri toplama ilgi gerektiriyor",
+    "unknownCount": "Sayı yüklenemedi"
+  },
+  "actions": {
+    "approve": "Onayla",
+    "dismiss": "Yok say",
+    "overCap": "En fazla {{count}} varlık seçin",
+    "oneCustomer": "Tek seferde yalnızca bir kuruluşun varlıklarını yok sayın",
+    "confirmTitle": "Birden fazla kuruluşun varlıkları onaylansın mı?",
+    "confirmLine": "{{organization}}: {{count}}",
+    "confirmNote": "Ya hepsi onaylanır ya da hiçbiri.",
+    "approved_one": "{{count}} varlık onaylandı",
+    "approved_other": "{{count}} varlık onaylandı",
+    "dismissed_one": "{{count}} varlık yok sayıldı",
+    "dismissed_other": "{{count}} varlık yok sayıldı",
+    "approvedSome": "{{total}} varlıktan {{changed}} tanesi onaylandı. Diğerleri değiştirilmedi.",
+    "dismissedSome": "{{total}} varlıktan {{changed}} tanesi yok sayıldı. Diğerleri değiştirilmedi.",
+    "approvedUncounted": "Seçilen varlıklar onaylandı",
+    "dismissedUncounted": "Seçilen varlıklar yok sayıldı",
+    "approveFailed": "Seçilen varlıklar onaylanamadı",
+    "dismissFailed": "Seçilen varlıklar yok sayılamadı",
+    "approveUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların onaylanıp onaylanmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
+    "dismissUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların yok sayılıp sayılmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin."
+  },
+  "pages": {
+    "chooseOrgForTab": "Bu sekmeyi görmek için bir kuruluş seçin",
+    "chooseOrgToAdd": "Ağ varlığı eklemek için bir kuruluş seçin",
+    "chooseOrgToScan": "Tarama başlatmak için bir kuruluş seçin",
+    "chooseOrgForUse": "Görmek için bir kuruluş seçin",
+    "useUnknown": "Silmeden önce bu şablonu kimin kullandığını görmek için bir kuruluş seçin",
+    "monitored": "İzlenen",
+    "allDiscovered": "Keşfedilenlerin tümü",
+    "emptyDiscovery": "Henüz ağ varlığı yok",
+    "emptyMonitoring": "İzlenen ağ varlığı yok"
+  }
+}

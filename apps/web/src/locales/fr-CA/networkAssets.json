@@ -1,0 +1,129 @@
+{
+  "object": "actifs réseau",
+  "tableLabel": "Actifs réseau",
+  "columns": {
+    "name": "Nom",
+    "organization": "Organisation",
+    "site": "Site",
+    "type": "Type",
+    "ip": "Adresse IP",
+    "mac": "Adresse MAC",
+    "manufacturer": "Fabricant",
+    "model": "Modèle",
+    "approval": "Approbation",
+    "monitoring": "Surveillance",
+    "collection": "Collecte",
+    "reachability": "Joignabilité",
+    "snmp": "SNMP",
+    "checks": "Contrôles réseau",
+    "lastSeen": "Dernière apparition",
+    "linkedDevice": "Appareil associé",
+    "profile": "Profil",
+    "tags": "Étiquettes",
+    "supplies": "Consommables",
+    "lowest": "Consommable le plus bas",
+    "runsOut": "Épuisement",
+    "pages": "Pages en 30 jours",
+    "lastReading": "Dernier relevé"
+  },
+  "cells": {
+    "orgAndSite": "{{organization}} · {{site}}",
+    "nameInOrg": "{{name}}, {{organization}}",
+    "neverSeen": "Jamais vu. Ajouté : {{when}}",
+    "never": "Jamais",
+    "checksOf": "{{active}} sur {{total}} actifs",
+    "snmpLine": "SNMP {{version}}, toutes les {{interval}}",
+    "lastPoll": "Dernière interrogation : {{when}}",
+    "historyMissing": "L’historique des consommables est trop long pour être lu : aucune date d’épuisement n’est connue",
+    "reachabilityLine": "{{state}} · {{source}} · {{when}}",
+    "reachabilityNoSort": "La joignabilité est déterminée à la lecture de la liste : elle ne peut pas servir à trier ni à filtrer"
+  },
+  "reachability": {
+    "responding": "Répond",
+    "not_responding": "Ne répond pas",
+    "unverified": "Non vérifié",
+    "sources": {
+      "network_check": "contrôle réseau",
+      "probe": "vérifier maintenant",
+      "scan": "balayage",
+      "unifi": "contrôleur UniFi",
+      "snmp": "interrogation SNMP"
+    }
+  },
+  "approval": {
+    "pending": "En attente",
+    "approved": "Approuvé",
+    "dismissed": "Ignoré"
+  },
+  "monitoring": {
+    "active": "Actif",
+    "paused": "En pause",
+    "none": "Non surveillé"
+  },
+  "collection": {
+    "failing": "En échec",
+    "no_agent": "Aucun agent sur le site",
+    "no_template": "Aucun modèle",
+    "partial": "Partielle",
+    "never_polled": "Pas encore interrogé",
+    "paused": "En pause",
+    "collecting": "Collecte en cours",
+    "not_configured": "Non configuré"
+  },
+  "filters": {
+    "category": "Actifs réseau",
+    "network": "Réseau",
+    "noAddress": "Sans adresse",
+    "outside": "En dehors des réseaux balayés",
+    "linked": "Associé à un appareil",
+    "unknownProfile": "Profil inconnu",
+    "networkOfOrg": "{{range}}, {{organization}}",
+    "printerState": "État de l’imprimante",
+    "runsOutWithin": "Épuisé sous (jours)",
+    "searchPlaceholder": "Rechercher un nom, un nom d’hôte, une IP, une MAC, un fabricant ou un modèle",
+    "searchPrintersPlaceholder": "Rechercher un nom, une organisation, un site, un modèle, un numéro de série ou une IP"
+  },
+  "tiles": {
+    "pending": "En attente",
+    "approved": "Approuvés",
+    "dismissed": "Ignorés",
+    "pendingOfType": "En attente : {{type}}",
+    "configured": "Surveillés",
+    "active": "Actifs",
+    "paused": "En pause",
+    "attention": "Collecte à vérifier",
+    "unknownCount": "Le nombre n’a pas pu être chargé"
+  },
+  "actions": {
+    "approve": "Approuver",
+    "dismiss": "Ignorer",
+    "overCap": "Choisissez au maximum {{count}} actifs",
+    "oneCustomer": "Ignorez les actifs d’une seule organisation à la fois",
+    "confirmTitle": "Approuver les actifs de plusieurs organisations?",
+    "confirmLine": "{{organization}} : {{count}}",
+    "confirmNote": "Tous sont approuvés, ou aucun.",
+    "approved_one": "{{count}} actif approuvé",
+    "approved_other": "{{count}} actifs approuvés",
+    "dismissed_one": "{{count}} actif ignoré",
+    "dismissed_other": "{{count}} actifs ignorés",
+    "approvedSome": "{{changed}} actifs approuvés sur {{total}}. Les autres n’ont pas été modifiés.",
+    "dismissedSome": "{{changed}} actifs ignorés sur {{total}}. Les autres n’ont pas été modifiés.",
+    "approvedUncounted": "Les actifs sélectionnés ont été approuvés",
+    "dismissedUncounted": "Les actifs sélectionnés ont été ignorés",
+    "approveFailed": "Les actifs sélectionnés n’ont pas pu être approuvés",
+    "dismissFailed": "Les actifs sélectionnés n’ont pas pu être ignorés",
+    "approveUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été approuvés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
+    "dismissUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été ignorés. La liste est en cours de relecture : vérifiez-la avant de réessayer."
+  },
+  "pages": {
+    "chooseOrgForTab": "Choisissez une organisation pour voir cet onglet",
+    "chooseOrgToAdd": "Choisissez une organisation pour ajouter un actif réseau",
+    "chooseOrgToScan": "Choisissez une organisation pour lancer un balayage",
+    "chooseOrgForUse": "Choisissez une organisation pour le voir",
+    "useUnknown": "Choisissez une organisation pour voir qui utilise ce modèle avant de le supprimer",
+    "monitored": "Surveillés",
+    "allDiscovered": "Tous les actifs découverts",
+    "emptyDiscovery": "Aucun actif réseau pour le moment",
+    "emptyMonitoring": "Aucun actif réseau surveillé"
+  }
+}
