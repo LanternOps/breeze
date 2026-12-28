@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "À l’instant",
+      "oldest": "Les chiffres les plus anciens de cette page datent de ce moment.",
       "secondsAgo": "{{count}}s",
       "secondsAgo_one": "{{count}}s",
       "secondsAgo_other": "{{count}}s",
@@ -343,11 +344,14 @@
       "allOnline": "Tous les appareils en ligne",
       "healthy": "Votre flotte est en bonne santé",
       "viewOffline": "Voir tous les {{count}} hors ligne",
+      "lastSeenAt": "Vu pour la dernière fois : {{time}}",
+      "neverSeen": "Jamais vu",
       "other": "Autres"
     },
     "activity": {
       "title": "Activités récentes",
       "viewAuditLog": "Voir le journal d’audit",
+      "leftOut": "Les entrées de routine, comme les rapports des agents et les vérifications de connexion, sont omises ici. Le journal d’audit les contient toutes.",
       "empty": "Aucune activité pour l’instant",
       "emptyDescription": "Des actions comme l’inscription des appareils, les exécutions de scripts et les modifications de configuration apparaîtront ici.",
       "action": "Action",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "Voir les appareils avec des correctifs en attente",
       "viewFailedDevices": "Voir les appareils avec des correctifs échoués",
       "viewCriticalDevices": "Voir les appareils avec des correctifs critiques",
+      "viewUnratedPatches": "Voir les correctifs non évalués",
       "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
       "devicesNotScanned_one": "{{count}} appareil non analysé",
       "devicesNotScanned_other": "{{count}} appareils non analysés"
@@ -2830,7 +2835,6 @@
           "savedQueriesFailed": "Impossible de charger les requêtes enregistrées.",
           "noRowsExport": "Pas de lignes à exporter."
         },
-        "savePrompt": "Nomme cette requête enregistrée :",
         "title": "Journaux d’événements",
         "description": "Recherchez et analysez les journaux de votre flotte.",
         "searchPlaceholder": "code d’erreur, source, trace de pile...",
@@ -2845,11 +2849,63 @@
           "error": "Erreur",
           "critical": "Critique"
         },
+        "categories": {
+          "security": "Sécurité",
+          "hardware": "Matériel",
+          "application": "Application",
+          "system": "Système"
+        },
+        "securityNotIncluded": "Les journaux de sécurité ne figurent pas dans ces résultats : votre rôle ne les inclut pas.",
+        "scope": {
+          "device": "Appareil : {{value}}",
+          "site": "Site : {{value}}",
+          "all": "tous",
+          "noneAvailable": "aucun de ceux enregistrés n’est disponible",
+          "chosen_one": "{{formattedCount}} choisi",
+          "chosen_other": "{{formattedCount}} choisis",
+          "clearDevices": "Rechercher dans tous les appareils",
+          "clearSites": "Rechercher dans tous les sites",
+          "searchSites": "Rechercher des sites",
+          "noSites": "Aucun site trouvé.",
+          "sitesFailed": "Impossible de charger les sites.",
+          "missing": {
+            "devices": {
+              "org": "Appareils choisis qui ne font pas partie de cette organisation ou ont été supprimés : {{formattedCount}}",
+              "all": "Appareils choisis qui ne vous sont pas accessibles ou ont été supprimés : {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Sites choisis qui ne font pas partie de cette organisation ou ont été supprimés : {{formattedCount}}",
+              "all": "Sites choisis qui ne vous sont pas accessibles ou ont été supprimés : {{formattedCount}}"
+            }
+          }
+        },
+        "order": "Ordre : {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "les plus anciens en premier"
+          },
+          "level": {
+            "asc": "par niveau, croissant",
+            "desc": "par niveau, décroissant"
+          },
+          "device": {
+            "asc": "par appareil, croissant",
+            "desc": "par appareil, décroissant"
+          }
+        },
+        "newestFirst": "Afficher les plus récents en premier",
         "searchFleetLogs": "Rechercher dans les journaux du parc",
         "saveQuery": "Enregistrer la requête",
-        "usingSavedFilters": "Cette recherche utilise les filtres enregistrés.",
+        "saveNeedsOrganization": "Choisissez une organisation en haut pour enregistrer une recherche.",
+        "saveDialog": {
+          "title": "Enregistrer cette recherche",
+          "description": "Ses filtres pourront ensuite être choisis sous « Requêtes enregistrées ».",
+          "saved": "La recherche « {{name}} » a été enregistrée."
+        },
+        "usingSavedFilters": "Les filtres de cette requête enregistrée ne peuvent pas être affichés.",
         "customSearch": "Recherche personnalisée",
         "savedQueries": "Requêtes enregistrées",
+        "savedQuery": "Requête enregistrée",
         "exportCsv": "Exportation CSV",
         "resultsTitle": "Résultats de recherche",
         "loading": "Chargement...",
@@ -2863,9 +2919,6 @@
         },
         "unknownSite": "Site inconnu",
         "empty": "Aucun journal ne correspondait aux filtres actuels.",
-        "pageCount": "Page {{page}} de {{totalPages}}",
-        "currentPage": "Page n° {{page}}",
-        "previous": "Précédent",
         "timeRange": "Période",
         "endIsNow": "Maintenant, tant que vous ne définissez pas de fin",
         "ranges": {
@@ -2873,10 +2926,11 @@
           "last24Hours": "24 dernières heures",
           "last7Days": "7 derniers jours",
           "last30Days": "30 derniers jours",
+          "lastHours_one": "Dernière {{formattedCount}} heure",
+          "lastHours_other": "{{formattedCount}} dernières heures",
           "custom": "Personnalisée"
         },
         "resultsCountEstimate": "{{shown}} affichés sur environ {{total}} (estimation)",
-        "pageCountEstimate": "Page {{page}} sur environ {{totalPages}}",
         "exportShown_one": "Exporter la {{formattedCount}} ligne affichée (CSV)",
         "exportShown_other": "Exporter les {{formattedCount}} lignes affichées (CSV)"
       }

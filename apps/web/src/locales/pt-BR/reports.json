@@ -30,6 +30,7 @@
       },
       "lastUpdated": "Atualizado {{time}}",
       "subtitle": "Insights sobre sua frota e seus serviços",
+      "tilesAsOfNow": "Somente as sessões remotas seguem o período. Os outros números mostram a situação atual.",
       "title": "Análises",
       "trend": {
         "operationalHealth": "Saúde operacional",
@@ -37,6 +38,7 @@
       },
       "widgets": {
         "alertTable": {
+          "asOfNow": "Alertas abertos agora. O período não altera estes números.",
           "count": "Contagem",
           "severity": "Severidade",
           "title": "Estatísticas de alertas"
@@ -110,6 +112,9 @@
         "sum": "Soma"
       },
       "coverageNote": "As consultas cobrem apenas os primeiros {{count}} dispositivos online. Dispositivos offline e o restante de uma frota maior não são incluídos.",
+      "coverageNone": "Nenhum dispositivo está online agora, então não há nada para consultar. Dispositivos offline não são incluídos.",
+      "coverageOnline_one": "A consulta cobre o {{count}} dispositivo que está online agora. Dispositivos offline não são incluídos.",
+      "coverageOnline_other": "A consulta cobre os {{count}} dispositivos que estão online agora. Dispositivos offline não são incluídos.",
       "customRangeIncomplete": "Escolha uma data de início e uma de término, início primeiro, para executar a consulta.",
       "description": "Escolha uma métrica e uma agregação para consultar seus dispositivos online",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "Utilização de CPU",
         "diskUsage": "Uso de disco",
         "memoryUtilization": "Utilização de memória",
-        "networkThroughput": "Throughput de rede"
+        "networkThroughput": "Throughput de rede, somente entrada"
       },
       "metricTypes": {
         "performance": "Desempenho"

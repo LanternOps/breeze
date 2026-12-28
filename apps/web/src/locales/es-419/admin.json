@@ -1461,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Detalle del registro de auditoría",
       "subtitle": "{{action}} en {{resource}}",
-      "close": "Cerrar",
       "activitySummary": "Resumen de actividad",
       "changesSnapshot": "Instantánea de cambios",
       "before": "Antes",
@@ -1520,13 +1519,6 @@
         "fieldsUpdated_one": "Campo {{count}} actualizado",
         "fieldsUpdated_other": "Campos {{count}} actualizados.",
         "reviewFullSnapshot": "Revisar la instantánea completa"
-      },
-      "pagination": {
-        "showingRange": "Mostrando {{from}}-{{to}}",
-        "showingOf": "Mostrando {{from}}-{{to}} de {{total}}",
-        "previous": "Anterior",
-        "page": "Página {{page}}",
-        "next": "Siguiente"
       },
       "results": {
         "success": "Correcta",

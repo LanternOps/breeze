@@ -1,3 +1,4 @@
+import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { DeviceOptionPage } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

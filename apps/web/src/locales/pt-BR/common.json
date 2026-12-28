@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "Agora mesmo",
+      "oldest": "Os números mais antigos desta página são desse momento.",
       "secondsAgo": "há {{count}}s",
       "secondsAgo_one": "há {{count}}s",
       "secondsAgo_other": "há {{count}}s",
@@ -343,11 +344,14 @@
       "allOnline": "Todos os dispositivos estão online",
       "healthy": "Sua frota está saudável",
       "viewOffline": "Ver todos os {{count}} offline",
+      "lastSeenAt": "Visto pela última vez: {{time}}",
+      "neverSeen": "Nunca visto",
       "other": "Outros"
     },
     "activity": {
       "title": "Atividade recente",
       "viewAuditLog": "Ver log de auditoria",
+      "leftOut": "Entradas de rotina, como relatórios dos agentes e verificações de conexão, são omitidas aqui. O log de auditoria contém todas elas.",
       "empty": "Nenhuma atividade ainda",
       "emptyDescription": "Ações como registro de dispositivos, execução de scripts e alterações de configuração aparecerão aqui.",
       "action": "Ação",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "Ver dispositivos com patches pendentes",
       "viewFailedDevices": "Ver dispositivos com patches com falha",
       "viewCriticalDevices": "Ver dispositivos com patches críticos",
+      "viewUnratedPatches": "Ver os patches não avaliados",
       "noneScanned": "Nenhum dispositivo foi verificado em busca de patches ainda",
       "devicesNotScanned_one": "{{count}} dispositivo não verificado",
       "devicesNotScanned_other": "{{count}} dispositivos não verificados"
@@ -2830,7 +2835,6 @@
           "savedQueriesFailed": "Não foi possível carregar as consultas salvas.",
           "noRowsExport": "Não há linhas para exportar."
         },
-        "savePrompt": "Nome desta consulta salva:",
         "title": "Logs de Eventos",
         "description": "Pesquise e analise logs da sua frota.",
         "searchPlaceholder": "código de erro, origem, stack trace...",
@@ -2845,11 +2849,63 @@
           "error": "Erro",
           "critical": "Crítico"
         },
+        "categories": {
+          "security": "Segurança",
+          "hardware": "Hardware",
+          "application": "Aplicativo",
+          "system": "Sistema"
+        },
+        "securityNotIncluded": "Os logs de segurança não estão nestes resultados: sua função não os inclui.",
+        "scope": {
+          "device": "Dispositivo: {{value}}",
+          "site": "Local: {{value}}",
+          "all": "todos",
+          "noneAvailable": "nenhum dos salvos está disponível",
+          "chosen_one": "{{formattedCount}} escolhido",
+          "chosen_other": "{{formattedCount}} escolhidos",
+          "clearDevices": "Pesquisar em todos os dispositivos",
+          "clearSites": "Pesquisar em todos os locais",
+          "searchSites": "Pesquisar locais",
+          "noSites": "Nenhum local encontrado.",
+          "sitesFailed": "Não foi possível carregar os locais.",
+          "missing": {
+            "devices": {
+              "org": "Dispositivos escolhidos que não estão nesta organização ou foram removidos: {{formattedCount}}",
+              "all": "Dispositivos escolhidos que não estão disponíveis para você ou foram removidos: {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Locais escolhidos que não estão nesta organização ou foram removidos: {{formattedCount}}",
+              "all": "Locais escolhidos que não estão disponíveis para você ou foram removidos: {{formattedCount}}"
+            }
+          }
+        },
+        "order": "Ordem: {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "mais antigos primeiro"
+          },
+          "level": {
+            "asc": "por nível, crescente",
+            "desc": "por nível, decrescente"
+          },
+          "device": {
+            "asc": "por dispositivo, crescente",
+            "desc": "por dispositivo, decrescente"
+          }
+        },
+        "newestFirst": "Mostrar os mais recentes primeiro",
         "searchFleetLogs": "Pesquisar Logs da Frota",
         "saveQuery": "Salvar Consulta",
-        "usingSavedFilters": "Esta pesquisa usa os filtros salvos.",
+        "saveNeedsOrganization": "Escolha uma organização no topo para salvar uma pesquisa.",
+        "saveDialog": {
+          "title": "Salvar esta pesquisa",
+          "description": "Os filtros poderão depois ser escolhidos em “Consultas salvas”.",
+          "saved": "A pesquisa “{{name}}” foi salva."
+        },
+        "usingSavedFilters": "Não é possível mostrar os filtros desta consulta salva.",
         "customSearch": "Pesquisa personalizada",
         "savedQueries": "Consultas salvas",
+        "savedQuery": "Consulta salva",
         "exportCsv": "Exportar CSV",
         "resultsTitle": "Resultados da Pesquisa",
         "loading": "Carregando...",
@@ -2863,9 +2919,6 @@
         },
         "unknownSite": "Local desconhecido",
         "empty": "Nenhum log correspondeu aos filtros atuais.",
-        "pageCount": "Página {{page}} de {{totalPages}}",
-        "currentPage": "Página {{page}}",
-        "previous": "Anterior",
         "timeRange": "Período",
         "endIsNow": "Agora, até você definir um fim",
         "ranges": {
@@ -2873,10 +2926,11 @@
           "last24Hours": "Últimas 24 horas",
           "last7Days": "Últimos 7 dias",
           "last30Days": "Últimos 30 dias",
+          "lastHours_one": "Última {{formattedCount}} hora",
+          "lastHours_other": "Últimas {{formattedCount}} horas",
           "custom": "Personalizado"
         },
         "resultsCountEstimate": "{{shown}} exibidos de cerca de {{total}} (estimativa)",
-        "pageCountEstimate": "Página {{page}} de cerca de {{totalPages}}",
         "exportShown_one": "Exportar a {{formattedCount}} linha exibida (CSV)",
         "exportShown_other": "Exportar as {{formattedCount}} linhas exibidas (CSV)"
       }

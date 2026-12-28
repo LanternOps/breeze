@@ -6,6 +6,7 @@ import {
   Filter,
   Globe,
   List,
+  Loader2,
   Server,
   ShieldCheck,
   User,
@@ -27,8 +28,7 @@ import {
   hasFiltersBesidesDates,
   lastSevenDaysIsShorter,
   parseAuditHash,
-  type ActiveFilters,
-  type AuditView
+  type ActiveFilters
 } from './auditFilterParams';
 import { navigateTo } from '@/lib/navigation';
 import { formatAuditDetails, useAuditActionFormatter } from '@/lib/auditFormat';
@@ -37,6 +37,8 @@ import { downloadBlob } from '@/lib/downloadBlob';
 import { extractApiError } from '@/lib/apiError';
 import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
+import { PageHeader } from '../shared/PageHeader';
+import { ListShownFooter } from '../billing/shared/ListShownFooter';
 import { ErrorState } from '../shared/states/ErrorState';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -80,6 +82,22 @@ function normalizeAuditEntry(raw: unknown): AuditLogEntry {
 }
 
 const COLUMN_COUNT = 7;
+const PAGE_SIZE = 25;
+/** The most reads of `PAGE_SIZE` lines an address can ask for at once. Load more goes on from there. */
+const MAX_RESTORED_PAGES = 20;
+/** The same for a text search: each of its reads searches and counts anew. */
+const MAX_RESTORED_SEARCH_PAGES = 3;
+
+/** The lines read so far, newest first. */
+type Trail = {
+  orgId: string | undefined;
+  entries: AuditLogEntry[];
+  /** How many reads brought them. */
+  pages: number;
+  /** Null: not counted. */
+  total: number | null;
+  hasMore: boolean;
+};
 
 interface AuditLogViewerProps {
   timezone?: string;
@@ -87,7 +105,7 @@ interface AuditLogViewerProps {
    * The organization record's Activity tab (#5075 W02): when set, every
    * request pins THIS org via `orgIdOverride` rather than the OrgSwitcher's
    * ambient scope, so the tab always shows the record's own activity even
-   * while the switcher points elsewhere. Its filters and page stand in that
+   * while the switcher points elsewhere. Its filters and its length stand in that
    * page's hash under names of their own (`activity.page`), and the tab is its
    * title.
    */
@@ -95,14 +113,13 @@ interface AuditLogViewerProps {
 }
 
 export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps) {
-  const { t } = useTranslation('admin');
+  const { t } = useTranslation(['admin', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
   const correctionText = useAuditCorrectionText();
-  const [entries, setEntries] = useState<AuditLogEntry[]>([]);
-  // Newest first is the order of the whole trail. The page holds one part of it,
+  // Newest first is the order of the whole trail. The page holds the start of it,
   // so an order by another column would sort that part only and is not offered.
   const columnLabels = [
     t('audit.auditLogViewer.columns.timestamp'),
@@ -113,19 +130,28 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     t('audit.auditLogViewer.columns.details'),
     t('audit.auditLogViewer.columns.ipAddress')
   ];
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
+  const [trail, setTrail] = useState<Trail | null>(null);
+  // Lines of another organization are never shown, not even while they are replaced.
+  const shown = trail?.orgId === orgId ? trail : null;
+  const entries = shown?.entries ?? [];
+  const totalCount = shown?.total ?? null;
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
   // Counts what the detail view was asked to show, so a late answer cannot replace a newer choice.
   const latestSelection = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** Further lines could not be read; the ones shown stay. */
+  const [moreError, setMoreError] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   // Null until the hash is read: nothing is asked for before that.
   const [pageHash, setPageHash] = useHashState<string | null>(null, (hash) => hash);
   const keyPrefix = orgId ? 'activity.' : '';
-  const { filters: hashFilters, page: currentPage } = useMemo(() => parseAuditHash(pageHash ?? '', keyPrefix), [pageHash, keyPrefix]);
+  /** The filters alone: a longer list is not another view. Null until the hash is read. */
+  const filterKey = pageHash === null ? null : encodeAuditHash('', { ...parseAuditHash(pageHash, keyPrefix), page: 1 });
+  const { page: pagesAsked } = useMemo(() => parseAuditHash(pageHash ?? '', keyPrefix), [pageHash, keyPrefix]);
+  const { filters: hashFilters } = useMemo(() => parseAuditHash(filterKey ?? ''), [filterKey]);
   // The hash has the user's id only; the email is kept here to name the user while the list of users is not there.
   const [pickedUser, setPickedUser] = useState<{ id: string; email: string } | null>(null);
   const activeFilters = useMemo<ActiveFilters | null>(
@@ -138,90 +164,150 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const latestFetch = useRef(0);
   const ownPath = useRef(typeof window === 'undefined' ? '' : window.location.pathname);
   // An answer that arrives after the person left has nothing to say, and must not write into the address they are at now.
-  useEffect(() => () => {
-    latestFetch.current += 1;
-  }, []);
+  useEffect(() => () => { latestFetch.current++; }, []);
+  /** Back shows the address of the page it goes to while this one is still on screen. */
+  const isOutdated = useCallback((fetchId: number) => fetchId !== latestFetch.current || window.location.pathname !== ownPath.current, []);
+  /** How many reads the address stands for, as far as this list knows. */
+  const pagesKept = useRef(1);
 
-  const pageSize = 25;
-
-  const showView = useCallback((next: AuditView, how: 'push' | 'replace' = 'push') => {
+  const showFiltered = useCallback((filters: ActiveFilters | null) => {
     // The same view asked for again is read again.
     setReload((n) => n + 1);
-    const hash = encodeAuditHash(window.location.hash, next, keyPrefix);
-    if (how === 'replace') replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
-    else window.location.hash = hash;
+    window.location.hash = encodeAuditHash(window.location.hash, { filters, page: 1 }, keyPrefix);
     setPageHash(window.location.hash.replace(/^#/, ''));
   }, [keyPrefix, setPageHash]);
-  const goToPage = (page: number) => showView({ filters: hashFilters, page });
 
-  const fetchAuditLogs = useCallback(async ({ filters, page }: AuditView) => {
+  /** A reload shows as many lines as now. Reading more is no step of Back. */
+  const keepPages = useCallback((filters: ActiveFilters | null, pages: number) => {
+    pagesKept.current = pages;
+    const hash = encodeAuditHash(window.location.hash, { filters, page: pages }, keyPrefix);
+    if (hash === window.location.hash) return;
+    replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+    setPageHash(window.location.hash.replace(/^#/, ''));
+  }, [keyPrefix, setPageHash]);
+
+  /** `before` with the next lines below it; null when the session is over. */
+  const readNext = useCallback(async (before: Trail, filters: ActiveFilters | null): Promise<Trail | null> => {
+    const page = before.pages + 1;
+    const params = new URLSearchParams();
+    params.set('page', String(page));
+    params.set('limit', String(PAGE_SIZE));
+    appendFilterParams(params, filters);
+
+    // The pages are counted from the top, so every further one starts at the same
+    // first line: what came in since does not move the lines. The database keeps
+    // more digits of a time than the answer has, hence the millisecond.
+    const top = Date.parse(before.entries[0]?.timestamp ?? '') + 1;
+    const chosenEnd = params.get('to');
+    if (!Number.isNaN(top) && !(chosenEnd && Date.parse(chosenEnd) < top)) {
+      params.set('to', new Date(top).toISOString());
+    }
+
+    // The count(*) is slow: not for a first page with no filter but dates (without
+    // dates too, the API uses its LATERAL fast-path), and never twice.
+    if (before.total !== null || (page === 1 && !hasFiltersBesidesDates(filters))) {
+      params.set('skipCount', 'true');
+    }
+
+    const endpoint = params.has('q') ? '/audit-logs/search' : '/audit-logs';
+    const response = await fetchWithAuth(`${endpoint}?${params.toString()}`, { orgIdOverride: orgId });
+
+    if (response.status === 401) {
+      void navigateTo('/login', { replace: true });
+      return null;
+    }
+    if (!response.ok) {
+      throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
+    }
+
+    const data = await response.json();
+    const rows = ((data.entries || data.data || data.logs || []) as unknown[]).map(normalizeAuditEntry);
+    // A line written late with an earlier time still moves the ones after it.
+    const known = new Set(before.entries.map((entry) => entry.id));
+    const entries = [...before.entries, ...rows.filter((entry) => !known.has(entry.id))];
+    // -1 = the API skipped the count.
+    const counted = typeof data.pagination?.total === 'number' && data.pagination.total >= 0
+      ? data.pagination.total as number
+      : before.total;
+    return {
+      orgId,
+      entries,
+      pages: rows.length === 0 && page > 1 ? before.pages : page,
+      total: counted === null ? null : Math.max(counted, entries.length),
+      // Not from the count: that can be of another moment than this read.
+      hasMore: rows.length >= PAGE_SIZE,
+    };
+  }, [orgId]);
+
+  const loadTrail = useCallback(async (filters: ActiveFilters | null, pages: number) => {
     const fetchId = ++latestFetch.current;
-    // Back shows the address of the page it goes to while this one is still on screen.
-    const outdated = () => fetchId !== latestFetch.current || window.location.pathname !== ownPath.current;
+    const outdated = () => isOutdated(fetchId);
+    pagesKept.current = pages;
     setIsLoading(true);
+    setLoadingMore(false);
+    setMoreError(false);
     setError(null);
 
+    const wanted = Math.min(pages, filters?.search ? MAX_RESTORED_SEARCH_PAGES : MAX_RESTORED_PAGES);
+    let next: Trail = { orgId, entries: [], pages: 0, total: null, hasMore: true };
     try {
-      const params = new URLSearchParams();
-      params.set('page', String(page));
-      params.set('limit', String(pageSize));
-
-      appendFilterParams(params, filters);
-
-      // Fast-path: on page 1 with no filter but dates, skip the slow count(*).
-      // Without dates too, the API uses its LATERAL fast-path. From page 2 onward we
-      // pay the count once so pagination shows accurate totals.
-      const useSkipCount = page === 1 && !hasFiltersBesidesDates(filters);
-      if (useSkipCount) {
-        params.set('skipCount', 'true');
-      }
-
-      const endpoint = params.has('q') ? '/audit-logs/search' : '/audit-logs';
-      const response = await fetchWithAuth(`${endpoint}?${params.toString()}`, { orgIdOverride: orgId });
-
-      if (response.status === 401) {
-        void navigateTo('/login', { replace: true });
-        return;
-      }
-
-      if (!response.ok) {
-        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
-      }
-
-      const data = await response.json();
-      if (outdated()) return;
-      const rawEntries: unknown[] = data.entries || data.data || data.logs || [];
-      setEntries(rawEntries.map(normalizeAuditEntry));
-      if (data.pagination) {
-        // When skipCount=true the API returns -1 sentinels; preserve them so
-        // the UI can show "1 of ?" instead of a misleading "1 of 0".
-        setTotalPages(data.pagination.totalPages ?? 1);
-        setTotalCount(data.pagination.total ?? 0);
-        // Page 1 is not counted, so a full one may turn out to be the last.
-        const lastPage = data.pagination.totalPages ?? 1;
-        if (rawEntries.length === 0 && lastPage >= 1 && page > lastPage) showView({ filters, page: lastPage }, 'replace');
+      while (next.pages < wanted && next.hasMore) {
+        const read = await readNext(next, filters);
+        if (outdated() || !read) return;
+        next = read;
+        setTrail(next);
+        setIsLoading(false);
+        setLoadingMore(next.pages < wanted && next.hasMore);
       }
     } catch (err) {
       if (outdated()) return;
       // Never no error at all: the page would then call the trail empty.
-      setError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
-    } finally {
-      if (!outdated()) setIsLoading(false);
+      if (next.pages === 0) {
+        setError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
+        setTrail(null);
+      } else setMoreError(true);
     }
-  }, [orgId, showView]);
+    setIsLoading(false);
+    setLoadingMore(false);
+    if (next.pages > 0) keepPages(filters, next.pages);
+  }, [orgId, readNext, keepPages, isOutdated]);
 
+  const loadMore = async () => {
+    if (!shown) return;
+    const fetchId = ++latestFetch.current;
+    setLoadingMore(true);
+    setMoreError(false);
+    try {
+      const next = await readNext(shown, hashFilters);
+      if (isOutdated(fetchId) || !next) return;
+      setTrail(next);
+      keepPages(hashFilters, next.pages);
+    } catch (err) {
+      if (isOutdated(fetchId)) return;
+      console.error('[AuditLogViewer] further lines could not be read', err);
+      setMoreError(true);
+    }
+    setLoadingMore(false);
+  };
+
+  const pagesInHash = useRef(pagesAsked);
+  pagesInHash.current = pagesAsked;
   useEffect(() => {
-    if (pageHash !== null) void fetchAuditLogs({ filters: hashFilters, page: currentPage });
-  }, [fetchAuditLogs, pageHash, hashFilters, currentPage, reload]);
+    if (filterKey !== null) void loadTrail(hashFilters, pagesInHash.current);
+  }, [loadTrail, filterKey, hashFilters, reload]);
+  // The address was given another length from outside.
+  useEffect(() => {
+    if (filterKey !== null && pagesAsked !== pagesKept.current) setReload((n) => n + 1);
+  }, [filterKey, pagesAsked]);
 
   const handleApplyFilters = (filters: ActiveFilters) => {
     setPickedUser(filters.userId && filters.userEmail ? { id: filters.userId, email: filters.userEmail } : null);
-    showView({ filters, page: 1 });
+    showFiltered(filters);
     setShowFilters(false);
   };
 
   const handleClearFilters = () => {
-    showView({ filters: null, page: 1 });
+    showFiltered(null);
   };
 
   const handleLastSevenDays = () => {
@@ -301,13 +387,13 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     }
   };
 
-  // -1 = the list skipped the count, so whether the export is cut is not known yet.
-  const exportNote = totalCount > AUDIT_EXPORT_MAX_ROWS
+  // Without a count it is not known yet whether the export is cut.
+  const exportNote = isLoading ? null : totalCount !== null && totalCount > AUDIT_EXPORT_MAX_ROWS
     ? t('audit.auditLogViewer.exportCut', {
         limit: formatNumber(AUDIT_EXPORT_MAX_ROWS),
         total: formatNumber(totalCount),
       })
-    : totalCount === -1 && entries.length >= pageSize
+    : totalCount === null && shown?.hasMore
       ? t('audit.auditLogViewer.exportLimit', { limit: formatNumber(AUDIT_EXPORT_MAX_ROWS) })
       : null;
 
@@ -347,89 +433,44 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   );
   const filterPanel = showFilters && (
     <AuditFilters
+      // Other filters, from Clear or from Back, are other contents.
+      key={filterKey}
       initialFilters={activeFilters}
       onApply={handleApplyFilters}
       onClear={handleClearFilters}
     />
   );
 
-  const heading = orgId ? null : (
-    <div>
-      <h1 className="text-xl font-semibold tracking-tight">{t('audit.auditLogViewer.title')}</h1>
-      <p className="text-muted-foreground">
-        {t('audit.auditLogViewer.description')}
-      </p>
-    </div>
+  const timedOut = error?.kind === 'timeout';
+  const offerSevenDays = timedOut && lastSevenDaysIsShorter(activeFilters);
+
+  const actions = (
+    <>
+      {filterButtons}
+      {!error && (
+        <button
+          type="button"
+          onClick={handleExportLogs}
+          className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          <List className="h-4 w-4" />
+          {t('audit.auditLogViewer.exportLogs')}
+        </button>
+      )}
+    </>
   );
-
-  if (isLoading) {
-    return (
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          {heading}
-        </div>
-        <div className="overflow-hidden rounded-lg border bg-card">
-          <div className="flex h-48 items-center justify-center">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    const timedOut = error.kind === 'timeout';
-    const offerSevenDays = timedOut && lastSevenDaysIsShorter(activeFilters);
-    return (
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          {heading}
-          <div className="ml-auto flex items-center gap-2">{filterButtons}</div>
-        </div>
-        {filterPanel}
-        <ErrorState
-          kind={timedOut ? 'timeout' : 'error'}
-          title={timedOut ? undefined : t('audit.auditLogViewer.errors.fetch')}
-          // The timeout's own sentences say what the server's message says.
-          message={timedOut ? undefined : error.message}
-          hint={!timedOut
-            ? undefined
-            : activeFilters && hasDateFilter(activeFilters)
-              ? t('audit.auditLogViewer.timeout.shortenDates')
-              : t('audit.auditLogViewer.timeout.addDates')}
-          onRetry={error.retryable ? () => void fetchAuditLogs({ filters: hashFilters, page: currentPage }) : undefined}
-          testId="audit-error"
-        />
-        {offerSevenDays && (
-          <button
-            type="button"
-            onClick={handleLastSevenDays}
-            data-testid="audit-error-last-7-days"
-            className="inline-flex h-10 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
-          >
-            {t('audit.auditLogViewer.timeout.lastSevenDays')}
-          </button>
-        )}
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        {heading}
-        <div className="ml-auto flex items-center gap-2">
-          {filterButtons}
-          <button
-            type="button"
-            onClick={handleExportLogs}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            <List className="h-4 w-4" />
-            {t('audit.auditLogViewer.exportLogs')}
-          </button>
-        </div>
-      </div>
+      {orgId ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
+      ) : (
+        <PageHeader
+          title={t('audit.auditLogViewer.title')}
+          description={t('audit.auditLogViewer.description')}
+          actions={actions}
+        />
+      )}
 
       {exportNote && (
         <p className="text-sm text-muted-foreground" data-testid="audit-export-note">{exportNote}</p>
@@ -437,7 +478,39 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
       {filterPanel}
 
-      <div className="overflow-x-auto rounded-lg border bg-card">
+      {error ? (
+        <>
+          <ErrorState
+            kind={timedOut ? 'timeout' : 'error'}
+            title={timedOut ? undefined : t('audit.auditLogViewer.errors.fetch')}
+            // The timeout's own sentences say what the server's message says.
+            message={timedOut ? undefined : error.message}
+            hint={!timedOut
+              ? undefined
+              : activeFilters && hasDateFilter(activeFilters)
+                ? t('audit.auditLogViewer.timeout.shortenDates')
+                : t('audit.auditLogViewer.timeout.addDates')}
+            onRetry={error.retryable ? () => setReload((n) => n + 1) : undefined}
+            testId="audit-error"
+          />
+          {offerSevenDays && (
+            <button
+              type="button"
+              onClick={handleLastSevenDays}
+              data-testid="audit-error-last-7-days"
+              className="inline-flex h-10 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+            >
+              {t('audit.auditLogViewer.timeout.lastSevenDays')}
+            </button>
+          )}
+        </>
+      ) : (
+      <div
+        data-testid="audit-list"
+        aria-busy={isLoading}
+        className="overflow-hidden rounded-lg border bg-card"
+      >
+      <div className={cn('overflow-x-auto transition-opacity', isLoading && shown && 'opacity-60')}>
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr>
@@ -453,7 +526,14 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
             </tr>
           </thead>
           <tbody className="divide-y">
-            {entries.length === 0 ? (
+            {!shown || (isLoading && entries.length === 0) ? (
+              <tr>
+                <td colSpan={COLUMN_COUNT} className="px-4 py-16 text-center text-sm text-muted-foreground" role="status" data-testid="audit-loading">
+                  <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin" aria-hidden="true" />
+                  {t('common:states.loading')}
+                </td>
+              </tr>
+            ) : entries.length === 0 ? (
               <tr>
                 <td colSpan={COLUMN_COUNT}>
                   {hasActiveFilters(activeFilters) ? (
@@ -623,89 +703,28 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           </tbody>
         </table>
       </div>
-
-      {(totalCount > 0 || (totalCount === -1 && (entries.length > 0 || currentPage > 1))) && (
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="text-sm text-muted-foreground">
-            {totalCount === -1 ? (
-              <>
-                {t('audit.auditLogViewer.pagination.showingRange', {
-                  from: (currentPage - 1) * pageSize + 1,
-                  to: (currentPage - 1) * pageSize + entries.length,
-                })}
-              </>
-            ) : (
-              <>
-                {t('audit.auditLogViewer.pagination.showingOf', {
-                  from: (currentPage - 1) * pageSize + 1,
-                  to: Math.min(currentPage * pageSize, totalCount),
-                  total: totalCount,
-                })}
-              </>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => goToPage(Math.max(1, currentPage - 1))}
-              disabled={currentPage === 1}
-              className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {t('audit.auditLogViewer.pagination.previous')}
-            </button>
-            {totalPages > 0 &&
-              Array.from({ length: Math.min(totalPages, 7) }, (_, index) => {
-                let page: number;
-                if (totalPages <= 7) {
-                  page = index + 1;
-                } else if (currentPage <= 4) {
-                  page = index + 1;
-                } else if (currentPage >= totalPages - 3) {
-                  page = totalPages - 6 + index;
-                } else {
-                  page = currentPage - 3 + index;
-                }
-                return (
-                  <button
-                    key={page}
-                    type="button"
-                    onClick={() => goToPage(page)}
-                    className={cn(
-                      'h-9 w-9 rounded-md border text-sm font-medium',
-                      currentPage === page
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {page}
-                  </button>
-                );
-              })}
-            {totalCount === -1 && (
-              <span className="px-2 text-sm font-medium text-muted-foreground">
-                {t('audit.auditLogViewer.pagination.page', { page: currentPage })}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => goToPage(currentPage + 1)}
-              disabled={
-                totalCount === -1
-                  ? entries.length < pageSize
-                  : currentPage >= totalPages
-              }
-              className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {t('audit.auditLogViewer.pagination.next')}
-            </button>
-          </div>
-        </div>
+      {entries.length > 0 && shown && (
+        <ListShownFooter
+          testIdPrefix="audit"
+          list={{
+            rows: entries,
+            total: totalCount,
+            hasMore: shown.hasMore,
+            loading: isLoading,
+            loadingMore,
+            moreError,
+            loadMore: () => void loadMore(),
+          }}
+        />
+      )}
+      </div>
       )}
 
       {selectedEntry && (
         <AuditLogDetail
           entry={selectedEntry}
           isOpen={Boolean(selectedEntry)}
+          timezone={timezone}
           onClose={() => selectEntry(null)}
           onOpenEntry={(id) => void openLinkedEntry(id)}
         />

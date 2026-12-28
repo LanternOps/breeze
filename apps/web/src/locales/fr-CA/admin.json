@@ -1461,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Détails du journal d’audit",
       "subtitle": "{{action}} sur {{resource}}",
-      "close": "Fermer",
       "activitySummary": "Résumé de l’activité",
       "changesSnapshot": "Instantané des changements",
       "before": "Avant",
@@ -1520,13 +1519,6 @@
         "fieldsUpdated_one": "{{count}} champ mis à jour",
         "fieldsUpdated_other": "{{count}} champs mis à jour",
         "reviewFullSnapshot": "Aperçu complet de la relecture"
-      },
-      "pagination": {
-        "showingRange": "Affichage de {{from}} à {{to}}",
-        "showingOf": "Affichage de {{from}} à {{to}} sur {{total}}",
-        "previous": "Précédent",
-        "page": "Page {{page}}",
-        "next": "Suivant"
       },
       "results": {
         "success": "Réussie",

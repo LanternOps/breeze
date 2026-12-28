@@ -38,6 +38,7 @@ const queriesFor = (path: string) =>
 // its 30-day default under a "Custom range" label.
 describe('AnalyticsPage custom range (#9649)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/analytics');
     fetchMock.mockReset();
     fetchMock.mockImplementation(async () => okResponse());
   });
@@ -128,6 +129,7 @@ const switchToCustom = async () => {
 // (~9 requests). Edits are now a draft; only Apply (or Enter) loads a range.
 describe('AnalyticsPage custom range is applied explicitly (#9942)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/analytics');
     fetchMock.mockReset();
     fetchMock.mockImplementation(async () => okResponse());
   });

@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "Gerade eben",
+      "oldest": "Die ältesten Zahlen auf dieser Seite sind von diesem Zeitpunkt.",
       "secondsAgo": "vor {{count}} s",
       "secondsAgo_one": "vor {{count}} s",
       "secondsAgo_other": "vor {{count}} s",
@@ -343,11 +344,14 @@
       "allOnline": "Alle Geräte sind online",
       "healthy": "Der Gerätebestand ist fehlerfrei",
       "viewOffline": "Alle {{count}} Offline-Geräte anzeigen",
+      "lastSeenAt": "Zuletzt gesehen: {{time}}",
+      "neverSeen": "Nie gesehen",
       "other": "Sonstige"
     },
     "activity": {
       "title": "Letzte Aktivitäten",
       "viewAuditLog": "Audit-Protokoll anzeigen",
+      "leftOut": "Routineeinträge wie Agent-Berichte und Verbindungsprüfungen werden hier ausgelassen. Das Audit-Protokoll enthält sie alle.",
       "empty": "Noch keine Aktivitäten",
       "emptyDescription": "Aktionen wie Geräteregistrierungen, Skriptausführungen und Konfigurationsänderungen werden hier angezeigt.",
       "action": "Aktion",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "Geräte mit ausstehenden Patches anzeigen",
       "viewFailedDevices": "Geräte mit fehlgeschlagenen Patches anzeigen",
       "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen",
+      "viewUnratedPatches": "Patches ohne Bewertung anzeigen",
       "noneScanned": "Noch kein Gerät wurde auf Patches gescannt",
       "devicesNotScanned_one": "{{count}} Gerät nicht gescannt",
       "devicesNotScanned_other": "{{count}} Geräte nicht gescannt"
@@ -2830,7 +2835,6 @@
           "savedQueriesFailed": "Gespeicherte Abfragen konnten nicht geladen werden.",
           "noRowsExport": "Keine Zeilen zum Exportieren."
         },
-        "savePrompt": "Benennen Sie diese gespeicherte Abfrage:",
         "title": "Ereignisprotokolle",
         "description": "Suchen und analysieren Sie Protokolle Ihrer Flotte.",
         "searchPlaceholder": "Fehlercode, Quelle, Stack-Trace ...",
@@ -2845,11 +2849,63 @@
           "error": "Fehler",
           "critical": "Kritisch"
         },
+        "categories": {
+          "security": "Sicherheit",
+          "hardware": "Hardware",
+          "application": "Anwendung",
+          "system": "System"
+        },
+        "securityNotIncluded": "Sicherheitsprotokolle sind in diesen Ergebnissen nicht enthalten: Ihre Rolle umfasst sie nicht.",
+        "scope": {
+          "device": "Gerät: {{value}}",
+          "site": "Standort: {{value}}",
+          "all": "alle",
+          "noneAvailable": "keiner der gespeicherten Einträge ist verfügbar",
+          "chosen_one": "{{formattedCount}} ausgewählt",
+          "chosen_other": "{{formattedCount}} ausgewählt",
+          "clearDevices": "Alle Geräte durchsuchen",
+          "clearSites": "Alle Standorte durchsuchen",
+          "searchSites": "Standorte suchen",
+          "noSites": "Keine Standorte gefunden.",
+          "sitesFailed": "Die Standorte konnten nicht geladen werden.",
+          "missing": {
+            "devices": {
+              "org": "Ausgewählte Geräte, die nicht zu dieser Organisation gehören oder entfernt wurden: {{formattedCount}}",
+              "all": "Ausgewählte Geräte, die für Sie nicht verfügbar sind oder entfernt wurden: {{formattedCount}}"
+            },
+            "sites": {
+              "org": "Ausgewählte Standorte, die nicht zu dieser Organisation gehören oder entfernt wurden: {{formattedCount}}",
+              "all": "Ausgewählte Standorte, die für Sie nicht verfügbar sind oder entfernt wurden: {{formattedCount}}"
+            }
+          }
+        },
+        "order": "Reihenfolge: {{value}}",
+        "orders": {
+          "timestamp": {
+            "asc": "älteste zuerst"
+          },
+          "level": {
+            "asc": "nach Ebene, aufsteigend",
+            "desc": "nach Ebene, absteigend"
+          },
+          "device": {
+            "asc": "nach Gerät, aufsteigend",
+            "desc": "nach Gerät, absteigend"
+          }
+        },
+        "newestFirst": "Neueste zuerst anzeigen",
         "searchFleetLogs": "Flottenprotokolle durchsuchen",
         "saveQuery": "Abfrage speichern",
-        "usingSavedFilters": "Diese Suche verwendet die gespeicherten Filter.",
+        "saveNeedsOrganization": "Wählen Sie oben eine Organisation aus, um eine Suche zu speichern.",
+        "saveDialog": {
+          "title": "Diese Suche speichern",
+          "description": "Die Filter können dann unter „Gespeicherte Abfragen“ ausgewählt werden.",
+          "saved": "Die Suche „{{name}}“ wurde gespeichert."
+        },
+        "usingSavedFilters": "Die Filter dieser gespeicherten Abfrage können nicht angezeigt werden.",
         "customSearch": "Benutzerdefinierte Suche",
         "savedQueries": "Gespeicherte Abfragen",
+        "savedQuery": "Gespeicherte Abfrage",
         "exportCsv": "CSV exportieren",
         "resultsTitle": "Suchergebnisse",
         "loading": "Laden...",
@@ -2863,9 +2919,6 @@
         },
         "unknownSite": "Unbekannte Seite",
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
-        "pageCount": "Seite {{page}} von {{totalPages}}",
-        "currentPage": "Seite {{page}}",
-        "previous": "Zurück",
         "timeRange": "Zeitraum",
         "endIsNow": "Jetzt, bis Sie ein Ende festlegen",
         "ranges": {
@@ -2873,10 +2926,11 @@
           "last24Hours": "Letzte 24 Stunden",
           "last7Days": "Letzte 7 Tage",
           "last30Days": "Letzte 30 Tage",
+          "lastHours_one": "Letzte {{formattedCount}} Stunde",
+          "lastHours_other": "Letzte {{formattedCount}} Stunden",
           "custom": "Benutzerdefiniert"
         },
         "resultsCountEstimate": "{{shown}} von etwa {{total}} angezeigt (Schätzung)",
-        "pageCountEstimate": "Seite {{page}} von etwa {{totalPages}}",
         "exportShown_one": "{{formattedCount}} angezeigte Zeile exportieren (CSV)",
         "exportShown_other": "{{formattedCount}} angezeigte Zeilen exportieren (CSV)"
       }
