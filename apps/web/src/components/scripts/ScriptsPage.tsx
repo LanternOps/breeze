@@ -99,11 +99,19 @@ export default function ScriptsPage() {
   const [modalMode, setMode] = useState<ModalMode>('closed');
   // Counts what was asked for: a late answer to Run opens nothing over a later dialog.
   const asked = useRef(0);
+  // The dialog on screen with its link, and what is under way in it: read where a changed address is taken.
+  const shown = useRef<{ mode: ModalMode; link: DialogLink | null }>({ mode: 'closed', link: null });
+  const working = useRef(new Set<ModalMode>());
+  const runTouched = useRef(false);
+  const onRunTouched = useCallback((touched: boolean) => { runTouched.current = touched; }, []);
+  const onBundleBusy = useCallback((busy: boolean) => { working.current[busy ? 'add' : 'delete']('bundle-import'); }, []);
   const setModalMode = (mode: ModalMode, runId?: string) => {
     asked.current++;
     setMode(mode);
     const open = (['library', 'export', 'import'] as const).find((name) => LINKED_MODES[name] === mode);
-    writeDialogLink(open ? { open } : runId !== undefined ? { run: runId } : null);
+    const link = open ? { open } : runId !== undefined ? { run: runId } : null;
+    shown.current = { mode, link };
+    writeDialogLink(link);
   };
   const [bulkQuestion, setBulkQuestion] = useState(false);
   const onBulkQuestion = useCallback((open: boolean) => {
@@ -235,6 +243,15 @@ export default function ScriptsPage() {
     parameters: Record<string, string | number | boolean>,
     runAs: 'system' | 'user'
   ): Promise<ScriptExecuteResult> => {
+    working.current.add('execute');
+    try {
+      return await runScript(scriptId, target, parameters, runAs);
+    } finally {
+      working.current.delete('execute');
+    }
+  };
+
+  const runScript = async (...[scriptId, target, parameters, runAs]: Parameters<typeof handleExecute>): Promise<ScriptExecuteResult> => {
     // Failures throw an ActionError to the modal, which renders them inline
     // (including the device-group target codes) — see postScriptExecute.
     const data = await postScriptExecute(scriptId, target, parameters, runAs, t('scriptsPage.errors.execute'));
@@ -303,8 +320,16 @@ export default function ScriptsPage() {
       if (!link) {
         // Back or Forward to an address without a dialog closes the one that has a link.
         setLinkAsked(null);
+        const { mode, link: own } = shown.current;
+        if (working.current.has(mode)) {
+          writeDialogLink(own); // its answer is only told there, so it stays, and so does its address
+          return;
+        }
         asked.current++;
-        setMode((mode) => (LINKED.has(mode) ? 'closed' : mode));
+        if (LINKED.has(mode)) {
+          shown.current = { mode: 'closed', link: null };
+          setMode('closed');
+        }
         return;
       }
       const rest = withoutLibraryLink(window.location.hash);
@@ -325,6 +350,17 @@ export default function ScriptsPage() {
     if (!linkAsked) return;
     if ('open' in linkAsked ? modalMode === LINKED_MODES[linkAsked.open] : modalMode === 'execute' && selectedScript?.id === linkAsked.run) {
       setLinkAsked(null); // open already
+      return;
+    }
+    if (working.current.has(modalMode) || (modalMode === 'execute' && 'run' in linkAsked && runTouched.current)) {
+      // Not while it waits for an answer, nor over what was chosen or typed for another script.
+      setLinkAsked(null);
+      writeDialogLink(shown.current.link);
+      return;
+    }
+    if (modalMode === 'execute' && 'run' in linkAsked) {
+      shown.current = { mode: 'closed', link: null };
+      setMode('closed'); // then this opens the script of the link
       return;
     }
     if (modalMode !== 'closed' || bulkQuestion) return;
@@ -356,6 +392,7 @@ export default function ScriptsPage() {
   const handleImport = async (systemScript: SystemScript) => {
     if (isPartner && !importTarget) return;
     setImportingId(systemScript.id);
+    working.current.add('import-library');
     try {
       await runAction({
         request: () => fetchWithAuth(`/scripts/import/${systemScript.id}`, {
@@ -376,6 +413,7 @@ export default function ScriptsPage() {
       handleActionError(err, t('scriptsPage.errors.import'));
     } finally {
       setImportingId(null);
+      working.current.delete('import-library');
     }
   };
 
@@ -510,6 +548,7 @@ export default function ScriptsPage() {
           isOpen={true}
           onClose={handleCloseModal}
           onExecute={handleExecute}
+          onTouchedChange={onRunTouched}
         />
       )}
 
@@ -533,6 +572,7 @@ export default function ScriptsPage() {
         <ScriptBundleImportModal
           isOpen={true}
           onClose={handleCloseModal}
+          onBusyChange={onBundleBusy}
           onImported={() => void fetchScripts({ silent: true })}
         />
       )}

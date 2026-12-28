@@ -730,7 +730,8 @@
     "errors": {
       "selectDevice": "Lütfen en az bir cihaz seçin",
       "executionFailed": "Yürütme başarısız oldu",
-      "sitesUnread": "Siteler yüklenemedi, bu yüzden cihazlar siteye göre daraltılamıyor."
+      "sitesUnread": "Siteler yüklenemedi, bu yüzden cihazlar siteye göre daraltılamıyor.",
+      "sitesForbidden": "Sitelere erişiminiz yok, bu yüzden cihazlar siteye göre daraltılamıyor."
     },
     "title": "Komut Dosyasını Çalıştır",
     "fields": {

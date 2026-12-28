@@ -156,6 +156,8 @@ function TenantVariableBindingField({
   );
 }
 
+const ALL_OS: OSType[] = ['windows', 'macos', 'linux'];
+
 type ScriptFormProps = {
   onSubmit?: (values: ScriptSubmitValues) => void | Promise<void>;
   /** After Save, once the form no longer asks about unsaved changes. Not after the save before a test run. */
@@ -471,6 +473,8 @@ export default function ScriptForm({
   const severityLabel = (value: string) => t(/* i18n-dynamic */ `scriptForm.severity.${value}`);
   const osLabel = (os: OSType) => t(/* i18n-dynamic */ `scriptForm.os.${os}`);
 
+  // The order as stored, then the order of the buttons: off and on again is no change.
+  const osOrder = [...new Set([...(defaultValues?.osTypes ?? []), ...ALL_OS])];
   const handleOsToggle = (os: OSType) => {
     const current = watchOsTypes || [];
     if (current.includes(os)) {
@@ -478,7 +482,7 @@ export default function ScriptForm({
         setValue('osTypes', current.filter(o => o !== os), { shouldDirty: true });
       }
     } else {
-      setValue('osTypes', [...current, os], { shouldDirty: true });
+      setValue('osTypes', osOrder.filter(o => o === os || current.includes(o)), { shouldDirty: true });
     }
   };
 
@@ -767,7 +771,7 @@ export default function ScriptForm({
         <div className="space-y-2">
           <label className="text-sm font-medium">{t('scriptForm.fields.targetOs')}</label>
           <div className="flex flex-wrap gap-2">
-            {(['windows', 'macos', 'linux'] as OSType[]).map(os => (
+            {ALL_OS.map(os => (
               <button
                 key={os}
                 type="button"

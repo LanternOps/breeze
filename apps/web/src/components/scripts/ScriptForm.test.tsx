@@ -1165,6 +1165,18 @@ describe('ScriptForm says what it could not read, and keeps what was chosen', ()
     ask.mockRestore();
   });
 
+  it.each([
+    [['windows', 'linux'], 'Windows'],
+    [['linux', 'windows'], 'Linux'],
+  ])('an operating system of %j switched off and on again (%s) is no change', async (osTypes, name) => {
+    const onDirtyChange = vi.fn();
+    render(<ScriptForm defaultValues={{ ...stored, osTypes: osTypes as Array<'windows' | 'linux'> }} onDirtyChange={onDirtyChange} />);
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+  });
+
   it('variables that could not be read are said to be so, with Retry; then the unknown one is flagged', async () => {
     const works = variables;
     variables = () => new Response('{}', { status: 500 });

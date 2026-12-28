@@ -49,6 +49,10 @@ type ScriptExecutionModalProps = {
   sites?: Site[];
   /** Set when the sites could not be read: without them there is no choice of sites. */
   onRetrySites?: () => Promise<void>;
+  /** Set when the person may not read the sites. */
+  sitesForbidden?: boolean;
+  /** Whether something was chosen or typed here, or a run was started: closing would lose it. */
+  onTouchedChange?: (touched: boolean) => void;
   isOpen: boolean;
   onClose: () => void;
   onExecute: (
@@ -89,6 +93,8 @@ export default function ScriptExecutionModal({
   devices,
   sites = [],
   onRetrySites,
+  sitesForbidden,
+  onTouchedChange,
   isOpen,
   onClose,
   onExecute,
@@ -110,6 +116,7 @@ export default function ScriptExecutionModal({
     () => new Set(initialDeviceIds ?? [])
   );
   const [parameters, setParameters] = useState<Record<string, string | number | boolean>>({});
+  const [parametersEdited, setParametersEdited] = useState(false);
   const [runAs, setRunAs] = useState<'system' | 'user'>('system');
   const mayChooseRunAs = useMayChooseRunContext();
   const [executionState, setExecutionState] = useState<ExecutionState>('idle');
@@ -128,6 +135,14 @@ export default function ScriptExecutionModal({
     operator: 'AND',
     conditions: [{ field: 'hostname', operator: 'contains', value: '' }]
   });
+
+  const touched = executionState !== 'idle' || parametersEdited || query !== '' || showAdvancedFilter
+    || selectedGroupIds.length > 0 || runAs !== launchRunContextFor(script.runAs)
+    || selectedDeviceIds.size !== (initialDeviceIds?.length ?? 0) || (initialDeviceIds ?? []).some((id) => !selectedDeviceIds.has(id));
+  useEffect(() => {
+    onTouchedChange?.(touched);
+    return () => onTouchedChange?.(false);
+  }, [touched, onTouchedChange]);
 
   // An unfinished condition is never sent: the dialog says so, and offers no
   // device until the filter is complete or closed.
@@ -345,7 +360,8 @@ export default function ScriptExecutionModal({
   const listedCount = deviceOptions.page?.total ?? null;
   // A chosen device is listed whatever its status, and `total` does not count it.
   const listedAnyway = deviceOptions.options.filter((device) => device.status !== statusFilter).length;
-  const leftOut = devices !== undefined || probeTotal === null || listedCount === null || showAdvancedFilter
+  // Behind a search it need not be one that `probeTotal` counts, so there is no number then.
+  const leftOut = devices !== undefined || (query.trim() !== '' && listedAnyway > 0) || probeTotal === null || listedCount === null || showAdvancedFilter
     ? null
     : Math.max(0, probeTotal - listedCount - listedAnyway);
   const probePending = probeEnabled && (unfilteredProbe.state === 'loading' || unfilteredProbe.state === 'stale');
@@ -434,6 +450,7 @@ export default function ScriptExecutionModal({
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
+    setParametersEdited(true);
     // The values were checked when the question was asked; another value is checked and asked about again.
     setShowConfirm(false);
     // What was said about the value before is not about this one. While Execute
@@ -724,6 +741,9 @@ export default function ScriptExecutionModal({
               </select>
             </div>
 
+            {sitesForbidden && (
+              <p data-testid="script-run-sites-unread" className="text-xs text-muted-foreground">{t('scriptExecutionModal.errors.sitesForbidden')}</p>
+            )}
             {onRetrySites && (
               <ReadFailed message={t('scriptExecutionModal.errors.sitesUnread')} onRetry={onRetrySites} testId="script-run-sites-unread" />
             )}

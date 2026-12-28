@@ -730,7 +730,8 @@
     "errors": {
       "selectDevice": "Veuillez sélectionner au moins un appareil",
       "executionFailed": "Échec de l’exécution",
-      "sitesUnread": "Les sites n’ont pas pu être chargés ; les appareils ne peuvent pas être filtrés par site."
+      "sitesUnread": "Les sites n’ont pas pu être chargés ; les appareils ne peuvent pas être filtrés par site.",
+      "sitesForbidden": "Vous n’avez pas accès aux sites ; les appareils ne peuvent pas être filtrés par site."
     },
     "title": "Exécuter le script",
     "fields": {

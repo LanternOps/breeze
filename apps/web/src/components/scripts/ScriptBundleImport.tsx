@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CheckCircle2, Download, ExternalLink, Loader2, Upload, X } from 'lucide-react';
 import { navigateTo } from '@/lib/navigation';
@@ -247,11 +247,14 @@ export function ScriptBundleExportModal({
 export function ScriptBundleImportModal({
   isOpen,
   onClose,
-  onImported
+  onImported,
+  onBusyChange
 }: {
   isOpen: boolean;
   onClose: () => void;
   onImported: () => void;
+  /** Whether a request runs: the result is only in this dialog, so it must not be closed then. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation('scripts');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -264,6 +267,10 @@ export function ScriptBundleImportModal({
   const [tagLegacy, setTagLegacy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
 
   // Same UX gate as ScriptForm (#3262): the option is only meaningful for
   // partner-scope callers (the route rejects every other scope), and within
@@ -290,6 +297,7 @@ export function ScriptBundleImportModal({
   };
 
   const handleClose = () => {
+    if (busy) return;
     reset();
     onClose();
   };
@@ -389,7 +397,7 @@ export function ScriptBundleImportModal({
     <Dialog
       open
       // Not while a request runs, and not by a press beside it while files are chosen.
-      onClose={() => { if (!busy) handleClose(); }}
+      onClose={handleClose}
       dismissOnBackdrop={!bundle || result !== null}
       title={t('bundle.importTitle')}
       labelledBy="bundle-import-title"
@@ -408,8 +416,9 @@ export function ScriptBundleImportModal({
           <button
             type="button"
             onClick={handleClose}
+            disabled={busy}
             aria-label={t('common:actions.close')}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
             data-testid="bundle-import-close"
           >
             <X className="h-5 w-5" />
@@ -655,7 +664,8 @@ export function ScriptBundleImportModal({
           <button
             type="button"
             onClick={handleClose}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            disabled={busy}
+            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
           >
             {result ? t('common:actions.done') : t('common:actions.cancel')}
           </button>

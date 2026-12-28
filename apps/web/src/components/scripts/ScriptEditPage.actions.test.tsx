@@ -69,6 +69,18 @@ describe('Delete on the script page', () => {
     expect(screen.queryByTestId('form')).toBeNull();
   });
 
+  it('asks and answers with the name that was saved on this page', async () => {
+    answers['PUT /scripts/s1'] = () => json({ ...stored, name: 'Cleanup 2' });
+    answers['DELETE /scripts/s1'] = () => json({ success: true });
+    await show();
+    await act(() => form().onSubmit({ name: 'Cleanup 2' }));
+    fireEvent.click(screen.getByTestId('script-page-delete'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Cleanup 2');
+    fireEvent.click(screen.getByTestId('script-page-delete-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Cleanup 2') })));
+    expect(calls('DELETE /scripts/s1')).toHaveLength(1);
+  });
+
   it('stays and gives the reason of the server when it is refused', async () => {
     answers['DELETE /scripts/s1'] = () => json({ error: 'Cannot delete script with active executions' }, 409);
     await show();

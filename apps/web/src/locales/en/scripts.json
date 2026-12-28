@@ -730,7 +730,8 @@
     "errors": {
       "selectDevice": "Please select at least one device",
       "executionFailed": "Execution failed",
-      "sitesUnread": "The sites could not be loaded, so the devices cannot be narrowed to one."
+      "sitesUnread": "The sites could not be loaded, so the devices cannot be narrowed to one.",
+      "sitesForbidden": "You do not have access to the sites, so the devices cannot be narrowed to one."
     },
     "toasts": {
       "runsWhenOnline": "Runs when the device is online",

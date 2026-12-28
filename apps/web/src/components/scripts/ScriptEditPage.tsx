@@ -69,6 +69,8 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
   const [asksDelete, setAsksDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  // The name as it is stored: a save before a test run stays on this page.
+  const [storedName, setStoredName] = useState<string>();
   const { can } = usePermissions(); // UX gates; the API enforces them
   const mayWritePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
 
@@ -125,6 +127,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         availability: scopeOrgId ? 'org' : 'partner',
         orgId: scopeOrgId ?? undefined,
       });
+      setStoredName(scriptData.name);
       setScriptScope({
         orgId: scopeOrgId,
         partnerId: scriptData.partnerId ?? null,
@@ -187,6 +190,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         successMessage: isNew ? t('scriptEditPage.toast.created') : t('scriptEditPage.toast.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      setStoredName(values.name);
       // Keep the local scope in sync after an in-place save that re-scoped the
       // script — a later save would otherwise compare against the stale scope,
       // strip the availability fields as "unchanged", and silently leave the
@@ -285,7 +289,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       await runAction({
         request: () => fetchWithAuth(`/scripts/${scriptId}`, { method: 'DELETE' }),
         errorFallback: t('scriptsPage.errors.delete'),
-        successMessage: t('scriptsPage.toast.deleted', { name: script?.name }),
+        successMessage: t('scriptsPage.toast.deleted', { name: storedName }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       setDeleted(true);
@@ -299,7 +303,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
   // Once the form is gone: it would ask about unsaved changes of a script that is no more.
   useEffect(() => { if (deleted) void navigateTo('/scripts'); }, [deleted]);
 
-  usePageItemName(script?.name);
+  usePageItemName(isNew ? undefined : storedName);
 
   if (deleted) return null;
 
@@ -327,10 +331,10 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
     <div className="space-y-6" data-testid="script-edit-page">
       <Breadcrumbs items={[
         { label: t('scriptEditPage.breadcrumb.scripts'), href: '/scripts' },
-        { label: isNew ? t('scriptEditPage.breadcrumb.new') : (script?.name || t('scriptEditPage.breadcrumb.edit')) }
+        { label: isNew ? t('scriptEditPage.breadcrumb.new') : (storedName || t('scriptEditPage.breadcrumb.edit')) }
       ]} />
       <PageHeader
-        title={isNew ? t('scriptEditPage.title.new') : (script?.name || t('scriptEditPage.title.edit'))}
+        title={isNew ? t('scriptEditPage.title.new') : (storedName || t('scriptEditPage.title.edit'))}
         badge={!isNew && scriptScope && (
           <ScopeBadge
             orgId={scriptScope.orgId}
@@ -420,7 +424,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         onClose={() => setAsksDelete(false)}
         onConfirm={() => void handleDelete()}
         title={t('scriptsPage.deleteDialog.title')}
-        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${script?.name ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
+        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${storedName ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
         confirmLabel={t('common:actions.delete')}
         isLoading={deleting}
         confirmTestId="script-page-delete-confirm"

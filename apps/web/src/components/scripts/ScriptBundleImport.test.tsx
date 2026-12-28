@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -81,6 +81,36 @@ describe('ScriptBundleImportModal — post-import success screen', () => {
 
     fireEvent.click(screen.getByTestId('bundle-import-open-script'));
     expect(navigateToMock).toHaveBeenCalledWith('/scripts/script-9');
+  });
+
+  it('stays open on X, Cancel and Escape while the import runs, and then says what was not written', async () => {
+    const usual = fetchWithAuthMock.getMockImplementation()!;
+    let answer!: (r: Response) => void;
+    fetchWithAuthMock.mockImplementation((input, init) => (String(input) === '/scripts/bundle/import'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : usual(input, init)));
+    const onClose = vi.fn();
+    render(<ScriptBundleImportModal isOpen onClose={onClose} onImported={vi.fn()} />);
+    await pickLooseFile();
+    fireEvent.click(screen.getByTestId('bundle-import-submit'));
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+
+    expect(screen.getByTestId('bundle-import-close')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    fireEvent.click(screen.getByTestId('bundle-import-close'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answer(jsonResponse({
+        imported: 1, skipped: 0, renamed: 0, versioned: 0, errors: [{ index: 1, name: 'B', error: 'too large' }],
+        scripts: [{ index: 0, name: 'A', action: 'imported', scriptId: 's-a' }],
+      }));
+    });
+    expect(screen.getByTestId('bundle-import-outcome')).toHaveAttribute('data-outcome', 'warning');
+    expect(showToastMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('bundle-import-close'));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('shows a per-script Open link for every written script when more than one was imported', async () => {

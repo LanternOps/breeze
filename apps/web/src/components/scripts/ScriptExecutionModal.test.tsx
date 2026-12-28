@@ -981,6 +981,44 @@ describe('ScriptExecutionModal says what its list leaves out', () => {
     expect(screen.getByTestId('script-run-left-out')).not.toHaveTextContent(/more/);
   });
 
+  it('gives no number when a chosen device outside the search is listed: it is not one of those counted', async () => {
+    const offline = { id: 'd-2', hostname: 'other-02', displayName: null, osType: 'windows', status: 'offline', siteId: null, siteName: null };
+    fetchWithAuthMock.mockReset();
+    // The search matches ws-01 (online) and one offline device that is not listed; other-02 is only chosen.
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const probe = isProbe(String(input));
+      const body = await answer(probe ? 2 : 1).json() as { data: object[] };
+      return { ok: true, status: 200, json: async () => (probe ? body : { ...body, data: [...body.data, offline] }) } as unknown as Response;
+    });
+    render(<ScriptExecutionModal script={{ ...baseScript, parameters: [] }} isOpen onClose={vi.fn()} onExecute={vi.fn()} initialDeviceIds={['d-2']} />);
+    await screen.findByText('other-02');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ws' } });
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => isProbe(String(url)) && String(url).includes('search=ws'))).toBe(true));
+    const notice = await screen.findByTestId('script-run-left-out');
+    expect(notice).toHaveTextContent('Only Online devices are listed.');
+    expect(notice).not.toHaveTextContent(/more/);
+  });
+
+  it('says plainly, without Retry, that the sites may not be read', async () => {
+    open(() => answer(1), { sitesForbidden: true });
+    const line = await screen.findByTestId('script-run-sites-unread');
+    expect(line).toHaveTextContent('You do not have access to the sites, so the devices cannot be narrowed to one.');
+    expect(within(line).queryByRole('button')).toBeNull();
+  });
+
+  it('tells whether something was chosen or typed', async () => {
+    const onTouchedChange = vi.fn();
+    open(() => answer(1), { onTouchedChange, script: { ...baseScript, parameters: [{ name: 'days', type: 'string', required: false }] as ScriptParameter[] } });
+    await screen.findByText('ws-01');
+    expect(onTouchedChange).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByText('ws-01'));
+    await waitFor(() => expect(onTouchedChange).toHaveBeenLastCalledWith(true));
+    fireEvent.click(screen.getByText('ws-01'));
+    await waitFor(() => expect(onTouchedChange).toHaveBeenLastCalledWith(false));
+    fireEvent.change(screen.getByLabelText(/days/), { target: { value: '7' } });
+    await waitFor(() => expect(onTouchedChange).toHaveBeenLastCalledWith(true));
+  });
+
   it('says that the sites could not be read, and tries again', async () => {
     const onRetrySites = vi.fn(async () => {});
     open(() => answer(1), { onRetrySites });

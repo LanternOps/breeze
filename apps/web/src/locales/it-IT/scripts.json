@@ -730,7 +730,8 @@
     "errors": {
       "selectDevice": "Seleziona almeno un dispositivo",
       "executionFailed": "Esecuzione non riuscita",
-      "sitesUnread": "Impossibile caricare i siti, quindi i dispositivi non possono essere filtrati per sito."
+      "sitesUnread": "Impossibile caricare i siti, quindi i dispositivi non possono essere filtrati per sito.",
+      "sitesForbidden": "Non hai accesso ai siti, quindi i dispositivi non possono essere filtrati per sito."
     },
     "title": "Esegui script",
     "fields": {

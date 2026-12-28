@@ -730,7 +730,8 @@
     "errors": {
       "selectDevice": "Bitte wählen Sie mindestens ein Gerät aus",
       "executionFailed": "Die Ausführung ist fehlgeschlagen",
-      "sitesUnread": "Die Standorte konnten nicht geladen werden. Die Geräte lassen sich daher nicht auf einen Standort eingrenzen."
+      "sitesUnread": "Die Standorte konnten nicht geladen werden. Die Geräte lassen sich daher nicht auf einen Standort eingrenzen.",
+      "sitesForbidden": "Sie haben keinen Zugriff auf die Standorte. Die Geräte lassen sich daher nicht auf einen Standort eingrenzen."
     },
     "title": "Skript ausführen",
     "fields": {

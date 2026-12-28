@@ -730,7 +730,8 @@
     "errors": {
       "selectDevice": "Por favor seleccione al menos un dispositivo",
       "executionFailed": "La ejecución falló",
-      "sitesUnread": "No se pudieron cargar los sitios, por lo que no se pueden filtrar los dispositivos por sitio."
+      "sitesUnread": "No se pudieron cargar los sitios, por lo que no se pueden filtrar los dispositivos por sitio.",
+      "sitesForbidden": "No tiene acceso a los sitios, por lo que no se pueden filtrar los dispositivos por sitio."
     },
     "title": "Ejecutar script",
     "fields": {
