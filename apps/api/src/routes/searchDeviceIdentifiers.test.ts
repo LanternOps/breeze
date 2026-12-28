@@ -43,6 +43,13 @@ describe('parseDeviceIdentifiers', () => {
     ['001a2b3c4d5e', { mac: { digits: '001a2b3c4d5e', offset: 0 } }],
     ['00 1a 2b 3c 4d 5e', { mac: { digits: '001a2b3c4d5e', offset: 0 } }],
     ['a:2b:3c', { mac: { digits: 'a2b3c', offset: 1 } }],
+    ['001a-2b3c-4d5e', { mac: { digits: '001a2b3c4d5e', offset: 0 } }],
+    ['001a2b-3c4d5e', { mac: { digits: '001a2b3c4d5e', offset: 0 } }],
+    ['001a 2b3c 4d5e', { mac: { digits: '001a2b3c4d5e', offset: 0 } }],
+    ['00.1a.2b.3c.4d.5e', { mac: { digits: '001a2b3c4d5e', offset: 0 } }],
+    ['1a.2b3c.4d5e', { mac: { digits: '1a2b3c4d5e', offset: 0 } }],
+    ['.2b3c.4d5e', { mac: { digits: '2b3c4d5e', offset: 0 } }],
+    ['1a-2b-3c', { mac: { digits: '1a2b3c', offset: 0 } }],
     [':2b:3c:', { mac: { digits: '2b3c', offset: 0 } }],
   ])('reads %s', (typed, expected) => {
     expect(parseDeviceIdentifiers(typed)).toMatchObject(expected);
@@ -52,7 +59,7 @@ describe('parseDeviceIdentifiers', () => {
     expect(parseDeviceIdentifiers(typed)).toBeNull();
   });
 
-  it.each(['reception', '2024', 'cafe', 'web-server-01', '%%%%', '1.2.3.4.5'])('does not take %s for an address', (typed) => {
+  it.each(['reception', '2024', 'cafe', 'dc-01', 'db 2', '1a-2b-3', '1a2b-3c-4d5e', 'web-server-01', '%%%%', '1.2.3.4.5'])('does not take %s for an address', (typed) => {
     const parsed = parseDeviceIdentifiers(typed);
     expect(parsed?.ip).toBeUndefined();
     expect(parsed?.mac).toBeUndefined();
@@ -173,6 +180,14 @@ describe('GET /search?deviceFields=identifiers', () => {
       expect(where.sql).toContain('"devices"."org_id" in');
       expect(where.sql).toContain('"devices"."org_id" = ');
       expect(where.params).toEqual(expect.arrayContaining([SITE_A, ORG_A, ORG_B]));
+    }
+  });
+
+  it('narrows every table it looks in to the organizations of the caller', async () => {
+    await app.request('/search?q=00:1a:2b&deviceFields=identifiers');
+    const { sql: text } = render(queries[1]!.join!);
+    for (const table of ['device_hardware', 'device_network', 'devices']) {
+      expect(text).toMatch(new RegExp(`FROM "${table}"\\s+WHERE \\("${table}"\\."org_id" in`));
     }
   });
 

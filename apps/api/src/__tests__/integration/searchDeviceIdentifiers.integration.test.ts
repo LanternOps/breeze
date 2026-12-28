@@ -83,9 +83,9 @@ describe('GET /search: devices by serial number and address', () => {
     }
     expect((await find(client, '203.0.113.9'))[0]).toMatchObject({ id, match: { field: 'ipAddress', value: '203.0.113.9' } });
 
-    for (const typed of ['0a:1a:2b:3c:4d:5e', '0A-1A-2B-3C-4D-5E', '0a1a.2b3c.4d5e', '0A1A2B3C4D5E', '1a-2b', 'a:2b:3c']) {
+    for (const typed of ['0a:1a:2b:3c:4d:5e', '0A-1A-2B-3C-4D-5E', '0a1a.2b3c.4d5e', '0A1A2B3C4D5E', '0a1a-2b3c-4d5e', '1a-2b-3c', 'a:2b:3c']) {
       const rows = await find(client, typed);
-      // warehouse carries the digits 1a2b across its bytes: not the same address.
+      // warehouse carries the digits 1a2b3c across its bytes: not the same address.
       expect(ids(rows), typed).toEqual([id]);
       expect(rows[0]?.match).toEqual({ field: 'macAddress', value: '0a:1A:2b:3c:4d:5e' });
     }
@@ -95,7 +95,7 @@ describe('GET /search: devices by serial number and address', () => {
     const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
     const at = { orgId: client.env.organization.id, siteId: client.env.site.id };
     await seed(at, 'reception', { serial: 'ABCDEF' });
-    for (const typed of ['%%%%', '____', 'AB__', '\\\\\\\\']) expect(await find(client, typed)).toEqual([]);
+    for (const typed of ['%%%%', '____', 'AB__', 'ABC_', 'ABC%', '\\\\\\\\']) expect(await find(client, typed)).toEqual([]);
   });
 
   it('answers as before without the parameter', async () => {
@@ -143,6 +143,21 @@ describe('GET /search: devices by serial number and address', () => {
     expect(ids(await find(client, 'sn77', '&deviceFields=identifiers&limit=8'))).toEqual(firstTwo);
     for (const typed of ['10.1.1.1', '02-00-00-00-00-01']) expect(await find(client, typed)).toEqual([]);
     expect((await client.get(`/search?q=sn77&deviceFields=identifiers&orgId=${foreignOrg}`)).status).toBe(403);
+  });
+
+  it('lists the organization selected in the header first, also when the limit cuts', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const at = { orgId: client.env.organization.id, siteId: client.env.site.id };
+    const orgB = (await createOrganization({ partnerId: client.env.partner.id }))!.id;
+    const other = { orgId: orgB, siteId: (await createSite({ orgId: orgB }))!.id };
+    const first = await seed(at, 'alpha', { serial: 'SN88-1' });
+    const second = await seed(at, 'beta', { serial: 'SN88-2' });
+    const preferred = await seed(other, 'omega', { serial: 'SN88-3' });
+
+    expect(ids(await find(client, 'sn88'))).toEqual([first, second, preferred]);
+    const cut = '&deviceFields=identifiers&limit=8';
+    expect(ids(await find(client, 'sn88', cut))).toEqual([first, second]);
+    expect(ids(await find(client, 'sn88', `${cut}&preferOrgId=${orgB}`))).toEqual([preferred, first]);
   });
 
   it('a device with several matching addresses appears once, with the whole match first', async () => {

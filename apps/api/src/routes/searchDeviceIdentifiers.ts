@@ -20,23 +20,36 @@ export type ParsedDeviceIdentifiers = { serial?: string; ip?: string; mac?: MacD
 const MIN_SERIAL_LENGTH = 4;
 const MIN_ADDRESS_LENGTH = 3;
 const MIN_MAC_DIGITS = 4;
-// Without separators `2024` or `cafe` is far more often a word than a MAC.
-const MIN_PLAIN_MAC_DIGITS = 6;
+// Without colons `2024`, `cafe` or `dc-01` is far more often a name than a MAC.
+const MIN_OTHER_MAC_DIGITS = 6;
 
 const IPV4_PART = /^\d{0,3}(\.\d{0,3}){1,3}$/;
 /** All four numbers begun: the address can only begin with it (`10.1.2.3`, `10.1.2.30`). */
 const IPV4_FROM_START = /^\d{1,3}(\.\d{1,3}){3}$/;
 const WHOLE_MAC_DIGITS = 12;
 const IPV6_PART = /^[0-9a-f:]*:[0-9a-f:.]*$/;
-const MAC_BYTES = /^[0-9a-f]{0,2}([:\- ][0-9a-f]{2})*([:\- ][0-9a-f]{0,2})?$/;
-const MAC_GROUPS_OF_FOUR = /^[0-9a-f]{4}(\.[0-9a-f]{4})*(\.[0-9a-f]{0,4})?$/;
-const MAC_PLAIN = /^[0-9a-f]+$/;
+const HEX = /^[0-9a-f]+$/;
 
+/**
+ * Digits in groups of two, four or six with one separator between them
+ * (`00:1a:2b`, `001a.2b3c`, `001a2b-3c4d5e`), or without any. The first and the
+ * last group may be cut short. Pairs with dots are an IPv4 address unless they
+ * make a whole MAC.
+ */
 function parseMac(text: string): MacDigits | undefined {
-  if (![MAC_BYTES, MAC_GROUPS_OF_FOUR, MAC_PLAIN].some((shape) => shape.test(text))) return undefined;
-  const digits = text.replace(/[^0-9a-f]/g, '');
-  if (digits.length < (MAC_PLAIN.test(text) ? MIN_PLAIN_MAC_DIGITS : MIN_MAC_DIGITS)) return undefined;
-  return { digits, offset: /^[0-9a-f][:\- ]/.test(text) ? 1 : 0 };
+  const digits = text.replace(/[:\-. ]/g, '');
+  if (!HEX.test(digits)) return undefined;
+  const separator = /[:\-. ]/.exec(text)?.[0];
+  if (digits.length < (separator === ':' ? MIN_MAC_DIGITS : MIN_OTHER_MAC_DIGITS)) return undefined;
+  if (separator === undefined) return { digits, offset: 0 };
+
+  const groups = text.split(separator);
+  const size = Math.max(...groups.map((group) => group.length));
+  if (![2, 4, 6].includes(size)) return undefined;
+  if (!groups.every((group) => /^[0-9a-f]*$/.test(group))) return undefined;
+  if (groups.slice(1, -1).some((group) => group.length !== size)) return undefined;
+  if (separator === '.' && size === 2 && digits.length !== WHOLE_MAC_DIGITS) return undefined;
+  return { digits, offset: groups[0]!.length % 2 === 1 ? 1 : 0 };
 }
 
 const isWholeMac = (mac: MacDigits) => mac.offset === 0 && mac.digits.length === WHOLE_MAC_DIGITS;

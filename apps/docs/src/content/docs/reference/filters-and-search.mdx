@@ -179,7 +179,7 @@ Add `deviceFields=identifiers` to find devices by serial number and address as w
 |---|---|
 | Serial number | The whole number, or its beginning, at least four characters |
 | IP address | The whole address or a part with a dot or colon in it, such as `10.0.4.`. The addresses of the device's interfaces and the public address it last connected from are searched |
-| MAC address | The whole address or a part, with colons, dashes, dots or spaces between the digits, or with none. Type at least four digits, or six without separators |
+| MAC address | The whole address or a part, with colons, dashes, dots or spaces between the digits, or with none. Type at least four digits with colons, otherwise six |
 
 A device found this way carries `match`, which says what matched, for example `{ "field": "serialNumber", "value": "C02XK1ABJG5H" }`. The other fields are `ipAddress` and `macAddress`. A whole identifier is listed with the exact names, a part of one after all matches by name. Without the parameter, or with `deviceFields=name`, only the fields in the table above are searched.
 
