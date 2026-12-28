@@ -58,7 +58,7 @@ function ruleCondition(group: AdmissionGroup): SQL {
   let rule: SQL | null = null;
   if (shape.ok) {
     try {
-      rule = buildGroupSQL(shape.filter) as SQL;
+      rule = buildGroupSQL(shape.filter, { machineSoftwareOnly: true }) as SQL;
     } catch (error) {
       if (!(error instanceof FilterValueError)) throw error;
     }

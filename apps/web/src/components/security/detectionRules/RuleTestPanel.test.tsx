@@ -68,6 +68,11 @@ describe('RuleTestPanel (W04-2, D1)', () => {
     vi.clearAllMocks();
   });
 
+  it('writes the severity of a match in words', async () => {
+    await runWith(json(200, { data: RESULT }));
+    expect(screen.getByTestId('rule-test-match-ioc_advisory_string_abc')).toHaveTextContent('High');
+  });
+
   it('says the file is scanned on the Breeze server and not stored', () => {
     render(<RuleTestPanel setId="set-1" />);
     expect(screen.getByTestId('rule-test-privacy').textContent).toMatch(/Breeze server/);

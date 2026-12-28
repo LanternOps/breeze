@@ -22,6 +22,10 @@ export interface SoftwareTitleRow {
   policyStatus: PolicyStatus;
   /** Set by the API once titles can be permitted without being required (#7947 W1). */
   allowedRequired?: boolean;
+  /** Devices with a copy that one user installed for themselves; no policy or removal reaches it. */
+  perUserDeviceCount?: number;
+  /** A Microsoft Store app: no policy or removal reaches it. */
+  storeApp?: boolean;
 }
 
 /**

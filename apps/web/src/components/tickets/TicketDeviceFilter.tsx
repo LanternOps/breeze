@@ -5,11 +5,16 @@ import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { isUuid } from './ticketsPageHash';
 
-export default function TicketDeviceFilter({ value, onChange }: { value: string; onChange(id: string, name: string): void }) {
+export default function TicketDeviceFilter({ value, onChange, orgId }: {
+  value: string;
+  onChange(id: string, name: string): void;
+  /** The organization whose devices are offered; without one, the header's choice. */
+  orgId?: string;
+}) {
   const [search, setSearch] = useState('');
   // A link can carry anything: the device list refuses what is no id.
   const held = isUuid(value) ? [value] : [];
-  const result = useDeviceOptions({ search, includeIds: held });
+  const result = useDeviceOptions({ search, orgId, includeIds: held });
   return (
     <div data-testid="tickets-filter-device">
       <DeviceOptionPicker

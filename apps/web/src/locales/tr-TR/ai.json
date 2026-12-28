@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Aktif",
+      "consentedOff": "Onay verildi, yapay zekâ kapalı",
       "consentPending": "Onay bekleniyor",
       "notProvisioned": "Temel hazırlığı yapılmadı"
     },
@@ -435,6 +436,8 @@
       "flag": "Oturum işaretlenemedi",
       "unflag": "Oturumun işareti kaldırılamadı",
       "load": "Oturumlar yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
+      "users": "Kullanıcılar yüklenemedi; bu nedenle burada kullanıcı seçilemiyor.",
       "loadTranscript": "Oturum dökümü yüklenemedi."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Şablon silinemedi",
       "load": "Şablonlar yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
       "update": "Şablon güncellenemedi",
       "create": "Şablon oluşturulamadı"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Dışa aktarma başarısız oldu",
-      "load": "Kullanım raporu yüklenemedi."
+      "load": "Kullanım raporu yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor."
     },
     "fromMonth": "Aydan itibaren",
     "toMonth": "Aya kadar",
+    "utcMonths": "Aylar UTC’ye göre sayılır; bu nedenle ay başı veya sonundaki kullanım komşu aya yazılabilir.",
     "allOrganizations": "Tüm kuruluşlar",
     "exporting": "Dışa aktarılıyor…",
     "exportCsv": "CSV'yi dışa aktar",
@@ -935,7 +941,8 @@
     },
     "live": {
       "checking": "{{org}} kontrol ediliyor…",
-      "checkingUnnamed": "Bir müşteri kontrol ediliyor…"
+      "checkingUnnamed": "Bir müşteri kontrol ediliyor…",
+      "unread": "Wisp’in şu anda neyi kontrol ettiği okunamadı"
     },
     "thread": {
       "notFound": "Bu Wisp konuşması yok ya da size ait değil.",
@@ -975,6 +982,8 @@
       "threadEnded": "Bu yetki sona erdi. Wisp ile konuşmak için yeni bir yetki başlatın.",
       "threadOpening": "Konuşma açılıyor…",
       "threadOpenFailed": "Konuşma açılamadı.",
+      "threadMoved": "Yan panel artık bu konuşmayı göstermiyor.",
+      "threadContinueHere": "Burada devam et",
       "threadDismissError": "Kapat",
       "openChats": "Tüm sohbetler",
       "memory": "Bellek",
@@ -1112,6 +1121,8 @@
     "rail": {
       "workersTitle": "Çalışanlar",
       "workersEmpty": "Çalışan uzman yok.",
+      "workersNoneRecent_one": "Son {{count}} etkinlikte uzman yok.",
+      "workersNoneRecent_other": "Son {{count}} etkinlikte uzman yok.",
       "allRuns": "Tüm çalıştırmalar",
       "details": "Ayrıntılar",
       "ended": "Bu yetki sona erdi; bu nedenle sorunları, çalışanları ve etkinlikleri artık gösterilmiyor.",
@@ -1221,6 +1232,16 @@
       "withheld": "Bu kuruluşun yalnızca bir bölümünü görüyorsunuz, bu nedenle burada onaylayamazsınız."
     },
     "openLink": "Aç",
+    "openSubject": {
+      "ticket": "Talebi aç",
+      "device": "Cihazı aç",
+      "alert": "Uyarıyı aç",
+      "site": "Konumu aç",
+      "quote": "Teklifi aç",
+      "invoice": "Faturayı aç",
+      "contract": "Sözleşmeyi aç"
+    },
+    "severalOrgs": "Birden fazla kuruluş",
     "useful": "Yararlı",
     "notUseful": "Yararlı değil",
     "feedbackNotePlaceholder": "Ne daha iyi olabilirdi? (isteğe bağlı)",

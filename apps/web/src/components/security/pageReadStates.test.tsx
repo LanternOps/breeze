@@ -223,7 +223,7 @@ describe('Password policy: the common failures', () => {
 
 describe('A detection rule set that is not there', () => {
   const noop = () => {};
-  const editor = () => render(<RuleSetEditor setId="gone" tab="rules" onTabChange={noop} onChanged={noop} onDeleted={noop} />);
+  const editor = () => render(<RuleSetEditor setId="gone" tab="rules" onTabChange={noop} onImported={() => {}} onChanged={noop} onDeleted={noop} />);
 
   it('says so, with the way back and no Retry', async () => {
     serve(fetchWithAuth, { '/': () => answer({ error: 'Not found' }, 404) });

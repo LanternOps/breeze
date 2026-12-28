@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Attivo",
+      "consentedOff": "Consenso concesso, IA disattivata",
       "consentPending": "Consenso in sospeso",
       "notProvisioned": "Non provisionato"
     },
@@ -435,6 +436,8 @@
       "flag": "Impossibile segnalare la sessione",
       "unflag": "Impossibile rimuovere la segnalazione dalla sessione",
       "load": "Impossibile caricare le sessioni.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
+      "users": "Impossibile caricare gli utenti: qui non è quindi possibile sceglierne uno.",
       "loadTranscript": "Impossibile caricare la trascrizione della sessione."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Impossibile eliminare il template",
       "load": "Impossibile caricare i template.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
       "update": "Impossibile aggiornare il template",
       "create": "Impossibile creare il template"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Esportazione non riuscita",
-      "load": "Impossibile caricare il report di utilizzo."
+      "load": "Impossibile caricare il report di utilizzo.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte."
     },
     "fromMonth": "Dal mese",
     "toMonth": "Al mese",
+    "utcMonths": "I mesi sono calcolati in UTC, quindi l’utilizzo all’inizio o alla fine di un mese può rientrare in quello vicino.",
     "allOrganizations": "Tutte le organizzazioni",
     "exporting": "Esportazione…",
     "exportCsv": "Esporta CSV",
@@ -935,7 +941,8 @@
     },
     "live": {
       "checking": "Controllo di {{org}} in corso…",
-      "checkingUnnamed": "Controllo di un cliente in corso…"
+      "checkingUnnamed": "Controllo di un cliente in corso…",
+      "unread": "Impossibile leggere cosa sta controllando Wisp ora"
     },
     "thread": {
       "notFound": "Questo thread di Wisp non esiste o non è tuo.",
@@ -975,6 +982,8 @@
       "threadEnded": "Questa autorizzazione è terminata. Avviane una nuova per parlare con Wisp.",
       "threadOpening": "Apertura della conversazione…",
       "threadOpenFailed": "Impossibile aprire la conversazione.",
+      "threadMoved": "Il pannello laterale non mostra più questa conversazione.",
+      "threadContinueHere": "Continuala qui",
       "threadDismissError": "Ignora",
       "openChats": "Tutte le chat",
       "memory": "Memoria",
@@ -1112,6 +1121,8 @@
     "rail": {
       "workersTitle": "Worker",
       "workersEmpty": "Nessuno specialista in esecuzione.",
+      "workersNoneRecent_one": "Nessuno specialista nell’ultima attività ({{count}}).",
+      "workersNoneRecent_other": "Nessuno specialista nelle ultime {{count}} attività.",
       "allRuns": "Tutte le esecuzioni",
       "details": "Dettagli",
       "ended": "Questa autorizzazione è terminata, quindi le sue segnalazioni, i worker e le attività non vengono più mostrati.",
@@ -1221,6 +1232,16 @@
       "withheld": "Vedi solo una parte di questa organizzazione, quindi non puoi confermarlo da qui."
     },
     "openLink": "Apri",
+    "openSubject": {
+      "ticket": "Apri richiesta",
+      "device": "Apri dispositivo",
+      "alert": "Apri avviso",
+      "site": "Apri sede",
+      "quote": "Apri preventivo",
+      "invoice": "Apri fattura",
+      "contract": "Apri contratto"
+    },
+    "severalOrgs": "Più organizzazioni",
     "useful": "Utile",
     "notUseful": "Non utile",
     "feedbackNotePlaceholder": "Cosa sarebbe stato meglio? (facoltativo)",

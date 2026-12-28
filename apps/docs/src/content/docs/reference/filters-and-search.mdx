@@ -216,7 +216,9 @@ curl "https://breeze.yourdomain.com/api/v1/search?q=workstation&limit=20" \
 
 ### Command Palette and Keyboard Shortcuts
 
-In the web app the same search backs the command palette. Open it with **Cmd+K** (macOS) or **Ctrl+K**, or press **/** on any page. Before you type, the palette lists your **recent devices** (the last five device pages you opened), **recently visited** pages, and quick actions — so `Cmd+K`, `Enter` returns you to the last device you were working on. As you type, matching recents and **settings pages** appear instantly while the server search runs. Settings results come from the same catalogue as the **Settings** page, in your language, and only include screens you have access to.
+In the web app the same search backs the command palette. Open it with **Cmd+K** (macOS) or **Ctrl+K**, or press **/** on any page. Before you type, the palette lists your **recent devices** (the last five device pages you opened), **recently visited** pages, and quick actions — so `Cmd+K`, `Enter` returns you to the last device you were working on. As you type, matching recents, **pages** and **settings pages** appear instantly while the server search runs, in your language. They only include pages you have access to.
+
+Type the name of a page or of a tab inside it, or a usual word for it: `held versions` opens that tab of **Patches**, `webhooks` opens that tab of **Integrations**, `bitlocker` opens **Encryption Status**. The best match comes first. A tab of a device, a configuration policy or a compliance baseline (such as **Boot performance** or **Wake on LAN**) opens on the record you have open; from any other page the result opens the list, where you choose the record.
 
 Server results come from every customer you can access, even when one is selected in the header. When you have more than one customer, each result shows the customer it belongs to, and partner-wide scripts show **Partner-wide**. Matches from the customer selected in the header are listed first. To see only that customer, turn on **This customer only** under the search box. It is off by default.
 

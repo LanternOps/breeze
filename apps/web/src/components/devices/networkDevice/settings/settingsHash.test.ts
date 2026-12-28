@@ -18,6 +18,9 @@ describe('parseDetailHash', () => {
     // Unknown tab falls back to overview, exactly as the pre-W04 parser did.
     ['#bogus', { tab: 'overview', settings: null }],
     ['#bogus/settings/link', { tab: 'overview', settings: 'link' }],
+    // What the history charts keep behind `&` is not part of the tab or section.
+    ['#monitoring&chart.range=7d', { tab: 'monitoring', settings: null }],
+    ['#monitoring/settings/link&chart.range=7d&chart.oids=1.3.6', { tab: 'monitoring', settings: 'link' }],
     // A non-"settings" second segment is not a settings hash.
     ['#monitoring/proxy', { tab: 'monitoring', settings: null }],
   ])('parses %s', (hash, expected) => {

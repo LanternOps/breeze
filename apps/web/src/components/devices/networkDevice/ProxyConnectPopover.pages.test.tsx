@@ -71,7 +71,7 @@ describe('ProxyConnectPopover: found pages', () => {
   it('says that the certificate could not be verified for this address, not why, and leaves the box to the person', async () => {
     await open({ pages: [NOT_VERIFIED] });
     const note = screen.getByTestId('proxy-popover-not-verified');
-    expect(note).toHaveTextContent('The certificate of this device could not be verified for this address.');
+    expect(note).toHaveTextContent('The certificate of this asset could not be verified for this address.');
     expect(note).not.toHaveTextContent(/self-signed/i);
     const box = screen.getByTestId('proxy-popover-allow-self-signed');
     expect(box).not.toBeChecked();

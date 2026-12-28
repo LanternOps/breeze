@@ -1,15 +1,16 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useState, type ReactNode } from 'react';
-import { Bot, Coins, DollarSign, Flag, MessageSquare, Zap } from 'lucide-react';
+import { Bot, Coins, DollarSign, MessageSquare, Zap } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { LoadingState, OrgRequiredState, ReadRegion, readBody, useRead } from '../shared/states';
 import AiUsageBreakdown from './aiModels/AiUsageBreakdown';
+import AiUsageSessions, { sessionsUrl, type SessionsAnswer } from './AiUsageSessions';
 import BuyCreditsLink from '../ai/BuyCreditsLink';
-import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { formatCurrency, formatNumber } from '@/lib/i18n/format';
 import {
   AI_BUDGET_FIELDS,
@@ -54,22 +55,6 @@ interface UsageData {
   };
 }
 
-interface SessionRow {
-  id: string;
-  userId: string;
-  title: string | null;
-  model: string;
-  turnCount: number;
-  totalCostCents: number;
-  status: string;
-  flaggedAt: string | null;
-  flaggedBy: string | null;
-  flagReason: string | null;
-  createdAt: string;
-  /** Set when transcript retention emptied the session (#4342 W4). */
-  transcriptPurgedAt?: string | null;
-}
-
 type BudgetInput = Parameters<typeof withAiBudgetDefaults>[0];
 interface EffectiveSettings {
   effective?: { aiBudgets?: BudgetInput };
@@ -110,9 +95,6 @@ const SOURCE_LABEL_KEYS = {
   default: 'aiUsagePage.sourceDefault',
 } as const;
 
-/** The page asks for one conversation more, to know whether older ones are left out. */
-const SESSIONS_SHOWN = 50;
-
 export default function AiUsagePage() {
   const { t } = useTranslation('settings');
   const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
@@ -124,10 +106,10 @@ export default function AiUsagePage() {
   const scope = currentOrgId ?? 'all';
   const usageRead = useRead<UsageData>(`usage:${scope}`, async (_key, signal) =>
     readBody(await fetchWithAuth('/ai/usage', { signal })));
-  const sessionsRead = useRead<{ data?: SessionRow[]; organizationRequired?: boolean }>(
+  const sessionsRead = useRead<SessionsAnswer>(
     `sessions:${scope}:${showFlaggedOnly}`,
     async (_key, signal) =>
-      readBody(await fetchWithAuth(`/ai/admin/sessions?limit=${SESSIONS_SHOWN + 1}${showFlaggedOnly ? '&flagged=true' : ''}`, { signal })),
+      readBody(await fetchWithAuth(sessionsUrl(showFlaggedOnly), { signal })),
   );
   // Absent on All organizations: there is no org to merge the budget for.
   const settingsRead = useRead<EffectiveSettings>(
@@ -361,61 +343,7 @@ export default function AiUsagePage() {
                 {showFlaggedOnly ? t('aiUsagePage.noFlaggedSessions') : t('aiUsagePage.noAISessionsYet')}
               </p>
             ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/40">
-                      <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        <th className="px-4 py-2">{t('aiUsagePage.title')}</th>
-                        <th className="px-4 py-2">{t('aiUsagePage.model')}</th>
-                        <th className="px-4 py-2 text-right">{t('aiUsagePage.turns')}</th>
-                        <th className="px-4 py-2 text-right">{t('aiUsagePage.cost')}</th>
-                        <th className="px-4 py-2">{t('aiUsagePage.status')}</th>
-                        <th className="px-4 py-2">{t('aiUsagePage.flagged')}</th>
-                        <th className="px-4 py-2">{t('aiUsagePage.created')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.slice(0, SESSIONS_SHOWN).map((s) => (
-                        <tr key={s.id} className={`border-b last:border-0 hover:bg-muted/20 ${s.flaggedAt ? 'border-l-2 border-l-amber-500' : ''}`}>
-                          <td className="px-4 py-2.5 truncate max-w-[200px]" data-testid={`ai-usage-session-title-${s.id}`}>
-                            {s.title || (s.transcriptPurgedAt ? t('ai:transcriptRetention.removedLabel') : t('aiUsagePage.untitled'))}
-                          </td>
-                          <td className="px-4 py-2.5 text-muted-foreground text-xs">{s.model.split('-').slice(0, 2).join(' ')}</td>
-                          <td className="px-4 py-2.5 text-right">{s.turnCount}</td>
-                          <td className="px-4 py-2.5 text-right">{formatCost(s.totalCostCents)}</td>
-                          <td className="px-4 py-2.5">
-                            <span data-testid={`ai-usage-session-status-${s.id}`} className={`inline-block rounded-full px-2 py-0.5 text-xs ${
-                              s.status === 'active' ? 'bg-green-500/20 text-green-400' :
-                              s.status === 'closed' ? 'bg-gray-500/20 text-gray-400' :
-                              'bg-yellow-500/20 text-yellow-400'
-                            }`}>
-                              {t(/* i18n-dynamic */ `aiUsagePage.sessionStatus.${s.status}`, { defaultValue: s.status })}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            {s.flaggedAt ? (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400"
-                                data-testid={`ai-usage-session-flag-${s.id}`}
-                                title={s.flagReason || undefined}
-                              >
-                                <Flag className="h-3 w-3" />
-                                {t('aiUsagePage.flagged')}</span>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-2.5 text-muted-foreground text-xs">
-                            {formatDateTime(s.createdAt)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {rows.length > SESSIONS_SHOWN && (
-                    <p className="border-t px-4 py-3 text-sm text-muted-foreground" data-testid="ai-usage-sessions-truncated">
-                      {t('aiUsagePage.sessionsTruncated', { count: SESSIONS_SHOWN })}
-                    </p>
-                  )}
-                </div>
+              <AiUsageSessions key={sessionsRead.loadedAt?.getTime()} first={rows} flaggedOnly={showFlaggedOnly} />
             )
           }
         </ReadRegion>

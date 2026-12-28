@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Aktiv",
+      "consentedOff": "Zustimmung erteilt, KI aus",
       "consentPending": "Zustimmung ausstehend",
       "notProvisioned": "Nicht bereitgestellt"
     },
@@ -435,6 +436,8 @@
       "flag": "Sitzung konnte nicht markiert werden",
       "unflag": "Sitzungsmarkierung konnte nicht aufgehoben werden",
       "load": "Sitzungen konnten nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
+      "users": "Die Benutzer konnten nicht geladen werden, daher kann hier kein Benutzer gewählt werden.",
       "loadTranscript": "Sitzungstranskript konnte nicht geladen werden."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Vorlage konnte nicht gelöscht werden",
       "load": "Vorlagen konnten nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
       "update": "Vorlage konnte nicht aktualisiert werden",
       "create": "Vorlage konnte nicht erstellt werden"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Export fehlgeschlagen",
-      "load": "Nutzungsbericht konnte nicht geladen werden."
+      "load": "Nutzungsbericht konnte nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl."
     },
     "fromMonth": "Startmonat",
     "toMonth": "Endmonat",
+    "utcMonths": "Monate werden in UTC gezählt. Nutzung am Anfang oder Ende eines Monats kann daher zum Nachbarmonat zählen.",
     "allOrganizations": "Alle Organisationen",
     "exporting": "Wird exportiert…",
     "exportCsv": "CSV exportieren",
@@ -935,7 +941,8 @@
     },
     "live": {
       "checking": "{{org}} wird geprüft…",
-      "checkingUnnamed": "Ein Kunde wird geprüft…"
+      "checkingUnnamed": "Ein Kunde wird geprüft…",
+      "unread": "Was Wisp gerade prüft, konnte nicht gelesen werden"
     },
     "thread": {
       "notFound": "Dieser Wisp-Thread existiert nicht oder gehört Ihnen nicht.",
@@ -975,6 +982,8 @@
       "threadEnded": "Diese Berechtigung ist beendet. Starten Sie eine neue, um mit Wisp zu sprechen.",
       "threadOpening": "Unterhaltung wird geöffnet…",
       "threadOpenFailed": "Die Unterhaltung konnte nicht geöffnet werden.",
+      "threadMoved": "Die Seitenleiste zeigt diese Unterhaltung nicht mehr.",
+      "threadContinueHere": "Hier fortsetzen",
       "threadDismissError": "Schließen",
       "openChats": "Alle Chats",
       "memory": "Gedächtnis",
@@ -1112,6 +1121,8 @@
     "rail": {
       "workersTitle": "Worker",
       "workersEmpty": "Keine Spezialisten aktiv.",
+      "workersNoneRecent_one": "Keine Spezialisten in der letzten {{count}} Aktivität.",
+      "workersNoneRecent_other": "Keine Spezialisten in den letzten {{count}} Aktivitäten.",
       "allRuns": "Alle Läufe",
       "details": "Einzelheiten",
       "ended": "Diese Berechtigung ist beendet, daher werden ihre Anliegen, Worker und Aktivitäten nicht mehr angezeigt.",
@@ -1221,6 +1232,16 @@
       "withheld": "Sie sehen nur einen Teil dieser Organisation und können dies hier nicht bestätigen."
     },
     "openLink": "Öffnen",
+    "openSubject": {
+      "ticket": "Supportanfrage öffnen",
+      "device": "Gerät öffnen",
+      "alert": "Warnung öffnen",
+      "site": "Standort öffnen",
+      "quote": "Angebot öffnen",
+      "invoice": "Rechnung öffnen",
+      "contract": "Vertrag öffnen"
+    },
+    "severalOrgs": "Mehrere Organisationen",
     "useful": "Nützlich",
     "notUseful": "Nicht nützlich",
     "feedbackNotePlaceholder": "Was wäre besser gewesen? (optional)",

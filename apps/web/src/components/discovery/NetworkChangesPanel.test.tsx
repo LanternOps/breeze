@@ -377,6 +377,25 @@ describe('NetworkChangesPanel linked device', () => {
     expect(desktop().getByRole('link', { name: 'fd-02' })).toHaveAttribute('href', '/devices/dev-2');
   });
 
+  it('links a change to its network asset by its name, or by its address when it has none', async () => {
+    mockEndpoints({
+      profiles: [],
+      changes: [
+        { ...change, id: 'c-1', hostname: 'printer-1', ipAddress: '192.0.2.10', assetId: 'asset-1' },
+        { ...change, id: 'c-2', hostname: null, ipAddress: '192.0.2.11', assetId: 'asset-2' },
+        { ...change, id: 'c-3', hostname: 'taken-over', ipAddress: '192.0.2.12', assetId: null },
+      ],
+    });
+    render(<NetworkChangesPanel {...baseProps} />);
+    for (const surface of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(screen.getByTestId(surface));
+      expect(await view.findByRole('link', { name: 'printer-1' })).toHaveAttribute('href', '/devices/network/asset-1');
+      expect(view.getByRole('link', { name: '192.0.2.11' })).toHaveAttribute('href', '/devices/network/asset-2');
+      expect(view.getByText(/taken-over/)).toBeInTheDocument();
+      expect(view.queryByRole('link', { name: /taken-over|192\.0\.2\.12/ })).not.toBeInTheDocument();
+    }
+  });
+
   it('keeps plain text for a change with no linked device', async () => {
     mockEndpoints({ profiles: [], changes: [{ ...change, linkedDeviceId: null }] });
     render(<NetworkChangesPanel {...baseProps} />);

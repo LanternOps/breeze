@@ -455,7 +455,7 @@ The device software inventory records what is actually installed on each endpoin
 
 ### Programs installed for one user (Windows)
 
-Some Windows programs install for one user, not for the whole computer. The agent reads these programs for every user who is signed in. For a user who signed out, it keeps the last known programs until the user's profile is deleted from the device. A user who has not signed in since the agent was updated is not covered yet.
+Some Windows programs install for one user, not for the whole computer. The agent reads these programs for every user who is signed in. For a user who signed out, it keeps the last known programs until the user's profile is deleted from the device. A user who has not signed in since the agent was updated is not covered yet. If one user's list cannot be read, the last known one stays. At most 500 programs per user are listed.
 
 The device's **Software** tab marks these programs **Per-user**. Breeze sends only this mark, not the user's name or the install path. If two users have different versions, both are listed.
 
@@ -463,6 +463,7 @@ Breeze observes these programs only:
 
 - They are checked for known vulnerabilities, so the number of open findings can rise after the agent update.
 - Software policies, removals from the inventory, and software alerts do not count them.
+- Dynamic device groups and deployment filters do not count them either, because a user can install and remove them without an administrator. The filter of the device list does find them.
 - Breeze does not update or uninstall them. The API answers `409` with the code `SOFTWARE_PER_USER_INSTALL`.
 
 A program without an uninstall entry in the registry, such as a portable copy, is not listed.
@@ -476,6 +477,7 @@ The agent reads the apps of each user who is signed in and remembers them after 
 Breeze observes these apps only:
 
 - Software policies, removals from the inventory, and software alerts do not count them.
+- Dynamic device groups and deployment filters do not count them. The filter of the device list does find them.
 - Only these apps are checked for known vulnerabilities: 3D Viewer, App Installer, Gaming Services, MPEG-2 Video Extension, Notepad, Outlook for Windows, Paint, Photos, WebP Image Extension and Windows App. The number of open findings can rise after an upgrade. For other apps, such as the new Teams, no finding does not mean that the app is up to date.
 - Breeze does not update or uninstall them. The API answers `409` with the code `SOFTWARE_STORE_APP`.
 
@@ -554,7 +556,7 @@ Results are sorted alphabetically by software name.
 
 **Fleet → Software Inventory** page (`/software-inventory`) lists every distinct application seen anywhere in the fleet, aggregated across devices -- the console's fleet-wide view of the same `software_inventory` data described above, not a per-device list.
 
-Each row shows the software's name and vendor, how many devices have it installed, up to three installed versions with a per-version device count, and a **Policy Status** badge (**Allowed**, **Blocked**, **Audit**, or **No policy** -- see [Software Policies](/features/software-policies/) for what a policy's mode and enforcement setting mean). Selecting the name or the device-count badge opens a drawer listing the individual devices.
+Each row shows the software's name and vendor, how many devices have it installed, up to three installed versions with a per-version device count, and a **Policy Status** badge (**Allowed**, **Blocked**, **Audit**, or **No policy** -- see [Software Policies](/features/software-policies/) for what a policy's mode and enforcement setting mean). Selecting the name or the device-count badge opens a drawer listing the individual devices. **Per-user on N devices** beside the name means that a user of these devices installed a copy [for themselves](#programs-installed-for-one-user-windows), which approving or denying does not affect. The same goes for a title marked **Store app**.
 
 Search by software name, or press **No Policy**, **Allowed**, **Blocked** or **Audit** to see only the titles with that status. To see several statuses at once, choose them in the **Policy Status** filter. The address keeps the search, the filter, the sort order and the page, so you can share it as a link. They also stay while you look at another tab of the Software page. **Clear filters** removes the search and the filter, and keeps the site.
 

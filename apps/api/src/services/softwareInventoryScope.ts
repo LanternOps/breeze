@@ -12,6 +12,9 @@ import { STORE_APP_PACKAGES } from './cpeResolver';
 /** Rows Breeze may act on. NULL is machine-wide or an agent without the field. */
 export const machineWideSoftware = () => sql`coalesce(${softwareInventory.scope}, 'machine') = 'machine'`;
 
+/** The same for a row that is already read. */
+export const isMachineWideScope = (scope: string | null | undefined) => (scope ?? 'machine') === 'machine';
+
 /**
  * Rows that are matched against known vulnerabilities. Of the Store apps only
  * those in the Store dictionary: a package name such as `Microsoft.WindowsNotepad`

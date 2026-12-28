@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Active",
+      "consentedOff": "Consentement accordé, IA désactivée",
       "consentPending": "Consentement en attente",
       "notProvisioned": "Non provisionné"
     },
@@ -435,6 +436,8 @@
       "flag": "Impossible de signaler la session",
       "unflag": "Impossible de retirer le signalement de la session",
       "load": "Impossible de charger les sessions.",
+      "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
+      "users": "Impossible de charger les utilisateurs : aucun ne peut donc être choisi ici.",
       "loadTranscript": "Impossible de charger la transcription de la session."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Impossible de supprimer le modèle",
       "load": "Impossible de charger les modèles.",
+      "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
       "update": "Impossible de mettre à jour le modèle",
       "create": "Impossible de créer un modèle"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Échec de l’exportation",
-      "load": "Impossible de charger le rapport d’utilisation."
+      "load": "Impossible de charger le rapport d’utilisation.",
+      "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici."
     },
     "fromMonth": "Depuis le mois",
     "toMonth": "Au mois",
+    "utcMonths": "Les mois sont comptés en UTC : l’utilisation au début ou à la fin d’un mois peut donc être comptée dans le mois voisin.",
     "allOrganizations": "Toutes les organisations",
     "exporting": "Exporter...",
     "exportCsv": "Exporter au format CSV",
@@ -935,7 +941,8 @@
     },
     "live": {
       "checking": "Vérification de {{org}}…",
-      "checkingUnnamed": "Vérification d’un client…"
+      "checkingUnnamed": "Vérification d’un client…",
+      "unread": "Impossible de lire ce que Wisp vérifie en ce moment"
     },
     "thread": {
       "notFound": "Ce fil Wisp n’existe pas ou ne vous appartient pas.",
@@ -975,6 +982,8 @@
       "threadEnded": "Cette autorisation est terminée. Démarrez-en une nouvelle pour parler à Wisp.",
       "threadOpening": "Ouverture de la conversation…",
       "threadOpenFailed": "Impossible d’ouvrir la conversation.",
+      "threadMoved": "Le panneau latéral n’affiche plus cette conversation.",
+      "threadContinueHere": "La poursuivre ici",
       "threadDismissError": "Ignorer",
       "openChats": "Toutes les conversations",
       "memory": "Mémoire",
@@ -1112,6 +1121,8 @@
     "rail": {
       "workersTitle": "Exécutants",
       "workersEmpty": "Aucun spécialiste en cours.",
+      "workersNoneRecent_one": "Aucun spécialiste dans la dernière activité ({{count}}).",
+      "workersNoneRecent_other": "Aucun spécialiste dans les {{count}} dernières activités.",
       "allRuns": "Toutes les exécutions",
       "details": "Détails",
       "ended": "Cette autorisation est terminée : ses préoccupations, exécutants et activités ne sont donc plus affichés.",
@@ -1221,6 +1232,16 @@
       "withheld": "Vous ne voyez qu’une partie de cette organisation ; vous ne pouvez pas en prendre connaissance ici."
     },
     "openLink": "Ouvrir",
+    "openSubject": {
+      "ticket": "Ouvrir le billet",
+      "device": "Ouvrir l’appareil",
+      "alert": "Ouvrir l’alerte",
+      "site": "Ouvrir l’emplacement",
+      "quote": "Ouvrir le devis",
+      "invoice": "Ouvrir la facture",
+      "contract": "Ouvrir le contrat"
+    },
+    "severalOrgs": "Plusieurs organisations",
     "useful": "Utile",
     "notUseful": "Pas utile",
     "feedbackNotePlaceholder": "Qu’est-ce qui aurait été mieux ? (facultatif)",

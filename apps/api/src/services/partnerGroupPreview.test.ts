@@ -43,8 +43,8 @@ describe('previewPartnerGroup', () => {
     const result = await previewPartnerGroup(group, { scope: 'partner', accessibleOrgIds: ['org-b', 'org-c'] }, { limit: 1, listOrgIds, evaluate });
     expect(listOrgIds.mock.calls).toEqual([['partner', null, 2], ['partner', 'org-b', 2]]);
     expect(evaluate.mock.calls.map(([, options]) => options)).toEqual([
-      { orgId: 'org-b', allowedSiteIds: null, previewLimit: 1 },
-      { orgId: 'org-c', allowedSiteIds: null, previewLimit: 0 },
+      { orgId: 'org-b', allowedSiteIds: null, previewLimit: 1, machineSoftwareOnly: true },
+      { orgId: 'org-c', allowedSiteIds: null, previewLimit: 0, machineSoftwareOnly: true },
     ]);
     expect(result).toMatchObject({ total: 2, partial: false, partialReason: null, evaluatedOrgs: 2, totalOrgs: 2 });
     expect(result.devices).toHaveLength(1);
@@ -55,7 +55,7 @@ describe('previewPartnerGroup', () => {
     vi.mocked(evaluateFilterWithPreview).mockResolvedValue({ totalCount: 1, devices: [device], evaluatedAt: new Date() });
     const result = await previewPartnerGroup(group, { scope: 'system', accessibleOrgIds: null }, { limit: 5 });
     expect(listPartnerGroupEvaluationOrgIds).toHaveBeenCalledWith('partner', null, 2);
-    expect(evaluateFilterWithPreview).toHaveBeenCalledWith(filter, { orgId: 'org-a', allowedSiteIds: null, previewLimit: 5 });
+    expect(evaluateFilterWithPreview).toHaveBeenCalledWith(filter, { orgId: 'org-a', allowedSiteIds: null, previewLimit: 5, machineSoftwareOnly: true });
     expect(result).toMatchObject({ partial: false, partialReason: null, totalOrgs: 1 });
   });
 

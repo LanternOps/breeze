@@ -925,6 +925,12 @@
       "numberHint": "{{mod}}1–9 per aprire",
       "thisCustomerOnly": "Solo questo cliente",
       "partnerWide": "Intero partner",
+      "openThen": {
+        "device": "Apri un dispositivo, poi {{tab}}",
+        "policy": "Apri un criterio, poi {{tab}}",
+        "baseline": "Apri una linea di base, poi {{tab}}",
+        "organization": "Apri le impostazioni di un’organizzazione, poi {{tab}}"
+      },
       "siteTabs": {
         "policies": "Criteri di configurazione",
         "details": "Dettagli"
@@ -3426,6 +3432,13 @@
       "confirmBody": "I passaggi ritirati non vengono più suggeriti e scompaiono da questo elenco."
     },
     "empty": "Nessuna correzione memorizzata. Le correzioni compaiono qui dopo essere state eseguite e dopo l’osservazione del risultato.",
+    "sort": {
+      "reading": "Lettura di tutte le correzioni per ordinarle…",
+      "off": "Mostra senza ordinamento",
+      "partial": "Sono state lette e ordinate solo {{shown}} correzioni su {{total}}. Filtra l'elenco per ordinare le altre.",
+      "failed": "Non è stato possibile leggere tutte le correzioni, quindi non sono ordinate.",
+      "changed": "L'elenco è cambiato durante la lettura, quindi può mancare una correzione."
+    },
     "loadMore": "Carica altro",
     "never": "Mai",
     "retry": "Riprova",
@@ -3594,6 +3607,7 @@
     },
     "objects": {
       "sites": "siti",
+      "organizations": "organizzazioni",
       "catalogItems": "articoli del catalogo",
       "configurationPolicies": "criteri di configurazione",
       "peripheralPolicies": "criteri per le periferiche",
@@ -3616,6 +3630,7 @@
       "remediations": "correzioni",
       "elevationRequests": "richieste di elevazione",
       "findings": "rilevazioni",
+      "documents": "documenti",
       "scripts": "script",
       "backupJobs": "processi di backup",
       "monitors": "monitor",
