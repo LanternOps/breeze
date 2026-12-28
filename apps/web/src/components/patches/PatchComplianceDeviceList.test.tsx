@@ -164,6 +164,11 @@ describe('PatchComplianceDeviceList on the shared device list', () => {
   describe('Last patch installed (#15498)', () => {
     const INSTALLED = new Date(Date.now() - 3 * 24 * 3_600_000).toISOString();
     const SCANNED = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    // The default columns before this one was added, as a saved choice holds them.
+    const SAVED_BEFORE = [
+      'hostname', 'os', 'patchStatus', 'patchApproved', 'patchAwaitingApproval', 'patchFailed', 'patchOs',
+      'patchThirdParty', 'patchCritical', 'patchLastActivity', 'pendingReboot', 'lastSeen',
+    ];
     const cellOf = (n: number) => within(screen.getByTestId(`${LIST}-table`)).getByTestId(`compliance-${uuid(n)}-last-installed`);
     const show = () => window.localStorage.setItem(listPreferencesStorageKey('u1', PATCH_COMPLIANCE_LIST_ID), JSON.stringify({
       v: 1, pageSize: 50, columns: ['hostname', 'patchLastActivity', 'patchLastInstalled'].map((id) => ({ id, visible: true })),
@@ -200,9 +205,19 @@ describe('PatchComplianceDeviceList on the shared device list', () => {
       expect([...dirs].sort()).toEqual(['asc', 'desc']);
     });
 
+    it('is offered in the column picker and not drawn by default', async () => {
+      serve();
+      render(<PatchComplianceDeviceList ringId={null} />);
+      expect(within(await table()).queryByRole('columnheader', { name: /^Last patch installed/ })).toBeNull();
+      expect(PATCH_COMPLIANCE_DEFAULT_COLUMNS).toEqual(SAVED_BEFORE);
+      fireEvent.click(screen.getByTestId(`${LIST}-columns-trigger`));
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Last patch installed/ }));
+      expect(await within(await table()).findByRole('columnheader', { name: /^Last patch installed/ })).toBeInTheDocument();
+    });
+
     it('does not change a column choice saved before the column existed', async () => {
       window.localStorage.setItem(listPreferencesStorageKey('u1', PATCH_COMPLIANCE_LIST_ID), JSON.stringify({
-        v: 1, pageSize: 50, columns: PATCH_COMPLIANCE_DEFAULT_COLUMNS.filter((id) => id !== 'patchLastInstalled').map((id) => ({ id, visible: true })),
+        v: 1, pageSize: 50, columns: SAVED_BEFORE.map((id) => ({ id, visible: true })),
       }));
       serve();
       render(<PatchComplianceDeviceList ringId={null} />);

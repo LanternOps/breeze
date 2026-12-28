@@ -243,6 +243,11 @@ function lastInstalledCell(row: DeviceRow, t: T): ReactNode {
 
 type CountKey = 'approved' | 'awaitingApproval' | 'failed' | 'os' | 'thirdParty' | 'critical';
 
+/**
+ * `patchLastInstalled` is offered in the column picker only: these columns are
+ * already wider than the list on a 1280 px screen, and a new default column
+ * would also appear for users who saved their own choice (`useListPreferences`).
+ */
 export const PATCH_COMPLIANCE_DEFAULT_COLUMNS: readonly string[] = [
   'hostname',
   'os',
