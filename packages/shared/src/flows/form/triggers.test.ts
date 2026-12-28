@@ -142,6 +142,12 @@ describe('round trip: decode(compile(x)) = x', () => {
     expect(recognizeFlowForm(twice)).toEqual({ formShaped: false, reason: 'invalid_document' });
   });
 
+  it('a start kind this version does not know keeps the form read-only', () => {
+    const doc = compileFlowForm(byLabel('webhook with token auth'));
+    const newer = { ...doc, triggers: [...doc.triggers, { kind: 'once', at: '2027-01-14T22:00', timezone: 'Europe/Paris' }] };
+    expect(recognizeFlowForm(newer)).toEqual({ formShaped: false, reason: 'invalid_document' });
+  });
+
   it('a v2 event filter with a null value has no form control: not decodable', () => {
     const doc = compileFlowForm(byLabel('event on the triggering device'));
     (doc.triggers[0] as { filter: Record<string, unknown> }).filter = { severity: null };

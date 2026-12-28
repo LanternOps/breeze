@@ -69,7 +69,8 @@
     "schedule": "Schedule",
     "event": "Event",
     "webhook": "Webhook",
-    "manual": "Manual"
+    "manual": "Manual",
+    "unknown": "A start this version does not know"
   },
   "detail": {
     "back": "Back to flows",

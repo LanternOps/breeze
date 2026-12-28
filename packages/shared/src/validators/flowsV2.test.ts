@@ -9,6 +9,7 @@ import {
   flowQuietPeriodMinutes,
   flowTriggersOf,
   flowTriggerViews,
+  type FlowDocument,
   type FlowDocumentV1,
 } from './flows';
 import { MAX_SCHEDULE_TRIGGERS, MAX_TRIGGERS } from './automationTriggers';
@@ -135,5 +136,27 @@ describe('flowTriggerViews: either version in the single-trigger display shape',
       { type: 'webhook', auth: 'token' },
     ]);
     expect(flowTriggerViews(flowDocumentSchema.parse(v2([])))).toEqual([{ type: 'manual' }]);
+  });
+
+  // A newer server can send a kind this version cannot parse, so these documents skip the schema.
+  const unparsed = (doc: unknown) => doc as FlowDocument;
+  const once = { id: B, kind: 'once', at: '2027-01-14T22:00', timezone: 'Europe/Paris' };
+
+  it('flowTriggerViews gives { type: \'unknown\', kind } for a kind it does not know', () => {
+    expect(flowTriggerViews(unparsed(v2([once])))).toEqual([{ type: 'unknown', kind: 'once' }]);
+    expect(flowTriggerViews(unparsed(v1({ type: 'once', at: '2027-01-14T22:00' })))).toEqual([{ type: 'unknown', kind: 'once' }]);
+  });
+
+  it('a known kind beside an unknown one keeps its line', () => {
+    expect(flowTriggerViews(unparsed(v2([schedule(A), once, webhook(C, { auth: 'token' })])))).toEqual([
+      { type: 'schedule', cron: '15 6 * * *', timezone: 'UTC' },
+      { type: 'unknown', kind: 'once' },
+      { type: 'webhook', auth: 'token' },
+    ]);
+  });
+
+  it('an unknown kind is still refused on save', () => {
+    expect(flowDocumentSchema.safeParse(v2([once])).success).toBe(false);
+    expect(flowDocumentV2InputSchema.safeParse(v2([once])).success).toBe(false);
   });
 });

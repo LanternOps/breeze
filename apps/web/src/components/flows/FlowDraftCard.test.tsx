@@ -132,6 +132,17 @@ describe('FlowDraftCard — a document with several triggers (#13824)', () => {
     expect(card).toHaveTextContent('Device Online');
   });
 
+  it('stays a card for a start kind this version does not know', () => {
+    const parsed = parseFlowToolResult('get_flow', v2([
+      { id: '11111111-1111-4111-8111-000000000001', kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' },
+      { id: '11111111-1111-4111-8111-000000000002', kind: 'once', at: '2027-01-14T22:00', timezone: 'UTC' },
+    ]))!;
+    render(<FlowDraftCard {...parsed} />);
+    const card = screen.getByTestId('flow-draft-card');
+    expect(card).toHaveTextContent('daily 06:15');
+    expect(card).toHaveTextContent('A start this version does not know');
+  });
+
   it('a malformed triggers list falls back to the default card', () => {
     for (const bad of ['x', [null], [{ id: 1 }]]) expect(parseFlowToolResult('draft_flow', v2(bad))).toBeNull();
   });

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { flowTriggerViews, type FlowDocument, type FlowDocumentV1 } from '@breeze/shared';
+import { flowTriggerViews, type FlowDocument, type FlowTriggerView } from '@breeze/shared';
 import { describeCron } from '../automations/describeCron';
 import { getEventTypeOptions } from '../automations/eventTypeOptions';
 
@@ -20,7 +20,7 @@ export function TriggerSummaries({ definition }: { definition: FlowDocument }) {
   );
 }
 
-export function TriggerSummary({ trigger }: { trigger: FlowDocumentV1['trigger'] }) {
+export function TriggerSummary({ trigger }: { trigger: FlowTriggerView }) {
   const { t } = useTranslation('flows');
   const { t: tScripts } = useTranslation('scripts');
   const label = t(/* i18n-dynamic */ `trigger.${trigger.type}`);

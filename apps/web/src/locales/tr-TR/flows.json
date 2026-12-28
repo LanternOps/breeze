@@ -69,7 +69,8 @@
     "schedule": "Zamanlama",
     "event": "Olay",
     "webhook": "Webhook",
-    "manual": "Manuel"
+    "manual": "Manuel",
+    "unknown": "Bu sürümün bilmediği bir başlatma"
   },
   "detail": {
     "back": "Akışlara dön",
