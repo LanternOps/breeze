@@ -1,6 +1,7 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Loader2, PlayCircle, ShieldAlert, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { normalizeDrStepType, type DrStepType } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { asList } from '@/lib/asList';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -8,8 +9,11 @@ import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { showToast } from '../shared/Toast';
+import { gotNoAnswer, isAnswerLost, suppressLostAnswerToast } from './drAnswer';
+import { isActiveExecution } from './drExecutionProgress';
 import { drTypeLabel } from './drLabels';
-import type { DRPlanSize } from './useDrDashboardData';
+import type { DRExecution, DRPlanSize } from './useDrDashboardData';
 import '../../lib/i18n';
 
 /**
@@ -42,11 +46,21 @@ const EXECUTION_TYPES = [
 ] as const;
 type ExecutionType = (typeof EXECUTION_TYPES)[number]['type'];
 
+/** What the step of a group does on its devices once the run comes to it. */
+const STEP_KEYS: Record<DrStepType, { label: string; effect: string }> = {
+  vm_restore_from_backup: { label: 'dRPlanGroupCard.stepTypes.vmRestoreFromBackup', effect: 'dRDashboard.stepEffect.vmRestoreFromBackup' },
+  vm_instant_boot: { label: 'dRPlanGroupCard.stepTypes.vmInstantBoot', effect: 'dRDashboard.stepEffect.vmInstantBoot' },
+  hyperv_restore: { label: 'dRPlanGroupCard.stepTypes.hypervRestore', effect: 'dRDashboard.stepEffect.hypervRestore' },
+  mssql_restore: { label: 'dRPlanGroupCard.stepTypes.mssqlRestore', effect: 'dRDashboard.stepEffect.mssqlRestore' },
+  bmr_recover: { label: 'dRPlanGroupCard.stepTypes.bmrRecover', effect: 'dRDashboard.stepEffect.bmrRecover' },
+  BARE_METAL_REBUILD: { label: 'dRPlanGroupCard.stepTypes.bareMetalRebuild', effect: 'dRDashboard.stepEffect.bareMetalRebuild' },
+};
+
 /** The plan as it was read for the confirmation; the start is for this revision only. */
 type ConfirmedPlan = {
   name: string;
   updatedAt: string;
-  groups: Array<{ id: string; name: string; devices: number }>;
+  groups: Array<{ id: string; name: string; devices: number; step: DrStepType | null }>;
   deviceIds: string[];
 };
 
@@ -63,11 +77,24 @@ async function readPlanToConfirm(planId: string): Promise<ConfirmedPlan | string
     return {
       name,
       updatedAt,
-      groups: groups.map((group) => ({ id: group.id, name: group.name, devices: devicesOf(group).size })),
+      groups: groups.map((group) => ({
+        id: group.id, name: group.name, devices: devicesOf(group).size, step: normalizeDrStepType(group.restoreConfig?.commandType),
+      })),
       deviceIds: [...new Set(groups.flatMap((group) => [...devicesOf(group)] as string[]))],
     };
   } catch {
     return 'dRDashboard.planToConfirmUnread';
+  }
+}
+
+/** The newest executions of a plan, or null when they could not be read. */
+async function readPlanRuns(planId: string): Promise<DRExecution[] | null> {
+  try {
+    const response = await fetchWithAuth(`/dr/executions?planId=${encodeURIComponent(planId)}&limit=100`);
+    const rows: unknown = response.ok ? (await response.json())?.data : null;
+    return Array.isArray(rows) ? (rows as DRExecution[]) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -88,14 +115,16 @@ type DRExecuteDialogProps = {
   /** What its groups come to. Undefined when not known: the server then decides. */
   size?: DRPlanSize;
   onClose: () => void;
-  onStarted: (executionId: string | null) => void;
+  onStarted: (executionId: string) => void;
 };
 
 /**
  * Starts a run of one plan. Mount it per plan: a choice, a typed name or a
  * refusal never carries over to the next one. A rehearsal starts at once; a
  * failover or failback reads the plan again, shows it, and is confirmed by
- * typing its name. The server refuses it if the plan has changed since.
+ * typing its name. The server refuses it if the plan has changed since. A start
+ * that got no answer may have happened: the executions of the plan are read then,
+ * and it is offered again only when none is there.
  */
 export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDialogProps) {
   const { t } = useTranslation('backup');
@@ -106,6 +135,17 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
   const [typedName, setTypedName] = useState('');
   const [starting, setStarting] = useState(false);
   const [refusal, setRefusal] = useState<string>();
+  // The executions the plan had before the start, to tell a new one from them. Null when not read.
+  const runsBefore = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    let current = true;
+    void readPlanRuns(plan.id).then((runs) => {
+      if (current && runs) runsBefore.current = new Set(runs.map((run) => run.id));
+    });
+    return () => { current = false; };
+  }, [plan.id]);
+  /** A start of which it is not known whether it happened: nothing is sent until it is. */
+  const [unknownStart, setUnknownStart] = useState<{ before: ReadonlySet<string> | null } | null>(null);
   const needsConfirm = executionType !== 'rehearsal';
   const rehearsalBlockers = size?.rehearsalBlockers ?? [];
   const rehearsalBlocked = !needsConfirm && rehearsalBlockers.length > 0;
@@ -129,18 +169,56 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
     setToConfirm(read);
   };
 
+  const startedMessage = () =>
+    t('dRDashboard.executionStarted', { type: drTypeLabel(t, executionType), plan: toConfirm?.name ?? plan.name });
+
+  /** Looks for the run of a start without an answer. `refused`: what to say when there is none. */
+  const findRun = async (before: ReadonlySet<string> | null, refused: string) => {
+    const runs = await readPlanRuns(plan.id);
+    const own = before && runs?.find((run) => !before.has(run.id) && run.executionType === executionType);
+    // Two runs of one plan are never under way together, so one that is there is the one to look at.
+    const run = own || runs?.find(({ status }) => isActiveExecution(status));
+    if (run) {
+      showToast(own
+        ? { type: 'success', message: startedMessage() }
+        : { type: 'warning', message: t('dRDashboard.startFoundRun', { plan: plan.name }) });
+      onStarted(run.id);
+      return;
+    }
+    setToConfirm(null);
+    // Ended runs, and nothing to tell whether one of them is this one.
+    const known = runs !== null && (before !== null || runs.length === 0);
+    setUnknownStart(known ? null : { before });
+    setRefusal(known ? refused : t('dRDashboard.startNotKnown'));
+  };
+
+  const checkAgain = async () => {
+    if (!unknownStart) return;
+    setStarting(true);
+    await findRun(unknownStart.before, t('dRDashboard.startNotDone'));
+    setStarting(false);
+  };
+
   const start = async () => {
     setStarting(true);
     setRefusal(undefined);
+    const before = runsBefore.current;
     try {
-      const payload = await runAction<{ data?: { id?: string }; id?: string } | null>({
+      const executionId = await runAction<string>({
         request: () =>
           fetchWithAuth(`/dr/plans/${plan.id}/execute`, {
             method: 'POST',
             body: JSON.stringify({ executionType, ...(toConfirm && { updatedAt: toConfirm.updatedAt }) }),
           }),
         errorFallback: t('dRDashboard.executeErrorFallback'),
-        successMessage: t('dRDashboard.executionStarted', { type: drTypeLabel(t, executionType), plan: toConfirm?.name ?? plan.name }),
+        successMessage: startedMessage(),
+        suppressErrorToast: suppressLostAnswerToast,
+        parseSuccess: (payload) => {
+          const body = payload as { data?: { id?: unknown }; id?: unknown } | null;
+          const id = body?.data?.id ?? body?.id;
+          if (typeof id !== 'string') throw new Error('start without an execution');
+          return id;
+        },
         friendly: (code, _message, body) => {
           if (code === 'rehearsal_not_supported') {
             return rehearsalBlockedText(asList<string>((body as { groups?: unknown }).groups ?? []));
@@ -150,8 +228,12 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
           return /^[a-z]+(_[a-z]+)+$/.test(code) ? `${t('dRDashboard.executeErrorFallback')} (${code})` : undefined;
         },
       });
-      onStarted(payload?.data?.id ?? payload?.id ?? null);
+      onStarted(executionId);
     } catch (err) {
+      if (isAnswerLost(err)) {
+        await findRun(before, gotNoAnswer(err) ? t('dRDashboard.startNotDone') : (err as ActionError).message);
+        return;
+      }
       setToConfirm(null);
       if (err instanceof ActionError && err.status === 401) return;
       // runAction showed a toast, which goes away. The reason stays here.
@@ -186,7 +268,7 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
               key={type}
               type="button"
               aria-pressed={executionType === type}
-              disabled={starting || reading}
+              disabled={starting || reading || !!unknownStart}
               onClick={() => {
                 setExecutionType(type);
                 setRefusal(undefined);
@@ -243,14 +325,14 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
           </button>
           <button
             type="button"
-            onClick={() => void (needsConfirm ? askToConfirm() : start())}
-            disabled={starting || reading || rehearsalBlocked}
+            onClick={() => void (unknownStart ? checkAgain() : needsConfirm ? askToConfirm() : start())}
+            disabled={starting || reading || (rehearsalBlocked && !unknownStart)}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             {starting || reading
               ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              : !needsConfirm && <PlayCircle className="h-4 w-4" aria-hidden="true" />}
-            {needsConfirm ? t('dRDashboard.continue') : t('dRDashboard.startExecution')}
+              : !needsConfirm && !unknownStart && <PlayCircle className="h-4 w-4" aria-hidden="true" />}
+            {unknownStart ? t('dRDashboard.checkAgain') : needsConfirm ? t('dRDashboard.continue') : t('dRDashboard.startExecution')}
           </button>
         </div>
       </Dialog>
@@ -272,14 +354,29 @@ export function DRExecuteDialog({ plan, size, onClose, onStarted }: DRExecuteDia
         >
           <div className="space-y-4 text-sm">
             {toConfirm.groups.length > 0 && (
-              <ol className="max-h-40 list-inside list-decimal space-y-1 overflow-y-auto text-muted-foreground">
-                {toConfirm.groups.map((group) => (
-                  <li key={group.id}>{t('dRDashboard.confirmGroup', { name: group.name, count: group.devices })}</li>
-                ))}
+              <ol className="max-h-60 list-inside list-decimal space-y-2 overflow-y-auto text-muted-foreground">
+                {toConfirm.groups.map((group) => {
+                  const step = group.step && STEP_KEYS[group.step];
+                  return (
+                    <li key={group.id}>
+                      <span className="text-foreground">{t('dRDashboard.confirmGroup', { name: group.name, count: group.devices })}</span>
+                      <span className="block">
+                        {step ? `${t(/* i18n-dynamic */ step.label)}: ${t(/* i18n-dynamic */ step.effect)}` : t('dRDashboard.stepEffect.unknown')}
+                      </span>
+                    </li>
+                  );
+                })}
               </ol>
             )}
             <OfflineDevices deviceIds={toConfirm.deviceIds} />
-            <p className="text-foreground">{t('dRDashboard.confirmStartEffect')}</p>
+            <div className="space-y-1 text-foreground">
+              {!(toConfirm.groups.length > 0 && toConfirm.groups.every(({ step }) => step === 'BARE_METAL_REBUILD')) && (
+                <p>{t('dRDashboard.confirmStartEffect')}</p>
+              )}
+              {toConfirm.groups.some(({ step }) => step === 'BARE_METAL_REBUILD') && (
+                <p>{t('dRDashboard.confirmRebuildEffect')}</p>
+              )}
+            </div>
             <div className="space-y-1.5">
               <label htmlFor={inputId} className="block font-medium text-foreground">
                 {t('dRDashboard.typeNameToConfirm', { name: toConfirm.name })}

@@ -172,6 +172,31 @@ describe('archiving a plan (F15)', () => {
     expect(await question.findByRole('alert')).toHaveTextContent(/execution of this plan is under way/);
   });
 
+  it.each<[string, string, RegExp | null]>([
+    ['is done when the plan is archived all the same', 'archived', null],
+    ['is offered again when the plan is not archived', 'active', /No answer came.*not archived/],
+    ['only checks again while it is not known', 'unread', /not known whether the plan was archived/],
+  ])('without an answer: %s', async (_case, stored, says) => {
+    let now = stored;
+    render(<DRDashboard />);
+    await screen.findByRole('table', { name: 'Plans' });
+    fireEvent.click(menuOf('Head office').getByRole('menuitem', { name: 'Archive' }));
+    const question = within(await screen.findByRole('dialog', { name: 'Archive this plan?' }));
+    fetchMock.mockImplementation(async (input, init) => {
+      if ((init as RequestInit)?.method === 'DELETE') throw new TypeError('Failed to fetch');
+      if (String(input) !== `/dr/plans/${HQ}`) return answers[String(input)]?.() ?? json({}, 404);
+      return now === 'unread' ? json({}, 500) : json({ data: { ...plan(HQ, 'Head office', now), groups: [] } });
+    });
+    fireEvent.click(question.getByRole('button', { name: 'Archive' }));
+    if (says) {
+      expect(await question.findByRole('alert')).toHaveTextContent(says);
+      now = 'archived';
+      fireEvent.click(question.getByRole('button', { name: stored === 'unread' ? 'Check again' : 'Archive' }));
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls(`/dr/plans/${HQ}`, 'DELETE')).toBe(stored === 'active' ? 2 : 1);
+  });
+
   it('is not offered for a plan that is archived already', async () => {
     render(<DRDashboard />);
     await screen.findByRole('table', { name: 'Plans' });

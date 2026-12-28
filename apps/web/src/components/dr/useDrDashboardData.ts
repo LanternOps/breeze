@@ -4,7 +4,7 @@ import { asList } from '@/lib/asList';
 import { fetchWithAuth } from '../../stores/auth';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import {
-  appendExecutions, EXECUTION_PAGE_SIZE, mergeRefreshed, refreshLimit, type ExecutionList,
+  appendExecutions, EXECUTION_PAGE_SIZE, mergeRefreshed, refreshLimit, settleRows, type ExecutionList,
 } from './drExecutionList';
 import { isActiveExecution } from './drExecutionProgress';
 
@@ -66,6 +66,18 @@ function readExecutionList(payload: any): ExecutionList<DRExecution> {
   return { rows: asList(payload) as DRExecution[], hasMore: nextCursor !== null, nextCursor };
 }
 
+/** One execution as the list shows it now: null when it may no longer be seen, undefined when it could not be read. */
+async function readExecutionRow(id: string): Promise<DRExecution | null | undefined> {
+  try {
+    const payload = await readJson(`/dr/executions/${id}`);
+    const { planId, executionType, status, startedAt, completedAt, initiatedBy, createdAt } = (payload?.data ?? payload) as DRExecution;
+    return { id, planId, executionType, status, startedAt, completedAt, initiatedBy, createdAt };
+  } catch (err) {
+    const kind = loadErrorFromThrown(err)?.kind;
+    return kind === 'forbidden' || kind === 'notFound' ? null : undefined;
+  }
+}
+
 /**
  * The reads of the Disaster Recovery page. None of them throws: each keeps its
  * last data and says when it failed. `filter` is of the executions, which the
@@ -81,8 +93,8 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
   // Reads overlap (polling, Refresh, a save): an older answer never replaces a newer one.
   const planReads = useRef({ started: 0, applied: 0, listed: 0 });
   const executionReads = useRef({ started: 0, applied: 0 });
-  const heldRows = useRef(0);
-  heldRows.current = executions.data?.rows.length ?? 0;
+  const heldRows = useRef<DRExecution[]>([]);
+  heldRows.current = executions.data?.rows ?? [];
 
   const query = filter && [
     filter.planId && `&planId=${encodeURIComponent(filter.planId)}`,
@@ -91,6 +103,7 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
   // An answer to a filter that was left since says nothing about the present list.
   const wantedQuery = useRef(query);
   wantedQuery.current = query;
+  const wantedStatus = filter?.status ?? '';
 
   const fetchPlans = useCallback(async () => {
     const read = ++planReads.current.started;
@@ -125,18 +138,31 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     const read = ++executionReads.current.started;
     const supersedes = () => wantedQuery.current === query && read > executionReads.current.applied;
     try {
-      const limit = refreshLimit(heldRows.current);
+      const limit = refreshLimit(heldRows.current.length);
       const fresh = readExecutionList(await readJson(`/dr/executions?limit=${limit}${query}`));
       if (!supersedes()) return;
       executionReads.current.applied = read;
       setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh, limit), error: null, readAt: new Date().toISOString() }));
+
+      // The refresh does not reach every row shown. One that was under way would
+      // stay so for ever, so it is read on its own.
+      const answered = new Set(fresh.rows.map((row) => row.id));
+      const unanswered = heldRows.current.filter((row) => isActiveExecution(row.status) && !answered.has(row.id));
+      if (unanswered.length === 0 || !fresh.hasMore) return;
+      const rows = await Promise.all(unanswered.map(async ({ id }) => [id, await readExecutionRow(id)] as const));
+      if (wantedQuery.current !== query || executionReads.current.applied !== read) return;
+      const settled = new Map(rows.flatMap(([id, row]) => {
+        if (row === undefined) return [];
+        return [[id, row && wantedStatus && row.status !== wantedStatus ? null : row] as const];
+      }));
+      setExecutions((held) => (held.data ? { ...held, data: settleRows(held.data, settled, fresh.nextCursor) } : held));
     } catch (err) {
       if (!supersedes()) return;
       executionReads.current.applied = read;
       const error = loadErrorFromThrown(err);
       setExecutions((held) => ({ ...held, error }));
     }
-  }, [query]);
+  }, [query, wantedStatus]);
 
   const refreshAll = useCallback(async () => {
     await Promise.all([fetchPlans(), fetchExecutions()]);
@@ -149,7 +175,7 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
 
   // Other rows are asked for: the old ones do not stand in for them meanwhile.
   useEffect(() => {
-    heldRows.current = 0;
+    heldRows.current = [];
     setExecutions(UNREAD);
     setMore('idle');
     void fetchExecutions();
@@ -164,9 +190,10 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
         `/dr/executions?limit=${EXECUTION_PAGE_SIZE}${query}&cursor=${encodeURIComponent(cursor)}`
       ));
       if (wantedQuery.current !== query) return;
+      const known = new Set(heldRows.current.map((row) => row.id));
       setExecutions((held) => (held.data ? { ...held, data: appendExecutions(held.data, cursor, older) } : held));
-      // The server searches a bounded stretch at a time, which may hold nothing to show.
-      setMore(older.hasMore && older.rows.length === 0 ? 'nothing' : 'idle');
+      // The server searches a bounded stretch at a time, which may hold nothing new to show.
+      setMore(older.hasMore && older.rows.every((row) => known.has(row.id)) ? 'nothing' : 'idle');
     } catch {
       if (wantedQuery.current === query) setMore('failed');
     }

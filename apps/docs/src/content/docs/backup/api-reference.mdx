@@ -201,7 +201,7 @@ An SLA config that targets no device and no group measures nothing. The dashboar
 | GET | `/dr/executions/:id` | Get execution details |
 | POST | `/dr/executions/:id/abort` | Abort running execution |
 
-In the `groups` of a new plan, `dependsOnIndex` is the position of an earlier group in the same list. When you create or update a plan or a group, `null` clears an optional field (`description`, `rpoTargetMinutes`, `rtoTargetMinutes`, `dependsOnGroupId`, `estimatedDurationMinutes`).
+In the `groups` of a new plan, `dependsOnIndex` is the position of an earlier group in the same list. A group can only depend on a group that runs before it: a dependency on a group with a higher `sequence` is refused with `400` `group_dependency_runs_later`. When you create or update a plan or a group, `null` clears an optional field (`description`, `rpoTargetMinutes`, `rtoTargetMinutes`, `dependsOnGroupId`, `estimatedDurationMinutes`).
 
 Send `updatedAt` with every start of a plan: if the plan or a group changed since you read it, the answer is `409` `dr_plan_changed` and nothing runs. Without it, the plan runs as it is at that moment.
 

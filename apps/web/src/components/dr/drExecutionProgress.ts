@@ -8,9 +8,11 @@ export type ExecutionGroup = {
 
 /**
  * `stopped`: under way when the run ended. `not_run`: the run ended before it
- * started. `unknown`: the run is over and holds no result for it.
+ * was sent. `maybe_started`: it was sent, or was being sent, when the run ended,
+ * and no result came. `unknown`: the run is over and holds no result for it.
  */
-export type ProgressStatus = 'pending' | 'running' | 'completed' | 'failed' | 'stopped' | 'not_run' | 'unknown';
+export type ProgressStatus =
+  'pending' | 'running' | 'completed' | 'failed' | 'stopped' | 'not_run' | 'maybe_started' | 'unknown';
 
 type StoredStatus = 'pending' | 'running' | 'completed' | 'failed';
 type RecordBag = Record<string, unknown>;
@@ -60,6 +62,29 @@ function byId(entries: unknown, idKey: string): Map<string, RecordBag> {
   return map;
 }
 
+type Dispatch = { groupId?: unknown; deviceId?: unknown; error?: unknown };
+
+/**
+ * What an ended run came to for a device whose stored result is still
+ * `pending`. The results are worked out before a group is sent and again some
+ * seconds later; a run that ends in between has only the record of the sending.
+ * The server names the group it sends (`activeGroupId`) before it does, so
+ * without a record of its own a device of that group may have got its work too.
+ */
+function unsettledDevice(results: RecordBag | null | undefined, groupId: string, deviceId: string): Pick<DeviceProgress, 'status' | 'error'> {
+  const recorded = (key: string) => (Array.isArray(results?.[key]) ? (results[key] as Array<Dispatch | null>) : [])
+    .filter((entry): entry is Dispatch => entry?.groupId === groupId);
+  const failures = recorded('failedDispatches');
+  const failure = failures.find((entry) => entry.deviceId === deviceId);
+  if (failure) return { status: 'failed', error: text(failure.error) };
+  if ([...recorded('queuedCommands'), ...recorded('queuedRecoveries')].some((entry) => entry.deviceId === deviceId)) {
+    return { status: 'maybe_started' };
+  }
+  // A failure without a device: the group was refused before anything was sent.
+  const wasBeingSent = results?.activeGroupId === groupId && !failures.some((entry) => !entry.deviceId);
+  return { status: wasBeingSent ? 'maybe_started' : 'not_run' };
+}
+
 /** What each recorded group and device came to, only from what was stored for it. */
 export function executionProgress(execution: {
   status: string;
@@ -71,14 +96,19 @@ export function executionProgress(execution: {
   return (execution.groups ?? []).map((group) => {
     const result = results.get(group.id);
     const deviceResults = byId(result?.devices, 'deviceId');
-    return {
-      ...group,
-      status: shownStatus(storedStatus(result?.status), active),
-      error: text(result?.error),
-      devices: group.devices.map((id) => {
-        const device = deviceResults.get(id);
-        return { id, status: shownStatus(storedStatus(device?.status), active), error: text(device?.error), result: device };
-      }),
-    };
+    const devices = group.devices.map((id): DeviceProgress => {
+      const device = deviceResults.get(id);
+      const shown = { id, status: shownStatus(storedStatus(device?.status), active), error: text(device?.error), result: device };
+      if (active || (shown.status !== 'not_run' && shown.status !== 'unknown')) return shown;
+      const found = unsettledDevice(execution.results, group.id, id);
+      // Nothing was sent: that says as little as before about a device without a result.
+      return found.status === 'not_run' ? shown : { ...shown, status: found.status, error: found.error ?? shown.error };
+    });
+    let status = shownStatus(storedStatus(result?.status), active);
+    if (!active && (status === 'not_run' || status === 'unknown')) {
+      if (devices.some((device) => device.status === 'maybe_started')) status = 'maybe_started';
+      else if (devices.some((device) => device.status === 'failed')) status = 'failed';
+    }
+    return { ...group, status, error: text(result?.error), devices };
   });
 }

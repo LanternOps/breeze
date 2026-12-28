@@ -47,7 +47,7 @@ Recovery groups define which devices to recover and in what order. Groups execut
    - **Devices** — select which devices belong to this group
    - **Step type** — how to restore each device in the group; see [Step Types](#step-types) below
    - **Sequence order** — execution priority (lower numbers run first)
-   - **Dependencies** — optionally set a group to depend on another group completing first
+   - **Dependencies** — optionally set a group to depend on another group completing first; that group has to run before it
 4. Repeat for each recovery tier.
 </Steps>
 
@@ -128,10 +128,12 @@ To rehearse the rest of the plan, move those groups to a plan of their own. Test
 <Steps>
 1. On the **Plans** tab, click **Execute** in the plan's row.
 2. Select the execution type: **Rehearsal**, **Failover**, or **Failback**.
-3. The dialog names the plan, its number of devices and the type. Click **Start execution** for a rehearsal. For a failover or failback, click **Continue**: the plan is read again and shown with its groups and number of devices. It also says how many of the devices are offline. Check them, then type the plan's name to confirm.
+3. The dialog names the plan, its number of devices and the type. Click **Start execution** for a rehearsal. For a failover or failback, click **Continue**: the plan is read again and shown with its number of devices, its groups and what each group's step does. A bare-metal rebuild group creates recoveries that wait for the recovery media and a code; the other steps run on the devices as soon as their group's turn comes. The dialog also says how many of the devices are offline. Check them, then type the plan's name to confirm.
 4. Recovery groups execute in sequence order. Track progress in the execution detail view.
 5. To stop a running execution, open it and click **Abort execution**, then confirm. Restores and bare-metal rebuilds that a device has not received yet are cancelled. One that a device has already started goes on.
 </Steps>
+
+If no answer comes to a start, an abort or an archival, the console reads what the server has before it says anything: it opens the execution that was started, or offers the action again when it did not happen. If that cannot be read either, the dialog offers only **Check again**.
 
 Starting and aborting need the permission to execute on devices. A plan with a bare-metal rebuild group also needs the backup write permission. The console does not offer what your role does not allow.
 
@@ -162,7 +164,7 @@ What is saved is the plan definition, not every object it refers to. Objects ref
 
 While an execution of a plan is pending or running, the plan and its recovery groups cannot be edited or archived, and the plan cannot be started again. The console shows an error, and the API returns `409` with the code `dr_plan_execution_in_progress`. Wait for the execution to finish, or abort it, then make the change or start the plan again.
 
-A recovery group can only depend on another group of the same plan (otherwise the API returns `400` with the code `invalid_group_dependency`). A group that another group depends on cannot be deleted until that dependency is changed or removed (`409`, `dr_plan_group_has_dependents`).
+A recovery group can only depend on another group of the same plan (otherwise the API returns `400` with the code `invalid_group_dependency`). That group must run before it: its sequence order cannot be higher, and groups with the same sequence order cannot depend on each other in a circle (`400`, `group_dependency_runs_later`). A plan saved with such a dependency on an earlier release can still be opened. The editor names the two groups, and the plan can be saved again once their order or the dependency is corrected. A group that another group depends on cannot be deleted until that dependency is changed or removed (`409`, `dr_plan_group_has_dependents`).
 
 When an AI assistant or API key asks to run a plan, a second person approves it. The approval covers every recovery group's devices, order, dependencies and restore configuration, not only the plan name. If the plan or any of its groups changes after approval, the run is refused (`dr_plan_changed`) and a new approval is needed.
 
@@ -186,7 +188,7 @@ Past executions are listed on the **Executions** tab, newest first. When there a
 
 Filter the list by plan or by status, or choose **Show executions** in a plan's menu to open the executions of that plan. The **Plans** tab has a search by name and description, and a status filter. The tab, the filters and the open execution are part of the page address, so you can bookmark or share them.
 
-When an execution ends early, a group that was under way reads **Stopped** and a group that never began reads **Not run**. Work already sent to a device may go on after the execution has stopped.
+When an execution ends early, a group that was under way reads **Stopped** and a group that was never sent reads **Not run**. If the execution ended while a group was being sent, it reads **Unknown, may have started**: a device may have received the work, so check the devices. Work already sent to a device may go on after the execution has stopped.
 
 ---
 

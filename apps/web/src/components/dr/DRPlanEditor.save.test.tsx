@@ -84,7 +84,7 @@ beforeEach(() => {
 
 describe('saving a new recovery plan (#14917 F1)', () => {
   it('sends the plan and all its groups in one request', async () => {
-    const writes = serve({ '/dr/plans': () => json({ data: { id: 'plan-1' } }, 201) });
+    const writes = serve({ '/dr/plans': () => json({ data: { id: 'plan-1', groups: [group(1), group(2)] } }, 201) });
     const onSaved = vi.fn();
     render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={onSaved} />);
     fireEvent.change(await screen.findByLabelText('Plan name'), { target: { value: 'Head office' } });
@@ -116,7 +116,7 @@ describe('saving a new recovery plan (#14917 F1)', () => {
     const writes = serve({
       '/dr/plans': (method) => {
         if (method === 'GET') return json({ data: [] });
-        return refuse ? json({ error: 'group refused' }, 400) : json({ data: { id: 'plan-1' } }, 201);
+        return refuse ? json({ error: 'group refused' }, 400) : json({ data: { id: 'plan-1', groups: [group(1)] } }, 201);
       },
       '/dr/executions': () => json({ data: [] }),
     });
@@ -296,6 +296,201 @@ describe('saving changes to a recovery plan (#14917 F1, F2)', () => {
       'PATCH plan-1', 'PATCH group-2', 'DELETE group-1',
     ]);
     expect(writes[1]!.body.dependsOnGroupId).toBeNull();
+  });
+});
+
+describe('a server that saves the plan but not its groups', () => {
+  it('says so, and the next save adds the groups to that plan instead of making a second one', async () => {
+    const writes = serve({
+      '/dr/plans': () => json({ data: { id: 'plan-1', name: 'Head office' } }, 201),
+      '/dr/plans/plan-1': () => json({ data: plan([]) }),
+      '/dr/plans/plan-1/groups': () => json({ data: { id: 'group-1' } }, 201),
+    });
+    const [onSaved, onPartialSave] = [vi.fn(), vi.fn()];
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={onSaved} onPartialSave={onPartialSave} />);
+    fireEvent.change(await screen.findByLabelText('Plan name'), { target: { value: 'Head office' } });
+    await fillGroup(0, 'Tier 1');
+    await save();
+    expect(await screen.findByText(/The plan was saved without its groups/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onPartialSave).toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Tier 1')).toBeInTheDocument();
+
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(writes.map((call) => `${call.method} ${call.url}`)).toEqual(['POST /dr/plans', 'PATCH /dr/plans/plan-1', 'POST /dr/plans/plan-1/groups']);
+    expect(writes[2]!.body).toMatchObject({ name: 'Tier 1', devices: ['d-1'] });
+  });
+
+  it('adds nothing twice when the groups were saved and only the answer left them out', async () => {
+    const writes = serve({
+      '/dr/plans': () => json({ data: { id: 'plan-1' } }, 201),
+      '/dr/plans/plan-1': () => json({ data: plan([group(1, { estimatedDurationMinutes: null })]) }),
+    });
+    const onSaved = vi.fn();
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={onSaved} />);
+    fireEvent.change(await screen.findByLabelText('Plan name'), { target: { value: 'Head office' } });
+    await fillGroup(0, 'Tier 1');
+    await save();
+    await screen.findByText(/The plan was saved without its groups/);
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(writes.map((call) => call.method)).toEqual(['POST', 'PATCH']);
+  });
+});
+
+describe('a save that got no answer', () => {
+  const lost = (): Response => { throw new TypeError('Failed to fetch'); };
+  const open = async () => {
+    const [onSaved, onPartialSave] = [vi.fn(), vi.fn()];
+    render(<DRPlanEditor open planId="plan-1" onClose={vi.fn()} onSaved={onSaved} onPartialSave={onPartialSave} />);
+    await screen.findByLabelText('Plan name');
+    return { onSaved, onPartialSave };
+  };
+  const setStatus = (value: string) => fireEvent.change(screen.getByLabelText('Status'), { target: { value } });
+
+  it('sends Archived although the form knew it as archived, when the lost save had activated the plan', async () => {
+    let stored = 'archived';
+    let answers = false;
+    const writes = serve({
+      '/dr/plans/plan-1': (method, body) => {
+        if (method === 'GET') return json({ data: plan([group(1)], { status: stored }) });
+        stored = body.status ?? stored;
+        return answers ? json({ data: plan() }) : lost();
+      },
+    });
+    const { onSaved, onPartialSave } = await open();
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Typed' } });
+    setStatus('active');
+    await save();
+    expect(await screen.findByText(/No answer came.*What you entered is kept/)).toBeInTheDocument();
+    expect(onPartialSave).toHaveBeenCalled();
+
+    answers = true;
+    setStatus('archived');
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(stored).toBe('archived');
+    expect(writes.at(-1)!.body).toMatchObject({ status: 'archived', description: 'Typed' });
+  });
+
+  it('does not take back a status that somebody else has set meanwhile', async () => {
+    let stored = 'draft';
+    let answers = false;
+    const writes = serve({
+      '/dr/plans/plan-1': (method) => (method === 'GET' ? json({ data: plan([group(1)], { status: stored }) }) : answers ? json({ data: plan() }) : lost()),
+    });
+    const { onSaved } = await open();
+    await save();
+    await screen.findByText(/No answer came/);
+    stored = 'archived';
+    answers = true;
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(writes.at(-1)!.body).not.toHaveProperty('status');
+  });
+
+  it('makes a group once whose creation was not answered', async () => {
+    const groupsNow: unknown[] = [group(1)];
+    const writes = serve({
+      '/dr/plans/plan-1': () => json({ data: plan(groupsNow) }),
+      '/dr/plans/plan-1/groups': (_method, body) => { groupsNow.push(group(2, { ...body, id: 'new-2', estimatedDurationMinutes: null })); return lost(); },
+      '/dr/plans/plan-1/groups/new-2': () => json({ data: {} }),
+    });
+    const { onSaved } = await open();
+    fireEvent.click(screen.getByRole('button', { name: /add group/i }));
+    await fillGroup(1, 'Tier 2');
+    await save();
+    await screen.findByText(/No answer came/);
+    // One that somebody else added in the meantime is left alone.
+    groupsNow.push(group(3, { name: 'Theirs' }));
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(writes.filter((call) => call.url.includes('/groups')).map((call) => call.method)).toEqual(['POST']);
+  });
+
+  it('sends nothing while the stored plan cannot be read, and keeps the form', async () => {
+    let readable = true;
+    const writes = serve({
+      '/dr/plans/plan-1': (method) => (method === 'GET' ? (readable ? json({ data: plan() }) : json({}, 500)) : lost()),
+    });
+    await open();
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Typed' } });
+    await save();
+    await screen.findByText(/No answer came/);
+    readable = false;
+    await save();
+    expect(await screen.findByText(/stored plan could not be read.*Nothing was sent/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Description')).toHaveValue('Typed');
+    expect(writes).toHaveLength(1);
+  });
+
+  it('does not say that a new plan failed, and points to the list', async () => {
+    serve({ '/dr/plans': lost });
+    const onPartialSave = vi.fn();
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} onPartialSave={onPartialSave} />);
+    fireEvent.change(await screen.findByLabelText('Plan name'), { target: { value: 'Head office' } });
+    await fillGroup(0, 'Tier 1');
+    await save();
+    expect(await screen.findByText(/No answer came.*The plan may have been created/)).toBeInTheDocument();
+    expect(onPartialSave).toHaveBeenCalled();
+  });
+});
+
+describe('a group that depends on a group that runs later', () => {
+  const wrong = () => plan([group(1, { dependsOnGroupId: 'group-2' }), group(2)]);
+  const open = async (groups: () => unknown) => {
+    const stored = groups;
+    const writes = serve({
+      '/dr/plans/plan-1': () => json({ data: stored() }),
+      ...Object.fromEntries([1, 2, 3, 4].map((n) => [`/dr/plans/plan-1/groups/group-${n}`, () => json({ data: {} })])),
+    });
+    const onSaved = vi.fn();
+    render(<DRPlanEditor open planId="plan-1" onClose={vi.fn()} onSaved={onSaved} />);
+    await screen.findByLabelText('Plan name');
+    return { writes, onSaved };
+  };
+  const move = (index: number, name: string) => fireEvent.click(screen.getAllByRole('button', { name })[index]!);
+
+  it('opens, says what is wrong at the group, and is not saved until it is right', async () => {
+    const { writes, onSaved } = await open(wrong);
+    expect(dependencySelect(0)).toHaveValue('group-2');
+    expect(within(screen.getAllByRole('article')[0]!).getByText(/"Tier 1" depends on "Tier 2", which runs after it/)).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(screen.getAllByText(/"Tier 1" depends on "Tier 2"/)).toHaveLength(2));
+    expect(writes).toEqual([]);
+
+    // Moved into the right order, the dependency stays.
+    move(1, 'Move group up');
+    expect(screen.queryByText(/which runs after it/)).toBeInTheDocument(); // the message of the refused save
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(writes.slice(1).map((call) => [call.url.split('/').pop(), call.body])).toEqual([['group-2', { sequence: 0 }], ['group-1', { sequence: 1 }]]);
+  });
+
+  it('shows a dependency between groups of one order number, which is fine', async () => {
+    await open(() => plan([group(1, { sequence: 0, dependsOnGroupId: 'group-2' }), group(2, { sequence: 0 })]));
+    expect(screen.queryByText(/which runs after it/)).toBeNull();
+    expect(screen.getAllByPlaceholderText('Core services').map((input) => (input as HTMLInputElement).value)).toEqual(['Tier 2', 'Tier 1']);
+  });
+
+  // The server checks each write against what is stored at that moment.
+  it('writes a new order so that no group is ever stored before the one it depends on', async () => {
+    const orders = new Map([['group-1', { sequence: 0, dep: null as string | null }], ['group-2', { sequence: 1, dep: 'group-1' as string | null }],
+      ['group-3', { sequence: 2, dep: null }], ['group-4', { sequence: 3, dep: null }]]);
+    const { writes, onSaved } = await open(() => plan([group(1), group(2, { dependsOnGroupId: 'group-1' }), group(3), group(4)]));
+    // Tier 1 and its dependent Tier 2 go behind the other two.
+    for (const [index, times] of [[1, 2], [0, 2]] as const) for (let n = 0; n < times; n += 1) move(index + n, 'Move group down');
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    for (const { url, body } of writes.slice(1)) {
+      const at = orders.get(url.split('/').pop()!)!;
+      if (body.sequence !== undefined) at.sequence = body.sequence;
+      if (body.dependsOnGroupId !== undefined) at.dep = body.dependsOnGroupId;
+      for (const { sequence, dep } of orders.values()) if (dep) expect(orders.get(dep)!.sequence).toBeLessThanOrEqual(sequence);
+    }
+    expect(Object.fromEntries([...orders].map(([id, order]) => [id, order.sequence]))).toEqual({ 'group-3': 0, 'group-4': 1, 'group-1': 2, 'group-2': 3 });
+    expect(orders.get('group-2')!.dep).toBe('group-1');
   });
 });
 

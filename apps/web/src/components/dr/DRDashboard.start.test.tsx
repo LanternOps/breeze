@@ -37,6 +37,9 @@ const plan = (id: string, status = 'active') => ({
 const REBUILD = { commandType: 'BARE_METAL_REBUILD' };
 
 let answerExecute: () => Response;
+/** The executions of the plan p-1, and whether they can be read. */
+let runs: unknown[];
+let runsReadable: boolean;
 /** What reading the plan p-1 answers now; the list keeps what it read first. */
 let answerPlan: () => Response | Promise<Response>;
 const LATER = '2026-03-30T08:00:00.123Z';
@@ -59,12 +62,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
   answerExecute = () => json({ data: { id: 'e-9' } }, 201);
+  runs = [];
+  runsReadable = true;
   answerPlan = () => planNow({ updatedAt: plan('p-1').updatedAt, groups: [{ id: 'g-1', name: 'Domain controllers', devices: ['d-1', 'd-2'], restoreConfig: REBUILD }] });
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url === '/dr/plans') return json({ data: [plan('p-1'), plan('p-2', 'archived')] });
     if (url.endsWith('/execute')) return answerExecute();
     if (url === '/dr/plans/p-1') return answerPlan();
+    if (url.startsWith('/dr/executions?planId=p-1')) return runsReadable ? json({ data: runs, page: { hasMore: false, nextCursor: null } }) : json({}, 500);
     if (url.startsWith('/dr/plans/')) return json({ data: { groups: [] } });
     if (url === '/dr/executions?limit=100') return json({ data: [], page: { hasMore: false, nextCursor: null } });
     return json({}, 404);
@@ -104,7 +110,7 @@ describe('starting a recovery plan (#14917 F9)', () => {
       const dialog = within(await screen.findByTestId('dr-start-confirm'));
       expect(dialog.getAllByText(/Head office p-1/).length).toBeGreaterThan(0);
       expect(dialog.getByText(/covers 2 devices/)).toBeInTheDocument();
-      expect(dialog.getByText(/Aborting does not undo/)).toBeInTheDocument();
+      expect(dialog.getByText(/Aborting cancels the recoveries that have not begun/)).toBeInTheDocument();
       const confirm = screen.getByRole('button', { name: confirmLabel });
       fireEvent.click(confirm);
       fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'Head office' } });
@@ -219,6 +225,102 @@ describe('a refused start (#14917 F18)', () => {
     await openLaunch();
     fireEvent.click(screen.getByRole('button', { name: 'Start execution' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
+  });
+});
+
+describe('the question says what each group does', () => {
+  it('names the step of every group of a mixed plan', async () => {
+    const steps = ['mssql_restore', 'HYPERV_RESTORE', 'vm_restore_from_backup', 'vm_instant_boot', 'bmr_recover', 'BARE_METAL_REBUILD', undefined];
+    await openLaunch();
+    answerPlan = () => planNow({ groups: steps.map((commandType, n) => ({ id: `g-${n}`, name: `Group ${n}`, devices: [`d-${n}`], restoreConfig: { commandType } })) });
+    chooseFailover();
+    const dialog = within(await screen.findByTestId('dr-start-confirm'));
+    expect(dialog.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      expect.stringMatching(/Group 0: 1 device.*SQL Server restore.*replaces a database of the same name/),
+      expect.stringMatching(/Group 1.*Hyper-V restore.*Hyper-V host/),
+      expect.stringMatching(/Group 2.*VM restore from backup.*creates a virtual machine/),
+      expect.stringMatching(/Group 3.*VM instant boot.*starts a virtual machine/),
+      expect.stringMatching(/Group 4.*Bare-metal recover.*replaces the system and data/),
+      expect.stringMatching(/Group 5.*Bare-metal rebuild.*waits until the device is booted from recovery media and its code is entered/),
+      expect.stringMatching(/Group 6.*No known step type/),
+    ]);
+    expect(dialog.getByText(/Restore steps run on the live devices/)).toBeInTheDocument();
+  });
+
+  it('does not say that a plan of bare-metal rebuilds restores live devices', async () => {
+    await openLaunch();
+    chooseFailover();
+    const dialog = within(await screen.findByTestId('dr-start-confirm'));
+    expect(dialog.getByText(/Until then nothing runs on the device/)).toBeInTheDocument();
+    expect(dialog.queryByText(/live devices/)).toBeNull();
+    expect(dialog.getByText(/Aborting cancels the recoveries that have not begun/)).toBeInTheDocument();
+  });
+});
+
+describe('a start that got no answer', () => {
+  const runRow = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, planId: 'p-1', executionType: 'failover', status: 'pending', startedAt: null, completedAt: null, initiatedBy: null,
+    createdAt: '2026-03-30T09:00:00.000Z', ...extra,
+  });
+  const lost = (): Response => { throw new TypeError('Failed to fetch'); };
+  const startFailover = async () => {
+    chooseFailover();
+    fireEvent.change(await screen.findByRole('textbox', { name: /to confirm$/ }), { target: { value: 'Head office p-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start failover' }));
+  };
+
+  it.each<[string, () => Response]>([
+    ['no answer', lost],
+    ['a gateway error', () => json({}, 502)],
+    ['an answer without the execution', () => json(null, 201)],
+  ])('shows the run that was started all the same (%s)', async (_case, answer) => {
+    await openLaunch();
+    answerExecute = () => { runs = [runRow('e-7'), ...runs]; return answer(); };
+    await startFailover();
+    expect(await screen.findByText('Viewing e-7')).toBeInTheDocument();
+    expect(started()).toHaveLength(1);
+  });
+
+  it('shows a run that has already ended, and not one of before', async () => {
+    runs = [runRow('e-old', { status: 'completed' })];
+    await openLaunch();
+    answerExecute = () => { runs = [runRow('e-7', { status: 'failed' }), ...runs]; return lost(); };
+    await startFailover();
+    expect(await screen.findByText('Viewing e-7')).toBeInTheDocument();
+  });
+
+  it('offers it again only when there is no such run', async () => {
+    runs = [runRow('e-old', { status: 'completed' })];
+    await openLaunch();
+    answerExecute = lost;
+    await startFailover();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/No answer came.*no execution was started/);
+    answerExecute = () => json({ data: { id: 'e-9' } }, 201);
+    await startFailover();
+    expect(await screen.findByText('Viewing e-9')).toBeInTheDocument();
+  });
+
+  it('starts nothing while it is not known, and only checks again', async () => {
+    await openLaunch();
+    answerExecute = () => { runs = [runRow('e-7')]; runsReadable = false; return lost(); };
+    await startFailover();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not known whether the execution was started/);
+    expect(screen.queryByRole('button', { name: /Start|Continue/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Rehearsal/ })).toBeDisabled();
+    runsReadable = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Viewing e-7')).toBeInTheDocument();
+    expect(started()).toHaveLength(1);
+  });
+
+  it('does not take an ended run for this one when the runs of before are not known', async () => {
+    runs = [runRow('e-old', { status: 'completed' })];
+    runsReadable = false;
+    await openLaunch();
+    answerExecute = () => { runsReadable = true; return lost(); };
+    await startFailover();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not known whether the execution was started/);
+    expect(screen.queryByText(/Viewing/)).toBeNull();
   });
 });
 
