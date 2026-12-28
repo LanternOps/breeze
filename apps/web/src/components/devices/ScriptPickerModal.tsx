@@ -7,6 +7,7 @@ import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../..
 import { usePermissions } from '../../lib/permissions';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from '../scripts/ScriptFormSchema';
 import ScriptParametersForm, { validateParameters } from '../scripts/ScriptParametersForm';
+import { fetchWithAuth } from '@/stores/auth';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -49,6 +50,8 @@ type ScriptPickerModalProps = {
   /** `false`: the choice was not taken and the caller has said why; the picker then stays open. */
   onSelect: (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, targetSessionId?: number) => unknown;
   deviceHostname?: string;
+  /** How many devices the script runs on, named when there is no single `deviceHostname`. */
+  deviceCount?: number;
   deviceOs?: OSType | OSType[];
   // Single-device context only: enables the RDS session-target dropdown for
   // runs as the logged-in user when the device reports on-demand helper lifecycle.
@@ -72,9 +75,10 @@ type ScriptPickerModalProps = {
   /**
    * The organization whose scripts are offered (#14310): a list pinned to an
    * organization other than the switcher's (an organization record) runs
-   * scripts on that organization's devices. Absent = the switcher's scope.
+   * scripts on that organization's devices. Null: a list over every
+   * organization, whatever the switcher names. Absent = the switcher's scope.
    */
-  orgId?: string;
+  orgId?: string | null;
 };
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
@@ -89,6 +93,7 @@ export default function ScriptPickerModal({
   onClose,
   onSelect,
   deviceHostname,
+  deviceCount,
   deviceOs,
   deviceId,
   helperLifecycleMode,
@@ -189,7 +194,13 @@ export default function ScriptPickerModal({
 
       // #3301 — walk every page; a bare request returned only the first 50, so
       // a script past that could not be picked to run on a device.
-      const { data: scriptList } = await fetchAllScripts({ includeSystem: true, ...(orgId ? { orgId } : {}) });
+      const { data: scriptList } = await fetchAllScripts({
+        includeSystem: true,
+        ...(orgId ? { orgId } : {}),
+        ...(orgId === null
+          ? { fetcher: (url, init) => fetchWithAuth(url, { ...init, skipOrgIdInjection: true }) }
+          : {}),
+      });
       if (seq !== readSeq.current) return;
 
       // Transform scripts
@@ -331,9 +342,11 @@ export default function ScriptPickerModal({
           <div className="flex items-center justify-between border-b px-6 py-4">
             <div>
               <h2 className="text-lg font-semibold">{t('scriptPickerModal.title')}</h2>
-              {deviceHostname && (
+              {(deviceHostname || deviceCount) && (
                 <p className="text-sm text-muted-foreground">
-                  {t('scriptPickerModal.runOnDevice', { hostname: deviceHostname })}
+                  {deviceHostname
+                    ? t('scriptPickerModal.runOnDevice', { hostname: deviceHostname })
+                    : t('scriptPickerModal.runOnDevices', { count: deviceCount })}
                 </p>
               )}
             </div>

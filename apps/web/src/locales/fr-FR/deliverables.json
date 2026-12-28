@@ -202,9 +202,20 @@
       "addItem": "Ajouter un livrable",
       "apply": "Appliquer l'ensemble de modèles",
       "edit": "Modifier",
+      "editSet": "Modifier l’ensemble de modèles",
       "delete": "Supprimer",
       "save": "Enregistrer",
       "cancel": "Annuler"
+    },
+    "deleteSet": {
+      "title": "Supprimer « {{name}} » ?",
+      "message_one": "L’ensemble de modèles et son {{count}} livrable sont supprimés. Les livrables que les organisations ont déjà ne changent pas.",
+      "message_other": "L’ensemble de modèles et ses {{count}} livrables sont supprimés. Les livrables que les organisations ont déjà ne changent pas."
+    },
+    "removeItem": {
+      "title": "Retirer « {{name}} » ?",
+      "message": "Il est retiré de l’ensemble de modèles « {{set}} » avec ses paramètres et ses instructions. Les livrables que les organisations ont déjà ne changent pas.",
+      "confirm": "Retirer le livrable"
     },
     "form": {
       "name": "Nom de l'ensemble",
@@ -213,7 +224,6 @@
       "cadence": "Fréquence",
       "leadDays": "Ouvrir ce nombre de jours avant l'échéance",
       "graceDays": "Marquer comme manqué ce nombre de jours après l'échéance",
-      "artifactRequired": "Justificatif requis",
       "completionMode": "Achèvement",
       "autoEvidenceReportType": "Type de rapport de justificatif"
     },
@@ -244,6 +254,7 @@
       "collision": "Ces livrables existent déjà sur la cible : {{names}}",
       "duplicateSetName": "Un ensemble de modèles portant ce nom existe déjà.",
       "duplicateItemName": "Un élément portant ce nom existe déjà dans l'ensemble.",
+      "daysRange": "Saisissez un nombre entier de jours de 0 à 365.",
       "partnerWideDenied": "La gestion des modèles valables pour tout le partenaire nécessite un accès complet à l'organisation partenaire.",
       "loadFailed": "Impossible de charger les ensembles de modèles.",
       "saveFailed": "Impossible d'enregistrer l'ensemble de modèles.",
