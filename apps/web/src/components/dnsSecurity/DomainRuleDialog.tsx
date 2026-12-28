@@ -113,6 +113,9 @@ export default function DomainRuleDialog({ request, onClose }: { request: Domain
           ) : (
             <fieldset className="space-y-2" disabled={saving}>
               <legend className="sr-only">{t('dnsSecurityDnsSecurityPoliciesTab.title')}</legend>
+              {already.length > 0 && (
+                <p className="text-sm">{t('dnsSecurityDnsSecurityEventsTab.rule.already', { policies: nameList(already) })}</p>
+              )}
               {choices.map(({ policy, change }, index) => (
                 <label key={`${change}-${policy.id}`} className="flex items-start gap-2 text-sm">
                   <input type="radio" name={group} className="mt-0.5" checked={index === chosen} onChange={() => setChosen(index)} />

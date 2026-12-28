@@ -210,6 +210,15 @@ describe('Allow or block a domain from its event', () => {
     expect(screen.queryByText(/no active blocklist/)).toBeNull();
   });
 
+  it('names the list that holds the domain already beside another one that could', async () => {
+    routes[POLICIES] = json({ data: [policy(), policy({ id: 'pol-2', name: 'Second', domains: [] })] });
+    routes[EVENTS] = json({ data: [event({ action: 'allowed' })], pagination: { total: 1, nextCursor: null } });
+    open('#events&action=allowed');
+    fireEvent.click(await screen.findByTestId('dns-event-rule-evt-1'));
+    expect(await screen.findByRole('radio', { name: /Second/ })).toBeChecked();
+    expect(screen.getByText(/already in “Block list”/)).toBeInTheDocument();
+  });
+
   it('blocks first by adding to a blocklist, and names the allowlist that still lets the domain through', async () => {
     routes[EVENTS] = json({ data: [event({ action: 'allowed', domain: 'seen.example' })], pagination: { total: 1 } });
     routes[POLICIES] = json({ data: [{ ...allowlist, domains: [{ domain: 'seen.example' }] }, policy()] });
