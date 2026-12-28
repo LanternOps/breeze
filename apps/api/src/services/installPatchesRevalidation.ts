@@ -221,9 +221,9 @@ async function requesterRefusal(
  * detail (at most 20). A hold released since queueing changes nothing: the
  * agent just skips less. Automatic holds count unless the command was built
  * with them switched off (`payload.followAutomaticHolds === false`, the ring's
- * `hold_failing_versions`). Ids named only in `patchIds` (CVE remediation,
- * which sends no held list) are installed by the agent unpinned, so any held
- * version of their package cancels. A resolver error throws, which holds the row.
+ * `hold_failing_versions`). Ids named only in `patchIds` (a CVE
+ * remediation queued before #14577, which sent no held list) are installed by the
+ * agent unpinned, so any held version of their package cancels. A resolver error throws, which holds the row.
  */
 async function heldVersionsRefusal(
   reader: CommandRevalidationReader,
@@ -255,8 +255,8 @@ async function heldVersionsRefusal(
     }
   }
 
-  // Ids named only in `patchIds`, with no held list at all: CVE remediation's payload
-  // (`{ patchIds, restorePoint? }`, #14577). The agent installs those on its legacy, unpinned path
+  // Ids named only in `patchIds`, with no held list at all: the payload of a CVE remediation
+  // queued before #14577 (`{ patchIds, restorePoint? }`; now it sends `patches` too). The agent installs those on its legacy, unpinned path
   // (whatever winget offers then) and cannot skip a held version it was never told about, so any
   // held version of the package cancels (security review on #14602).
   const bareIds = Array.isArray(payload.patchIds)

@@ -20,7 +20,13 @@ import {
   vulnerabilities,
   vulnerabilitySources,
 } from '../../db/schema';
+import { actionIntents } from '../../db/schema/actionIntents';
+import { releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
+import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
+import { approvalRoutes } from '../../routes/approvals';
 import { vulnerabilityRoutes } from '../../routes/vulnerabilities';
+import { computeEffectDigestOutcome } from '../../services/actionIntents/effectDigest';
+import { createActionIntent } from '../../services/actionIntents/intentService';
 import { createAccessToken } from '../../services/jwt';
 import { getTestDb } from './setup';
 import { setupTestEnvironment, type TestEnvironment } from './db-utils';
@@ -669,5 +675,93 @@ describe('POST /api/v1/vulnerabilities/remediate', () => {
       body: JSON.stringify({ deviceVulnerabilityIds: ['00000000-0000-0000-0000-000000000000'] }),
     });
     expect(res.status).toBe(401);
+  });
+});
+
+/**
+ * The AI approval of a remediation is pinned to what it showed (#14577): the run works
+ * out patches and approvals again, and an approval can wait for hours. Real intent,
+ * approve route, release worker and tool.
+ */
+describe('AI approval of a remediation', () => {
+  /** One device, one finding with an approved patch and one whose patch is not approved. */
+  async function seedTwoFindings() {
+    const first = await seedRemediableDeviceVuln({ cveId: 'CVE-2025-80001' });
+    const { env, orgId, deviceId } = first;
+    const waitingDvId = await seedDeviceVuln(orgId, deviceId, await seedVuln('CVE-2025-80002'));
+    const [waiting] = await getTestDb().insert(patches).values({
+      source: 'microsoft', externalId: uniq('KB'), title: 'Second security update', severity: 'critical',
+      cveIds: ['CVE-2025-80002'], supersededBy: null, releaseDate: '2026-06-01',
+    }).returning({ id: patches.id });
+    await getTestDb().insert(devicePatches).values({ deviceId, orgId, patchId: waiting!.id, status: 'pending' });
+    const approveWaiting = () => getTestDb().insert(patchApprovals).values({ partnerId: env.partner.id, patchId: waiting!.id, status: 'approved' });
+    return { env, orgId, deviceId, ids: [first.dvId, waitingDvId], approveWaiting };
+  }
+
+  /** Asks for the remediation, approves the card, lets `meanwhile` happen, then releases it. */
+  async function approveThenRelease(seed: Awaited<ReturnType<typeof seedTwoFindings>>, meanwhile: () => Promise<unknown>) {
+    const { env, orgId, deviceId, ids } = seed;
+    const auth: AuthContext = {
+      principal: { kind: 'user_session' },
+      user: { id: env.user.id, email: env.user.email, name: 'Test User', isPlatformAdmin: false },
+      token: {
+        sub: env.user.id, email: env.user.email, roleId: env.role.id, orgId, partnerId: env.partner.id,
+        scope: 'organization', type: 'access', mfa: true,
+      },
+      partnerId: env.partner.id, orgId, scope: 'organization', accessibleOrgIds: [orgId], ...buildOrgAccessClosures([orgId]),
+    };
+    const intent = await createActionIntent(auth, {
+      toolName: 'remediate_vulnerability', input: { deviceVulnerabilityIds: ids, deviceId }, source: 'chat',
+    });
+    const read = async () => (await getTestDb().select().from(actionIntents).where(eq(actionIntents.id, intent.id)))[0]!;
+    expect((await read()).effectDigest).toMatch(/^[0-9a-f]{64}$/);
+
+    const app = new Hono();
+    app.route('/approvals', approvalRoutes);
+    const approved = await app.request(`/approvals/${intent.requesterApprovalRequestId}/approve`, {
+      method: 'POST', headers: await mfaHeaders(env), body: '{}',
+    });
+    expect(approved.status).toBe(200);
+    await meanwhile();
+    await releaseApprovedIntent(intent.id);
+    const commands = await getTestDb().select({ payload: deviceCommands.payload }).from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'install_patches')));
+    return { released: await read(), commands };
+  }
+
+  runDb('a patch approved after the card was made stops the release, and nothing is queued', async () => {
+    const seed = await seedTwoFindings();
+    const { released, commands } = await approveThenRelease(seed, seed.approveWaiting);
+    expect(released).toMatchObject({ status: 'failed', errorCode: 'content_changed', executedAt: null });
+    expect(commands).toEqual([]);
+  });
+
+  runDb('without a change it installs what the card showed', async () => {
+    const { released, commands } = await approveThenRelease(await seedTwoFindings(), async () => {});
+    expect(released).toMatchObject({ status: 'completed', errorCode: null });
+    expect(commands).toHaveLength(1);
+  });
+
+  runDb('the pin covers the patch, the skip reason and the device, not the order or a new scan', async () => {
+    const seed = await seedTwoFindings();
+    const pin = (deviceVulnerabilityIds: unknown = seed.ids) => withSystemDbAccessContext(() =>
+      computeEffectDigestOutcome('remediate_vulnerability', { deviceVulnerabilityIds }, db));
+    const shown = await pin();
+    expect(shown.kind).toBe('pinned');
+    expect(await pin([...seed.ids].reverse())).toEqual(shown);
+    await getTestDb().update(devicePatches).set({ lastCheckedAt: new Date() }).where(eq(devicePatches.deviceId, seed.deviceId));
+    expect(await pin()).toEqual(shown);
+
+    // Another reason for the same skipped finding.
+    await getTestDb().update(deviceVulnerabilities).set({ status: 'patched' }).where(eq(deviceVulnerabilities.id, seed.ids[1]!));
+    const otherReason = await pin();
+    expect(otherReason).not.toEqual(shown);
+
+    // The patch of the first finding is not approved any more.
+    await getTestDb().delete(patchApprovals).where(eq(patchApprovals.partnerId, seed.env.partner.id));
+    expect(await pin()).not.toEqual(otherReason);
+
+    expect(await pin([])).toEqual({ kind: 'unresolved', reason: 'missing_arg' });
+    expect(await pin(['not-an-id'])).toEqual({ kind: 'unresolved', reason: 'missing_arg' });
   });
 });

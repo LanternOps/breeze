@@ -888,6 +888,21 @@ const EFFECT_DIGEST_RESOLVERS: Record<
     }));
   },
 
+  // remediate_vulnerability (Tier 3, SUPERVISED): the approver sees how many
+  // findings install and how many are skipped, and why. The run works that out
+  // again, so without a pin a patch approved in the meantime would install on
+  // devices the card had listed as skipped (#14577). Pins the device and patch
+  // of every install and every skip reason, from the same plan the run uses.
+  // As with manage_patches:install, not the version: a newer version of the
+  // same patch row is judged by the hold checks. System-scoped like that one.
+  remediate_vulnerability: async (args) => {
+    const ids = Array.isArray(args.deviceVulnerabilityIds) ? args.deviceVulnerabilityIds : [];
+    if (ids.length === 0 || !ids.every((id): id is string => typeof id === 'string' && UUID_RE.test(id))) return MISSING_ARG;
+    // Loaded here: this module is imported by every intent path.
+    const { remediationEffect } = await import('../vulnerabilityRemediation');
+    return material(JSON.stringify({ v: 1, findings: await remediationEffect(ids.map((id) => id.toLowerCase())) }));
+  },
+
   // manage_tickets:move_org — re-tenanting a ticket. Pins the ticket's
   // CURRENT org and status, deliberately NOT `tickets.updated_at`: a ticket's
   // updated_at bumps on every comment and SLA touch, so pinning it would
