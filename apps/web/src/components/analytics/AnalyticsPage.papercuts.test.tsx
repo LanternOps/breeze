@@ -133,9 +133,9 @@ describe('Analytics papercuts (#9650)', () => {
   it('shows the in-range sessions count, not the live remoteSessions count', async () => {
     routes['/metrics'] = { data: { sessions: 1, remoteSessions: 0 } };
     render(<AnalyticsPage />);
-    const label = await screen.findByText('Sessions in range');
+    await screen.findByText('Sessions in range');
     await waitFor(() => {
-      expect(label.closest('a')?.textContent).toMatch(/Sessions in range\s*1(?!\d)/);
+      expect(screen.getByTestId('analytics-tile-sessions').textContent).toMatch(/Sessions in range\s*1(?!\d)/);
     });
   });
 

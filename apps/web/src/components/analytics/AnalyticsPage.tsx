@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useHashState } from '@/lib/useHashState';
 import MaturityBadge from '@/components/shared/MaturityBadge';
@@ -38,7 +38,9 @@ import SLAComplianceCard, { type SlaExclusions } from './SLAComplianceCard';
 import SlaAgreementPicker, { type SlaAgreement } from './SlaAgreementPicker';
 import SLAEmptyState from './SLAEmptyState';
 import Sparkline from '../dashboard/Sparkline';
-import { metricHref } from '../dashboard/dashboardLinks';
+import { METRIC_LINK_CLASS } from '../dashboard/metricLinkClass';
+import { visibleMetricHref, type DashboardData, type MetricKey } from '../dashboard/dashboardLinks';
+import { utcWeekStart } from './weekBucket';
 import { AccessDenied, ErrorState, loadErrorFromThrown, LoadErrorState, MissingValue, type LoadError } from '../shared/states';
 import { fetchWithAuth } from '../../stores/auth';
 import { HttpError, throwIfNotOk } from '@/lib/httpError';
@@ -46,6 +48,7 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { cn, formatNumber } from '@/lib/utils';
 import { formatDate, formatTime } from '@/lib/dateTimeFormat';
 import { utcDateOnly } from '@/lib/dateOnly';
+import { useNavViewer } from '@/lib/navVisibility';
 import { formatPercent } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -89,6 +92,9 @@ type PerformancePoint = {
 type OsDistributionPoint = {
   name: string;
   value: number;
+  /** Absent when the answer names no type and version: such a row opens no list. */
+  osType?: string;
+  osVersion?: string;
 };
 
 type AlertSeverityKey = 'critical' | 'high' | 'medium' | 'low';
@@ -261,9 +267,14 @@ const normalizeOsDistribution = (raw: unknown): OsDistributionPoint[] => {
         const label = item.name ?? item.os ?? item.label ?? item.key;
         if (!label) return null;
         const value = pickNumber(item.value, item.count, item.total, item.percentage);
-        return { name: String(label), value };
+        const { osType, osVersion } = item;
+        return {
+          name: String(label),
+          value,
+          ...(typeof osType === 'string' && typeof osVersion === 'string' ? { osType, osVersion } : {})
+        };
       })
-      .filter((item): item is OsDistributionPoint => Boolean(item));
+      .filter((item): item is OsDistributionPoint => item !== null);
   }
 
   const distribution = isRecord(record.distribution)
@@ -448,18 +459,98 @@ const SEVERITY_TONES: Record<AlertSeverityKey, string> = {
   low: 'bg-info'
 };
 
+/** The registry's name of each severity's open alerts. */
+const SEVERITY_METRICS: Record<AlertSeverityKey, MetricKey> = {
+  critical: 'kpi.critical',
+  high: 'kpi.high',
+  medium: 'kpi.medium',
+  low: 'analytics.lowAlerts'
+};
+
 type KpiTile = {
   key: string;
   label: string;
   value: ReactNode;
   icon: LucideIcon;
   iconTone: string;
-  href?: string;
+  href?: string | null;
   change?: number;
   changeLabel?: string;
   sub?: string;
+  /** The list `sub` counts; a link beside the tile's own, never inside it. */
+  subHref?: string | null;
   subTone?: 'success' | 'warning' | 'destructive' | 'muted';
 };
+
+/**
+ * One figure of the strip. The tile is no link itself: the link on its value
+ * stretches over the whole tile, and the one on `sub` lies above it, so both
+ * open by mouse and by keyboard without one being inside the other.
+ */
+function KpiTileCard({ tile }: { tile: KpiTile }) {
+  const id = useId();
+  const testId = `analytics-tile-${tile.key}`;
+  const valueClass = 'text-2xl font-semibold tracking-tight';
+  const subClass = cn(
+    'truncate text-xs font-medium',
+    tile.subTone === 'success' && 'text-success',
+    tile.subTone === 'warning' && 'text-warning-strong',
+    tile.subTone === 'destructive' && 'text-destructive',
+    (!tile.subTone || tile.subTone === 'muted') && 'text-muted-foreground'
+  );
+  return (
+    <div
+      data-testid={testId}
+      className={cn(
+        'relative rounded-lg border bg-card px-4 py-3',
+        tile.href && 'transition-colors hover:border-primary/40 hover:bg-muted/30'
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span id={`${id}-label`} className="truncate text-xs font-medium text-muted-foreground">{tile.label}</span>
+        <tile.icon className={cn('h-4 w-4 shrink-0', tile.iconTone)} aria-hidden="true" />
+      </div>
+      <div className="mt-1 flex items-baseline gap-1.5">
+        {tile.href ? (
+          <a
+            id={`${id}-value`}
+            href={tile.href}
+            aria-labelledby={`${id}-label ${id}-value`}
+            data-testid={`${testId}-link`}
+            className={cn(
+              valueClass,
+              'after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring'
+            )}
+          >
+            {tile.value}
+          </a>
+        ) : (
+          <span className={valueClass}>{tile.value}</span>
+        )}
+        {tile.change !== undefined && (
+          <span
+            className={cn(
+              'inline-flex items-center gap-0.5 truncate text-xs font-medium',
+              tile.change >= 0 ? 'text-success' : 'text-destructive'
+            )}
+            title={tile.changeLabel}
+          >
+            {tile.change >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+            {formatPercent(Math.abs(tile.change) / 100, { maximumFractionDigits: 1 })}
+            {tile.changeLabel && <span className="text-muted-foreground">{tile.changeLabel}</span>}
+          </span>
+        )}
+        {tile.sub && (tile.subHref ? (
+          <a href={tile.subHref} data-testid={`${testId}-sub-link`} className={cn(METRIC_LINK_CLASS, subClass, 'relative z-10')}>
+            {tile.sub}
+          </a>
+        ) : (
+          <span className={subClass}>{tile.sub}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /** Slices beyond the top five collapse into one neutral "Other" segment. */
 const OS_PIE_SLICE_LIMIT = 5;
@@ -474,6 +565,12 @@ const toDateInputValue = (date: Date) => {
 export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   usePageHistory();
   const { t } = useTranslation(['reports', 'common']);
+  const viewer = useNavViewer();
+  /** The list a number counts, or null when there is none or the viewer cannot open it. */
+  const linkTo = useCallback(
+    (key: MetricKey, data?: DashboardData) => visibleMetricHref(key, viewer, data),
+    [viewer]
+  );
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Null until the address was read, so its range is the first one asked for.
   const [view, setView] = useHashState<AnalyticsView | null>(null, parseAnalyticsHash);
@@ -928,7 +1025,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(summaryMetrics.sessions),
         icon: Cast,
         iconTone: 'text-muted-foreground',
-        href: '/remote',
+        href: summaryMetrics.sessions === undefined ? null : '/remote',
         change: summaryMetrics.sessionsChange,
         changeLabel: summaryMetrics.sessionsChangeLabel
       },
@@ -938,8 +1035,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(totalDevices),
         icon: HardDrive,
         iconTone: 'text-muted-foreground',
-        href: metricHref('kpi.totalDevices') ?? undefined,
+        href: totalDevices === null ? null : linkTo('kpi.totalDevices'),
         sub: onlineDevices === null ? undefined : `${formatNumber(onlineDevices)} ${t('analytics.executiveSummary.online')}`,
+        subHref: onlineDevices === null ? null : linkTo('kpi.online'),
         subTone: 'success'
       },
       {
@@ -948,7 +1046,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(offlineDevices),
         icon: WifiOff,
         iconTone: offlineDevices ? 'text-warning-strong' : 'text-muted-foreground',
-        href: offlineDevices === null ? undefined : metricHref('fleet.legend.offline') ?? undefined
+        href: offlineDevices === null ? null : linkTo('fleet.legend.offline')
       },
       {
         key: 'critical',
@@ -956,18 +1054,19 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         value: figure(openCritical),
         icon: AlertTriangle,
         iconTone: openCritical ? 'text-destructive' : 'text-muted-foreground',
-        href: openCritical === undefined ? undefined : metricHref('kpi.critical') ?? undefined,
+        href: openCritical === undefined ? null : linkTo('kpi.critical'),
         sub: openHigh === undefined
           ? undefined
           : `${formatNumber(openHigh)} ${t('analytics.analyticsPage.alertSeverity.high')}`,
+        subHref: openHigh === undefined ? null : linkTo('kpi.high'),
         subTone: openHigh ? 'warning' : 'muted'
       }
     ];
-  }, [fleetSummary, summaryMetrics, openCritical, openHigh, t]);
+  }, [fleetSummary, summaryMetrics, openCritical, openHigh, linkTo, t]);
 
   // Top slices by share; the rest collapse into "Other" so the palette never
   // has to repeat a color to cover a long tail of OS builds.
-  const osChartData = useMemo(() => {
+  const osChartData = useMemo<OsDistributionPoint[]>(() => {
     if (osDistribution.length <= OS_PIE_SLICE_LIMIT) return osDistribution;
     const sorted = [...osDistribution].sort((a, b) => b.value - a.value);
     const top = sorted.slice(0, OS_PIE_SLICE_LIMIT);
@@ -1033,6 +1132,10 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       data={osChartData}
       nameKey="name"
       valueKey="value"
+      hrefOf={({ osType, osVersion }) => (typeof osType === 'string' && typeof osVersion === 'string'
+        ? linkTo('analytics.osVersion', { os: { osType, osVersion } })
+        : null)}
+      linkTestId="analytics-os-link"
       height={180}
       failure={failureOf('os')}
     />
@@ -1058,29 +1161,70 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         <>
           {alertTotal > 0 && (
             <div className="mb-4 flex h-2 gap-px overflow-hidden rounded-full bg-muted" aria-hidden="true">
-              {alertRows.filter(row => row.count > 0).map(row => (
-                <div
-                  key={row.severity}
-                  className={SEVERITY_TONES[row.severity]}
-                  style={{ width: `${(row.count / alertTotal) * 100}%` }}
-                />
-              ))}
+              {alertRows.filter(row => row.count > 0).map(row => {
+                const href = linkTo(SEVERITY_METRICS[row.severity]);
+                const segment = {
+                  className: SEVERITY_TONES[row.severity],
+                  style: { width: `${(row.count / alertTotal) * 100}%` }
+                };
+                // For the mouse only: the rows below are the links.
+                return href ? (
+                  <a key={row.severity} href={href} tabIndex={-1} data-testid={`analytics-severity-${row.severity}-segment`} {...segment} />
+                ) : (
+                  <div key={row.severity} {...segment} />
+                );
+              })}
             </div>
           )}
           <ul className="space-y-2.5 text-sm">
-            {alertRows.map(row => (
-              <li key={row.severity} className="flex items-center gap-2">
-                <span className={cn('h-2 w-2 shrink-0 rounded-full', SEVERITY_TONES[row.severity])} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                  {t(/* i18n-dynamic */ `analytics.analyticsPage.alertSeverity.${row.severity}`)}
-                </span>
-                <span className="font-medium tabular-nums">{formatNumber(row.count)}</span>
-              </li>
-            ))}
+            {alertRows.map(row => {
+              const href = linkTo(SEVERITY_METRICS[row.severity]);
+              const figure = (
+                <>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {t(/* i18n-dynamic */ `analytics.analyticsPage.alertSeverity.${row.severity}`)}
+                  </span>{' '}
+                  <span className="font-medium tabular-nums">{formatNumber(row.count)}</span>
+                </>
+              );
+              return (
+                <li key={row.severity} className="flex items-center gap-2">
+                  <span className={cn('h-2 w-2 shrink-0 rounded-full', SEVERITY_TONES[row.severity])} aria-hidden="true" />
+                  {href ? (
+                    <a
+                      href={href}
+                      data-testid={`analytics-severity-${row.severity}-link`}
+                      className={cn(METRIC_LINK_CLASS, 'flex min-w-0 flex-1 items-center gap-2')}
+                    >
+                      {figure}
+                    </a>
+                  ) : figure}
+                </li>
+              );
+            })}
           </ul>
         </>
       ))}
     </div>
+  );
+
+  const trendWeeks = fleetSummary.trendData.map(({ timestamp, value }) => {
+    const week = utcWeekStart(timestamp);
+    return {
+      value,
+      label: week
+        // In UTC, as the week is, so the day does not slip in another zone.
+        ? t('analytics.analyticsPage.trend.weekOf', { date: formatDate(week, { timeZone: 'UTC', month: 'short', day: 'numeric' }) })
+        : timestamp,
+      href: linkTo('analytics.weekEnrollments', { week })
+    };
+  });
+  const onlyWeek = trendWeeks.length === 1 ? trendWeeks[0]! : null;
+  const onlyWeekFigure = onlyWeek && (
+    <>
+      <span className="text-2xl font-semibold tabular-nums">{formatNumber(onlyWeek.value)}</span>{' '}
+      <span className="text-xs text-muted-foreground">{onlyWeek.label}</span>
+    </>
   );
 
   const trendCard = (
@@ -1089,36 +1233,27 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         <h3 className="text-sm font-semibold">{fleetSummary.trendLabel}</h3>
         <p className="text-xs text-muted-foreground">{t('analytics.executiveSummary.weeklyTrend')}</p>
       </div>
-      {failureOf('analytics') ?? (fleetSummary.trendData.length === 0 ? (
+      {failureOf('analytics') ?? (trendWeeks.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
           {t('analytics.chartWidget.noData')}
         </div>
-      ) : fleetSummary.trendData.length === 1 ? (
+      ) : onlyWeek ? (
         // A line needs two points; one week of data is still data (#9942).
         <div className="flex flex-1 flex-col justify-end gap-1" data-testid="analytics-trend-single-week">
-          <span className="text-2xl font-semibold tabular-nums">
-            {formatNumber(fleetSummary.trendData[0]!.value)}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t('analytics.analyticsPage.trend.weekOf', {
-              // Week buckets are UTC midnights (date_trunc('week') on the
-              // API); format in UTC so the label does not slip a day west.
-              date: formatDate(fleetSummary.trendData[0]!.timestamp, {
-                timeZone: 'UTC',
-                month: 'short',
-                day: 'numeric',
-                fallback: fleetSummary.trendData[0]!.timestamp
-              })
-            })}
-          </span>
+          {onlyWeek.href ? (
+            <a href={onlyWeek.href} data-testid="analytics-week-link" className={cn(METRIC_LINK_CLASS, 'flex flex-col gap-1')}>
+              {onlyWeekFigure}
+            </a>
+          ) : onlyWeekFigure}
         </div>
       ) : (
         <div className="flex flex-1 flex-col justify-end">
           <Sparkline
-            points={fleetSummary.trendData.map(point => ({ label: point.timestamp, value: point.value }))}
+            points={trendWeeks}
             color="hsl(var(--primary))"
             min={0}
-            max={Math.max(...fleetSummary.trendData.map(point => point.value), 1)}
+            max={Math.max(...trendWeeks.map(point => point.value), 1)}
+            linkTestId="analytics-week-link"
           />
         </div>
       ))}
@@ -1313,54 +1448,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-            {kpiTiles.map(tile => {
-              const TileTag: React.ElementType = tile.href ? 'a' : 'div';
-              return (
-              <TileTag
-                key={tile.key}
-                href={tile.href}
-                data-testid={`analytics-tile-${tile.key}`}
-                className={cn(
-                  'rounded-lg border bg-card px-4 py-3',
-                  tile.href && 'transition-colors hover:border-primary/40 hover:bg-muted/30'
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-medium text-muted-foreground">{tile.label}</span>
-                  <tile.icon className={cn('h-4 w-4 shrink-0', tile.iconTone)} aria-hidden="true" />
-                </div>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <span className="text-2xl font-semibold tracking-tight">{tile.value}</span>
-                  {tile.change !== undefined && (
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-0.5 truncate text-xs font-medium',
-                        tile.change >= 0 ? 'text-success' : 'text-destructive'
-                      )}
-                      title={tile.changeLabel}
-                    >
-                      {tile.change >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-                      {formatPercent(Math.abs(tile.change) / 100, { maximumFractionDigits: 1 })}
-                      {tile.changeLabel && <span className="text-muted-foreground">{tile.changeLabel}</span>}
-                    </span>
-                  )}
-                  {tile.sub && (
-                    <span
-                      className={cn(
-                        'truncate text-xs font-medium',
-                        tile.subTone === 'success' && 'text-success',
-                        tile.subTone === 'warning' && 'text-warning-strong',
-                        tile.subTone === 'destructive' && 'text-destructive',
-                        (!tile.subTone || tile.subTone === 'muted') && 'text-muted-foreground'
-                      )}
-                    >
-                      {tile.sub}
-                    </span>
-                  )}
-                </div>
-              </TileTag>
-              );
-            })}
+            {kpiTiles.map(tile => <KpiTileCard key={tile.key} tile={tile} />)}
           </div>
           <p className="text-xs text-muted-foreground" data-testid="analytics-tiles-now">
             {t('analytics.analyticsPage.tilesAsOfNow')}
