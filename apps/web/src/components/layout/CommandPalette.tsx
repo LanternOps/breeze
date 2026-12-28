@@ -654,7 +654,10 @@ export default function CommandPalette() {
       && hasPermission(permissions, 'devices', 'write')
   );
   // Hidden until the answer; a failed read leaves the page offered, as its tab is.
-  const mlFlags = useMlFeatureFlags(undefined, open && hasPermission(permissions, 'alerts', 'read'));
+  const mlFlags = useMlFeatureFlags(undefined, {
+    enabled: open && hasPermission(permissions, 'alerts', 'read'),
+    maxAgeMs: 60_000
+  });
   const alertCorrelationEnabled = mlFlags.loaded && !mlFlags.isDisabled('ml.alert_correlation.enabled');
   const gateCtx = useMemo<NavGateContext>(() => ({
     isPlatformAdmin,
