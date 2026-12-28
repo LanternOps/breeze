@@ -394,7 +394,10 @@ describe('DetectionRulesPage', () => {
     fireEvent.change(screen.getByTestId('rule-set-create-name'), { target: { value: 'My set' } });
     fireEvent.click(within(screen.getByTestId('rule-set-list-table')).getByRole('link', { name: 'MSP wide' }));
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
-    fireEvent.click(await screen.findByTestId('rule-set-back'));
+    await screen.findByTestId('rule-set-back');
+    // The form that was given up signs off after the set is drawn.
+    await settle();
+    fireEvent.click(screen.getByTestId('rule-set-back'));
     await screen.findByTestId('rule-set-list-table');
     expect(screen.queryByTestId('rule-set-create-form')).toBeNull();
   });
