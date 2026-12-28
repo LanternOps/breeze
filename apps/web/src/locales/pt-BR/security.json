@@ -1146,6 +1146,7 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Ativo",
+    "actions": "Ações",
     "category": "Categoria",
     "clear": "Limpar",
     "critical": "Crítica",
@@ -1154,8 +1155,11 @@
     "device": "Dispositivo",
     "loadFailed": "Não foi possível carregar as ameaças",
     "malware": "Malware",
+    "matchingFilters": "De acordo com os filtros",
     "next": "Próximo",
     "noThreatsFound": "Nenhuma ameaca encontrada.",
+    "notCountedForDevice": "Não contado para um único dispositivo",
+    "openThreat": "Abrir ameaça",
     "pageOfTotal": "Página {{page}} de {{totalPages}} ({{total}} no total)",
     "previous": "Anterior",
     "pup": "PUP",
@@ -1179,6 +1183,7 @@
     "removalSentCount_one": "Remoção enviada para {{count}} ameaça. Ela aguarda o dispositivo.",
     "removalSentCount_other": "Remoção enviada para {{count}} ameaças. Cada uma aguarda o seu dispositivo.",
     "requestFailed": "Não foi possível enviar a solicitação",
+    "requestFailedFor": "A solicitação para “{{name}}” falhou. Motivo: {{reason}}",
     "requestsFailed_one": "{{count}} solicitação falhou, e a ameaça continua selecionada. Motivo: {{reason}}",
     "requestsFailed_other": "{{count}} solicitações falharam, e as ameaças continuam selecionadas. Último motivo: {{reason}}"
   },

@@ -33,6 +33,9 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { writeHashKeys } from '../../lib/hashParams';
+import { DeviceMenuOnDemand } from "../devices/DeviceMenu";
+import { ActionMenu, type ActionMenuItem } from "../shared/ActionMenu";
+import { usePermissions } from "@/lib/permissions";
 import { DeviceCell } from '../shared/list';
 import { useListSelection } from '../shared/list/useListSelection';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
@@ -84,6 +87,10 @@ type Summary = { total: number; active: number; quarantined: number; critical: n
 const NO_THREATS: Threat[] = [];
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 const threatId = (threat: Threat) => threat.id;
+const MENU_TRIGGER =
+  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border bg-background transition hover:bg-muted pointer-coarse:h-11 pointer-coarse:w-11";
+/** `row`: asked from the menu of one threat, not for the ticked ones. */
+type Question = ThreatActionRequest & { row?: true };
 export default function VulnerabilitiesPage() {
   const { t } = useTranslation("security");
   const [readThreats, setThreats] = useState<Threat[]>(NO_THREATS);
@@ -139,7 +146,9 @@ export default function VulnerabilitiesPage() {
   });
   const ticked = selection.tickedRows();
   const { untickRows } = selection;
-  const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
+  const [question, setQuestion] = useState<Question | null>(null);
+  // What the routes that quarantine and remove ask for.
+  const canAct = usePermissions().can("devices", "execute");
   // A question about rows that are no longer the list's goes with them.
   useIsomorphicLayoutEffect(() => setQuestion(null), [listKey, refused]);
   const [sending, setSending] = useState(false);
@@ -244,7 +253,7 @@ export default function VulnerabilitiesPage() {
     });
   };
   // Sends exactly what the question named, whatever the list shows by now.
-  const handleBulkAction = async (action: ThreatAction, targets: ThreatTarget[]) => {
+  const handleBulkAction = async (action: ThreatAction, targets: ThreatTarget[], row?: true) => {
     setActionError(undefined);
     setSending(true);
     const doneIds = new Set<string>();
@@ -304,10 +313,16 @@ export default function VulnerabilitiesPage() {
         // NOT `setError`: the refetch below opens with `setError(undefined)`, so
         // the failure would be gone before it ever painted. (#2472)
         setActionError(
-          t("securityVulnerabilitiesPage.requestsFailed", {
-            count: failedCount,
-            reason: failureReason,
-          }),
+          // A threat of its own menu need not be selected.
+          row
+            ? t("securityVulnerabilitiesPage.requestFailedFor", {
+                name: targets[0]?.threatName ?? "",
+                reason: failureReason,
+              })
+            : t("securityVulnerabilitiesPage.requestsFailed", {
+                count: failedCount,
+                reason: failureReason,
+              }),
         );
       }
       void fetchDataRef.current(requestedPageRef.current);
@@ -329,7 +344,51 @@ export default function VulnerabilitiesPage() {
   const stat = (value: number | undefined) => (listIsCurrent && value !== undefined ? formatNumber(value) : "—");
   const variant = (value: number | undefined, tone: "danger" | "warning" | "success") =>
     listIsCurrent && value !== undefined ? tone : "default";
+  // What a number counts, once that is not every threat.
+  const detailOf = (value: number | undefined) =>
+    !filtered ? undefined
+      : listIsCurrent && value === undefined ? t("securityVulnerabilitiesPage.notCountedForDevice")
+        : t("securityVulnerabilitiesPage.matchingFilters");
   // Cell pieces shared by the desktop table and the mobile cards.
+  const renderDevice = (threat: Threat, className?: string) => {
+    const name = deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName);
+    return (
+      <div className="flex items-center gap-2">
+        <DeviceCell device={{ id: threat.deviceId, name, hostname: threat.deviceName }} showOrg={false} className={className} />
+        <DeviceMenuOnDemand
+          deviceId={threat.deviceId}
+          name={name}
+          testId={`threat-device-menu-${threat.id}`}
+          nameOrganization={currentOrgId === null}
+          // A device that is gone, or was acted on, can take its threats along.
+          onRead={(device, _asked, _before, acted) => { if (!device || acted) void fetchDataRef.current(requestedPageRef.current); }}
+        />
+      </div>
+    );
+  };
+  const renderMenu = (threat: Threat) => {
+    const reason = selection.selectableReason(threat)
+      ?? (sending || inFlight.has(threatRequestKey(threat.id)) ? t("threatActionDialog.threatInFlight") : null);
+    const item = (action: ThreatAction): ActionMenuItem => ({
+      id: action,
+      label: threatActionLabel(t, action),
+      description: reason ?? undefined,
+      disabled: reason !== null,
+      tone: action === "remove" ? "destructive" : "default",
+      onSelect: () => setQuestion({ action, targets: [{ ...threat, threatName: threat.name }], row: true }),
+    });
+    return (
+      <ActionMenu
+        label={t("common:list.row.menuLabel", { name: threat.name })}
+        testId={`threat-menu-${threat.id}`}
+        triggerClassName={MENU_TRIGGER}
+        items={[
+          { id: "open", label: t("securityVulnerabilitiesPage.openThreat"), href: threatHref(threat.id, window.location.hash) },
+          ...(canAct ? [item("quarantine"), item("remove")] : []),
+        ]}
+      />
+    );
+  };
   const renderName = (threat: Threat) => (
     <a
       href={threatHref(threat.id, window.location.hash)}
@@ -392,23 +451,27 @@ export default function VulnerabilitiesPage() {
           icon={AlertTriangle}
           label={t("securityVulnerabilitiesPage.total")}
           value={stat(pagination.total)}
+          detail={detailOf(pagination.total)}
         />
         <SecurityStatCard
           icon={Shield}
           label={t("securityVulnerabilitiesPage.critical")}
           value={stat(summary?.critical)}
+          detail={detailOf(summary?.critical)}
           variant={variant(summary?.critical, "danger")}
         />
         <SecurityStatCard
           icon={ShieldAlert}
           label={t("securityVulnerabilitiesPage.active")}
           value={stat(summary?.active)}
+          detail={detailOf(summary?.active)}
           variant={variant(summary?.active, "warning")}
         />
         <SecurityStatCard
           icon={ShieldCheck}
           label={t("securityVulnerabilitiesPage.quarantined")}
           value={stat(summary?.quarantined)}
+          detail={detailOf(summary?.quarantined)}
           variant={variant(summary?.quarantined, "success")}
         />
       </div>
@@ -483,7 +546,7 @@ export default function VulnerabilitiesPage() {
           testId="security-vulnerabilities-error"
         />
       ) : threats.length === 0 && (loading || !listIsCurrent) ? (
-        <LoadingState layout="rows" columns={7} testId="security-vulnerabilities-loading" />
+        <LoadingState layout="rows" columns={8} testId="security-vulnerabilities-loading" />
       ) : threats.length === 0 ? (
         filtered ? (
           <NoMatchState object={t('common:stateParts.objects.threats')} size="sm" onClearFilters={filterState.clearFilters} testId="security-vulnerabilities-no-match" />
@@ -538,6 +601,9 @@ export default function VulnerabilitiesPage() {
                 <th className="px-4 py-3">
                   {t("securityVulnerabilitiesPage.detected")}
                 </th>
+                <th className="sticky right-0 bg-muted px-4 py-3">
+                  <span className="sr-only">{t("securityVulnerabilitiesPage.actions")}</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -557,7 +623,7 @@ export default function VulnerabilitiesPage() {
                       />
                     </td>
                     <td className="px-4 py-3 text-sm font-medium">
-                      <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }} showOrg={false} />
+                      {renderDevice(threat)}
                     </td>
                     <td className="px-4 py-3 text-sm">{renderName(threat)}</td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
@@ -567,6 +633,9 @@ export default function VulnerabilitiesPage() {
                     <td className="px-4 py-3">{renderStatus(threat)}</td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {renderDetected(threat)}
+                    </td>
+                    <td className="sticky right-0 bg-card px-4 py-3 text-right">
+                      {renderMenu(threat)}
                     </td>
                   </tr>
                 ))}
@@ -600,13 +669,12 @@ export default function VulnerabilitiesPage() {
                       <span className="min-w-0 wrap-break-word text-sm font-semibold">
                         {renderName(threat)}
                       </span>
-                      {renderSeverity(threat)}
+                      <span className="flex shrink-0 items-center gap-2">
+                        {renderSeverity(threat)}
+                        {renderMenu(threat)}
+                      </span>
                     </div>
-                    <DeviceCell
-                      device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }}
-                      showOrg={false}
-                      className="mt-0.5 [&_span]:text-xs [&_span]:font-normal"
-                    />
+                    {renderDevice(threat, "mt-0.5 [&_span]:text-xs [&_span]:font-normal")}
                   </div>
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">
@@ -651,6 +719,7 @@ export default function VulnerabilitiesPage() {
             void handleBulkAction(
               question.action as ThreatAction,
               question.targets,
+              question.row,
             );
           }}
         />

@@ -1146,6 +1146,7 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Aktif",
+    "actions": "İşlemler",
     "category": "Kategori",
     "clear": "Temizle",
     "critical": "Kritik",
@@ -1154,8 +1155,11 @@
     "device": "Cihaz",
     "loadFailed": "Tehditler yüklenemedi",
     "malware": "Kötü amaçlı yazılım",
+    "matchingFilters": "Filtrelerle eşleşen",
     "next": "Sonraki",
     "noThreatsFound": "Tehdit bulunamadı.",
+    "notCountedForDevice": "Tek bir cihaz için sayılmaz",
+    "openThreat": "Tehdidi aç",
     "pageOfTotal": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
     "previous": "Önceki",
     "pup": "PUP",
@@ -1179,6 +1183,7 @@
     "removalSentCount_one": "{{count}} tehdit için kaldırma isteği gönderildi. Cihaz bekleniyor.",
     "removalSentCount_other": "{{count}} tehdit için kaldırma isteği gönderildi. Her biri kendi cihazını bekliyor.",
     "requestFailed": "İstek gönderilemedi",
+    "requestFailedFor": "“{{name}}” için istek başarısız oldu. Neden: {{reason}}",
     "requestsFailed_one": "{{count}} istek başarısız oldu ve tehdidi seçili kaldı. Neden: {{reason}}",
     "requestsFailed_other": "{{count}} istek başarısız oldu ve tehditleri seçili kaldı. Son neden: {{reason}}"
   },

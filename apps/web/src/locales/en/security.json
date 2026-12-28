@@ -1146,6 +1146,7 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Active",
+    "actions": "Actions",
     "category": "Category",
     "clear": "Clear",
     "critical": "Critical",
@@ -1154,8 +1155,11 @@
     "device": "Device",
     "loadFailed": "The threats could not be loaded",
     "malware": "Malware",
+    "matchingFilters": "Matching the filters",
     "next": "Next",
     "noThreatsFound": "No threats found.",
+    "notCountedForDevice": "Not counted for one device",
+    "openThreat": "Open threat",
     "pageOfTotal": "Page {{page}} of {{totalPages}} ({{total}} total)",
     "previous": "Previous",
     "pup": "PUP",
@@ -1179,6 +1183,7 @@
     "removalSentCount_one": "Removal sent for {{count}} threat. It waits for the device.",
     "removalSentCount_other": "Removal sent for {{count}} threats. Each waits for its device.",
     "requestFailed": "The request could not be sent",
+    "requestFailedFor": "The request for “{{name}}” failed. Reason: {{reason}}",
     "requestsFailed_one": "{{count}} request failed, and its threat stays selected. Reason: {{reason}}",
     "requestsFailed_other": "{{count}} requests failed, and their threats stay selected. Last reason: {{reason}}"
   },

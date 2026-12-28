@@ -1146,6 +1146,7 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Aktiv",
+    "actions": "Aktionen",
     "category": "Kategorie",
     "clear": "Filter zurücksetzen",
     "critical": "Kritisch",
@@ -1154,8 +1155,11 @@
     "device": "Gerät",
     "loadFailed": "Die Bedrohungen konnten nicht geladen werden",
     "malware": "Schadsoftware",
+    "matchingFilters": "Passend zu den Filtern",
     "next": "Als nächstes",
     "noThreatsFound": "Keine Bedrohungen gefunden.",
+    "notCountedForDevice": "Für ein einzelnes Gerät nicht gezählt",
+    "openThreat": "Bedrohung öffnen",
     "pageOfTotal": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
     "previous": "Zurück",
     "pup": "PUP",
@@ -1179,6 +1183,7 @@
     "removalSentCount_one": "Entfernung für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
     "removalSentCount_other": "Entfernung für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
     "requestFailed": "Die Anforderung konnte nicht gesendet werden",
+    "requestFailedFor": "Die Anforderung für „{{name}}“ ist fehlgeschlagen. Grund: {{reason}}",
     "requestsFailed_one": "{{count}} Anforderung ist fehlgeschlagen, die Bedrohung bleibt ausgewählt. Grund: {{reason}}",
     "requestsFailed_other": "{{count}} Anforderungen sind fehlgeschlagen, die Bedrohungen bleiben ausgewählt. Letzter Grund: {{reason}}"
   },

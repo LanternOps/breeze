@@ -1146,6 +1146,7 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Active",
+    "actions": "Actions",
     "category": "Catégorie",
     "clear": "Effacer la sélection",
     "critical": "Critique",
@@ -1154,8 +1155,11 @@
     "device": "Dispositif",
     "loadFailed": "Les menaces n'ont pas pu être chargées",
     "malware": "Logiciel malveillant",
+    "matchingFilters": "Selon les filtres",
     "next": "Suivant",
     "noThreatsFound": "Aucune menace trouvée.",
+    "notCountedForDevice": "Non compté pour un seul appareil",
+    "openThreat": "Ouvrir la menace",
     "pageOfTotal": "Page {{page}} de {{totalPages}} ({{total}} total)",
     "previous": "Précédent",
     "pup": "PUP",
@@ -1179,6 +1183,7 @@
     "removalSentCount_one": "Suppression envoyée pour {{count}} menace. Elle attend l'appareil.",
     "removalSentCount_other": "Suppression envoyée pour {{count}} menaces. Chacune attend son appareil.",
     "requestFailed": "La demande n'a pas pu être envoyée",
+    "requestFailedFor": "La demande pour « {{name}} » a échoué. Raison : {{reason}}",
     "requestsFailed_one": "{{count}} demande a échoué et sa menace reste sélectionnée. Raison : {{reason}}",
     "requestsFailed_other": "{{count}} demandes ont échoué et leurs menaces restent sélectionnées. Dernière raison : {{reason}}"
   },
