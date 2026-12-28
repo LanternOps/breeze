@@ -866,6 +866,7 @@
         "partial": "{{total}} öğenin ilk {{shown}} tanesi burada. Arama yalnızca bunlara bakar.",
         "shownOfAll": "{{total}} öğeden {{shown}} tanesi gösteriliyor. Tümünde aramak için yazın.",
         "shownOfMatches": "{{total}} eşleşmeden {{shown}} tanesi gösteriliyor.",
+        "caseAfterFirst": "Toplam {{total}} öğenin ilk {{shown}} tanesinden sonra arama büyük/küçük harfe duyarlıdır.",
         "listMoved": "Liste okunurken değişti. Bazı öğeler eksik olabilir.",
         "showMore": "Daha fazla göster"
       },

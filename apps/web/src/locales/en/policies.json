@@ -866,6 +866,7 @@
         "partial": "The first {{shown}} of {{total}} are here. The search looks only at these.",
         "shownOfAll": "Shows {{shown}} of {{total}}. Type to search all of them.",
         "shownOfMatches": "Shows {{shown}} of {{total}} matches.",
+        "caseAfterFirst": "After the first {{shown}} of {{total}}, the search tells upper from lower case.",
         "listMoved": "The list changed while it was read. Some entries may be missing.",
         "showMore": "Show more"
       },

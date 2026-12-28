@@ -866,6 +866,7 @@
         "partial": "Aqui estão os primeiros {{shown}} de {{total}}. A pesquisa abrange apenas estes.",
         "shownOfAll": "Mostra {{shown}} de {{total}}. Digite para pesquisar em todos.",
         "shownOfMatches": "Mostra {{shown}} de {{total}} correspondências.",
+        "caseAfterFirst": "Depois dos primeiros {{shown}} de {{total}}, a pesquisa diferencia maiúsculas de minúsculas.",
         "listMoved": "A lista mudou durante a leitura. Alguns itens podem estar faltando.",
         "showMore": "Mostrar mais"
       },

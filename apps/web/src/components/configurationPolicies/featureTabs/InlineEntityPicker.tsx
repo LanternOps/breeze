@@ -3,6 +3,7 @@ import { Search, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { formatNumber } from "@/lib/i18n/format";
 import { useFeatureDirty } from "./featureEditing";
 import MspTradeNote from "./MspTradeNote";
 import { usePickerRows, withParams } from "./usePickerRows";
@@ -379,6 +380,15 @@ export default function InlineEntityPicker({
               </div>
             )}
           </StateRegion>
+          {/* The list is longer than what is read of it: only the server looked at the rest. */}
+          {searchesPages && !loading && !readingOn && !base.error && base.more && (
+            <p data-testid="inline-entity-picker-case" className="border-t px-2 py-1.5 text-xs text-muted-foreground">
+              {i18n.t("policies:configurationPolicies.featureTabs.inlineEntityPicker.caseAfterFirst", {
+                shown: formatNumber(base.held),
+                total: formatNumber(base.total ?? 0),
+              })}
+            </p>
+          )}
           {!loading && !readingOn && !(askServer && baseUnread) && countKnown && list.partial && (
             <div className="flex items-center justify-between gap-2 border-t px-2 py-1.5 text-xs text-muted-foreground">
               <p data-testid="inline-entity-picker-partial">{partialText()}</p>

@@ -32,7 +32,12 @@ export const screen = new Proxy(whole, {
     if (kind === 'findAllBy') return (...args: unknown[]) => waitFor(() => some(args.slice(0, 2)), args[2] as object);
     if (kind === 'getBy') return (...args: unknown[]) => one(some(args));
     if (kind === 'getAllBy') return (...args: unknown[]) => some(args);
-    if (kind === 'queryBy') return (...args: unknown[]) => one(all(args));
-    return (...args: unknown[]) => all(args);
+    // Asked to show that something is absent: then it must be absent on the cards too.
+    const any = (args: unknown[]) => {
+      const found = all(args);
+      return found.length > 0 ? found : query(...args);
+    };
+    if (kind === 'queryBy') return (...args: unknown[]) => one(any(args));
+    return (...args: unknown[]) => any(args);
   },
 }) as Screen;

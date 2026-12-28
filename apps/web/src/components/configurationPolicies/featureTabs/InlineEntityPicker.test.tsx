@@ -538,4 +538,16 @@ describe('InlineEntityPicker with a server search that tells upper from lower ca
     expect(await screen.findByText('Zulu Cleanup')).toBeInTheDocument();
     expect(urls()).toContain('/scripts?limit=200&search=Zulu');
   }, 15_000);
+
+  it('says how far it searched without regard to case when the list is longer than that', async () => {
+    listRoute([...rowsOf(2400, 'Alpha'), far]);
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    expect(screen.queryByTestId('inline-entity-picker-case')).toBeNull();
+    type('zulu');
+    expect(await screen.findByTestId('inline-entity-picker-case', {}, { timeout: 10_000 })).toHaveTextContent(
+      'After the first 2,000 of 2,401, the search tells upper from lower case.',
+    );
+  }, 15_000);
 });
