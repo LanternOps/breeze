@@ -12,6 +12,7 @@ import { AI_OPERATOR_TASK_STATES, type AiOperatorTaskListItemDto, type AiOperato
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useHashParam } from '@/lib/useHashParam';
+import { LinkOrganizationNotice, OrganizationRefused, useOrganizationRefused } from '../aiAgents/LinkOrganization';
 import { OrganizationFilter, useOrganizationFilter } from '../aiAgents/OrganizationFilter';
 import { OrgNameLink } from '../aiAgents/OrgNameLink';
 import { EntityLink } from '../shared/EntityLink';
@@ -52,6 +53,8 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
   const [status, setStatus] = useState<'loading' | 'error' | 'ready'>('loading');
   /** A 4xx refusal's own text, shown without a Retry that cannot change it. */
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusalStatus, setRefusalStatus] = useState<number | null>(null);
+  const orgRefused = useOrganizationRefused(orgFilter, refusalStatus);
   const [moreStatus, setMoreStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   // When the shown rows were read, and whether an update failed since.
   const [readAt, setReadAt] = useState<string | null>(null);
@@ -80,6 +83,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
       if (mine !== seq.current) return;
       console.error('[operator-task-list] load failed', err);
       setRefusal(err instanceof WorkflowsLoadError && !err.retryable ? err.serverMessage ?? t('taskList.loadFailed') : null);
+      setRefusalStatus(err instanceof WorkflowsLoadError ? err.status : null);
       setStatus('error');
     }
   }, [stateFilter, orgFilter]);
@@ -151,6 +155,9 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
   const rows = () => {
     if (status === 'loading') {
       return <p data-testid="operator-task-list-loading" className="text-sm text-muted-foreground">{t('taskList.loading')}</p>;
+    }
+    if (status === 'error' && orgRefused) {
+      return <OrganizationRefused onClear={() => setOrgFilter('')} testId="operator-task-list-org-refused" />;
     }
     if (status === 'error') {
       return (
@@ -259,6 +266,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
         </FilterSelect>
         <OrganizationFilter value={orgFilter} onChange={setOrgFilter} className="w-full sm:w-56" testId="operator-task-list-org" />
       </div>
+      <LinkOrganizationNotice orgId={orgParam ?? ''} onStay={() => setOrgFilter('')} testId="operator-task-list-link-org" />
       {status === 'ready' && refreshFailed && readAt && (
         <ReadFailed
           variant="warning"

@@ -110,6 +110,19 @@ describe('OperatorWorkspace (MOUNT)', () => {
     expect(orgSwitchKeptHash()).toBeNull();
   });
 
+  it('with all organizations in view, lists the tasks of all, and the Library asks for one', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    try {
+      render(<OperatorWorkspace />);
+      await screen.findByTestId('operator-task-list-empty');
+      fireEvent.click(screen.getByTestId('operator-tab-library'));
+      expect(await screen.findByTestId('recipe-library-no-org')).toHaveTextContent('Select an organization to see which recipes it can run.');
+      expect(workflowCalls()).toBe(0);
+    } finally {
+      useOrgStore.setState({ allOrgs: false });
+    }
+  });
+
   it('the Astro page imports the workspace with an island directive', () => {
     const page = readFileSync(join(here, '../../pages/operator/index.astro'), 'utf8');
     expect(page).toContain("import OperatorWorkspace from '../../components/aiOperator/OperatorWorkspace'");

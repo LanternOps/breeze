@@ -4,6 +4,12 @@ import type { AiOperatorTaskListItemDto } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
+const applyOrgSwitchMock = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
+  applyOrgSwitch: applyOrgSwitchMock,
+}));
+
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import OperatorTaskList from './OperatorTaskList';
@@ -351,5 +357,68 @@ describe('OperatorTaskList organization filter', () => {
     await screen.findByTestId('operator-task-list-row-t1');
     expect(screen.queryByTestId('operator-task-list-org')).toBeNull();
     expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
+  });
+
+  it('a live update asks for the same organization', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      window.location.hash = '#org=org-2';
+      fetchMock.mockImplementation(async () => json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+      render(<OperatorTaskList />);
+      await screen.findByTestId('operator-task-list-row-t1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      const urls = fetchMock.mock.calls.map(([url]) => String(url));
+      expect(urls.length).toBeGreaterThan(1);
+      expect(new Set(urls)).toEqual(new Set(['/ai/operator/tasks?limit=25&orgId=org-2']));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that no task matches when the organization is the only filter', async () => {
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    expect(await screen.findByTestId('operator-task-list-no-match')).toBeInTheDocument();
+    expect(screen.queryByTestId('operator-task-list-empty')).toBeNull();
+  });
+
+  it.each([
+    ['one the person may not see', 'org-9', 403, { error: 'Access to this organization denied' }],
+    ['a malformed one', 'x', 400, { success: false, error: { name: 'ZodError' } }],
+  ])('says that the organization of the address cannot be shown, and clears it: %s', async (_case, org, status, body) => {
+    window.location.hash = `#state=waiting&org=${org}`;
+    fetchMock.mockResolvedValueOnce(json(body, status));
+    render(<OperatorTaskList />);
+    const refused = await screen.findByTestId('operator-task-list-org-refused');
+    expect(refused).toHaveTextContent('This organization cannot be shown.');
+    expect(refused).not.toHaveTextContent('Access to this organization denied');
+    expect(screen.queryByTestId('operator-task-list-error')).toBeNull();
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    fireEvent.click(within(refused).getByRole('button', { name: 'Show all organizations' }));
+    await screen.findByTestId('operator-task-list-row-t1');
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25&state=waiting');
+    expect(window.location.hash).toBe('#state=waiting');
+  });
+
+  it('a refusal that is not about the organization keeps its own message', async () => {
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ error: 'Permission denied' }, 403));
+    render(<OperatorTaskList />);
+    expect(await screen.findByTestId('operator-task-list-error')).toHaveTextContent('Permission denied');
+  });
+
+  it('says whose tasks are shown when the link is for another organization, and switches to that one', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false });
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const note = await screen.findByTestId('operator-task-list-link-org');
+    expect(note).toHaveTextContent('This link is for Zenith Dental, but Acme Corp is selected in the header. You see Acme Corp.');
+    fireEvent.click(within(note).getByRole('button', { name: 'Switch to Zenith Dental' }));
+    expect(applyOrgSwitchMock).toHaveBeenCalledWith('org-2', 'Switched to Zenith Dental');
+    fireEvent.click(within(note).getByRole('button', { name: 'Stay with Acme Corp' }));
+    expect(screen.queryByTestId('operator-task-list-link-org')).toBeNull();
+    expect(window.location.hash).toBe('');
   });
 });
