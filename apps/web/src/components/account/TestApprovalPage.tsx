@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ArrowLeft, BellRing, CheckCircle2, Loader2, ShieldAlert, Smartphone } from 'lucide-react';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
+import { ActionError, runAction } from '../../lib/runAction';
+import { PageHeader } from '../shared/PageHeader';
 import { useTranslation } from 'react-i18next';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -20,7 +22,8 @@ type TriggerState =
   | { kind: 'idle' }
   | { kind: 'sending' }
   | { kind: 'sent'; response: TriggerResponse }
-  | { kind: 'no-devices'; response: TriggerResponse }
+  | { kind: 'no-devices' }
+  | { kind: 'not-pushed' }
   | { kind: 'error'; message: string };
 
 export default function TestApprovalPage() {
@@ -31,33 +34,23 @@ export default function TestApprovalPage() {
   async function handleTrigger() {
     setState({ kind: 'sending' });
     try {
-      const res = await fetchWithAuth('/auth/me/test-approval', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({}),
+      const data = await runAction<TriggerResponse>({
+        request: () => fetchWithAuth('/auth/me/test-approval', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        }),
+        errorFallback: t('account.approval.errors.send'),
+        // Every outcome is said beside the button.
+        suppressErrorToast: () => true,
+        onUnauthorized: handleSessionExpired,
       });
-
-      if (!res.ok) {
-        let message = t('account.approval.errors.send');
-        try {
-          const data = (await res.json()) as { error?: string };
-          if (data?.error) message = data.error;
-        } catch {
-          // Non-JSON body — keep generic message.
-        }
-        setState({ kind: 'error', message });
-        return;
-      }
-
-      const data = (await res.json()) as TriggerResponse;
-      if (data.registeredDeviceCount === 0) {
-        setState({ kind: 'no-devices', response: data });
-        return;
-      }
-      setState({ kind: 'sent', response: data });
+      if (data.registeredDeviceCount === 0) setState({ kind: 'no-devices' });
+      else if (data.pushSentToDeviceCount === 0) setState({ kind: 'not-pushed' });
+      else setState({ kind: 'sent', response: data });
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('account.errors.network');
-      setState({ kind: 'error', message });
+      if (err instanceof ActionError && err.status === 401) setState({ kind: 'idle' });
+      else setState({ kind: 'error', message: err instanceof ActionError ? err.message : t('account.approval.errors.send') });
     }
   }
 
@@ -73,10 +66,7 @@ export default function TestApprovalPage() {
           <ArrowLeft className="h-4 w-4" />
           {t('account.backToSettings')}
         </a>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('account.approval.title')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t('account.approval.description')}
-        </p>
+        <PageHeader title={t('account.approval.title')} description={t('account.approval.description')} />
       </div>
 
       <section className="space-y-2 rounded-md border bg-muted/40 p-4 text-sm">
@@ -135,14 +125,14 @@ export default function TestApprovalPage() {
           </div>
         )}
 
-        {state.kind === 'no-devices' && (
+        {(state.kind === 'no-devices' || state.kind === 'not-pushed') && (
           <div
             role="status"
             className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
           >
             <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
             <p>
-              {t('account.approval.noDevices')}
+              {state.kind === 'no-devices' ? t('account.approval.noDevices') : t('account.approval.notPushed')}
             </p>
           </div>
         )}
