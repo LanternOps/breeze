@@ -55,7 +55,10 @@ describe('AccountDeletionPage', () => {
   });
 
   it('submits the request and shows what was received', async () => {
-    serve(null, () => answer(request, 201));
+    serve(null, () => {
+      serve(request);
+      return answer(request, 201);
+    });
     render(<AccountDeletionPage />);
     await fillAndSubmit();
     expect(await screen.findByText('Deletion request received')).toBeInTheDocument();

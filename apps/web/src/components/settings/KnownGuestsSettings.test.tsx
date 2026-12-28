@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth }));
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -25,7 +25,7 @@ function route(handlers: Record<string, () => Response>) {
 async function addGuest(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('MAC Address'), '11:22:33:44:55:66');
   await user.type(screen.getByLabelText('Label'), 'Visitor');
-  await user.click(screen.getByRole('button', { name: /add/i }));
+  await user.click(screen.getByRole('button', { name: /^add/i }));
 }
 
 beforeEach(() => { vi.clearAllMocks(); });
@@ -103,7 +103,7 @@ describe('KnownGuestsSettings (list kind; mutations via runAction)', () => {
     const user = userEvent.setup();
     await user.type(screen.getByLabelText('MAC Address'), 'nope');
     await user.type(screen.getByLabelText('Label'), 'Visitor');
-    await user.click(screen.getByRole('button', { name: /add/i }));
+    await user.click(screen.getByRole('button', { name: /^add/i }));
     expect(screen.getByText('Invalid MAC format (XX:XX:XX:XX:XX:XX)')).toBeTruthy();
     expect(fetchWithAuth.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
