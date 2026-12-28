@@ -36,7 +36,7 @@
 
 | test asked for | result | seen red by |
 |---|---|---|
-| Same-named machines on two hosts, sort, refresh, Start | added, whole address checked | the former code, where the host had no name to sort by. Finding the open machine by its name instead of its id breaks seven other tests of this group, but not this one |
+| Same-named machines on two hosts, sort, refresh, Start | added for each of the two machines, whole address checked | finding the open machine by its name instead of its id |
 | Body of a restore that was opened from a job | added | sending the id of the link |
 | Least disk of the instant boot | added, with the one of the full restore | a least size of 1 GB for both |
 | SLA form: question before closing | added for devices, groups, RPO, RTO, days of grace and both switches | leaving out each of the seven, one at a time |
@@ -71,12 +71,12 @@
 
 ## Checks
 
-- `vitest run src/components/backup`: 1724 passed
+- `vitest run src/components/backup`: 1725 passed
 - `vitest run src/lib/__tests__ src/lib/i18n src/locales` with the filter field labels, page history, palette entries and scroll tests: 2072 passed
 - API: `routes/backup/hyperv`, `ownOrgReadGate` and `offsetPaginationOrdering`: 145 passed
 - API contract tests (`vitest run contract`): 9684 passed, 3 skipped (before the last merge of `main`)
 - `eslint` on the backup pages: clean
-- `pnpm pre-pr` on the merged state: 62 of 63 checks passed. The API typecheck did not finish: the machine ran out of memory in its half for the test files. On their own, the API sources (`tsconfig.src.json`) and the changed test file typecheck without errors; the rest of the test files is left to CI
+- `pnpm pre-pr` on the merged state, before a last commit that changes one web test only (web typecheck, eslint and the backup tests run after it): 62 of 63 checks passed. The API typecheck did not finish: the machine ran out of memory in its half for the test files. On their own, the API sources (`tsconfig.src.json`) and the changed test file typecheck without errors; the rest of the test files is left to CI
 - `vitest run src/components/shared`: 1671 passed in round 1; no shared part changed since
 
 - Search in `apps/docs/src/content/docs/backup`: Hyper-V list, SLA list and profile deletion changed in `hyperv.mdx`, `sla.mdx`, `profiles.mdx`
