@@ -75,6 +75,16 @@ describe('ThemingSettings language fieldset', () => {
     expect(await screen.findByText('Preferências de tema salvas.')).toBeInTheDocument();
   });
 
+  it('says in German why the preferences could not be saved', async () => {
+    await real.applyLocale('de-DE');
+    mocks.saveUserPreferences.mockImplementation(async (_preferences, fallback) => { throw new Error(fallback); });
+    const user = userEvent.setup();
+    render(<ThemingSettings />);
+    await user.click(screen.getByText('Dunkel'));
+    expect(await screen.findByText(i18n.t('settings:themingSettings.failedToSaveThemingPreferences', { lng: 'de-DE' }))).toBeInTheDocument();
+    expect(screen.queryByText('Failed to save theming preferences')).toBeNull();
+  });
+
   it('shows an error toast instead of the success banner when the locale chunk fails to load', async () => {
     mocks.applyLocale.mockResolvedValueOnce({ locale: 'pt-BR', usedFallback: true });
 
