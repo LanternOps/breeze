@@ -450,7 +450,7 @@ async function scheduleRepeatSyncAll(): Promise<void> {
 
 export async function initializeBackupProviderSyncJob(): Promise<void> {
   backupProviderSyncWorker = createBackupProviderSyncWorker();
-  attachWorkerObservability(backupProviderSyncWorker, 'backupProviderSyncWorker');
+  attachWorkerObservability(backupProviderSyncWorker, 'backupProviderSyncWorker', { isRecordedElsewhere: isProviderReauthFailure });
   backupProviderSyncWorker.on('error', (error) => {
     console.error('[BackupProviderSync] Worker error:', error);
     captureException(error);
