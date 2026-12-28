@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -109,5 +109,54 @@ describe('AdminAuditPage words', () => {
     render(<AdminAuditPage />);
     fireEvent.click(await screen.findByTestId('admin-audit-admins-d1'));
     expect((await screen.findByText('ada')).closest('tr')).toHaveTextContent(/20\.0?6\.2026/);
+  });
+});
+
+describe('AdminAuditPage: the fleet and its filters', () => {
+  const row = { os: 'windows', adminAccounts: [], totalAdmins: 1, hasIssues: false, issueTypes: [], reported: true };
+  const summary = (totalDevices: number) => ({ totalDevices, devicesWithIssues: 1, notReported: 2, totalAdmins: 9, defaultAccounts: 1, weakPasswords: 0, staleAccounts: 1 });
+  const reads = () => vi.mocked(fetchWithAuth).mock.calls.map(([url]) => String(url)).filter((url) => url.includes('limit=50'));
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/security/admin-audit');
+    vi.mocked(fetchWithAuth).mockReset().mockImplementation(async (url) => {
+      const filtered = /issue=|search=|os=/.test(String(url));
+      return {
+        ok: true, status: 200, statusText: 'OK',
+        // As the server does: the summary is of the filtered devices.
+        json: async () => ({
+          data: [{ ...row, deviceId: 'd1', deviceName: 'pc-01' }], summary: summary(filtered ? 1 : 40),
+          pagination: { page: 1, limit: 50, total: filtered ? 1 : 40, totalPages: 1 },
+        }),
+      } as unknown as Response;
+    });
+  });
+
+  it('counts the whole fleet in the tiles, whatever the list is filtered by', async () => {
+    window.history.replaceState(null, '', '/security/admin-audit#issue=default_account');
+    render(<AdminAuditPage />);
+    await waitFor(() => expect(reads().at(-1)).toContain('issue=default_account'));
+    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-total')).toHaveTextContent('Total Devices40'));
+  });
+
+  it('says that the age of a password is not reported, never that no password is old', async () => {
+    render(<AdminAuditPage />);
+    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-old-passwords')).toHaveTextContent('Passwords older than 180 daysNot reported'));
+  });
+
+  it('keeps the search and the filters in the address, and starts them at page 1', async () => {
+    window.history.replaceState(null, '', '/security/admin-audit#os=linux&page=1');
+    render(<AdminAuditPage />);
+    await waitFor(() => expect(reads().at(-1)).toContain('os=linux'));
+    fireEvent.change(screen.getByTestId('admin-audit-search'), { target: { value: 'pc-0' } });
+    await waitFor(() => expect(reads().at(-1)).toMatch(/search=pc-0&os=linux/));
+    expect(window.location.hash).toBe('#os=linux&q=pc-0');
+  });
+
+  it('Not reported opens those devices', async () => {
+    window.history.replaceState(null, '', '/security/admin-audit#os=linux');
+    render(<AdminAuditPage />);
+    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-not-reported')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('admin-audit-stat-not-reported').closest('a')!);
+    await waitFor(() => expect(reads().at(-1)).toBe('/security/admin-audit?page=1&limit=50&issue=not_reported'));
   });
 });
