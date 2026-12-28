@@ -22,7 +22,8 @@ import {
 } from "@breeze/shared";
 import { applySilentArgsPrefill } from "@/lib/installerArgsPrefill";
 import { cn } from "@/lib/utils";
-import { showToast } from "../shared/Toast";
+import { ActionError, handleActionError, runAction } from "@/lib/runAction";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import { fetchWithAuth } from "../../stores/auth";
@@ -148,6 +149,22 @@ function toPercent(sentBytes: number, totalBytes: number): number {
   if (totalBytes <= 0) return 0;
   return Math.min(100, Math.max(0, Math.round((sentBytes / totalBytes) * 100)));
 }
+/**
+ * A failed upload always names its HTTP status: a body without a reason means
+ * the answer was not the API's (a proxy's 413/502/504 page), and the status is
+ * then the only hint (#2794). The uploader's own messages, e.g.
+ * upload_instance_mismatch, pass through as they are.
+ */
+async function withHttpStatus(response: Response): Promise<Response> {
+  if (response.ok || response.status === 401) return response;
+  const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  const detail = [body?.error, body?.message].find((text) => typeof text === "string")
+    ?? i18n.t("policies:software.softwareVersionManager.failedToUploadVersion");
+  const status = `HTTP ${response.status}`;
+  // The uploader names the status itself when the body had no reason of its own.
+  const error = String(detail).includes(status) ? detail : `${detail} (${status})`;
+  return new Response(JSON.stringify({ ...body, error }), { status: response.status });
+}
 /** A stored fileType is a bare string; narrow it to the selector's union so a
  *  value the server no longer recognizes falls back to "" (infer) rather than
  *  pinning the form to a bogus type. */
@@ -205,6 +222,10 @@ interface SoftwareVersionManagerProps {
   builtinReadOnly?: boolean;
   /** The signed-in user may change software (`devices.write`). Without it the versions are shown, with nothing to change them. */
   canWrite?: boolean;
+  /** The signed-in user may deploy (`devices.execute`). The API asks for it to add a version and to change which one is the latest. */
+  canDeploy?: boolean;
+  /** Named in the question before the latest version changes. */
+  packageName?: string;
   /** Who owns the package (#11412). Partner-owned packages are written through
    *  the same upload routes, but only by a full-partner admin. */
   ownerScope?: "organization" | "partner";
@@ -222,6 +243,8 @@ export default function SoftwareVersionManager({
   embedded = false,
   builtinReadOnly = false,
   canWrite = true,
+  canDeploy = true,
+  packageName,
   ownerScope = "organization",
   canManagePartnerWide,
   integrationProvider,
@@ -229,8 +252,6 @@ export default function SoftwareVersionManager({
   useTranslation("policies");
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  // A refused change; why the versions could not be read is `loadError`.
-  const [error, setError] = useState<string>();
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const versionsReadSeq = useRef(0);
   // The package whose versions are in `versions`.
@@ -246,7 +267,14 @@ export default function SoftwareVersionManager({
   const [editingVersionId, setEditingVersionId] = useState<string>("");
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
   const [saving, setSaving] = useState(false);
-  const [promotingVersionId, setPromotingVersionId] = useState<string>("");
+  // The question keeps what it was opened for, also when the list is read again.
+  const [latestQuestion, setLatestQuestion] = useState<{
+    catalogId: string;
+    versionId: string;
+    version: string;
+    current: string;
+  } | null>(null);
+  const [promoting, setPromoting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [catalogId, setCatalogId] = useState(propCatalogId ?? "");
   const [customFields, setCustomFields] = useState<DeviceCustomField[]>([]);
@@ -270,7 +298,8 @@ export default function SoftwareVersionManager({
   }>({});
   const versionInputRef = useRef<HTMLInputElement>(null);
   const downloadUrlWrapRef = useRef<HTMLDivElement>(null);
-  const fetchVersions = useCallback(async () => {
+  // `quiet`: read again behind the list on screen, without the loading state.
+  const fetchVersions = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     const seq = ++versionsReadSeq.current;
     const isStale = () => seq !== versionsReadSeq.current;
     if (versionsOf.current !== propCatalogId) {
@@ -281,8 +310,7 @@ export default function SoftwareVersionManager({
       setSelectedVersionId("");
     }
     try {
-      setLoading(true);
-      setError(undefined);
+      if (!quiet) setLoading(true);
       setLoadError(null);
       let resolvedCatalogId = propCatalogId ?? catalogId;
       if (!resolvedCatalogId) {
@@ -597,34 +625,36 @@ export default function SoftwareVersionManager({
     setIsFormOpen(true);
   };
 
-  const handlePromoteLatest = useCallback(
-    async (versionId: string) => {
-      if (!catalogId || versionId === latestId) return;
-      try {
-        setPromotingVersionId(versionId);
-        setError(undefined);
-        const response = await fetchWithAuth(
-          `/software/catalog/${catalogId}/versions/${versionId}/promote`,
-          {
-            method: "POST",
-          },
-        );
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          throw new Error(errData.error ?? "Failed to promote version");
-        }
-        await fetchVersions();
-      } catch (err) {
-        console.error("Failed to promote version:", err);
-        setError(
-          err instanceof Error ? err.message : "Failed to promote version",
-        );
-      } finally {
-        setPromotingVersionId("");
-      }
-    },
-    [catalogId, fetchVersions, latestId],
-  );
+  const confirmLatest = async () => {
+    if (!latestQuestion || promoting) return;
+    const { catalogId: askedCatalogId, versionId, version } = latestQuestion;
+    const errorFallback = i18n.t(
+      "policies:software.softwareVersionManager.failedToSetLatest",
+    );
+    setPromoting(true);
+    try {
+      await runAction({
+        request: () =>
+          fetchWithAuth(
+            `/software/catalog/${askedCatalogId}/versions/${versionId}/promote`,
+            { method: "POST" },
+          ),
+        errorFallback,
+        successMessage: i18n.t(
+          "policies:software.softwareVersionManager.latestChanged",
+          { version },
+        ),
+      });
+      setLatestId(versionId);
+    } catch (err) {
+      handleActionError(err, errorFallback);
+    } finally {
+      setPromoting(false);
+      setLatestQuestion(null);
+    }
+    // Also after a refusal: the list may have changed under the question.
+    void fetchVersions({ quiet: true });
+  };
   // Navigating away mid-upload must not leave the chunk loop running against a
   // component that no longer exists.
   useEffect(
@@ -640,9 +670,59 @@ export default function SoftwareVersionManager({
    *  real failures, which is what we want: a timeout is not a cancel. */
   const wasUserCancelled = (controller: AbortController | null) =>
     controller !== null && controller.signal.aborted;
-  const reportSubmitError = (message: string) => {
-    setFormError(message);
-    showToast({ message, type: "error" });
+  /** Sends the form. Resolves to the saved version, or to null when the user
+   *  cancelled the upload. runAction toasts either way; the reason of a failure
+   *  also stands beside the submit button. */
+  const sendVersion = async (
+    request: () => Promise<Response>,
+    errorFallback: string,
+    successMessage: (saved: VersionEntry) => string,
+    controller: AbortController | null = null,
+  ): Promise<VersionEntry | null> => {
+    let uploadFailure: string | undefined;
+    try {
+      const saved = await runAction<VersionEntry | null>({
+        request: async () => {
+          try {
+            return await request();
+          } catch (err) {
+            // A cancel the user asked for is not a failure: an empty answer
+            // that says nothing.
+            if (wasUserCancelled(controller)) return new Response(null, { status: 204 });
+            if (controller && err instanceof Error) uploadFailure = err.message;
+            throw err;
+          }
+        },
+        errorFallback,
+        showRequestErrorDetail: controller !== null,
+        suppressErrorToast: () => wasUserCancelled(controller),
+        // A completion that lands after the cancel must not bring back the
+        // version the user abandoned.
+        parseSuccess: (data) => {
+          if (wasUserCancelled(controller)) return null;
+          const body = data as { data?: Record<string, unknown> } & Record<string, unknown>;
+          return normalizeVersion(body.data ?? body, versions.length);
+        },
+        successMessage: (entry) => (entry ? successMessage(entry) : ""),
+      });
+      // An older read still under way must not take the change back.
+      versionsReadSeq.current += 1;
+      setLoading(false);
+      return saved;
+    } catch (err) {
+      if (!wasUserCancelled(controller) && !(err instanceof ActionError && err.status === 401)) {
+        setFormError(uploadFailure ?? (err instanceof Error ? err.message : errorFallback));
+      }
+      handleActionError(err, errorFallback);
+      return null;
+    }
+  };
+  /** The added version is the latest one: the server makes it so. */
+  const showAddedVersion = (added: VersionEntry) => {
+    setVersions((prev) => [added, ...prev]);
+    setLatestId(added.id);
+    setSelectedVersionId(added.id);
+    resetForm();
   };
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -673,81 +753,66 @@ export default function SoftwareVersionManager({
     setFormError(undefined);
     // Edit mode: metadata PATCH — no file handling, empty string clears.
     if (editingVersionId) {
-      try {
-        setSaving(true);
-        setError(undefined);
-        const response = await fetchWithAuth(
-          `/software/catalog/${catalogId}/versions/${editingVersionId}`,
-          {
-            method: "PATCH",
-            body: JSON.stringify({
-              version: formState.version.trim(),
-              architecture: formState.architecture,
-              releaseNotes: formState.notes.trim() || null,
-              downloadUrl: formState.downloadUrl.trim() || null,
-              ...(argsHidden
-                ? {}
-                : { silentInstallArgs: formState.silentInstallArgs || null }),
-              silentUninstallArgs: formState.silentUninstallArgs || null,
-              supportedOs:
-                formState.supportedOs.length > 0 ? formState.supportedOs : null,
-              detectionRules:
-                formState.detectionRules.length > 0
-                  ? formState.detectionRules
-                  : null,
-              // Edit always sends the array — an empty one clears previously
-              // declared codes (mirrors detectionRules' null-clears semantics
-              // via an always-present value instead, per the API contract).
-              successExitCodes: successExitCodesResult.ok
-                ? successExitCodesResult.codes
-                : [],
-            }),
-          },
-        );
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          throw new Error(
-            typeof errData.error === "string"
-              ? errData.error
-              : i18n.t(
-                  "policies:software.softwareVersionManager.failedToUpdateVersion",
-                ),
-          );
-        }
-        const data = await response.json();
-        const updated = normalizeVersion(data.data ?? data, 0);
+      setSaving(true);
+      // runaction-exempt: sendVersion hands this request to runAction.
+      const updated = await sendVersion(
+        () =>
+          fetchWithAuth(
+            `/software/catalog/${catalogId}/versions/${editingVersionId}`,
+            {
+              method: "PATCH",
+              body: JSON.stringify({
+                version: formState.version.trim(),
+                architecture: formState.architecture,
+                releaseNotes: formState.notes.trim() || null,
+                downloadUrl: formState.downloadUrl.trim() || null,
+                ...(argsHidden
+                  ? {}
+                  : { silentInstallArgs: formState.silentInstallArgs || null }),
+                silentUninstallArgs: formState.silentUninstallArgs || null,
+                supportedOs:
+                  formState.supportedOs.length > 0 ? formState.supportedOs : null,
+                detectionRules:
+                  formState.detectionRules.length > 0
+                    ? formState.detectionRules
+                    : null,
+                // Edit always sends the array — an empty one clears previously
+                // declared codes (mirrors detectionRules' null-clears semantics
+                // via an always-present value instead, per the API contract).
+                successExitCodes: successExitCodesResult.ok
+                  ? successExitCodesResult.codes
+                  : [],
+              }),
+            },
+          ),
+        i18n.t("policies:software.softwareVersionManager.failedToUpdateVersion"),
+        ({ version }) =>
+          i18n.t("policies:software.softwareVersionManager.versionSaved", { version }),
+      );
+      setSaving(false);
+      if (updated) {
         setVersions((prev) =>
           prev.map((v) => (v.id === updated.id ? updated : v)),
         );
         resetForm();
-      } catch (err) {
-        console.error("Failed to update version:", err);
-        reportSubmitError(
-          err instanceof Error
-            ? err.message
-            : i18n.t("policies:software.softwareVersionManager.failedToUpdateVersion"),
-        );
-      } finally {
-        setSaving(false);
       }
       return;
     }
     // Only the file branch is abortable; the metadata-only POST is a single
-    // short request and keeps its previous behaviour exactly.
-    const controller = formState.file ? new AbortController() : null;
+    // short request.
+    const file = formState.file;
+    const controller = file ? new AbortController() : null;
     uploadAbortRef.current = controller;
-    try {
-      setSaving(true);
-      setUploadProgress(0);
-      if (formState.file) {
-        // Chunked upload (#2951): each chunk is its own short request with a
+    setSaving(true);
+    setUploadProgress(0);
+    // runaction-exempt: sendVersion below hands this request to runAction.
+    const request = file
+      ? // Chunked upload (#2951): each chunk is its own short request with a
         // fresh token, so a slow multi-hundred-MB upload can never outlive the
-        // access-token TTL. Progress is real bytes acknowledged by the server —
-        // the previous 10/90/100 placeholders made a 222MB transfer sit at
-        // "10%" for its entire duration, which users read as a stall.
-        const response = await uploadPackageVersion({
+        // access-token TTL. Progress is real bytes acknowledged by the server.
+        async () => withHttpStatus(await uploadPackageVersion({
           catalogId,
-          file: formState.file,
+          file,
           metadata: {
             version: formState.version.trim(),
             architecture: formState.architecture,
@@ -771,118 +836,46 @@ export default function SoftwareVersionManager({
           },
           onProgress: (sent, total) => setUploadProgress(toPercent(sent, total)),
           signal: controller?.signal,
+        }))
+      : () => fetchWithAuth(`/software/catalog/${catalogId}/versions`, {
+          method: "POST",
+          body: JSON.stringify({
+            version: formState.version.trim(),
+            releaseNotes: formState.notes || undefined,
+            architecture: formState.architecture,
+            silentInstallArgs: createArgs,
+            ...scriptsPayload,
+            silentUninstallArgs: formState.silentUninstallArgs || undefined,
+            downloadUrl: formState.downloadUrl || undefined,
+            // Omitted on "auto" so the server infers from the URL.
+            fileType: formState.fileType || undefined,
+            supportedOs:
+              formState.supportedOs.length > 0
+                ? formState.supportedOs
+                : undefined,
+            detectionRules:
+              formState.detectionRules.length > 0
+                ? formState.detectionRules
+                : undefined,
+            successExitCodes:
+              successExitCodesResult.ok && successExitCodesResult.codes.length > 0
+                ? successExitCodesResult.codes
+                : undefined,
+          }),
         });
-        // A completion that lands after the user cancelled must not resurrect
-        // the version they believe they abandoned. (The uploader rejects on
-        // abort, but a chunk loop that finished in the same tick as the click
-        // can still resolve.)
-        if (wasUserCancelled(controller)) return;
-        // A resolved promise is NOT success: the uploader resolves with the
-        // first unrecoverable failing Response so callers keep their own
-        // response.ok handling (including the #2794 status suffix below).
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          // Always show the status. Every API failure path returns a JSON body
-          // with an `error` key, so the bare fallback means the response was
-          // not JSON at all — a reverse-proxy 413/502/504 HTML page or a
-          // truncated connection. Including the status makes that case
-          // distinguishable from an API-level failure at a glance (#2794).
-          // `error` also carries the uploader's own terminal messages (e.g.
-          // upload_instance_mismatch, which names load-balancer session
-          // affinity as the fix) — pass it through verbatim, never replace it
-          // with a generic string, or a self-hoster loses the only actionable
-          // hint they get.
-          const detail =
-            typeof errData.error === "string"
-              ? errData.error
-              : typeof errData.message === "string"
-                ? errData.message
-                : "Failed to upload version";
-          // The uploader already names the HTTP status when the body had no
-          // reason of its own; don't print it twice.
-          throw new Error(
-            detail.includes(`HTTP ${response.status}`)
-              ? detail
-              : `${detail} (HTTP ${response.status})`,
-          );
-        }
-        const newVersionData = await response.json();
-        const newVersion = normalizeVersion(
-          newVersionData.data ?? newVersionData,
-          versions.length,
-        );
-        setVersions((prev) => [newVersion, ...prev]);
-        setLatestId(newVersion.id);
-        setSelectedVersionId(newVersion.id);
-      } else {
-        // JSON metadata-only path
-        const response = await fetchWithAuth(
-          `/software/catalog/${catalogId}/versions`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              version: formState.version.trim(),
-              releaseNotes: formState.notes || undefined,
-              architecture: formState.architecture,
-              silentInstallArgs: createArgs,
-              ...scriptsPayload,
-              silentUninstallArgs: formState.silentUninstallArgs || undefined,
-              downloadUrl: formState.downloadUrl || undefined,
-              // Omitted on "auto" so the server infers from the URL.
-              fileType: formState.fileType || undefined,
-              supportedOs:
-                formState.supportedOs.length > 0
-                  ? formState.supportedOs
-                  : undefined,
-              detectionRules:
-                formState.detectionRules.length > 0
-                  ? formState.detectionRules
-                  : undefined,
-              successExitCodes:
-                successExitCodesResult.ok && successExitCodesResult.codes.length > 0
-                  ? successExitCodesResult.codes
-                  : undefined,
-            }),
-          },
-        );
-        if (!response.ok) {
-          // Pass the server's refusal through (e.g. scripts need
-          // devices.execute, an install-spec issue) — same as the edit path.
-          const errData = await response.json().catch(() => ({}));
-          throw new Error(
-            typeof errData.error === "string"
-              ? errData.error
-              : i18n.t(
-                  "policies:software.softwareVersionManager.failedToCreateVersion",
-                ),
-          );
-        }
-        const newVersionData = await response.json();
-        const newVersion = normalizeVersion(
-          newVersionData.data ?? newVersionData,
-          versions.length,
-        );
-        setVersions((prev) => [newVersion, ...prev]);
-        setLatestId(newVersion.id);
-        setSelectedVersionId(newVersion.id);
-      }
-      resetForm();
-    } catch (err) {
-      // uploadPackageVersion REJECTS on abort. A cancel the user asked for is
-      // not a failure — exit quietly, leaving `versions` untouched and no
-      // scary red banner behind.
-      if (wasUserCancelled(controller)) return;
-      console.error("Failed to create version:", err);
-      reportSubmitError(
-        err instanceof Error
-            ? err.message
-            : i18n.t("policies:software.softwareVersionManager.failedToCreateVersion"),
-      );
-    } finally {
-      if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
-      setSaving(false);
-      setUploadProgress(0);
-    }
+    const added = await sendVersion(
+      request,
+      file
+        ? i18n.t("policies:software.softwareVersionManager.failedToUploadVersion")
+        : i18n.t("policies:software.softwareVersionManager.failedToCreateVersion"),
+      ({ version }) =>
+        i18n.t("policies:software.softwareVersionManager.versionAdded", { version }),
+      controller,
+    );
+    if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
+    setSaving(false);
+    setUploadProgress(0);
+    if (added) showAddedVersion(added);
   };
   const handleCancelForm = () => {
     // Aborting BEFORE closing matters: closing unmounts the progress bar, so
@@ -953,7 +946,7 @@ export default function SoftwareVersionManager({
               "policies:software.softwareVersionManager.builtinVersionsReadOnly",
             )}
           </p>
-        ) : canWrite && (
+        ) : canWrite && canDeploy && (
         <button
           type="button"
           disabled={saving}
@@ -970,12 +963,6 @@ export default function SoftwareVersionManager({
         </button>
         )}
       </div>
-
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
 
       {isFormOpen && (
         <form
@@ -1528,7 +1515,7 @@ export default function SoftwareVersionManager({
             <ReadFailed
               variant="warning"
               message={i18n.t("policies:software.softwareVersionManager.versionsStale")}
-              onRetry={fetchVersions}
+              onRetry={() => void fetchVersions()}
               testId="software-versions-stale"
             />
           </div>
@@ -1608,33 +1595,38 @@ export default function SoftwareVersionManager({
                       {entry.fileType ? entry.fileType.toUpperCase() : "—"}
                     </td>
                     <td className="px-4 py-3">
-                      {readOnly ? (
-                        entry.id === latestId && (
-                          <span className="text-xs font-medium text-muted-foreground">
-                            {i18n.t(
-                              "policies:software.softwareVersionManager.latest2",
-                            )}
-                          </span>
-                        )
-                      ) : (
-                      <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-                        <input
-                          type="checkbox"
-                          checked={entry.id === latestId}
-                          onChange={() => {
-                            void handlePromoteLatest(entry.id);
-                          }}
-                          disabled={promotingVersionId === entry.id || saving}
-                          className="h-4 w-4 rounded border"
-                        />
-                        {promotingVersionId === entry.id
-                          ? i18n.t(
-                              "policies:software.softwareVersionManager.saving",
-                            )
-                          : i18n.t(
-                              "policies:software.softwareVersionManager.setAsLatest",
-                            )}
-                      </label>
+                      {entry.id === latestId ? (
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {i18n.t(
+                            "policies:software.softwareVersionManager.latest2",
+                          )}
+                        </span>
+                      ) : !readOnly && canDeploy && (
+                        <button
+                          type="button"
+                          data-testid={`version-set-latest-${entry.id}`}
+                          disabled={saving || partnerWriteBlocked}
+                          title={
+                            partnerWriteBlocked
+                              ? i18n.t(
+                                  "policies:software.softwareVersionManager.partnerWideRequiresFullAccess",
+                                )
+                              : undefined
+                          }
+                          onClick={() =>
+                            setLatestQuestion({
+                              catalogId,
+                              versionId: entry.id,
+                              version: entry.version,
+                              current: latestVersion?.version ?? "",
+                            })
+                          }
+                          className="whitespace-nowrap text-sm font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                        >
+                          {i18n.t(
+                            "policies:software.softwareVersionManager.setAsLatest",
+                          )}
+                        </button>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -1755,6 +1747,27 @@ export default function SoftwareVersionManager({
             </div>
           </div>
         </div>
+      )}
+
+      {latestQuestion && (
+        <ConfirmDialog
+          open
+          variant="warning"
+          onClose={() => setLatestQuestion(null)}
+          onConfirm={() => void confirmLatest()}
+          isLoading={promoting}
+          title={i18n.t(
+            "policies:software.softwareVersionManager.setLatestQuestion",
+            { version: latestQuestion.version },
+          )}
+          message={i18n.t(
+            "policies:software.softwareVersionManager.setLatestMeaning",
+            { ...latestQuestion, name: packageName ?? latestQuestion.catalogId },
+          )}
+          confirmLabel={i18n.t("policies:software.softwareVersionManager.setAsLatest")}
+          confirmTestId="version-latest-confirm-submit"
+          dialogTestId="version-latest-confirm"
+        />
       )}
     </StateRegion>
   );

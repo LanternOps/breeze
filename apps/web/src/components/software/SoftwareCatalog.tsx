@@ -1187,6 +1187,8 @@ export default function SoftwareCatalog() {
                 embedded
                 builtinReadOnly={Boolean(selectedSoftware.builtinPackageKey)}
                 canWrite={canWrite}
+                canDeploy={canDeploy}
+                packageName={selectedSoftware.name}
                 ownerScope={selectedSoftware.orgId ? "organization" : "partner"}
                 canManagePartnerWide={canManagePartnerWide}
                 integrationProvider={selectedSoftware.integrationProvider}
