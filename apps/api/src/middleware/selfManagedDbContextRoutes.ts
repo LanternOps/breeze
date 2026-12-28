@@ -523,6 +523,9 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transaction one pooled connection would sit idle-in-transaction for the
   // whole batch (#1105). The handler reads nothing outside those transactions.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/bulk\/?$/ },
+  // #14784 row cancel: the device is told to stop only after the cancel has
+  // committed, and the answer says whether that reached it.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/[^/]+\/cancel\/?$/ },
   // On-demand MSSQL / Hyper-V backups. Each creates a backup_jobs row and
   // dispatches a backup write whose storage access is resolved at delivery,
   // on the delivery path's own connection: a helper that reports brokered
