@@ -1488,7 +1488,9 @@
       "correctsAction": "Corrige la entrada: {{action}}",
       "showCorrecting": "Mostrar la entrada que corrige",
       "showCorrected": "Mostrar la entrada corregida",
-      "loadFailed": "No se pudo cargar la otra entrada."
+      "loadFailed": "No se pudo cargar la otra entrada.",
+      "totalWithCorrected_one": "{{total}}, incluida {{count}} corregida",
+      "totalWithCorrected_other": "{{total}}, incluidas {{count}} corregidas"
     },
     "auditLogViewer": {
       "title": "Pista de auditoría",

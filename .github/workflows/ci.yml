@@ -546,7 +546,7 @@ jobs:
 
       # security-audit's base/head advisory comparison (W1, #10744).
       - name: Test dependency audit comparison
-        run: node --test --test-timeout=300000 .github/scripts/new-findings.test.mjs .github/scripts/security-audit-compare.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/new-findings.test.mjs .github/scripts/security-audit-compare.test.mjs .github/scripts/fixable-findings.test.mjs
         timeout-minutes: 10
 
       # The Windows viewer update bundle must be a STORED zip — the updater

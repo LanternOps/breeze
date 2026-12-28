@@ -12,6 +12,7 @@ import { useDeliveryResource } from './delivery/useDeliveryResource';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { navigateTo } from '@/lib/navigation';
+import { usePageHistory } from '@/lib/usePageHistory';
 import AccessDenied from '../shared/AccessDenied';
 import ReadFailed from '../shared/ReadFailed';
 import { ScopeBadge } from '../shared/ScopeBadge';
@@ -21,6 +22,8 @@ import { type LoadError } from '../shared/states/loadError';
 import '../../lib/i18n';
 export default function DeliveryPage() {
   const { t } = useTranslation('alerts');
+  // A link typed into the address is a step within this page: its own question about unsaved text is the only one.
+  usePageHistory();
   const { currentOrgId } = useOrgStore();
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const suffix = currentOrgId ? `&orgId=${encodeURIComponent(currentOrgId)}` : '';

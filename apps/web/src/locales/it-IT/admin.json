@@ -1488,7 +1488,9 @@
       "correctsAction": "Corregge la voce: {{action}}",
       "showCorrecting": "Mostra la voce di correzione",
       "showCorrected": "Mostra la voce corretta",
-      "loadFailed": "Impossibile caricare l’altra voce."
+      "loadFailed": "Impossibile caricare l’altra voce.",
+      "totalWithCorrected_one": "{{total}}, di cui {{count}} corretta",
+      "totalWithCorrected_other": "{{total}}, di cui {{count}} corrette"
     },
     "auditLogViewer": {
       "title": "Audit trail",

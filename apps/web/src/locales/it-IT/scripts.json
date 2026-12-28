@@ -596,16 +596,19 @@
       "exitCode": "Codice di uscita"
     },
     "empty": "Nessuna esecuzione trovata. Prova a modificare i filtri.",
+    "requested": "Richiesta {{time}}",
     "pageOnly": {
       "note": "Ricerca, periodo, ordinamento e “Interruzione” riguardano solo le {{count}} esecuzioni di questa pagina: {{shown}} mostrate. Gli altri stati vengono cercati in tutte le esecuzioni.",
       "empty": "Nessuna esecuzione in questa pagina corrisponde. Può essercene una nelle altre pagine."
     },
     "actions": {
       "viewDetails": "Visualizza dettagli",
+      "runAgainOn": "Esegui di nuovo su {{device}}",
       "stop": "Interrompi",
       "forceStop": "Interrompi immediatamente",
       "confirmStopTitle": "Interrompere questa esecuzione?",
-      "confirmStopMessage": "Breeze chiederà al dispositivo di interrompere {{script}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante."
+      "confirmStopMessage": "Breeze chiederà al dispositivo di interrompere {{script}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante.",
+      "confirmStopOnDevice": "Breeze chiederà al dispositivo di interrompere {{script}} su {{device}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante."
     },
     "errors": {
       "noLongerCancellable": "Questa esecuzione è già terminata e non può più essere interrotta.",
@@ -696,7 +699,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Impossibile recuperare lo script",
-      "generic": "Si è verificato un errore",
       "save": "Impossibile salvare lo script",
       "duplicate": "Impossibile duplicare lo script"
     },
@@ -709,9 +711,11 @@
       "backToScripts": "Torna agli script",
       "executionHistory": "Cronologia esecuzioni",
       "duplicate": "Duplica",
+      "run": "Esegui sui dispositivi",
       "create": "Crea script",
       "saveChanges": "Salva modifiche"
     },
+    "runUnsaved": "Salva le modifiche per eseguire lo script: l'esecuzione usa la versione salvata.",
     "breadcrumb": {
       "scripts": "Script",
       "new": "Nuovo script",
@@ -725,7 +729,9 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Seleziona almeno un dispositivo",
-      "executionFailed": "Esecuzione non riuscita"
+      "executionFailed": "Esecuzione non riuscita",
+      "sitesUnread": "Impossibile caricare i siti, quindi i dispositivi non possono essere filtrati per sito.",
+      "sitesForbidden": "Non hai accesso ai siti, quindi i dispositivi non possono essere filtrati per sito."
     },
     "title": "Esegui script",
     "fields": {
@@ -780,6 +786,11 @@
       "offlineFiltered_one": "Nessun dispositivo {{status}} corrisponde. {{count}} dispositivo compatibile è nascosto dal filtro di stato — mostra tutti i dispositivi per includerlo.",
       "offlineFiltered_other": "Nessun dispositivo {{status}} corrisponde. {{count}} dispositivi compatibili sono nascosti dal filtro di stato — mostra tutti i dispositivi per includerli.",
       "showAllDevices": "Mostra tutti i dispositivi"
+    },
+    "leftOut": {
+      "some": "Sono elencati solo i dispositivi con stato “{{status}}”.",
+      "counted_one": "Sono elencati solo i dispositivi con stato “{{status}}”. {{formatted}} altro dispositivo può eseguire questo script.",
+      "counted_other": "Sono elencati solo i dispositivi con stato “{{status}}”. Altri {{formatted}} dispositivi possono eseguire questo script."
     },
     "orSeparator": " oppure ",
     "progress": {
@@ -888,12 +899,12 @@
     "errors": {
       "fetchScript": "Impossibile recuperare lo script",
       "fetchExecutions": "Impossibile recuperare le esecuzioni",
+      "openRun": "Impossibile aprire l’esecuzione di questo link.",
       "execute": "Impossibile eseguire lo script"
     },
     "loading": "Caricamento esecuzioni...",
     "actions": {
       "backToScripts": "Torna agli script",
-      "backToScript": "Torna allo script",
       "runScript": "Esegui script"
     },
     "breadcrumb": {
@@ -961,6 +972,7 @@
       "source": "Origine",
       "fallbackValue": "Valore di riserva"
     },
+    "categoriesUnread": "Non è stato possibile caricare le categorie degli altri script, quindi sono disponibili solo quelle standard.",
     "placeholders": {
       "name": "Cancella file temporanei",
       "description": "Descrivi cosa fa questo script...",
@@ -1040,7 +1052,9 @@
       "insertTitle": "Inserisci una variabile",
       "empty": "Ancora nessuna variabile.",
       "secretUnavailable": "Segreto: collegalo tramite un parametro con origine \"Da una variabile segreta\".",
-      "unknown": "Non esiste alcuna variabile per {{keys}}: i dispositivi selezionati falliranno finché non la crei."
+      "unknown": "Non esiste alcuna variabile per {{keys}}: i dispositivi selezionati falliranno finché non la crei.",
+      "unread": "Non è stato possibile caricare le variabili, quindi quelle sconosciute nello script non vengono segnalate.",
+      "forbidden": "Non hai accesso alle variabili, quindi quelle sconosciute nello script non vengono segnalate."
     },
     "parameterSources": {
       "runtime": "Richiesto all’esecuzione",
@@ -1257,11 +1271,14 @@
       "deleteTryAgain": "Impossibile eliminare lo script. Riprova.",
       "alreadyInLibrary": "\"{{name}}\" è già nella tua libreria",
       "import": "Impossibile importare lo script",
-      "duplicate": "Impossibile duplicare lo script"
+      "duplicate": "Impossibile duplicare lo script",
+      "runLink": "Lo script di questo link non è nell’elenco, quindi non può essere eseguito da qui.",
+      "linkForbidden": "Non hai l'autorizzazione richiesta da questo link."
     },
     "toast": {
       "deleting": "Eliminazione di \"{{name}}\"...",
       "deleteCancelled": "Eliminazione script annullata",
+      "deleteTooLate": "Troppo tardi per annullare: “{{name}}” è già in fase di eliminazione",
       "deleted": "\"{{name}}\" eliminato"
     },
     "loading": "Caricamento script...",
@@ -1340,6 +1357,9 @@
     "exportLimit": "Puoi esportare fino a {{max}} script per bundle.",
     "importDoneTitle": "Importazione completata",
     "importDoneNothing": "Non è stato importato nulla",
+    "importDonePartly": "È stata importata solo una parte degli script. I motivi sono indicati sotto.",
+    "importDoneFailed": "Nessuno script è stato importato. I motivi sono indicati sotto.",
+    "importDoneSkipped": "Non è stato importato nulla: tutti gli script sono stati ignorati.",
     "importDoneOpen": "Apri script",
     "resultActionImported": "Importato",
     "resultActionRenamed": "Rinominato da {{name}}",
@@ -1360,6 +1380,7 @@
     "saveFirst": "Salva lo script una volta per abilitare le esecuzioni di prova.",
     "requiredParams": "Parametri obbligatori senza valori predefiniti ({{params}}) — usa invece la finestra Esegui script.",
     "offlineWarning": "Il dispositivo selezionato è offline — l'esecuzione attenderà la riconnessione.",
+    "sessionsUnread": "Non è stato possibile caricare le sessioni di questo dispositivo, quindi non è possibile sceglierne una.",
     "exitCode": "codice {{code}}",
     "viewHistory": "Vedi cronologia",
     "runAgain": "Esegui di nuovo",
@@ -1376,7 +1397,7 @@
     },
     "errors": {
       "execute": "Impossibile avviare l'esecuzione di prova",
-      "save": "Salvataggio non riuscito — correggi gli errori sopra e riprova.",
+      "save": "Salvataggio non riuscito: correggi quanto segnalato dal modulo e riprova.",
       "notStarted": "L'esecuzione non è stata avviata (il dispositivo potrebbe essere in manutenzione).",
       "pollDeadline": "Ancora nessun risultato — controlla la cronologia delle esecuzioni.",
       "pollFailed": "Impossibile leggere il risultato — l'esecuzione potrebbe essere stata eliminata o il tuo accesso è cambiato."
@@ -1406,6 +1427,8 @@
     "statusLabel": "Stato",
     "riskTierLabel": "Livello di rischio",
     "reviewSummaryLabel": "Riepilogo del revisore",
+    "savedScript": "Salvato nella libreria",
+    "openSavedScript": "Apri lo script",
     "noReview": "Per questo script non è registrata alcuna revisione IA.",
     "dangerousPatterns": "Modelli pericolosi trovati nello script",
     "scanHits": "Perché la scansione di sicurezza ha rifiutato lo script",

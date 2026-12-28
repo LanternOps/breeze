@@ -39,7 +39,9 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
   const editing = form.record;
   const drawer: DrawerState = localDrawer.kind === 'closed' && editing ? { kind: 'rule', rule: editing } : localDrawer;
   const [dirty, setDirty] = useState(false);
-  const closeDrawer = () => { setDrawer({ kind: 'closed' }); setDirty(false); form.close(); };
+  const [askingDiscard, setAskingDiscard] = useState(false);
+  const closeDrawer = () => { setAskingDiscard(false); setDrawer({ kind: 'closed' }); setDirty(false); form.close(); };
+  const requestClose = () => { if (dirty) setAskingDiscard(true); else closeDrawer(); };
   // Only the form that the address opened can lose its record to the address.
   const inAddress = localDrawer.kind === 'closed';
   const { setUnsaved } = form;
@@ -198,12 +200,13 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
           showOwnerScope={isPartnerScope}
           orgId={currentOrgId}
           channels={channels} policies={policies} saving={saving}
-          onSave={saveFromDrawer} onCancel={closeDrawer} onDirtyChange={handleDirtyChange}
+          onSave={saveFromDrawer} onCancel={requestClose} onDirtyChange={handleDirtyChange}
         />
       )}
       <DiscardQuestion
         title={t('deliveryPage.routing.discardTitle')} testId="routing-discard" unsaved={drawer.kind !== 'closed' && dirty}
-        open={form.left} onStay={form.stay} onDiscard={closeDrawer}
+        open={askingDiscard || form.left} onDiscard={closeDrawer}
+        onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
       />
       <ConfirmDialog
         confirmTestId="routing-delete-confirm" dialogTestId="routing-delete-dialog"

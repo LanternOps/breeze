@@ -532,12 +532,30 @@ describe('ConfigurationPoliciesPage empty state under the switcher org (W03d C4)
     window.location.hash = '';
   });
 
-  it('an org that only follows the switcher still reads as "no policies yet", not "adjust your search"', async () => {
+  it('an org that only follows the switcher is named, not called a search without results', async () => {
     orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }, { id: ORG_B, name: 'Org B' }] };
     routeFetch(() => page([], 0));
     render(<ConfigurationPoliciesPage />);
-    expect(await screen.findByText('xx:policies:configurationPolicies.configPolicyList.noPoliciesYet')).toBeInTheDocument();
+    expect(await screen.findByText('xx:policies:configurationPolicies.configPolicyList.noPolicyAppliesToOrg Org A')).toBeInTheDocument();
     expect(screen.queryByTestId('config-policies-no-match')).toBeNull();
+  });
+
+  it('the way to all policies reads the list for every organization', async () => {
+    orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }, { id: ORG_B, name: 'Org B' }] };
+    routeFetch((q) => (q.get('appliesToOrgId') ? page([], 0) : page(rows(2), 2)));
+    render(<ConfigurationPoliciesPage />);
+    await userEvent.setup().click(await screen.findByTestId('config-policies-empty-show-all'));
+    expect(await screen.findAllByTestId('config-policy-row')).toHaveLength(2);
+    expect(window.location.hash).toBe('#org=all');
+  });
+
+  it('all organizations without any policy says that there are none yet', async () => {
+    orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }, { id: ORG_B, name: 'Org B' }] };
+    window.location.hash = '#org=all';
+    routeFetch(() => page([], 0));
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByText('xx:policies:configurationPolicies.configPolicyList.noPoliciesYet')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policies-empty-show-all')).toBeNull();
   });
 
   it('an org the user chose in the filter is a filter', async () => {

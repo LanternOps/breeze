@@ -1,7 +1,9 @@
 // The three forms of the Delivery page: what may be saved, and what happens to unsaved text when the address moves.
 import '@/lib/i18n';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
@@ -144,6 +146,130 @@ describe('the address moves while a form holds unsaved text', () => {
     fireEvent.change(screen.getByTestId('delivery-preview-severity'), { target: { value: 'low' } });
     expect(window.location.hash).toBe('#preview/low/all/all');
     expect(window.history.length).toBe(steps);
+  });
+});
+
+describe('a link typed into the address of the open page, then Back', () => {
+  type HookWindow = typeof window & { __breezeSamePageHistory?: unknown };
+  let router: { loads: number; stop: () => void };
+  let browserAsks: number;
+  let ask: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    delete (window as HookWindow).__breezeSamePageHistory;
+    // Our own committed file: the script that every layout loads before the router.
+    // eslint-disable-next-line no-new-func -- executes the trusted file under test
+    new Function(readFileSync(join(process.cwd(), 'public/same-page-history.js'), 'utf8'))();
+    browserAsks = 0;
+    // As Astro's router: a step onto an entry with a state is a navigation, and one that is refused becomes a full load.
+    const onPop = (event: PopStateEvent) => {
+      if (!event.state) return;
+      router.loads += 1;
+      if (document.dispatchEvent(new Event('astro:before-preparation', { cancelable: true }))) return;
+      if (!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))) browserAsks += 1;
+    };
+    window.addEventListener('popstate', onPop);
+    router = { loads: 0, stop: () => window.removeEventListener('popstate', onPop) };
+    ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  });
+  afterEach(() => {
+    router.stop();
+    // The router's load is over; without it the next test starts in the middle of one.
+    document.dispatchEvent(new Event('astro:after-swap'));
+    delete (window as HookWindow).__breezeSamePageHistory;
+  });
+
+  const typeLinkAndText = async (hash: string, drawerId: string, name: string) => {
+    window.history.replaceState({ index: 1, scrollX: 0, scrollY: 0 }, '', '/alerts/delivery');
+    render(<DeliveryPage />);
+    await screen.findByTestId('routing-row-r-1');
+    await act(async () => { window.location.hash = hash; });
+    const drawer = await screen.findByTestId(drawerId);
+    fireEvent.change(within(drawer).getByDisplayValue(name), { target: { value: 'Typed' } });
+    await act(async () => {});
+  };
+
+  it.each([
+    ['channel', '#channel=ch-1', 'channel-drawer', 'Ops', 'channel-discard'],
+    ['rule', '#rule=r-1', 'routing-rule-drawer', 'Night shift', 'routing-discard'],
+    ['escalation policy', '#escalation=ep-1', 'escalation-policy-drawer', 'On-call', 'escalation-discard'],
+  ])('%s: one question; Cancel keeps the text, and Back is not trapped', async (_what, hash, drawerId, name, question) => {
+    await typeLinkAndText(hash, drawerId, name);
+    await act(async () => window.history.back());
+    const dialog = (await screen.findByTestId(`${question}-dialog`)).closest<HTMLElement>('[role="dialog"]')!;
+    expect(ask).not.toHaveBeenCalled();
+    expect(browserAsks).toBe(0);
+    expect(router.loads).toBe(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(window.location.hash).toBe(hash));
+    expect(screen.getByDisplayValue('Typed')).toBeInTheDocument();
+    // The next Back leaves the page: the question of the page, once, and yes lets it go.
+    ask.mockReturnValue(true);
+    window.history.replaceState({ index: 0, scrollX: 0, scrollY: 0 }, '', '/alerts');
+    await act(async () => { window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state })); });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(router.loads).toBe(1);
+    expect(browserAsks).toBe(0);
+  });
+
+  it('closes the form on the first Back once the person agrees', async () => {
+    await typeLinkAndText('#channel=ch-1', 'channel-drawer', 'Ops');
+    await act(async () => window.history.back());
+    fireEvent.click(await screen.findByTestId('channel-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('channel-drawer')).toBeNull());
+    expect(window.location.hash).toBe('');
+    expect(ask).not.toHaveBeenCalled();
+    expect(router.loads).toBe(0);
+  });
+});
+
+describe('a drawer with typed text is closed', () => {
+  const DRAWERS = [
+    ['a rule', 'rule=r-1', 'routing-rule-drawer', 'Night shift', 'routing-discard'],
+    ['an escalation policy', 'escalation=ep-1', 'escalation-policy-drawer', 'On-call', 'escalation-discard'],
+    ['a new rule', 'routing-add-rule', 'routing-rule-drawer', '', 'routing-discard'],
+    ['a new escalation policy', 'escalation-new', 'escalation-policy-drawer', '', 'escalation-discard'],
+    ['the "Everything else" row', 'routing-default-edit', 'routing-rule-drawer', null, 'routing-discard'],
+  ] as const;
+  const openDrawer = async (how: string, drawerId: string) => {
+    const link = how.includes('=');
+    window.history.replaceState(null, '', `/alerts/delivery${link ? `#${how}` : ''}`);
+    render(<DeliveryPage />);
+    if (!link) fireEvent.click(await screen.findByTestId(how));
+    return screen.findByTestId(drawerId);
+  };
+  const change = async (drawer: HTMLElement, name: string | null) => {
+    if (name === null) fireEvent.click(within(drawer).getByTestId('routing-rule-channel-ch-1'));
+    else fireEvent.change(within(drawer).getByTestId(/^(routing-rule|escalation)-name$/), { target: { value: 'Typed' } });
+    await act(async () => {});
+  };
+  const WAYS = {
+    Escape: (drawer: HTMLElement) => fireEvent.keyDown(drawer, { key: 'Escape' }),
+    Cancel: (drawer: HTMLElement, id: string) => fireEvent.click(within(drawer).getByTestId(`${id}-cancel`)),
+  };
+
+  it.each(DRAWERS.flatMap((row) => (['Escape', 'Cancel'] as const).map((way) => [way, ...row] as const)))(
+    '%s in %s asks once; Cancel keeps the text, agreeing closes', async (way, _what, how, drawerId, name, question) => {
+      const drawer = await openDrawer(how, drawerId);
+      await change(drawer, name);
+      WAYS[way](drawer, drawerId);
+      const dialog = (await screen.findByTestId(`${question}-dialog`)).closest<HTMLElement>('[role="dialog"]')!;
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId(`${question}-dialog`)).toBeNull());
+      if (name === null) expect(within(drawer).getByTestId('routing-rule-channel-ch-1')).toBeChecked();
+      else expect(within(drawer).getByDisplayValue('Typed')).toBeInTheDocument();
+      WAYS[way](drawer, drawerId);
+      fireEvent.click(await screen.findByTestId(`${question}-confirm`));
+      await waitFor(() => expect(screen.queryByTestId(drawerId)).toBeNull());
+      expect(screen.queryByTestId(`${question}-dialog`)).toBeNull();
+      expect(window.location.hash).toBe('');
+    });
+
+  it.each(DRAWERS)('%s: closes without a question when nothing was changed', async (_what, how, drawerId, _name, question) => {
+    const drawer = await openDrawer(how, drawerId);
+    await act(async () => {});
+    fireEvent.keyDown(drawer, { key: 'Escape' });
+    expect(screen.queryByTestId(drawerId)).toBeNull();
+    expect(screen.queryByTestId(`${question}-dialog`)).toBeNull();
   });
 });
 

@@ -895,7 +895,7 @@ describe('PrintersPage — Open Web UI', () => {
   it('puts the keyboard in the panel, and back on the button on Escape', async () => {
     wire(() => Promise.resolve(res({ data: ASSET })));
     await userEvent.click(await openButton());
-    expect(await screen.findByTestId('proxy-popover-bridge-select')).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveFocus());
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
     expect(await openButton()).toHaveFocus();
@@ -908,7 +908,7 @@ describe('PrintersPage — Open Web UI', () => {
     screen.getByTestId('printers-search').focus();
     await act(async () => answer(res({ data: ASSET })));
     await waitFor(() => expect(within(desktop().getByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-busy', 'false'));
-    expect(screen.getByTestId('printers-search')).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('printers-search')).toHaveFocus());
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
   });
 });

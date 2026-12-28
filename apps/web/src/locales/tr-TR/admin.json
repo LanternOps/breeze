@@ -1488,7 +1488,9 @@
       "correctsAction": "Düzelttiği kayıt: {{action}}",
       "showCorrecting": "Düzelten kaydı göster",
       "showCorrected": "Düzeltilen kaydı göster",
-      "loadFailed": "Diğer kayıt yüklenemedi."
+      "loadFailed": "Diğer kayıt yüklenemedi.",
+      "totalWithCorrected_one": "{{total}}, bunların {{count}} tanesi düzeltildi",
+      "totalWithCorrected_other": "{{total}}, bunların {{count}} tanesi düzeltildi"
     },
     "auditLogViewer": {
       "title": "Denetim İzi",

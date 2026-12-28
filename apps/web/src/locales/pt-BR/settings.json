@@ -1969,7 +1969,7 @@
     "disconnectMessage": "Os e-mails enviados para {{address}} deixam de virar tickets e as respostas não saem mais dessa caixa. Os tickets existentes permanecem. Para usá-la de novo, é preciso conectá-la novamente.",
     "title": "Caixa de correio de suporte do Microsoft 365",
     "description": "Conecte sua caixa de correio de suporte compartilhada para transformar e-mails de clientes em chamados e enviar respostas por ela. Nenhuma alteração de MX ou encaminhamento é necessária.",
-    "changeNeedsPartnerWide": "Testar novamente ou desconectar uma caixa de correio exige acesso total às organizações do parceiro.",
+    "changeNeedsPartnerWide": "Conectar, testar novamente, alterar ou desconectar uma caixa de correio exige acesso total às organizações do parceiro.",
     "status": {
       "pending_consent": "Consentimento pendente",
       "connected": "Conectada",
@@ -2007,6 +2007,7 @@
   "imapMailbox": {
     "title": "Caixas de correio IMAP",
     "description": "Verifique e salve uma caixa de suporte hospedada no seu próprio servidor. Esta versão não importa e-mails.",
+    "changeNeedsPartnerWide": "Adicionar, alterar ou desativar uma caixa de correio exige acesso total às organizações do parceiro.",
     "unavailable": "O operador do servidor desativou a configuração de IMAP.",
     "loadFailed": "Não foi possível carregar as caixas de correio IMAP.",
     "verified": "Conexão verificada",
@@ -2029,6 +2030,7 @@
   "gmailMailbox": {
     "title": "Caixa de suporte do Google Workspace",
     "description": "Conecte uma caixa de correio do Google Workspace para que os e-mails dos clientes virem tickets. É usada a delegação em todo o domínio, então não há alterações de MX ou encaminhamento nem redirecionamento OAuth.",
+    "changeNeedsPartnerWide": "Conectar, alterar ou desconectar uma caixa de correio exige acesso total às organizações do parceiro.",
     "connectHint": "A caixa de correio é lida com a conexão de conta de serviço do Google Workspace da organização selecionada, que passa a guardar a credencial. Para uma caixa do parceiro (como o seu próprio help@), escolha a organização cujo Workspace contém a caixa. Informe a caixa de suporte compartilhada para conectá-la.",
     "status": {
       "pending_consent": "Pendente",
@@ -9301,6 +9303,9 @@
       "description": "Cada novo ticket criado a partir de e-mails recebidos é atribuído a esta pessoa quando nenhuma regra de roteamento o atribui. Se ela não puder acessar a organização do ticket, ele fica sem responsável.",
       "label": "Responsável padrão",
       "unavailable": "Usuário indisponível",
+      "nameNotShown": "Uma pessoa está escolhida (nome não mostrado)",
+      "changeNeedsPartnerWide": "Alterar o responsável padrão exige acesso total às organizações do parceiro.",
+      "changeNeedsPermission": "Você não tem permissão para alterar o responsável padrão.",
       "saveFailed": "Não foi possível salvar o responsável de reserva. Tente novamente.",
       "saved": "Responsável de reserva salvo",
       "loadFailed": "Não foi possível carregar o responsável de reserva."
