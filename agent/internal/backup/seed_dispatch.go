@@ -643,6 +643,13 @@ func (c *seedCheckpoint) runFlight(ctx context.Context, part []fileDecision, mar
 		if endErr := c.crashes.end(); endErr != nil {
 			return endErr
 		}
+		// Only without the marker. Ending in between must not count as a crash
+		// on top of the stop.
+		if c.cut != nil {
+			if cutErr := c.countCutOff(); cutErr != nil {
+				log.Warn("Breeze could not note that the last try of a file was stopped. The file will be tried once more than usual.", "error", cutErr.Error())
+			}
+		}
 	}
 	if err == nil && len(keys) == 1 && (c.lastTries || keys[0] == c.lead) {
 		c.lead = ""

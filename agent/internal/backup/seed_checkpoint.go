@@ -85,6 +85,7 @@ type seedCheckpoint struct {
 	lead           string          // the file that was put off and now goes first
 	longest        time.Duration   // the most time a file got in any slice so far
 	lastStored     bool            // the latest upload was a last try and succeeded
+	cut            *backupFile     // the last try that the end of the whole run cut off
 	named          map[string]bool // files that ran out of time and are outstanding in this slice
 	whole          time.Duration   // the time of this closing part, 0 in any other
 	skips          int             // large files it had too little time for

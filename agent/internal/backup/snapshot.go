@@ -3319,12 +3319,17 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					}
 				}
 				if !s.done {
+					// The worker may need longer to end than the process has.
+					seed.cutOff(pending[head])
 					return errBackupStopped
 				}
 			}
 		}
 		out := s.outcome
 		if ctx.Err() != nil && (s.kind != slotUpload || out.writerStillActive != nil || out.endRun != nil || out.sourceGone != nil || out.stopped || out.err != nil) {
+			if s.kind == slotUpload && out.stopped {
+				seed.cutOff(pending[head])
+			}
 			return errBackupStopped
 		}
 		file := pending[head]

@@ -71,13 +71,40 @@ func (c *seedCheckpoint) missedTurn(file backupFile) (late bool, err error) {
 }
 
 // hadTurn counts the part for a file that was put off, once if the part runs
-// again: the file was tried, or the whole part was too short for it.
+// again: the file was tried, or the whole part was too short for it. A part
+// that is cut off keeps its number until it gets through, so each time counts.
 func (c *seedCheckpoint) hadTurn(r outstandingRecord) outstandingRecord {
-	if c.reconcile != nil && r.putOff() && r.WindowOrdinal != c.coverage.Ordinal {
+	if c.reconcile != nil && r.putOff() && (r.WindowOrdinal != c.coverage.Ordinal || c.cut != nil) {
 		r.Turns++
 	}
 	r.WindowOrdinal = c.coverage.Ordinal
 	return r
+}
+
+// cutOff is for an upload that ends because the whole run does: the service
+// stops, the computer goes down or the agent is gone. Nothing is published, so
+// settle never sees the file. A stop that was asked for goes there, and so does
+// a storage session that ended while the agent was still there.
+func (c *seedCheckpoint) cutOff(f backupFile) {
+	if c == nil || c.dispatch == nil || c.reconcile == nil || !c.dispatch.dedicated {
+		return
+	}
+	if c.lastTries || c.lead != "" && journalLookupKey(f) == c.lead {
+		c.cut = &f
+	}
+}
+
+// countCutOff puts such a try on disk. The process may have only seconds left.
+func (c *seedCheckpoint) countCutOff() error {
+	defer func() { c.cut = nil }()
+	if err := c.exhaustedAllowance(*c.cut, true); err != nil {
+		return err
+	}
+	if err := c.crashes.log.Sync(); err != nil {
+		return err
+	}
+	// As after any part, the file and the others take turns in going first.
+	return c.crashes.saveAdmission(c.dispatch.seedAdmission)
 }
 
 // wholeTooShort is for a file that not even the whole part is long enough for.
