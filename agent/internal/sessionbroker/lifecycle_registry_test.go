@@ -68,6 +68,7 @@ type fakeHelperProcess struct {
 	terminateCount int
 	closeCount     int
 	terminateExits bool
+	terminateErr   error
 	aliveErr       error
 }
 
@@ -113,8 +114,11 @@ func aliveNow(t *testing.T, p helperProcess) bool {
 func (p *fakeHelperProcess) Terminate() error {
 	p.mu.Lock()
 	p.terminateCount++
-	exits := p.terminateExits
+	exits, err := p.terminateExits, p.terminateErr
 	p.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	if exits {
 		p.markExited(1)
 	}

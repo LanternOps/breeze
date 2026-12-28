@@ -162,6 +162,20 @@ func (s *SpawnedHelper) Wait() (int, error) {
 	return int(exitCode), nil
 }
 
+// openHelperProcess opens a running helper this process did not spawn, to
+// terminate it and wait for its exit.
+func openHelperProcess(pid uint32) (helperProcess, error) {
+	handle, err := windows.OpenProcess(
+		windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE|windows.PROCESS_TERMINATE,
+		false,
+		pid,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("OpenProcess(%d): %w", pid, err)
+	}
+	return &SpawnedHelper{PID: pid, Handle: handle}, nil
+}
+
 func duplicateProcessHandle(handle windows.Handle) (windows.Handle, error) {
 	currentProcess, err := windows.GetCurrentProcess()
 	if err != nil {

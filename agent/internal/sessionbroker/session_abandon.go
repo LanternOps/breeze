@@ -30,9 +30,9 @@ import (
 func (s *Session) sendCommandAbandoningLateReply(id, cmdType string, payload any, timeout time.Duration) (*ipc.Envelope, error) {
 	ch := make(chan *ipc.Envelope, 1)
 	s.mu.Lock()
-	if s.closed {
+	if err := s.refusesWorkLocked(); err != nil {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("session closed")
+		return nil, err
 	}
 	if _, exists := s.pending[id]; exists {
 		s.mu.Unlock()

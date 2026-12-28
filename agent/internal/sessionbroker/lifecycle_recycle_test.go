@@ -79,7 +79,10 @@ type terminatingPeer struct {
 
 func (p terminatingPeer) Terminate() error {
 	err := p.fakeOwnedPeerProcess.Terminate()
-	if err == nil {
+	p.proc.mu.Lock()
+	exits := p.proc.terminateExits
+	p.proc.mu.Unlock()
+	if err == nil && exits {
 		p.proc.markExited(1)
 	}
 	return err

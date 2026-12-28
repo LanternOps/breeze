@@ -187,6 +187,9 @@ type HelperLifecycleManager struct {
 	recycles             map[HelperKey][]time.Time
 	recycling            map[HelperKey]bool
 	recycleRefusalLogged map[HelperKey]time.Time
+	// openHelper opens a helper this manager did not spawn, by PID, so its exit
+	// can be waited for. A field so tests can inject a process.
+	openHelper func(pid uint32) (helperProcess, error)
 
 	// pamHold is set while UAC interception is enabled; in on-demand mode it
 	// adds a SYSTEM helper for every signed-in session to the desired set (see
@@ -215,6 +218,8 @@ func newHelperLifecycleManager(broker *Broker, detector SessionDetector, scmCh <
 
 		leases: make(map[HelperKey]*helperLease),
 		kickCh: make(chan struct{}, 1),
+
+		openHelper: openHelperProcess,
 	}
 	if broker != nil {
 		m.observerRemove = broker.AddSessionLifecycleObserver(m.sessionAuthenticated, m.sessionClosed)
@@ -417,16 +422,18 @@ func (m *HelperLifecycleManager) publishDesired(desired map[HelperKey]bool) {
 	m.broker.UpdateDesiredHelperKeys(snapshot)
 }
 
-func (m *HelperLifecycleManager) spawnKey(key HelperKey) {
+// spawnKey starts a helper for key if one is wanted and nothing holds the slot.
+// It returns the PID of the helper it started, or 0.
+func (m *HelperLifecycleManager) spawnKey(key HelperKey) uint32 {
 	m.mu.Lock()
 	if m.stopping || !m.desired[key] {
 		m.mu.Unlock()
-		return
+		return 0
 	}
 	if !helperRoleSpawnable(key.Role) {
 		m.mu.Unlock()
 		log.Error("lifecycle: refusing to spawn helper for non-lifecycle role", "helperKey", key.String(), "role", key.Role)
-		return
+		return 0
 	}
 	// helperKeySpawnBlocked blocks not only on a live authenticated owner but
 	// also on a bounded post-kill retention window, so a scheduled helper that
@@ -434,43 +441,51 @@ func (m *HelperLifecycleManager) spawnKey(key HelperKey) {
 	// while its PID is still alive (#2530).
 	if m.broker != nil && m.broker.helperKeySpawnBlocked(key) {
 		m.mu.Unlock()
-		return
+		return 0
 	}
 	generation, reserved := m.registry.reserve(key, time.Now())
 	m.mu.Unlock()
 	if !reserved {
-		return
+		return 0
 	}
 	process, err := m.spawner.Spawn(key)
 	if err != nil {
 		m.registry.noteSpawnFailure(key, generation)
 		log.Warn("lifecycle: failed to spawn helper", "helperKey", key.String(), "error", err.Error())
-		return
+		return 0
 	}
 	mode := string(key.Role) + "-helper"
 	entry, attached := m.registry.attachReserved(key, generation, process, mode)
 	if !attached {
 		_ = process.Terminate()
 		go m.watchDetachedProcess(key, generation, process)
-		return
+		return 0
 	}
 	go m.watchProcess(entry)
 	if m.broker != nil {
 		if ownerPID, owned := m.broker.helperKeyOwnerPID(key); owned && ownerPID != process.ProcessID() {
 			m.stopTrackedKey(key)
-			return
+			return 0
 		}
 	}
 	log.Info("proactively spawned helper in session", "helperKey", key.String(), "pid", process.ProcessID())
+	return process.ProcessID()
 }
 
 func (m *HelperLifecycleManager) watchProcess(entry *trackedHelper) {
 	exitCode, err := entry.process.Wait()
+	// The exit of a process that was terminated to be replaced starts another
+	// helper, so a failed wait must not pass for one.
+	for err != nil && m.registry.isTerminated(entry) && !waitDone(m.stopCh, terminatedWaitRetry) {
+		exitCode, err = entry.process.Wait()
+	}
 	if err != nil {
 		log.Warn("lifecycle: wait on helper process failed", "helperKey", entry.key.String(), "pid", entry.process.ProcessID(), "error", err.Error())
 	}
 	_ = entry.process.Close()
-	m.registry.noteExit(entry.key, entry.generation, exitCode)
+	if m.registry.noteExit(entry.key, entry.generation, exitCode) {
+		_ = m.startReplacement(entry)
+	}
 }
 
 func (m *HelperLifecycleManager) watchDetachedProcess(key HelperKey, generation uint64, process helperProcess) {

@@ -815,6 +815,16 @@ func (b *Broker) retainHelperKeyOwnership(key HelperKey, pid int) {
 		"helperKey", key.String(), "pid", pid, "retainUntil", deadline.Format(time.RFC3339))
 }
 
+// releaseHelperKeyRetention drops key's retention for pid, once the caller has
+// seen that process end.
+func (b *Broker) releaseHelperKeyRetention(key HelperKey, pid uint32) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if entry, ok := b.helperKeyRetention[key]; ok && entry.pid == pid {
+		delete(b.helperKeyRetention, key)
+	}
+}
+
 // helperKeySpawnBlocked reports whether a proactive respawn of key must be
 // withheld: either an authenticated helper currently owns it, or a bounded
 // post-kill retention window is still active.
@@ -3036,19 +3046,20 @@ func (b *Broker) closeSessionWithReason(session *Session, reason string) error {
 
 // TerminateHelperKey closes and kills whichever helper owns key now.
 func (b *Broker) TerminateHelperKey(key HelperKey) {
-	_, _ = b.terminateHelperKeyOwner(key, nil)
+	_, _, _ = b.terminateHelperKeyOwner(key, nil)
 }
 
 // terminateHelperKeyOwner closes and kills the helper owning key. With a
 // non-nil expected it acts only if that exact session is still the owner, so a
 // decision taken about one helper can never kill its successor. owned reports
-// whether there was a helper to act on; err is the kill's failure.
-func (b *Broker) terminateHelperKeyOwner(key HelperKey, expected *Session) (owned bool, err error) {
+// whether there was a helper to act on, killed whether its process was
+// terminated through the broker's own handle, err why that failed.
+func (b *Broker) terminateHelperKeyOwner(key HelperKey, expected *Session) (owned, killed bool, err error) {
 	b.mu.Lock()
 	session := b.helperByKey[key]
 	if session == nil || (expected != nil && session != expected) {
 		b.mu.Unlock()
-		return false, nil
+		return false, false, nil
 	}
 	claim := session.peerProcess.claimTermination()
 	removed := b.removeSessionMapsLocked(session)
@@ -3082,6 +3093,8 @@ func (b *Broker) terminateHelperKeyOwner(key HelperKey, expected *Session) (owne
 			log.Warn("failed to terminate helper process",
 				"helperKey", key.String(), "pid", session.PID, "error", err.Error())
 			b.retainHelperKeyOwnership(key, session.PID)
+		} else {
+			killed = true
 		}
 	}
 	_ = session.closeTransportAndPeer()
@@ -3094,7 +3107,7 @@ func (b *Broker) terminateHelperKeyOwner(key HelperKey, expected *Session) (owne
 			callback(session)
 		}
 	}
-	return true, err
+	return true, killed, err
 }
 
 // SessionsByDesktopContext returns the sessions with the given desktop context

@@ -14,6 +14,13 @@ const (
 	helperConnected helperState = "connected"
 	helperStopping  helperState = "stopping"
 	helperExited    helperState = "exited"
+	// helperTerminated: the process was terminated on purpose, to be replaced,
+	// and Windows has not finished ending it (a thread may still be inside a
+	// driver call). It leaves this state only when the process is gone
+	// (noteExit), and its replacement starts then. Until then it blocks a new
+	// helper, it is not a helper that is slow to start, and nothing terminates
+	// it again.
+	helperTerminated helperState = "terminated"
 )
 
 type trackedHelper struct {
@@ -31,6 +38,10 @@ type trackedHelper struct {
 	exitCode       int
 	brokerSession  *Session
 	doneOnce       sync.Once
+
+	// recycle says why the process was terminated to be replaced; nil
+	// otherwise. Set under the registry's lock.
+	recycle *helperRecycle
 }
 
 type helperRegistry struct {
@@ -71,7 +82,7 @@ func (r *helperRegistry) reserve(key HelperKey, now time.Time) (uint64, bool) {
 	defer r.mu.Unlock()
 	previous := r.current[key]
 	if previous != nil {
-		if previous.state == helperStarting || previous.state == helperStopping {
+		if previous.state == helperStarting || previous.state == helperStopping || previous.state == helperTerminated {
 			return 0, false
 		}
 		if previous.process != nil {
@@ -144,13 +155,16 @@ func (r *helperRegistry) noteSpawnFailure(key HelperKey, generation uint64) {
 	r.mu.Unlock()
 }
 
-func (r *helperRegistry) noteExit(key HelperKey, generation uint64, exitCode int) {
+// noteExit records that a helper process is gone. wasTerminated reports that it
+// had been terminated to be replaced, so the caller must start the replacement.
+func (r *helperRegistry) noteExit(key HelperKey, generation uint64, exitCode int) (wasTerminated bool) {
 	r.mu.Lock()
 	entry := r.generation[generation]
 	if entry == nil || entry.key != key {
 		r.mu.Unlock()
-		return
+		return false
 	}
+	wasTerminated = entry.state == helperTerminated
 	entry.exitCode = exitCode
 	entry.state = helperExited
 	entry.brokerSession = nil
@@ -165,6 +179,61 @@ func (r *helperRegistry) noteExit(key HelperKey, generation uint64, exitCode int
 		r.current[key] = entry
 	}
 	r.mu.Unlock()
+	return wasTerminated
+}
+
+// markTerminated records that entry's process was terminated to be replaced.
+// If the process is gone already, only the reason is recorded.
+func (r *helperRegistry) markTerminated(entry *trackedHelper, recycle *helperRecycle) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if entry.recycle == nil {
+		entry.recycle = recycle
+	}
+	if entry.state != helperExited {
+		entry.state = helperTerminated
+	}
+}
+
+func (r *helperRegistry) isTerminated(entry *trackedHelper) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return entry.state == helperTerminated
+}
+
+// adopt tracks a connected helper this manager did not spawn, so that its exit
+// can be waited for. It fails when the slot belongs to a process that is not
+// known to be gone. previous is what release restores.
+func (r *helperRegistry) adopt(key HelperKey, process helperProcess, session *Session) (entry, previous *trackedHelper, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	previous = r.current[key]
+	if previous != nil && previous.state != helperExited {
+		return nil, nil, false
+	}
+	entry = r.newEntryLocked(key, previous)
+	entry.process = process
+	entry.launchedAt = time.Now()
+	entry.executablePath = process.ExecutablePath()
+	entry.commandMode = "adopted"
+	entry.state = helperConnected
+	entry.brokerSession = session
+	return entry, previous, true
+}
+
+// release undoes adopt.
+func (r *helperRegistry) release(entry, previous *trackedHelper) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.generation, entry.generation)
+	if r.current[entry.key] != entry {
+		return
+	}
+	if previous == nil {
+		delete(r.current, entry.key)
+		return
+	}
+	r.current[entry.key] = previous
 }
 
 // noteExitUnknown records that a helper's Wait failed, so whether it exited —
@@ -202,6 +271,9 @@ func (r *helperRegistry) detach(key HelperKey, generation uint64) bool {
 	return true
 }
 
+// beginStop claims key's helper for a stop, or returns nil when there is
+// nothing left to do: no process, another stop at work, or a process that was
+// already terminated and that only Windows can still end.
 func (r *helperRegistry) beginStop(key HelperKey) *trackedHelper {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -213,7 +285,7 @@ func (r *helperRegistry) beginStop(key HelperKey) *trackedHelper {
 		delete(r.current, key)
 		return nil
 	}
-	if entry.state == helperStopping {
+	if entry.state == helperStopping || entry.state == helperTerminated {
 		return nil
 	}
 	entry.state = helperStopping
@@ -224,7 +296,7 @@ func (r *helperRegistry) markConnected(key HelperKey, pid uint32, session *Sessi
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	entry := r.current[key]
-	if entry == nil || entry.process == nil || entry.process.ProcessID() != pid || entry.state == helperStopping {
+	if entry == nil || entry.process == nil || entry.process.ProcessID() != pid || entry.state == helperStopping || entry.state == helperTerminated {
 		return
 	}
 	entry.state = helperConnected
@@ -241,6 +313,9 @@ func (r *helperRegistry) markSessionClosed(key HelperKey, session *Session) {
 		return
 	}
 	entry.brokerSession = nil
+	if entry.state == helperTerminated {
+		return // the exit is waited for, not a reconnect
+	}
 	if entry.process == nil {
 		entry.state = helperExited
 		return

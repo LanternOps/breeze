@@ -3,6 +3,7 @@ package sessionbroker
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
@@ -19,11 +20,18 @@ const (
 	helperRecycleWindow = 6 * time.Hour
 )
 
+// terminatedWaitRetry paces the wait for a terminated process when Windows
+// cannot say whether it is gone.
+const terminatedWaitRetry = time.Second
+
 var (
 	ErrHelperRecycleUnavailable = errors.New("this helper cannot be replaced by the lifecycle manager")
 	ErrHelperRecycleStale       = errors.New("the helper that asked to be replaced is no longer connected")
 	ErrHelperRecycleInProgress  = errors.New("this helper is already being replaced")
 	ErrHelperRecycleBudget      = errors.New("helper replacement limit reached")
+	ErrHelperRecycleBusy        = errors.New("a command waits for the helper")
+	ErrHelperRecyclePending     = errors.New("the helper was terminated but its process has not exited yet; its replacement starts once it is gone")
+	ErrHelperRecycleNotStarted  = errors.New("the helper has ended but its replacement has not started yet")
 )
 
 // helperRecycleAllowed reports whether a helper replaced at the given times may
@@ -42,6 +50,18 @@ func recentRecycles(history []time.Time, now time.Time) []time.Time {
 	return recent
 }
 
+// helperRecycle is one termination of a helper that is to be replaced.
+type helperRecycle struct {
+	reason string
+	used   int
+	since  time.Time
+
+	// Whoever sees the process gone first, RecycleHelper or the watcher of its
+	// exit, starts the replacement; the other gets the same outcome.
+	once sync.Once
+	err  error
+}
+
 // RecycleHelper replaces the process behind session with a clean helper for
 // the same Windows session, immediately rather than on the next reconcile
 // tick: a desktop start only waits 10s for a helper to appear.
@@ -50,6 +70,10 @@ func recentRecycles(history []time.Time, now time.Time) []time.Time {
 // helper is busy, and then nothing is changed. It runs with no lock held. The
 // replacement acts on this exact session: if another helper owns the key by
 // then, ErrHelperRecycleStale is returned and that helper is untouched.
+//
+// A process that was terminated but still exists gets ErrHelperRecyclePending:
+// no second helper starts beside it, because the two would compete for the
+// screen. Its replacement starts by itself as soon as it is gone.
 func (m *HelperLifecycleManager) RecycleHelper(session *Session, reason string, prepare func() error) error {
 	key, ok := helperKeyFromSession(session)
 	if !ok || key.Role != ipc.HelperRoleSystem || m.broker == nil || m.spawner == nil {
@@ -63,33 +87,68 @@ func (m *HelperLifecycleManager) RecycleHelper(session *Session, reason string, 
 	if err := prepare(); err != nil {
 		return err
 	}
-
-	// Bind to the process now: after the session closes, the registry may
-	// already track a successor.
-	entry := m.registry.trackedByPID(key, uint32(session.PID))
-	if m.broker.HelperSessionByKey(key) != session {
+	// From here on work for this helper is refused, not lost with it.
+	if !session.BeginReplacement() {
+		return ErrHelperRecycleBusy
+	}
+	entry, untrack, err := m.trackForRecycle(key, session)
+	if err != nil {
+		session.CancelReplacement()
+		return err
+	}
+	owned, killed, killErr := m.broker.terminateHelperKeyOwner(key, session)
+	if !owned {
+		if untrack != nil {
+			untrack()
+		}
+		session.CancelReplacement()
 		return ErrHelperRecycleStale
 	}
-	owned, killErr := m.broker.terminateHelperKeyOwner(key, session)
-	if !owned {
-		return ErrHelperRecycleStale
+	if untrack != nil {
+		go m.watchProcess(entry)
 	}
 	// Spent once a kill was attempted, whatever its outcome: a helper that
 	// cannot be killed must not be tried again and again.
-	used := m.noteRecycle(key)
-	if err := m.awaitRecycledExit(entry, killErr); err != nil {
+	recycle := &helperRecycle{reason: reason, used: m.noteRecycle(key), since: time.Now()}
+	gone, err := m.endRecycledProcess(entry, recycle, killed, killErr)
+	switch {
+	case err != nil:
 		log.Warn("lifecycle: helper that can no longer use DXGI capture could not be replaced",
 			"helperKey", key.String(), "pid", session.PID, "reason", reason, "error", err.Error())
 		return err
+	case !gone:
+		log.Warn("lifecycle: helper that can no longer use DXGI capture was terminated but its process has not exited yet; its replacement starts once it is gone",
+			"helperKey", key.String(), "pid", session.PID, "reason", reason,
+			"recyclesInWindow", recycle.used, "limit", helperRecycleLimit, "window", helperRecycleWindow.String())
+		return ErrHelperRecyclePending
 	}
-	log.Warn("lifecycle: replacing helper that can no longer use DXGI capture",
-		"helperKey", key.String(), "pid", session.PID, "reason", reason,
-		"recyclesInWindow", used, "limit", helperRecycleLimit, "window", helperRecycleWindow.String())
-	m.spawnKey(key)
-	// Whatever kept spawnKey from acting (a spawn already in flight, a process
-	// still exiting) is retried by the run loop.
-	m.kickReconcile()
-	return nil
+	return m.startReplacement(entry)
+}
+
+// trackForRecycle returns the registry entry of session's process. The entry
+// is bound before the kill: after the session closes, the registry may already
+// track a successor. A helper this manager did not spawn (a scheduled task) is
+// adopted, because without a handle of our own nobody could tell when it is
+// gone; then untrack is not nil and undoes that, for a kill that was not
+// attempted.
+func (m *HelperLifecycleManager) trackForRecycle(key HelperKey, session *Session) (entry *trackedHelper, untrack func(), err error) {
+	pid := uint32(session.PID)
+	if entry := m.registry.trackedByPID(key, pid); entry != nil {
+		return entry, nil, nil
+	}
+	process, err := m.openHelper(pid)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", ErrHelperRecycleUnavailable, err)
+	}
+	adopted, previous, ok := m.registry.adopt(key, process, session)
+	if !ok {
+		_ = process.Close()
+		return nil, nil, fmt.Errorf("%w: another process holds its place", ErrHelperRecycleUnavailable)
+	}
+	return adopted, func() {
+		m.registry.release(adopted, previous)
+		_ = process.Close()
+	}, nil
 }
 
 // beginRecycle takes the single-flight slot for key, or says why the helper
@@ -144,29 +203,66 @@ func (m *HelperLifecycleManager) noteRecycle(key HelperKey) int {
 	return len(m.recycles[key])
 }
 
-// awaitRecycledExit waits for the terminated process to be reaped, so the
-// replacement is not refused as a duplicate, and kills it through the tracked
-// handle if the broker's kill did not take. entry is nil for a helper this
-// manager did not spawn (a scheduled task): then the broker's kill is all
-// there is.
-func (m *HelperLifecycleManager) awaitRecycledExit(entry *trackedHelper, killErr error) error {
-	if entry == nil {
-		return killErr
+// endRecycledProcess waits for the terminated process to go, and terminates it
+// through the tracked handle if the broker's kill did not take. gone reports
+// that it is; err that it could not be terminated. Neither means that it was
+// terminated and still exists: from then on its watcher starts the replacement.
+func (m *HelperLifecycleManager) endRecycledProcess(entry *trackedHelper, recycle *helperRecycle, killed bool, killErr error) (gone bool, err error) {
+	if killed {
+		m.registry.markTerminated(entry, recycle)
 	}
-	if waitDone(entry.done, m.gracePeriod) {
-		return nil
+	if !waitDone(entry.done, m.gracePeriod) {
+		switch err := entry.process.Terminate(); {
+		case err == nil:
+			killed = true
+		case !killed:
+			killErr = errors.Join(killErr, err)
+		default:
+			// Windows refuses to terminate a process that is already ending.
+		}
+		if killed {
+			m.registry.markTerminated(entry, recycle)
+		}
+		if !waitDone(entry.done, m.finalWait) {
+			if killed {
+				return false, nil
+			}
+			return false, killErr
+		}
 	}
-	if err := entry.process.Terminate(); err != nil {
-		killErr = errors.Join(killErr, err)
-	}
-	if waitDone(entry.done, m.finalWait) {
-		return nil
-	}
-	if killErr != nil {
-		return killErr
-	}
-	// Terminated but not yet reaped (a thread still inside a driver call).
-	// The registry decides from the process's own liveness whether a
-	// replacement may start.
-	return nil
+	m.registry.markTerminated(entry, recycle)
+	return true, nil
+}
+
+// startReplacement starts the helper that takes the place of entry's process,
+// which is gone. Success is logged only here, and only for a helper that was
+// really started.
+func (m *HelperLifecycleManager) startReplacement(entry *trackedHelper) error {
+	recycle := entry.recycle
+	recycle.once.Do(func() {
+		key, oldPID := entry.key, processID(entry.process)
+		m.broker.releaseHelperKeyRetention(key, oldPID)
+		attrs := []any{"helperKey", key.String(), "oldPid", oldPID, "reason", recycle.reason,
+			"after", time.Since(recycle.since).Round(time.Millisecond).String()}
+		if pid := m.spawnKey(key); pid != 0 {
+			log.Warn("lifecycle: replaced helper that can no longer use DXGI capture", append(attrs, "pid", pid,
+				"recyclesInWindow", recycle.used, "limit", helperRecycleLimit, "window", helperRecycleWindow.String())...)
+			return
+		}
+		if !m.wanted(key) || m.broker.HasHelperKeyOwner(key) {
+			log.Info("lifecycle: helper that can no longer use DXGI capture has ended; no new one is needed", attrs...)
+			return
+		}
+		recycle.err = ErrHelperRecycleNotStarted
+		log.Warn("lifecycle: helper that can no longer use DXGI capture has ended, but this did not start a new one; the run loop will", attrs...)
+		m.kickReconcile()
+	})
+	return recycle.err
+}
+
+// wanted reports whether key should have a helper now.
+func (m *HelperLifecycleManager) wanted(key HelperKey) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.stopping && m.desired[key]
 }
