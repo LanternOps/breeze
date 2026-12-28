@@ -163,6 +163,29 @@ describe('MergeOrgModal — survivor picker', () => {
 });
 
 describe('MergeOrgModal — preview', () => {
+  it('names kinds of records, never the tables of the database', async () => {
+    routeFetch({
+      preview: () => ({
+        ...PREVIEW_OK,
+        tables: [
+          { table: 'device_disks', policy: 'repoint', loserRows: 1200, wouldDrop: 0 },
+          { table: 'devices', policy: 'repoint', loserRows: 5, wouldDrop: 2 },
+          { table: 'zz_new_thing', policy: 'repoint', loserRows: 3, wouldDrop: 0 },
+        ],
+      }),
+    });
+    render(<MergeOrgModal loserOrg={LOSER} orgs={ALL_ORGS} onClose={vi.fn()} onMerged={vi.fn()} onDoneClose={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
+    const list = await screen.findByTestId('org-merge-tables-list');
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Devices: 1,205 records, 2 will not be kept',
+      'Other records: 3 records, 0 will not be kept',
+    ]);
+    expect(list.innerHTML).not.toMatch(/device_disks|zz_new_thing/);
+    expect(screen.getByText('What moves')).toBeInTheDocument();
+    expect(screen.queryByText(/tables|rows/i)).not.toBeInTheDocument();
+  });
+
   it('fetches and renders the preview on survivor selection', async () => {
     routeFetch({});
     render(
@@ -172,7 +195,10 @@ describe('MergeOrgModal — preview', () => {
     fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: SURVIVOR.id } });
 
     await waitFor(() => expect(screen.getByTestId('org-merge-total-rows')).toHaveTextContent('16'));
-    expect(within(screen.getByTestId('org-merge-tables-list')).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByTestId('org-merge-tables-list')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Devices: 12 records, 0 will not be kept',
+      'Alerts and monitoring: 4 records, 1 will not be kept',
+    ]);
     for (const warning of PREVIEW_OK.warnings) {
       expect(screen.getByText(warning)).toBeInTheDocument();
     }

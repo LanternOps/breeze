@@ -4,6 +4,8 @@ import '@/lib/i18n';
 import type { Organization } from './organizationTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { groupMergeTables } from '@/lib/orgMergeGroups';
+import { formatNumber } from '@/lib/i18n/format';
 import { Dialog } from '../shared/Dialog';
 import { ErrorState, StateRegion } from '../shared/states';
 
@@ -505,12 +507,12 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
                     <div>
                       <p className="font-medium">{t('organizationsPage.merge.tablesHeading')}</p>
                       <ul data-testid="org-merge-tables-list" className="mt-1 list-disc space-y-0.5 pl-4">
-                        {preview.tables.map((row) => (
-                          <li key={row.table} data-testid={`org-merge-table-row-${row.table}`}>
+                        {groupMergeTables(preview.tables).map((row) => (
+                          <li key={row.group} data-testid={`org-merge-group-${row.group}`}>
                             {t('organizationsPage.merge.tableRowSummary', {
-                              table: row.table,
-                              loserRows: row.loserRows,
-                              wouldDrop: row.wouldDrop,
+                              group: t(/* i18n-dynamic */ `organizationsPage.merge.groups.${row.group}`),
+                              records: formatNumber(row.records),
+                              notKept: formatNumber(row.notKept),
                             })}
                           </li>
                         ))}

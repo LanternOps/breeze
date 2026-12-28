@@ -716,7 +716,7 @@
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} Organisationen)",
     "partnerOption_one": "{{id}}… ({{count}} Organisation)",
-    "partnerScopeHint": "Die Konten eines Partners werden angezeigt; die Summen unten gelten nur für diesen Partner",
+    "partnerScopeHint": "Die Organisationen eines Partners werden angezeigt; die Summen unten gelten nur für diesen Partner",
     "title": "Organisationen",
     "description": "Jeder Kunde, was ihm noch fehlt und was offen ist.",
     "loading": "Organisationen werden geladen…",
@@ -750,8 +750,8 @@
     "sort": { "label": "Sortieren", "manual": "Manuelle Reihenfolge", "name": "A bis Z", "tickets": "Offene Tickets" },
     "columns": { "organization": "Organisation", "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "actions": "Zeilenaktionen", "integrations": "Integrationen" },
     "band": {
-      "label": "Kontobereitschaft",
-      "all": "Konten",
+      "label": "Bereitschaft der Organisationen",
+      "all": "Organisationen",
       "allSub": "{{trial}} in Testphase · {{suspended}} gesperrt",
       "setupIncomplete": "Einrichtung unvollständig",
       "accountMissing": "Kontodaten fehlen",
@@ -848,8 +848,8 @@
       "moved": "{{name}} wurde an Position {{position}} von {{total}} verschoben"
     },
     "footer": {
-      "summary": "{{accounts}} aktive Konten · {{devices}} Geräte",
-      "summaryWithTickets": "{{accounts}} aktive Konten · {{devices}} Geräte · {{tickets}} offene Tickets",
+      "summary": "{{organizations}} aktive Organisationen · {{devices}} Geräte",
+      "summaryWithTickets": "{{organizations}} aktive Organisationen · {{devices}} Geräte · {{tickets}} offene Tickets",
       "manualHint": "Manuelle Reihenfolge: Zeile ziehen oder die Pfeiltasten auf dem Griff verwenden."
     },
     "empty": {
@@ -885,8 +885,7 @@
       "fetchOrganizations": "Organisationen konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten",
       "saveOrder": "Organisationsreihenfolge konnte nicht gespeichert werden",
-      "saveOrganization": "Die Organisation konnte nicht gespeichert werden",
-      "readiness": "Die Kontobereitschaft einiger Organisationen konnte nicht geprüft werden."
+      "saveOrganization": "Die Organisation konnte nicht gespeichert werden"
     },
     "unchecked": {
       "title_one": "{{count}} Organisation konnte nicht geprüft werden",

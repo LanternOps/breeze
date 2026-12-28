@@ -716,7 +716,7 @@
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organizzazioni)",
     "partnerOption_one": "{{id}}… ({{count}} organizzazione)",
-    "partnerScopeHint": "Sono visualizzati gli account di un solo partner; i totali qui sotto si riferiscono solo a questo partner",
+    "partnerScopeHint": "Sono visualizzate le organizzazioni di un solo partner; i totali qui sotto si riferiscono solo a questo partner",
     "title": "Organizzazioni",
     "description": "Ogni cliente, cosa gli manca ancora e cosa è aperto.",
     "loading": "Caricamento organizzazioni…",
@@ -750,8 +750,8 @@
     "sort": { "label": "Ordina", "manual": "Ordine manuale", "name": "Dalla A alla Z", "tickets": "Ticket aperti" },
     "columns": { "organization": "Organizzazione", "setup": "Configurazione", "account": "Dati anagrafici", "tickets": "Ticket aperti", "actions": "Azioni della riga", "integrations": "Integrazioni" },
     "band": {
-      "label": "Completezza anagrafiche",
-      "all": "Anagrafiche",
+      "label": "Completezza delle organizzazioni",
+      "all": "Organizzazioni",
       "allSub": "{{trial}} in prova · {{suspended}} sospese",
       "setupIncomplete": "Configurazione incompleta",
       "accountMissing": "Dati anagrafici mancanti",
@@ -848,8 +848,8 @@
       "moved": "{{name}} spostata alla posizione {{position}} di {{total}}"
     },
     "footer": {
-      "summary": "{{accounts}} anagrafiche attive · {{devices}} dispositivi",
-      "summaryWithTickets": "{{accounts}} anagrafiche attive · {{devices}} dispositivi · {{tickets}} ticket aperti",
+      "summary": "{{organizations}} organizzazioni attive · {{devices}} dispositivi",
+      "summaryWithTickets": "{{organizations}} organizzazioni attive · {{devices}} dispositivi · {{tickets}} ticket aperti",
       "manualHint": "Ordine manuale: trascina una riga o usa le frecce sulla sua maniglia."
     },
     "empty": {
@@ -885,8 +885,7 @@
       "fetchOrganizations": "Impossibile recuperare le organizzazioni",
       "generic": "Si è verificato un errore",
       "saveOrder": "Impossibile salvare l'ordine delle organizzazioni",
-      "saveOrganization": "Impossibile salvare l'organizzazione",
-      "readiness": "Impossibile verificare la completezza di alcune organizzazioni."
+      "saveOrganization": "Impossibile salvare l'organizzazione"
     },
     "unchecked": {
       "title_one": "Non è stato possibile verificare {{count}} organizzazione",

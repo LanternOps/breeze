@@ -154,9 +154,9 @@ The **Organizations** page (`/organizations`) is an account board — one row pe
 - **Open tickets** shows the count for that organisation, with an SLA-breach count called out when there are breaches.
 - **Integrations** shows badges for connected integrations, with a distinct dashed style for integrations the partner has available but this organisation hasn't connected.
 
-A rollup band above the table totals accounts, trial and suspended counts, organisations with incomplete setup, organisations missing account data, open tickets (with SLA-breach count), and unlinked organisations.
+A rollup band above the table totals organisations, trial and suspended counts, organisations with incomplete setup, organisations missing account data, open tickets (with SLA-breach count), and unlinked organisations.
 
-Two independent controls narrow the board:
+Independent controls narrow and order the board. The page address carries them and the search, so a copied link opens the same view:
 
 - **Lens** switches which columns are emphasised: **Setup**, **Account**, or **Both**.
 - **Filter** narrows the row set: **All**, **Setup incomplete**, **Account data missing**, **Open tickets**, **Trial**, **Archived**, or **Unlinked**.
@@ -380,7 +380,7 @@ This requires partner scope, `organizations:write`, and a satisfied MFA challeng
 
 Merging moves one organisation's data into a surviving organisation. Unlike archiving, it is **permanent**: the merged organisation is retired and cannot be recovered.
 
-Preview first. The preview reports how many rows would move and which would be dropped, so you can see the shape of the merge before committing. A merge above the automatic size limit is refused and needs to be scheduled manually with support.
+Preview first. The preview reports, for each kind of record (devices, tickets, billing and so on), how many records would move and how many would not be kept, so you can see the shape of the merge before committing. A merge above the automatic size limit is refused and needs to be scheduled manually with support.
 
 | Method | Endpoint | Description |
 |---|---|---|
