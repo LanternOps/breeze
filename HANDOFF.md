@@ -8,7 +8,7 @@
 
 | Page | Finding | Result | Note |
 |---|---|---|---|
-| `/settings/partner` | F7 date and time format | fixed | Both fields say "report PDFs only"; the docs page is corrected too |
+| `/settings/partner` | F7 date and time format | fixed | Both fields name report PDFs and the emails that send reports (corrected in round 2); the docs page too |
 | | F8 wrong remote tool, AI limit, devices | fixed | Named on the field; Save stops before the request |
 | | F12 "Back to list" | fixed | Asks; leaving the section asks too |
 | | F14 "Copied" and refused domain | fixed | A failed copy says so; the domain stays |
@@ -20,7 +20,7 @@
 | | F12 unsaved Approval Security edits | fixed | Asks before the section changes |
 | | F14 "Contract" card | fixed | Links to the customer's contracts |
 | | F16 Pax8 limits | fixed, one part needs the API | Subscriptions: "shown of total" and "show more". Orders and products: says that the list is cut |
-| | F17 currency and payment settings | fixed | Waits for the summary; retry when a read fails |
+| | F17 currency and payment settings | fixed | Waits while the summary is read; retry when a read fails (round 2: can then be confirmed) |
 | | F18 "Inherit from partner" | fixed | Names the value and where it comes from |
 | | F19 "Contacts", "Cloud tenants" | fixed | Marked as leaving the page; the header switch is said |
 | `/settings` | F3 cards without description | fixed | 15 cards on today's `main` |
@@ -39,7 +39,7 @@
 
 ## Decisions for the owner
 
-1. **Date and time format** have no effect outside report PDFs. Use them on pages and in e-mails, or keep them as report settings?
+1. **Date and time format** have an effect only in report PDFs and in the emails that send reports. Use them on pages and in other emails, or keep them as report settings?
 2. **Approval Security** has no home at partner level. The link opens `/settings/partner#security`. Move the editor there?
 3. **Network Topology "Beta":** drop the label? It is one line in the maturity registry (`topology_map`).
 
@@ -88,3 +88,43 @@ None. Both PR comments (review summary, security review request) were posted.
 ## Release note
 
 Partner and organization settings now say what a setting affects, name a wrong value before saving, and ask before unsaved changes are lost.
+
+## Round 2
+
+Reviewed at `9291bbd012`; all ten points are done in `9defcdffe8` on the same branch and PR.
+
+| Point | Result | Seen red first |
+|---|---|---|
+| 1 Model drawer counts as unsaved when opened | Fixed. The three defaults are compared one by one; `budgetThinking` is no change and goes along in a save | Yes: other key order, unknown option, save |
+| 2 Date and time format text | Fixed in 8 locales and `regional-settings.mdx`: "Used in report PDFs and in the emails that send reports." | Yes |
+| 3 Section picker on a phone | Fixed. Contacts goes through the page's question, then `navigateTo`. The partner page's link items go through `navigateTo`, which asks the site's question | Yes: one question, Cancel keeps, Discard leaves |
+| 4 Decimal comma | Fixed. "2,50" is taken. "10,000" is refused, and the reason stands beside the prices in both drawers | Yes |
+| 5 Precision of a price | Fixed. Six decimals of a cent; untouched prices keep the stored value; a price that would round to 0 is refused with the smallest price allowed | Yes |
+| 6 Currency change after a failed preview | Fixed. Says that the effect could not be read, offers Retry, Confirm is on. Confirm stays off while reading | Yes |
+| 7 Approval Security on an archived organization | Fixed. Guarded as on any other organization | Yes |
+| 8 Remote tool name or key of only spaces | Fixed. Refused only when that field was changed; an empty one is still refused | Yes |
+| 9 Test with the real email template editor | Added | Yes, with `useUnsavedForm(dirty)` taken out of the editor (the behaviour itself was there) |
+| 10 "Add provider" at 390 px | Fixed. The button goes below the heading. The heading rows also wrap now, because French still ran past the edge | Yes: class test, and 397 px wide on a 390 px page before, 390 after |
+
+**Choices made**
+
+- No helper for a decimal comma was on `main`, so the rule is in `modelPrices.ts`. A comma before exactly three digits is refused also for "1,234", because it can mean thousands. "0,125" is taken.
+- `1e3` and `0x10` were taken as prices before and are now refused.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Red run before the fixes | 28 failed / 244 passed |
+| Folders changed, `components/shared`, `lib/__tests__`, `lib/i18n`, `locales` | 491 files, 7,988 passed, 1 todo |
+| `pnpm pre-pr` (contracts, ESLint, `astro check`) | 59 passed, 0 failed, 0 skipped |
+| Remote access section in Chromium at 390, 1024, 1280 px in en, de-DE, fr-FR, tr-TR, rendered on its own | Nothing passes the edge of the page |
+| Newest `main` | Already merged when the last commit was pushed |
+
+**Not verified**
+
+- Apart from the remote access section, no round 2 change was opened in a browser. Worth a look: the phone picker with an edit open, the two price messages, and the currency panel after a failed read.
+- No second reviewer read round 2.
+- Playwright was not run. The page objects for the model drawer and the currency panel keep their test ids.
+- Whole web unit suite, API unit suite, integration suites: left to CI.
+- The new translations were not read by a native speaker.
