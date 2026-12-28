@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Zaman Formatı",
+      "formatScope": "Yalnızca rapor PDF'lerinde kullanılır. Sayfalar ve e-postalar bu biçimi izlemez.",
       "twelveHour": "12 saat",
       "twentyFourHour": "24 saat",
       "language": "Dil",
@@ -364,6 +365,7 @@
     "offConfirmAction": "Yapay zekayı kapat",
     "monthlyBudget": "Aylık Bütçe ($)",
     "dailyBudget": "Günlük Bütçe ($)",
+    "amountInvalid": "0 veya daha büyük bir tutar girin.",
     "approvalMode": "Onay Modu",
     "maxTurns": "Oturum Başına Maksimum Dönüş Sayısı",
     "messagesPerMinute": "Kullanıcı Başına Dakikada Mesaj Sayısı",
@@ -598,7 +600,7 @@
       "disableTitle": "{{name}} devre dışı bırakılsın mı?",
       "disableMessage": "Bu özellikler bu modeli varsayılan olarak kullanıyor. Başka bir model seçene kadar modelsiz kalacaklar:",
       "disableAnyway": "Yine de devre dışı bırak",
-      "orgOverrides": "Etkilenen kuruluş geçersiz kılmaları: {{count}}",
+      "orgOverrides": "Bu modeli kendi varsayılanı olarak kullanan kuruluşlar: {{count}}",
       "verification": {
         "verified": "Doğrulandı",
         "unverified": "Doğrulanmadı",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Uç noktanın beklediği şekilde tam olarak, örn. qwen2.5-coder:7b.",
         "modelIdInvalid": "Yalnızca harf, rakam ve . _ : / @ + - kullanın, boşluk olmasın.",
         "displayName": "Görünen ad (isteğe bağlı)",
-        "pricesHint": "İsteğe bağlı. 1 milyon token başına cent. Dördünü de doldurun ya da hepsini boş bırakıp etkinleştirmeden önce bir fiyat belirleyin.",
+        "pricesHint": "İsteğe bağlı. 1 milyon token başına ABD doları. Dördünü de doldurun ya da hepsini boş bırakıp etkinleştirmeden önce bir fiyat belirleyin.",
         "added": "Model eklendi",
         "failed": "Model eklenemedi."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Sağlayıcının adını kullanmak için boş bırakın. Model kimliği: {{modelId}}",
       "envManaged": "Bu model MCP_LLM_* ortam değişkenleriyle yönetiliyor. Adı ve fiyatı orada belirlenir ve burada değiştirilemez.",
       "pricesTitle": "Fiyat",
-      "pricesHint": "1 milyon token başına sent. Dördünü de doldurun veya fiyatsız bırakmak için hepsini boş bırakın (model etkinleştirilemez).",
+      "pricesHint": "1 milyon token başına ABD doları. Dördünü de doldurun veya fiyatsız bırakmak için hepsini boş bırakın (model etkinleştirilemez).",
       "prices": {
         "input": "Girdi",
         "output": "Çıktı",
@@ -669,7 +671,7 @@
       "refusalFallback": "Ret durumunda yedek",
       "refusalNone": "Yok",
       "refusalHint": "Bu model bir isteği reddettiğinde denenecek, aynı bağlantıdaki başka bir etkin model.",
-      "invalidPrices": "Dört fiyatı da negatif olmayan sayılar olarak girin veya dördünü de boş bırakın.",
+      "invalidPrices": "Dört fiyatı da 0 ile 10.000 arasında sayılar olarak girin veya dördünü de boş bırakın.",
       "saved": "Model kaydedildi",
       "saveFailed": "Model kaydedilemedi. Tekrar deneyin.",
       "verify": "Doğrula",
@@ -768,6 +770,8 @@
       "modelDefault": "Modelin varsayılanı",
       "orgOverrides_one": "{{count}} kuruluş geçersiz kılması",
       "orgOverrides_other": "{{count}} kuruluş geçersiz kılması",
+      "orgsNotListed_one": "Listenizde olmayan {{count}} kuruluş",
+      "orgsNotListed_other": "Listenizde olmayan {{count}} kuruluş",
       "changedElsewhere": "Başka yerde değiştirildi; kaydetmek üzerine yazar",
       "unsaved": "Kaydedilmemiş değişiklikler",
       "discard": "Vazgeç",
@@ -1199,7 +1203,9 @@
     "errors": {
       "schemeRequired": "URL şablonu bir şemayla başlamalı ve ardından iki nokta üst üste gelmelidir (ör. Rustdesk:, https:)",
       "schemeBlocked": "Bu URL şemasına izin verilmiyor — javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: ve filesystem: engellendi.",
-      "idRequired": "URL şablonu, cihaz başına değer için {id} yer tutucusunu içermelidir."
+      "idRequired": "URL şablonu, cihaz başına değer için {id} yer tutucusunu içermelidir.",
+      "required": "Zorunlu. Bu alan boşken ayarlar kaydedilemez.",
+      "tooLong": "En fazla {{max}} karakter kullanın."
     },
     "networkProxy": {
       "title": "Ağ Proxy’si",
@@ -1330,6 +1336,8 @@
     "genericError": "Bir hata oluştu",
     "confirmIpNotCovered": "Mevcut IP hesabınız bu izin verilenler listesinde değil. Kaydetmek sizi kontrol panelinden kilitleyebilir. Devam etmek?",
     "confirmIpUnknown": "Mevcut IP durumunuz bu izin verilenler listesine göre doğrulanamadı. IP'niz kapsam dahilinde değilse, kaydetme işlemi sizi kilitleyebilir. Devam etmek?",
+    "confirmIpTitle": "Bu IP izin listesi kaydedilsin mi?",
+    "confirmIpSave": "Yine de kaydet",
     "loading": "İş ortağı ayarları yükleniyor...",
     "accessRequired": "İş Ortağı Erişimi Gerekli",
     "accessDescription": "İş ortağı ayarları yalnızca iş ortağı düzeyindeki kullanıcılar tarafından kullanılabilir.",
@@ -1350,7 +1358,6 @@
       "offConfirmAction": "Kapat",
       "externalNote": "Bu iş ortağı harici bir PSA kullanıyor. Bu seçim buradan henüz değiştirilemez.",
       "topologyTitle": "Ağ topolojisi",
-      "topologyBeta": "Beta sürümü",
       "topologyDescription": "Agent ve SNMP verilerinden her lokasyonun ağının canlı bir haritasını oluşturur ve cihazlara bir Topoloji sekmesi ekler. Beta süresince varsayılan olarak kapalıdır.",
       "topologyOnLabel": "Ağ topolojisini etkinleştir",
       "topologyPhysicalLabel": "Fiziksel topoloji",
@@ -1533,6 +1540,7 @@
     "recordsValue": "Değer",
     "recordsPriority": "Öncelik",
     "recordsCopied": "Panoya kopyalandı",
+    "recordsCopyFailed": "Kopyalanamadı. Değeri seçip elle kopyalayın.",
     "checkNow": "Şimdi denetle",
     "checkStarted": "DNS şimdi denetleniyor.",
     "atRiskBanner": "{{fqdn}} adresindeki {{type}} kaydını artık göremiyoruz. Posta bu alan adından çıkmayı sürdürüyor, ancak o kaydı 72 saat içinde yeniden yayımlayın, yoksa alan adı başarısız olur.",

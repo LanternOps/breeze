@@ -47,6 +47,9 @@ import { SsoOnlyConfirmHost } from './portalAccess/ssoOnlyConfirmRequests';
 import PartnerSettingsStatus, { deriveStatus, type AutosaveReport } from './partnerSettings/PartnerSettingsStatus';
 import FormCard from './partnerSettings/FormCard';
 import { PartnerSettingsSaveContext } from './partnerSettings/partnerSettingsSaveContext';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { PageHeader } from '../shared/PageHeader';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import BadgeLegend from './partnerSettings/BadgeLegend';
 import { PartnerInheritanceContext } from './partnerSettings/inheritanceContext';
@@ -100,6 +103,12 @@ export default function PartnerSettingsPage() {
   // Warn before a full or soft navigation away discards unsaved edits.
   useUnsavedGuard(isDirty, t('partnerSettingsPage.unsavedConfirm'));
 
+  // Edits held inside a section (an email template) go with it, so leaving the section asks first.
+  const { register: registerForm, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: activeTab,
+    viewOf: hash => tabFromHash(hash) ?? activeTab,
+  });
+
   const { load, markNoPartner } = me;
   // The partner this page last loaded. `contextLoading` flips with every org
   // store fetch (partners, orgs, sites) while the partner id stays the same;
@@ -150,16 +159,16 @@ export default function PartnerSettingsPage() {
 
   // Activate a tab and push its canonical hash so the URL stays bookmarkable
   // and browser back/forward walks the visited tabs.
-  const navigateToTab = useCallback((key: TabKey) => {
-    setActiveTab(key);
-    const canonical = `#${TAB_BY_KEY[key].hash}`;
-    if (window.location.hash !== canonical) window.location.hash = canonical;
-  }, []);
-
-  const openTab = useCallback((key: TabKey, fieldId?: string | null) => {
-    navigateToTab(key);
-    if (fieldId) setFocusRequest(fieldId);
-  }, [navigateToTab]);
+  const openTab = (key: TabKey, fieldId?: string | null) => {
+    const open = () => {
+      setActiveTab(key);
+      const canonical = `#${TAB_BY_KEY[key].hash}`;
+      if (window.location.hash !== canonical) window.location.hash = canonical;
+      if (fieldId) setFocusRequest(fieldId);
+    };
+    if (key === activeTab) open();
+    else leaveView(open);
+  };
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -283,31 +292,41 @@ export default function PartnerSettingsPage() {
   const bare = (node: React.ReactNode, className = '') => <FormCard className={className}>{node}</FormCard>;
 
   return (
+    <UnsavedFormsContext.Provider value={registerForm}>
     <PartnerSettingsSaveContext.Provider value={saveApi}>
     <PartnerInheritanceContext.Provider value={inheritanceUi}>
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('partnerSettingsPage.title')}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t('partnerSettingsPage.description', { name: partner.name || t('partnerSettingsPage.yourMsp') })}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+      <PageHeader
+        testId="partner-settings-header"
+        title={t('partnerSettingsPage.title')}
+        description={t('partnerSettingsPage.description', { name: partner.name || t('partnerSettingsPage.yourMsp') })}
+        actions={<>
           <PartnerSettingsStatus state={statusState} onOpenTab={openTab} />
           <button type="button" data-testid="partner-settings-save" onClick={handleSave} disabled={!canSave}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {saving ? t('common:states.saving') : t('partnerSettingsPage.saveSettings')}
           </button>
-        </div>
-      </header>
+        </>}
+      />
 
       {/* The layout's copy stands down on this route (placement="layout"), so
           exactly one banner shows, aligned to this container. */}
       <MfaPolicyOffBanner placement="page" />
       {/* The header Save's sso_only confirmation (portal access policy unit, W4 D12). */}
       <SsoOnlyConfirmHost />
+      <ConfirmDialog
+        open={me.ipQuestion !== null}
+        onClose={() => me.ipQuestion?.answer(false)}
+        onConfirm={() => me.ipQuestion?.answer(true)}
+        variant="warning"
+        title={t('partnerSettingsPage.confirmIpTitle')}
+        message={me.ipQuestion?.risk === 'unknown' ? t('partnerSettingsPage.confirmIpUnknown') : t('partnerSettingsPage.confirmIpNotCovered')}
+        confirmLabel={t('partnerSettingsPage.confirmIpSave')}
+        dialogTestId="partner-ip-lockout-dialog"
+        confirmTestId="partner-ip-lockout-confirm"
+      />
+      {leaveViewDialog}
 
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-destructive">
@@ -325,7 +344,7 @@ export default function PartnerSettingsPage() {
             items: group.tabs.map(tab => ({ ...tab, label: t(/* i18n-dynamic */ tab.label), description: t(/* i18n-dynamic */ tab.description), dirty: !!dirtyTabs[tab.key] })),
           }))}
           activeKey={activeTab}
-          onNavigate={key => navigateToTab(key as TabKey)}
+          onNavigate={key => openTab(key as TabKey)}
           selectId="partner-settings-section"
           testIdPrefix="partner-settings"
         />
@@ -477,5 +496,6 @@ export default function PartnerSettingsPage() {
     </div>
     </PartnerInheritanceContext.Provider>
     </PartnerSettingsSaveContext.Provider>
+    </UnsavedFormsContext.Provider>
   );
 }

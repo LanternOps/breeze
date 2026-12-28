@@ -39,20 +39,30 @@ describe('ManualModelForm', () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
-  it('sends prices only when all four are filled (cents per 1M tokens)', async () => {
+  it('sends prices only when all four are filled, typed in dollars per 1M tokens', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: 'o1' }, 201));
     render(<ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={vi.fn()} />);
     fill('ai-manual-model-id', 'm1');
-    fill('ai-manual-model-price-input', '10');
+    fill('ai-manual-model-price-input', '0.10');
     expect((screen.getByTestId('ai-manual-model-save') as HTMLButtonElement).disabled).toBe(true);
-    fill('ai-manual-model-price-output', '20');
-    fill('ai-manual-model-price-cache-read', '1');
-    fill('ai-manual-model-price-cache-write', '12');
+    fill('ai-manual-model-price-output', '0.2');
+    fill('ai-manual-model-price-cache-read', '0.01');
+    fill('ai-manual-model-price-cache-write', '0.12');
     fireEvent.click(screen.getByTestId('ai-manual-model-save'));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
     expect(JSON.parse(String(fetchWithAuth.mock.calls[0]![1].body))).toEqual({
       modelId: 'm1', prices: { inputCentsPerM: 10, outputCentsPerM: 20, cacheReadCentsPerM: 1, cacheWriteCentsPerM: 12 },
     });
+  });
+
+  it('asks before a typed model is dropped', () => {
+    const onClose = vi.fn();
+    render(<ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={onClose} />);
+    fill('ai-manual-model-price-input', '3');
+    fireEvent.click(screen.getByTestId('ai-manual-model-cancel'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('a 409 duplicate_model shows the mapped message and keeps the form open', async () => {

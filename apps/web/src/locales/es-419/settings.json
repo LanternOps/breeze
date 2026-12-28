@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Formato de hora",
+      "formatScope": "Se usa solo en los PDF de informes. Las páginas y los correos no siguen este formato.",
       "twelveHour": "12 horas",
       "twentyFourHour": "24 horas",
       "language": "Idioma",
@@ -364,6 +365,7 @@
     "offConfirmAction": "Desactivar IA",
     "monthlyBudget": "Presupuesto mensual ($)",
     "dailyBudget": "Presupuesto diario ($)",
+    "amountInvalid": "Introduzca un importe de 0 o más.",
     "approvalMode": "Modo de aprobación",
     "maxTurns": "Giros máximos por sesión",
     "messagesPerMinute": "Mensajes por minuto por usuario",
@@ -598,7 +600,7 @@
       "disableTitle": "¿Desactivar {{name}}?",
       "disableMessage": "Estas funciones usan este modelo como predeterminado. Se quedarán sin modelo hasta que elijas otro:",
       "disableAnyway": "Desactivar de todos modos",
-      "orgOverrides": "Anulaciones de organización afectadas: {{count}}",
+      "orgOverrides": "Organizaciones con este modelo como predeterminado propio: {{count}}",
       "verification": {
         "verified": "Verificado",
         "unverified": "Sin verificar",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Exactamente como lo espera el endpoint, p. ej. qwen2.5-coder:7b.",
         "modelIdInvalid": "Usa solo letras, dígitos y . _ : / @ + -, sin espacios.",
         "displayName": "Nombre visible (opcional)",
-        "pricesHint": "Opcional. Centavos por 1 M de tokens. Completa los cuatro o déjalos todos en blanco y define un precio antes de activarlo.",
+        "pricesHint": "Opcional. Dólares estadounidenses por 1 M de tokens. Completa los cuatro o déjalos todos en blanco y define un precio antes de activarlo.",
         "added": "Modelo agregado",
         "failed": "No se pudo agregar el modelo."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Déjalo en blanco para usar el nombre del proveedor. ID del modelo: {{modelId}}",
       "envManaged": "Este modelo se administra con las variables de entorno MCP_LLM_*. Su nombre y precio se definen allí y no se pueden cambiar aquí.",
       "pricesTitle": "Precio",
-      "pricesHint": "Centavos por 1 M de tokens. Completa los cuatro o déjalos en blanco para no tener precio (el modelo no se podrá activar).",
+      "pricesHint": "Dólares estadounidenses por 1 M de tokens. Completa los cuatro o déjalos en blanco para no tener precio (el modelo no se podrá activar).",
       "prices": {
         "input": "Entrada",
         "output": "Salida",
@@ -669,7 +671,7 @@
       "refusalFallback": "Alternativa ante rechazo",
       "refusalNone": "Ninguno",
       "refusalHint": "Otro modelo activado en la misma conexión para probar cuando este rechace una solicitud.",
-      "invalidPrices": "Introduce los cuatro precios como números no negativos o déjalos todos en blanco.",
+      "invalidPrices": "Introduce los cuatro precios como números de 0 a 10,000 o déjalos todos en blanco.",
       "saved": "Modelo guardado",
       "saveFailed": "No se pudo guardar el modelo. Inténtalo de nuevo.",
       "verify": "Verificar",
@@ -768,6 +770,8 @@
       "modelDefault": "Predeterminado del modelo",
       "orgOverrides_one": "{{count}} anulación de organización",
       "orgOverrides_other": "{{count}} anulaciones de organizaciones",
+      "orgsNotListed_one": "{{count}} organización que no está en su lista",
+      "orgsNotListed_other": "{{count}} organizaciones que no están en su lista",
       "changedElsewhere": "Cambiado en otro lugar; al guardar se sobrescribe",
       "unsaved": "Cambios sin guardar",
       "discard": "Descartar",
@@ -1199,7 +1203,9 @@
     "errors": {
       "schemeRequired": "La plantilla URL debe comenzar con un esquema seguido de dos puntos (por ejemplo, rustdesk:, https:)",
       "schemeBlocked": "Ese esquema URL no está permitido: javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: y filesystem: están bloqueados.",
-      "idRequired": "La plantilla URL debe incluir el marcador de posición {id} para el valor por dispositivo."
+      "idRequired": "La plantilla URL debe incluir el marcador de posición {id} para el valor por dispositivo.",
+      "required": "Obligatorio. La configuración no se puede guardar mientras este campo esté vacío.",
+      "tooLong": "Use como máximo {{max}} caracteres."
     },
     "networkProxy": {
       "title": "Proxy de red",
@@ -1330,6 +1336,8 @@
     "genericError": "Se produjo un error",
     "confirmIpNotCovered": "Su IP actual no está en esta lista de permitidos. Guardar puede dejarlo fuera del tablero. ¿Continuar?",
     "confirmIpUnknown": "No se pudo verificar su IP actual con esta lista de permitidos. Si su IP no está cubierto, guardarlo puede bloquearlo. ¿Continuar?",
+    "confirmIpTitle": "¿Guardar esta lista de IP permitidas?",
+    "confirmIpSave": "Guardar de todos modos",
     "loading": "Cargando configuración de socios...",
     "accessRequired": "Se requiere acceso de socio",
     "accessDescription": "La configuración de socio solo está disponible para usuarios de nivel de socio.",
@@ -1350,7 +1358,6 @@
       "offConfirmAction": "Desactivar",
       "externalNote": "Este socio usa un PSA externo. Todavía no se puede cambiar desde aquí.",
       "topologyTitle": "Topología de red",
-      "topologyBeta": "Versión beta",
       "topologyDescription": "Crea un mapa en vivo de la red de cada sitio a partir de datos del agente y SNMP y agrega una pestaña Topología a los dispositivos. Desactivado de forma predeterminada durante la beta.",
       "topologyOnLabel": "Habilitar topología de red",
       "topologyPhysicalLabel": "Topología física",
@@ -1533,6 +1540,7 @@
     "recordsValue": "Valor",
     "recordsPriority": "Prioridad",
     "recordsCopied": "Copiado al portapapeles",
+    "recordsCopyFailed": "No se pudo copiar. Seleccione el valor y cópielo manualmente.",
     "checkNow": "Revisar ahora",
     "checkStarted": "Revisando el DNS ahora.",
     "atRiskBanner": "Ya no vemos el registro {{type}} en {{fqdn}}. El correo sigue saliendo de este dominio, pero vuelve a publicar ese registro dentro de 72 horas o el dominio falla.",

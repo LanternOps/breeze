@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Zeitformat",
+      "formatScope": "Gilt nur für Berichts-PDFs. Seiten und E-Mails richten sich nicht danach.",
       "twelveHour": "12 Stunden",
       "twentyFourHour": "24 Stunden",
       "language": "Sprache",
@@ -364,6 +365,7 @@
     "offConfirmAction": "KI ausschalten",
     "monthlyBudget": "Monatsbudget ($)",
     "dailyBudget": "Tagesbudget ($)",
+    "amountInvalid": "Geben Sie einen Betrag ab 0 ein.",
     "approvalMode": "Genehmigungsmodus",
     "maxTurns": "Max. Umdrehungen pro Sitzung",
     "messagesPerMinute": "Nachrichten pro Minute und Benutzer",
@@ -598,7 +600,7 @@
       "disableTitle": "{{name}} deaktivieren?",
       "disableMessage": "Diese Funktionen nutzen dieses Modell als Standard. Sie haben kein Modell, bis Sie ein anderes wählen:",
       "disableAnyway": "Trotzdem deaktivieren",
-      "orgOverrides": "Betroffene Organisations-Überschreibungen: {{count}}",
+      "orgOverrides": "Organisationen mit diesem Modell als eigenem Standard: {{count}}",
       "verification": {
         "verified": "Geprüft",
         "unverified": "Nicht geprüft",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Genau so, wie der Endpunkt sie erwartet, z. B. qwen2.5-coder:7b.",
         "modelIdInvalid": "Nur Buchstaben, Ziffern und . _ : / @ + - verwenden, keine Leerzeichen.",
         "displayName": "Anzeigename (optional)",
-        "pricesHint": "Optional. Cent pro 1 Mio. Tokens. Füllen Sie alle vier aus oder lassen Sie alle leer und legen Sie vor dem Aktivieren einen Preis fest.",
+        "pricesHint": "Optional. US-Dollar pro 1 Mio. Tokens. Füllen Sie alle vier aus oder lassen Sie alle leer und legen Sie vor dem Aktivieren einen Preis fest.",
         "added": "Modell hinzugefügt",
         "failed": "Das Modell konnte nicht hinzugefügt werden."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Leer lassen, um den Namen des Anbieters zu verwenden. Modell-ID: {{modelId}}",
       "envManaged": "Dieses Modell wird über die Umgebungsvariablen MCP_LLM_* verwaltet. Name und Preis werden dort festgelegt und können hier nicht geändert werden.",
       "pricesTitle": "Preis",
-      "pricesHint": "Cent pro 1 Mio. Tokens. Füllen Sie alle vier aus oder lassen Sie alle leer für keinen Preis (das Modell lässt sich dann nicht aktivieren).",
+      "pricesHint": "US-Dollar pro 1 Mio. Tokens. Füllen Sie alle vier aus oder lassen Sie alle leer für keinen Preis (das Modell lässt sich dann nicht aktivieren).",
       "prices": {
         "input": "Eingabe",
         "output": "Ausgabe",
@@ -669,7 +671,7 @@
       "refusalFallback": "Ausweichmodell bei Ablehnung",
       "refusalNone": "Keines",
       "refusalHint": "Ein anderes aktiviertes Modell derselben Verbindung, das verwendet wird, wenn dieses eine Anfrage ablehnt.",
-      "invalidPrices": "Geben Sie alle vier Preise als nicht negative Zahlen ein oder lassen Sie alle vier leer.",
+      "invalidPrices": "Geben Sie alle vier Preise als Zahlen von 0 bis 10.000 ein oder lassen Sie alle vier leer.",
       "saved": "Modell gespeichert",
       "saveFailed": "Das Modell konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "verify": "Prüfen",
@@ -768,6 +770,8 @@
       "modelDefault": "Modellstandard",
       "orgOverrides_one": "{{count}} Organisations-Überschreibung",
       "orgOverrides_other": "{{count}} Organisations-Überschreibungen",
+      "orgsNotListed_one": "{{count}} Organisation, die nicht in Ihrer Liste steht",
+      "orgsNotListed_other": "{{count}} Organisationen, die nicht in Ihrer Liste stehen",
       "changedElsewhere": "Anderswo geändert; Speichern überschreibt dies",
       "unsaved": "Nicht gespeicherte Änderungen",
       "discard": "Verwerfen",
@@ -1199,7 +1203,9 @@
     "errors": {
       "schemeRequired": "URL Vorlage muss mit einem Schema gefolgt von einem Doppelpunkt beginnen (z. B. rustdesk:, https:)",
       "schemeBlocked": "Dieses URL-Schema ist nicht zulässig – javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: und filesystem: sind blockiert.",
-      "idRequired": "Die Vorlage URL muss den Platzhalter {id} für den Wert pro Gerät enthalten."
+      "idRequired": "Die Vorlage URL muss den Platzhalter {id} für den Wert pro Gerät enthalten.",
+      "required": "Pflichtfeld. Solange dieses Feld leer ist, lassen sich die Einstellungen nicht speichern.",
+      "tooLong": "Verwenden Sie höchstens {{max}} Zeichen."
     },
     "networkProxy": {
       "title": "Netzwerk-Proxy",
@@ -1330,6 +1336,8 @@
     "genericError": "Es ist ein Fehler aufgetreten",
     "confirmIpNotCovered": "Ihre aktuelle IP ist nicht in dieser Zulassungsliste. Durch das Speichern werden Sie möglicherweise vom Dashboard ausgeschlossen. Weitermachen?",
     "confirmIpUnknown": "Ihre aktuelle IP konnte nicht anhand dieser Zulassungsliste überprüft werden. Wenn Ihre IP-Adresse nicht abgedeckt ist, kann es sein, dass Sie durch das Speichern gesperrt werden. Weitermachen?",
+    "confirmIpTitle": "Diese IP-Zulassungsliste speichern?",
+    "confirmIpSave": "Trotzdem speichern",
     "loading": "Partnereinstellungen werden geladen...",
     "accessRequired": "Partnerzugriff erforderlich",
     "accessDescription": "Partnereinstellungen stehen nur Benutzern auf Partnerebene zur Verfügung.",
@@ -1350,7 +1358,6 @@
       "offConfirmAction": "Deaktivieren",
       "externalNote": "Dieser Partner nutzt ein externes PSA. Eine Änderung ist hier noch nicht möglich.",
       "topologyTitle": "Netzwerktopologie",
-      "topologyBeta": "Beta-Version",
       "topologyDescription": "Erstellt aus Agent- und SNMP-Daten eine Live-Karte des Netzwerks jedes Standorts und fügt Geräten einen Topologie-Tab hinzu. Während der Beta standardmäßig deaktiviert.",
       "topologyOnLabel": "Netzwerktopologie aktivieren",
       "topologyPhysicalLabel": "Physische Topologie",
@@ -1533,6 +1540,7 @@
     "recordsValue": "Wert",
     "recordsPriority": "Priorität",
     "recordsCopied": "In die Zwischenablage kopiert",
+    "recordsCopyFailed": "Kopieren nicht möglich. Markieren Sie den Wert und kopieren Sie ihn von Hand.",
     "checkNow": "Jetzt prüfen",
     "checkStarted": "DNS wird jetzt geprüft.",
     "atRiskBanner": "Wir sehen den {{type}}-Eintrag unter {{fqdn}} nicht mehr. Mail geht weiter von dieser Domain hinaus, veröffentlichen Sie den Eintrag aber innerhalb von 72 Stunden erneut, sonst schlägt die Domain fehl.",

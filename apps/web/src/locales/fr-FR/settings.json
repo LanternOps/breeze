@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Format horaire",
+      "formatScope": "Utilisé uniquement dans les PDF de rapports. Les pages et les e-mails ne suivent pas ce format.",
       "twelveHour": "12 heures",
       "twentyFourHour": "24h/24",
       "language": "Langue",
@@ -364,6 +365,7 @@
     "offConfirmAction": "Désactiver l'IA",
     "monthlyBudget": "Budget mensuel ($)",
     "dailyBudget": "Budget quotidien ($)",
+    "amountInvalid": "Saisissez un montant supérieur ou égal à 0.",
     "approvalMode": "Mode d’approbation",
     "maxTurns": "Nombre maximal de tours par session",
     "messagesPerMinute": "Messages par minute et utilisateur",
@@ -598,7 +600,7 @@
       "disableTitle": "Désactiver {{name}} ?",
       "disableMessage": "Ces fonctionnalités utilisent ce modèle par défaut. Elles resteront sans modèle tant que vous n’en aurez pas choisi un autre :",
       "disableAnyway": "Désactiver quand même",
-      "orgOverrides": "Remplacements d’organisation concernés : {{count}}",
+      "orgOverrides": "Organisations ayant ce modèle comme modèle par défaut propre : {{count}}",
       "verification": {
         "verified": "Vérifié",
         "unverified": "Non vérifié",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Exactement comme le point de terminaison l'attend, par exemple qwen2.5-coder:7b.",
         "modelIdInvalid": "Utilisez uniquement des lettres, des chiffres et . _ : / @ + -, sans espaces.",
         "displayName": "Nom affiché (facultatif)",
-        "pricesHint": "Facultatif. Centimes par million de jetons. Renseignez les quatre champs, ou laissez-les tous vides et définissez un prix avant d'activer.",
+        "pricesHint": "Facultatif. Dollars américains par million de jetons. Renseignez les quatre champs, ou laissez-les tous vides et définissez un prix avant d'activer.",
         "added": "Modèle ajouté",
         "failed": "Impossible d'ajouter le modèle."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Laissez vide pour utiliser le nom du fournisseur. Identifiant du modèle : {{modelId}}",
       "envManaged": "Ce modèle est géré par les variables d'environnement MCP_LLM_*. Son nom et son prix y sont définis et ne peuvent pas être modifiés ici.",
       "pricesTitle": "Prix",
-      "pricesHint": "Centimes par million de jetons. Renseignez les quatre ou laissez-les vides pour aucun prix (le modèle ne pourra alors pas être activé).",
+      "pricesHint": "Dollars américains par million de jetons. Renseignez les quatre ou laissez-les vides pour aucun prix (le modèle ne pourra alors pas être activé).",
       "prices": {
         "input": "Entrée",
         "output": "Sortie",
@@ -669,7 +671,7 @@
       "refusalFallback": "Modèle de repli en cas de refus",
       "refusalNone": "Aucun",
       "refusalHint": "Un autre modèle activé sur la même connexion, essayé lorsque celui-ci refuse une requête.",
-      "invalidPrices": "Saisissez les quatre prix sous forme de nombres positifs ou nuls, ou laissez-les tous vides.",
+      "invalidPrices": "Saisissez les quatre prix sous forme de nombres de 0 à 10 000, ou laissez-les tous vides.",
       "saved": "Modèle enregistré",
       "saveFailed": "Impossible d’enregistrer le modèle. Réessayez.",
       "verify": "Vérifier",
@@ -768,6 +770,8 @@
       "modelDefault": "Valeur par défaut du modèle",
       "orgOverrides_one": "{{count}} remplacement d'organisation",
       "orgOverrides_other": "{{count}} remplacements d'organisations",
+      "orgsNotListed_one": "{{count}} organisation absente de votre liste",
+      "orgsNotListed_other": "{{count}} organisations absentes de votre liste",
       "changedElsewhere": "Modifié ailleurs ; l'enregistrement l'écrasera",
       "unsaved": "Modifications non enregistrées",
       "discard": "Annuler les modifications",
@@ -1199,7 +1203,9 @@
     "errors": {
       "schemeRequired": "Le modèle URL doit commencer par un schéma suivi de deux-points (par exemple rustdesk:, https:)",
       "schemeBlocked": "Ce schéma URL n’est pas autorisé — javascript :, data :, vbscript :, file :, about :, chrome :, jar :, blob :, view-source : et filesystem : sont bloqués.",
-      "idRequired": "Le modèle URL doit inclure le marqueur {id} pour la valeur par appareil."
+      "idRequired": "Le modèle URL doit inclure le marqueur {id} pour la valeur par appareil.",
+      "required": "Obligatoire. Les paramètres ne peuvent pas être enregistrés tant que ce champ est vide.",
+      "tooLong": "Utilisez {{max}} caractères au maximum."
     },
     "networkProxy": {
       "title": "Proxy réseau",
@@ -1330,6 +1336,8 @@
     "genericError": "Une erreur s’est produite",
     "confirmIpNotCovered": "Votre IP actuel n’est pas dans cette liste de permis. Économiser peut vous bloquer l’accès au tableau de bord. Continuer ?",
     "confirmIpUnknown": "Je n’ai pas pu vérifier votre adresse IP actuelle avec cette liste d’autorisations. Si votre IP n’est pas couvert, l’épargne peut vous bloquer l’entrée. Continuer ?",
+    "confirmIpTitle": "Enregistrer cette liste d’adresses IP autorisées ?",
+    "confirmIpSave": "Enregistrer quand même",
     "loading": "Chargement des paramètres du partenaire...",
     "accessRequired": "Accès partenaire requis",
     "accessDescription": "Les paramètres partenaires ne sont accessibles qu’aux utilisateurs de niveau partenaire.",
@@ -1350,7 +1358,6 @@
       "offConfirmAction": "Désactiver",
       "externalNote": "Ce partenaire utilise un PSA externe. Ce choix ne peut pas encore être modifié ici.",
       "topologyTitle": "Topologie réseau",
-      "topologyBeta": "Bêta",
       "topologyDescription": "Construit une carte en direct du réseau de chaque site à partir des données de l'agent et SNMP et ajoute un onglet Topologie aux appareils. Désactivé par défaut pendant la bêta.",
       "topologyOnLabel": "Activer la topologie réseau",
       "topologyPhysicalLabel": "Topologie physique",
@@ -1533,6 +1540,7 @@
     "recordsValue": "Valeur",
     "recordsPriority": "Priorité",
     "recordsCopied": "Copié dans le presse-papiers",
+    "recordsCopyFailed": "Copie impossible. Sélectionnez la valeur et copiez-la à la main.",
     "checkNow": "Vérifier maintenant",
     "checkStarted": "Vérification du DNS en cours.",
     "atRiskBanner": "Nous ne voyons plus l'enregistrement {{type}} sur {{fqdn}}. Les e-mails partent toujours de ce domaine, mais republiez cet enregistrement sous 72 heures, sinon le domaine tombe en échec.",

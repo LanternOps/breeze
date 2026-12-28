@@ -7,7 +7,9 @@ import { runAction, ActionError } from '../../../lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { Drawer } from '../../shared/Drawer';
+import { useDiscardGuard } from '../useDiscardGuard';
 import { registryFriendly } from './surfaceLabels';
+import { draftToRates, EMPTY_PRICES, type PriceDraft } from './modelPrices';
 
 const onUnauthorized = () => { void navigateTo('/login', { replace: true }); };
 
@@ -17,19 +19,6 @@ const PRICE_FIELDS = [
   { key: 'cacheReadCentsPerM', testId: 'ai-manual-model-price-cache-read', label: 'aiModels.offering.prices.cacheRead' },
   { key: 'cacheWriteCentsPerM', testId: 'ai-manual-model-price-cache-write', label: 'aiModels.offering.prices.cacheWrite' },
 ] as const;
-type PriceKey = (typeof PRICE_FIELDS)[number]['key'];
-type PriceDraft = Record<PriceKey, string>;
-const EMPTY_PRICES: PriceDraft = { inputCentsPerM: '', outputCentsPerM: '', cacheReadCentsPerM: '', cacheWriteCentsPerM: '' };
-
-/** All blank → null (unpriced); all four valid → rates; anything else → 'invalid'. */
-function parsePrices(d: PriceDraft): Record<PriceKey, number> | null | 'invalid' {
-  const raw = PRICE_FIELDS.map((f) => d[f.key].trim());
-  if (raw.every((v) => v === '')) return null;
-  const nums = raw.map(Number);
-  if (raw.some((v) => v === '') || nums.some((n) => !Number.isFinite(n) || n < 0 || n > 1_000_000)) return 'invalid';
-  return Object.fromEntries(PRICE_FIELDS.map((f, i) => [f.key, nums[i]])) as Record<PriceKey, number>;
-}
-
 /** Hand-entered model on a gateway connection (spec §6: manual entry is always allowed). */
 export default function ManualModelForm({
   connectionId,
@@ -47,9 +36,14 @@ export default function ManualModelForm({
   const [saving, setSaving] = useState(false);
   const friendly = registryFriendly(t);
 
-  const parsedPrices = parsePrices(prices);
+  const parsedPrices = draftToRates(prices);
   const idOk = BYO_MODEL_ID_PATTERN.test(modelId.trim());
   const canSave = idOk && parsedPrices !== 'invalid' && displayName.length <= 120;
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: [modelId, displayName, ...Object.values(prices)].some((text) => text.trim() !== ''),
+    busy: saving,
+    onClose,
+  });
   const inputClass = 'h-10 w-full rounded-md border bg-background px-3 text-sm';
 
   const handleSave = async () => {
@@ -78,7 +72,8 @@ export default function ManualModelForm({
   };
 
   return (
-    <Drawer open onClose={onClose} title={t('aiModels.models.manual.title')} dataTestId="ai-manual-model-drawer" closeDisabled={saving}>
+    <>
+    <Drawer open onClose={requestClose} title={t('aiModels.models.manual.title')} dataTestId="ai-manual-model-drawer" closeDisabled={saving}>
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4" data-testid="ai-manual-model-drawer-body">
         <div className="space-y-1">
           <label className="text-sm font-medium" htmlFor="ai-manual-model-id">{t('aiModels.models.manual.modelId')}</label>
@@ -112,7 +107,7 @@ export default function ManualModelForm({
         </fieldset>
       </div>
       <div className="flex justify-end gap-2 border-t px-5 py-4" data-testid="ai-manual-model-drawer-footer">
-        <button type="button" data-testid="ai-manual-model-cancel" onClick={onClose} disabled={saving}
+        <button type="button" data-testid="ai-manual-model-cancel" onClick={requestClose} disabled={saving}
           className="rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50">
           {t('common:actions.cancel')}
         </button>
@@ -123,5 +118,7 @@ export default function ManualModelForm({
         </button>
       </div>
     </Drawer>
+    {discardDialog}
+    </>
   );
 }

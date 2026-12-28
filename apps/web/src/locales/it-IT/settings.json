@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Formato ora",
+      "formatScope": "Usato solo nei PDF dei report. Le pagine e le email non seguono questo formato.",
       "twelveHour": "12 ore",
       "twentyFourHour": "24 ore",
       "language": "Lingua",
@@ -364,6 +365,7 @@
     "offConfirmAction": "Disattiva IA",
     "monthlyBudget": "Budget mensile ($)",
     "dailyBudget": "Budget giornaliero ($)",
+    "amountInvalid": "Inserisci un importo pari o superiore a 0.",
     "approvalMode": "Modalità di approvazione",
     "maxTurns": "Turni massimi per sessione",
     "messagesPerMinute": "Messaggi al minuto per utente",
@@ -598,7 +600,7 @@
       "disableTitle": "Disabilitare {{name}}?",
       "disableMessage": "Queste funzioni usano questo modello come predefinito. Resteranno senza modello finché non ne scegli un altro:",
       "disableAnyway": "Disabilita comunque",
-      "orgOverrides": "Override di organizzazione interessati: {{count}}",
+      "orgOverrides": "Organizzazioni con questo modello come predefinito proprio: {{count}}",
       "verification": {
         "verified": "Verificato",
         "unverified": "Non verificato",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Esattamente come lo richiede l'endpoint, ad es. qwen2.5-coder:7b.",
         "modelIdInvalid": "Usa solo lettere, cifre e . _ : / @ + -, senza spazi.",
         "displayName": "Nome visualizzato (facoltativo)",
-        "pricesHint": "Facoltativo. Centesimi per 1 milione di token. Compila tutti e quattro i campi, oppure lasciali vuoti e imposta un prezzo prima di attivare.",
+        "pricesHint": "Facoltativo. Dollari USA per 1 milione di token. Compila tutti e quattro i campi, oppure lasciali vuoti e imposta un prezzo prima di attivare.",
         "added": "Modello aggiunto",
         "failed": "Impossibile aggiungere il modello."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Lascia vuoto per usare il nome del provider. ID modello: {{modelId}}",
       "envManaged": "Questo modello è gestito dalle variabili d'ambiente MCP_LLM_*. Nome e prezzo sono definiti lì e non possono essere modificati qui.",
       "pricesTitle": "Prezzo",
-      "pricesHint": "Centesimi per 1 mln di token. Compila tutti e quattro o lasciali vuoti per nessun prezzo (il modello non potrà essere abilitato).",
+      "pricesHint": "Dollari USA per 1 mln di token. Compila tutti e quattro o lasciali vuoti per nessun prezzo (il modello non potrà essere abilitato).",
       "prices": {
         "input": "Input",
         "output": "Output",
@@ -669,7 +671,7 @@
       "refusalFallback": "Alternativa in caso di rifiuto",
       "refusalNone": "Nessuno",
       "refusalHint": "Un altro modello abilitato sulla stessa connessione da provare quando questo rifiuta una richiesta.",
-      "invalidPrices": "Inserisci tutti e quattro i prezzi come numeri non negativi oppure lasciali tutti vuoti.",
+      "invalidPrices": "Inserisci tutti e quattro i prezzi come numeri da 0 a 10.000 oppure lasciali tutti vuoti.",
       "saved": "Modello salvato",
       "saveFailed": "Impossibile salvare il modello. Riprova.",
       "verify": "Verifica",
@@ -768,6 +770,8 @@
       "modelDefault": "Predefinito del modello",
       "orgOverrides_one": "{{count}} override dell'organizzazione",
       "orgOverrides_other": "{{count}} override delle organizzazioni",
+      "orgsNotListed_one": "{{count}} organizzazione che non è nel tuo elenco",
+      "orgsNotListed_other": "{{count}} organizzazioni che non sono nel tuo elenco",
       "changedElsewhere": "Modificato altrove; il salvataggio lo sovrascrive",
       "unsaved": "Modifiche non salvate",
       "discard": "Annulla modifiche",
@@ -1199,7 +1203,9 @@
     "errors": {
       "schemeRequired": "Il template URL deve iniziare con uno schema seguito da due punti (ad es. rustdesk:, https:)",
       "schemeBlocked": "Questo schema URL non è consentito — javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: e filesystem: sono bloccati.",
-      "idRequired": "Il template URL deve includere il placeholder {id} per il valore per-dispositivo."
+      "idRequired": "Il template URL deve includere il placeholder {id} per il valore per-dispositivo.",
+      "required": "Obbligatorio. Le impostazioni non si possono salvare finché questo campo è vuoto.",
+      "tooLong": "Usa al massimo {{max}} caratteri."
     },
     "networkProxy": {
       "title": "Proxy di rete",
@@ -1330,6 +1336,8 @@
     "genericError": "Si è verificato un errore",
     "confirmIpNotCovered": "Il tuo IP attuale non è in questa allowlist. Il salvataggio potrebbe bloccarti fuori dalla dashboard. Continuare?",
     "confirmIpUnknown": "Impossibile verificare il tuo IP attuale rispetto a questa allowlist. Se il tuo IP non è coperto, il salvataggio potrebbe bloccarti fuori. Continuare?",
+    "confirmIpTitle": "Salvare questa allowlist di IP?",
+    "confirmIpSave": "Salva comunque",
     "loading": "Caricamento impostazioni partner...",
     "accessRequired": "Accesso partner richiesto",
     "accessDescription": "Le impostazioni partner sono disponibili solo per utenti di livello partner.",
@@ -1350,7 +1358,6 @@
       "offConfirmAction": "Disattiva",
       "externalNote": "Questo partner utilizza un PSA esterno. La modifica non è ancora disponibile qui.",
       "topologyTitle": "Topologia di rete",
-      "topologyBeta": "Versione beta",
       "topologyDescription": "Crea una mappa in tempo reale della rete di ogni sito dai dati dell'agente e SNMP e aggiunge una scheda Topologia ai dispositivi. Disattivata per impostazione predefinita durante la beta.",
       "topologyOnLabel": "Abilita topologia di rete",
       "topologyPhysicalLabel": "Topologia fisica",
@@ -1533,6 +1540,7 @@
     "recordsValue": "Valore",
     "recordsPriority": "Priorità",
     "recordsCopied": "Copiato negli appunti",
+    "recordsCopyFailed": "Impossibile copiare. Seleziona il valore e copialo a mano.",
     "checkNow": "Controlla adesso",
     "checkStarted": "Controllo del DNS in corso.",
     "atRiskBanner": "Non vediamo più il record {{type}} su {{fqdn}}. La posta continua a partire da questo dominio, ma ripubblica quel record entro 72 ore o il dominio fallisce.",

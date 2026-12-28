@@ -14,5 +14,4 @@ components/integrations/M365CustomerGraphReadCard.tsx
 components/integrations/M365Integration.tsx
 components/reports/ReportsList.tsx
 components/settings/OrgSettingsPage.tsx
-components/settings/partnerSettings/usePartnersMeUnit.ts
 lib/unsavedWork.ts

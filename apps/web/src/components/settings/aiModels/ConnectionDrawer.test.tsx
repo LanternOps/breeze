@@ -322,4 +322,26 @@ describe('ConnectionDrawer', () => {
     expect(body.contains(footer)).toBe(false);
     expect(footer.contains(screen.getByTestId('ai-connection-save'))).toBe(true);
   });
+
+  it.each([
+    ['a new connection', null, undefined, 'ai-connection-key', KEY],
+    ['a new gateway', null, 'openai_compatible' as const, 'ai-connection-openai-base-url', 'https://llm.example.com/v1'],
+    ['a stored connection', connection, undefined, 'ai-connection-name', 'Prod'],
+    ['a stored gateway', GATEWAY_CONNECTION, undefined, 'ai-connection-openai-base-url', 'https://other.example.com/v1'],
+  ])('asks before what was typed for %s is dropped', (_case, stored, initialKind, field, value) => {
+    const onClose = vi.fn();
+    render(<ConnectionDrawer connection={stored} initialKind={initialKind} catalog={[]} catalogEnabled={false} onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByTestId(field), { target: { value } });
+    fireEvent.click(screen.getByTestId('ai-connection-drawer-close'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([null, connection, GATEWAY_CONNECTION])('closes at once when nothing was typed', (stored) => {
+    const onClose = vi.fn();
+    render(<ConnectionDrawer connection={stored} initialKind={stored ? undefined : 'openai_compatible'} catalog={[]} catalogEnabled={false} onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('ai-connection-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

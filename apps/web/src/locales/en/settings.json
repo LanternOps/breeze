@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Time Format",
+      "formatScope": "Used in report PDFs only. Pages and emails do not follow it.",
       "twelveHour": "12-hour",
       "twentyFourHour": "24-hour",
       "language": "Language",
@@ -364,6 +365,7 @@
     "offConfirmAction": "Turn off AI",
     "monthlyBudget": "Monthly Budget ($)",
     "dailyBudget": "Daily Budget ($)",
+    "amountInvalid": "Enter an amount of 0 or more.",
     "approvalMode": "Approval Mode",
     "maxTurns": "Max Turns per Session",
     "messagesPerMinute": "Messages per Minute per User",
@@ -598,7 +600,7 @@
       "disableTitle": "Disable {{name}}?",
       "disableMessage": "These features use this model as their default. They will have no model until you choose another:",
       "disableAnyway": "Disable anyway",
-      "orgOverrides": "Organization overrides affected: {{count}}",
+      "orgOverrides": "Organizations with this model as their own default: {{count}}",
       "verification": {
         "verified": "Verified",
         "unverified": "Not verified",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Exactly as the endpoint expects it, e.g. qwen2.5-coder:7b.",
         "modelIdInvalid": "Use letters, digits and . _ : / @ + - only, with no spaces.",
         "displayName": "Display name (optional)",
-        "pricesHint": "Optional. Cents per 1M tokens. Fill in all four, or leave all blank and set a price before enabling.",
+        "pricesHint": "Optional. US dollars per 1M tokens. Fill in all four, or leave all blank and set a price before enabling.",
         "added": "Model added",
         "failed": "Couldn't add the model."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Leave blank to use the provider’s name. Model id: {{modelId}}",
       "envManaged": "This model is managed by the MCP_LLM_* environment variables. Its name and price are set there and can’t be changed here.",
       "pricesTitle": "Price",
-      "pricesHint": "Cents per 1M tokens. Fill in all four, or leave all blank for no price (the model then cannot be enabled).",
+      "pricesHint": "US dollars per 1M tokens. Fill in all four, or leave all blank for no price (the model then cannot be enabled).",
       "prices": {
         "input": "Input",
         "output": "Output",
@@ -669,7 +671,7 @@
       "refusalFallback": "Refusal fallback",
       "refusalNone": "None",
       "refusalHint": "Another enabled model on the same connection to try when this one refuses a request.",
-      "invalidPrices": "Enter all four prices as non-negative numbers, or leave all four blank.",
+      "invalidPrices": "Enter all four prices as numbers from 0 to 10,000, or leave all four blank.",
       "saved": "Model saved",
       "saveFailed": "Couldn’t save the model. Try again.",
       "verify": "Verify",
@@ -768,6 +770,8 @@
       "modelDefault": "Model default",
       "orgOverrides_one": "{{count}} organization override",
       "orgOverrides_other": "{{count}} organization overrides",
+      "orgsNotListed_one": "{{count}} organization that is not in your list",
+      "orgsNotListed_other": "{{count}} organizations that are not in your list",
       "changedElsewhere": "Changed elsewhere; saving overwrites it",
       "unsaved": "Unsaved changes",
       "discard": "Discard",
@@ -1199,7 +1203,9 @@
     "errors": {
       "schemeRequired": "URL template must start with a scheme followed by a colon (e.g. rustdesk:, https:)",
       "schemeBlocked": "That URL scheme is not permitted — javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: and filesystem: are blocked.",
-      "idRequired": "URL template must include the {id} placeholder for the per-device value."
+      "idRequired": "URL template must include the {id} placeholder for the per-device value.",
+      "required": "Required. Settings cannot be saved while this field is empty.",
+      "tooLong": "Use at most {{max}} characters."
     },
     "networkProxy": {
       "title": "Network Proxy",
@@ -1330,6 +1336,8 @@
     "genericError": "An error occurred",
     "confirmIpNotCovered": "Your current IP is not in this allowlist. Saving may lock you out of the dashboard. Continue?",
     "confirmIpUnknown": "Couldn’t verify your current IP against this allowlist. If your IP isn’t covered, saving may lock you out. Continue?",
+    "confirmIpTitle": "Save this IP allowlist?",
+    "confirmIpSave": "Save anyway",
     "loading": "Loading partner settings...",
     "accessRequired": "Partner Access Required",
     "accessDescription": "Partner settings are only available to partner-level users.",
@@ -1350,7 +1358,6 @@
       "offConfirmAction": "Turn off",
       "externalNote": "This partner runs an external PSA. Changing that is not available here yet.",
       "topologyTitle": "Network Topology",
-      "topologyBeta": "Beta",
       "topologyDescription": "Builds a live map of each site's network from agent and SNMP data and adds a Topology tab to devices. Off by default while in beta.",
       "topologyOnLabel": "Enable network topology",
       "topologyPhysicalLabel": "Physical topology",
@@ -1533,6 +1540,7 @@
     "recordsValue": "Value",
     "recordsPriority": "Priority",
     "recordsCopied": "Copied to the clipboard",
+    "recordsCopyFailed": "Could not copy. Select the value and copy it by hand.",
     "checkNow": "Check now",
     "checkStarted": "Checking DNS now.",
     "atRiskBanner": "We can no longer see the {{type}} record at {{fqdn}}. Mail still goes out from this domain, but publish that record again within 72 hours or the domain fails.",

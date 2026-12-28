@@ -21,13 +21,11 @@ import { navigateTo } from '@/lib/navigation';
 import { Drawer } from '../../shared/Drawer';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { registryFriendly } from './surfaceLabels';
+import { useDiscardGuard } from '../useDiscardGuard';
+import { draftToRates, ratesToDraft, sameRates, type PriceDraft, type RateKey } from './modelPrices';
 import OfferingToolsSection, { buildToolsPatch, toolsDraftFrom, type ToolGaps, type ToolsDraft } from './OfferingToolsSection';
 
 const PREMIUM_PERMISSION = AI_MODEL_REQUIRED_PERMISSION_CHOICES[0];
-
-const RATE_KEYS = ['inputCentsPerM', 'outputCentsPerM', 'cacheReadCentsPerM', 'cacheWriteCentsPerM'] as const;
-type RateKey = (typeof RATE_KEYS)[number];
-type RateDraft = Record<RateKey, string>;
 
 // Literal key maps: the i18n keyUsage test cannot check template keys.
 const EFFORT_KEYS = {
@@ -50,26 +48,6 @@ const PRICE_SOURCE_KEYS = {
   offering: 'aiModels.offering.priceSource.offering',
 } as const;
 
-const ratesToDraft = (rates: ModelRates | null): RateDraft => ({
-  inputCentsPerM: rates ? String(rates.inputCentsPerM) : '',
-  outputCentsPerM: rates ? String(rates.outputCentsPerM) : '',
-  cacheReadCentsPerM: rates ? String(rates.cacheReadCentsPerM) : '',
-  cacheWriteCentsPerM: rates ? String(rates.cacheWriteCentsPerM) : '',
-});
-
-/** All four blank → null (unpriced); all four valid → rates; anything else → 'invalid'. */
-function draftToRates(draft: RateDraft): ModelRates | null | 'invalid' {
-  const raw = RATE_KEYS.map((key) => draft[key].trim());
-  if (raw.every((value) => value === '')) return null;
-  const numbers = raw.map(Number);
-  if (raw.some((value) => value === '') || numbers.some((n) => !Number.isFinite(n) || n < 0)) return 'invalid';
-  const [inputCentsPerM, outputCentsPerM, cacheReadCentsPerM, cacheWriteCentsPerM] = numbers as [number, number, number, number];
-  return { inputCentsPerM, outputCentsPerM, cacheReadCentsPerM, cacheWriteCentsPerM };
-}
-
-const sameRates = (a: ModelRates | null, b: ModelRates | null) =>
-  a === b || (a !== null && b !== null && RATE_KEYS.every((k) => a[k] === b[k]));
-
 type Effort = (typeof EFFORT_LEVELS)[number];
 type Display = (typeof THINKING_DISPLAYS)[number];
 type Speed = (typeof MODEL_SPEEDS)[number];
@@ -77,7 +55,7 @@ type Allowed = NonNullable<AiOfferingDto['allowedOptions']>;
 
 interface Draft {
   displayName: string;
-  prices: RateDraft;
+  prices: PriceDraft;
   /** Checked efforts. Unrestricted (no stored list) starts as every supported level. */
   efforts: Effort[];
   allowFast: boolean;
@@ -217,6 +195,8 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
   const toolsDirty = typeof toolsPatch === 'string' || Object.keys(toolsPatch).length > 0;
   const dirty = patchOrInvalid === 'invalid_prices' || Object.keys(patchOrInvalid).length > 1 || toolsDirty;
 
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving || removing, onClose });
+
   const toggleEffort = (level: Effort, on: boolean) => {
     const efforts = EFFORT_LEVELS.filter((l) => (l === level ? on : draft.efforts.includes(l)));
     if (efforts.length === 0) return; // an allow-list cannot be empty; leave at least one
@@ -333,7 +313,8 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
   const sourceKey = offering.priceSource ? PRICE_SOURCE_KEYS[offering.priceSource] : null;
 
   return (
-    <Drawer open onClose={onClose} title={offering.displayName}
+    <>
+    <Drawer open onClose={requestClose} title={offering.displayName}
       width="max-w-lg" dataTestId="ai-offering-drawer" closeDisabled={saving}>
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4" data-testid="ai-offering-drawer-body">
         {envManaged && (
@@ -489,7 +470,7 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
           )}
         </div>
         <div className="flex gap-2">
-        <button type="button" data-testid="ai-offering-cancel" onClick={onClose} disabled={saving}
+        <button type="button" data-testid="ai-offering-cancel" onClick={requestClose} disabled={saving}
           className="rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50">
           {t('common:actions.cancel')}
         </button>
@@ -512,6 +493,8 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
         isLoading={removing}
       />
     </Drawer>
+    {discardDialog}
+    </>
   );
 }
 

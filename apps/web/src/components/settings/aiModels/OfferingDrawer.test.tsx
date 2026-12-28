@@ -80,9 +80,46 @@ describe('OfferingDrawer', () => {
   it('edits prices on an own-priced offering and sends all four', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
     render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key', pricesEditable: true, priceSource: 'offering', rates: RATES, ownPrices: RATES })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
-    fireEvent.change(screen.getByTestId('ai-offering-price-input'), { target: { value: '400' } });
+    fireEvent.change(screen.getByTestId('ai-offering-price-input'), { target: { value: '4' } });
     fireEvent.click(screen.getByTestId('ai-offering-save'));
     await waitFor(() => expect(body().prices).toEqual({ ...RATES, inputCentsPerM: 400 }));
+  });
+
+  it('shows and takes prices in dollars, as the list does, and saves the exact cents', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, updatedAt: 'x' }));
+    const stored = { inputCentsPerM: 300, outputCentsPerM: 1500, cacheReadCentsPerM: 1.4425, cacheWriteCentsPerM: 375 };
+    render(<OfferingDrawer offering={row({ id: OFF, connectionId: CONN, funding: 'partner_key', pricesEditable: true, priceSource: 'offering', rates: stored, ownPrices: stored })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText('Input')).toHaveValue('3');
+    expect(screen.getByLabelText('Cache read')).toHaveValue('0.014425');
+    expect(screen.getByTestId('ai-offering-drawer')).toHaveTextContent('US dollars per 1M tokens');
+    fireEvent.change(screen.getByTestId('ai-offering-price-output'), { target: { value: '1.15' } });
+    fireEvent.click(screen.getByTestId('ai-offering-save'));
+    await waitFor(() => expect(body().prices).toEqual({ ...stored, outputCentsPerM: 115 }));
+  });
+
+  it('refuses a price above what the server takes, before it is sent', () => {
+    render(<OfferingDrawer offering={row({ id: OFF, pricesEditable: true, ownPrices: RATES, priceSource: 'offering' })} offerings={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('ai-offering-price-output'), { target: { value: '10001' } });
+    fireEvent.click(screen.getByTestId('ai-offering-save'));
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it.each(['ai-offering-cancel', 'ai-offering-drawer-close'])('asks before typed changes are dropped (%s)', (control) => {
+    const onClose = vi.fn();
+    render(<OfferingDrawer offering={row({ id: OFF })} offerings={[]} onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('ai-offering-display-name'), { target: { value: 'My name' } });
+    fireEvent.click(screen.getByTestId(control));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('settings-discard-dialog')).toHaveTextContent('Discard unsaved changes?');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes at once when nothing was changed', () => {
+    const onClose = vi.fn();
+    render(<OfferingDrawer offering={row({ id: OFF })} offerings={[]} onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('ai-offering-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('blocks a partly filled price set', () => {
