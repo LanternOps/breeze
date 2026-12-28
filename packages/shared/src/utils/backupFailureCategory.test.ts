@@ -154,6 +154,8 @@ const WRITER_CORPUS: Row[] = [
   ['failed', 'The VSS shadow copy of C: was lost during the backup, most likely because the space that Windows allows for shadow copies ran out (9.1 GB of 9.3 GB used at the last check). The backup stopped after 120 of 5000 files. To allow more space, run this in Command Prompt as administrator on the device: vssadmin resize shadowstorage /For=C: /On=C: /MaxSize=30GB', 'source_access'],
   ['failed', 'The VSS shadow copy of C: was lost during the backup because the space that Windows allows for shadow copies ran out (9.1 GB of 9.3 GB used at the last check). The backup stopped after 120 of 5000 files. To allow more space, run this in Command Prompt as administrator on the device: vssadmin resize shadowstorage /For=C: /On=C: /MaxSize=30GB', 'source_access'],
   ['failed', 'The VSS shadow copy of C: was lost during the backup because C: was too busy for Windows to make room for the copy in time. The backup stopped after 120 of 5000 files. Plan the backup for a time when C: is less busy', 'source_access'],
+  ['failed', 'The VSS shadow copy of C: was lost during the backup because C: was full and Windows had no space left for the copy. The backup stopped after 120 of 5000 files. Free up space on C: before the next backup', 'source_access'],
+  ['failed', 'The VSS shadow copy of C: was lost during the backup because Windows could not make more room for the copy on C:. The backup stopped after 120 of 5000 files. Check the free space on C: and the errors in the Windows System log', 'source_access'],
   ['failed', `backup stopped; ${SHADOW_SPACE_WARNING}`, 'cancelled'],
   ['failed', `something nobody has seen before; ${SHADOW_SPACE_WARNING}`, 'unknown'],
   ['completed', SHADOW_SPACE_WARNING, null],
