@@ -79,6 +79,14 @@ function welcomeFirstLookState(posts: WispTimelinePost[], known: WispFirstLookSt
 /** The column's reading width, shared by the message list (AiChatMessages `layout="page"`) and everything under it. */
 const COLUMN = 'mx-auto w-full max-w-3xl';
 
+/**
+ * A reply still being written when the conversation leaves this column is not in
+ * the history read at that moment. It is read again after 5 seconds, then after
+ * twice as long each time, at most this often.
+ */
+const REPLY_REREAD_MS = 5_000;
+const REPLY_REREADS = 5;
+
 /** A paused thread is read-only: nothing to approve or reject from its history. */
 const noop = () => {};
 
@@ -234,6 +242,22 @@ export default function WispHomeThread({
   }, [live, wisp.threadId, setWispPageThreadId]);
 
   const timeline = useWispThreadTimeline(target, refreshKey);
+  // The read-only history ends without Wisp's words: its reply may still be on the way.
+  const lastRow = timeline.messages[timeline.messages.length - 1];
+  const awaitedAfter = notOpen && timeline.settled && lastRow && lastRow.role !== 'assistant' ? lastRow.id : null;
+  const rereadTimeline = timeline.refresh;
+  useEffect(() => {
+    if (awaitedAfter === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = (reads: number) => {
+      timer = setTimeout(() => {
+        void rereadTimeline();
+        if (reads + 1 < REPLY_REREADS) wait(reads + 1);
+      }, REPLY_REREAD_MS * 2 ** reads);
+    };
+    wait(0);
+    return () => clearTimeout(timer);
+  }, [awaitedAfter, rereadTimeline]);
   const threadMessages = useMemo(
     () => (timeline.messages.length === 0 ? messages : [...timeline.messages, ...messages]),
     [timeline.messages, messages],
