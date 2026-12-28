@@ -18,19 +18,50 @@
       "web.slots.v1"
     ]
   },
-  "server": { "entry": "server/index.cjs" },
+  "server": {
+    "entry": "server/index.cjs"
+  },
   "web": {
     "entry": "web/index.js",
     "pages": [
-      { "id": "cipp-setup", "path": "/cipp", "element": "cipp-setup-page" },
-      { "id": "cipp-tenants", "path": "/cipp/tenants", "element": "cipp-tenants-page" },
-      { "id": "cipp-tech-controls", "path": "/cipp/controls", "element": "cipp-controls-page" }
+      {
+        "id": "cipp-setup",
+        "path": "/cipp",
+        "element": "cipp-setup-page"
+      },
+      {
+        "id": "cipp-tenants",
+        "path": "/cipp/tenants",
+        "element": "cipp-tenants-page"
+      },
+      {
+        "id": "cipp-tech-controls",
+        "path": "/cipp/controls",
+        "element": "cipp-controls-page"
+      },
+      {
+        "id": "cipp-mappings",
+        "path": "/cipp/mappings",
+        "element": "cipp-mappings-page"
+      }
     ],
     "navigation": [
-      { "id": "cipp-setup", "label": "CIPP", "path": "/cipp", "order": 90 }
+      {
+        "id": "cipp-setup",
+        "label": "CIPP",
+        "path": "/cipp",
+        "order": 90
+      }
     ],
     "slots": [
-      { "id": "org-cipp", "slot": "organization.settings.sections", "contractVersion": 1, "label": "CIPP", "element": "cipp-org-section", "order": 100 }
+      {
+        "id": "org-cipp",
+        "slot": "organization.settings.sections",
+        "contractVersion": 1,
+        "label": "CIPP",
+        "element": "cipp-org-section",
+        "order": 100
+      }
     ]
   },
   "migrationsDir": "migrations",
@@ -38,11 +69,24 @@
   "publicRoutes": [],
   "agentRoutes": false,
   "jobs": [
-    { "name": "cipp-sync", "cron": "0 * * * *" }
+    {
+      "name": "cipp-sync",
+      "cron": "0 * * * *"
+    }
   ],
   "aiTools": [],
   "tenancy": {
-    "orgCascadeDeleteTables": ["cipp_connections", "cipp_sync_runs", "cipp_tenant_links", "cipp_tech_commands", "cipp_groups", "cipp_licenses", "cipp_devices", "cipp_mfa"],
+    "orgCascadeDeleteTables": [
+      "cipp_connections",
+      "cipp_sync_runs",
+      "cipp_tenant_links",
+      "cipp_tech_commands",
+      "cipp_groups",
+      "cipp_licenses",
+      "cipp_devices",
+      "cipp_mfa",
+      "client_mappings"
+    ],
     "orgMergePolicies": {}
   }
 }

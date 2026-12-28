@@ -329,6 +329,28 @@ function createRoutes(context: ExtensionRuntimeContext) {
     return c.json({ ok: res.ok, status: res.status, result });
   });
 
+  // Client mapping: organization -> CIPP tenant -> Hudu company.
+  // Auto-matched pairs come from domain equality between cipp_tenant_links
+  // and hudu_company_links; explicit pins live in client_mappings.
+  app.get('/client-mappings', async (c) => {
+    const orgId = orgIdOf(c as never);
+    const auto = rowsOf(await context.db.execute(sql`SELECT t.tenant_id AS cipp_tenant_id, t.tenant_domain AS cipp_tenant_domain, h.company_id AS hudu_company_id, h.company_name AS hudu_company_name, h.domain AS hudu_company_domain, 'domain' AS source FROM cipp_tenant_links t JOIN hudu_company_links h ON h.org_id = t.org_id AND lower(h.domain) = lower(t.tenant_domain) WHERE t.org_id = ${orgId} AND t.tenant_domain IS NOT NULL AND h.domain IS NOT NULL ORDER BY t.tenant_domain LIMIT 500`));
+    const pins = rowsOf(await context.db.execute(sql`SELECT cipp_tenant_id, cipp_tenant_domain, hudu_company_id, hudu_company_name, source, created_at FROM client_mappings WHERE org_id = ${orgId} ORDER BY created_at DESC LIMIT 500`));
+    return c.json({ auto, pins });
+  });
+
+  app.post('/client-mappings', async (c) => {
+    const body = z.object({
+      cippTenantId: z.string().min(1),
+      cippTenantDomain: z.string().min(1).optional(),
+      huduCompanyId: z.string().min(1),
+      huduCompanyName: z.string().min(1).optional(),
+    }).parse(await c.req.json());
+    const orgId = orgIdOf(c as never);
+    await context.db.execute(sql`INSERT INTO client_mappings (org_id, cipp_tenant_id, cipp_tenant_domain, hudu_company_id, hudu_company_name, source) VALUES (${orgId}, ${body.cippTenantId}, ${body.cippTenantDomain ?? null}, ${body.huduCompanyId}, ${body.huduCompanyName ?? null}, 'manual') ON CONFLICT (org_id, cipp_tenant_id, hudu_company_id) DO UPDATE SET cipp_tenant_domain = EXCLUDED.cipp_tenant_domain, hudu_company_name = EXCLUDED.hudu_company_name, updated_at = now()`);
+    return c.json({ ok: true });
+  });
+
   return app;
 }
 
