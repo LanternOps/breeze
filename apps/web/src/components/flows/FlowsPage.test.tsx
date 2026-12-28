@@ -7,7 +7,7 @@
  * deployment with the flag off renders the not-found state without ever calling
  * the API.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,6 +32,7 @@ vi.mock('@/lib/permissions', () => ({
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
 import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { ActionError } from '@/lib/runAction';
 
 import FlowsPage from './FlowsPage';
@@ -299,5 +300,57 @@ describe('FlowsPage — what a row offers', () => {
     await openMenu(user);
     expect(item('open')).toBeInTheDocument();
     expect(item('edit')).toBeNull();
+  });
+
+  describe('Run now, when its answer is late', () => {
+    const other = 'f-other';
+    const openLate = async () => {
+      api.listFlows.mockResolvedValue({ flows: [flow({ status: 'enabled' }), flow({ id: other, name: 'Other flow', status: 'enabled' })], total: 2 });
+      let answer!: () => void;
+      api.getFlow.mockReturnValue(new Promise((resolve) => { answer = () => resolve(record()); }));
+      const user = userEvent.setup();
+      render(<FlowsPage />);
+      await openMenu(user);
+      await user.click(item('run_now')!);
+      await user.click(screen.getAllByRole('button', { name: /Other flow/ })[0]!);
+      return { user, answer: () => act(async () => answer()) };
+    };
+
+    it('opens no second dialog over the question about another flow', async () => {
+      const { user, answer } = await openLate();
+      await user.click(screen.getByTestId(new RegExp(`action-disable-${other}$`)));
+      expect(screen.getByTestId('flow-disable-confirm')).toBeInTheDocument();
+      await answer();
+      expect(screen.queryByTestId('flow-run-dialog')).toBeNull();
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    });
+
+    it('opens nothing while the page goes to another flow', async () => {
+      const { user, answer } = await openLate();
+      await user.click(screen.getByTestId(new RegExp(`action-edit-${other}$`)));
+      await answer();
+      expect(screen.queryByTestId('flow-run-dialog')).toBeNull();
+    });
+  });
+
+  it('a change of the organization while the start is under way keeps the dialog for its answer, and sends once', async () => {
+    api.listFlows.mockResolvedValue({ flows: [flow({ status: 'enabled' })], total: 1 });
+    api.getFlow.mockResolvedValue(record());
+    let refuse!: () => void;
+    api.startFlowRun.mockReturnValue(new Promise((_, reject) => { refuse = () => reject(new ActionError('x', 409, undefined, { error: 'not_enabled' })); }));
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizations: [{ id: 'org-1', name: 'First org', status: 'active' }, { id: 'org-2', name: 'Second org', status: 'active' }] } as never);
+    const user = userEvent.setup();
+    render(<FlowsPage />);
+    await openMenu(user);
+    await user.click(item('run_now')!);
+    await user.click(await screen.findByTestId('flow-run-submit'));
+    await act(async () => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
+    expect(screen.getByTestId('flow-run-dialog')).toHaveTextContent('First org');
+    await act(async () => refuse());
+    expect(screen.getByTestId('flow-run-not-enabled')).toBeInTheDocument();
+    expect(api.startFlowRun).toHaveBeenCalledOnce();
+    // Answered: the next change of the list takes it away.
+    await act(async () => useOrgStore.setState({ currentOrgId: 'org-1' } as never));
+    expect(screen.queryByTestId('flow-run-dialog')).toBeNull();
   });
 });

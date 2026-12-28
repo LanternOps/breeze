@@ -41,8 +41,8 @@ vi.mock('../../../stores/orgStore', () => {
 });
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: MockDeviceTargetSelector }));
 vi.mock('./FlowDocumentTab', () => ({
-  FlowDocumentTab: ({ text, onChange }: { text: string; onChange: (t: string) => void }) => (
-    <textarea data-testid="stub-doc" value={text} onChange={(e) => onChange(e.target.value)} />
+  FlowDocumentTab: ({ text, onChange, readOnly }: { text: string; onChange: (t: string) => void; readOnly?: boolean }) => (
+    <textarea data-testid="stub-doc" readOnly={readOnly} value={text} onChange={(e) => onChange(e.target.value)} />
   ),
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -135,6 +135,46 @@ describe('FlowEditorPage: a refused parameter name', () => {
     expect(await screen.findByTestId('flow-editor-names-held')).toBeInTheDocument();
     expect(names().map((n) => n.value)).toEqual(['A', 'A']);
     expect(await screen.findByText('Another parameter already has this name.')).toBeInTheDocument();
+  });
+
+  const goTo = (tab: string) => act(async () => { window.location.hash = tab; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+
+  it('makes the document read-only after Back, says why, and typing there does not drop it', async () => {
+    render(<FlowEditorPage flowId={ID} />);
+    await screen.findByLabelText(/^folder/);
+    type(names()[1]!, 'A');
+    await goTo('document');
+    const doc = screen.getByTestId('stub-doc') as HTMLTextAreaElement;
+    const before = doc.value;
+    expect(doc.readOnly).toBe(true);
+    expect(screen.getByTestId('flow-editor-names-document')).toHaveTextContent('A parameter name on the Form tab is refused.');
+    type(doc, `${before} `);
+    expect(doc.value).toBe(before);
+    await goTo('form');
+    expect(names().map((n) => n.value)).toEqual(['A', 'A']);
+    type(names()[1]!, 'C');
+    await goTo('document');
+    expect((screen.getByTestId('stub-doc') as HTMLTextAreaElement).readOnly).toBe(false);
+    expect(screen.queryByTestId('flow-editor-names-document')).toBeNull();
+  });
+
+  it('is not taken over because the scripts could not be read again', async () => {
+    render(<FlowEditorPage flowId={ID} />);
+    await screen.findByLabelText(/^folder/);
+    type(names()[1]!, 'folder');
+    await goTo('document');
+    resetFlowLookups();
+    fetchWithAuth.mockImplementation(async () => new Response('{}', { status: 500 }));
+    await goTo('form');
+    expect(await screen.findByTestId('flow-form-lists-failed')).toBeInTheDocument();
+    expect(names().map((n) => n.value)).toEqual(['A', 'folder']);
+    expect(names()[1]).toHaveAccessibleDescription(/Another parameter already has this name\./);
+    // Another row is edited meanwhile: that does not take it over either.
+    type(names()[0]!, 'A2');
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    expect(api.updateFlowDraft).not.toHaveBeenCalled();
+    await goTo('document');
+    expect((screen.getByTestId('stub-doc') as HTMLTextAreaElement).value).toContain('"B": "2"');
   });
 });
 

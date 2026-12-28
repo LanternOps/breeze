@@ -605,15 +605,13 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     setEditor((e) => (e ? withFormValues(e, values) : e));
   };
   const onTextChange = (text: string) => {
+    if (namesHeld) return;
     setSavedNotice(false);
     setTargetFilterMessage(null);
     setTriggersInvalid(false);
     setTargetUnsetHeld(false);
     setTouched(true);
     setEdited(true);
-    // The names are now written in the document itself.
-    setTypedNames([]);
-    setNamesHeld(false);
     setEditor((e) => (e ? withText(e, text) : e));
   };
 
@@ -689,14 +687,22 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
 
       <div role="tabpanel" id={overflowPanelId(tab, TAB_PREFIX)} aria-labelledby={overflowTabId(tab, TAB_PREFIX)}>
       {tab === 'document' ? (
+        <div className="space-y-4">
+        {/* Back opens this tab too. The text still has the name before the refused one, so it waits as well. */}
+        {namesHeld && (
+          <p role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-sm" data-testid="flow-editor-names-document">
+            {t('flowEditor.parameterNamesDocument')}
+          </p>
+        )}
         <FlowDocumentTab
           text={editor.text}
           onChange={onTextChange}
           issues={issues}
           parseError={parsed.ok ? null : parsed.error}
-          readOnly={readOnly}
+          readOnly={readOnly || namesHeld}
           hideNoIssues={targetFilterMessage !== null}
         />
+        </div>
       ) : editor.formValues ? (
         <div className="space-y-6">
           <FlowFormView
