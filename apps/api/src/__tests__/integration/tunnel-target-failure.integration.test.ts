@@ -42,10 +42,14 @@ async function openSession() {
     targetHost: '10.0.0.50', targetPort: 443, scheme: 'https',
   }).returning();
   const id = session!.id;
-  consumeWsTicketMock.mockResolvedValueOnce({
-    ok: true, sessionId: id, sessionType: 'tunnel-http', userId: env.user.id, expiresAt: Date.now() + 60_000,
-  });
-  const entered = await app.request(`/api/v1/tunnel-http/${id}/?__bzt=synthetic-ticket`);
+  /** What a new ticket does: "Try again", a reload, a new tab. */
+  const enter = () => {
+    consumeWsTicketMock.mockResolvedValueOnce({
+      ok: true, sessionId: id, sessionType: 'tunnel-http', userId: env.user.id, expiresAt: Date.now() + 60_000,
+    });
+    return app.request(`/api/v1/tunnel-http/${id}/?__bzt=synthetic-ticket`);
+  };
+  const entered = await enter();
   const cookie = (entered.headers.get('set-cookie') ?? '').match(/(bz_tunnel_[^=]+=[^;]+)/)![1]!;
   const page = entered.headers.get('location')!;
 
@@ -64,7 +68,7 @@ async function openSession() {
     });
     return app.request(page, { headers: { cookie, 'sec-fetch-dest': dest } });
   };
-  return { row, set, request };
+  return { row, set, request, enter };
 }
 
 describe('what the device did, on the tunnel session row (real PostgreSQL)', () => {
@@ -84,6 +88,19 @@ describe('what the device did, on the tunnel session row (real PostgreSQL)', () 
 
     expect((await request(answered, 'iframe')).status).toBe(200);
     expect(await row()).toEqual({ status: 'active', errorMessage: null });
+  });
+
+  runDb('a new ticket starts without the code of the attempt before, so an agent failure is not told as the device\'s', async () => {
+    const { row, set, request, enter } = await openSession();
+    await request(failed('target_refused'), 'iframe');
+    expect((await enter()).status).toBe(302);
+    expect(await row()).toEqual({ status: 'active', errorMessage: null });
+    expect((await request(failed('timeout waiting for agent command result'), 'iframe')).status).toBe(504);
+    expect(await row()).toEqual({ status: 'active', errorMessage: null });
+    // Any other reason stays.
+    await set({ errorMessage: 'something else' });
+    await enter();
+    expect(await row()).toEqual({ status: 'active', errorMessage: 'something else' });
   });
 
   runDb('never writes over how a session ended, also when it ends while the device is asked', async () => {

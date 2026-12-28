@@ -9,7 +9,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { randomUUID } from 'crypto';
 import { brotliDecompress, gunzip, inflate } from 'node:zlib';
 import { promisify } from 'node:util';
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { tunnelSessions, devices } from '../db/schema';
 import { sendCommandToAgentAwaitResult } from '../services/agentCommandAwait';
@@ -27,7 +27,7 @@ import { PERMISSIONS } from '../services/permissions';
 import { captureException } from '../services/sentry';
 import type { TunnelCookieContext } from '../config/tunnelOrigin';
 import {
-  TUNNEL_TARGET_CODES, classifyTunnelFailure, isTunnelTargetCode, tunnelFailureReply,
+  TUNNEL_TARGET_CODES, classifyTunnelFailure, isTunnelTargetCode, isUntrustedCertificateFailure, tunnelFailureReply,
   type TunnelFailureCode, type TunnelTargetCode,
 } from './tunnelTargetFailure';
 
@@ -425,7 +425,7 @@ export async function dispatchTunnelHttpRequest(
     const err = awaitResult.error ?? '';
     if (apiSlotsConfigured() && err === AGENT_MOVED_REASON) return AGENT_MOVED;
     if (err === TUNNEL_CLOSED_ERROR) return { ok: false, status: 502, message: 'Tunnel closed', reason: 'tunnel_closed' };
-    if (err === 'tls_cert_untrusted') {
+    if (isUntrustedCertificateFailure(err)) {
       // Surface via the session row so ProxyTunnelPage's existing poll renders
       // the "recreate with self-signed allowed" banner. A cert failure on load
       // is terminal for the session — the cert won't become trusted on retry.
@@ -499,9 +499,15 @@ export function upstreamHeaderValue(headers: Record<string, string[]> | undefine
  * Ticket-exchange activation, CONDITIONAL on the row still being connectable
  * (spec §4): an exchange racing Close can never flip a closed row back to
  * active. Returns false when nothing matched (caller answers 404, no cookie).
+ *
+ * A new ticket is a new attempt, so what the device did in the one before goes:
+ * if the agent fails this time, the page must not tell the old reason.
  */
 export async function activateTunnelSessionOnExchange(tunnelId: string, setStartedAt: boolean): Promise<boolean> {
-  const updates: Record<string, unknown> = { status: 'active' };
+  const updates: Record<string, unknown> = {
+    status: 'active',
+    errorMessage: sql`CASE WHEN ${inArray(tunnelSessions.errorMessage, [...TUNNEL_TARGET_CODES])} THEN NULL ELSE ${tunnelSessions.errorMessage} END`,
+  };
   if (setStartedAt) updates.startedAt = new Date();
   const rows = await withSystemDbAccessContext(async () =>
     db.update(tunnelSessions)

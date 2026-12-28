@@ -441,7 +441,7 @@
       },
       "unreachable": {
         "title": "El equipo puente no puede llegar al dispositivo",
-        "body": "No hay una ruta de red desde el equipo puente hasta esta dirección. Compruebe que la dirección sea correcta y que ambas redes estén conectadas entre sí."
+        "body": "El equipo puente intentó conectarse, pero no encontró un camino hacia esta dirección. Es posible que el dispositivo esté apagado o en otra red, o que la dirección sea incorrecta."
       },
       "tlsFailed": {
         "title": "Falló la conexión segura en el puerto {{port}}",

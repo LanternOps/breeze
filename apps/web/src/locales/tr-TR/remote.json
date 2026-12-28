@@ -441,7 +441,7 @@
       },
       "unreachable": {
         "title": "Köprü bilgisayar cihaza ulaşamıyor",
-        "body": "Köprü bilgisayardan bu adrese giden bir ağ yolu yok. Adresin doğru olduğunu ve iki ağın birbirine bağlı olduğunu kontrol edin."
+        "body": "Köprü bilgisayar bağlanmayı denedi, ancak bu adrese giden bir yol bulamadı. Cihaz kapalı veya başka bir ağda olabilir ya da adres yanlış olabilir."
       },
       "tlsFailed": {
         "title": "{{port}} numaralı bağlantı noktasında güvenli bağlantı kurulamadı",

@@ -63,9 +63,9 @@ const IDLE_EXPIRY_SECONDS = 330;
 const COOKIE_BLOCKED_MESSAGE_TYPE = 'breeze-tunnel-cookie-blocked';
 type CookieBlockedReason = 'cookie' | 'storage';
 
-// After "Try again" the row keeps the old code until the device was asked, and
-// the frame's load says that it was. Longer than the API waits for the agent
-// (25 s), for a frame that never reports a load.
+// Until a frame has asked the device, the row can hold the code of the attempt
+// before; the frame's load says that it has. Longer than the API waits for the
+// agent (25 s), for a frame that never reports a load.
 const ATTEMPT_SETTLED_AFTER_MS = 40_000;
 
 /**
@@ -133,14 +133,15 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
     targetCodeRef.current = code;
     setTargetCode(code);
   }, []);
-  // The device is asked again after a failure, with no outcome yet.
+  // The device is asked again while the row still holds the code from before.
   const [askingAgain, setAskingAgain] = useState(false);
   // A poll speaks for the attempt it was started in, once that attempt has an
   // outcome (`loadsLeft` 0), and never over a poll that was started after it.
   const attemptRef = useRef({ loadsLeft: 0 });
   const attemptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pollOrderRef = useRef({ started: 0, applied: 0 });
-  // The device answered a page outside this frame: load it here too. A ref,
+  // Another tab opened the page, so the row no longer says why this frame
+  // failed: ask here again too. A ref,
   // because the ticket is minted by a callback further down.
   const reloadFrameRef = useRef<() => void>(() => {});
 
@@ -173,13 +174,15 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           // An ended tunnel stays ended: a slower answer from before must not revive it.
           const next = data.status === 'active' ? 'active' : 'connecting';
           setStatus((s) => (s === 'failed' || s === 'disconnected' ? s : next));
-          if (settled && attempt === attemptRef.current && order > pollOrderRef.current.applied) {
+          const code = isProxyTargetCode(data.errorMessage) ? data.errorMessage : null;
+          if (!settled && code) {
+            if (attempt === attemptRef.current && attempt.loadsLeft > 0) setAskingAgain(true);
+          } else if (settled && attempt === attemptRef.current && order > pollOrderRef.current.applied) {
             pollOrderRef.current.applied = order;
-            const code = isProxyTargetCode(data.errorMessage) ? data.errorMessage : null;
-            const answeredElsewhere = targetCodeRef.current !== null && code === null;
+            const openedElsewhere = targetCodeRef.current !== null && code === null;
             setAskingAgain(false);
             showTargetCode(code);
-            if (answeredElsewhere) reloadFrameRef.current();
+            if (openedElsewhere) reloadFrameRef.current();
           }
         }
       } else if (res.status !== 401) {
@@ -257,17 +260,20 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // Mints (or re-mints) the one-time http-ticket and points the iframe at the
   // validated server URL. Reused by the initial mount AND the idle-reconnect
   // branch below.
-  const mintTicket = useCallback(async (): Promise<ProxyTarget | null> => {
+  const mintTicket = useCallback(async (): Promise<boolean> => {
+    startAttempt(1);
     try {
       const next = await requestTarget('frame');
+      startAttempt(next.mode === 'host' ? 2 : 1);
       setBlockedReason(null);
       setProxyTarget(next);
-      return next;
+      return true;
     } catch (err) {
+      startAttempt(0);
       setError(err instanceof Error ? err.message : stableT('proxyTunnelPage.errors.prepareConnection'));
-      return null;
+      return false;
     }
-  }, [requestTarget, stableT]);
+  }, [requestTarget, stableT, startAttempt]);
 
   reloadFrameRef.current = () => {
     // The shown ticket was used up by the frame that failed.
@@ -413,11 +419,9 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const handleReconnectIdle = useCallback(async () => {
     setReconnecting(true);
     setReconnectError(null);
-    startAttempt(1);
-    const minted = await mintTicket();
+    const ok = await mintTicket();
     setReconnecting(false);
-    startAttempt(minted === null ? 0 : minted.mode === 'host' ? 2 : 1);
-    if (minted) {
+    if (ok) {
       setAskingAgain(targetCodeRef.current !== null);
       showTargetCode(null);
       setIdleSeconds(0);
@@ -427,7 +431,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       setError(null);
       setErrorCode(null);
     }
-  }, [mintTicket, startAttempt, showTargetCode]);
+  }, [mintTicket, showTargetCode]);
 
   const handleReconnectTerminal = useCallback(() => {
     void createTunnelAndNavigate();

@@ -1864,7 +1864,7 @@ describe('path mode passes only the device response headers a browser uses for t
 
 describe('a page the device did not answer', () => {
   const RAW = 'Get "http://192.168.1.50:80/": context deadline exceeded';
-  const MESSAGE = 'The device did not answer the connection.';
+  const MESSAGE = 'The device did not answer in time.';
   const FRAME_RULES = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'";
 
   it.each([

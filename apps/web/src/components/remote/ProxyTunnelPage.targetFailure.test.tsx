@@ -185,6 +185,8 @@ describe('ProxyTunnelPage: the device did not serve its page', () => {
         ticket: { ticket: 'T', expiresInSeconds: 300 }, mode: 'host', url: `${HOST_ORIGIN}/__bz/enter?t=T`,
       });
       await openFailed('target_timeout');
+      expect(failure()).toBeNull();
+      await loadFrame();
       expect(failure()).not.toBeNull();
       await retry();
       expect(frame()).toHaveAttribute('data-proxy-mode', 'host');
@@ -227,8 +229,36 @@ describe('ProxyTunnelPage: the device did not serve its page', () => {
     expect(mints()).toHaveLength(2);
   });
 
+  it('a reload of this page asks the device again before it repeats the old code', async () => {
+    row.errorMessage = 'target_timeout';
+    await open();
+    await flush(5000);
+    expect(failure()).toBeNull();
+    expect(frame()).not.toBeNull();
+    expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connecting');
+    // The ticket's exchange dropped the old code, and the device answered.
+    row.errorMessage = null;
+    await loadFrame();
+    expect(frame()!.getAttribute('src')).toContain('__bzt=TKT-1');
+    expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected');
+  });
+
+  it('after Try again, a failure of the agent is not told as what the device did', async () => {
+    await openFailed('target_refused');
+    fireEvent.click(screen.getByTestId('proxy-target-error-retry'));
+    await flush();
+    // Dropped at the exchange; the agent failure stores no code. The frame says it.
+    row.errorMessage = null;
+    await loadFrame();
+    await flush(10_000);
+    expect(failure()).toBeNull();
+    expect(frame()).not.toBeNull();
+    expect(mints()).toHaveLength(2);
+  });
+
   it('a slower, older poll does not take a newer code away', async () => {
     await open();
+    await loadFrame();
     let answer!: (res: Response) => void;
     nextPoll = () => new Promise((resolve) => { answer = resolve; });
     await flush(5000);

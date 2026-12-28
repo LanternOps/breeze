@@ -387,9 +387,9 @@ If the device does not serve its page, the proxy page says what the device did. 
 
 | Message | What it means | What to check |
 |---|---|---|
-| The device did not answer on port … | The bridge computer tried to connect and got no answer. | Is the device on, and does it have a web page on this port? A firewall that drops connections looks the same. |
+| The device did not answer on port … | The bridge computer tried to connect and got no answer. | Is the device on, and does it have a web page on this port? A firewall that drops connections, or a very slow device, looks the same. |
 | The device refused the connection on port … | The device is on the network, but nothing is listening on this port. | The port number, and whether the web interface is switched on in the device. |
-| The bridge computer cannot reach the device | There is no network route from the bridge computer to the address. | The address, and whether a bridge computer on the device's own network works. |
+| The bridge computer cannot reach the device | The bridge computer found no way to the address. | Is the device on, and is the address right? If the device is on another network, choose a bridge computer on that network. |
 | The secure connection on port … failed | The port answers, but HTTPS could not be set up. | Whether the device uses plain HTTP on this port, or only an old TLS version. An untrusted certificate has its own message with a **Reconnect allowing self-signed certificate** button. |
 | Port … does not serve a web page | The port answers with something that is not HTTP. | Whether another service, such as SSH, uses the port. |
 | The device did not finish its answer on port … | The bridge computer connected, but no complete answer came in time. | Whether the device is busy or still starting. |

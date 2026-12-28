@@ -441,7 +441,7 @@
       },
       "unreachable": {
         "title": "Il computer ponte non riesce a raggiungere il dispositivo",
-        "body": "Non c'è un percorso di rete dal computer ponte a questo indirizzo. Controlla che l'indirizzo sia corretto e che le due reti siano collegate."
+        "body": "Il computer ponte ha provato a connettersi, ma non ha trovato un percorso verso questo indirizzo. Il dispositivo potrebbe essere spento o su un'altra rete, oppure l'indirizzo potrebbe essere sbagliato."
       },
       "tlsFailed": {
         "title": "La connessione sicura sulla porta {{port}} non è riuscita",

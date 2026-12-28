@@ -32,8 +32,22 @@ const AGENT_SIDE: Readonly<Record<string, TunnelFailureCode>> = {
   'agent offline': 'agent_offline',
 };
 
-/** `Get "https://…": ` in front of an error of Go's http client. The address is quoted with %q. */
-const REQUEST_PREFIX = /^[A-Z][a-z]+ "(?:[^"\\]|\\.)*": /;
+/**
+ * `Get "https://…": ` in front of an error of Go's http client. The address is
+ * quoted with %q; the secret redaction of agent results (agentWs.ts) can take
+ * its closing quote.
+ */
+const REQUEST_PREFIX = /^[A-Z][a-z]+ "(?:(?:[^"\\]|\\.)*"|\S*): /;
+const causeOf = (errorText: string) => errorText.trim().replace(REQUEST_PREFIX, '');
+
+/**
+ * The certificate was refused. An agent says so with its own code; one that
+ * does not know the reason behind it (macOS has some of its own) passes Go's
+ * text on.
+ */
+export function isUntrustedCertificateFailure(errorText: string): boolean {
+  return errorText === 'tls_cert_untrusted' || causeOf(errorText).startsWith('tls: failed to verify certificate: ');
+}
 
 /**
  * Go's error texts on Unix and Windows, for agents that do not send a code.
@@ -63,23 +77,24 @@ export function classifyTunnelFailure(errorText: string | null | undefined): Tun
   const text = (errorText ?? '').trim();
   if (isTunnelTargetCode(text)) return text;
   if (Object.hasOwn(AGENT_SIDE, text)) return AGENT_SIDE[text]!;
-  const cause = text.replace(REQUEST_PREFIX, '');
+  const cause = causeOf(text);
   for (const [pattern, code] of GO_ERRORS) {
     if (pattern.test(cause)) return code;
   }
   // The agent's deadline covers the whole request. With the request in front it
-  // ended before any answer began; on its own it ended while the body was read.
+  // ended before any answer began (Go does not say whether a connection was
+  // made); on its own it ended while the body was read.
   if (cause === 'context deadline exceeded') return cause === text ? 'target_response_timeout' : 'target_timeout';
   return 'agent_error';
 }
 
 const REPLIES: Readonly<Record<TunnelFailureCode, { status: 502 | 504; message: string }>> = {
-  target_timeout: { status: 504, message: 'The device did not answer the connection.' },
+  target_timeout: { status: 504, message: 'The device did not answer in time.' },
   target_refused: { status: 502, message: 'The device refused the connection. Nothing is listening on this port.' },
-  target_unreachable: { status: 502, message: 'The bridge computer has no network route to the device.' },
+  target_unreachable: { status: 502, message: 'The bridge computer cannot reach the device.' },
   target_tls_failed: { status: 502, message: 'The port answers, but a secure connection could not be set up.' },
   target_not_http: { status: 502, message: 'The port answers, but not with a web page.' },
-  target_response_timeout: { status: 504, message: 'The device did not send a complete answer in time.' },
+  target_response_timeout: { status: 504, message: 'The device was reached, but did not send a complete answer in time.' },
   target_connection_closed: { status: 502, message: 'The device closed the connection before it answered.' },
   agent_timeout: { status: 504, message: 'The bridge agent did not answer in time.' },
   agent_offline: { status: 502, message: 'Bridge agent offline' },

@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { redactSecretsFromOutput } from '../services/secretRedaction';
 import {
   TUNNEL_TARGET_CODES,
   classifyTunnelFailure,
   isMainPageRequest,
+  isUntrustedCertificateFailure,
   isTunnelTargetCode,
   tunnelFailureCsp,
   tunnelFailurePage,
@@ -94,8 +96,34 @@ describe('classifyTunnelFailure', () => {
     expect(classifyTunnelFailure('Get "http://192.168.1.50/tls: x \\" malformed HTTP response": boom')).toBe('agent_error');
   });
 
+  it('reads the cause also after the secret redaction, which can take the closing quote of the address', () => {
+    for (const [cause, code] of [
+      ['context deadline exceeded', 'target_timeout'],
+      ['dial tcp 192.168.1.50:80: i/o timeout', 'target_timeout'],
+      ['EOF', 'target_connection_closed'],
+    ] as const) {
+      const text = redactSecretsFromOutput(`Get "http://192.168.1.50/p?token=abcdefghijkl": ${cause}`);
+      expect(text).toContain('REDACTED');
+      expect(classifyTunnelFailure(text), text).toBe(code);
+    }
+  });
+
   it('no text at all is an agent error', () => {
     expect(classifyTunnelFailure(undefined)).toBe('agent_error');
+  });
+});
+
+describe('isUntrustedCertificateFailure', () => {
+  it.each([
+    ['tls_cert_untrusted', true],
+    // What macOS says of a certificate it refuses for a reason Go has no error type for.
+    [`${GET}tls: failed to verify certificate: x509: \u201c192.168.1.50\u201d certificate is not standards compliant`, true],
+    [`${GET}tls: failed to parse certificate from server: x509: malformed certificate`, false],
+    [`${GET}remote error: tls: handshake failure`, false],
+    ['Get "http://192.168.1.50/": net/http: HTTP/1.x transport connection broken: malformed HTTP response "tls: failed to verify certificate: "', false],
+    ['', false],
+  ])('%s -> %s', (text, expected) => {
+    expect(isUntrustedCertificateFailure(text)).toBe(expected);
   });
 });
 

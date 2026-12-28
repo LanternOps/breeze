@@ -111,6 +111,8 @@ describe('tunnelHttpCore', () => {
     expect(cond.op).toBe('and');
     expect(cond.a).toContainEqual({ op: 'eq', a: ['ts.id', TUNNEL_ID] });
     expect(cond.a).toContainEqual({ op: 'inArray', a: ['ts.status', [...CONNECTABLE_TUNNEL_STATUSES]] });
+    // The same write drops a target code of the attempt before (proved on PostgreSQL in the integration suite).
+    expect(Object.keys(setMock.mock.calls[0]![0] as object).sort()).toEqual(['errorMessage', 'startedAt', 'status']);
   });
 
   describe('dispatch re-reads the row status (replica-safe Close, amended 2026-10-12b item 4)', () => {
@@ -375,8 +377,11 @@ describe('what the device did is kept for the main page only', () => {
     expect(setMock).not.toHaveBeenCalled();
   });
 
-  it('an untrusted certificate still ends the session, for any request', async () => {
-    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'tls_cert_untrusted' });
+  it.each([
+    'tls_cert_untrusted',
+    'Get "https://192.168.1.50:443/": tls: failed to verify certificate: x509: certificate is not standards compliant',
+  ])('an untrusted certificate still ends the session, for any request: %s', async (error) => {
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error });
     await expect(dispatch({ ...page, mainPage: false })).resolves.toMatchObject({ status: 502, reason: 'tls_cert_untrusted' });
     expect(setMock.mock.calls).toEqual([[{ status: 'failed', errorMessage: 'tls_cert_untrusted', endedAt: expect.any(Date) }]]);
   });
