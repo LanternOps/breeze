@@ -713,6 +713,7 @@ export default function AlertsPage() {
 
   const matchingAlerts = useMatchingAlerts(
     alerts,
+    rowsCurrent,
     async () => {
       const response = await fetchWithAuth(`/alerts?${alertsListParams(filter, search, { page: 1, pageSize: MAX_BULK_ALERTS }, siteId)}`);
       if (response.status === 401) {
@@ -754,7 +755,7 @@ export default function AlertsPage() {
         errorFallback: t('alertsPage.failedBulkAction', { action }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      // Done with these; the ones that failed stay selected for another try.
+      // Done with these; the ones of this page that failed stay selected for another try.
       const failedIds = new Set(result?.failedIds ?? []);
       setBulkDone(selectedAlerts.map(a => a.id).filter(id => !failedIds.has(id)));
       matchingAlerts.drop();

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/i18n/format';
 import AccessDenied from '../shared/AccessDenied';
+import HashLink from '../shared/HashLink';
 import ReadFailed from '../shared/ReadFailed';
 import { useRead } from '../shared/states/useRead';
 import { loadCoveredDevices } from './MonitorActivityTab';
@@ -21,17 +22,18 @@ export default function MonitorDevicesLink({ monitorId, onOpen }: { monitorId: s
   if (!data) return <p className="text-sm text-muted-foreground" data-state-loading="">{t('editor.loading')}</p>;
   if (data.length === 0) return <p className="text-sm text-muted-foreground">{t('devices.empty')}</p>;
   return (
-    <a
-      href="#activity"
+    <HashLink
+      hash="activity"
       data-testid="monitor-devices-link"
       onClick={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        // The editor opens it: its hash may hold more than the tab.
         event.preventDefault();
         onOpen();
       }}
       className="inline-block text-sm font-medium text-primary hover:underline"
     >
       {t('devices.count', { formatted: formatNumber(data.length) })}
-    </a>
+    </HashLink>
   );
 }

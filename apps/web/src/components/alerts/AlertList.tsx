@@ -194,10 +194,15 @@ export default function AlertList({
     setSelectedIds(previous => new Set([...previous].filter(id => !bulkDone.includes(id))));
   }, [bulkDone]);
 
+  const isMatching = (id: string) => matching?.some((a) => a.id === id) ?? false;
+
   const handleSelectAll = (checked: boolean) => {
     if (actionsBlocked) return;
     if (checked) {
-      setSelectedIds(new Set(alerts.map(a => a.id)));
+      // Among the matching alerts the page adds to what is selected of the others; else the selection is of the page.
+      const withOthers = matching !== null && alerts.every(({ id }) => isMatching(id));
+      if (!withOthers) onDropMatching?.();
+      setSelectedIds(new Set([...(withOthers ? selectedIds : []), ...alerts.map(a => a.id)]));
     } else {
       clearSelection();
     }
@@ -207,7 +212,10 @@ export default function AlertList({
     if (actionsBlocked) return;
     // An answer that comes now is of the selection before.
     if (selectingMatching) onDropMatching?.();
-    const newSet = new Set(selectedIds);
+    // A row that is not among the newest matching ones cannot join them: one action takes no more.
+    const ofPage = checked && matching !== null && !isMatching(id);
+    if (ofPage) onDropMatching?.();
+    const newSet = new Set([...selectedIds].filter((other) => !ofPage || alerts.some((a) => a.id === other)));
     if (checked) {
       newSet.add(id);
     } else {

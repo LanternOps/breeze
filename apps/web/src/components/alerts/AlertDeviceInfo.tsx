@@ -11,27 +11,23 @@ export type AlertDeviceInfoProps = AlertSubjectFields & {
   monitorId?: string | null;
 };
 
-type RuleHome = { managedByMonitorId?: string | null; convertedToMonitorId?: string | null; systemManaged?: boolean };
+type RuleHome = { managedByMonitorId?: string | null; systemManaged?: boolean };
 
 const readRule = async (url: string, signal: AbortSignal) => readBody<RuleHome>(await fetchWithAuth(url, { signal }));
 
 /**
  * Where the rule can be seen and changed. A rule has no page of its own: the
- * monitor that it belongs to, or the part of the Monitors page that lists it.
- * What is not known (no permission, deleted) leaves the Monitors page.
+ * monitor that it belongs to, or the Monitors page. The answer does not say
+ * whether a rule was converted since, so no link promises the list of those
+ * that were not.
  */
 function AlertRuleHome({ ruleId }: { ruleId?: string | null }) {
   const { t } = useTranslation(['alerts', 'monitoring']);
   const { data: rule, loading } = useRead(ruleId ? `/alerts/rules/${encodeURIComponent(ruleId)}` : null, readRule);
   if (loading) return null;
-  const monitorId = rule?.convertedToMonitorId ?? rule?.managedByMonitorId;
-  const [href, text] = !rule
-    ? ['/alerts/monitors', t('monitoring:list.title')]
-    : monitorId
-      ? [`/alerts/monitors/${encodeURIComponent(monitorId)}`, t('monitoring:managed.open')]
-      : rule.systemManaged
-        ? ['/alerts/monitors', t('monitoring:builtInRules.title')]
-        : ['/alerts/monitors#needs-conversion', t('monitoring:legacy.title')];
+  const monitorId = rule?.managedByMonitorId;
+  const href = monitorId ? `/alerts/monitors/${encodeURIComponent(monitorId)}` : '/alerts/monitors';
+  const text = monitorId ? t('monitoring:managed.open') : rule?.systemManaged ? t('monitoring:builtInRules.title') : t('monitoring:list.title');
   return (
     <a href={href} className="mt-1 flex items-center gap-1 text-xs hover:underline">
       {text}

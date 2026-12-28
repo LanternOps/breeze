@@ -264,13 +264,14 @@ export interface MonitorEditorProps {
 type EditorTab = 'settings' | 'activity';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EDITOR_TABS = ['settings', 'activity'] as const;
+const hashSegments = (hash: string): string[] => hash.replace(/^#/, '').split('&').filter(Boolean);
+/** `#<tab>&key=value…`, or the keys alone with the tab among them. */
 function editorHashParams(hash: string): URLSearchParams {
-  const raw = hash.replace(/^#/, '');
-  const first = raw.split('/')[0];
-  if (!raw.includes('=') && (first === 'settings' || first === 'activity')) {
-    return new URLSearchParams({ tab: first });
-  }
-  return new URLSearchParams(raw);
+  const [first = '', ...rest] = hashSegments(hash);
+  const tab = first.split('/')[0]!;
+  if (first.includes('=') || !(EDITOR_TABS as readonly string[]).includes(tab)) return new URLSearchParams(hashSegments(hash).join('&'));
+  return new URLSearchParams([`tab=${tab}`, ...rest].join('&'));
 }
 export function tabFromHash(hash: string): EditorTab | undefined {
   const params = editorHashParams(hash);
@@ -278,12 +279,16 @@ export function tabFromHash(hash: string): EditorTab | undefined {
   if (tab === 'settings' || tab === 'activity') return tab;
   return params.has('policy') ? 'settings' : undefined;
 }
+/** The other keys stay as they are written: what a new monitor starts from, and the filter of the device list. */
 export function editorHashForTab(hash: string, tab: EditorTab): string {
   const params = editorHashParams(hash);
-  if (!['policy', 'kind', 'assetId', 'checkType', 'target', 'serviceName', 'processName'].some(key => params.has(key))) return `#${tab}`;
-  params.set('tab', tab);
-  return `#${params.toString()}`;
+  const kept = hashSegments(hash).filter((segment) => segment.includes('=') && !segment.startsWith('tab='));
+  const isPrefill = ['policy', 'kind', 'assetId', 'checkType', 'target', 'serviceName', 'processName'].some((key) => params.has(key));
+  return `#${(isPrefill ? [...kept, `tab=${tab}`] : [tab, ...kept]).join('&')}`;
 }
+/** The Activity tab with every device of the monitor: without the filter of an earlier look at the list. */
+export const editorHashForAllDevices = (hash: string): string =>
+  editorHashForTab(`#${hashSegments(hash).filter((segment) => !/^devices(-list)?\./.test(segment)).join('&')}`, 'activity');
 export async function attachAfterCreate(
   monitorId: string,
   hash: string,
@@ -693,6 +698,11 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const switchTab = (tab: EditorTab) => {
     window.location.hash = editorHashForTab(window.location.hash, tab);
     setHashTab(tab);
+  };
+
+  const openAllDevices = () => {
+    window.location.hash = editorHashForAllDevices(window.location.hash);
+    setHashTab('activity');
   };
 
   const onSubmit = async (values: MonitorFormValues) => {
@@ -1500,7 +1510,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   ))}
                 </ul>
               )}
-              <MonitorDevicesLink key={attachmentsVersion} monitorId={monitorId!} onOpen={() => switchTab('activity')} />
+              <MonitorDevicesLink key={attachmentsVersion} monitorId={monitorId!} onOpen={openAllDevices} />
             </section>
           )}
 

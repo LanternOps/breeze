@@ -4,10 +4,11 @@ import type { Alert } from './AlertList';
 /**
  * "Select all matching" of /alerts: the alerts of the filter that the page does
  * not show, read once, up to what one bulk action takes. The set belongs to the
- * rows it was read beside: when those are read again or change, it is dropped,
- * and so is an answer that is still on its way.
+ * rows it was read beside: when those are read again or change, or another page
+ * or filter is asked for (`rowsCurrent`), it is dropped, and so is an answer
+ * that is still on its way.
  */
-export function useMatchingAlerts(rows: readonly Alert[], read: () => Promise<Alert[] | null>, onFailed: () => void) {
+export function useMatchingAlerts(rows: readonly Alert[], rowsCurrent: boolean, read: () => Promise<Alert[] | null>, onFailed: () => void) {
   const [matching, setMatching] = useState<Alert[] | null>(null);
   const [reading, setReading] = useState(false);
   const newest = useRef(0);
@@ -21,7 +22,7 @@ export function useMatchingAlerts(rows: readonly Alert[], read: () => Promise<Al
     setMatching(null);
     setReading(false);
   }, []);
-  useLayoutEffect(() => drop, [rows, drop]);
+  useLayoutEffect(() => drop, [rows, rowsCurrent, drop]);
 
   const select = async () => {
     const request = ++newest.current;

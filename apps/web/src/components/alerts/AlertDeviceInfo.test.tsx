@@ -27,9 +27,9 @@ describe('AlertDeviceInfo', () => {
 
   // A rule has no page of its own, so the link opens the list that holds it, and is named after that list.
   it.each([
-    ['one that needs conversion', {}, 'Legacy alert rules', '/alerts/monitors#needs-conversion'],
+    // The answer does not say whether it was converted since, so the link promises no list that may lack it.
+    ['one written by hand', {}, 'Monitors', '/alerts/monitors'],
     ['a built-in one', { systemManaged: true }, 'Built-in alerts', '/alerts/monitors'],
-    ['one that became a monitor', { convertedToMonitorId: 'm-1' }, 'Open monitor', '/alerts/monitors/m-1'],
     ['one that a monitor writes', { managedByMonitorId: 'm-2' }, 'Open monitor', '/alerts/monitors/m-2'],
   ])('the rule, %s, is named beside a link to where it is', async (_name, rule, text, href) => {
     fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'r-1', ...rule }) });

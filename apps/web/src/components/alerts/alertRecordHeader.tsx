@@ -34,8 +34,8 @@ export interface AlertHeaderOptions {
 /** What the alert's header says and offers. */
 export function alertHeader(t: TFunction<'alerts'>, alert: AlertRecord, options: AlertHeaderOptions): RecordHeaderSpec<AlertRecord> {
   return {
-    title: alert.title || t('alertDetailPage.alertFallback'),
-    status: { label: t(/* i18n-dynamic */ `alertDetailPage.status.${alert.status}`), role: STATUS_ROLE[alert.status] },
+    title: alert.title || t('alerts:alertDetailPage.alertFallback'),
+    status: { label: t(/* i18n-dynamic */ `alerts:alertDetailPage.status.${alert.status}`), role: STATUS_ROLE[alert.status] },
     scope: {
       // Without a name there is nothing to say whose it is.
       orgId: alert.orgName ? alert.orgId : null,
@@ -70,7 +70,7 @@ function alertFacts(t: TFunction<'alerts'>, alert: AlertRecord): ReactNode[] {
   const verdict = alert.aiVerdict;
   return [
     <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', bg, border, color)}>
-      {t(/* i18n-dynamic */ `alertDetailPage.severity.${alert.severity}`)}
+      {t(/* i18n-dynamic */ `alerts:alertDetailPage.severity.${alert.severity}`)}
     </span>,
     ...(verdict ? [<AlertVerdictBadge verdict={verdict} onFeedback={(value) => submitVerdictFeedback(verdict.id, value)} />] : []),
     <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="text-sm" />,
@@ -79,7 +79,7 @@ function alertFacts(t: TFunction<'alerts'>, alert: AlertRecord): ReactNode[] {
     ...(verdict?.suggestedIntentId
       ? [
           <a href="/approvals" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-            {t('alertVerdict.suggestionPending')}
+            {t('alerts:alertVerdict.suggestionPending')}
             <ExternalLink className="h-3 w-3" aria-hidden="true" />
           </a>,
         ]
@@ -100,7 +100,7 @@ function alertRecordActions(
     {
       ...step,
       id: 'acknowledge',
-      label: t('alertDetailPage.acknowledge'),
+      label: t('alerts:alertDetailPage.acknowledge'),
       permission: 'alerts:acknowledge',
       primary: true,
       visibleFor: () => alert.status === 'active',
@@ -109,8 +109,8 @@ function alertRecordActions(
     {
       ...step,
       id: 'resolve',
-      label: t('alertList.resolve'),
-      hint: t('alertList.closeThisAlertMarksTheIssueAs'),
+      label: t('alerts:alertList.resolve'),
+      hint: t('alerts:alertList.closeThisAlertMarksTheIssueAs'),
       primary: true,
       visibleFor: () => open,
       confirm: 'warning',
@@ -120,8 +120,8 @@ function alertRecordActions(
     {
       ...step,
       id: 'unsuppress',
-      label: t('alertActions.endSuppression'),
-      hint: t('alertActions.endSuppressionHint'),
+      label: t('alerts:alertActions.endSuppression'),
+      hint: t('alerts:alertActions.endSuppressionHint'),
       primary: true,
       visibleFor: () => alert.status === 'suppressed',
       run: async () => void (await actions.unsuppress(alert)),
@@ -129,8 +129,8 @@ function alertRecordActions(
     {
       ...step,
       id: 'suppress',
-      label: t('alertDetails.suppress'),
-      hint: t('alertDetails.silenceThisAlertStopsNotificationsWithoutResolving'),
+      label: t('alerts:alertDetails.suppress'),
+      hint: t('alerts:alertDetails.silenceThisAlertStopsNotificationsWithoutResolving'),
       visibleFor: () => open,
       confirm: 'warning',
       confirmation: 'own',
@@ -140,7 +140,7 @@ function alertRecordActions(
     {
       ...always,
       id: 'create-ticket',
-      label: t('alertDetailPage.createTicket'),
+      label: t('alerts:alertDetailPage.createTicket'),
       permission: 'tickets:write',
       visibleFor: () => ticketMode === 'native',
       run: async () => onCreateTicket(),
@@ -149,7 +149,7 @@ function alertRecordActions(
     {
       ...always,
       id: 'create-psa-ticket',
-      label: t('alertDetailPage.createPsaTicket'),
+      label: t('alerts:alertDetailPage.createPsaTicket'),
       permission: 'tickets:write',
       visibleFor: () => ticketMode === 'external',
       busy: psaTicketPending,
@@ -159,8 +159,8 @@ function alertRecordActions(
     {
       ...step,
       id: 'dismiss',
-      label: t('alertDetails.dismiss'),
-      hint: t('alertDetails.dismissHint'),
+      label: t('alerts:alertDetails.dismiss'),
+      hint: t('alerts:alertDetails.dismissHint'),
       visibleFor: () => alert.status !== 'dismissed',
       confirm: 'destructive',
       confirmation: 'own',

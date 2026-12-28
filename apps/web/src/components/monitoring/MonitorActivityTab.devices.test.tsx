@@ -98,6 +98,18 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
     expect(screen.queryByText('No devices are covered by this monitor yet.')).toBeNull();
   });
 
+  it('a filter set on a later page shows what matches, from the first page on', async () => {
+    window.history.replaceState(null, '', '/alerts/monitors/m1#activity&devices-list.page=2');
+    const many = Array.from({ length: 60 }, (_, i) => covered(`00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`, `host-${String(i).padStart(2, '0')}`));
+    grant('alerts:read');
+    h.fetch.mockImplementation(async () => json({ data: [...many, DEVICES[1]] }));
+    const table = within(await open());
+    expect(table.getByRole('link', { name: 'host-59' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Breach' }));
+    await waitFor(() => expect(names()).toEqual(['bravo']));
+    expect(window.location.hash).not.toContain('page');
+  });
+
   it('devices can be ticked and handed to Run script', async () => {
     const table = within(await open());
     fireEvent.click(table.getByTestId(`monitor-devices-list-table-select-agent:${A}`));

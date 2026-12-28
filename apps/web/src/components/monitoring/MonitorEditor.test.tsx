@@ -152,7 +152,8 @@ describe('MonitorEditor (#5289)', () => {
   });
 
   it('the number of covered devices opens the tab that lists them', async () => {
-    window.history.replaceState(null, '', '/alerts/monitors/m1');
+    // A filter from an earlier look at the list: the number is of every device.
+    window.history.replaceState(null, '', '/alerts/monitors/m1#settings&devices.q=site');
     fetchMock.mockImplementation(async (input: string) => {
       if (input === '/monitor-definitions/m1') return json({ data: MONITOR_M1_FIXTURE });
       if (input === '/monitor-definitions/m1/devices') return json({ data: [{ deviceId: 'd1', deviceName: 'HOST-1' }] });
@@ -164,7 +165,7 @@ describe('MonitorEditor (#5289)', () => {
       fetchMock.mockImplementation(() => new Promise(() => {}));
       fireEvent.click(link);
       expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
-      expect(tabFromHash(window.location.hash)).toBe('activity');
+      expect(window.location.hash).toBe('#activity');
     } finally { window.history.replaceState(null, '', '/'); }
   });
 

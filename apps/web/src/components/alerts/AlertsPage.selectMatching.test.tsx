@@ -167,6 +167,54 @@ describe('AlertsPage: select all of the filtered set', () => {
     expect(box(11)).not.toBeChecked();
   });
 
+  it('an answer that comes after the next page was asked for selects nothing', async () => {
+    let answer!: () => void;
+    let page2!: () => void;
+    onMatching = (body) => new Promise<Response>((r) => { answer = () => r(json(body)); });
+    render(<AlertsPage />);
+    await tickPage();
+    fireEvent.click(offer()!);
+    await waitFor(() => expect(matchingReads()).toHaveLength(1));
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (/^\/alerts\?.*page=2/.test(String(input))
+      ? new Promise<Response>((r) => { page2 = () => void Promise.resolve(usual(input, init)).then(r); })
+      : usual(input, init)));
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(page2).toBeTypeOf('function'));
+    answer();
+    await new Promise((r) => setTimeout(r, 20));
+    page2();
+    await screen.findByTestId(`alert-row-${idOf(11)}`);
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expect(box(11)).not.toBeChecked();
+  });
+
+  it('from a page that is not among the newest 100, ticking a row starts a selection of that page', async () => {
+    window.location.hash = '#size=10&page=12';
+    all = Array.from({ length: 140 }, (_, i) => make(i + 1));
+    render(<AlertsPage />);
+    await screen.findByTestId(`alert-row-${idOf(111)}`);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all alerts' }));
+    fireEvent.click(offer()!);
+    await screen.findByText('100 selected');
+    expect(box(111)).not.toBeChecked();
+
+    fireEvent.click(box(111));
+    expect(await screen.findByText('1 selected')).toBeInTheDocument();
+    bulk('Resolve');
+    // The question is about that one alert.
+    expect(await screen.findByRole('dialog', { name: 'Resolve this alert?' })).toHaveTextContent('Alert 111');
+  });
+
+  it('ticking the page again after one row was left out keeps the alerts of the other pages', async () => {
+    render(<AlertsPage />);
+    await selectAll();
+    fireEvent.click(box(3));
+    expect(screen.getByText('33 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all alerts' }));
+    expect(screen.getByText('34 selected')).toBeInTheDocument();
+  });
+
   it('a refused action keeps the selection for another try', async () => {
     onPost = () => json({ error: 'no' }, 500);
     render(<AlertsPage />);
