@@ -1102,6 +1102,7 @@ x-api-env: &api-env
 services:
   binaries-init:
     image: ${BREEZE_BINARIES_IMAGE_REF:?Set BREEZE_BINARIES_IMAGE_REF to a digest-pinned image ref}
+    platform: ${DOCKER_PLATFORM:-linux/amd64}
     pull_policy: always
     container_name: breeze-binaries-init
     volumes:
