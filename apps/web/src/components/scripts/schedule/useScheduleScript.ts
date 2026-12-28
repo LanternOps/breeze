@@ -22,11 +22,12 @@ export interface ScheduleOptions {
   /** Gets the key once the choice is stored, before the page is left. */
   keepKey?: (key: string) => void;
   /**
-   * False once the dialog that was pressed is closed. Asked after the
-   * organization was read: then nothing is stored or opened. It also lets a
-   * press in the next dialog through while the read of this one still waits.
+   * True while the dialog that was pressed is open and still shows this choice.
+   * Required: a host that left it out would open the editor after Cancel. Asked
+   * after the organization was read: when false, nothing is stored or opened. It
+   * also lets a press in the next dialog through while the read of this one waits.
    */
-  isCurrent?: () => boolean;
+  isCurrent: () => boolean;
 }
 
 export interface UseScheduleScript {
@@ -34,7 +35,7 @@ export interface UseScheduleScript {
   available: boolean;
   blockFor(script: ScheduleScript, target: ScheduleTarget): ScheduleBlock | null;
   /** Stores the choice and opens the flow editor. False when the page was not left. */
-  schedule(request: ScheduleRequest, opts?: ScheduleOptions): Promise<boolean>;
+  schedule(request: ScheduleRequest, opts: ScheduleOptions): Promise<boolean>;
   /** From the press until the page is left or it is clear that it is not. */
   busy: boolean;
   /**
@@ -66,7 +67,8 @@ export function useScheduleScript(): UseScheduleScript {
   const userId = useAuthStore((s) => s.user?.id);
   // As the flow editor does for a new flow: not known is not allowed.
   const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
-  const mayWrite = can('automations', 'write');
+  // Every route of a flow asks for read, also the ones that save.
+  const mayWrite = can('automations', 'read') && can('automations', 'write');
   // Without the list nobody can say that the permission is missing.
   const available = flows.loaded && flows.enabled && (permissions !== undefined || mayWrite);
 
@@ -98,8 +100,8 @@ export function useScheduleScript(): UseScheduleScript {
     const header = headerKey();
     const moved = asked.header !== null && header !== null && asked.header !== header;
     if (!mine.isCurrent() || moved || latest.current.userId !== asked.userId || !latest.current.available) return null;
-    if (read.status === 'several') {
-      stay(t('block.several_owners'));
+    if (read.status === 'several' || read.status === 'unavailable') {
+      stay(read.status === 'several' ? t('block.several_owners') : t('block.devices_unavailable'));
       return null;
     }
     return read.status === 'ok' ? { ...request, target: { type: 'devices', devices: read.devices } } : request;
@@ -139,9 +141,9 @@ export function useScheduleScript(): UseScheduleScript {
     return false;
   };
 
-  const schedule = async (request: ScheduleRequest, opts: ScheduleOptions = {}): Promise<boolean> => {
+  const schedule = async (request: ScheduleRequest, opts: ScheduleOptions): Promise<boolean> => {
     if (!available || press.current?.isCurrent()) return false;
-    const mine = { isCurrent: opts.isCurrent ?? (() => true) };
+    const mine = { isCurrent: opts.isCurrent };
     press.current = mine;
     setBusy(true);
     setMessage(null);

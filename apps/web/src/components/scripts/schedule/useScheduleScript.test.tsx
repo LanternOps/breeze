@@ -7,7 +7,7 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useFeaturesStore } from '@/stores/featuresStore';
 import { useOrgStore } from '@/stores/orgStore';
 import type { ScheduleRequest } from './scheduleRules';
-import { useScheduleScript } from './useScheduleScript';
+import { useScheduleScript, type ScheduleOptions } from './useScheduleScript';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -17,14 +17,19 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const navigateMock = vi.mocked(navigateTo);
 
+const READ = { resource: 'automations', action: 'read' };
 const WRITE = { resource: 'automations', action: 'write' };
 const EDIT_SCRIPTS = { resource: 'scripts', action: 'write' };
 const person = (change: Record<string, unknown> = {}) =>
-  useAuthStore.setState({ user: { id: 'user-1', permissions: [WRITE, EDIT_SCRIPTS], canManagePartnerWide: true, ...change } as never });
+  useAuthStore.setState({ user: { id: 'user-1', permissions: [READ, WRITE, EDIT_SCRIPTS], canManagePartnerWide: true, ...change } as never });
 const flows = (enabled: boolean, loaded = true) =>
   useFeaturesStore.setState((s) => ({ features: { ...s.features, flows: enabled }, loaded, load: async () => {} }));
 const answer = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
+/** An API where d1 is a device of org-c. */
+const serve = async (url: string) => (url.startsWith('/devices/options?')
+  ? answer({ data: [{ id: 'd1', hostname: 'PC-1', displayName: null, siteId: 'site-7' }] })
+  : answer({ id: 'd1', orgId: 'org-c', siteId: 'site-7' }));
 const slots = () => Object.keys(sessionStorage).filter((slot) => slot.startsWith(FLOW_PREFILL_STORAGE_PREFIX));
 
 const request = (change: Partial<ScheduleRequest> = {}): ScheduleRequest => ({
@@ -33,6 +38,8 @@ const request = (change: Partial<ScheduleRequest> = {}): ScheduleRequest => ({
   target: { type: 'devices', devices: [{ id: 'd1', name: 'PC-1', orgId: 'org-b', siteId: 'site-1' }] },
   ...change,
 });
+/** The dialog is open. */
+const open = { isCurrent: () => true };
 const unknownDevice: ScheduleRequest['target'] = { type: 'devices', devices: [{ id: 'd1', name: 'PC-1' }] };
 const partnerGroup: ScheduleRequest['target'] = { type: 'groups', groups: [{ id: 'g1', name: 'Servers', orgId: null, partnerWide: true }] };
 
@@ -69,20 +76,27 @@ describe('useScheduleScript: is there a button', () => {
   it('stores nothing when it is pressed while it is not available', async () => {
     flows(false);
     const { result } = renderHook(() => useScheduleScript());
-    await act(async () => expect(await result.current.schedule(request())).toBe(false));
+    await act(async () => expect(await result.current.schedule(request(), open)).toBe(false));
     expect(slots()).toEqual([]);
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
   it('without automations:write the button is there, blocked, and a press stores nothing', async () => {
-    person({ permissions: [{ resource: 'automations', action: 'read' }, EDIT_SCRIPTS] });
+    person({ permissions: [READ, EDIT_SCRIPTS] });
     const { result } = renderHook(() => useScheduleScript());
     expect(result.current.available).toBe(true);
     expect(result.current.blockFor(request().script, request().target)).toBe('no_permission');
-    await act(async () => expect(await result.current.schedule(request({ target: unknownDevice }))).toBe(false));
+    await act(async () => expect(await result.current.schedule(request({ target: unknownDevice }), open)).toBe(false));
     expect(result.current.message).toBe('Scheduling needs the permission to change automations.');
     expect(slots()).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('writing alone is not enough: the pages of a flow cannot be read then', () => {
+    person({ permissions: [WRITE, EDIT_SCRIPTS] });
+    const { result } = renderHook(() => useScheduleScript());
+    expect(result.current.available).toBe(true);
+    expect(result.current.blockFor(request().script, request().target)).toBe('no_permission');
   });
 
   it.each([[false], [undefined]])('a partner-wide group is blocked while the right to partner-wide items is %s', (canManagePartnerWide) => {
@@ -92,7 +106,7 @@ describe('useScheduleScript: is there a button', () => {
   });
 
   it('an elevated script is blocked for a person who may not edit scripts', () => {
-    person({ permissions: [WRITE] });
+    person({ permissions: [READ, WRITE] });
     const { result } = renderHook(() => useScheduleScript());
     expect(result.current.blockFor({ ...request().script, runAs: 'elevated' }, request().target)).toBe('elevated');
   });
@@ -105,7 +119,7 @@ describe('useScheduleScript: the hand-off', () => {
       expect(slots()).toHaveLength(1);
       return 'soft';
     });
-    await act(async () => expect(await result.current.schedule(request({ parameters: { days: 7 }, runAs: 'user' }))).toBe(true));
+    await act(async () => expect(await result.current.schedule(request({ parameters: { days: 7 }, runAs: 'user' }), open)).toBe(true));
     expect(navigateMock).toHaveBeenCalledTimes(1);
     expect(navigateMock.mock.calls[0]![0]).toMatch(/^\/flows\/new#from=@[0-9a-f]{32}$/);
     expect(stored()).toEqual({
@@ -127,7 +141,7 @@ describe('useScheduleScript: the hand-off', () => {
     navigateMock.mockReturnValue(new Promise((resolve) => { arrive = () => resolve('soft'); }));
     const { result } = renderHook(() => useScheduleScript());
     let left!: Promise<boolean>;
-    act(() => { left = result.current.schedule(request()); });
+    act(() => { left = result.current.schedule(request(), open); });
     await waitFor(() => expect(navigateMock).toHaveBeenCalled());
     expect(result.current.busy).toBe(true);
     expect(result.current.message).toBeNull();
@@ -138,20 +152,20 @@ describe('useScheduleScript: the hand-off', () => {
   it('the way back does not name an earlier choice', async () => {
     window.history.replaceState(null, '', `/devices#q=x&from=@${'a'.repeat(32)}&page=2`);
     const { result } = renderHook(() => useScheduleScript());
-    await act(async () => { await result.current.schedule(request()); });
+    await act(async () => { await result.current.schedule(request(), open); });
     expect(stored().from).toBe('/devices#q=x&page=2');
   });
 
   it('counts several devices in the name', async () => {
     const { result } = renderHook(() => useScheduleScript());
     const devices = ['d1', 'd2'].map((id) => ({ id, name: id, orgId: 'org-b' }));
-    await act(async () => { await result.current.schedule(request({ target: { type: 'devices', devices } })); });
+    await act(async () => { await result.current.schedule(request({ target: { type: 'devices', devices } }), open); });
     expect(stored().flowName).toBe('Clean on 2 devices');
   });
 
   it('a partner-wide group makes a partner-wide flow', async () => {
     const { result } = renderHook(() => useScheduleScript());
-    await act(async () => { await result.current.schedule(request({ target: partnerGroup })); });
+    await act(async () => { await result.current.schedule(request({ target: partnerGroup }), open); });
     expect(stored()).toMatchObject({ owner: { scope: 'partner' }, target: { type: 'groups', items: [{ id: 'g1', name: 'Servers' }] } });
   });
 
@@ -161,7 +175,7 @@ describe('useScheduleScript: the hand-off', () => {
     let kept = '';
     navigateMock.mockImplementation(async () => { order.push('navigate'); return 'soft'; });
     const keepKey = (key: string) => { kept = key; order.push('keep'); };
-    await act(async () => { await result.current.schedule(request(), { listSelection: { v: 1 }, keepKey }); });
+    await act(async () => { await result.current.schedule(request(), { ...open, listSelection: { v: 1 }, keepKey }); });
     expect(order).toEqual(['keep', 'navigate']);
     expect(readListSelection(kept, 'user-1')).toEqual({ v: 1 });
   });
@@ -170,7 +184,7 @@ describe('useScheduleScript: the hand-off', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
     const keepKey = vi.fn();
     const { result } = renderHook(() => useScheduleScript());
-    await act(async () => expect(await result.current.schedule(request(), { keepKey })).toBe(false));
+    await act(async () => expect(await result.current.schedule(request(), { ...open, keepKey })).toBe(false));
     expect(result.current.message).toBe('The browser did not store the choice, so the editor cannot open with it.');
     expect(result.current.busy).toBe(false);
     expect(keepKey).not.toHaveBeenCalled();
@@ -180,7 +194,7 @@ describe('useScheduleScript: the hand-off', () => {
   it.each([[{ list: ['a'] }], [{ n: Number.NaN }], [{ o: {} }], [{ x: null }]])(
     'a parameter that the entry cannot hold keeps the page and says so: %o', async (parameters) => {
       const { result } = renderHook(() => useScheduleScript());
-      await act(async () => expect(await result.current.schedule(request({ parameters }))).toBe(false));
+      await act(async () => expect(await result.current.schedule(request({ parameters }), open)).toBe(false));
       expect(result.current.message).toMatch(/did not store the choice/);
       expect(navigateMock).not.toHaveBeenCalled();
     });
@@ -188,59 +202,70 @@ describe('useScheduleScript: the hand-off', () => {
   it('a person who stays because of unsaved work leaves no entry behind', async () => {
     navigateMock.mockResolvedValue('stayed');
     const { result } = renderHook(() => useScheduleScript());
-    await act(async () => expect(await result.current.schedule(request())).toBe(false));
+    await act(async () => expect(await result.current.schedule(request(), open)).toBe(false));
     expect(slots()).toEqual([]);
   });
 
   it('goes on when keepKey fails: only the ticks are lost', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { result } = renderHook(() => useScheduleScript());
-    await act(async () => expect(await result.current.schedule(request(), { keepKey: () => { throw new Error('no'); } })).toBe(true));
+    await act(async () => expect(await result.current.schedule(request(), { ...open, keepKey: () => { throw new Error('no'); } })).toBe(true));
     expect(navigateMock).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('useScheduleScript: an organization that no page showed', () => {
   it('reads it on the press', async () => {
-    fetchMock.mockResolvedValue(answer({ id: 'd1', orgId: 'org-c', siteId: 'site-7' }));
+    fetchMock.mockImplementation(serve);
     const { result } = renderHook(() => useScheduleScript());
-    await act(async () => expect(await result.current.schedule(request({ target: unknownDevice }))).toBe(true));
+    await act(async () => expect(await result.current.schedule(request({ target: unknownDevice }), open)).toBe(true));
     expect(stored()).toMatchObject({ owner: { scope: 'organization', orgId: 'org-c' }, siteId: 'site-7' });
   });
 
-  it('several organizations: says the reason, stores nothing', async () => {
-    fetchMock.mockResolvedValueOnce(answer({ orgId: 'org-c' })).mockResolvedValue(answer({ data: [] }));
+  it('devices that are not available: says what is known, stores nothing', async () => {
+    fetchMock.mockImplementation(serve);
     const { result } = renderHook(() => useScheduleScript());
     const target: ScheduleRequest['target'] = { type: 'devices', devices: [{ id: 'd1', name: 'A' }, { id: 'd2', name: 'B' }] };
-    await act(async () => expect(await result.current.schedule(request({ target }))).toBe(false));
-    expect(result.current.message).toMatch(/^A schedule belongs to one organization\./);
+    await act(async () => expect(await result.current.schedule(request({ target }), open)).toBe(false));
+    expect(result.current.message)
+      .toBe('Some devices belong to another organization or are no longer available. Choose the devices again.');
+    expect(slots()).toEqual([]);
+  });
+
+  it('a script of another organization than the one that was read: says the reason, stores nothing', async () => {
+    fetchMock.mockImplementation(serve);
+    const { result } = renderHook(() => useScheduleScript());
+    const script = { ...request().script, orgId: 'org-a' };
+    expect(result.current.blockFor(script, unknownDevice)).toBeNull();
+    await act(async () => expect(await result.current.schedule(request({ script, target: unknownDevice }), open)).toBe(false));
+    expect(result.current.message).toBe('This script belongs to another organization than the chosen devices or groups.');
     expect(slots()).toEqual([]);
   });
 
   it('a failed read never falls back to the organization of the header, and a new press can work', async () => {
     fetchMock.mockResolvedValueOnce(answer({}, 500));
     const { result } = renderHook(() => useScheduleScript());
-    await act(async () => expect(await result.current.schedule(request({ target: unknownDevice }))).toBe(false));
+    await act(async () => expect(await result.current.schedule(request({ target: unknownDevice }), open)).toBe(false));
     expect(result.current.message).toBe('The organization of the devices could not be read. Try again.');
     expect(slots()).toEqual([]);
     expect(navigateMock).not.toHaveBeenCalled();
-    fetchMock.mockResolvedValue(answer({ orgId: 'org-c' }));
-    await act(async () => expect(await result.current.schedule(request({ target: unknownDevice }))).toBe(true));
+    fetchMock.mockImplementation(serve);
+    await act(async () => expect(await result.current.schedule(request({ target: unknownDevice }), open)).toBe(true));
     expect(result.current.message).toBeNull();
   });
 
   it('a group without a known organization is not scheduled either', async () => {
     const { result } = renderHook(() => useScheduleScript());
     const target: ScheduleRequest['target'] = { type: 'groups', groups: [{ id: 'g1', name: 'G', partnerWide: false }] };
-    await act(async () => expect(await result.current.schedule(request({ target }))).toBe(false));
+    await act(async () => expect(await result.current.schedule(request({ target }), open)).toBe(false));
     expect(result.current.message).toMatch(/could not be read/);
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
   /** A press whose read waits until `arrive`. */
-  const waiting = async (opts?: Parameters<ReturnType<typeof useScheduleScript>['schedule']>[1]) => {
+  const waiting = async (opts: ScheduleOptions = open) => {
     let arrive!: (response: Response) => void;
-    fetchMock.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+    fetchMock.mockImplementation(serve).mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
     const hook = renderHook(() => useScheduleScript());
     let left!: Promise<boolean>;
     act(() => { left = hook.result.current.schedule(request({ target: unknownDevice }), opts); });
@@ -251,7 +276,7 @@ describe('useScheduleScript: an organization that no page showed', () => {
   it('a second press while reading does nothing', async () => {
     const { result, finish } = await waiting();
     expect(result.current.message).toBe('Reading the organization of the devices…');
-    await act(async () => expect(await result.current.schedule(request())).toBe(false));
+    await act(async () => expect(await result.current.schedule(request(), open)).toBe(false));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(navigateMock).not.toHaveBeenCalled();
     expect(await finish()).toBe(true);
@@ -260,19 +285,19 @@ describe('useScheduleScript: an organization that no page showed', () => {
   });
 
   it('opens nothing after the dialog was closed', async () => {
-    let open = true;
-    const { finish } = await waiting({ isCurrent: () => open });
-    open = false;
+    let isOpen = true;
+    const { finish } = await waiting({ isCurrent: () => isOpen });
+    isOpen = false;
     expect(await finish()).toBe(false);
     expect(slots()).toEqual([]);
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
   it('a press in the next dialog counts, although the read of the closed one still waits', async () => {
-    let open = true;
-    const { result, finish } = await waiting({ isCurrent: () => open });
-    open = false;
-    await act(async () => expect(await result.current.schedule(request())).toBe(true));
+    let isOpen = true;
+    const { result, finish } = await waiting({ isCurrent: () => isOpen });
+    isOpen = false;
+    await act(async () => expect(await result.current.schedule(request(), open)).toBe(true));
     expect(navigateMock).toHaveBeenCalledTimes(1);
     expect(stored().owner).toEqual({ scope: 'organization', orgId: 'org-b' });
     expect(result.current.busy).toBe(false);

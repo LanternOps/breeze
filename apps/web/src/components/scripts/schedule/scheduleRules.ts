@@ -7,7 +7,16 @@
  */
 import { FLOW_PREFILL_NAME_MAX, type FlowPrefill, type FlowPrefillOwner } from '@/lib/flowPrefill';
 
-export type ScheduleBlock = 'no_permission' | 'several_owners' | 'partner_forbidden' | 'partner_script' | 'elevated';
+export type ScheduleBlock =
+  | 'no_permission'
+  /** The organizations are known, and they differ. */
+  | 'several_owners'
+  /** Only after the read: a device was missing from a complete answer. */
+  | 'devices_unavailable'
+  | 'partner_forbidden'
+  | 'partner_script'
+  | 'script_other_owner'
+  | 'elevated';
 
 /** `orgId` and `siteId` are absent for a device that no page showed. */
 export type ScheduleDevice = { id: string; name: string; orgId?: string; siteId?: string | null };
@@ -27,7 +36,7 @@ export interface ScheduleRequest {
 
 /** What the signed-in person may do. A right that is not known counts as missing. */
 export interface ScheduleRights {
-  /** `automations:write`. */
+  /** `automations:read` and `automations:write`: the pages of a flow need the first, saving one the second. */
   mayWrite: boolean;
   managesPartnerWide: boolean;
   /** `useMayChooseRunContext()`. */
@@ -65,6 +74,8 @@ export function scheduleBlock(script: ScheduleScript, target: ScheduleTarget, ri
     if (!rights.managesPartnerWide) return 'partner_forbidden';
     if (script.orgId) return 'partner_script';
   }
+  // A script without an organization is a built-in or partner-wide one, or not known: the server decides then.
+  if (owner !== 'unknown' && owner.scope === 'organization' && script.orgId && script.orgId !== owner.orgId) return 'script_other_owner';
   // Who may choose an identity schedules it as the system or the user, whichever the dialog shows.
   if (script.runAs === 'elevated' && !rights.mayChooseIdentity) return 'elevated';
   return null;

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type MouseEvent as ReactMouseEvent } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import type { ScheduleBlock } from './scheduleRules';
 
 type Props = {
-  onPress(): void;
+  onPress(event: ReactMouseEvent): void;
   /** Why it cannot be pressed: the button is disabled and described by the reason. */
   block: ScheduleBlock | null;
   busy?: boolean;
@@ -37,8 +37,8 @@ export function ScheduleButton({ onPress, block, busy = false, message, scriptNa
         aria-busy={busy || undefined}
         aria-label={scriptName ? t('buttonFor', { script: scriptName }) : undefined}
         aria-describedby={describedBy ?? (ownText ? ownId : undefined)}
-        onClick={() => {
-          if (!busy) onPress();
+        onClick={(event) => {
+          if (!busy) onPress(event);
         }}
         className={cn(
           'inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-md border px-4 text-sm font-medium transition hover:bg-muted',

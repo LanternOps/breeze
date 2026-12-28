@@ -28,6 +28,8 @@ describe('ScheduleButton', () => {
     ['several_owners', 'A schedule belongs to one organization. Choose devices of one organization, or a partner-wide device group.'],
     ['partner_forbidden', 'Only people who manage partner-wide items can schedule on this group.'],
     ['partner_script', 'A partner-wide schedule takes only partner-wide and built-in scripts.'],
+    ['script_other_owner', 'This script belongs to another organization than the chosen devices or groups.'],
+    ['devices_unavailable', 'Some devices belong to another organization or are no longer available. Choose the devices again.'],
     ['elevated', 'A schedule cannot run a script elevated. Choose another identity.'],
   ])('a disabled button is described by its reason, in sight: %s', (block, text) => {
     const { button, onPress } = draw({ block });

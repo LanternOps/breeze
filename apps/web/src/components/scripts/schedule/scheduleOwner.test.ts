@@ -65,6 +65,8 @@ describe('readDeviceOwner', () => {
     ] });
     expect(fetchMock.mock.calls[0]).toEqual(['/devices/d1', { skipOrgIdInjection: true }]);
     expect(query(fetchMock.mock.calls[1]![0]).get('orgId')).toBe('org-b');
+    // The first one too: it can have been removed since a page named it.
+    expect(query(fetchMock.mock.calls[1]![0]).get('includeIds')).toBe('d1,d2');
     expect(fetchMock.mock.calls[1]![1]).toEqual({ skipOrgIdInjection: true });
   });
 
@@ -77,19 +79,39 @@ describe('readDeviceOwner', () => {
     expect(optionCalls().map((url) => query(url).get('includeIds')!.split(',').length)).toEqual([100, 99]);
   });
 
-  it('a missing id means several organizations, also in a later portion', async () => {
+  it.each([[100, [100]], [101, [100, 1]]])('%i devices that no page showed: portions of %j', async (count, portions) => {
+    const ids = Array.from({ length: count }, (_, i) => `d${i}`);
+    serve(Object.fromEntries(ids.map((id) => [id, 'org-a'])));
+    const read = await readDeviceOwner(ids.map((id) => ({ id, name: id })));
+    expect(read.status === 'ok' && read.devices).toHaveLength(count);
+    expect(optionCalls().map((url) => query(url).get('includeIds')!.split(',').length)).toEqual(portions);
+    expect(new Set(optionCalls().flatMap((url) => query(url).get('includeIds')!.split(','))).size).toBe(count);
+  });
+
+  it('a missing id means that a device is not available here, also in a later portion', async () => {
     const ids = Array.from({ length: 150 }, (_, i) => `d${i}`);
     serve({ ...Object.fromEntries(ids.map((id) => [id, 'org-a'])), d149: 'org-b' });
-    expect(await readDeviceOwner(ids.map((id) => ({ id, name: id })))).toEqual({ status: 'several' });
+    expect(await readDeviceOwner(ids.map((id) => ({ id, name: id })))).toEqual({ status: 'unavailable' });
   });
 
   it.each<[string, () => void]>([
-    ['the first device is refused', () => fetchMock.mockResolvedValue(answer({ error: 'no' }, 403))],
+    ['deleted', () => fetchMock.mockResolvedValue(answer({ error: 'Device not found' }, 404))],
+    ['at a site without access', () => fetchMock.mockResolvedValue(answer({ error: 'Access to this site denied' }, 403))],
+    // GET /devices/:id still answers for it; the list of devices leaves it out.
+    ['removed', () => fetchMock.mockResolvedValueOnce(answer({ id: 'd1', orgId: 'org-a', status: 'decommissioned' }))
+      .mockResolvedValue(answer({ data: [{ id: 'd2', hostname: 'B', displayName: null, siteId: 's' }] }))],
+  ])('the first device gives the same result as any other one when it is %s', async (_name, arrange) => {
+    arrange();
+    expect(await readDeviceOwner([{ id: 'd1', name: 'A' }, { id: 'd2', name: 'B' }])).toEqual({ status: 'unavailable' });
+  });
+
+  it.each<[string, () => void]>([
+    ['the first read fails', () => fetchMock.mockResolvedValue(answer({ error: 'no' }, 500))],
     ['the first device comes without an organization', () => fetchMock.mockResolvedValue(answer({ id: 'd1' }))],
     ['the network is gone', () => fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))],
     ['the second read is refused', () => fetchMock.mockResolvedValueOnce(answer({ orgId: 'org-a' })).mockResolvedValue(answer({}, 500))],
     ['the second answer has no list', () => fetchMock.mockResolvedValueOnce(answer({ orgId: 'org-a' })).mockResolvedValue(answer({}))],
-  ])('a failed read is not several organizations, and gives none: %s', async (_name, arrange) => {
+  ])('a failed read says nothing about the devices: %s', async (_name, arrange) => {
     arrange();
     expect(await readDeviceOwner([{ id: 'd1', name: 'A' }, { id: 'd2', name: 'B' }])).toEqual({ status: 'failed' });
   });

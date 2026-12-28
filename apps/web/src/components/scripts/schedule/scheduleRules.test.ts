@@ -73,6 +73,15 @@ describe('scheduleBlock', () => {
   it('partner_script', () => {
     expect(scheduleBlock({ ...script, orgId: 'org-a' }, groups(PARTNER), ALL)).toBe('partner_script');
   });
+  it('script_other_owner: a script of one organization for devices or groups of another', () => {
+    const own: ScheduleScript = { ...script, orgId: 'org-a' };
+    expect(scheduleBlock(own, devices(ORG_B), ALL)).toBe('script_other_owner');
+    expect(scheduleBlock(own, groups(ORG_B), ALL)).toBe('script_other_owner');
+    expect(scheduleBlock(own, devices(ORG_A), ALL)).toBeNull();
+    expect(scheduleBlock({ ...script, orgId: null }, devices(ORG_B), ALL)).toBeNull();
+    // Not known yet: asked again after the read.
+    expect(scheduleBlock(own, devices({}), ALL)).toBeNull();
+  });
   it('elevated, only for a person who cannot choose an identity', () => {
     const elevated: ScheduleScript = { ...script, runAs: 'elevated' };
     expect(scheduleBlock(elevated, devices(ORG_A), { ...ALL, mayChooseIdentity: false })).toBe('elevated');
@@ -87,6 +96,7 @@ describe('scheduleBlock', () => {
     expect(scheduleBlock(worst, groups(PARTNER, ORG_A), { ...none, mayWrite: true })).toBe('several_owners');
     expect(scheduleBlock(worst, groups(PARTNER), { ...none, mayWrite: true })).toBe('partner_forbidden');
     expect(scheduleBlock(worst, groups(PARTNER), { ...none, mayWrite: true, managesPartnerWide: true })).toBe('partner_script');
+    expect(scheduleBlock(worst, devices(ORG_B), { ...none, mayWrite: true })).toBe('script_other_owner');
     expect(scheduleBlock({ ...worst, orgId: null }, groups(PARTNER), { ...none, mayWrite: true, managesPartnerWide: true })).toBe('elevated');
   });
 });

@@ -1,8 +1,8 @@
-import { useState, useMemo, useEffect, useId, useRef } from 'react';
+import { useState, useMemo, useEffect, useId, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { X, Search, Play, Loader2, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import { Dialog } from '../shared/Dialog';
+import { Dialog, armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
 import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../../services/deviceActions';
 import { usePermissions } from '../../lib/permissions';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from '../scripts/ScriptFormSchema';
@@ -102,6 +102,21 @@ type ScriptPickerModalProps = {
 /** Reasons that do not depend on the script: one text for all buttons. */
 const SHARED_BLOCKS: ReadonlySet<ScheduleBlock> = new Set<ScheduleBlock>(['no_permission', 'several_owners', 'partner_forbidden']);
 
+/**
+ * #3705: the parameter step puts Run Script where the pressed button was, or near
+ * it, and valid defaults would run at once. So the second half of the double click
+ * or double tap that opened the step is swallowed, as after an item of an
+ * ActionMenu. A key reports 0 and arms nothing.
+ */
+function guardStepOpenedBy(event: ReactMouseEvent) {
+  if (event.detail === 0) return;
+  armGestureTailGuard();
+  // Older browsers send a click without its pointer type.
+  const by = (event.nativeEvent as PointerEvent).pointerType
+    || (window.matchMedia?.('(pointer: coarse)')?.matches ? 'touch' : 'mouse');
+  if (by !== 'mouse') armTouchTailGuard(event);
+}
+
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
   powershell: { label: 'PowerShell', color: 'bg-blue-500/20 text-blue-700', icon: 'PS' },
   bash: { label: 'Bash', color: 'bg-green-500/20 text-green-700', icon: '$' },
@@ -124,6 +139,7 @@ export default function ScriptPickerModal({
   runBlocked
 }: ScriptPickerModalProps) {
   const { t } = useTranslation('devices');
+  const { t: tScripts } = useTranslation('scripts');
   const runBlockedId = useId();
   const scheduleBlockId = useId();
   // `busy` and `message` of the host can be those of an earlier dialog, or be about
@@ -296,7 +312,7 @@ export default function ScriptPickerModal({
     schedule?.onSchedule(script, runAs, parameters);
   };
 
-  const handleSelect = (script: Script, action: 'run' | 'schedule' = 'run') => {
+  const handleSelect = (script: Script, event: ReactMouseEvent, action: 'run' | 'schedule' = 'run') => {
     setSchedulePressed(false);
     const runAs = runAsChoice ?? launchRunContextFor(script.runAs);
 
@@ -338,6 +354,7 @@ export default function ScriptPickerModal({
     }
     setSelectedScript(script);
     setParamError(undefined);
+    guardStepOpenedBy(event);
     setView('params');
   };
 
@@ -369,7 +386,7 @@ export default function ScriptPickerModal({
 
   const handleRunScript = () => {
     if (!selectedScript?.parameters) return;
-    const error = validateParameters(selectedScript.parameters, paramValues);
+    const error = validateParameters(selectedScript.parameters, paramValues, tScripts);
     if (error) {
       setParamError(error);
       return;
@@ -380,7 +397,7 @@ export default function ScriptPickerModal({
 
   const handleSchedule = () => {
     if (!selectedScript?.parameters) return;
-    const error = validateParameters(selectedScript.parameters, paramValues);
+    const error = validateParameters(selectedScript.parameters, paramValues, tScripts);
     setParamError(error ?? undefined);
     setSchedulePressed(false);
     if (!error) handOver(selectedScript, paramRunAs, paramValues);
@@ -476,6 +493,7 @@ export default function ScriptPickerModal({
                   setTargetSessionId(undefined);
                 }}
                 allowScriptDefault
+                disabled={scheduling}
                 testId="script-run-as"
                 // "Script default" names no identity, so it asks for a session
                 // only when there is one to choose.
@@ -527,7 +545,7 @@ export default function ScriptPickerModal({
                       key={script.id}
                       type="button"
                       data-testid={`script-picker-row-${script.id}`}
-                      onClick={() => handleSelect(script)}
+                      onClick={(event) => handleSelect(script, event)}
                       disabled={runDisabled}
                       aria-describedby={runBlocked ? runBlockedId : undefined}
                       className={cn(
@@ -606,7 +624,7 @@ export default function ScriptPickerModal({
                           block={block}
                           busy={scheduling}
                           describedBy={block === null || block === stepBlock ? scheduleBlockId : undefined}
-                          onPress={() => handleSelect(script, 'schedule')}
+                          onPress={(event) => handleSelect(script, event, 'schedule')}
                         />
                       </div>
                     </div>
@@ -678,28 +696,31 @@ export default function ScriptPickerModal({
                 {t('scripts:secretParameters.requiresSystemContext')}
               </p>
             )}
-            {showRunAsSelector && scriptRunAs && (
-              <RunContextSelect
-                id="script-picker-param-run-as"
-                showLabel
-                value={scriptRunAs.value}
-                onChange={(next) => {
-                  if (next) setScriptRunAs({ scriptId: scriptRunAs.scriptId, value: next });
-                }}
-                testId="script-param-run-as"
-                sessionTarget={showSessionTarget
-                  ? sessionTargetFor(scriptRunAs.sessionId, (sessionId) =>
-                      setScriptRunAs((current) => current && { ...current, sessionId }))
-                  : undefined}
-              />
-            )}
-            {selectedScript?.parameters && (
-              <ScriptParametersForm
-                parameters={selectedScript.parameters}
-                values={paramValues}
-                onChange={(name, value) => setParamValues(prev => ({ ...prev, [name]: value }))}
-              />
-            )}
+            {/* What is typed while the host works on a press would not go along with it. */}
+            <fieldset disabled={scheduling} className="min-w-0 space-y-4 disabled:opacity-60">
+              {showRunAsSelector && scriptRunAs && (
+                <RunContextSelect
+                  id="script-picker-param-run-as"
+                  showLabel
+                  value={scriptRunAs.value}
+                  onChange={(next) => {
+                    if (next) setScriptRunAs({ scriptId: scriptRunAs.scriptId, value: next });
+                  }}
+                  testId="script-param-run-as"
+                  sessionTarget={showSessionTarget
+                    ? sessionTargetFor(scriptRunAs.sessionId, (sessionId) =>
+                        setScriptRunAs((current) => current && { ...current, sessionId }))
+                    : undefined}
+                />
+              )}
+              {selectedScript?.parameters && (
+                <ScriptParametersForm
+                  parameters={selectedScript.parameters}
+                  values={paramValues}
+                  onChange={(name, value) => setParamValues(prev => ({ ...prev, [name]: value }))}
+                />
+              )}
+            </fieldset>
           </div>
 
           {/* Parameter step footer */}
