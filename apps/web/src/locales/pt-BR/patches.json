@@ -302,8 +302,14 @@
       "derivedNote": "Classificação derivada",
       "derivedTooltip": "O fornecedor não publicou uma classificação para esta atualização. Esta gravidade foi derivada da classificação e do título."
     },
+    "needed": {
+      "only": "Somente patches de que um dispositivo precisa",
+      "emptyTitle": "Nenhum dispositivo precisa de um patch",
+      "emptyDescription": "Todos os patches informados estão instalados ou não são mais oferecidos.",
+      "showAll": "Mostrar patches de que nenhum dispositivo precisa"
+    },
     "approval": {
-      "pending": "Pendente",
+      "pending": "Não aprovado",
       "approved": "Aprovado",
       "declined": "Recusado",
       "deferred": "Adiado",

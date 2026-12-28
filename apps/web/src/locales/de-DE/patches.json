@@ -302,8 +302,14 @@
       "derivedNote": "Abgeleitete Bewertung",
       "derivedTooltip": "Der Hersteller hat für dieses Update keine Bewertung veröffentlicht. Dieser Schweregrad wurde aus Klassifizierung und Titel abgeleitet."
     },
+    "needed": {
+      "only": "Nur Patches, die ein Gerät benötigt",
+      "emptyTitle": "Kein Gerät benötigt einen Patch",
+      "emptyDescription": "Alle gemeldeten Patches sind installiert oder werden nicht mehr angeboten.",
+      "showAll": "Nicht benötigte Patches anzeigen"
+    },
     "approval": {
-      "pending": "Ausstehend",
+      "pending": "Nicht freigegeben",
       "approved": "Freigegeben",
       "declined": "Abgelehnt",
       "deferred": "Zurückgestellt",

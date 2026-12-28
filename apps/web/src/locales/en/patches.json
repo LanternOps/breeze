@@ -302,8 +302,14 @@
       "derivedNote": "Derived rating",
       "derivedTooltip": "The vendor published no rating for this update. This severity was derived from its classification and title."
     },
+    "needed": {
+      "only": "Only patches a device needs",
+      "emptyTitle": "No device needs a patch",
+      "emptyDescription": "Every reported patch is installed or no longer offered.",
+      "showAll": "Show patches no device needs"
+    },
     "approval": {
-      "pending": "Pending",
+      "pending": "Not approved",
       "approved": "Approved",
       "declined": "Declined",
       "deferred": "Deferred",
