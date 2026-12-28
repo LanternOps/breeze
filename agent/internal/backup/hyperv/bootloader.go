@@ -54,13 +54,14 @@ func isDriveLetter(s string) bool {
 // (hosttool.SystemTool), copying the restored system's boot files from
 // <win>:\Windows onto the EFI system partition <esp>:. It is never a bare
 // name resolved through PATH and never a binary from the restored volume,
-// the same rule the rebuild engine follows for bcdboot. Anything but two
+// the same rule the rebuild engine follows for bcdboot. /p keeps the host's
+// UEFI boot order, as the rebuild engine does for a VHDX. Anything but two
 // distinct drive letters is refused.
 func bcdbootCommand(esp, win string) (exe string, args []string, err error) {
 	if !isDriveLetter(esp) || !isDriveLetter(win) || strings.EqualFold(esp, win) {
 		return "", nil, fmt.Errorf("invalid drive letters: ESP %q, Windows %q", esp, win)
 	}
-	return hosttool.SystemTool("bcdboot.exe"), []string{win + `:\Windows`, "/s", esp + ":", "/f", "UEFI"}, nil
+	return hosttool.SystemTool("bcdboot.exe"), []string{win + `:\Windows`, "/s", esp + ":", "/f", "UEFI", "/p"}, nil
 }
 
 // bcdbootFailure describes a failed bcdboot run for the instant boot result

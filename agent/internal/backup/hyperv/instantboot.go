@@ -344,8 +344,8 @@ func configureBootLoader(espVolume, driveLetter string) (err error) {
 		return fmt.Errorf("assign a temporary drive letter to the ESP: %w", err)
 	}
 	defer func() {
-		if rerr := release(); rerr != nil && err == nil {
-			err = fmt.Errorf("release the ESP's temporary drive letter %s: %w", espLetter, rerr)
+		if rerr := release(); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("release the ESP's temporary drive letter %s: %w", espLetter, rerr))
 		}
 	}()
 	exe, args, err := bcdbootCommand(espLetter, driveLetter)

@@ -27,7 +27,7 @@ func TestBcdbootCommand_RunsHostSystem32Binary(t *testing.T) {
 	if strings.HasPrefix(strings.ToUpper(exe), "E:") {
 		t.Errorf("exe = %q resolves on the restored volume E:", exe)
 	}
-	if want := []string{`E:\Windows`, "/s", "S:", "/f", "UEFI"}; !reflect.DeepEqual(args, want) {
+	if want := []string{`E:\Windows`, "/s", "S:", "/f", "UEFI", "/p"}; !reflect.DeepEqual(args, want) {
 		t.Errorf("args = %q, want %q", args, want)
 	}
 }

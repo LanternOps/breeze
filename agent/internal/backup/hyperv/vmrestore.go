@@ -200,13 +200,11 @@ func RestoreAsVM(
 
 	// A restored Windows system gets its boot files on the ESP, or the Gen 2
 	// VM has nothing to boot (#7493). Any other restore is a data disk.
-	if _, err := os.Stat(driveLetter + `:\Windows`); err == nil {
-		if err := configureBootLoader(espVolume, driveLetter); err != nil {
-			result.Error = fmt.Sprintf("configure boot loader: %v", err)
-			return result, fmt.Errorf("vmrestore: %s", result.Error)
-		}
-	} else {
+	if _, err := os.Stat(driveLetter + `:\Windows`); os.IsNotExist(err) {
 		result.Warnings = appendBoundedWarnings(result.Warnings, "no Windows directory in the restored files: the VM has no boot loader")
+	} else if err := configureBootLoader(espVolume, driveLetter); err != nil {
+		result.Error = fmt.Sprintf("configure boot loader: %v", err)
+		return result, fmt.Errorf("vmrestore: %s", result.Error)
 	}
 
 	if err := rootGuard.restoreDefaults(); err != nil {
