@@ -56,7 +56,7 @@ it.each([['without', false], ['with', true]])('a person %s fleet mode deploys to
   expect(useOrgStore.getState().currentOrgId).toBe('org-1');
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   expect(await screen.findByTestId('deployment-preselect-not-found')).toHaveTextContent('1 preselected device was left out');
-  expect(screen.getByRole('checkbox', { name: /host-here/ })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Remove host-here' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));

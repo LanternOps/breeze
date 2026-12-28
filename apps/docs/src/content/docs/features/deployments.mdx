@@ -35,15 +35,15 @@ The only screen that creates deployments is the software deployment wizard. It c
 
 3. **Select Software.** Pick the package and its version. The latest version is pre-selected, and you can choose an older one. If the version has [detection rules](#post-install-detection-software-deployments), devices where the software is already present are skipped.
 
-4. **Select Targets.** Choose **Target by: Hierarchy** to pick groups or devices from the organization tree, or **Advanced** for explicit devices, groups, a dynamic filter, or all devices.
+4. **Select Targets.** With **Target by: Device list**, search or filter the devices of the organization, select them, and click **Add to deployment**. Added devices stay under **Selected targets** while you search for more, and you can remove each one there. The list leaves out quarantined devices. Choose **Advanced** to deploy to groups, a dynamic filter, or all devices.
 
 5. **Configure.** Choose **Deploy immediately**, **Schedule for later** (with a date and time), or **Next maintenance window**. Select **Reinstall even if already present** to bypass the skip-if-present check for packages that have detection rules.
 
-6. **Review** the deployment and click **Create Deployment**. **View deployment** opens its progress.
+6. **Review** the deployment and click **Create Deployment**. **View deployment** opens its progress. If you close the wizard before that, Breeze asks before it discards the deployment.
 
 </Steps>
 
-Deployments created this way appear on the **Deployments** tab of the same page.
+Deployments created this way appear on the **Deployments** tab of the same page. Click a number above the list to show the deployments it counts.
 
 ---
 

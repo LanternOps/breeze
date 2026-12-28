@@ -8,6 +8,8 @@ import { fetchWithAuth } from '../../stores/auth';
 // Same shape as the sibling DeploymentWizard.preselect.test.tsx.
 // Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),

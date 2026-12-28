@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   scope: {} as Record<string, unknown>,
   target: {} as Record<string, unknown>,
 }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -224,7 +226,7 @@ describe('words of the wizard', () => {
     await waitFor(() => expect(screen.getAllByText('Alpha App').length).toBeGreaterThan(1));
     next();
     // The device list of this step has no groups; Advanced has.
-    expect(screen.getByText('Select devices for deployment.')).toBeInTheDocument();
+    expect(screen.getByTestId('deployment-chosen-devices')).toHaveTextContent('1 device');
     expect(screen.getByText(/to deploy to a group, choose Advanced/i)).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/Selecting a group/);
     next();

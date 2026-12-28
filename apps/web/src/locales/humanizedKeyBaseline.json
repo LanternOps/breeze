@@ -2289,7 +2289,6 @@
   "policies.software.deploymentWizard.dynamicFilter",
   "policies.software.deploymentWizard.maintenanceWindow",
   "policies.software.deploymentWizard.noVersions",
-  "policies.software.deploymentWizard.organizationTargets",
   "policies.software.deploymentWizard.reinstallEvenIfAlreadyPresent",
   "policies.software.deploymentWizard.reviewDeployment",
   "policies.software.deploymentWizard.scheduleForLater",

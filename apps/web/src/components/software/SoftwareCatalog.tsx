@@ -14,6 +14,8 @@ import { runAction, handleActionError } from "../../lib/runAction";
 import { useHashState } from "@/lib/useHashState";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Dialog } from "../shared/Dialog";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
+import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
 import { PageHeader } from "../shared/PageHeader";
 import { ScopeBadge } from "../shared/ScopeBadge";
 import { FilterSelect } from "../shared/FilterSelect";
@@ -348,6 +350,19 @@ export default function SoftwareCatalog() {
     setDeployPackage(undefined);
     setDeployDeviceIds(undefined);
   };
+  // A deployment that was begun is lost with the window: closing it, or leaving the page, asks first.
+  const [wizardUnfinished, setWizardUnfinished] = useState(false);
+  const discardQuestion = i18n.t("policies:software.deploymentWizard.discardMessage");
+  useUnsavedGuard(wizardUnfinished, discardQuestion);
+  const { requestClose: requestCloseWizard, discardDialog: discardWizardDialog } = useDiscardGuard({
+    dirty: wizardUnfinished,
+    onClose: closeDeployWizard,
+    question: {
+      title: i18n.t("policies:software.deploymentWizard.discardTitle"),
+      message: discardQuestion,
+      confirmLabel: i18n.t("policies:software.deploymentWizard.discardConfirm"),
+    },
+  });
   const selectTab = (next: "catalog" | "deployments") => {
     if (next === "catalog") {
       if (view.tab === "catalog") return;
@@ -1355,10 +1370,10 @@ export default function SoftwareCatalog() {
       {showDeployWizard && !deployRefused && (
         <Dialog
           open={showDeployWizard}
-          onClose={closeDeployWizard}
+          onClose={requestCloseWizard}
           title={i18n.t("policies:software.softwareCatalog.softwareDeployment")}
           labelledBy="deploy-wizard-title"
-          maxWidth="4xl"
+          maxWidth="5xl"
           alignTop
           className="flex max-h-[90vh] flex-col"
         >
@@ -1372,7 +1387,7 @@ export default function SoftwareCatalog() {
             </h2>
             <button
               type="button"
-              onClick={closeDeployWizard}
+              onClick={requestCloseWizard}
               aria-label={i18n.t("common:actions.close")}
               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             >
@@ -1389,10 +1404,12 @@ export default function SoftwareCatalog() {
               onViewDeployment={handleViewDeployment}
               onViewFleetRequest={handleViewFleetRequest}
               onOrganizationChosen={rereadLibrary}
+              onUnfinishedChange={setWizardUnfinished}
             />
           </div>
         </Dialog>
       )}
+      {discardWizardDialog}
       {matchingDeploy && deployAction && (
         <MatchingConfirmDialog
           action={deployAction}

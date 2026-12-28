@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   uuid: vi.fn(),
 }));
 
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -445,7 +447,7 @@ describe('DeploymentWizard fleet mode', () => {
     h.scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
     view.rerender(<DeploymentWizard />);
     // The org-scoped targets step is back (hierarchy/advanced toggle), with no group selection carried over.
-    expect(await screen.findByText('Hierarchy')).toBeInTheDocument();
+    expect(await screen.findByText('Device list')).toBeInTheDocument();
     h.fleet = { eligible: true, active: true };
     h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
     view.rerender(<DeploymentWizard />);

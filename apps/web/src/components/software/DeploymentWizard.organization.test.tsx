@@ -113,7 +113,7 @@ describe('Deploying with all organizations in view', () => {
     expect(await screen.findByTestId('deployment-preselect-not-found')).toHaveTextContent(
       /^1 preselected device was left out: it was not found in this organization\.$/,
     );
-    expect(screen.getByRole('checkbox', { name: /host-here/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Remove host-here' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
@@ -144,7 +144,7 @@ describe('Deploying with all organizations in view', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('includeIds=11111111-1111-4111-8111-111111111111'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     // The step with devices, not the one with partner-wide groups.
-    expect(screen.getByRole('button', { name: 'Advanced' })).toBeInTheDocument();
+    expect(screen.getByTestId('deployment-chosen-devices')).toHaveTextContent('1 device');
   });
 
   it('offers only the owner of a package that belongs to one organization, and says why', async () => {

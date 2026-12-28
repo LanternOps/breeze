@@ -5,6 +5,8 @@ import { fetchWithAuth } from '../../stores/auth';
 
 // Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: { getState: () => ({ tokens: null }) } }));
 const selector = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('../filters/DeviceTargetSelector', () => ({
@@ -191,7 +193,7 @@ describe('DeploymentWizard preselect (initialDeviceIds, #2866)', () => {
   });
 
   // A quarantined device's agent is refused until it is approved, so a
-  // preselected one is not kept: the picker does not list it and one line says
+  // preselected one is not kept: it is not among the chosen devices and one line says
   // how many were left out (#14388).
   it('leaves out preselected quarantined devices and says how many', async () => {
     const READY = '11111111-1111-4111-8111-111111111111';
@@ -216,9 +218,9 @@ describe('DeploymentWizard preselect (initialDeviceIds, #2866)', () => {
     expect(await screen.findByTestId('deployment-preselect-left-out')).toHaveTextContent(
       '2 preselected devices were left out: they are quarantined.',
     );
-    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /host-2/ })).not.toBeInTheDocument());
-    expect(screen.queryByRole('checkbox', { name: /host-3/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: /host-1/ })).toBeChecked();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove host-2' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Remove host-3' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove host-1' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -264,7 +266,7 @@ describe('DeploymentWizard preselect (initialDeviceIds, #2866)', () => {
     render(<DeploymentWizard initialCatalogId="cat-9" initialDeviceIds={['11111111-1111-4111-8111-111111111111']} />);
     await waitFor(() => expect(screen.getAllByText('Huntress EDR Agent').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('checkbox', { name: /seeded-1/ });
+    await screen.findByRole('button', { name: 'Remove seeded-1' });
     expect(screen.queryByTestId('deployment-preselect-left-out')).not.toBeInTheDocument();
   });
 });

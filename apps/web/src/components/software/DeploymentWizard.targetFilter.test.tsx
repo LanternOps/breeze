@@ -11,6 +11,8 @@ import { fetchWithAuth } from '../../stores/auth';
 
 // Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -101,7 +103,7 @@ describe('DeploymentWizard — a filter target needs complete conditions (#14360
   it('clears the message when the target mode changes', async () => {
     await onTargetsWith({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] });
     await expectRefused(/"Hostname"/);
-    fireEvent.click(screen.getByRole('button', { name: 'Hierarchy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Device list' }));
     fireEvent.click(screen.getByRole('button', { name: /Advanced/ }));
     expect(screen.queryByTestId('deployment-target-filter-incomplete')).toBeNull();
   });

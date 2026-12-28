@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { DEVICE_BULK_ACTIONS, type FilterConditionGroup } from "@breeze/shared";
+import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
+import { writeHashKeys } from "@/lib/hashParams";
+import { formatNumber } from "@/lib/i18n/format";
+import type { DeviceListContext } from "../../../lib/deviceList/deviceListClient";
+import type { DeviceRow } from "../../../lib/deviceList/types";
+import { DeviceListView } from "../../devices/list/DeviceListView";
+import type { DeviceAction } from "../../devices/list/deviceActions";
+import { resolveMatchingTargets } from "../../devices/list/deviceListTargets";
+import type { ListToolbarSelection } from "../../shared/list/ObjectList";
+import { showToast } from "../../shared/Toast";
+
+const HASH_PREFIX = "deployTo";
+const LIST_KEYS = ["filters", "group", "q", "sort", "page", "size", "class"].map((key) => `${HASH_PREFIX}.${key}`);
+
+/** The hash without the list's keys: they go with the wizard when it closes. */
+export function withoutPickerHash(hash: string): string {
+  return writeHashKeys(hash, Object.fromEntries(LIST_KEYS.map((key) => [key, null])), []);
+}
+
+const COLUMNS = ["hostname", "status", "os", "site", "lastSeen"] as const;
+// The agent of a quarantined device is refused until it is approved (#14388).
+const CAN_RECEIVE: FilterConditionGroup = {
+  operator: "AND",
+  conditions: [{ field: "status", operator: "notEquals", value: "quarantined" }],
+};
+const LIMITS = DEVICE_BULK_ACTIONS["deploy-software"];
+
+/** The ticked devices that are not in the deployment; what "all matching" stands for is not known here. */
+export function ticksNotAdded(ticked: ListToolbarSelection | null, chosen: ReadonlySet<string>): number {
+  if (!ticked) return 0;
+  if (ticked.mode === "matching") return Math.max(0, ticked.total - ticked.excluded.length);
+  return ticked.rowIds.filter((rowId) => !chosen.has(rowId.slice(rowId.indexOf(":") + 1))).length;
+}
+
+/**
+ * The shared device list as the wizard's picker. The list drops its ticks when
+ * its filter changes, so ticked devices are added to the deployment and stay in
+ * it while the next ones are looked for.
+ */
+export function DeploymentDevicePicker({ orgId, chosen, onAdd, onRemove, onTicked }: {
+  orgId: string | null;
+  chosen: ReadonlySet<string>;
+  onAdd: (deviceIds: string[]) => void;
+  onRemove: (deviceIds: string[]) => void;
+  /** What is ticked now, so that Next does not leave it behind without a word. */
+  onTicked: (selection: ListToolbarSelection | null) => void;
+}) {
+  const { t } = useTranslation(["policies", "devices", "common"]);
+  const context = useMemo<DeviceListContext>(() => (orgId ? { scope: "org", orgId } : { scope: "all" }), [orgId]);
+  const preset = useMemo(
+    // No link to Devices: it would leave the wizard.
+    () => ({ filter: CAN_RECEIVE, label: t("software.deploymentWizard.notQuarantined"), openInDevicesFilter: null }),
+    [t],
+  );
+  // A new list has no ticks: those that were added are done with.
+  const [round, setRound] = useState(0);
+  const callbacks = useRef({ onAdd, onRemove });
+  callbacks.current = { onAdd, onRemove };
+  // The answer to "all matching" counts only for the list it was asked in.
+  const asked = useRef(0);
+  useEffect(() => () => { asked.current += 1; }, [orgId]);
+
+  const seenRows = useRef(new Map<string, DeviceRow>());
+  const onRowsLoaded = useCallback((rows: DeviceRow[]) => {
+    for (const row of rows) seenRows.current.set(row.rowId, row);
+  }, []);
+
+  const pageActions = useMemo<DeviceAction[]>(() => {
+    const isChosen = (row: DeviceRow) => chosen.has(row.id);
+    const idsOf = (rowIds: string[]) => rowIds.flatMap((rowId) => seenRows.current.get(rowId)?.id ?? []);
+    const addLabel = t("software.deploymentWizard.addToDeployment");
+    return [
+      {
+        id: "deployment-add-row",
+        label: t("software.deploymentWizard.addDevice"),
+        appliesTo: () => true,
+        visibleFor: (row) => !isChosen(row),
+        primary: true,
+        surfaces: ["row"],
+        run: async (targets) => {
+          if (targets.mode === "ids") callbacks.current.onAdd(idsOf(targets.ids));
+        },
+      },
+      {
+        id: "deployment-remove-row",
+        label: t("common:actions.remove"),
+        appliesTo: () => true,
+        visibleFor: isChosen,
+        primary: true,
+        surfaces: ["row"],
+        run: async (targets) => {
+          if (targets.mode === "ids") callbacks.current.onRemove(idsOf(targets.ids));
+        },
+      },
+      {
+        id: "deployment-add",
+        label: addLabel,
+        appliesTo: (row) => (isChosen(row) ? { reason: t("software.deploymentWizard.alreadyAdded") } : true),
+        explainIneligible: true,
+        maxTargets: LIMITS.maxTargets,
+        surfaces: ["bulk"],
+        run: async (targets) => {
+          let ids: string[];
+          if (targets.mode === "ids") ids = idsOf(targets.ids);
+          else {
+            const mine = ++asked.current;
+            try {
+              const answer = await resolveMatchingTargets(targets.query, targets.excluded, "deploy-software");
+              if (mine !== asked.current) return;
+              if (answer.overCap) {
+                showToast({
+                  type: "error",
+                  message: t("common:list.bulk.overCap", {
+                    action: addLabel,
+                    max: formatNumber(LIMITS.maxTargets),
+                    eligible: formatNumber(answer.eligibleCount),
+                  }),
+                });
+                return;
+              }
+              ids = answer.eligibleIds;
+            } catch (err) {
+              if (mine !== asked.current) return;
+              showToast({ type: "error", message: err instanceof Error ? err.message : t("common:list.actionFailed") });
+              return;
+            }
+          }
+          callbacks.current.onAdd(ids);
+          setRound((n) => n + 1);
+        },
+      },
+    ];
+  }, [chosen, t]);
+
+  return (
+    <DeviceListView
+      listId="software.deployment-targets"
+      hashPrefix={HASH_PREFIX}
+      context={context}
+      agentOnly
+      preset={preset}
+      defaultColumns={COLUMNS}
+      handlers={{}}
+      pageActions={pageActions}
+      onRowsLoaded={onRowsLoaded}
+      onSelectionChange={onTicked}
+      refreshKey={round}
+      messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
+      testId="deployment-devices"
+    />
+  );
+}

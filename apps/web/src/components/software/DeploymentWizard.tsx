@@ -27,7 +27,6 @@ import ProgressBar from "../shared/ProgressBar";
 import { ERROR_CODES, type DeploymentTargetConfig } from "@breeze/shared";
 import { DeviceTargetSelector } from "../filters/DeviceTargetSelector";
 import { targetFilterError } from "../filters/targetFilterCompleteness";
-import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
 import { useDeviceOptions } from "../../hooks/useDeviceOptions";
 import { ScopeBadge } from "../shared/ScopeBadge";
 import { useOrgScope } from "../../hooks/useOrgScope";
@@ -48,6 +47,8 @@ import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode
 import FleetDeploymentReview, { type FleetPreviewState } from "./fleetDeployment/FleetDeploymentReview";
 import FleetDeploymentOutcome from "./fleetDeployment/FleetDeploymentOutcome";
 import { fleetErrorMessage, MAX_FLEET_DEPLOYMENT_DEVICES } from "./fleetDeployment/fleetErrorMessage";
+import { ChosenDevices } from "./deploymentWizard/ChosenDevices";
+import { DeploymentDevicePicker, ticksNotAdded, withoutPickerHash } from "./deploymentWizard/DeploymentDevicePicker";
 import { useTargetDeviceCount } from "./deploymentWizard/useTargetDeviceCount";
 import { useDeploymentWindows, windowIsOver } from "./deploymentWizard/useDeploymentWindows";
 import { MaintenanceWindowSelect, MaintenanceWindowStatus } from "./deploymentWizard/MaintenanceWindowPicker";
@@ -61,6 +62,9 @@ import OrganizationStep from "./deploymentWizard/OrganizationStep";
 import { useDeploymentsScope } from "./useDeploymentsScope";
 import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
 import { ListPager } from "../shared/list/ListPager";
+import type { ListToolbarSelection } from "../shared/list/ObjectList";
+import { useOrgStore } from "../../stores/orgStore";
+import { replaceUrl } from "../../lib/replaceUrl";
 type WizardStep = "software" | "targets" | "configure" | "review";
 const defaultVersionIdOf = (item: SoftwareOption | undefined) =>
   (item?.versions.find((version) => version.isLatest) ?? item?.versions[0])?.id ?? "";
@@ -174,7 +178,8 @@ const createSteps = (): {
     icon: CheckCircle,
   },
 ];
-/** Positions of "configure" and "review" in createSteps(). */
+/** Positions in createSteps(). */
+const TARGETS_STEP_INDEX = 1;
 const CONFIGURE_STEP_INDEX = 2;
 const REVIEW_STEP_INDEX = 3;
 const createScheduleOptions = () => [
@@ -216,7 +221,7 @@ function getSelectedTargetSummary(
         count,
       }),
       detail: i18n.t(
-        "policies:software.deploymentWizard.selectedDirectlyFromTheHierarchy",
+        "policies:software.deploymentWizard.selectedInDeviceList",
       ),
       progressTotal: count,
     };
@@ -283,6 +288,8 @@ interface DeploymentWizardProps {
   onViewFleetRequest?: (requestId: string) => void;
   /** Invoked after the wizard moved the header to the organization chosen in it: the page around it was read for all of them. */
   onOrganizationChosen?: () => void;
+  /** Whether closing now loses a deployment that was begun and not created. */
+  onUnfinishedChange?: (unfinished: boolean) => void;
 }
 
 /** The 200 body of a fleet create that made nothing, or a 201 body: both carry the per-organization outcomes. */
@@ -326,6 +333,7 @@ function DeploymentWizardSteps({
   initialDeviceIds,
   onViewDeployment,
   onViewFleetRequest,
+  onUnfinishedChange,
   fleetActive,
 }: Omit<DeploymentWizardProps, "onOrganizationChosen" | "initialCatalogOrgId"> & {
   /** Fleet mode (#13183): a full-access partner user on "All organizations" deploys one partner-owned package to
@@ -374,7 +382,6 @@ function DeploymentWizardSteps({
     return items.map((item) => (item.id === id ? { ...item, name, vendor } : item));
   }, [changedPackage]);
   const softwareOptions = useMemo(() => withChange(readOptions), [withChange, readOptions]);
-  const [deviceSearch, setDeviceSearch] = useState("");
   const [selectedSoftwareId, setSelectedSoftwareId] = useState<string>("");
   const selectedSoftwareIdRef = useRef(selectedSoftwareId);
   selectedSoftwareIdRef.current = selectedSoftwareId;
@@ -422,10 +429,9 @@ function DeploymentWizardSteps({
     }),
   );
   const [advancedTargetsReady, setAdvancedTargetsReady] = useState(false);
-  // The picker lists devices that can receive the deployment: a quarantined
-  // device's agent is refused until it is approved (#14388).
+  // The names of the chosen devices; the list to choose from reads its own rows.
   const deviceOptions = useDeviceOptions({
-    search: deviceSearch,
+    limit: 1,
     excludeStatus: "quarantined",
     orgId: orgScope.scope === "org" ? orgScope.orgId : undefined,
     // The last step names every device that was chosen, in either mode.
@@ -468,12 +474,42 @@ function DeploymentWizardSteps({
         : current,
     );
   }, [deviceOptions.options, deviceOptions.state, initialDeviceIds, selectedDevices]);
-  // What the picker offers: never a quarantined device, even one still loaded
-  // from the preselection.
-  const pickerOptions = useMemo(
-    () => ({ ...deviceOptions, options: deviceOptions.options.filter((option) => option.status !== "quarantined") }),
-    [deviceOptions],
-  );
+  // Outside one organization in the header the steps are drawn only when there is a single one.
+  const onlyOrgId = useOrgStore((state) => (state.organizations.length === 1 ? state.organizations[0]!.id : null));
+  const targetOrgId = orgScope.scope === "org" ? orgScope.orgId : onlyOrgId;
+  // Devices and groups belong to one organization: moved to another one, none of them stays chosen.
+  const chosenIn = useRef(targetOrgId);
+  useEffect(() => {
+    if (!targetOrgId || chosenIn.current === targetOrgId) return;
+    const moved = chosenIn.current !== null;
+    chosenIn.current = targetOrgId;
+    if (!moved || deploymentComplete) return;
+    setSelectedDevices(new Set());
+    setTargetConfig({ type: "devices", deviceIds: [] });
+    setLeftOutDeviceIds(new Set());
+    setNotFoundDeviceIds(new Set());
+    setActiveStepIndex((step) => Math.min(step, TARGETS_STEP_INDEX));
+  }, [targetOrgId, deploymentComplete]);
+  // The list's filter stays in the address between the steps and goes with the wizard.
+  useEffect(() => {
+    const { pathname } = window.location;
+    return () => {
+      const { pathname: now, search, hash } = window.location;
+      const left = withoutPickerHash(hash);
+      if (now === pathname && left !== hash) replaceUrl(now + search + left);
+    };
+  }, []);
+  // Ticked in the list, and not added to the deployment.
+  const [ticked, setTicked] = useState<ListToolbarSelection | null>(null);
+  const notAdded = targetMode === "tree" ? ticksNotAdded(ticked, selectedDevices) : 0;
+  const [notAddedAsked, setNotAddedAsked] = useState(false);
+  // Begun: a step was finished, or a version typed. A created deployment is no longer lost by closing.
+  const [begun, setBegun] = useState(false);
+  const unfinished = (begun || requestedVersion.trim() !== "") && !deploymentComplete && !fleetOutcome;
+  const onUnfinishedChangeRef = useRef(onUnfinishedChange);
+  onUnfinishedChangeRef.current = onUnfinishedChange;
+  useEffect(() => onUnfinishedChangeRef.current?.(unfinished), [unfinished]);
+  useEffect(() => () => onUnfinishedChangeRef.current?.(false), []);
   const deviceOsById = useMemo(
     () => new Map(deviceOptions.options.map((device) => [device.id, device.osType])),
     [deviceOptions.options],
@@ -842,7 +878,8 @@ function DeploymentWizardSteps({
         if (targetConfig.type === "filter") return true;
         return false;
       }
-      return deviceOptions.canSubmit && selectedDevices.size > 0;
+      // Next stays enabled for ticks that were not added: it says what is missing.
+      return notAdded > 0 || (deviceOptions.canSubmit && selectedDevices.size > 0);
     }
     if (activeStep === "configure") {
       if (scheduleType === "scheduled") return Boolean(scheduledAt) && !startIsPast;
@@ -857,6 +894,7 @@ function DeploymentWizardSteps({
     fleetActive,
     fleetGroupIds.length,
     isManagerDeploy,
+    notAdded,
     requestedVersion,
     scheduleType,
     scheduledAt,
@@ -886,7 +924,10 @@ function DeploymentWizardSteps({
       const message = advancedTargetFilterError("next");
       setTargetFilterMessage(message);
       if (message) return;
+      setNotAddedAsked(!fleetActive && notAdded > 0);
+      if (!fleetActive && notAdded > 0) return;
     }
+    setBegun(true);
     setActiveStepIndex((prev) => Math.min(prev + 1, steps.length - 1));
   };
   // The fleet request body (#13183); null until the choices make a valid one.
@@ -1208,6 +1249,7 @@ function DeploymentWizardSteps({
   };
   const resetWizard = () => {
     pickedByPersonRef.current = false;
+    setBegun(false);
     setTakenOutPackage(null);
     const start = startingPackage(softwareOptions, initialCatalogId, fleetActive);
     setDeploymentComplete(false);
@@ -1668,7 +1710,7 @@ function DeploymentWizardSteps({
                   : "hover:bg-muted",
               )}
             >
-              {i18n.t("policies:software.deploymentWizard.hierarchy")}
+              {i18n.t("policies:software.deploymentWizard.deviceList")}
             </button>
             <button
               type="button"
@@ -1721,46 +1763,29 @@ function DeploymentWizardSteps({
           {targetModeToggle}
           {leftOutNotice}
           {managerCoverageCallout}
-          <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-            <div className="rounded-lg border bg-card p-5 shadow-xs">
-              <h3 className="text-sm font-semibold">
-                {i18n.t(
-                  "policies:software.deploymentWizard.organizationTargets",
-                )}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {i18n.t(
-                  "policies:software.deploymentWizard.selectDevicesForDeployment",
-                )}
+          <div className="space-y-4">
+            <ChosenDevices ids={selectedDevices} result={deviceOptions} onChange={setSelectedDevices} />
+            {notAddedAsked && notAdded > 0 && (
+              <p
+                role="alert"
+                data-testid="deployment-ticks-not-added"
+                className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {i18n.t("policies:software.deploymentWizard.ticksNotAdded", { count: notAdded })}
               </p>
-              <DeviceOptionPicker
-                className="mt-4"
-                result={pickerOptions}
-                selectedIds={Array.from(selectedDevices)}
-                onSelectedIdsChange={(ids) => setSelectedDevices(new Set(ids))}
-                search={deviceSearch}
-                onSearchChange={setDeviceSearch}
-                showSelectAll
-              />
-            </div>
-            <div className="space-y-4">
-              <div className="rounded-lg border bg-card p-5 shadow-xs">
-                <h3 className="text-sm font-semibold">
-                  {i18n.t("policies:software.deploymentWizard.selectedTargets")}
-                </h3>
-                <p className="mt-2 text-2xl font-semibold">
-                  {targetSummary.headline}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {targetSummary.detail}
-                </p>
-              </div>
-              <div className="rounded-lg border bg-muted/30 p-4 text-xs text-muted-foreground">
-                {i18n.t(
-                  "policies:software.deploymentWizard.tipGroupsInAdvanced",
-                )}
-              </div>
-            </div>
+            )}
+            <DeploymentDevicePicker
+              // Another organization is another list: nothing of the former one stays.
+              key={targetOrgId ?? ""}
+              orgId={targetOrgId}
+              chosen={selectedDevices}
+              onAdd={(ids) => setSelectedDevices((current) => new Set([...current, ...ids]))}
+              onRemove={(ids) => setSelectedDevices((current) => new Set([...current].filter((id) => !ids.includes(id))))}
+              onTicked={setTicked}
+            />
+            <p className="text-xs text-muted-foreground">
+              {i18n.t("policies:software.deploymentWizard.tipGroupsInAdvanced")}
+            </p>
           </div>
         </div>
       );
