@@ -237,6 +237,20 @@ describe('loadDesignEvidence (loader failure isolation)', () => {
     expect(evidence.health.reliabilityWorst).toEqual([{ deviceId: uuid(1), score: 60, trend: 'stable', provisional: true }]);
   });
 
+  it('reads the port numbers of a scanned asset from the stored open_ports objects', async () => {
+    rowsFor.push({
+      match: 'FROM discovered_assets',
+      rows: [{
+        ip_address: '10.0.0.5', asset_type: 'printer', hostname: 'PRN01', linked_device_id: null,
+        open_ports: [{ port: 80, service: 'http' }, { port: 443, service: 'https' }, 9100, { service: 'unknown' }, null, 70000],
+      }],
+    });
+
+    const evidence = await loadDesignEvidence(ORG, { siteId: null });
+
+    expect(evidence.network.assets[0]?.openPorts).toEqual([80, 443, 9100]);
+  });
+
   it('includes partner-owned group names while keeping memberships pinned to the device org', async () => {
     await loadDesignEvidence(ORG, { siteId: null });
     const queries = vi.mocked(db.execute).mock.calls.map(([statement]) => sqlText(statement).replace(/\s+/g, ' '));
