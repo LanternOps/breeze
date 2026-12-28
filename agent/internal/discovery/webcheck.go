@@ -84,7 +84,7 @@ var webRoots *x509.CertPool
 // that was not checked, and is left out of the JSON.
 type WebCheck struct {
 	Checked bool
-	Server  *WebServer // nil: no web server answered; null in the JSON
+	Server  *WebServer // nil: what answered or hung up is no web server; null in the JSON
 }
 
 func (w WebCheck) MarshalJSON() ([]byte, error) { return json.Marshal(w.Server) }
@@ -142,7 +142,7 @@ produce:
 type webReply struct {
 	status   int  // 0: no HTTP answer
 	spokeTLS bool // something that begins as TLS does, whatever became of it
-	silent   bool // no byte within the limit: it may only be slow
+	silent   bool // nothing within the limit, over TLS once that is up: it may only be slow
 	hint     tlsHint
 	chain    []*x509.Certificate
 	// unknown: the port was not asked, because of the guard, the time or a connection
@@ -178,8 +178,8 @@ func checkWebPort(ctx context.Context, b *netguard.Binding, ip string, port int,
 		server.Scheme, server.TLS = "https", trustOf(secure.chain, ip, b != nil)
 	case plain.unknown, plain.status == 0 && secure.unknown:
 		return WebCheck{}
-	case plain.status == 0 && plain.silent != secure.silent:
-		return WebCheck{} // it reacts to one, and may be slow with the other
+	case plain.status == 0 && (plain.silent || secure.silent):
+		return WebCheck{} // silence is no answer: it may be busy, or wake from sleep
 	case plain.status == 0:
 		server = nil
 	case plain.hint != noHint && secure.spokeTLS:
@@ -275,7 +275,7 @@ func (p *webProbe) askOnce(ctx context.Context, secure bool, first, end time.Tim
 	answer := bufio.NewReader(io.LimitReader(conn, webLineLimit))
 	line, err := answer.ReadString('\n')
 	if err != nil {
-		reply.silent = len(seen.first) == 0 && isTimeout(err)
+		reply.silent = line == "" && isTimeout(err)
 		return reply
 	}
 	if match := statusLine.FindStringSubmatch(line); match != nil {

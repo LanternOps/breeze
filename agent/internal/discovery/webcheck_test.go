@@ -397,13 +397,17 @@ func TestWebCheck_WhatDevicesAnswer(t *testing.T) {
 			silentDevice(conn)
 		}, http},
 		{"old TLS that says nothing over HTTP", 443, secureDevice(oldTLSReply, oldTLS, page), "null"},
-		{"silent", 80, silentDevice, "null"},
-		{"silent, HTTPS usual", 443, silentDevice, "null"},
+		{"silent", 80, silentDevice, "absent"},
+		{"silent, HTTPS usual", 443, silentDevice, "absent"},
+		{"wakes up after 5 s", 80, func(conn net.Conn) { time.Sleep(5 * time.Second); page(conn) }, "absent"},
+		{"wakes up after 5 s, HTTPS usual", 443, func(conn net.Conn) { time.Sleep(5 * time.Second); secureDevice(plainToTLS, nil, page)(conn) }, "absent"},
+		{"hangs up on HTTP, slow page over TLS", 8080, secureDevice("", nil, silentDevice), "absent"},
 		{"slow hello, hangs up on HTTP", 443, onlyFor('G'), "absent"},
 		{"hangs up on TLS, slow over HTTP", 80, onlyFor(0x16), "absent"},
 		{"other bytes without a line end", 8000, func(conn net.Conn) { _, _ = io.WriteString(conn, "\xff\xfd\x18"); silentDevice(conn) }, "null"},
 		{"SSH", 8080, bannerDevice, "null"},
 		{"hangs up", 5000, func(net.Conn) {}, "null"},
+		{"hangs up, HTTPS usual", 443, func(net.Conn) {}, "null"},
 		{"not a status line", 5001, answers("HTTP/1.1 okay\r\n\r\n"), "null"},
 		{"never ends its line", 8000, func(conn net.Conn) {
 			_, _ = io.WriteString(conn, strings.Repeat("HTTP/1.1 ", 1<<16))
@@ -812,7 +816,8 @@ func TestBoundWebCheck_EmptyPortsOfAHostFoundBySNMP(t *testing.T) {
 	}
 }
 
-// null says that nobody answered. A port that could not be asked must not say so.
+// null says that something else than a web server answered. A port that could not be asked
+// must not say so.
 func TestWebCheck_NotAskedIsNotNull(t *testing.T) {
 	t.Run("no connection", func(t *testing.T) {
 		lan := newFakeLAN(t)
