@@ -6,7 +6,7 @@
     "list": {
       "clearFilters": "Cancella filtri",
       "emptyDescription": "Le esecuzioni attivate da avvisi, pianificazioni, ticket e azioni manuali appariranno qui una volta che un agente le avrà eseguite.",
-      "emptyFilteredDescription": "Nessuna esecuzione corrisponde a questi filtri. Prova un agente o uno stato diverso.",
+      "emptyFilteredDescription": "Nessuna esecuzione corrisponde a questi filtri. Modifica o cancella i filtri.",
       "emptyConfigureLink": "Configura agenti IA",
       "columns": {
         "started": "Avviato",

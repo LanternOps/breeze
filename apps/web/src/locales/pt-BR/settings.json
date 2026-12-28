@@ -6,7 +6,7 @@
     "list": {
       "clearFilters": "Limpar filtros",
       "emptyDescription": "As execuções acionadas por alertas, agendamentos, tickets e ações manuais aparecerão aqui assim que um agente as executar.",
-      "emptyFilteredDescription": "Nenhuma execução corresponde a esses filtros. Tente outro agente ou status.",
+      "emptyFilteredDescription": "Nenhuma execução corresponde a esses filtros. Altere ou limpe os filtros.",
       "emptyConfigureLink": "Configurar agentes de IA",
       "columns": {
         "started": "Iniciado",

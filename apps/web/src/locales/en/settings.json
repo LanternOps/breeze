@@ -6,7 +6,7 @@
     "list": {
       "clearFilters": "Clear filters",
       "emptyDescription": "Runs triggered by alerts, schedules, tickets, and manual actions will appear here once an agent executes.",
-      "emptyFilteredDescription": "No runs match these filters. Try a different agent or status.",
+      "emptyFilteredDescription": "No runs match these filters. Change or clear the filters.",
       "emptyConfigureLink": "Configure AI agents",
       "columns": {
         "started": "Started",

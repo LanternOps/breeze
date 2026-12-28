@@ -6,7 +6,7 @@
     "list": {
       "clearFilters": "Filtreleri temizle",
       "emptyDescription": "Uyarılar, zamanlamalar, biletler ve manuel eylemler tarafından tetiklenen çalıştırmalar, bir aracı bunları yürüttüğünde burada görünecektir.",
-      "emptyFilteredDescription": "Bu filtrelere uyan çalıştırma yok. Farklı bir aracı veya durum deneyin.",
+      "emptyFilteredDescription": "Bu filtrelere uyan çalıştırma yok. Filtreleri değiştirin veya temizleyin.",
       "emptyConfigureLink": "AI aracılarını yapılandır",
       "columns": {
         "started": "Başlatıldı",

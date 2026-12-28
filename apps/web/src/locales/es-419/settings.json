@@ -6,7 +6,7 @@
     "list": {
       "clearFilters": "Borrar filtros",
       "emptyDescription": "Las ejecuciones activadas por alertas, horarios, tickets y acciones manuales aparecerán aquí una vez que un agente las ejecute.",
-      "emptyFilteredDescription": "Ninguna ejecución coincide con estos filtros. Prueba con otro agente o estado.",
+      "emptyFilteredDescription": "Ninguna ejecución coincide con estos filtros. Cambia o borra los filtros.",
       "emptyConfigureLink": "Configurar agentes de IA",
       "columns": {
         "started": "Iniciado",

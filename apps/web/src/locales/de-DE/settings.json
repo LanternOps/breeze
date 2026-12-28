@@ -6,7 +6,7 @@
     "list": {
       "clearFilters": "Filter zurücksetzen",
       "emptyDescription": "Läufe, die durch Warnungen, Zeitpläne, Tickets und manuelle Aktionen ausgelöst werden, werden hier angezeigt, sobald ein Agent sie ausführt.",
-      "emptyFilteredDescription": "Keine Läufe entsprechen diesen Filtern. Versuchen Sie einen anderen Agenten oder Status.",
+      "emptyFilteredDescription": "Keine Läufe entsprechen diesen Filtern. Ändern oder löschen Sie die Filter.",
       "emptyConfigureLink": "KI-Agenten konfigurieren",
       "columns": {
         "started": "Gestartet",

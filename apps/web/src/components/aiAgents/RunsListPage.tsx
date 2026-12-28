@@ -16,6 +16,7 @@ import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import ReadFailed from '../shared/ReadFailed';
+import { OrganizationFilter, useOrganizationFilter } from './OrganizationFilter';
 import { RunTrigger } from './RunTrigger';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { isStoppableRunStatus, useStopRun } from './StopRunControl';
@@ -55,14 +56,20 @@ function parseStatusFromLocation(): AiAgentRunStatus | '' {
   return AI_AGENT_RUN_STATUSES.find((known) => known === status) ?? '';
 }
 
+function parseOrgFromLocation(): string {
+  if (typeof window === 'undefined') return '';
+  return parseHashGrammar(window.location.hash, []).params.org?.[0] ?? '';
+}
+
 /** Puts the filters into the address. The legacy `?agentId=` goes: it would come back on a reload. */
-function writeFiltersToLocation(agentId: string, status: string): void {
+function writeFiltersToLocation(agentId: string, status: string, orgId: string): void {
   const search = new URLSearchParams(window.location.search);
   search.delete('agentId');
   const query = search.toString();
   const hash = writeHashKeys(window.location.hash, {
     agent: agentId ? [agentId] : null,
     status: status ? [status] : null,
+    org: orgId ? [orgId] : null,
   }, []);
   replaceUrl(`${window.location.pathname}${query ? `?${query}` : ''}${hash}`);
 }
@@ -554,14 +561,17 @@ export default function RunsListPage() {
 
   const [agentFilter, setAgentFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<AiAgentRunStatus | ''>('');
-  const hasActiveFilter = Boolean(agentFilter || statusFilter);
+  const [askedOrg, setAskedOrg] = useState('');
+  const orgFilter = useOrganizationFilter(askedOrg);
+  const hasActiveFilter = Boolean(agentFilter || statusFilter || orgFilter);
 
-  const changeFilters = useCallback((agentId: string, status: AiAgentRunStatus | '') => {
+  const changeFilters = useCallback((agentId: string, status: AiAgentRunStatus | '', orgId: string) => {
     setAgentFilter(agentId);
     setStatusFilter(status);
-    writeFiltersToLocation(agentId, status);
+    setAskedOrg(orgId);
+    writeFiltersToLocation(agentId, status, orgId);
   }, []);
-  const clearFilters = useCallback(() => changeFilters('', ''), [changeFilters]);
+  const clearFilters = useCallback(() => changeFilters('', '', ''), [changeFilters]);
 
   // When the shown runs were last read, and whether a live update failed since.
   const [readAt, setReadAt] = useState<string | null>(null);
@@ -613,6 +623,7 @@ export default function RunsListPage() {
     const applyDeepLink = () => {
       setAgentFilter(parseAgentIdFromLocation() ?? '');
       setStatusFilter(parseStatusFromLocation());
+      setAskedOrg(parseOrgFromLocation());
       setDeepLinkResolved(true);
     };
     applyDeepLink();
@@ -687,8 +698,8 @@ export default function RunsListPage() {
   useEffect(() => {
     if (!agentsLoaded || !agentFilter) return;
     if (agents.some((agent) => agent.id === agentFilter)) return;
-    changeFilters('', statusFilter);
-  }, [agentsLoaded, agents, agentFilter, statusFilter, changeFilters]);
+    changeFilters('', statusFilter, orgFilter);
+  }, [agentsLoaded, agents, agentFilter, statusFilter, orgFilter, changeFilters]);
 
   const fetchPage = useCallback(
     async (cursor: string | null, append: boolean) => {
@@ -713,6 +724,7 @@ export default function RunsListPage() {
         const params = new URLSearchParams({ limit: String(PAGE_LIMIT) });
         if (agentFilter) params.set('agentId', agentFilter);
         if (statusFilter) params.set('status', statusFilter);
+        if (orgFilter) params.set('orgId', orgFilter);
         if (cursor) params.set('cursor', cursor);
 
         const response = await fetchWithAuth(`/ai/agents/runs?${params.toString()}`);
@@ -762,7 +774,7 @@ export default function RunsListPage() {
         }
       }
     },
-    [agentFilter, statusFilter, currentOrgId, stableT, markRead],
+    [agentFilter, statusFilter, orgFilter, currentOrgId, stableT, markRead],
   );
 
   useEffect(() => {
@@ -802,6 +814,7 @@ export default function RunsListPage() {
       const params = new URLSearchParams({ limit: String(PAGE_LIMIT) });
       if (agentFilter) params.set('agentId', agentFilter);
       if (statusFilter) params.set('status', statusFilter);
+      if (orgFilter) params.set('orgId', orgFilter);
       const response = await fetchWithAuth(`/ai/agents/runs?${params.toString()}`);
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       if (!response.ok) {
@@ -843,7 +856,7 @@ export default function RunsListPage() {
     } catch {
       if (mountedRef.current && requestId === requestIdRef.current) setRefreshFailed(true);
     }
-  }, [agentFilter, statusFilter, markRead]);
+  }, [agentFilter, statusFilter, orgFilter, markRead]);
 
   // #12951 — Stop. Take the status the server reported for that row at once
   // (a row past page 1 is not refreshed by the poll), then re-read page 1.
@@ -868,13 +881,14 @@ export default function RunsListPage() {
     // Nothing to poll for: a filtered view with nothing live won't change on
     // its own (review finding P2-1 only asks for the idle cadence on the
     // unfiltered page-1 view — a filtered terminal-only result set is inert).
-    if (!hasLiveRun && hasActiveFilter) return undefined;
+    // One organization's runs are updated here as when the header selects it.
+    if (!hasLiveRun && (agentFilter || statusFilter)) return undefined;
     const intervalMs = hasLiveRun ? LIST_POLL_INTERVAL_MS : LIST_IDLE_POLL_INTERVAL_MS;
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') void pollListSilently();
     }, intervalMs);
     return () => clearInterval(interval);
-  }, [hasLiveRun, hasActiveFilter, pollListSilently]);
+  }, [hasLiveRun, agentFilter, statusFilter, pollListSilently]);
 
   const handleRowNavigate = useCallback((runId: string) => {
     window.location.assign(`/ai-agents/runs/${runId}`);
@@ -923,7 +937,7 @@ export default function RunsListPage() {
                 data-testid="runs-list-filter-agent"
                 aria-label={t('aiAgentsPage.runs.filters.agent')}
                 value={agentFilter}
-                onChange={(event) => changeFilters(event.target.value, statusFilter)}
+                onChange={(event) => changeFilters(event.target.value, statusFilter, orgFilter)}
                 className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">{t('aiAgentsPage.runs.filters.allAgents')}</option>
@@ -952,7 +966,7 @@ export default function RunsListPage() {
                 data-testid="runs-list-filter-status"
                 aria-label={t('aiAgentsPage.runs.filters.status')}
                 value={statusFilter}
-                onChange={(event) => changeFilters(agentFilter, event.target.value as AiAgentRunStatus | '')}
+                onChange={(event) => changeFilters(agentFilter, event.target.value as AiAgentRunStatus | '', orgFilter)}
                 className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">{t('aiAgentsPage.runs.filters.allStatuses')}</option>
@@ -962,6 +976,13 @@ export default function RunsListPage() {
                   </option>
                 ))}
               </select>
+
+              <OrganizationFilter
+                value={orgFilter}
+                onChange={(orgId) => changeFilters(agentFilter, statusFilter, orgId)}
+                className="max-w-full sm:max-w-56"
+                testId="runs-list-filter-org"
+              />
 
               {hasActiveFilter && (
                 <button
