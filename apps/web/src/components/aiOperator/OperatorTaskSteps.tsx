@@ -18,7 +18,7 @@ export interface OperatorTaskStepsProps {
   task: Pick<AiOperatorTaskDto, 'steps' | 'targets' | 'currentStepKey' | 'waitReason' | 'state'> & { workflowKey?: string };
 }
 
-function stepKeyLabel(t: T, key: string, workflowKey: string | undefined): string {
+export function stepKeyLabel(t: T, key: string, workflowKey: string | undefined): string {
   // identity_onboarding (W07 R2b): `manual_work` is the HANDOVER checklist (Amendment B1).
   if (key === 'manual_work' && workflowKey === 'identity_onboarding') return t('taskPanels.steps.stepKey.handoverWork');
   switch (key) {

@@ -25,6 +25,7 @@ import type {
   AiOperatorTaskPhase,
 } from '@breeze/shared';
 import { usePermissions } from '@/lib/permissions';
+import { OrgNameLink } from '../aiAgents/OrgNameLink';
 import { EntityLink } from '../shared/EntityLink';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
@@ -321,6 +322,10 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
           <dd data-testid="operator-task-target">{target}</dd>
         </div>
         <div>
+          <dt className="text-xs uppercase text-muted-foreground">{t('common:labels.organization')}</dt>
+          <dd data-testid="operator-task-org"><OrgNameLink orgId={task.orgId} /></dd>
+        </div>
+        <div>
           <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.origin.label')}</dt>
           <dd>{originKindLabel(t, task.originKind)}</dd>
         </div>
@@ -405,7 +410,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
         <div role="tabpanel" id={overflowPanelId(shownPanel, TAB_PREFIX)} aria-labelledby={overflowTabId(shownPanel, TAB_PREFIX)}>
           {shownPanel === 'steps' && <OperatorTaskSteps task={task} />}
           {shownPanel === 'plan' && <OperatorTaskPlan plan={task.plan} />}
-          {shownPanel === 'events' && <OperatorTaskEvents events={task.events} />}
+          {shownPanel === 'events' && <OperatorTaskEvents events={task.events} workflowKey={task.workflowKey} />}
           {shownPanel === 'accounts' && <OperatorTaskAccounts accounts={accounts} />}
         </div>
       </div>

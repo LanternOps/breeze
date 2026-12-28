@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 let viewerPermissions: Array<{ resource: string; action: string }> = [];
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   // W07 R2b: the accounts panel reads the viewer's id to decide who may reveal.
   useAuthStore: (sel: (s: { user: { id: string; permissions: unknown } | null }) => unknown) =>
     sel({ user: { id: 'u-viewer', permissions: viewerPermissions } }),
@@ -11,6 +12,7 @@ vi.mock('../../stores/auth', () => ({
 
 import OperatorTaskDetail from './OperatorTaskDetail';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import {
   AI_OPERATOR_TASK_NEXT_ACTIONS,
   AI_OPERATOR_TASK_STATES,
@@ -497,5 +499,19 @@ describe('OperatorTaskDetail live updates', () => {
     fireEvent.click(screen.getByTestId('operator-task-refresh-retry'));
     await settle();
     expect(screen.queryByTestId('operator-task-refresh-failed')).not.toBeInTheDocument();
+  });
+});
+
+describe('OperatorTaskDetail organization', () => {
+  it('names and links the organization of the task, and says so when the name is not known', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never });
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask() }));
+    const { unmount } = render(<OperatorTaskDetail taskId="task-1" />);
+    expect(await screen.findByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+    unmount();
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ orgId: 'org-9' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    expect(await screen.findByTestId('operator-task-org')).toHaveTextContent('Unknown organization');
+    expect(screen.getByTestId('operator-task-org')).not.toHaveTextContent('org-9');
   });
 });
