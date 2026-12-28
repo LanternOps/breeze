@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Formato ora",
+      "formatScope": "Usato nei PDF dei report e nelle email che inviano i report.",
       "twelveHour": "12 ore",
       "twentyFourHour": "24 ore",
       "language": "Lingua",
@@ -364,6 +365,7 @@
     "offConfirmAction": "Disattiva IA",
     "monthlyBudget": "Budget mensile ($)",
     "dailyBudget": "Budget giornaliero ($)",
+    "amountInvalid": "Inserisci un importo pari o superiore a 0.",
     "approvalMode": "Modalità di approvazione",
     "maxTurns": "Turni massimi per sessione",
     "messagesPerMinute": "Messaggi al minuto per utente",
@@ -598,7 +600,7 @@
       "disableTitle": "Disabilitare {{name}}?",
       "disableMessage": "Queste funzioni usano questo modello come predefinito. Resteranno senza modello finché non ne scegli un altro:",
       "disableAnyway": "Disabilita comunque",
-      "orgOverrides": "Override di organizzazione interessati: {{count}}",
+      "orgOverrides": "Organizzazioni con questo modello come predefinito proprio: {{count}}",
       "verification": {
         "verified": "Verificato",
         "unverified": "Non verificato",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Esattamente come lo richiede l'endpoint, ad es. qwen2.5-coder:7b.",
         "modelIdInvalid": "Usa solo lettere, cifre e . _ : / @ + -, senza spazi.",
         "displayName": "Nome visualizzato (facoltativo)",
-        "pricesHint": "Facoltativo. Centesimi per 1 milione di token. Compila tutti e quattro i campi, oppure lasciali vuoti e imposta un prezzo prima di attivare.",
+        "pricesHint": "Facoltativo. Dollari USA per 1 milione di token. Compila tutti e quattro i campi, oppure lasciali vuoti e imposta un prezzo prima di attivare.",
         "added": "Modello aggiunto",
         "failed": "Impossibile aggiungere il modello."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Lascia vuoto per usare il nome del provider. ID modello: {{modelId}}",
       "envManaged": "Questo modello è gestito dalle variabili d'ambiente MCP_LLM_*. Nome e prezzo sono definiti lì e non possono essere modificati qui.",
       "pricesTitle": "Prezzo",
-      "pricesHint": "Centesimi per 1 mln di token. Compila tutti e quattro o lasciali vuoti per nessun prezzo (il modello non potrà essere abilitato).",
+      "pricesHint": "Dollari USA per 1 mln di token. Compila tutti e quattro o lasciali vuoti per nessun prezzo (il modello non potrà essere abilitato).",
       "prices": {
         "input": "Input",
         "output": "Output",
@@ -669,7 +671,8 @@
       "refusalFallback": "Alternativa in caso di rifiuto",
       "refusalNone": "Nessuno",
       "refusalHint": "Un altro modello abilitato sulla stessa connessione da provare quando questo rifiuta una richiesta.",
-      "invalidPrices": "Inserisci tutti e quattro i prezzi come numeri non negativi oppure lasciali tutti vuoti.",
+      "invalidPrices": "Inserisci tutti e quattro i prezzi come numeri da 0 a 10000 oppure lasciali tutti vuoti. Scrivi i decimali come 2.50 o 2,50. Una virgola prima di tre cifre può indicare le migliaia: digita 10000 per diecimila e 1.234 per i decimali.",
+      "priceTooSmall": "Un prezzo superiore a 0 deve essere almeno 0.00000001. Digita 0 per un modello gratuito.",
       "saved": "Modello salvato",
       "saveFailed": "Impossibile salvare il modello. Riprova.",
       "verify": "Verifica",
@@ -768,6 +771,8 @@
       "modelDefault": "Predefinito del modello",
       "orgOverrides_one": "{{count}} override dell'organizzazione",
       "orgOverrides_other": "{{count}} override delle organizzazioni",
+      "orgsNotListed_one": "{{count}} organizzazione che non è nel tuo elenco",
+      "orgsNotListed_other": "{{count}} organizzazioni che non sono nel tuo elenco",
       "changedElsewhere": "Modificato altrove; il salvataggio lo sovrascrive",
       "unsaved": "Modifiche non salvate",
       "discard": "Annulla modifiche",
@@ -1199,7 +1204,9 @@
     "errors": {
       "schemeRequired": "Il template URL deve iniziare con uno schema seguito da due punti (ad es. rustdesk:, https:)",
       "schemeBlocked": "Questo schema URL non è consentito — javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: e filesystem: sono bloccati.",
-      "idRequired": "Il template URL deve includere il placeholder {id} per il valore per-dispositivo."
+      "idRequired": "Il template URL deve includere il placeholder {id} per il valore per-dispositivo.",
+      "required": "Obbligatorio. Le impostazioni non si possono salvare finché questo campo è vuoto.",
+      "tooLong": "Usa al massimo {{max}} caratteri."
     },
     "networkProxy": {
       "title": "Proxy di rete",
@@ -1330,6 +1337,8 @@
     "genericError": "Si è verificato un errore",
     "confirmIpNotCovered": "Il tuo IP attuale non è in questa allowlist. Il salvataggio potrebbe bloccarti fuori dalla dashboard. Continuare?",
     "confirmIpUnknown": "Impossibile verificare il tuo IP attuale rispetto a questa allowlist. Se il tuo IP non è coperto, il salvataggio potrebbe bloccarti fuori. Continuare?",
+    "confirmIpTitle": "Salvare questa allowlist di IP?",
+    "confirmIpSave": "Salva comunque",
     "loading": "Caricamento impostazioni partner...",
     "accessRequired": "Accesso partner richiesto",
     "accessDescription": "Le impostazioni partner sono disponibili solo per utenti di livello partner.",
@@ -1350,7 +1359,6 @@
       "offConfirmAction": "Disattiva",
       "externalNote": "Questo partner utilizza un PSA esterno. La modifica non è ancora disponibile qui.",
       "topologyTitle": "Topologia di rete",
-      "topologyBeta": "Versione beta",
       "topologyDescription": "Crea una mappa in tempo reale della rete di ogni sito dai dati dell'agente e SNMP e aggiunge una scheda Topologia ai dispositivi. Disattivata per impostazione predefinita durante la beta.",
       "topologyOnLabel": "Abilita topologia di rete",
       "topologyPhysicalLabel": "Topologia fisica",
@@ -1533,6 +1541,7 @@
     "recordsValue": "Valore",
     "recordsPriority": "Priorità",
     "recordsCopied": "Copiato negli appunti",
+    "recordsCopyFailed": "Impossibile copiare. Seleziona il valore e copialo a mano.",
     "checkNow": "Controlla adesso",
     "checkStarted": "Controllo del DNS in corso.",
     "atRiskBanner": "Non vediamo più il record {{type}} su {{fqdn}}. La posta continua a partire da questo dominio, ma ripubblica quel record entro 72 ore o il dominio fallisce.",
@@ -2101,14 +2110,15 @@
     "enforceFrom": "Applica da (termine finestra di tolleranza)",
     "enforceFromHint": "Lascia vuoto per applicare subito.",
     "toasts": {
-      "saved": "Criterio di sicurezza approvazioni salvato."
+      "saved": "Sicurezza approvazioni salvata per tutte le organizzazioni del tuo account partner."
     },
     "errors": {
       "load": "Caricamento criterio di sicurezza approvazioni non riuscito.",
       "save": "Impossibile salvare il criterio di sicurezza approvazioni.",
       "unavailable": "Nessun criterio disponibile."
     },
-    "scopeNote": "Queste impostazioni si applicano a tutte le organizzazioni del tuo account partner."
+    "scopeNote": "Queste impostazioni si applicano a tutte le organizzazioni del tuo account partner, non solo a questa.",
+    "partnerSettingsLink": "Apri la sezione sicurezza delle impostazioni partner"
   },
   "orgAuditRetentionSettings": {
     "title": "Conservazione dei log di audit",
@@ -2237,7 +2247,10 @@
       "ttl": "Validità predefinita del link",
       "deviceCount": "Dispositivi predefiniti per link",
       "inherit": "Eredita dal partner",
-      "description": "Preseleziona la validità e il numero di dispositivi nella finestra Aggiungi dispositivo. Lascia un campo su «Eredita dal partner» per seguire il valore predefinito del partner.",
+      "inheritValue": "Eredita dal partner: {{value}}",
+      "productValue": "Predefinito di Breeze: {{value}}",
+      "cappedValue": "Limitato dal partner: {{value}}",
+      "description": "Preseleziona la scadenza e il numero di dispositivi nella finestra Aggiungi dispositivo. Se non scegli un valore qui, vale quello predefinito del partner o, se non c’è, quello di Breeze.",
       "capNotice": "Il tuo partner limita la durata dei link di registrazione a {{value}}. Link, inviti di distribuzione MCP e credenziali emesse dall’installer smettono di funzionare allo scadere, quindi anche il computer deve completare la registrazione entro quella finestra.",
       "capNoticeUnknown": "Il tuo partner imposta una durata massima per i link di registrazione. I link e le credenziali emesse dall’installer smettono di funzionare allo scadere, quindi anche il computer deve completare la registrazione entro quella finestra.",
       "capMinutes": "{{minutes}} minuti"
@@ -7068,7 +7081,7 @@
       "general": "Generale",
       "generalDescription": "Profilo e predefiniti",
       "contacts": "Contatti",
-      "contactsDescription": "Persone da raggiungere presso questo cliente, per sito o per l’intera organizzazione",
+      "contactsDescription": "Apre i contatti di questa organizzazione",
       "domains": "Domini",
       "domainsDescription": "Domini email dei clienti e prova di proprietà",
       "contracts": "Contratti",
@@ -7078,7 +7091,7 @@
       "pax8": "Pax8",
       "pax8Description": "Abbonamenti e ordini",
       "cloudTenants": "Tenant cloud",
-      "cloudTenantsDescription": "Microsoft 365 e Google Workspace",
+      "cloudTenantsDescription": "Apre Integrazioni e imposta questa organizzazione nell’intestazione",
       "extensions": "Estensioni",
       "extensionsDescription": "Sezioni estensioni di terze parti",
       "portalBranding": "Portale e branding",
@@ -7117,10 +7130,11 @@
       },
       "maxDevices": "Max {{count}} dispositivi",
       "unlimitedDevices": "Dispositivi illimitati",
-      "contract": "Contratto",
+      "contract": "Date del contratto nel profilo",
       "noEndDate": "Nessuna data di fine",
       "started": "Iniziato il {{date}}",
-      "noContractDates": "Nessuna data contratto impostata",
+      "noContractDates": "Nessuna inserita",
+      "openContracts": "Apri contratti e fatturazione",
       "organizationId": "ID organizzazione",
       "copyOrganizationId": "Copia ID organizzazione",
       "organizationIdHelp": "Usa questo ID quando inviti utenti o configuri integrazioni."
@@ -7189,13 +7203,15 @@
     "description": "Rivedi le quantità fatturabili, prepara modifiche e invia ordini Pax8.",
     "actions": {
       "newOrder": "Nuovo ordine",
+      "showMore": "Mostra altri",
       "retry": "Riprova"
     },
     "states": {
       "loadingProduct": "Caricamento requisiti prodotto…"
     },
     "products": {
-      "emptyReason": "Mappa prodotti attivi del catalogo a Pax8 prima di ordinare."
+      "emptyReason": "Mappa prodotti attivi del catalogo a Pax8 prima di ordinare.",
+      "shown": "Sono elencati solo i primi {{shown}} prodotti per nome."
     },
     "enums": {
       "orderStatus": {
@@ -7244,6 +7260,7 @@
       "title": "Registro abbonamenti",
       "description": "Le quantità Breeze sono autoritative per la fatturazione. I valori Pax8 sono le ultime osservazioni note.",
       "empty": "Nessun abbonamento Pax8 è stato osservato per questa organizzazione.",
+      "shown": "{{shown}} abbonamenti mostrati su {{total}}",
       "product": "Prodotto",
       "breeze": "Quantita Breeze",
       "pax8": "Riportato da Pax8",
@@ -7273,6 +7290,7 @@
       "title": "Ordini",
       "description": "Lavoro preparato aperto e cronologia ordini per questa organizzazione.",
       "empty": "Nessun ordine Pax8 finora.",
+      "shown": "Sono mostrati solo i {{shown}} ordini più recenti.",
       "quoteOrder": "Ordine di evasione preventivo",
       "directOrder": "Ordine diretto organizzazione"
     },
@@ -8017,7 +8035,7 @@
   },
   "customFieldsPage": {
     "title": "Campi personalizzati",
-    "description": "Definisci attributi personalizzati per tracciare informazioni aggiuntive sui dispositivi.",
+    "description": "Definisci campi personalizzati per registrare informazioni aggiuntive sui dispositivi.",
     "searchPlaceholder": "Cerca campi...",
     "allTypes": "Tutti i tipi",
     "allOrganizations": "Tutte le organizzazioni",
@@ -8034,7 +8052,6 @@
       "addChoice": "Aggiungi scelta",
       "createField": "Crea campo",
       "saveChanges": "Salva modifiche",
-      "deleting": "Eliminazione in corso...",
       "deleteField": "Elimina campo",
       "importFromRmm": "Importa da un altro RMM"
     },
@@ -8052,7 +8069,7 @@
     },
     "empty": {
       "filtered": "Nessun campo personalizzato corrisponde ai filtri",
-      "none": "Nessun campo personalizzato ancora definito. Aggiungine uno per iniziare a tracciare attributi dispositivo personalizzati."
+      "none": "Nessun campo personalizzato ancora definito. Aggiungine uno per registrare più informazioni sui dispositivi."
     },
     "columns": {
       "key": "Chiave",
@@ -8089,7 +8106,7 @@
     "modal": {
       "addTitle": "Aggiungi campo personalizzato",
       "editTitle": "Modifica campo personalizzato",
-      "addDescription": "Definisci un nuovo attributo personalizzato per i dispositivi.",
+      "addDescription": "Definisci un nuovo campo personalizzato per i dispositivi.",
       "editDescription": "Aggiorna la configurazione del campo personalizzato."
     },
     "form": {
@@ -8118,8 +8135,7 @@
     },
     "delete": {
       "title": "Elimina campo personalizzato",
-      "messagePrefix": "Sei sicuro di voler eliminare",
-      "messageSuffix": " Questo rimuoverà la definizione del campo e tutti i valori archiviati sui dispositivi."
+      "message": "Eliminare {{name}}? Il campo e tutti i valori salvati al suo interno sui dispositivi verranno rimossi."
     },
     "typeFilterLabel": "Tipo di campo",
     "toasts": {
@@ -9109,6 +9125,7 @@
     "graceWarning": "Scaduta il {{expiresAt}} — periodo di tolleranza fino al {{graceUntil}}",
     "noExpiry": "Mai",
     "noLimits": "—",
+    "noCap": "Nessun limite",
     "reason": "Motivo: {{reason}}",
     "features": {
       "onboarding_supervisor": {

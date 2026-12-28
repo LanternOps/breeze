@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Formato de hora",
+      "formatScope": "Usado nos PDFs de relatórios e nos e-mails que enviam relatórios.",
       "twelveHour": "12 horas",
       "twentyFourHour": "24 horas",
       "language": "Idioma",
@@ -364,6 +365,7 @@
     "offConfirmAction": "Desativar IA",
     "monthlyBudget": "Orçamento mensal (US$)",
     "dailyBudget": "Orçamento diário (US$)",
+    "amountInvalid": "Informe um valor igual ou maior que 0.",
     "approvalMode": "Modo de aprovação",
     "maxTurns": "Máximo de turnos por sessão",
     "messagesPerMinute": "Mensagens por minuto por usuário",
@@ -598,7 +600,7 @@
       "disableTitle": "Desativar {{name}}?",
       "disableMessage": "Estes recursos usam este modelo como padrão. Ficarão sem modelo até você escolher outro:",
       "disableAnyway": "Desativar mesmo assim",
-      "orgOverrides": "Substituições de organização afetadas: {{count}}",
+      "orgOverrides": "Organizações com este modelo como padrão próprio: {{count}}",
       "verification": {
         "verified": "Verificado",
         "unverified": "Não verificado",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Exatamente como o endpoint espera, por exemplo qwen2.5-coder:7b.",
         "modelIdInvalid": "Use apenas letras, dígitos e . _ : / @ + -, sem espaços.",
         "displayName": "Nome de exibição (opcional)",
-        "pricesHint": "Opcional. Centavos por 1 milhão de tokens. Preencha os quatro campos ou deixe todos em branco e defina um preço antes de ativar.",
+        "pricesHint": "Opcional. Dólares americanos por 1 milhão de tokens. Preencha os quatro campos ou deixe todos em branco e defina um preço antes de ativar.",
         "added": "Modelo adicionado",
         "failed": "Não foi possível adicionar o modelo."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Deixe em branco para usar o nome do provedor. ID do modelo: {{modelId}}",
       "envManaged": "Este modelo é gerenciado pelas variáveis de ambiente MCP_LLM_*. Nome e preço são definidos lá e não podem ser alterados aqui.",
       "pricesTitle": "Preço",
-      "pricesHint": "Centavos por 1 mi de tokens. Preencha os quatro ou deixe todos em branco para nenhum preço (o modelo não poderá ser ativado).",
+      "pricesHint": "Dólares americanos por 1 mi de tokens. Preencha os quatro ou deixe todos em branco para nenhum preço (o modelo não poderá ser ativado).",
       "prices": {
         "input": "Entrada",
         "output": "Saída",
@@ -669,7 +671,8 @@
       "refusalFallback": "Alternativa em caso de recusa",
       "refusalNone": "Nenhum",
       "refusalHint": "Outro modelo ativado na mesma conexão para tentar quando este recusar uma solicitação.",
-      "invalidPrices": "Informe os quatro preços como números não negativos ou deixe os quatro em branco.",
+      "invalidPrices": "Informe os quatro preços como números de 0 a 10000 ou deixe os quatro em branco. Escreva decimais como 2.50 ou 2,50. Uma vírgula antes de três dígitos pode indicar milhares: digite 10000 para dez mil e 1.234 para decimais.",
+      "priceTooSmall": "Um preço acima de 0 deve ser de pelo menos 0.00000001. Digite 0 para um modelo gratuito.",
       "saved": "Modelo salvo",
       "saveFailed": "Não foi possível salvar o modelo. Tente novamente.",
       "verify": "Verificar",
@@ -768,6 +771,8 @@
       "modelDefault": "Padrão do modelo",
       "orgOverrides_one": "{{count}} substituição de organização",
       "orgOverrides_other": "{{count}} substituições de organizações",
+      "orgsNotListed_one": "{{count}} organização que não está na sua lista",
+      "orgsNotListed_other": "{{count}} organizações que não estão na sua lista",
       "changedElsewhere": "Alterado em outro lugar; salvar substitui",
       "unsaved": "Alterações não salvas",
       "discard": "Descartar",
@@ -1199,7 +1204,9 @@
     "errors": {
       "schemeRequired": "O modelo de URL deve começar com um esquema seguido por dois-pontos (ex.: rustdesk:, https:)",
       "schemeBlocked": "Esse esquema de URL não é permitido — javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: e filesystem: estão bloqueados.",
-      "idRequired": "O modelo de URL deve incluir o espaço reservado {id} para o valor por dispositivo."
+      "idRequired": "O modelo de URL deve incluir o espaço reservado {id} para o valor por dispositivo.",
+      "required": "Obrigatório. As configurações não podem ser salvas enquanto este campo estiver vazio.",
+      "tooLong": "Use no máximo {{max}} caracteres."
     },
     "networkProxy": {
       "title": "Proxy de rede",
@@ -1330,6 +1337,8 @@
     "genericError": "Ocorreu um erro",
     "confirmIpNotCovered": "Seu IP atual não está nesta lista de permissões. Salvar pode bloquear seu acesso ao painel. Continuar?",
     "confirmIpUnknown": "Não foi possível verificar seu IP atual nesta lista de permissões. Se ele não estiver coberto, salvar pode bloquear seu acesso. Continuar?",
+    "confirmIpTitle": "Salvar esta lista de IPs permitidos?",
+    "confirmIpSave": "Salvar mesmo assim",
     "loading": "Carregando configurações do parceiro...",
     "accessRequired": "Acesso de parceiro necessário",
     "accessDescription": "As configurações do parceiro estão disponíveis apenas para usuários no nível de parceiro.",
@@ -1350,7 +1359,6 @@
       "offConfirmAction": "Desativar",
       "externalNote": "Este parceiro usa um PSA externo. Ainda não é possível alterar isso aqui.",
       "topologyTitle": "Topologia de rede",
-      "topologyBeta": "Versão beta",
       "topologyDescription": "Cria um mapa ao vivo da rede de cada local a partir de dados do agente e SNMP e adiciona uma aba Topologia aos dispositivos. Desativado por padrão durante a beta.",
       "topologyOnLabel": "Ativar topologia de rede",
       "topologyPhysicalLabel": "Topologia física",
@@ -1533,6 +1541,7 @@
     "recordsValue": "Valor",
     "recordsPriority": "Prioridade",
     "recordsCopied": "Copiado para a área de transferência",
+    "recordsCopyFailed": "Não foi possível copiar. Selecione o valor e copie manualmente.",
     "checkNow": "Verificar agora",
     "checkStarted": "Verificando o DNS agora.",
     "atRiskBanner": "Não encontramos mais o registro {{type}} em {{fqdn}}. O e-mail continua saindo deste domínio, mas publique esse registro de novo em até 72 horas ou o domínio falha.",
@@ -2101,14 +2110,15 @@
     "enforceFrom": "Aplicar a partir de (fim do período de carência)",
     "enforceFromHint": "Deixe em branco para aplicar imediatamente.",
     "toasts": {
-      "saved": "Política de segurança de aprovação salva."
+      "saved": "Segurança de aprovação salva para todas as organizações da sua conta de parceiro."
     },
     "errors": {
       "load": "Falha ao carregar a política de segurança de aprovação.",
       "save": "Não foi possível salvar a política de segurança de aprovação.",
       "unavailable": "Nenhuma política disponível."
     },
-    "scopeNote": "Estas configurações se aplicam a todas as organizações da sua conta de parceiro."
+    "scopeNote": "Estas configurações se aplicam a todas as organizações da sua conta de parceiro, não só a esta.",
+    "partnerSettingsLink": "Abrir a seção de segurança das configurações do parceiro"
   },
   "orgAuditRetentionSettings": {
     "title": "Retenção de Logs de Auditoria",
@@ -2237,7 +2247,10 @@
       "ttl": "Validade padrão do link",
       "deviceCount": "Dispositivos padrão por link",
       "inherit": "Herdar do parceiro",
-      "description": "Pré-seleciona a validade e a quantidade de dispositivos na caixa de diálogo Adicionar dispositivo. Deixe um campo em “Herdar do parceiro” para seguir o padrão do seu parceiro.",
+      "inheritValue": "Herdar do parceiro: {{value}}",
+      "productValue": "Padrão do Breeze: {{value}}",
+      "cappedValue": "Limitado pelo parceiro: {{value}}",
+      "description": "Pré-seleciona a validade e o número de dispositivos na janela Adicionar dispositivo. Se você não escolher um valor aqui, vale o padrão do parceiro ou, se ele não tiver um, o padrão do Breeze.",
       "capNotice": "Seu parceiro limita a validade dos links de registro a {{value}}. Links, convites de implantação do MCP e credenciais emitidas pelo instalador param de funcionar depois disso, então a máquina também precisa concluir o registro dentro dessa janela.",
       "capNoticeUnknown": "Seu parceiro define uma validade máxima para os links de registro. Links e credenciais emitidas pelo instalador param de funcionar depois disso, então a máquina também precisa concluir o registro dentro dessa janela.",
       "capMinutes": "{{minutes}} minutos"
@@ -7078,7 +7091,7 @@
       "general": "Geral",
       "generalDescription": "Perfil e padrões",
       "contacts": "Contatos",
-      "contactsDescription": "Pessoas para procurar neste cliente, por local ou em toda a organização",
+      "contactsDescription": "Abre os contatos desta organização",
       "domains": "Domínios",
       "domainsDescription": "Domínios de e-mail dos clientes e prova de propriedade",
       "contracts": "Contratos",
@@ -7088,7 +7101,7 @@
       "pax8": "Marketplace Pax8",
       "pax8Description": "Assinaturas e pedidos",
       "cloudTenants": "Locatários na nuvem",
-      "cloudTenantsDescription": "Microsoft 365 e Google Workspace",
+      "cloudTenantsDescription": "Abre Integrações e muda o cabeçalho para esta organização",
       "extensions": "Extensões",
       "extensionsDescription": "Seções de extensões de terceiros",
       "portalBranding": "Portal e identidade visual",
@@ -7127,10 +7140,11 @@
       },
       "maxDevices": "Máximo de dispositivos {{count}}",
       "unlimitedDevices": "Dispositivos ilimitados",
-      "contract": "Contrato",
+      "contract": "Datas de contrato no perfil",
       "noEndDate": "Sem data de término",
       "started": "Iniciado {{date}}",
-      "noContractDates": "Nenhuma data de contrato definida",
+      "noContractDates": "Nenhuma informada",
+      "openContracts": "Abrir contratos e cobrança",
       "organizationId": "ID da organização",
       "copyOrganizationId": "Copiar ID da organização",
       "organizationIdHelp": "Use esse ID ao convidar usuários ou configurar integrações."
@@ -7199,13 +7213,15 @@
     "description": "Revise quantidades faturáveis, prepare alterações e envie pedidos Pax8.",
     "actions": {
       "newOrder": "Novo pedido",
+      "showMore": "Mostrar mais",
       "retry": "Tentar novamente"
     },
     "states": {
       "loadingProduct": "Carregando requisitos do produto…"
     },
     "products": {
-      "emptyReason": "Mapeie produtos ativos do catálogo para a Pax8 antes de pedir."
+      "emptyReason": "Mapeie produtos ativos do catálogo para a Pax8 antes de pedir.",
+      "shown": "Somente os primeiros {{shown}} produtos por nome são listados."
     },
     "enums": {
       "orderStatus": {
@@ -7254,6 +7270,7 @@
       "title": "Registro de assinaturas",
       "description": "As quantidades do Breeze são a fonte do faturamento. Os valores Pax8 são as observações mais recentes.",
       "empty": "Nenhuma assinatura Pax8 foi observada para esta organização.",
+      "shown": "{{shown}} de {{total}} assinaturas exibidas",
       "product": "Produto",
       "breeze": "Quantidade Breeze",
       "pax8": "Informado pela Pax8",
@@ -7283,6 +7300,7 @@
       "title": "Pedidos",
       "description": "Trabalho preparado e histórico de pedidos desta organização.",
       "empty": "Ainda não há pedidos Pax8.",
+      "shown": "Somente os {{shown}} pedidos mais recentes são exibidos.",
       "quoteOrder": "Pedido de proposta",
       "directOrder": "Pedido direto"
     },
@@ -8027,7 +8045,7 @@
   },
   "customFieldsPage": {
     "title": "Campos personalizados",
-    "description": "Defina atributos personalizados para rastrear informações adicionais sobre dispositivos.",
+    "description": "Defina campos personalizados para registrar informações adicionais dos dispositivos.",
     "searchPlaceholder": "Pesquisar campos...",
     "allTypes": "Todos os tipos",
     "allOrganizations": "Todas as organizações",
@@ -8044,7 +8062,6 @@
       "addChoice": "Adicionar escolha",
       "createField": "Criar campo",
       "saveChanges": "Salvar alterações",
-      "deleting": "Excluindo...",
       "deleteField": "Excluir campo",
       "importFromRmm": "Importar de outro RMM"
     },
@@ -8062,7 +8079,7 @@
     },
     "empty": {
       "filtered": "Nenhum campo personalizado corresponde aos seus filtros",
-      "none": "Nenhum campo personalizado definido ainda. Adicione um para começar a rastrear atributos personalizados do dispositivo."
+      "none": "Nenhum campo personalizado definido ainda. Adicione um para registrar mais informações dos dispositivos."
     },
     "columns": {
       "key": "Chave",
@@ -8099,7 +8116,7 @@
     "modal": {
       "addTitle": "Adicionar campo personalizado",
       "editTitle": "Editar campo personalizado",
-      "addDescription": "Defina um novo atributo personalizado para dispositivos.",
+      "addDescription": "Defina um novo campo personalizado para dispositivos.",
       "editDescription": "Atualize a configuração do campo personalizado."
     },
     "form": {
@@ -8128,8 +8145,7 @@
     },
     "delete": {
       "title": "Excluir campo personalizado",
-      "messagePrefix": "Tem certeza de que deseja excluir",
-      "messageSuffix": "Isto removerá a definição do campo e todos os valores armazenados nos dispositivos."
+      "message": "Excluir {{name}}? Isso remove o campo e todos os valores armazenados nele nos dispositivos."
     },
     "typeFilterLabel": "Tipo de campo",
     "toasts": {
@@ -9109,6 +9125,7 @@
     "graceWarning": "Expirou em {{expiresAt}} — carência até {{graceUntil}}",
     "noExpiry": "Nunca",
     "noLimits": "—",
+    "noCap": "Sem limite",
     "reason": "Motivo: {{reason}}",
     "features": {
       "onboarding_supervisor": {

@@ -2638,7 +2638,7 @@
       "label": "Billing currency",
       "partnerDefault": "Not inherited: each organization keeps its own billing currency. The partner default ({{currency}}) only applies to organizations created from now on.",
       "loading": "Checking what a change to {{currency}} would affect…",
-      "error": "The currency change summary could not be loaded.",
+      "error": "The effect of this change could not be read. Try again, or change the currency without seeing it.",
       "panelTitle": "Change the billing currency to {{currency}}?",
       "none": "Nothing in this organization is stamped in another currency.",
       "groupTitle": "Stamped in {{currency}}",
@@ -2672,6 +2672,7 @@
       "changeSuccess": "Organization billing currency updated"
     },
     "loadError": "Billing settings failed to load.",
+    "paymentsError": "Payment reminders and automatic payment could not be loaded, or you do not have access to them. The other settings on this page can still be saved.",
     "loading": "Loading billing settings…",
     "saveButton": "Save billing settings",
     "saveError": "Failed to save organization billing settings.",

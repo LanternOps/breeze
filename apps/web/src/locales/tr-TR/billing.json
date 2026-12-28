@@ -2638,7 +2638,7 @@
       "label": "Faturalama para birimi",
       "partnerDefault": "Devralınmaz: her kuruluş kendi faturalandırma para birimini korur. İş ortağı varsayılanı ({{currency}}) yalnızca bundan sonra oluşturulan kuruluşlara uygulanır.",
       "loading": "{{currency}} birimine geçişin neleri etkileyeceği kontrol ediliyor…",
-      "error": "Para birimi değişikliği özeti yüklenemedi.",
+      "error": "Bu değişikliğin etkisi okunamadı. Yeniden deneyin veya etkiyi görmeden para birimini değiştirin.",
       "panelTitle": "Faturalama para birimi {{currency}} olarak değiştirilsin mi?",
       "none": "Bu organizasyonda başka bir para birimiyle damgalanmış hiçbir kayıt yok.",
       "groupTitle": "{{currency}} ile damgalanmış",
@@ -2672,6 +2672,7 @@
       "changeSuccess": "Organizasyonun faturalama para birimi güncellendi"
     },
     "loadError": "Faturalandırma ayarları yüklenemedi.",
+    "paymentsError": "Ödeme hatırlatmaları ve otomatik ödeme yüklenemedi veya bunlara erişiminiz yok. Bu sayfadaki diğer ayarlar yine de kaydedilebilir.",
     "loading": "Faturalandırma ayarları yükleniyor…",
     "saveButton": "Faturalandırma ayarlarını kaydet",
     "saveError": "Kuruluşun faturalandırma ayarları kaydedilemedi.",

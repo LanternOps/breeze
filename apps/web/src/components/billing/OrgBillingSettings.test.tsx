@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import OrgBillingSettings from './OrgBillingSettings';
@@ -241,7 +241,7 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     await waitFor(() => expect(screen.getByTestId('org-billing-settings')).toBeInTheDocument());
 
     selectCurrency('EUR');
-    await waitFor(() => expect(screen.getByTestId('org-billing-currency-panel')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled());
     fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
 
     await waitFor(() => expect(findPatch()).toBeTruthy());
@@ -258,7 +258,8 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     render(<OrgBillingSettings orgId="org-1" />);
     fireEvent.change(await screen.findByTestId('org-billing-taxid'), { target: { value: 'TEST-TAX' } });
     selectCurrency('EUR');
-    fireEvent.click(await screen.findByTestId('org-billing-currency-confirm'));
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
     const question = await screen.findByTestId('settings-discard-dialog');
     expect(findPatch()).toBeUndefined();
     fireEvent.click(within(question.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', { name: 'Cancel' }));
@@ -304,7 +305,7 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     await waitFor(() => expect(screen.getByTestId('org-billing-settings')).toBeInTheDocument());
 
     selectCurrency('EUR');
-    await waitFor(() => expect(screen.getByTestId('org-billing-currency-panel')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled());
     fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
 
     // Panel stays open, now showing the server's fresh summary + a stale notice.
@@ -322,6 +323,72 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
       expect(bodies).toHaveLength(2);
       expect(bodies[1].expectedCurrentCurrencyCode).toBe('GBP');
     });
+  });
+
+  it('cannot be confirmed while the effect is read; when that failed it says so, offers Retry and lets the person confirm', async () => {
+    mockCurrencyFlow();
+    const answers: Array<(r: Response) => void> = [];
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: string, init?: RequestInit) => input === IMPACT_URL
+      ? new Promise<Response>((resolve) => { answers.push(resolve); }) : base(input, init));
+    render(<OrgBillingSettings orgId="org-1" />);
+    await screen.findByTestId('org-billing-settings');
+    selectCurrency('EUR');
+    expect(await screen.findByTestId('org-billing-currency-confirm')).toBeDisabled();
+    await act(async () => { answers[0]!(json({}, false)); });
+    expect(screen.getByTestId('org-billing-currency-error')).toHaveTextContent('The effect of this change could not be read.');
+    expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('org-billing-currency-retry'));
+    expect(screen.getByTestId('org-billing-currency-confirm')).toBeDisabled();
+    await act(async () => { answers[1]!(json({ data: impactPayload() })); });
+    expect(screen.queryByTestId('org-billing-currency-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled();
+  });
+
+  it('changes the currency after a preview that failed', async () => {
+    mockCurrencyFlow();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: string, init?: RequestInit) => input === IMPACT_URL
+      ? Promise.resolve(json({}, false)) : base(input, init));
+    render(<OrgBillingSettings orgId="org-1" />);
+    await screen.findByTestId('org-billing-settings');
+    selectCurrency('EUR');
+    await screen.findByTestId('org-billing-currency-error');
+    fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
+    await waitFor(() => expect(JSON.parse((findPatch()![1] as RequestInit).body as string)).toMatchObject({ currencyCode: 'EUR', expectedCurrentCurrencyCode: 'USD' }));
+  });
+
+  it('no other currency can be chosen while a change is on its way', async () => {
+    mockCurrencyFlow();
+    const base = fetchMock.getMockImplementation()!;
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((input: string, init?: RequestInit) => init?.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : base(input, init));
+    render(<OrgBillingSettings orgId="org-1" />);
+    await screen.findByTestId('org-billing-settings');
+    selectCurrency('EUR');
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency')).toBeDisabled());
+    expect(screen.getByTestId('org-billing-currency-cancel')).toBeDisabled();
+    await act(async () => { answer(json({ data: {} })); });
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency')).toBeEnabled());
+  });
+
+  it('an older summary never replaces the one for the currency chosen last', async () => {
+    mockCurrencyFlow();
+    const base = fetchMock.getMockImplementation()!;
+    let first: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((input: string, init?: RequestInit) => input === IMPACT_URL
+      ? new Promise<Response>((resolve) => { first = resolve; }) : base(input, init));
+    render(<OrgBillingSettings orgId="org-1" />);
+    await screen.findByTestId('org-billing-settings');
+    selectCurrency('EUR');
+    selectCurrency('GBP');
+    await screen.findByTestId('org-billing-currency-group-USD');
+    await act(async () => { first(json({ data: impactPayload({ impactsByCurrency: [] }) })); });
+    expect(screen.getByTestId('org-billing-currency-group-USD')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-billing-currency-none')).not.toBeInTheDocument();
   });
 
   it('reverts the select to the stored value on cancel', async () => {
@@ -361,6 +428,12 @@ it.each([true, false])('preserves tax/address Save when payments cannot load (pe
   await waitFor(() => expect(findPatch()).toBeDefined());
   expect(JSON.parse(findPatch()![1]!.body as string)).toMatchObject({ taxId: 'TEST-TAX' });
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
+  // The missing sections are named, and can be read again.
+  expect(screen.getByTestId('org-billing-payments-error')).toHaveTextContent(/payment reminders and automatic payment/i);
+  const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/billing/payment-settings')).length;
+  const before = reads();
+  fireEvent.click(screen.getByTestId('org-billing-payments-retry'));
+  await waitFor(() => expect(reads()).toBe(before + 1));
 });
 
 

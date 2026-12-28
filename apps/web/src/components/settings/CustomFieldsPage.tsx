@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus, Pencil, Trash2, Search, Settings, ChevronDown } from 'lucide-react';
@@ -15,6 +15,11 @@ import HelpTooltip from '../shared/HelpTooltip';
 import RmmCustomFieldImport from '../devices/RmmCustomFieldImport';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
+import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
+import { useDiscardGuard } from './useDiscardGuard';
 
 interface CustomField extends Omit<CustomFieldDefinition, 'createdAt' | 'updatedAt'> {
   createdAt: string | Date;
@@ -184,6 +189,22 @@ export default function CustomFieldsPage() {
     setSelectedField(null);
     resetForm();
   };
+
+  // The form as it was opened, to tell whether closing it loses anything.
+  const formState = JSON.stringify([formName, formFieldKey, formType, formRequired, formScriptWrite, formDefaultValue,
+    formDeviceTypes, formOptions, dropdownChoices, formOwnerScope, fleet.orgId]);
+  const latestForm = useRef(formState);
+  latestForm.current = formState;
+  const [openedForm, setOpenedForm] = useState<string | null>(null);
+  const formOpen = modalMode === 'create' || modalMode === 'edit';
+  useEffect(() => { setOpenedForm(formOpen ? latestForm.current : null); }, [formOpen]);
+  const formDirty = formOpen && openedForm !== null && formState !== openedForm;
+  useUnsavedGuard(formDirty, t('partnerSettingsPage.unsavedConfirm'));
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: formDirty,
+    busy: submitting,
+    onClose: handleCloseModal,
+  });
 
   // Rows created before the shared {label,value} shape existed — or via the
   // API directly — may still store choices as a bare string[] (the route's
@@ -406,33 +427,31 @@ export default function CustomFieldsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('customFieldsPage.title')}</h1>
-          <p className="text-muted-foreground">
-            {t('customFieldsPage.description')}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            data-testid="custom-field-import-rmm"
-            onClick={() => setShowRmmImport(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted"
-          >
-            {t('customFieldsPage.actions.importFromRmm')}
-          </button>
-          <button
-            type="button"
-            data-testid="custom-field-add"
-            onClick={handleOpenCreate}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            {t('customFieldsPage.actions.add')}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={t('customFieldsPage.title')}
+        description={t('customFieldsPage.description')}
+        actions={(
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="custom-field-import-rmm"
+              onClick={() => setShowRmmImport(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted"
+            >
+              {t('customFieldsPage.actions.importFromRmm')}
+            </button>
+            <button
+              type="button"
+              data-testid="custom-field-add"
+              onClick={handleOpenCreate}
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              <Plus className="h-4 w-4" />
+              {t('customFieldsPage.actions.add')}
+            </button>
+          </div>
+        )}
+      />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
@@ -607,9 +626,8 @@ export default function CustomFieldsPage() {
 
       {/* Create/Edit Modal */}
       {(modalMode === 'create' || modalMode === 'edit') && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8 overflow-y-auto">
-          <div className="w-full max-w-2xl my-8 rounded-lg border bg-card p-6 shadow-lg">
-            <h2 className="text-lg font-semibold">
+        <Dialog open onClose={requestClose} title={t('customFieldsPage.title')} labelledBy={`${uid}-heading`} maxWidth="2xl" alignTop className="p-6">
+            <h2 id={`${uid}-heading`} className="text-lg font-semibold">
               {modalMode === 'create' ? t('customFieldsPage.modal.addTitle') : t('customFieldsPage.modal.editTitle')}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -935,7 +953,8 @@ export default function CustomFieldsPage() {
               <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={handleCloseModal}
+                  data-testid="custom-field-cancel"
+                  onClick={requestClose}
                   className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
                 >
                   {t('common:actions.cancel')}
@@ -954,47 +973,23 @@ export default function CustomFieldsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
+      {discardDialog}
 
-      {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedField && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h2 className="text-lg font-semibold">{t('customFieldsPage.delete.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('customFieldsPage.delete.messagePrefix')}{' '}
-              <span className="font-medium text-foreground">{selectedField.name}</span>?
-              {t('customFieldsPage.delete.messageSuffix')}
-            </p>
-
-            {formError && (
-              <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {formError}
-              </div>
-            )}
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={submitting}
-                className="h-10 rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-60"
-              >
-                {submitting ? t('customFieldsPage.actions.deleting') : t('customFieldsPage.actions.deleteField')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={modalMode === 'delete' && selectedField !== null}
+        onClose={() => { if (!submitting) handleCloseModal(); }}
+        onConfirm={() => void handleDelete()}
+        isLoading={submitting}
+        title={t('customFieldsPage.delete.title')}
+        message={t('customFieldsPage.delete.message', { name: selectedField?.name ?? '' })}
+        confirmLabel={t('customFieldsPage.actions.deleteField')}
+        confirmTestId="custom-field-delete-confirm"
+        dialogTestId="custom-field-delete-dialog"
+      >
+        {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+      </ConfirmDialog>
 
       {showRmmImport && (
         <RmmCustomFieldImport

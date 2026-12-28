@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Format horaire",
+      "formatScope": "Utilisé dans les PDF de rapports et dans les e-mails qui envoient les rapports.",
       "twelveHour": "12 heures",
       "twentyFourHour": "24h/24",
       "language": "Langue",
@@ -364,6 +365,7 @@
     "offConfirmAction": "Désactiver l'IA",
     "monthlyBudget": "Budget mensuel ($)",
     "dailyBudget": "Budget quotidien ($)",
+    "amountInvalid": "Saisissez un montant supérieur ou égal à 0.",
     "approvalMode": "Mode d’approbation",
     "maxTurns": "Nombre maximal de tours par session",
     "messagesPerMinute": "Messages par minute et utilisateur",
@@ -598,7 +600,7 @@
       "disableTitle": "Désactiver {{name}} ?",
       "disableMessage": "Ces fonctionnalités utilisent ce modèle par défaut. Elles resteront sans modèle tant que vous n’en aurez pas choisi un autre :",
       "disableAnyway": "Désactiver quand même",
-      "orgOverrides": "Remplacements d’organisation concernés : {{count}}",
+      "orgOverrides": "Organisations ayant ce modèle comme modèle par défaut propre : {{count}}",
       "verification": {
         "verified": "Vérifié",
         "unverified": "Non vérifié",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Exactement comme le point de terminaison l'attend, par exemple qwen2.5-coder:7b.",
         "modelIdInvalid": "Utilisez uniquement des lettres, des chiffres et . _ : / @ + -, sans espaces.",
         "displayName": "Nom affiché (facultatif)",
-        "pricesHint": "Facultatif. Centimes par million de jetons. Renseignez les quatre champs, ou laissez-les tous vides et définissez un prix avant d'activer.",
+        "pricesHint": "Facultatif. Dollars américains par million de jetons. Renseignez les quatre champs, ou laissez-les tous vides et définissez un prix avant d'activer.",
         "added": "Modèle ajouté",
         "failed": "Impossible d'ajouter le modèle."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Laissez vide pour utiliser le nom du fournisseur. Identifiant du modèle : {{modelId}}",
       "envManaged": "Ce modèle est géré par les variables d'environnement MCP_LLM_*. Son nom et son prix y sont définis et ne peuvent pas être modifiés ici.",
       "pricesTitle": "Prix",
-      "pricesHint": "Centimes par million de jetons. Renseignez les quatre ou laissez-les vides pour aucun prix (le modèle ne pourra alors pas être activé).",
+      "pricesHint": "Dollars américains par million de jetons. Renseignez les quatre ou laissez-les vides pour aucun prix (le modèle ne pourra alors pas être activé).",
       "prices": {
         "input": "Entrée",
         "output": "Sortie",
@@ -669,7 +671,8 @@
       "refusalFallback": "Modèle de repli en cas de refus",
       "refusalNone": "Aucun",
       "refusalHint": "Un autre modèle activé sur la même connexion, essayé lorsque celui-ci refuse une requête.",
-      "invalidPrices": "Saisissez les quatre prix sous forme de nombres positifs ou nuls, ou laissez-les tous vides.",
+      "invalidPrices": "Saisissez les quatre prix sous forme de nombres de 0 à 10000, ou laissez-les tous vides. Écrivez les décimales 2.50 ou 2,50. Une virgule devant trois chiffres peut indiquer des milliers : saisissez 10000 pour dix mille et 1.234 pour des décimales.",
+      "priceTooSmall": "Un prix supérieur à 0 doit être d’au moins 0.00000001. Saisissez 0 pour un modèle gratuit.",
       "saved": "Modèle enregistré",
       "saveFailed": "Impossible d’enregistrer le modèle. Réessayez.",
       "verify": "Vérifier",
@@ -768,6 +771,8 @@
       "modelDefault": "Valeur par défaut du modèle",
       "orgOverrides_one": "{{count}} remplacement d'organisation",
       "orgOverrides_other": "{{count}} remplacements d'organisations",
+      "orgsNotListed_one": "{{count}} organisation absente de votre liste",
+      "orgsNotListed_other": "{{count}} organisations absentes de votre liste",
       "changedElsewhere": "Modifié ailleurs ; l'enregistrement l'écrasera",
       "unsaved": "Modifications non enregistrées",
       "discard": "Annuler les modifications",
@@ -1199,7 +1204,9 @@
     "errors": {
       "schemeRequired": "Le modèle URL doit commencer par un schéma suivi de deux-points (par exemple rustdesk:, https:)",
       "schemeBlocked": "Ce schéma URL n’est pas autorisé — javascript :, data :, vbscript :, file :, about :, chrome :, jar :, blob :, view-source : et filesystem : sont bloqués.",
-      "idRequired": "Le modèle URL doit inclure le marqueur {id} pour la valeur par appareil."
+      "idRequired": "Le modèle URL doit inclure le marqueur {id} pour la valeur par appareil.",
+      "required": "Obligatoire. Les paramètres ne peuvent pas être enregistrés tant que ce champ est vide.",
+      "tooLong": "Utilisez {{max}} caractères au maximum."
     },
     "networkProxy": {
       "title": "Proxy réseau",
@@ -1330,6 +1337,8 @@
     "genericError": "Une erreur s’est produite",
     "confirmIpNotCovered": "Votre IP actuel n’est pas dans cette liste de permis. Économiser peut vous bloquer l’accès au tableau de bord. Continuer ?",
     "confirmIpUnknown": "Je n’ai pas pu vérifier votre adresse IP actuelle avec cette liste d’autorisations. Si votre IP n’est pas couvert, l’épargne peut vous bloquer l’entrée. Continuer ?",
+    "confirmIpTitle": "Enregistrer cette liste d’adresses IP autorisées ?",
+    "confirmIpSave": "Enregistrer quand même",
     "loading": "Chargement des paramètres du partenaire...",
     "accessRequired": "Accès partenaire requis",
     "accessDescription": "Les paramètres partenaires ne sont accessibles qu’aux utilisateurs de niveau partenaire.",
@@ -1350,7 +1359,6 @@
       "offConfirmAction": "Désactiver",
       "externalNote": "Ce partenaire utilise un PSA externe. Ce choix ne peut pas encore être modifié ici.",
       "topologyTitle": "Topologie réseau",
-      "topologyBeta": "Bêta",
       "topologyDescription": "Construit une carte en direct du réseau de chaque site à partir des données de l'agent et SNMP et ajoute un onglet Topologie aux appareils. Désactivé par défaut pendant la bêta.",
       "topologyOnLabel": "Activer la topologie réseau",
       "topologyPhysicalLabel": "Topologie physique",
@@ -1533,6 +1541,7 @@
     "recordsValue": "Valeur",
     "recordsPriority": "Priorité",
     "recordsCopied": "Copié dans le presse-papiers",
+    "recordsCopyFailed": "Copie impossible. Sélectionnez la valeur et copiez-la à la main.",
     "checkNow": "Vérifier maintenant",
     "checkStarted": "Vérification du DNS en cours.",
     "atRiskBanner": "Nous ne voyons plus l'enregistrement {{type}} sur {{fqdn}}. Les e-mails partent toujours de ce domaine, mais republiez cet enregistrement sous 72 heures, sinon le domaine tombe en échec.",
@@ -2101,14 +2110,15 @@
     "enforceFrom": "Appliquer depuis (fenêtre de grâce coupée)",
     "enforceFromHint": "Laissez vide pour appliquer immédiatement.",
     "toasts": {
-      "saved": "Politique de sécurité d’approbation enregistrée."
+      "saved": "Sécurité d’approbation enregistrée pour toutes les organisations de votre compte partenaire."
     },
     "errors": {
       "load": "Impossible de charger la politique d’approbation-sécurité.",
       "save": "Impossible d’enregistrer la politique d’approbation-sécurité.",
       "unavailable": "Aucune politique disponible."
     },
-    "scopeNote": "Ces paramètres s’appliquent à toutes les organisations de votre compte partenaire."
+    "scopeNote": "Ces paramètres s’appliquent à toutes les organisations de votre compte partenaire, pas seulement à celle-ci.",
+    "partnerSettingsLink": "Ouvrir la section Sécurité des paramètres du partenaire"
   },
   "orgAuditRetentionSettings": {
     "title": "Conservation des journaux d'audit",
@@ -2237,7 +2247,10 @@
       "ttl": "Durée de validité par défaut du lien",
       "deviceCount": "Nombre d’appareils par lien par défaut",
       "inherit": "Hériter du partenaire",
-      "description": "Présélectionne la durée de validité et le nombre d’appareils dans la boîte de dialogue Ajouter un appareil. Laissez un champ sur « Hériter du partenaire » pour suivre la valeur par défaut de votre partenaire.",
+      "inheritValue": "Hériter du partenaire : {{value}}",
+      "productValue": "Valeur par défaut de Breeze : {{value}}",
+      "cappedValue": "Limité par le partenaire : {{value}}",
+      "description": "Présélectionne l’expiration et le nombre d’appareils dans la fenêtre Ajouter un appareil. Si vous ne choisissez pas de valeur ici, celle de votre partenaire s’applique ou, à défaut, celle de Breeze.",
       "capNotice": "Votre partenaire plafonne la durée de vie des liens d’inscription à {{value}}. Les liens, les invitations de déploiement MCP et les identifiants émis par le programme d’installation cessent de fonctionner une fois ce délai écoulé : une machine doit donc aussi terminer son inscription dans cette fenêtre.",
       "capNoticeUnknown": "Votre partenaire définit une durée de vie maximale pour les liens d’inscription. Les liens et les identifiants émis par le programme d’installation cessent de fonctionner une fois ce délai écoulé : une machine doit donc aussi terminer son inscription dans cette fenêtre.",
       "capMinutes": "{{minutes}} minutes"
@@ -7012,7 +7025,7 @@
       "general": "Généralités",
       "generalDescription": "Profil et paramètres par défaut",
       "contacts": "Contacts",
-      "contactsDescription": "Personnes à joindre chez ce client, par site ou pour toute l’organisation",
+      "contactsDescription": "Ouvre les contacts de cette organisation",
       "domains": "Domaines",
       "domainsDescription": "Domaines de messagerie des clients et preuve de propriété",
       "contracts": "Contrats",
@@ -7022,7 +7035,7 @@
       "pax8": "Marché Pax8",
       "pax8Description": "Abonnements et commandes",
       "cloudTenants": "Locataires cloud",
-      "cloudTenantsDescription": "Microsoft 365 et Google Workspace",
+      "cloudTenantsDescription": "Ouvre Intégrations et passe l’en-tête à cette organisation",
       "extensions": "Modules d'extension",
       "extensionsDescription": "Sections d'extensions tierces",
       "portalBranding": "Portail & Branding",
@@ -7061,10 +7074,11 @@
       },
       "maxDevices": "Appareils max {{count}}",
       "unlimitedDevices": "Appareils illimités",
-      "contract": "Contrat",
+      "contract": "Dates de contrat dans le profil",
       "noEndDate": "Pas de date de fin",
       "started": "Démarré le {{date}}",
-      "noContractDates": "Aucune date de contrat n’est fixée",
+      "noContractDates": "Aucune saisie",
+      "openContracts": "Ouvrir les contrats et la facturation",
       "organizationId": "Organisation ID",
       "copyOrganizationId": "Copier l’ID de l’organisation",
       "organizationIdHelp": "Utilisez ce ID lors d’une invitation ou d’une configuration d’intégrations."
@@ -7133,13 +7147,15 @@
     "description": "Vérifiez les quantités facturables, préparez les changements et envoyez les commandes Pax8.",
     "actions": {
       "newOrder": "Nouvelle commande",
+      "showMore": "Afficher plus",
       "retry": "Réessayer"
     },
     "states": {
       "loadingProduct": "Chargement des exigences du produit…"
     },
     "products": {
-      "emptyReason": "Associez des produits actifs du catalogue à Pax8 avant de commander."
+      "emptyReason": "Associez des produits actifs du catalogue à Pax8 avant de commander.",
+      "shown": "Seuls les {{shown}} premiers produits par nom sont répertoriés."
     },
     "enums": {
       "orderStatus": {
@@ -7188,6 +7204,7 @@
       "title": "Registre des abonnements",
       "description": "Les quantités Breeze font foi pour la facturation. Les valeurs Pax8 sont les dernières observations.",
       "empty": "Aucun abonnement Pax8 observé pour cette organisation.",
+      "shown": "{{shown}} abonnements affichés sur {{total}}",
       "product": "Produit",
       "breeze": "Quantité Breeze",
       "pax8": "Valeur Pax8",
@@ -7217,6 +7234,7 @@
       "title": "Commandes",
       "description": "Travail préparé et historique des commandes de cette organisation.",
       "empty": "Aucune commande Pax8.",
+      "shown": "Seules les {{shown}} commandes les plus récentes sont affichées.",
       "quoteOrder": "Commande issue d’un devis",
       "directOrder": "Commande directe"
     },
@@ -7961,7 +7979,7 @@
   },
   "customFieldsPage": {
     "title": "Champs personnalisés",
-    "description": "Définissez des attributs personnalisés pour suivre des informations supplémentaires sur les appareils.",
+    "description": "Définissez des champs personnalisés pour suivre des informations supplémentaires sur les appareils.",
     "searchPlaceholder": "Rechercher des champs...",
     "allTypes": "Tous types",
     "allOrganizations": "Toutes les organisations",
@@ -7978,7 +7996,6 @@
       "addChoice": "Ajouter un choix",
       "createField": "Créer un champ",
       "saveChanges": "Enregistrer les modifications",
-      "deleting": "Suppression…",
       "deleteField": "Supprimer le champ",
       "importFromRmm": "Importer depuis un autre RMM"
     },
@@ -7996,7 +8013,7 @@
     },
     "empty": {
       "filtered": "Aucun champ personnalisé ne correspond à vos filtres",
-      "none": "Aucun champ personnalisé n’est encore défini. Ajoutez-en un pour commencer à suivre les attributs personnalisés des appareils."
+      "none": "Aucun champ personnalisé n’est encore défini. Ajoutez-en un pour suivre plus d’informations sur vos appareils."
     },
     "columns": {
       "key": "Clé",
@@ -8033,7 +8050,7 @@
     "modal": {
       "addTitle": "Ajouter un champ personnalisé",
       "editTitle": "Modifier le champ personnalisé",
-      "addDescription": "Définissez un nouvel attribut personnalisé pour les appareils.",
+      "addDescription": "Définissez un nouveau champ personnalisé pour les appareils.",
       "editDescription": "Mettez à jour la configuration personnalisée du champ."
     },
     "form": {
@@ -8062,8 +8079,7 @@
     },
     "delete": {
       "title": "Supprimer le champ personnalisé",
-      "messagePrefix": "Êtes-vous sûr de vouloir supprimer ?",
-      "messageSuffix": " Cela supprimera la définition du champ et toutes les valeurs stockées sur les appareils."
+      "message": "Supprimer {{name}} ? Le champ et toutes les valeurs qu’il contient sur les appareils seront supprimés."
     },
     "typeFilterLabel": "Type de champ",
     "toasts": {
@@ -9109,6 +9125,7 @@
     "graceWarning": "Expirée le {{expiresAt}} — délai de grâce jusqu’au {{graceUntil}}",
     "noExpiry": "Jamais",
     "noLimits": "—",
+    "noCap": "Sans limite",
     "reason": "Motif : {{reason}}",
     "features": {
       "onboarding_supervisor": {

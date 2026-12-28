@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makePolicyView } from './portalAccess/viewFixture';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
 
 import OrgSettingsPage, { runOrgNameSave } from './OrgSettingsPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -57,6 +58,14 @@ vi.mock('./OrgAiProcessingToggle', async () => {
     },
   };
 });
+vi.mock('../../stores/authenticatorPolicy', () => ({
+  getAuthenticatorPolicyState: vi.fn(async () => ({
+    policy: { floorOverrides: {}, requireEnrollment: false, enforceFrom: null },
+    effective: { source: 'explicit', mode: 'off', requireEnrollment: false, enforceFrom: null, enforcedTiers: [], defaultNotice: null },
+    platformDefault: { enforceFrom: null, enforcedTiers: [] },
+  })),
+  putAuthenticatorPolicy: vi.fn(),
+}));
 vi.mock('./CallerVerificationPolicyForm', () => ({ default: () => null }));
 // Capture the props the Security and Event Logs tabs get: both issue their own
 // org-scoped requests, so each must be handed the PAGE's org rather than fall
@@ -511,10 +520,10 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
 
     await screen.findByTestId('org-name-input');
     const heading = screen.getByRole('heading', { name: /Organization Settings/i });
-    const root = heading.closest('header')!.parentElement!;
+    const root = screen.getByTestId('org-settings-header').parentElement!;
+    expect(root).toContainElement(heading);
     expect(root.className).not.toMatch(/\bmax-w-/);
     expect(root.className).not.toMatch(/\bmx-auto\b/);
-    expect(heading.className).toMatch(/\btext-2xl\b/);
     expect(screen.getByTestId('org-settings-tab-general')).not.toBeNull();
   });
 
@@ -777,23 +786,12 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     window.location.hash = '#contacts';
     render(<OrgSettingsPage orgId="org-1" />);
 
-    // The nav entry is still there and still marks itself active...
-    const link = await screen.findByRole('link', { name: /^contacts$/i });
-    expect(link.getAttribute('aria-current')).toBe('page');
-    // ...but activating it hands off to the record for the org whose
+    // The nav entry is still there...
+    expect(await screen.findByRole('link', { name: /^contacts,/i })).toBeInTheDocument();
+    // ...but the old address hands off to the record for the org whose
     // settings are open, NOT the globally selected one — the two differ
     // whenever an admin opens one tenant while another is selected in the
     // header — and ContactsCard never mounts on this page anymore.
-    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/organizations/org-1#contacts', { replace: true }));
-    expect(screen.queryByTestId('contacts-card')).not.toBeInTheDocument();
-  });
-
-  it('redirects a Contacts nav click the same way as the #contacts deep link (#5075 W02)', async () => {
-    render(<OrgSettingsPage orgId="org-1" />);
-
-    await screen.findByTestId('org-name-input');
-    await userEvent.click(screen.getByRole('link', { name: /^contacts$/i }));
-
     await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/organizations/org-1#contacts', { replace: true }));
     expect(screen.queryByTestId('contacts-card')).not.toBeInTheDocument();
   });
@@ -807,6 +805,52 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/integrations#cloud-tenants', { replace: true }));
     expect(storeSelectOrganization).toHaveBeenCalledWith('org-9');
     expect(storeSelectOrganization.mock.invocationCallOrder[0]).toBeLessThan(navigateToMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('the phone picker asks once before Contacts drops an edit; Cancel keeps it, Discard leaves', async () => {
+    const browserQuestion = vi.spyOn(window, 'confirm');
+    window.location.hash = '#approval-security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    const picker = screen.getByLabelText('Settings section');
+    fireEvent.change(picker, { target: { value: 'contacts' } });
+    await screen.findByTestId('org-settings-leave-tab-dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
+    expect(navigateToMock).not.toHaveBeenCalled();
+
+    // The site's own guard must be satisfied when the page leaves: no second question.
+    let asksAgain: boolean | null = null;
+    navigateToMock.mockImplementation(async () => { asksAgain = asksBeforeLeaving(); return 'soft'; });
+    fireEvent.change(picker, { target: { value: 'contacts' } });
+    await userEvent.click(await screen.findByTestId('org-settings-leave-tab-confirm'));
+    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/organizations/org-1#contacts', { replace: true }));
+    expect(asksAgain).toBe(false);
+    browserQuestion.mockRestore();
+  });
+
+  it('says that Contacts and Cloud tenants leave this page, and that Cloud tenants switches the header', async () => {
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('org-name-input');
+    const contacts = screen.getByTestId('org-settings-tab-contacts');
+    expect(contacts).toHaveAttribute('href', '/organizations/org-1#contacts');
+    expect(contacts).toHaveTextContent('Opens the contacts of this organization');
+    expect(contacts.querySelectorAll('svg')).toHaveLength(2); // its own icon and the "leaves this page" one
+    const cloud = screen.getByTestId('org-settings-tab-cloud-tenants');
+    expect(cloud).toHaveAccessibleName('Cloud tenants, Opens Integrations and switches the header to this organization');
+    expect(cloud.querySelectorAll('svg')).toHaveLength(2);
+    expect(screen.getByTestId('org-settings-tab-general').querySelectorAll('svg')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: /Cloud tenants.*switches the header/ })).toBeInTheDocument();
+  });
+
+  it('the contract dates card says whose dates they are and links the contracts', async () => {
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('org-name-input');
+    const card = screen.getByTestId('org-contract-dates');
+    expect(card).toHaveTextContent('Contract dates in the profile');
+    expect(card).toHaveTextContent('None entered');
+    expect(card).not.toHaveTextContent('No contract dates set');
+    expect(within(card).getByRole('link', { name: 'Open contracts and billing' })).toHaveAttribute('href', '/organizations/org-1#billing');
   });
 
   it('offers the compact section select for narrow viewports', async () => {
@@ -856,6 +900,20 @@ describe('OrgSettingsPage — partner agent version pins (#9762)', () => {
     await screen.findByTestId('defaults-editor');
 
     await waitFor(() => expect(defaultsEditorProps.at(-1)?.partnerPins).toEqual({ agent: '0.120.0' }));
+  });
+
+  it('passes the inherited enrollment values: the partner value, or the Breeze default under the cap', async () => {
+    serveEffective({
+      locked: ['defaults.maxEnrollmentLinkTtlMinutes'],
+      partnerDefaults: ['defaults.defaultEnrollmentDeviceCount'],
+      effective: { defaults: { maxEnrollmentLinkTtlMinutes: 10080, defaultEnrollmentDeviceCount: 25, defaultEnrollmentTtlMinutes: 60 } },
+    });
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('defaults-editor');
+    // 60 minutes is this organization's own value, so it is not the inherited one.
+    await waitFor(() => expect(defaultsEditorProps.at(-1)?.inheritedEnrollment).toMatchObject({
+      ttlMinutes: 10080, ttlConfigured: false, deviceCount: 25, deviceCountConfigured: true,
+    }));
   });
 
   it("does not present the org's own pins as inherited when the partner has none", async () => {
@@ -993,6 +1051,18 @@ describe('OrgSettingsPage — archived organization (2026-08-28 pre-release swee
     render(<OrgSettingsPage orgId="org-1" />);
     await screen.findByTestId('branding-editor');
     expect(brandingProps.at(-1)!.saveBlockedMessage).toMatch(/archived/i);
+  });
+
+  it('asks before unsaved Approval Security edits are lost: that rule counts for the whole partner', async () => {
+    window.location.hash = '#approval-security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('org-archived-banner');
+    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    await userEvent.click(screen.getByTestId('org-settings-tab-general'));
+    await screen.findByTestId('org-settings-leave-tab-dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
   });
 
   it('disables the name and type Save controls so the page cannot 404 on save', async () => {
@@ -1277,9 +1347,8 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
     const release = holdPatch();
     await user.click(screen.getByTestId('security'));
     await waitFor(() => expect(patches()).toHaveLength(1));
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await openTab('ai');
-    confirm.mockRestore();
+    await user.click(screen.getByTestId('org-settings-leave-tab-confirm'));
     await user.click(await screen.findByTestId('ai-approval-timeout'));
     await settle();
     expect(patches()).toHaveLength(1);
@@ -1418,19 +1487,35 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
       expect(confirm).toHaveBeenCalledTimes(1);
     });
 
-    it('asks when the hash changes the tab, and puts the hash back when refused', async () => {
+    it('asks in the page when the hash changes the tab, and keeps tab and address until confirmed', async () => {
+      const user = userEvent.setup();
       await openSecurity();
       act(() => security().onDirty(true));
       await openTab('ai');
-      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(screen.getByTestId('org-settings-leave-tab-dialog')).toHaveTextContent('unsaved changes');
       expect(window.location.hash).toBe('#security');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(screen.getByTestId('security')).toBeInTheDocument();
-      confirm.mockReturnValue(true);
+      expect(unsaved()).toBe(true);
       await openTab('ai');
+      await user.click(screen.getByTestId('org-settings-leave-tab-confirm'));
       expect(await screen.findByTestId('ai-approval-timeout')).toBeInTheDocument();
       await settle();
-      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(window.location.hash).toBe('#ai');
       expect(unsaved()).toBe(false);
+      expect(screen.queryByTestId('org-settings-leave-tab-dialog')).not.toBeInTheDocument();
+    });
+
+    it('asks before edits on Approval Security are lost to another tab', async () => {
+      const user = userEvent.setup();
+      window.location.hash = '#approval-security';
+      render(<OrgSettingsPage orgId="org-1" />);
+      await user.selectOptions(await screen.findByTestId('level-low'), '2');
+      expect(unsaved()).toBe(true);
+      await openTab('ai');
+      expect(screen.getByTestId('org-settings-leave-tab-dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('level-low')).toHaveValue('2');
     });
   });
 });

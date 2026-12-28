@@ -8,6 +8,4 @@ components/devices/DeviceMonitoringTab.tsx
 components/dnsSecurity/DnsSecurityIntegrationsTab.tsx
 components/integrations/EdrTenantMapping.tsx
 components/reports/ReportsList.tsx
-components/settings/OrgSettingsPage.tsx
-components/settings/partnerSettings/usePartnersMeUnit.ts
 lib/unsavedWork.ts
