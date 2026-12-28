@@ -5,7 +5,7 @@ import { Search } from 'lucide-react';
 export const SEARCH_DEBOUNCE_MS = 300;
 
 /** The bar's search box. `scope` says what it looks in; it is both the placeholder and the accessible name. */
-export function SearchBox({ value, onChange, scope, wait = true, testId }: { value: string; onChange(next: string): void; scope: string; wait?: boolean; testId: string }) {
+export function SearchBox({ value, onChange, scope, wait = true, maxLength, testId }: { value: string; onChange(next: string): void; scope: string; wait?: boolean; /** The most characters the server searches by. */ maxLength?: number; testId: string }) {
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stop = () => {
@@ -32,12 +32,15 @@ export function SearchBox({ value, onChange, scope, wait = true, testId }: { val
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-2 max-sm:min-h-10 sm:w-44 xl:w-56">
+    // From its base width it takes free space of the bar, up to a limit, so a longer hint is read whole.
+    <div className="flex shrink-0 items-center gap-2 max-sm:min-h-10 sm:w-44 sm:max-w-96 sm:grow xl:w-56">
       <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <input
         type="text"
+        data-list-search=""
         value={text}
         placeholder={scope}
+        maxLength={maxLength}
         aria-label={scope}
         onChange={(event) => type(event.target.value)}
         // Leaving the box sends what is waiting, so nothing arrives after the next action.

@@ -142,7 +142,7 @@ and 30 seconds): a result that arrives sooner replaces the watch's latest result
 |---|---|---|---|
 | Network check | An ICMP, TCP, HTTP or DNS probe run from an agent fails N times in a row (optionally: is degraded or slow) | High | Agent (probe) + server (verdict) |
 
-Create network checks here; inspect their history under **Network → Results**.
+Create network checks here; inspect their history under **Fleet → Network → Results**.
 The optional asset picker binds an organization-owned check to an asset's site
 and guides alert-device selection. Evaluation is once per check per organization,
 even if that alert device is offline; an online agent runs the probe.
@@ -330,7 +330,7 @@ v0.118.0. Review and complete conversion on v0.117.0 before upgrading (see the
 [v0.118.0 upgrade notes](/deploy/upgrades/#v01180--legacy-alerting-retired-network-checks-become-monitors)).
 Network checks retain their runtime and are excluded from automatic conversion and retirement.
 
-**Converting network checks:** use the banner on **Network → Results** to preview
+**Converting network checks:** use the banner on **Fleet → Network → Results** to preview
 and confirm supported checks, or explicitly retire unwanted ones. Conversion
 adopts the probe, keeps results and open-alert status/provenance, and attaches the
 monitor to a cumulative organization-level **Network checks — &lt;org name&gt;**
@@ -370,7 +370,7 @@ The server enforces alert-write permission and MFA for the reset action.
 
 ## Automation and AI tools
 
-Use **Jobs → Alert workflows** for broad event-triggered behavior. Severity and kind
+Use **Fleet → Automations → Jobs → Alert workflows** for broad event-triggered behavior. Severity and kind
 filters are optional; monitor responses stay device-bound. Fleet Designer proposes
 monitor definitions and applies them as policy attachments. Historical proposals
 using the old rule shape must be regenerated before applying.

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { AlertTriangle, AlertCircle, Info, XCircle, CheckCircle2, ChevronRight, HardDriveDownload } from 'lucide-react';
 import { resolveAlertTitle } from '@breeze/shared';
 import { cn } from '@/lib/utils';
@@ -7,6 +8,10 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { EntityLink, entityHref } from '@/components/shared/EntityLink';
+import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
+import { usePermissions } from '../../lib/permissions';
+import AlertActionDialogs from '../alerts/AlertActionDialogs';
+import { useAlertActions, type ActionableAlert } from '../alerts/useAlertActions';
 import AlertSubjectChip, { isDeviceAlert } from '../alerts/AlertSubjectChip';
 import { fleetPresence } from './fleetPresence';
 import { DashboardMetric } from './DashboardMetric';
@@ -44,7 +49,38 @@ export default function AlertsFeed({
   showOrg: boolean;
   onRetry: () => void;
 }) {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'alerts']);
+  const { can } = usePermissions();
+  // What an action made of an alert, until the feed is read again.
+  const [changed, setChanged] = useState<{ of: AlertsFeedData | null; status: Record<string, string> }>({ of: null, status: {} });
+  const actions = useAlertActions<ActionableAlert>({
+    refresh: onRetry,
+    patchAlert: (id, { status }) => {
+      if (typeof status !== 'string') return;
+      setChanged((prev) => ({ of: alerts.data, status: { ...(prev.of === alerts.data ? prev.status : {}), [id]: status } }));
+    },
+  });
+  // Another organization was chosen: a question about an alert of the one before is over.
+  const { cancelQuestions } = actions;
+  useEffect(() => { if (alerts.staleScope) cancelQuestions(); }, [alerts.staleScope, cancelQuestions]);
+
+  const menuItems = (alert: ActionableAlert): ActionMenuItem[] => {
+    const active = alert.status === 'active';
+    if (!active && alert.status !== 'acknowledged') return [];
+    const disabled = actions.submittingIds.has(alert.id);
+    return [
+      ...(active && can('alerts', 'acknowledge')
+        ? [{ id: 'acknowledge', label: t('alerts:alertList.acknowledge'), disabled, onSelect: () => void actions.acknowledge(alert) }]
+        : []),
+      ...(can('alerts', 'write')
+        ? [
+            { id: 'resolve', label: t('alerts:alertList.resolve'), hint: t('alerts:alertList.closeThisAlertMarksTheIssueAs'), disabled, onSelect: () => actions.requestResolve(alert) },
+            { id: 'suppress', label: t('alerts:alertList.suppress'), hint: t('alerts:alertList.silenceThisAlertStopsNotificationsWithoutResolving'), disabled, onSelect: () => actions.requestSuppress(alert) },
+            { id: 'dismiss', label: t('alerts:alertList.dismiss'), hint: t('alerts:alertList.dismissHint'), tone: 'destructive' as const, separatorBefore: true, disabled, onSelect: () => actions.requestDismiss(alert) },
+          ]
+        : []),
+    ];
+  };
 
   if (alerts.unavailable) return null;
 
@@ -204,6 +240,8 @@ export default function AlertsFeed({
               t('dashboard.alerts.fallbackTitle'),
             );
             const timestamp = alert.triggeredAt || alert.createdAt;
+            const status = (changed.of === alerts.data && changed.status[alert.id]) || alert.status;
+            const items = menuItems({ id: alert.id, title, status });
             const inner = (
               <>
                 <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', config.chipClass)}>
@@ -230,6 +268,9 @@ export default function AlertsFeed({
                         <EntityLink kind="org" id={alert.orgId ?? ''} name={alert.orgName} tone="muted" />
                       </>
                     )}
+                    {status !== 'active' && (
+                      <>{' · '}<span>{t(/* i18n-dynamic */ `alerts:alertDetails.status.${status}`, { defaultValue: status })}</span></>
+                    )}
                   </span>
                 </span>
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -249,12 +290,24 @@ export default function AlertsFeed({
                 onClick={() => void navigateTo(entityHref('alert', alert.id))}
               >
                 {inner}
+                {items.length > 0 && (
+                  // The menu belongs to the alert: a click there never opens the row.
+                  <span role="presentation" className="shrink-0" onClick={(event) => event.stopPropagation()}>
+                    <ActionMenu
+                      label={t('common:list.row.menuLabel', { name: title })}
+                      items={items}
+                      testId={`dashboard-alert-menu-${alert.id}`}
+                      triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                    />
+                  </span>
+                )}
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground" aria-hidden="true" />
               </div>
             );
           })}
         </div>
       )}
+      <AlertActionDialogs actions={actions} />
     </div>
   );
 }

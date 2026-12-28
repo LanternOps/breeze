@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -429,4 +430,16 @@ describe('PatchApprovalModal', () => {
       expect(screen.queryByText(/1 device/)).toBeNull();
     });
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  getJwtClaimsMock.mockReturnValue({ scope: 'partner', partnerId: 'partner-1', orgId: null });
+  fetchMock.mockReset();
+  fetchMock.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  render(<PatchApprovalModal open patch={PATCH} ringId="ring-1" initialAction="decline" onClose={onClose} />);
+  await userEvent.click(screen.getAllByRole('button', { name: /Decline/i }).at(-1)!);
+  expect(fetchMock).toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

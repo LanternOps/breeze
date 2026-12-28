@@ -57,7 +57,7 @@ const detections = () => answer({
 });
 
 describeFailedReads(fetchWithAuth, [
-  { name: 'Admin audit', el: () => <AdminAuditPage />, url: AUDIT, id: 'security-admin-audit', full: audit('WS-1'), shown: 'WS-1', empty: /No devices found/ },
+  { name: 'Admin audit', el: () => <AdminAuditPage />, url: AUDIT, id: 'security-admin-audit', full: audit('WS-1'), shown: 'WS-1', empty: /No devices found/, readsAgain: 2 },
 ]);
 
 describe('Admin audit', () => {

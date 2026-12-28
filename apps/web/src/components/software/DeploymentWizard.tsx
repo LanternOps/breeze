@@ -57,6 +57,9 @@ import { ChosenTargets, type ChosenTarget } from "./deploymentWizard/ChosenTarge
 import { readAskedPackage } from "./deploymentWizard/readAskedPackage";
 import { readPackageOptions, totalOf, type SoftwareOption } from "./deploymentWizard/packageOptions";
 import { PACKAGE_PAGE_SIZE, usePackagePage } from "./deploymentWizard/usePackagePage";
+import OrganizationStep from "./deploymentWizard/OrganizationStep";
+import { useDeploymentsScope } from "./useDeploymentsScope";
+import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
 import { ListPager } from "../shared/list/ListPager";
 type WizardStep = "software" | "targets" | "configure" | "review";
 const defaultVersionIdOf = (item: SoftwareOption | undefined) =>
@@ -255,6 +258,8 @@ function getSelectedTargetSummary(
 interface DeploymentWizardProps {
   /** When launched from a specific package's Deploy button, preselect it. */
   initialCatalogId?: string;
+  /** The organization that owns that package; unset for one that is shared. */
+  initialCatalogOrgId?: string;
   /** Its name, to say which package was asked for when it cannot be read. */
   initialCatalogName?: string;
   /**
@@ -276,6 +281,8 @@ interface DeploymentWizardProps {
   onViewDeployment?: (id: string) => void;
   /** Invoked when the user opens a fleet request from its result (#13183); without a handler the wizard navigates to /software#fleet-request=<id>. */
   onViewFleetRequest?: (requestId: string) => void;
+  /** Invoked after the wizard moved the header to the organization chosen in it: the page around it was read for all of them. */
+  onOrganizationChosen?: () => void;
 }
 
 /** The 200 body of a fleet create that made nothing, or a 201 body: both carry the per-organization outcomes. */
@@ -288,14 +295,43 @@ function parseFleetResult(data: unknown): FleetCreateResult {
     organizations: body.organizations,
   };
 }
-export default function DeploymentWizard({
+const LEFT_OUT_CLASS =
+  "mb-4 rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400";
+/** A deployment goes to one organization: without one, and outside fleet mode, that is asked before the first step. */
+export default function DeploymentWizard({ onOrganizationChosen, initialCatalogOrgId, ...props }: DeploymentWizardProps = {}) {
+  const { t } = useTranslation("policies");
+  const { status } = useDeploymentsScope();
+  const fleetMode = useFleetDeploymentMode();
+  // Fleet mode takes partner-wide groups only: it would drop the chosen devices.
+  const devicesChosen = Boolean(props.initialDeviceIds?.length);
+  const fleet = devicesChosen ? { active: false, pending: false } : fleetMode;
+  if (!fleet.active && status === "failed") return <OrgLoadFailedState />;
+  if (!fleet.active && status === "needsOrg") {
+    return fleet.pending
+      ? <LoadingState layout="rows" label={t("software.deploymentWizard.loadingDeploymentOptions")} testId="deployment-mode-loading" />
+      : (
+        <OrganizationStep
+          devicesChosen={devicesChosen}
+          ownedPackage={initialCatalogOrgId ? { name: props.initialCatalogName ?? "", orgId: initialCatalogOrgId } : undefined}
+          onChosen={onOrganizationChosen}
+        />
+      );
+  }
+  return <DeploymentWizardSteps {...props} fleetActive={fleet.active} />;
+}
+function DeploymentWizardSteps({
   initialCatalogId,
   initialCatalogName,
   changedPackage,
   initialDeviceIds,
   onViewDeployment,
   onViewFleetRequest,
-}: DeploymentWizardProps = {}) {
+  fleetActive,
+}: Omit<DeploymentWizardProps, "onOrganizationChosen" | "initialCatalogOrgId"> & {
+  /** Fleet mode (#13183): a full-access partner user on "All organizations" deploys one partner-owned package to
+   *  partner-wide groups. Picking one organization in the header turns it off again, and so do chosen devices. */
+  fleetActive: boolean;
+}) {
   useTranslation("policies");
   const steps = createSteps();
   const scheduleOptions = createScheduleOptions();
@@ -304,10 +340,6 @@ export default function DeploymentWizard({
   // injects ?orgId= and the API stamps the deployment's org from it), so state
   // that context explicitly instead of leaving the user to infer it.
   const orgScope = useOrgScope();
-  // Fleet mode (#13183): a full-access partner user on "All organizations"
-  // deploys one partner-owned package to partner-wide groups. Picking one
-  // organization in the header turns it off again.
-  const fleetActive = useFleetDeploymentMode().active;
   const [fleetGroupIds, setFleetGroupIds] = useState<string[]>([]);
   const [fleetPreview, setFleetPreview] = useState<FleetPreviewState>({ status: "loading" });
   const [fleetPreviewAttempt, setFleetPreviewAttempt] = useState(0);
@@ -405,19 +437,26 @@ export default function DeploymentWizard({
   // Preselected devices that are quarantined are taken out of the selection once
   // their options load (#14388): the picker leaves quarantined devices out, but
   // it still hydrates a selected id whatever its status. One line on the
-  // targets step says how many were left out.
+  // targets step says how many were left out. The same goes for those that the
+  // settled options do not name: of another organization, or gone. The server
+  // would leave them out without a word.
   const [leftOutDeviceIds, setLeftOutDeviceIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [notFoundDeviceIds, setNotFoundDeviceIds] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     if (!initialDeviceIds?.length) return;
-    const initial = new Set(initialDeviceIds);
+    const initial = new Set(initialDeviceIds.filter((id) => selectedDevices.has(id)));
     const quarantined = deviceOptions.options
       .filter((option) => option.status === "quarantined" && initial.has(option.id))
       .map((option) => option.id);
-    if (quarantined.length === 0) return;
+    const named = new Set(deviceOptions.options.map((option) => option.id));
+    // "truncated": the read is over, and a selected id is still without a name.
+    const notFound = deviceOptions.state === "truncated" ? [...initial].filter((id) => !named.has(id)) : [];
+    if (quarantined.length === 0 && notFound.length === 0) return;
+    if (notFound.length > 0) setNotFoundDeviceIds((current) => new Set([...current, ...notFound]));
     setLeftOutDeviceIds((current) =>
       quarantined.every((id) => current.has(id)) ? current : new Set([...current, ...quarantined]),
     );
-    const drop = new Set(quarantined);
+    const drop = new Set([...quarantined, ...notFound]);
     setSelectedDevices((current) =>
       [...current].some((id) => drop.has(id))
         ? new Set([...current].filter((id) => !drop.has(id)))
@@ -428,7 +467,7 @@ export default function DeploymentWizard({
         ? { ...current, deviceIds: current.deviceIds.filter((id) => !drop.has(id)) }
         : current,
     );
-  }, [deviceOptions.options, initialDeviceIds]);
+  }, [deviceOptions.options, deviceOptions.state, initialDeviceIds, selectedDevices]);
   // What the picker offers: never a quarantined device, even one still loaded
   // from the preselection.
   const pickerOptions = useMemo(
@@ -752,18 +791,24 @@ export default function DeploymentWizard({
         ))}
       </div>
     ) : null;
-  const leftOutNotice =
-    leftOutDeviceIds.size > 0 ? (
-      <p
-        role="status"
-        data-testid="deployment-preselect-left-out"
-        className="mb-4 rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400"
-      >
-        {i18n.t("policies:software.deploymentWizard.preselectedQuarantinedLeftOut", {
-          count: leftOutDeviceIds.size,
-        })}
-      </p>
-    ) : null;
+  const leftOutNotice = (
+    <>
+      {leftOutDeviceIds.size > 0 && (
+        <p role="status" data-testid="deployment-preselect-left-out" className={LEFT_OUT_CLASS}>
+          {i18n.t("policies:software.deploymentWizard.preselectedQuarantinedLeftOut", {
+            count: leftOutDeviceIds.size,
+          })}
+        </p>
+      )}
+      {notFoundDeviceIds.size > 0 && (
+        <p role="status" data-testid="deployment-preselect-not-found" className={LEFT_OUT_CLASS}>
+          {i18n.t("policies:software.deploymentWizard.preselectedNotFoundLeftOut", {
+            count: notFoundDeviceIds.size,
+          })}
+        </p>
+      )}
+    </>
+  );
   // Why Next refused the advanced target's filter (#14360); cleared once the target changes.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   const handleTargetConfigChange = useCallback(
@@ -1184,6 +1229,7 @@ export default function DeploymentWizard({
     setTargetConfig({ type: "devices", deviceIds: [] });
     // The next deployment starts with no preselection, so nothing was left out of it.
     setLeftOutDeviceIds(new Set());
+    setNotFoundDeviceIds(new Set());
   };
   if (loading) {
     return (
@@ -1351,7 +1397,7 @@ export default function DeploymentWizard({
               ) : (serverPage && !serverPage.data) || (packagePage.settling && filteredSoftware.length === 0) ? (
                 <LoadingState layout="rows" columns={2} rows={4} testId="deployment-package-page-loading" />
               ) : filteredSoftware.length === 0 && query.trim() && !onlyOrgPackagesHere ? (
-                <NoMatchState size="sm" onClearFilters={() => setQuery("")} testId="deployment-package-no-match" />
+                <NoMatchState object={i18n.t('common:stateParts.objects.packages')} size="sm" onClearFilters={() => setQuery("")} testId="deployment-package-no-match" />
               ) : filteredSoftware.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   {onlyOrgPackagesHere
@@ -2009,15 +2055,6 @@ export default function DeploymentWizard({
           )}
         </p>
       </div>
-
-      {orgScope.scope === "all" && !fleetActive && (
-        <div
-          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400"
-          data-testid="deployment-all-orgs-notice"
-        >
-          {i18n.t("policies:software.deploymentWizard.allOrgsSelectOrganization")}
-        </div>
-      )}
 
       {error && activeStep !== "review" && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

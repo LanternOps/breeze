@@ -1095,7 +1095,30 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           details: { type: 'object' },
           ipAddress: { type: 'string' },
           userAgent: { type: 'string' },
-          result: { type: 'string', enum: [...AUDIT_RESULTS] }
+          result: { type: 'string', enum: [...AUDIT_RESULTS] },
+          correction: {
+            type: 'object',
+            nullable: true,
+            description: 'On an entry whose request did not save its changes: the later entry that says so. Null on every other entry.',
+            required: ['id', 'outcome', 'part'],
+            properties: {
+              id: { type: 'string', format: 'uuid', description: 'The correcting entry' },
+              outcome: { type: 'string', enum: ['not_saved', 'unknown'] },
+              part: { type: 'string', enum: ['request', 'savepoint'], description: 'Whether the whole request or a part of it is meant' }
+            }
+          },
+          corrects: {
+            type: 'object',
+            nullable: true,
+            description: 'On a correcting entry (action audit.entry.corrected): the entry it corrects. Null on every other entry.',
+            required: ['id', 'action', 'outcome'],
+            properties: {
+              id: { type: 'string', format: 'uuid', description: 'The corrected entry' },
+              action: { type: 'string' },
+              outcome: { type: 'string', enum: ['not_saved', 'unknown'] }
+            }
+          },
+          errorMessage: { type: 'string', description: 'Sent on a correcting entry only: the full sentence' }
         }
       }
     },
@@ -6267,7 +6290,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         ],
         responses: {
           '200': {
-            description: 'Exported audit logs',
+            description: 'Exported audit logs, newest first. The last CSV column is `correction`: `not_saved` or `unknown` on an '
+              + 'entry whose request did not save its changes, `corrects <id>` on the entry that says so, empty on every other. '
+              + 'It is sent whenever `action` or `result` is exported, and is also the last key of JSON rows with chosen columns. '
+              + 'JSON rows without chosen columns have `correction` and `corrects` as in AuditLog.',
             content: {
               'application/json': {
                 schema: { type: 'object' }

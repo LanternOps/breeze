@@ -315,6 +315,22 @@ describe('OrgOverviewTab — account row (#9020)', () => {
     expect(vi.mocked(orgFetch).mock.calls.map(([path]) => path)).toEqual(['/invoices/totals', '/invoices/totals']);
   });
 
+  it('Try again leaves the focus on the section, or on the button when it fails again', async () => {
+    const user = userEvent.setup();
+    let broken = true;
+    renderTab(invoicesSummary('75.00'), fetchFor({
+      invoiceTotals: () => (broken ? json({}, 500) : invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }])),
+    }));
+    (await screen.findByTestId('org-overview-invoices-retry')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('org-overview-invoices-retry')).toHaveFocus());
+    broken = false;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('org-overview-invoices-retry')).toBeNull());
+    const section = screen.getByTestId('org-overview-account');
+    await waitFor(() => expect(within(section).getByRole('heading', { level: 2 })).toHaveFocus());
+  });
+
   it('Retry keeps an amount that is there while it is read again, and asks for none without the section', async () => {
     let reads = 0;
     const second = new Promise<Response>(() => undefined);
@@ -650,6 +666,7 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
     granted.clear();
     granted.add('devices:read');
     granted.add('topology:read');
+    granted.add('backup:read');
     applyOrgSwitch.mockClear();
     vi.mocked(navigateTo).mockClear();
     useOrgStore.setState({ currentOrgId: 'another-org' } as never);
@@ -690,6 +707,9 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
     ['software', '/software-inventory'],
     ['networkAssets', '/discovery#assets'],
     ['networkMap', '/discovery#topology/view/overview'],
+    ['printers', '/monitoring/printers'],
+    ['customFields', '/settings/custom-fields'],
+    ['backups', '/backup'],
   ])('%s switches to this organization first when the header differs', async (id, destination) => {
     render14525();
     await userEvent.click(await screen.findByTestId(`record-jump-off-${id}`));
@@ -718,6 +738,22 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
     expect(screen.queryByTestId('record-jump-off-policies')).toBeNull();
     expect(screen.queryByTestId('record-jump-off-software')).toBeNull();
     expect(screen.queryByTestId('record-jump-off-networkAssets')).toBeNull();
+  });
+
+  it('offers backups by their own permission, printers and custom fields by devices:read', async () => {
+    granted.clear();
+    granted.add('backup:read');
+    const { unmount } = render14525();
+    expect(await screen.findByTestId('record-jump-off-backups')).toHaveTextContent('Device Backup');
+    expect(screen.queryByTestId('record-jump-off-printers')).toBeNull();
+    expect(screen.queryByTestId('record-jump-off-customFields')).toBeNull();
+    unmount();
+    granted.clear();
+    granted.add('devices:read');
+    render14525();
+    expect(await screen.findByTestId('record-jump-off-printers')).toHaveTextContent('Printers');
+    expect(screen.getByTestId('record-jump-off-customFields')).toHaveTextContent('Custom Fields');
+    expect(screen.queryByTestId('record-jump-off-backups')).toBeNull();
   });
 
   it('draws no entry for a non-uuid organization id', async () => {

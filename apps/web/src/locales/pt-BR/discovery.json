@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Informações do ativo",
     "confirmUnlink": "Desvincular este dispositivo?",
-    "detailsUnavailableDescription": "Não foi possível carregar o registro deste dispositivo. Ele pode ter sido removido ou você pode não ter acesso a ele.",
+    "detailsUnavailableDescription": "Não foi possível carregar este ativo de rede. Ele pode ter sido removido ou você pode não ter acesso a ele.",
     "detailsUnavailableTitle": "Detalhes indisponíveis",
-    "deviceDetailsTitle": "Detalhes do dispositivo",
+    "deviceDetailsTitle": "Detalhes do ativo de rede",
     "errors": {
       "generic": "Ocorreu um erro"
     },
@@ -17,7 +17,7 @@
       "tags": "Tags (separadas por vírgulas)"
     },
     "lastSeen": "Visto por último {{time}}",
-    "loadingDetails": "Carregando detalhes do dispositivo…",
+    "loadingDetails": "Carregando detalhes do ativo de rede…",
     "networkDetailsTitle": "Detalhes da rede",
     "noOpenPorts": "Nenhuma porta aberta detectada.",
     "noSnmpData": "Nenhum dado SNMP foi coletado — o dispositivo pode não ter respondido ou o SNMP pode não ter sido verificado. Confirme se o método SNMP está habilitado e se a string de comunidade está definida no perfil de descoberta.",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "Mesmo dispositivo que {{name}}",
     "peek": {
       "manageTitle": "Gerenciar este ativo",
-      "manageDescription": "Identidade, monitoramento, vinculação e remoção são gerenciados na página do dispositivo.",
-      "openDevicePage": "Abrir página do dispositivo",
+      "manageDescription": "Identidade, monitoramento, vinculação e remoção são gerenciados na página do ativo.",
+      "openDevicePage": "Abrir o ativo de rede",
       "settings": "Configurações…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Última detecção · {{source}} {{age}}",
@@ -73,6 +73,7 @@
       "lastSeen": "Visto por último"
     },
     "description": "Revise os ativos detectados em seu ambiente.",
+    "search": "Buscar por nome, endereço IP ou MAC",
     "empty": "Nenhum ativo descoberto ainda.",
     "emptyFiltered": "Nenhum ativo corresponde aos filtros atuais.",
     "errors": {
@@ -198,15 +199,16 @@
       "description": "Configure o escopo da rede, os métodos de varredura e o agendamento.",
       "editTitle": "Editar perfil de descoberta",
       "newTitle": "Novo perfil de descoberta",
+      "unsaved": {
+        "title": "Descartar as alterações não salvas?",
+        "message": "As alterações no perfil de descoberta “{{name}}” não foram salvas. Fechar o formulário as descarta.",
+        "messageNew": "O novo perfil de descoberta não foi salvo. Fechar o formulário o descarta.",
+        "discard": "Descartar alterações",
+        "keep": "Continuar editando",
+        "leave": "As alterações no perfil de descoberta não foram salvas. Sair da página?"
+      },
       "updateProfile": "Atualizar perfil",
       "updating": "Atualizando..."
-    },
-    "relative": {
-      "daysAgo": "{{count}}d atrás",
-      "hoursAgo": "{{count}}h atrás",
-      "justNow": "agora mesmo",
-      "minutesAgo": "{{count}}m atrás",
-      "monthsAgo": "{{count}}mo atrás"
     },
     "schedule": {
       "cron": "Agendamento cron",
@@ -234,8 +236,8 @@
       "profileUpdated": "Perfil de descoberta \"{{name}}\" atualizado",
       "profileDeleted": "Perfil de descoberta \"{{name}}\" excluído",
       "profileMoved": "Perfil movido para {{site}}.",
-      "assetsMoved_one": "{{count}} dispositivo de rede movido",
-      "assetsMoved_other": "{{count}} dispositivos de rede movidos",
+      "assetsMoved_one": "{{count}} ativo de rede movido",
+      "assetsMoved_other": "{{count}} ativos de rede movidos",
       "agentLinksRemoved_one": "{{count}} vínculo de agente removido",
       "agentLinksRemoved_other": "{{count}} vínculos de agente removidos",
       "monitorsReattached_one": "{{count}} monitor reanexado",
@@ -344,7 +346,8 @@
       "prefix": "\"{{value}}\": o tamanho do prefixo deve ser de 0 a 32",
       "subnetRequired": "É necessário informar pelo menos uma sub-rede ou um endereço IP.",
       "subnetTooLarge": "\"{{value}}\": a sub-rede é grande demais. O agente ignora sub-redes com mais de {{limit}} endereços (maiores que uma /16); divida-a em intervalos menores",
-      "communityRequired": "Sem uma comunidade, estas configurações não coletam dados SNMP. Digite uma (muitos dispositivos usam \"public\") ou desative o método SNMP."
+      "communityRequired": "Sem uma comunidade, estas configurações não coletam dados SNMP. Digite uma (muitos dispositivos usam \"public\") ou desative o método SNMP.",
+      "dayOfMonthRequired": "Informe um dia de 1 a 28."
     },
     "actions": {
       "saveProfile": "Salvar perfil"
@@ -356,10 +359,10 @@
       "portScan": "Varredura de portas TCP"
     },
     "siteMove": {
-      "notice": "A partir de agora este perfil fará a varredura a partir do novo site. Os dispositivos já descobertos permanecem no site atual, a menos que você os mova.",
-      "moveAssets_one": "Mover também o {{count}} dispositivo de rede descoberto por este perfil para o novo site",
-      "moveAssets_other": "Mover também os {{count}} dispositivos de rede descobertos por este perfil para o novo site",
-      "moveAssetsUnknown": "Mover também os dispositivos de rede descobertos por este perfil para o novo site"
+      "notice": "A partir de agora este perfil fará a varredura a partir do novo site. Os ativos de rede já descobertos permanecem no site atual, a menos que você os mova.",
+      "moveAssets_one": "Mover também o {{count}} ativo de rede descoberto por este perfil para o novo site",
+      "moveAssets_other": "Mover também os {{count}} ativos de rede descobertos por este perfil para o novo site",
+      "moveAssetsUnknown": "Mover também os ativos de rede descobertos por este perfil para o novo site"
     },
     "scanAgentHelp": {
       "automatic": "É preferido um agente online deste site com um endereço em uma das sub-redes.",
@@ -594,7 +597,8 @@
       "resetFilters": "Redefinir filtros",
       "clearFilters": "Limpar filtros",
       "loadMore": "Carregar mais",
-      "loadingMore": "Carregando mais..."
+      "loadingMore": "Carregando mais...",
+      "showAcknowledged": "Mostrar também os reconhecidos"
     },
     "columns": {
       "detected": "Detectado",
@@ -610,7 +614,8 @@
       "noProfilesDescription": "Os eventos de alteração de rede são criados por perfis de descoberta. Crie um perfil e habilite os alertas para registrar dispositivos novos, alterados ou desaparecidos.",
       "noProfilesTitle": "Configure um perfil de descoberta de rede para começar a acompanhar alterações.",
       "profileAlertingDisabled": "As varreduras de descoberta em “{{profile}}” não registrarão alterações até que os alertas sejam habilitados nesse perfil.",
-      "enableAlertingSuffix": "nas configurações do perfil (aba Perfis) para começar a acompanhar alterações de rede."
+      "enableAlertingSuffix": "nas configurações do perfil (aba Perfis) para começar a acompanhar alterações de rede.",
+      "noneUnacknowledged": "Nenhum evento de alteração não reconhecido."
     },
     "errors": {
       "acknowledgeEvent": "Falha ao reconhecer evento",

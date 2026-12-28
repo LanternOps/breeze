@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Verknüpfte Läufe",
-      "empty": "Noch keine verknüpften Läufe."
+      "empty": "Noch keine verknüpften Läufe.",
+      "numbered": "Lauf {{number}}"
     },
     "notFound": {
       "title": "Aufgabe nicht gefunden",
@@ -111,7 +112,8 @@
     },
     "errors": {
       "load": "Die Aufgabe konnte nicht geladen werden."
-    }
+    },
+    "refreshFailed": "Die Aufgabe konnte nicht aktualisiert werden. Diese Seite zeigt sie mit Stand {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "KI-Aufgaben werden geladen…",
@@ -170,8 +172,10 @@
     "loadFailed": "Aufgaben konnten nicht geladen werden.",
     "empty": "Noch keine KI-Aufgaben.",
     "emptyHint": "Aufgaben, die Sie über die Bibliothek, ein Ticket, einen Kontakt oder eine Warnung starten, erscheinen hier.",
+    "allStates": "Alle Status",
     "loadMore": "Mehr laden",
-    "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden."
+    "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",
+    "refreshFailed": "Die Aufgaben konnten nicht aktualisiert werden. Die Liste zeigt sie mit Stand {{time}}."
   },
   "recipeLibrary": {
     "loading": "Rezepte werden geladen...",
@@ -218,6 +222,8 @@
       "offboard": "Offboarding für eine Person",
       "notEnabled": "Dieses Rezept ist für diese Bereitstellung nicht aktiviert.",
       "fromDeviceOrAlert": "Starten Sie dieses Rezept über ein Gerät oder eine Warnung.",
+      "openDevices": "Geräte öffnen",
+      "openAlerts": "Warnungen öffnen",
       "onboard": "Onboarding für eine Person"
     },
     "recipe": {
@@ -233,6 +239,8 @@
   "startRecipe": {
     "title": "Offboarding für eine Person",
     "close": "Schließen",
+    "unnamedContact": "Kontakt ohne Namen",
+    "unnamedSite": "Standort ohne Namen",
     "person": {
       "label": "Ausscheidende Person",
       "hintLabel": "Name oder E-Mail-Adresse",
@@ -425,6 +433,7 @@
         "effects": "Genehmigen und die Änderungen durchführen",
         "manualWork": "Arbeit aus der Checkliste",
         "verifyOutcome": "Das Ergebnis überprüfen",
+        "observe": "Beobachten",
         "document": "Den Nachweis verfassen",
         "confirmDetails": "Angaben der neuen Person bestätigen",
         "createAccounts": "Konten genehmigen und erstellen",

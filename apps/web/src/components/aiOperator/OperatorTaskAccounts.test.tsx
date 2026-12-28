@@ -128,7 +128,8 @@ describe('OperatorTaskAccounts', () => {
     render(<OperatorTaskAccounts accounts={[account('available')]} />);
     const link = screen.getByTestId('task-account-reveal-m365');
     expect(link.tagName).toBe('A');
-    expect(link.getAttribute('href')).toBe('/ai-risk');
+    // The tab that holds the entry, not the page's first one.
+    expect(link.getAttribute('href')).toBe('/ai-risk#approvals');
     expect(link).toHaveAttribute('data-intent-id', 'intent-create-1');
     fireEvent.click(link);
     expect(fetchMock).not.toHaveBeenCalled();

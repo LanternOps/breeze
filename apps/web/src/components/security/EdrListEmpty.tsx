@@ -11,17 +11,19 @@ interface Props {
   statusUrl: string;
   /** The provider's tab on the Integrations page. */
   integrationHref: string;
+  /** What the list holds, in the plural (`NoMatchState`). */
+  object: string;
   noneText: string;
   filtered: boolean;
   onClearFilters: () => void;
 }
 
 /** An empty provider list: a filter without a match, no connection, or a connected provider that found nothing. */
-export default function EdrListEmpty({ id, provider, statusUrl, integrationHref, noneText, filtered, onClearFilters }: Props) {
+export default function EdrListEmpty({ id, provider, statusUrl, integrationHref, object, noneText, filtered, onClearFilters }: Props) {
   const { t } = useTranslation("security");
   const status = useRead(filtered ? null : statusUrl, async (url, signal) =>
     readBody<{ integration?: { id: string } | null }>(await fetchWithAuth(url, { signal })));
-  if (filtered) return <NoMatchState onClearFilters={onClearFilters} testId={`${id}-no-match`} />;
+  if (filtered) return <NoMatchState object={object} onClearFilters={onClearFilters} testId={`${id}-no-match`} />;
   if (status.data === null && status.error === null)
     return <LoadingState layout="block" testId={`${id}-connection-loading`} />;
   if (status.data?.integration === null)

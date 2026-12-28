@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import { asList, hasList } from '@/lib/asList';
 import ReparseSkipNotice from './ReparseSkipNotice';
+import UnfinishedBackupNotice, { type UnfinishedBackupFields } from './UnfinishedBackupNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import type { TFunction } from 'i18next';
@@ -26,7 +27,6 @@ import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { Drawer } from '../shared/Drawer';
 import { markHistoryEntry, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { writeHashKeys } from '../../lib/hashParams';
-import { EmptyState } from '../shared/EmptyState';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
 import { useHashState } from '../../lib/useHashState';
@@ -35,7 +35,7 @@ import { BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOn
 import { jobStatusLabels, type JobStatus } from './backupJobFilterCatalog';
 import { useBackupJobActions } from './backupJobListActions';
 
-type BackupJobRaw = JobPhaseFields & LaterPartFields & {
+type BackupJobRaw = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
   autoRefusal?: string | null;
   /** Absent on an older API during a rolling deploy, like `waitingForDevice`. */
   kind?: string | null;
@@ -77,7 +77,7 @@ type BackupJobRaw = JobPhaseFields & LaterPartFields & {
   updatedAt?: string | null;
 };
 
-type BackupJob = JobPhaseFields & LaterPartFields & {
+type BackupJob = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
   seeding: boolean;
   id: string;
   deviceId?: string | null;
@@ -242,6 +242,8 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     id: raw.id,
     laterSeries: raw.laterSeries,
     partUnused: raw.partUnused,
+    startedOver: raw.startedOver,
+    finishForecast: raw.finishForecast,
     seeding: !!raw.seedSeriesId,
     deviceId: raw.deviceId,
     deviceName: raw.deviceName ?? raw.deviceId?.slice(0, 8) ?? '--',
@@ -288,8 +290,8 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
 
 const LIST_FAILED = 'Failed to fetch backup jobs';
 
-/** Another `readAgain` reads the list again. */
-export default function BackupJobList({ readAgain }: { readAgain?: number }) {
+/** Another `readAgain` reads the list again. `onFirstRead` is called once, when the first read has ended and the list has its height. */
+export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: number; onFirstRead?: () => void }) {
   const { t } = useTranslation('backup');
   // Labels live here rather than on the module-scope `statusConfig` so they
   // resolve against the active locale on every render instead of freezing
@@ -314,6 +316,13 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   // the local terminal status until the server confirms a terminal status too.
   // Entries expire after ~2 poll intervals as a safety net.
   const recentlyCancelledRef = useRef<Map<string, number>>(new Map());
+
+  const firstReadToldRef = useRef(false);
+  useEffect(() => {
+    if (loading || firstReadToldRef.current) return;
+    firstReadToldRef.current = true;
+    onFirstRead?.();
+  }, [loading, onFirstRead]);
 
   const linkedJob = useLinkedJob();
   // The job that the link named when the list was asked for last, and once that list was here.
@@ -632,6 +641,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
                 {t('backupJobList.stalled')}
               </span>
             )}
+            <UnfinishedBackupNotice job={job} variant="label" className="basis-full" />
           </div>
         );
       },
@@ -737,7 +747,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-semibold text-foreground">{t('backupJobList.backupJobs')}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('backupJobList.backupJobs')}</h2>
         <p className="text-sm text-muted-foreground">{t('backupJobList.trackJobExecutionStatusAndTroubleshootErrors')}</p>
       </div>
 
@@ -769,6 +779,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       <ObjectList<BackupJob, unknown>
         listId="backup-jobs"
         label={t('backupJobList.backupJobs')}
+        object={t('common:stateParts.objects.backupJobs')}
         columns={columns}
         defaultColumns={['device', 'config', 'type', 'status', 'started', 'duration', 'size', 'errors']}
         // `GET /backup/jobs` has no paging, so every job is held here and the
@@ -807,10 +818,6 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
             {question(api)}
           </>
         )}
-        // Without any job it is not the filter that leaves none.
-        states={jobs.length === 0
-          ? { noMatch: <EmptyState title={t('common:list.states.emptyTitle')} testId="backup-jobs-state-empty" /> }
-          : undefined}
         testId="backup-jobs"
       />
 
@@ -871,6 +878,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
                     {t('backupJobList.writerWaitExplain')}
                   </p>
                 )}
+                <UnfinishedBackupNotice job={details} className="mt-4" />
                 {details.dataAccounting && (
                   <BackupJobDataSummary
                     accounting={details.dataAccounting}

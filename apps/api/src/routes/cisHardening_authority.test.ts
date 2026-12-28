@@ -122,7 +122,7 @@ function makeBaseline(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const WRITE_ROUTES: Array<{ path: string; body: Record<string, unknown> }> = [
+const WRITE_ROUTES: Array<{ path: string; label?: string; body: Record<string, unknown> }> = [
   {
     path: '/cis/baselines',
     body: { name: 'Windows L1', osType: 'windows', benchmarkVersion: '3.0.0', level: 'l1' },
@@ -130,6 +130,12 @@ const WRITE_ROUTES: Array<{ path: string; body: Record<string, unknown> }> = [
   {
     path: '/cis/remediate',
     body: { deviceId: DEVICE_ID, checkIds: ['1.1.1'] },
+  },
+  {
+    // #15501: a rollback is refused, but only for a caller who may ask.
+    path: '/cis/remediate',
+    label: '/cis/remediate rollback',
+    body: { deviceId: DEVICE_ID, checkIds: ['1.1.1'], action: 'rollback' },
   },
   {
     path: '/cis/remediate/approve',
@@ -157,7 +163,7 @@ describe('CIS write routes require devices:execute and MFA', () => {
   });
 
   for (const route of WRITE_ROUTES) {
-    it(`${route.path}: 403 for a caller holding only the legacy write grants`, async () => {
+    it(`${route.label ?? route.path}: 403 for a caller holding only the legacy write grants`, async () => {
       gate.granted = new Set(['orgs:write', 'organizations:write', 'devices:write', 'devices:read']);
       const res = await post(app, route.path, route.body);
       expect(res.status).toBe(403);
@@ -165,7 +171,7 @@ describe('CIS write routes require devices:execute and MFA', () => {
       expect(db.update).not.toHaveBeenCalled();
     });
 
-    it(`${route.path}: 403 MFA_REQUIRED for devices:execute without MFA`, async () => {
+    it(`${route.label ?? route.path}: 403 MFA_REQUIRED for devices:execute without MFA`, async () => {
       gate.granted = new Set(['devices:execute']);
       gate.mfa = false;
       const res = await post(app, route.path, route.body);

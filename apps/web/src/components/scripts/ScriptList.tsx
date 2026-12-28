@@ -4,9 +4,14 @@ import type { TFunction } from 'i18next';
 import { cn } from '@/lib/utils';
 import type { ScriptLanguage, OSType, ScriptRunAs, ScriptOrigin } from '@breeze/shared';
 import { formatDate } from '../../lib/dateTimeFormat';
+import { usePermissions } from '../../lib/permissions';
+import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import { ObjectList } from '../shared/list';
 import type { ListColumn, ListSource } from '../shared/list/types';
+import type { LoadError } from '../shared/states';
 import ScriptFilterBar from './ScriptFilterBar';
 import { matchesScriptList, SCRIPT_LEGACY_KEYS, scriptFilterSupports } from './scriptFilterQuery';
 import { useScriptListActions } from './scriptListActions';
@@ -64,6 +69,10 @@ type ScriptListProps = {
   onQuestion?: (open: boolean) => void;
   timezone?: string;
   organizations?: Organization[];
+  /** The page is reading the scripts, or could not: the list says so under its filter bar. */
+  loading?: boolean;
+  error?: LoadError | null;
+  onRetry?: () => void;
 };
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
@@ -114,7 +123,10 @@ function formatLastRun(dateString: string | null | undefined, t: ScriptsT, timez
   return formatDate(date, { timeZone: tz });
 }
 
-const DEFAULT_COLUMNS = ['name', 'language', 'category', 'origin', 'os', 'lastRun', 'status'];
+/** False for a row that says nothing of its owner. */
+const hasOwner = (s: Script) => s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined;
+
+const DEFAULT_COLUMNS = ['name', 'organization', 'language', 'category', 'origin', 'os', 'lastRun', 'status'];
 
 export default function ScriptList({
   scripts,
@@ -128,6 +140,9 @@ export default function ScriptList({
   onQuestion,
   timezone,
   organizations = [],
+  loading,
+  error,
+  onRetry,
 }: ScriptListProps) {
   // `scripts` stays the default namespace, so every `t('scriptList.…')` call is
   // unaffected; `common` is added for the shared labels.
@@ -139,8 +154,20 @@ export default function ScriptList({
     return Array.from(new Set(scripts.map((s) => s.category).filter(Boolean))).sort();
   }, [scripts, categories]);
 
+  // The list is the all-organizations view unless one is chosen, as `ObjectList` has it.
+  const oneOrg = useOrgScope().scope === 'org';
+  const ownerName = useCallback((s: Script): string => {
+    if (s.isSystem) return t('common:shared.scope.system');
+    if (!s.orgId) return s.partnerId ? t('common:shared.scope.partnerWide') : '';
+    return organizations.find((o) => o.id === s.orgId)?.name ?? t('common:labels.organization');
+  }, [organizations, t]);
+
   const supports = useMemo(() => scriptFilterSupports(t), [t]);
-  const source: ListSource<Script, unknown> = { kind: 'static', rows: scripts, matches: matchesScriptList, supports };
+  const source: ListSource<Script, unknown> = { kind: 'static', rows: scripts, matches: matchesScriptList, supports, loading, error, onRetry };
+
+  // Bulk Change category and Delete: without either, the rows take no ticks.
+  const { can } = usePermissions();
+  const mayBulk = can('scripts', 'write') || can('scripts', 'delete');
 
   const { actions, element } = useScriptListActions({
     scripts,
@@ -164,17 +191,9 @@ export default function ScriptList({
         exportValue: (s) => s.name,
         cell: (s) => (
           <div className="min-w-0 max-w-[280px]">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onEdit?.(s)}
-                className="truncate text-left text-sm font-medium hover:underline"
-                title={s.name}
-                data-testid={`script-name-${s.id}`}
-              >
-                {s.name}
-              </button>
-              {(s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined) && (
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <EntityLink kind="script" id={s.id} name={s.name} className="text-sm font-medium" testId={`script-name-${s.id}`} />
+              {oneOrg && hasOwner(s) && (
                 <ScopeBadge
                   orgId={s.orgId ?? null}
                   partnerId={s.partnerId ?? null}
@@ -189,6 +208,24 @@ export default function ScriptList({
               </p>
             )}
           </div>
+        ),
+      },
+      {
+        // Locked: in this view the name no longer says whose script it is.
+        id: 'organization',
+        label: t('common:labels.organization'),
+        sortKey: 'organization',
+        locked: true,
+        card: 'field',
+        available: ({ scope }) => scope === 'all',
+        exportValue: ownerName,
+        cell: (s) => hasOwner(s) && (
+          <ScopeBadge
+            orgId={s.orgId ?? null}
+            partnerId={s.partnerId ?? null}
+            isSystem={s.isSystem ?? false}
+            orgName={organizations.find((o) => o.id === s.orgId)?.name}
+          />
         ),
       },
       {
@@ -277,7 +314,13 @@ export default function ScriptList({
         sortKey: 'lastRun',
         card: 'field',
         exportValue: (s) => s.lastRunAt ?? null,
-        cell: (s) => <span className="text-sm text-muted-foreground">{formatLastRun(s.lastRunAt, t, timezone)}</span>,
+        cell: (s) => (
+          <span className="text-sm text-muted-foreground">
+            {s.lastRunAt
+              ? <a href={scriptExecutionsHref(s.id)} className={ENTITY_LINK_CLASS} data-testid={`script-last-run-${s.id}`}>{formatLastRun(s.lastRunAt, t, timezone)}</a>
+              : formatLastRun(null, t)}
+          </span>
+        ),
       },
       {
         id: 'status',
@@ -296,7 +339,7 @@ export default function ScriptList({
       },
     ],
     // `t` changes with the language, so the labels are rebuilt then.
-    [t, onEdit, organizations, timezone],
+    [t, organizations, ownerName, oneOrg, timezone],
   );
 
   const isSelectable = useCallback(
@@ -311,12 +354,14 @@ export default function ScriptList({
       <ObjectList<Script, unknown>
         listId="scripts"
         label={t('scriptsPage.title')}
+        object={t('common:stateParts.objects.scripts')}
         columns={columns}
         defaultColumns={DEFAULT_COLUMNS}
         source={source}
         getRowId={(s) => s.id}
         getRowLabel={(s) => s.name}
         isSelectable={isSelectable}
+        rowSelection={mayBulk}
         actions={actions}
         legacyFilterKeys={SCRIPT_LEGACY_KEYS}
         toolbar={(state) => (

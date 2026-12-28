@@ -15,6 +15,7 @@ export function useCreatePolicyTitleAction(ctx: SoftwareTitleActionContext): {
       {
         id: 'createPolicy',
         label: t('software.softwareInventory.createPolicy'),
+        permission: 'devices:write',
         appliesTo: () => true,
         surfaces: ['row'],
         run: async (targets) => {

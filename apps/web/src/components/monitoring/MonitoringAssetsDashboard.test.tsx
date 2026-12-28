@@ -51,6 +51,7 @@ function wire(assets: unknown[] = [baseAsset]) {
 const writes = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method);
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/monitoring#assets');
   fetchMock.mockReset();
   navigateMock.mockReset();
 });
@@ -71,7 +72,7 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
       render(<MonitoringAssetsDashboard />);
 
       const cell = await (await row()).findByTestId('monitoring-asset-reachability-asset-1');
-      expect(cell.textContent).toMatch(/Responding · SNMP \d+m ago/);
+      expect(cell.textContent).toMatch(/Responding · SNMP \d+ ?m\w*\.? ago/);
       expect((await row()).queryByText('Online')).not.toBeInTheDocument();
       expect(cell.textContent).not.toBe('Online');
       expect(cell.textContent).not.toMatch(/\bOnline\b/);
@@ -105,7 +106,7 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
       render(<MonitoringAssetsDashboard />);
 
       const cell = await (await row()).findByTestId('monitoring-asset-collection-asset-1');
-      expect(cell.textContent).toMatch(/Last polled \d+m ago/);
+      expect(cell.textContent).toMatch(/Last polled \d+ ?m\w*\.? ago/);
       expect((await screen.findByTestId(surface)).textContent?.match(/Last polled/g)).toHaveLength(1);
     });
 
@@ -230,14 +231,104 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
 
 });
 
-describe('MonitoringAssetsDashboard — showAllInitially (#11824)', () => {
-  it('lists unmonitored assets from the first read, so a just-added asset is visible', async () => {
-    wire();
-    render(<MonitoringAssetsDashboard showAllInitially />);
+describe('MonitoringAssetsDashboard — tiles, filters and the address', () => {
+  const snmp = (over: object) => ({ ...baseAsset.snmp, ...over });
+  const FLEET = [
+    { ...baseAsset, id: 'ok', hostname: 'core-switch' },
+    { ...baseAsset, id: 'cut', hostname: 'edge-router', assetType: 'router', snmp: snmp({ lastStatus: 'warning' }) },
+    { ...baseAsset, id: 'tpl', hostname: 'lab-printer', assetType: 'printer', snmp: snmp({ lastStatus: 'no_template', lastPolled: null }) },
+    { ...baseAsset, id: 'agent', hostname: 'branch-ap', assetType: 'access_point', snmp: snmp({ lastStatus: 'no_agent_in_site', lastPolled: null }) },
+    { ...baseAsset, id: 'off', hostname: 'old-nas', assetType: 'nas', monitoring: { configured: true, active: false }, snmp: snmp({ isActive: false, lastStatus: 'offline' }) },
+  ];
+  const rows = async () => {
+    const table = within(await screen.findByTestId('responsive-table-desktop'));
+    return table.queryAllByTestId(/^monitoring-asset-reachability-/).map((el) => el.dataset.testid!.replace('monitoring-asset-reachability-', ''));
+  };
+  const tile = (id: string) => screen.getByTestId(`monitoring-tile-${id}`);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  it('counts every asset whose SNMP polling fails, also one that is not polled at all', async () => {
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    expect(await rows()).toHaveLength(5);
+    // A warning, no template, and no agent in the site; the paused one does not count.
+    expect(tile('attention')).toHaveTextContent('3');
+    expect(within(screen.getByTestId('responsive-table-desktop')).getByTestId('monitoring-asset-collection-agent')).toHaveTextContent('No agent in the site');
+  });
+
+  it.each([
+    ['configured', ['ok', 'cut', 'tpl', 'agent', 'off']],
+    ['active', ['ok', 'cut', 'tpl', 'agent']],
+    ['paused', ['off']],
+    ['attention', ['cut', 'tpl', 'agent']],
+  ])('the %s tile lists the assets it counts, and a second press all of them', async (id, expected) => {
+    window.location.hash = '#assets&q=nothing-like-it';
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    await screen.findByTestId('monitoring-assets-summary');
+    expect(tile(id)).toHaveTextContent(String(expected.length));
+    fireEvent.click(tile(id));
+    expect(await rows()).toEqual(expected);
+    expect(tile(id)).toHaveAttribute('aria-pressed', 'true');
+    expect(window.location.hash).toBe(`#assets&state=${id}`);
+    fireEvent.click(tile(id));
+    expect(await rows()).toHaveLength(5);
+    expect(window.location.hash).toBe('#assets');
+  });
+
+  it('calls an asset failing when its polls brought nothing yet, and partial when they once did', async () => {
+    wire([{ ...baseAsset, id: 'never', snmp: snmp({ lastStatus: 'warning', lastPolled: null }) }, { ...baseAsset, id: 'once', snmp: snmp({ lastStatus: 'warning' }) }]);
+    render(<MonitoringAssetsDashboard />);
+    expect(await rows()).toHaveLength(2);
+    const collection = (id: string) => within(screen.getByTestId('responsive-table-desktop')).getByTestId(`monitoring-asset-collection-${id}`);
+    expect(collection('never')).toHaveTextContent('Failing');
+    expect(collection('once')).toHaveTextContent('Partial');
+  });
+
+  it('the last tile says that it counts without the filters', async () => {
+    window.location.hash = '#assets&q=edge';
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    expect(await rows()).toEqual(['cut']);
+    expect(tile('all')).toHaveTextContent('Without filters');
+    expect(tile('all')).toHaveTextContent('5');
+    fireEvent.click(tile('all'));
+    expect(await rows()).toHaveLength(5);
+  });
+
+  it('is searched by name and address, and narrowed by type', async () => {
+    wire([...FLEET, { ...baseAsset, id: 'ip', hostname: null, ipAddress: '192.168.7.9' }]);
+    render(<MonitoringAssetsDashboard />);
+    const box = await screen.findByRole('textbox', { name: 'Search name or IP address' });
+    fireEvent.change(box, { target: { value: '192.168.7' } });
+    fireEvent.blur(box); // Leaving the box sends the search at once.
+    expect(await rows()).toEqual(['ip']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: 'printer' } });
+    const table = within(screen.getByTestId('responsive-table-desktop'));
+    expect(table.getByTestId('monitoring-assets-no-match')).toBeInTheDocument();
+    fireEvent.click(table.getByTestId('monitoring-assets-no-match-clear-filters'));
+    expect(await rows()).toHaveLength(6);
+  });
+
+  it('keeps the filters and "all discovered assets" over a reload', async () => {
+    wire(FLEET);
+    const { unmount } = render(<MonitoringAssetsDashboard />);
+    await rows();
+    fireEvent.click(screen.getByRole('button', { name: 'Showing monitored assets' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: 'router' } });
+    unmount();
+    fetchMock.mockClear();
+    render(<MonitoringAssetsDashboard />);
+    expect(await rows()).toEqual(['cut']);
     const reads = fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.startsWith('/monitoring/assets'));
+    expect(reads).toHaveLength(1);
     expect(reads[0]).toContain('includeUnconfigured=true');
+  });
+
+  it.each([[90, '1m 30s'], [5400, '1h 30m'], [300, '5m'], [45, '45s'], [86400, '24h']])('says an interval of %i seconds whole', async (pollingInterval, text) => {
+    wire([{ ...baseAsset, snmp: snmp({ pollingInterval }) }]);
+    render(<MonitoringAssetsDashboard />);
+    await rows();
+    expect(screen.getAllByText(new RegExp(`every ${text}$`)).length).toBeGreaterThan(0);
   });
 });
 

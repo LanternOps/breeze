@@ -99,6 +99,7 @@
       "thirdParty": "Terze parti",
       "critical": "Critiche",
       "lastActivity": "Ultima attività",
+      "lastInstalled": "Ultima installazione patch",
       "reboot": "Riavvio"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "{{count}}g fa"
     },
     "activity": {
+      "never": "Mai",
+      "neverHint": "Nessuna installazione di patch con data registrata",
       "noActivity": "Nessuna attività registrata",
       "installed": "Installata {{time}}",
       "scanned": "Scansionata {{time}}",
@@ -437,7 +440,6 @@
       "scanning": "Scansione...",
       "newRing": "Nuovo anello",
       "scan": "Scansiona",
-      "close": "Chiudi",
       "saving": "Salvataggio...",
       "creating": "Creazione...",
       "saveChanges": "Salva modifiche",
@@ -520,6 +522,7 @@
     "empty": "Nessun job di patch ancora. I job creati da criteri, anelli di aggiornamento o da Breeze AI appariranno qui.",
     "columns": {
       "name": "Job",
+      "organization": "Organizzazione",
       "status": "Stato",
       "devices": "Dispositivi",
       "createdBy": "Creato da",
@@ -537,6 +540,7 @@
     "devicesSummary": "{{completed}}/{{total}} completati",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completati, {{failed}} non riusciti",
     "createdBySystem": "Sistema",
+    "unknownOrganization": "Organizzazione sconosciuta",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Precedente",
@@ -734,7 +738,6 @@
       "deferral": "Rinvio",
       "deadline": "Scadenza",
       "devices": "Dispositivi",
-      "compliance": "Conformità",
       "updated": "Aggiornato",
       "actions": "Azioni",
       "autoApprove": "Approvazione automatica",

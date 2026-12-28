@@ -99,6 +99,7 @@
       "thirdParty": "Tercero",
       "critical": "Crítico",
       "lastActivity": "Última actividad",
+      "lastInstalled": "Última instalación de parches",
       "reboot": "Reiniciar"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "hace {{count}}d"
     },
     "activity": {
+      "never": "Nunca",
+      "neverHint": "No hay ninguna instalación de parches con fecha registrada",
       "noActivity": "Ninguna actividad registrada",
       "installed": "Instalado {{time}}",
       "scanned": "Escaneado {{time}}",
@@ -437,7 +440,6 @@
       "scanning": "Analizando...",
       "newRing": "Nuevo anillo",
       "scan": "Escanear",
-      "close": "Cerrar",
       "saving": "Guardando...",
       "creating": "Creando...",
       "saveChanges": "Guardar cambios",
@@ -520,6 +522,7 @@
     "empty": "Aún no hay trabajos de parches. Los trabajos creados por políticas, anillos de actualización o Breeze AI aparecerán aquí.",
     "columns": {
       "name": "Trabajo",
+      "organization": "Organización",
       "status": "Estado",
       "devices": "Dispositivos",
       "createdBy": "Creado por",
@@ -537,6 +540,7 @@
     "devicesSummary": "{{completed}}/{{total}} completados",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completados, {{failed}} fallidos",
     "createdBySystem": "Sistema",
+    "unknownOrganization": "Organización desconocida",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Anterior",
@@ -734,7 +738,6 @@
       "deferral": "Aplazamiento",
       "deadline": "Fecha límite",
       "devices": "Dispositivos",
-      "compliance": "Cumplimiento",
       "updated": "Actualizado",
       "actions": "Acciones",
       "autoApprove": "Aprobación automática",

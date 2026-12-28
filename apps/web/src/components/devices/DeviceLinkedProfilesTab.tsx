@@ -47,6 +47,7 @@ export default function DeviceLinkedProfilesTab({
   // Dissolving the group is destructive and irreversible from this panel, so it
   // gets the same confirm step as every other destructive device flow (#2429).
   const [confirmDissolve, setConfirmDissolve] = useState(false);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
   // #13493: picker for adding a guest VM / boot profile to this group.
   const [addOpen, setAddOpen] = useState(false);
 
@@ -83,6 +84,7 @@ export default function DeviceLinkedProfilesTab({
 
   const group = data?.group ?? null;
   const isVmHost = group?.kind === 'vm_host';
+  const isHost = isVmHost && data?.members.find((m) => m.deviceId === deviceId)?.role === 'host';
   // vm_host (#2308): host first, then guests, preserving API order within each.
   const members = useMemo(() => orderedMembers(data?.members ?? [], group?.kind), [data, group?.kind]);
   // The shared list's rows: the same members, in the same order.
@@ -141,6 +143,7 @@ export default function DeviceLinkedProfilesTab({
       handleActionError(err, t("recordWords.linked.unlinkFailed"));
     } finally {
       setBusy(false);
+      setConfirmUnlink(false);
     }
   };
 
@@ -249,7 +252,7 @@ export default function DeviceLinkedProfilesTab({
           </h3>
           <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
             {isVmHost
-              ? `${members.filter((m) => m.role === "guest").length} guests`
+              ? t("deviceLinkedProfilesTab.guests", { count: members.filter((m) => m.role === "guest").length })
               : `${members.length} ${t("deviceLinkedProfilesTab.profiles")}`}
           </span>
         </div>
@@ -274,13 +277,8 @@ export default function DeviceLinkedProfilesTab({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void unlinkThisDevice()}
+            onClick={() => setConfirmUnlink(true)}
             data-testid="linked-profiles-unlink-self"
-            title={
-              isVmHost && members.find((m) => m.deviceId === deviceId)?.role === 'host'
-                ? 'This device is the host — unlinking it removes the whole group (guests are unlinked too).'
-                : undefined
-            }
             className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
           >
             <Link2Off className="h-3.5 w-3.5" />
@@ -307,6 +305,29 @@ export default function DeviceLinkedProfilesTab({
           busy={busy}
           onConfirm={(ids) => void addMembers(ids)}
           onClose={() => setAddOpen(false)}
+        />
+      )}
+
+      {confirmUnlink && (
+        <ConfirmDialog
+          open
+          onClose={() => {
+            if (!busy) setConfirmUnlink(false);
+          }}
+          onConfirm={() => void unlinkThisDevice()}
+          title={t("deviceLinkedProfilesTab.confirmUnlink.title")}
+          // The server keeps no group without its host, or with one device left.
+          message={
+            isHost
+              ? t("deviceLinkedProfilesTab.confirmUnlink.host", { count: members.length - 1 })
+              : members.length <= 2
+                ? t("deviceLinkedProfilesTab.confirmUnlink.last")
+                : t("deviceLinkedProfilesTab.confirmUnlink.message", { count: members.length - 1 })
+          }
+          confirmLabel={t("deviceLinkedProfilesTab.confirmUnlink.confirm")}
+          variant={isHost || members.length <= 2 ? "destructive" : "warning"}
+          confirmTestId="linked-profiles-unlink-confirm"
+          isLoading={busy}
         />
       )}
 

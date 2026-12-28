@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { EntityLink } from '../shared/EntityLink';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -133,6 +134,9 @@ function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: 
                     : ep.responseOutcome
                   : '—'}
               </span>
+              {ep.alertId
+                ? <EntityLink kind="alert" id={ep.alertId} name={t('activity.episodes.openAlert')} />
+                : <span>{t('activity.episodes.noAlert')}</span>}
             </li>
           ))}
         </ul>

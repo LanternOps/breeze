@@ -5,7 +5,7 @@ import { MONITOR_BULK_MAX } from '@breeze/shared';
 import { useMonitorListActions, type MonitorRow } from './monitorListActions';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -27,13 +27,13 @@ describe('useMonitorListActions (#7947 W7b)', () => {
     fetchMock.mockResolvedValue({ ok: true, status: 204, json: vi.fn().mockResolvedValue({}) } as unknown as Response);
   });
 
-  it('gates every action on alerts:write, caps it, and keeps Delete the only row action', () => {
+  it('gates every action on alerts:write, caps it, and offers Attach and Delete on a row', () => {
     const { hook } = setup();
     for (const a of hook.result.current.actions) {
       expect(a.permission).toBe('alerts:write');
-      expect(a.maxTargets).toBe(MONITOR_BULK_MAX);
+      if (a.surfaces.includes('bulk')) expect(a.maxTargets).toBe(MONITOR_BULK_MAX);
     }
-    expect(hook.result.current.actions.filter((a) => a.surfaces.includes('row')).map((a) => a.id)).toEqual(['delete']);
+    expect(hook.result.current.actions.filter((a) => a.surfaces.includes('row')).map((a) => a.id)).toEqual(['attach', 'delete']);
   });
 
   it('deletes a single target through the row route, naming it in the confirmation', async () => {

@@ -12,7 +12,10 @@ import { useHashState } from "@/lib/useHashState";
 import { usePermissions } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { PageHeader } from "../shared/PageHeader";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { EmptyState } from "../shared/EmptyState";
+import HashLink from "../shared/HashLink";
+import ReadFailed from "../shared/ReadFailed";
 import { ErrorState } from "../shared/states/ErrorState";
 import { LoadingState } from "../shared/states/LoadingState";
 import { StateRegion } from "../shared/states/StateRegion";
@@ -20,6 +23,7 @@ import { exportReport, getBrowserTimezone } from "../reports/reportExport";
 import FleetDesignViewer from "./FleetDesignViewer";
 import DriftPanel from "./DriftPanel";
 import ApplyDrawer from "./ApplyDrawer";
+import { DesignProblemList } from "./designItems";
 import { useDesignSelection } from "./useDesignSelection";
 import {
   enableDesigner,
@@ -70,8 +74,13 @@ function startSkipLabel(t: (key: string, opts?: Record<string, unknown>) => stri
     : t("page.startSkipped.generic", { reason });
 }
 
+/** `#<reportRunId>&orgId=<id>`; links from before the organization was named hold the id alone. */
 function parseRunIdHash(hash: string): string | undefined {
-  return hash.length > 0 ? hash : undefined;
+  return hash.split("&")[0] || undefined;
+}
+
+function designHash(reportRunId: string, orgId: string | null): string {
+  return orgId ? `${reportRunId}&orgId=${encodeURIComponent(orgId)}` : reportRunId;
 }
 
 /** Statuses from `GET /ai/agents/runs/:runId` that mean the design run will
@@ -97,7 +106,7 @@ export default function FleetDesignPage() {
 
   // Kept with the organization it was read for, so another one's designs are
   // never drawn under the organization now chosen.
-  const [list, setList] = useState<{ orgId: string; items: FleetDesignListItem[] } | null>(null);
+  const [list, setList] = useState<{ orgId: string; items: FleetDesignListItem[]; truncated: boolean } | null>(null);
   const items = list && list.orgId === selectedOrgId ? list.items : null;
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string>();
@@ -107,13 +116,19 @@ export default function FleetDesignPage() {
   const selectedOrgRef = useRef(selectedOrgId);
   selectedOrgRef.current = selectedOrgId;
 
-  const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
-  const [siteId, setSiteId] = useState("");
+  // Kept with its organization for the same reason; `null` rows = the read failed.
+  const [siteRead, setSiteRead] = useState<{ orgId: string; rows: Array<{ id: string; name: string }> | null } | null>(null);
+  const currentSites = siteRead && siteRead.orgId === selectedOrgId ? siteRead : null;
+  const sites = currentSites?.rows ?? [];
+  const [chosenSiteId, setSiteId] = useState("");
+  const siteId = sites.some((s) => s.id === chosenSiteId) ? chosenSiteId : "";
   const [starting, setStarting] = useState(false);
   const [startSkipReason, setStartSkipReason] = useState<string>();
   // The agent-run id a just-started design run is polling under. Set from the
   // 202 body and cleared once the run reaches a terminal status.
   const [runningRunId, setRunningRunId] = useState<string | null>(null);
+  /** The started run that ended without a design. */
+  const [failedRunId, setFailedRunId] = useState<string | null>(null);
   // #6214: whether a designer agent is there to run at all. Loaded up front
   // so the page says "Enable Fleet Designer" BEFORE the first click dead-ends
   // on a skip reason, and again after every enable / declined start.
@@ -136,6 +151,7 @@ export default function FleetDesignPage() {
   const [filing, setFiling] = useState(false);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [confirmRollback, setConfirmRollback] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
   const [rollbackResult, setRollbackResult] = useState<FleetDesignRollbackResult | null>(null);
 
@@ -153,7 +169,7 @@ export default function FleetDesignPage() {
     try {
       const read = await listDesigns(selectedOrgId);
       // A late answer belongs to another organization or an older read.
-      if (seq === listSeq.current) setList({ orgId: selectedOrgId, items: read });
+      if (seq === listSeq.current) setList({ orgId: selectedOrgId, ...read });
     } catch {
       if (seq === listSeq.current) setListError(stableT("page.loadError"));
     } finally {
@@ -204,6 +220,7 @@ export default function FleetDesignPage() {
           if (status && TERMINAL_DESIGN_RUN_STATUSES.has(status)) {
             if (!stopped) {
               setRunningRunId(null);
+              if (status !== "completed") setFailedRunId(runningRunId);
               void loadList();
             }
             return;
@@ -246,41 +263,62 @@ export default function FleetDesignPage() {
     }
   };
 
-  // Best-effort site list for the optional scope selector — a failure here
-  // just means "no site scoping offered", not a page error.
-  useEffect(() => {
-    if (!selectedOrgId) {
-      setSites([]);
-      return;
+  // The optional scope selector. A failure is said beside it, not as a page
+  // error: a design of all sites can still be started.
+  const loadSites = useCallback(async () => {
+    if (!selectedOrgId) return;
+    let rows: Array<{ id: string; name: string }> | null = null;
+    try {
+      const read = await fetchAllSites<{ id: string; name: string }>(`/orgs/sites?organizationId=${encodeURIComponent(selectedOrgId)}`);
+      rows = read.map((s) => ({ id: s.id, name: s.name }));
+    } catch {
+      // `null` rows, see above.
     }
-    let cancelled = false;
-    setSites([]);
-    setSiteId("");
-    fetchAllSites<{ id: string; name: string }>(`/orgs/sites?organizationId=${encodeURIComponent(selectedOrgId)}`)
-      .then((rows) => {
-        if (!cancelled) setSites(rows.map((s) => ({ id: s.id, name: s.name })));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    if (selectedOrgRef.current === selectedOrgId) setSiteRead({ orgId: selectedOrgId, rows });
   }, [selectedOrgId]);
 
+  useEffect(() => {
+    setSiteId("");
+    void loadSites();
+  }, [loadSites]);
+
+  const orgShownRef = useRef(selectedOrgId);
+  /** Move the page to the organization of the open design, which stays open. */
+  const showOrgOfDesign = (orgId: string) => {
+    if (!orgId || selectedOrgRef.current === orgId) return;
+    orgShownRef.current = orgId;
+    setRunningRunId(null);
+    setFailedRunId(null);
+    setStartSkipReason(undefined);
+    setSelectedOrgId(orgId);
+  };
+
   const detailSeq = useRef(0);
+  /** The design on the screen, or null. */
+  const detailShownRef = useRef<string | null>(null);
   const loadDetail = useCallback(
     async (reportRunId: string) => {
       const seq = ++detailSeq.current;
       setDetailLoading(true);
       setDetailError(undefined);
-      setRollbackResult(null);
       selection.clear();
       try {
         const [d, l] = await Promise.all([getDesign(reportRunId), listApplied(reportRunId)]);
         if (seq !== detailSeq.current) return;
         setDetail(d);
         setLedger(l);
+        detailShownRef.current = reportRunId;
+        // The design decides: a link can open one of another organization.
+        showOrgOfDesign(d.orgId);
       } catch {
         if (seq !== detailSeq.current) return;
+        // Read again (after an apply or a rollback, say), the design stays, and with
+        // it what that action left undone.
+        if (detailShownRef.current === reportRunId) {
+          setDetailError(t("page.detailStale"));
+          return;
+        }
+        detailShownRef.current = null;
         setDetail(null);
         setLedger([]);
         setDetailError(t("page.detailLoadError"));
@@ -296,32 +334,45 @@ export default function FleetDesignPage() {
 
   // Another organization is chosen: the open design and the run being watched
   // are the previous one's.
-  const orgShownRef = useRef(selectedOrgId);
   useEffect(() => {
     const previous = orgShownRef.current;
     orgShownRef.current = selectedOrgId;
     if (!previous || previous === selectedOrgId) return;
     setRunningRunId(null);
+    setFailedRunId(null);
     setStartSkipReason(undefined);
     setDrawerOpen(false);
+    setConfirmRollback(false);
     setSelectedRunId(undefined);
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
   }, [selectedOrgId, setSelectedRunId]);
 
+  // A link names its organization: move there without waiting for the design.
   useEffect(() => {
+    if (!selectedRunId) return;
+    const linked = new URLSearchParams(window.location.hash.split("&").slice(1).join("&")).get("orgId");
+    if (linked && organizations.some((org) => org.id === linked)) showOrgOfDesign(linked);
+  }, [selectedRunId, organizations]);
+
+  useEffect(() => {
+    setConfirmRollback(false);
+    // Not in loadDetail: the page reads the design again right after a rollback,
+    // and what that rollback refused must stay readable.
+    setRollbackResult(null);
     if (selectedRunId) {
       void loadDetail(selectedRunId);
     } else {
       detailSeq.current += 1; // drop an answer still on its way
       setDetailLoading(false);
       setDetailError(undefined);
+      detailShownRef.current = null;
       setDetail(null);
       setLedger([]);
     }
   }, [selectedRunId]);
 
   const selectRun = (reportRunId: string) => {
-    window.location.hash = reportRunId;
+    window.location.hash = designHash(reportRunId, selectedOrgId);
     setSelectedRunId(reportRunId);
   };
 
@@ -329,6 +380,7 @@ export default function FleetDesignPage() {
     if (!selectedOrgId) return;
     setStarting(true);
     setStartSkipReason(undefined);
+    setFailedRunId(null);
     try {
       const data = await runAction<{ runId?: string }>({
         request: () => startDesignRun(selectedOrgId, siteId || undefined),
@@ -368,6 +420,8 @@ export default function FleetDesignPage() {
         successMessage: (d) => t("result.rollbackDone", { count: d.rolledBack.length }),
         parseSuccess: (d) => d as FleetDesignRollbackResult,
       });
+      // The Applied column of the list counts what is left of the design.
+      if (selectedOrgRef.current === selectedOrgId) void loadList();
       if (!isStillOpen(selectedRunId)) return;
       setRollbackResult(data);
       void loadDetail(selectedRunId);
@@ -375,6 +429,7 @@ export default function FleetDesignPage() {
       // Already toasted by runAction.
     } finally {
       setRollingBack(false);
+      setConfirmRollback(false);
     }
   };
 
@@ -423,8 +478,10 @@ export default function FleetDesignPage() {
   // The apply preview carries no confidence field of its own (#D8) — the
   // drawer reads it from the same report data FleetDesignViewer does.
   const functionConfidence: Record<string, number> = {};
+  const functionLabels: Record<string, string> = {};
   for (const f of [...(outcome?.sections.functions ?? []), ...(outcome?.sections.unsure.lowConfidenceFunctions ?? [])]) {
     functionConfidence[f.functionKey] = f.confidence;
+    if (f.label) functionLabels[f.functionKey] = f.label;
   }
 
   return (
@@ -460,6 +517,14 @@ export default function FleetDesignPage() {
             ))}
           </select>
         </div>
+        {currentSites && currentSites.rows === null && (
+          <ReadFailed
+            message={t("page.sitesLoadError")}
+            onRetry={loadSites}
+            testId="fleet-design-sites-error"
+            retryTestId="fleet-design-sites-retry"
+          />
+        )}
         {sites.length > 0 && (
           <div>
             <label className="text-xs font-medium text-muted-foreground" htmlFor="fleet-design-site-select">
@@ -506,6 +571,14 @@ export default function FleetDesignPage() {
             {t("page.running")}
           </p>
         )}
+        {failedRunId && (
+          <p className="w-full text-xs text-destructive" data-testid="fleet-design-run-failed" role="alert">
+            {t("page.runFailed")}{" "}
+            <a href={`/ai-agents/runs/${encodeURIComponent(failedRunId)}`} className="font-medium underline hover:text-foreground">
+              {t("page.openRun")}
+            </a>
+          </p>
+        )}
       </div>
 
       {setup && setup.status !== "ready" && (
@@ -548,6 +621,12 @@ export default function FleetDesignPage() {
       {!listLoading && items?.length === 0 && !listError && <EmptyState title={t("page.empty")} />}
 
       {items && items.length > 0 && (
+        <>
+        {list?.truncated && (
+          <p className="text-sm text-muted-foreground" data-testid="fleet-design-list-truncated">
+            {t("page.newestOnly", { count: items.length })}
+          </p>
+        )}
         <div className="overflow-x-auto rounded-lg border bg-card">
           <table className="w-full text-sm" data-testid="fleet-design-list">
             <thead>
@@ -570,26 +649,49 @@ export default function FleetDesignPage() {
                     item.reportRunId === selectedRunId ? "bg-muted/40" : ""
                   }`}
                 >
-                  <td className="px-4 py-2">{item.generatedAt ? formatDateTime(item.generatedAt) : "—"}</td>
+                  <td className="px-4 py-2">
+                    {/* The row's keyboard stop, and what a middle click opens. */}
+                    <HashLink
+                      hash={designHash(item.reportRunId, selectedOrgId)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="rounded-sm underline decoration-border underline-offset-4 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {item.generatedAt ? formatDateTime(item.generatedAt) : t("page.openDesign")}
+                    </HashLink>
+                  </td>
                   <td className="px-4 py-2">{item.functionCount}</td>
                   <td className="px-4 py-2">{item.watchCount}</td>
                   <td className="px-4 py-2">{item.ruleCount}</td>
-                  <td className="px-4 py-2">
-                    {item.reportRunId === selectedRunId ? ledger.filter((i) => i.status === "applied").length : "—"}
+                  <td className="px-4 py-2" data-testid={`fleet-design-applied-${item.reportRunId}`}>
+                    {/* The open design's own ledger is newer than the list. */}
+                    {item.reportRunId === selectedRunId && detail && !detailLoading ? appliedRefs.size : item.appliedCount}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        </>
       )}
       </StateRegion>
 
-      {detailLoading && <p className="text-sm text-muted-foreground">{t("page.loadingDesign")}</p>}
-      {detailError && <p className="text-sm text-destructive">{detailError}</p>}
+      <StateRegion label={t("page.title")} className="empty:hidden">
+      {detailLoading && <p className="text-sm text-muted-foreground" data-state-loading="">{t("page.loadingDesign")}</p>}
+      {detailError && selectedRunId && (
+        <ReadFailed
+          variant={outcome ? "warning" : "inline"}
+          message={detailError}
+          onRetry={() => loadDetail(selectedRunId)}
+          testId="fleet-design-detail-error"
+          retryTestId="fleet-design-detail-retry"
+        />
+      )}
+      </StateRegion>
 
       {outcome && selectedRunId && (
         <div className="space-y-4">
+          {/* While another design loads, these still show the previous one. */}
+          <fieldset disabled={detailLoading} className="m-0 min-w-0 space-y-4 border-0 p-0">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -622,7 +724,7 @@ export default function FleetDesignPage() {
             {hasAppliedRows && (
               <button
                 type="button"
-                onClick={() => void handleHeaderRollback()}
+                onClick={() => setConfirmRollback(true)}
                 disabled={rollingBack}
                 data-testid="fleet-design-header-rollback"
                 className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
@@ -639,13 +741,7 @@ export default function FleetDesignPage() {
               data-testid="fleet-design-rollback-refused"
             >
               <p>{t("result.rollbackRefused")}</p>
-              <ul className="mt-1 list-disc pl-4">
-                {rollbackResult.refused.map((r) => (
-                  <li key={r.itemRef}>
-                    {r.itemRef}: {r.reason}
-                  </li>
-                ))}
-              </ul>
+              <DesignProblemList problems={rollbackResult.refused} outcome={outcome} deviceNames={detail?.deviceNames} className="mt-1 list-disc pl-4" />
             </div>
           )}
 
@@ -655,12 +751,25 @@ export default function FleetDesignPage() {
             </p>
           )}
 
-          {drift && <DriftPanel drift={drift} />}
+          {drift && <DriftPanel drift={drift} functionLabels={functionLabels} />}
 
           <FleetDesignViewer
             outcome={outcome}
             selection={selection}
             unavailable={Array.isArray(unavailable) ? unavailable.filter((key): key is string => typeof key === "string") : []}
+            deviceNames={detail?.deviceNames}
+          />
+          </fieldset>
+
+          <ConfirmDialog
+            open={confirmRollback}
+            onClose={() => setConfirmRollback(false)}
+            onConfirm={() => void handleHeaderRollback()}
+            title={t("result.rollbackConfirmTitle")}
+            message={t("result.rollbackConfirmBody")}
+            confirmLabel={t("result.rollback")}
+            confirmTestId="fleet-design-rollback-confirm"
+            isLoading={rollingBack}
           />
 
           <ApplyDrawer
@@ -669,7 +778,10 @@ export default function FleetDesignPage() {
             reportRunId={selectedRunId}
             approvalBase={selection.toApproval()}
             functionConfidence={functionConfidence}
+            outcome={outcome}
+            deviceNames={detail?.deviceNames}
             onApplied={() => {
+              setRollbackResult(null);
               if (isStillOpen(selectedRunId)) void loadDetail(selectedRunId);
               void loadList();
             }}

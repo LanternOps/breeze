@@ -233,6 +233,83 @@ func TestNoSecondHelloUnderAnotherSession(t *testing.T) {
 	}
 }
 
+// What a look at the store has read can change before it has read the rest. Here
+// the store can write again just as the look asks for that.
+func TestNoSecondHelloWhenTheStoreChangesDuringTheLook(t *testing.T) {
+	during := func(p *intakeAgentProcess, change func()) {
+		guard := p.commandJournal.store
+		var once sync.Once
+		p.store.mu.Lock()
+		defer p.store.mu.Unlock()
+		p.store.asked = func() {
+			if !guard.mu.TryLock() {
+				return // mend asks too, and holds the lock
+			}
+			guard.mu.Unlock()
+			once.Do(change)
+		}
+	}
+	full := func(call, _ string) error {
+		if call == "Recover" {
+			return errors.New("no space left on device")
+		}
+		return nil
+	}
+
+	t.Run("it has another session", func(t *testing.T) {
+		p, api, _ := degradedAgent(t, full)
+		during(p, func() { _ = p.store.Renew() })
+		hello := api.awaitHello(t, 1)
+		if n := len(api.hellos(t, 0)); n != 1 {
+			t.Fatalf("%d hellos on the first connection", n)
+		}
+		if hello.Degraded || hello.SessionID != p.store.Identity().SessionID {
+			t.Fatalf("hello %+v on the second one", hello)
+		}
+	})
+	t.Run("it is not trusted", func(t *testing.T) {
+		p, api, _ := degradedAgent(t, func(call, _ string) error {
+			if call == "Recover" || call == "Renew" {
+				return errors.New("no space left on device")
+			}
+			return nil
+		})
+		guard := p.commandJournal.store
+		trust := func(trusted bool) { guard.mu.Lock(); defer guard.mu.Unlock(); guard.failing = !trusted }
+		changed := make(chan struct{})
+		during(p, func() { trust(false); p.store.degraded.Store(false); close(changed) })
+		<-changed
+		time.Sleep(50 * time.Millisecond)
+		if n := len(api.hellos(t, 0)); n != 1 {
+			t.Fatalf("%d hellos for a store that is not trusted", n)
+		}
+		trust(true)
+		awaitCond(t, "the second hello", func() bool { return len(api.hellos(t, 0)) == 2 })
+	})
+	t.Run("it is not trusted as the connection opens", func(t *testing.T) {
+		api := newFakeAPI(t, false, restStatus(403, `{}`))
+		api.capabilities = []string{websocket.CommandReconcileCapability}
+		p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+		p.reconciles.lookEvery = time.Hour // only the first hello asks
+		p.store.degraded.Store(true)
+		guard := p.commandJournal.store
+		changed := make(chan struct{})
+		during(p, func() {
+			guard.mu.Lock()
+			guard.failing = true
+			guard.mu.Unlock()
+			p.store.degraded.Store(false)
+			close(changed)
+		})
+		connectWS(t, p.Heartbeat, api.URL)
+		<-changed
+		time.Sleep(50 * time.Millisecond)
+		if n := len(api.hellos(t, 0)); n != 0 {
+			t.Fatalf("%d hellos for a store that is not trusted", n)
+		}
+	})
+}
+
 // Who waits for the store on a connection stops when that is over, also if the
 // store never recovers: an agent that reconnects often must not collect them.
 func TestWaitForTheStoreEndsWithItsConnection(t *testing.T) {

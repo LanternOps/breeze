@@ -30,7 +30,7 @@ export function FilterPreview({
   return (
     <div className="rounded-lg border bg-card p-4">
       <StateRegion label={t('filters.preview.title')}>
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
           <Monitor className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm font-medium">{t('filters.preview.title')}</span>

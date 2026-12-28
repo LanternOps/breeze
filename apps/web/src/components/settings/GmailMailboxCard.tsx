@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
@@ -127,11 +128,14 @@ function parseMailboxConnection(value: unknown): GmailMailboxConnectionDTO | nul
 function GmailHandlingRow({
   connection,
   canAdminMailbox,
+  blockedReasonId,
   busy,
   onSave,
 }: {
   connection: GmailMailboxConnectionDTO;
   canAdminMailbox: boolean;
+  /** The id of the text that says why this person cannot change it. Absent = they can. */
+  blockedReasonId: string | undefined;
   busy: boolean;
   onSave: (id: string, label: string | null, archive: boolean) => Promise<boolean>;
 }) {
@@ -171,7 +175,8 @@ function GmailHandlingRow({
         <button
           type="button"
           data-testid="gmail-handling-edit"
-          disabled={busy}
+          disabled={busy || blockedReasonId !== undefined}
+          aria-describedby={blockedReasonId}
           className="self-start text-sm text-primary hover:underline disabled:opacity-50"
           onClick={startEdit}
         >
@@ -211,7 +216,8 @@ function GmailHandlingRow({
             <button
               type="button"
               data-testid="gmail-handling-save"
-              disabled={busy}
+              disabled={busy || blockedReasonId !== undefined}
+              aria-describedby={blockedReasonId}
               className="rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground disabled:opacity-50"
               onClick={() => void save()}
             >
@@ -234,6 +240,9 @@ function GmailHandlingRow({
 
 function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean }) {
   const { t } = useTranslation('settings');
+  // Every route that changes a mailbox asks for partner-wide access too.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const partnerWideReason = canAdminMailbox && !canManagePartnerWide ? 'gmail-partner-wide-reason' : undefined;
   const [connections, setConnections] = useState<GmailMailboxConnectionDTO[]>([]);
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -243,14 +252,17 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   const [address, setAddress] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
+  // The mailbox the question is about, also when the list is read again.
+  const [disconnecting, setDisconnecting] = useState<GmailMailboxConnectionDTO | null>(null);
   useUnsavedForm(address.trim() !== '' || displayName.trim() !== '');
 
   const onUnauthorized = useCallback(() => {
     navigateTo(loginPathWithNext());
   }, []);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  // `quiet` keeps the list on screen, and with it what is typed in a row.
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setLoadError(false);
     try {
       const res = await fetchWithAuth('/tickets/mailbox/connections');
@@ -365,7 +377,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           successMessage: t('gmailMailbox.disconnected'),
           onUnauthorized,
         });
-        await refresh();
+        setDisconnecting(null);
+        await refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.disconnectFailed'));
       } finally {
@@ -411,6 +424,11 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
         {t('gmailMailbox.description')}
       </p>
 
+      {partnerWideReason ? (
+        <p id={partnerWideReason} className="mt-4 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="gmail-partner-wide-needed">
+          {t('gmailMailbox.changeNeedsPartnerWide')}
+        </p>
+      ) : null}
       {loading ? (
         <p className="mt-4 text-sm text-muted-foreground">{t('common:states.loading')}</p>
       ) : loadError ? (
@@ -456,6 +474,7 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
               <GmailHandlingRow
                 connection={c}
                 canAdminMailbox={canAdminMailbox}
+                blockedReasonId={partnerWideReason}
                 busy={busy}
                 onSave={saveHandling}
               />
@@ -465,7 +484,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
                     <button
                       type="button"
                       data-testid="gmail-reconnect"
-                      disabled={busy}
+                      disabled={busy || !canManagePartnerWide}
+                      aria-describedby={partnerWideReason}
                       className="text-sm text-primary hover:underline disabled:opacity-50"
                       onClick={() => handleReconnect(c)}
                     >
@@ -475,9 +495,10 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
                   <button
                     type="button"
                     data-testid="gmail-disconnect"
-                    disabled={busy}
+                    disabled={busy || !canManagePartnerWide}
+                    aria-describedby={partnerWideReason}
                     className="text-sm text-destructive hover:underline disabled:opacity-50"
-                    onClick={() => handleDisconnect(c.id)}
+                    onClick={() => setDisconnecting(c)}
                   >
                     {t('gmailMailbox.disconnect')}
                   </button>
@@ -504,8 +525,9 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           <select
             id="gmail-org"
             data-testid="gmail-org"
-            className="rounded border p-2 text-sm"
-            disabled={orgsLoadError}
+            className="rounded border p-2 text-sm disabled:opacity-50"
+            disabled={orgsLoadError || !canManagePartnerWide}
+            aria-describedby={partnerWideReason}
             value={orgId}
             onChange={(e) => setOrgId(e.target.value)}
           >
@@ -521,7 +543,9 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           </label>
           <input
             id="gmail-address"
-            className="rounded border p-2 text-sm"
+            className="rounded border p-2 text-sm disabled:opacity-50"
+            disabled={!canManagePartnerWide}
+            aria-describedby={partnerWideReason}
             placeholder={t('gmailMailbox.addressPlaceholder')}
             value={address}
             onChange={(e) => setAddress(e.target.value)}
@@ -531,7 +555,9 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           </label>
           <input
             id="gmail-name"
-            className="rounded border p-2 text-sm"
+            className="rounded border p-2 text-sm disabled:opacity-50"
+            disabled={!canManagePartnerWide}
+            aria-describedby={partnerWideReason}
             placeholder={t('gmailMailbox.namePlaceholder')}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
@@ -539,7 +565,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           <button
             type="button"
             data-testid="gmail-connect"
-            disabled={busy || !orgId || !address.trim()}
+            disabled={busy || !orgId || !address.trim() || !canManagePartnerWide}
+            aria-describedby={partnerWideReason}
             onClick={handleConnect}
             className="mt-1 self-start rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
           >
@@ -547,6 +574,17 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           </button>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={disconnecting !== null}
+        onClose={() => { if (!busy) setDisconnecting(null); }}
+        onConfirm={() => { if (disconnecting) void handleDisconnect(disconnecting.id); }}
+        title={t('gmailMailbox.disconnectTitle')}
+        message={t('gmailMailbox.disconnectMessage', { address: disconnecting?.mailboxAddress })}
+        confirmLabel={t('gmailMailbox.disconnect')}
+        isLoading={busy}
+        confirmTestId="gmail-disconnect-confirm"
+        dialogTestId="gmail-disconnect-dialog"
+      />
     </section>
   );
 }

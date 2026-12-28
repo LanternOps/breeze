@@ -1,3 +1,4 @@
+import type { AccountingFoundInvoice, AccountingPushQuestionFacts } from '@breeze/shared';
 import { describe, expect, it } from 'vitest';
 import { invoicePushMessages as m } from './accountingInvoicePushMessages';
 
@@ -22,6 +23,35 @@ describe('invoice push operator messages', () => {
     expect(m.customerNotMapped('Xero')).toBe('This organization is not mapped to a Xero customer yet — confirm or create a mapping first');
     expect(m.remoteDeleted('Xero')).not.toMatch(/QuickBooks/);
     expect(m.notPushable('Xero')).toBe('Invoice must be issued and not void before it can be pushed to Xero');
+  });
+
+  // #15344: the texts for a person who has to decide.
+  const found = (over: Partial<AccountingFoundInvoice> = {}): AccountingFoundInvoice =>
+    ({ remoteId: '310', number: '1043', total: '107.01', currency: 'USD', date: '2026-12-27', role: 'candidate', canLink: true, ...over });
+  const stranger = found({ remoteId: '7', number: 'INV-1', total: '9.00', role: 'other_customer', canLink: false });
+  const q = (kind: AccountingPushQuestionFacts['kind'], ...list: AccountingFoundInvoice[]): AccountingPushQuestionFacts =>
+    ({ kind, number: 'INV-1', canCreate: kind !== 'differs' && kind !== 'several', found: list });
+
+  it('every question says what was found and that nothing was sent', () => {
+    for (const facts of [q('differs', found()), q('several', found(), found({ remoteId: '311' })), q('taken', stranger), q('other_number', found()), q('absent')]) {
+      expect(m.question('QuickBooks', facts)).toMatch(/Nothing was sent\. Open the invoice in Breeze to choose what to do\.$/);
+    }
+    expect(m.question('QuickBooks', q('differs', found({ number: 'INV-1' })))).toContain('(INV-1, 107.01 USD, 2026-12-27)');
+  });
+
+  it('a number of another customer is named as that, without the figures of their invoice', () => {
+    expect(m.question('QuickBooks', q('taken', stranger))).toContain(
+      'Invoice INV-1 in QuickBooks belongs to another customer. This invoice may be there under another number.',
+    );
+    expect(m.question('QuickBooks', q('taken', stranger, found()))).toContain('under another number (1043, 107.01 USD, 2026-12-27).');
+    expect(m.question('QuickBooks', q('taken', { ...stranger, role: 'other_invoice' }))).toContain('Invoice INV-1 in QuickBooks is another invoice.');
+  });
+
+  it('a void never asks anybody to void the invoice of another customer', () => {
+    const text = m.voidUnclear('QuickBooks', q('taken', stranger, found()));
+    expect(text).toBe('Breeze did not void anything in QuickBooks. Invoice INV-1 in QuickBooks belongs to another customer. '
+      + 'This invoice may be there under another number (1043, 107.01 USD, 2026-12-27). If it is this invoice, void it there.');
+    expect(m.voidUnclear('Xero', q('several', found(), found()))).toContain('If one of them is this invoice, void it there.');
   });
 
   it('names the remedy for each Xero W04 refusal', () => {

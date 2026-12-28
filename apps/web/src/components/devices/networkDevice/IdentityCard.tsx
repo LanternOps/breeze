@@ -10,6 +10,7 @@ import { formatDiscoveryHash } from '../../discovery/discoveryHash';
 import { usePermissions } from '../../../lib/permissions';
 import { isManualLink } from '../../discovery/networkTypes';
 import { typeConfig, type DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
+import { EntityLink } from '../../shared/EntityLink';
 import { Section, Field, UnknownValue } from './primitives';
 import { formatTimestamp } from './format';
 import { CopyButton } from './CopyButton';
@@ -116,7 +117,7 @@ export function IdentityCard({
             </dd>
           </div>
         )}
-        <Field label={t('networkDeviceDetailPage.fields.site')} value={extras.siteName || unknown} />
+        <Field label={t('networkDeviceDetailPage.fields.site')} value={extras.siteName ? <EntityLink kind="site" id={extras.siteId ?? ''} name={extras.siteName} /> : unknown} />
 
         <div className="col-span-2" data-testid="network-detail-linked">
           <dt className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.fields.linkedDevice')}</dt>

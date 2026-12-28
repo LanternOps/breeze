@@ -7,7 +7,8 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { KEPT_REASONS, PARTNER_WIDE, readImport, type CreatedContact, type ImportSource, type RemoveCreatedContactsResult } from './ticketImportApi';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
-import { ImportReadFailed, Notice, Panel, buttonDanger, buttonSecondary, formatCount, importFriendly } from './importUi';
+import { formatNumber } from '../../lib/i18n/format';
+import { ImportReadFailed, Notice, OrgName, Panel, buttonDanger, buttonSecondary, importFriendly } from './importUi';
 
 /**
  * The contacts this source created (#8313 W6; spec 2026-10-19 §5.13): listed
@@ -115,7 +116,7 @@ export default function CreatedContactsPanel({ source, nameOfOrg, runActive, onO
             {result.skipped > 0 && (
               <span className="block text-xs">
                 {KEPT_REASONS.filter((r) => (result.skippedBy[r] ?? 0) > 0)
-                  .map((r) => `${t(/* i18n-dynamic */ `contacts.kept.${r}`)}: ${formatCount(result.skippedBy[r])}`).join(' · ')}
+                  .map((r) => `${t(/* i18n-dynamic */ `contacts.kept.${r}`)}: ${formatNumber(result.skippedBy[r])}`).join(' · ')}
               </span>
             )}
             {result.stoppedBy === 'run_active' && <span className="block text-xs">{t('contacts.stoppedByRun')}</span>}
@@ -154,7 +155,7 @@ export default function CreatedContactsPanel({ source, nameOfOrg, runActive, onO
                 <tr key={c.contactId} className="border-t" data-testid={`ticket-import-contact-${c.contactId}`}>
                   <td className="px-2 py-1">{c.name ?? '—'}</td>
                   <td className="px-2 py-1 break-all">{c.email ?? '—'}</td>
-                  <td className="px-2 py-1">{nameOfOrg(c.orgId)}</td>
+                  <td className="px-2 py-1"><OrgName orgId={c.orgId} nameOf={nameOfOrg} /></td>
                   <td className="px-2 py-1 text-xs">
                     {c.keptBecause.length === 0
                       ? t('contacts.asImported')

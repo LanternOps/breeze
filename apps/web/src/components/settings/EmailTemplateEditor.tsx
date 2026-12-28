@@ -19,6 +19,8 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import RichTextEditor from '../common/RichTextEditor';
 import { useTranslation } from 'react-i18next';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForm } from './unsavedForms';
 import '@/lib/i18n';
 
 export type EmailTemplateOverride = {
@@ -216,6 +218,12 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
     applyStored(value);
   }, [templateId, value]);
 
+  // Compared as they would be stored: a field put back to its default is no edit.
+  const edited = JSON.stringify(storedFromForm(templateId, { subject, heading, buttonLabel, html }, hasCta));
+  const dirty = edited !== JSON.stringify(storedFromForm(templateId, initial, hasCta));
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: onBack });
+
   const preview = useMemo(() => previewSafeHtml(html), [html]);
 
   const persist = async (fields: EmailTemplateOverride) => {
@@ -265,7 +273,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         </h2>
         <button
           type="button"
-          onClick={onBack}
+          onClick={requestClose}
           className="text-sm text-primary hover:underline"
           data-testid="email-template-back"
         >
@@ -382,6 +390,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         confirmTestId="email-template-reset-confirm"
         dialogTestId="email-template-reset-dialog"
       />
+      {discardDialog}
     </div>
   );
 }

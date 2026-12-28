@@ -116,6 +116,7 @@ func (s *Scanner) ready(ctx context.Context) error {
 //
 // Once ctx is done it stops and returns no hosts, only the cause.
 func (s *Scanner) ScanContext(ctx context.Context) ([]DiscoveredHost, error) {
+	s.began = time.Now()
 	t, err := s.boundTargets()
 	if err != nil {
 		return nil, err
@@ -169,10 +170,14 @@ func (s *Scanner) ScanContext(ctx context.Context) ([]DiscoveredHost, error) {
 	}
 
 	if scanPorts && ctx.Err() == nil {
-		for ip, openPorts := range scanPortsWith(ctx, b, portTargets, portRanges, s.config.Timeout, s.config.Concurrency) {
+		found, missed := scanPortsWith(ctx, b, portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
+		for ip, openPorts := range found {
 			host := getOrCreateHost(hosts, ip, now)
 			host.OpenPorts = openPorts
 			host.Methods = addMethod(host.Methods, "port_scan")
+		}
+		if s.config.WebCheck {
+			s.checkWeb(ctx, hosts, portTargets, found, missed)
 		}
 	}
 
@@ -238,12 +243,19 @@ func (s *Scanner) CredentialedPassContext(ctx context.Context, hosts []Discovere
 	return sortedHosts(merged), nil
 }
 
-// fillMACs takes missing MACs from the neighbours of the bound interface.
+// fillMACs takes missing MACs from what the system knows of its neighbours; a guarded
+// scan takes only those of the bound interface.
 func (s *Scanner) fillMACs(ctx context.Context, hosts map[string]*DiscoveredHost) {
 	if ctx.Err() != nil {
 		return
 	}
-	for ip, mac := range openers.neighbors(ctx, s.config.Bind) {
+	var table map[string]string
+	if s.config.Bind == nil {
+		table = readARPCache()
+	} else {
+		table = openers.neighbors(ctx, s.config.Bind)
+	}
+	for ip, mac := range table {
 		if host, ok := hosts[ip]; ok && host.MAC == "" {
 			host.MAC = mac
 		}
@@ -273,10 +285,15 @@ func (s *Scanner) hostNamer(timeout time.Duration) func(ctx context.Context, hos
 }
 
 func (s *Scanner) classifyHost(host *DiscoveredHost) {
-	if s.config.IdentifyOS {
-		host.OSFingerprint = fingerprintOS(*host)
+	s.markScanned(host)
+	seen := *host
+	if s.config.webExtras {
+		seen = withoutWebExtras(seen)
 	}
-	host.AssetType, host.Manufacturer, host.Model = ClassifyAsset(*host)
+	if s.config.IdentifyOS {
+		host.OSFingerprint = fingerprintOS(seen)
+	}
+	host.AssetType, host.Manufacturer, host.Model = ClassifyAsset(seen)
 	host.LastSeen = time.Now()
 }
 

@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { SCRIPT_BULK_MAX, type BulkItemsResult, type ScriptBulkCode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
+import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
+import { navigateTo } from '@/lib/navigation';
 import { formatNumber } from '../../lib/i18n/format';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -127,10 +129,11 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     });
     const list: ObjectAction<Script, unknown>[] = [
       ...(onRun ? [rowAction('run', t('common:actions.run'), onRun, { primary: true, permission: 'scripts:execute' })] : []),
-      rowAction('edit', t('common:actions.edit'), onEdit),
+      rowAction('runs', t('scripts:scriptExecutionsPage.title'), (script) => void navigateTo(scriptExecutionsHref(script.id)), { permission: 'scripts:read' }),
+      rowAction('edit', t('common:actions.edit'), onEdit, { permission: 'scripts:write' }),
     ];
-    if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate));
-    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { confirm: 'destructive' }));
+    if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate, { permission: 'scripts:write' }));
+    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { permission: 'scripts:delete', confirm: 'destructive' }));
     list.push({
       id: 'changeCategory',
       label: t('scripts:scriptList.bulk.changeCategory'),

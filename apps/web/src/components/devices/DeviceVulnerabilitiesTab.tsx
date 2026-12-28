@@ -4,6 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import { useTabFilters } from './useTabFilters';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import {
   fetchDeviceSoftwareGroups,
@@ -75,6 +79,15 @@ function SeverityBadge({ severity }: { severity: string | null }) {
   );
 }
 
+/** A finding "Remediate" can act on: what the patch-ready number counts. */
+const PATCH_READY = (f: DeviceVulnFinding) => f.status === 'open' && f.patchAvailable;
+const UNSCORED = (f: DeviceVulnFinding) => !Object.hasOwn(SEVERITY_BADGES, f.severity?.toLowerCase() ?? '');
+
+/** The vulnerability's own record on the Vulnerabilities page. */
+function CveLink({ cveId }: { cveId: string }) {
+  return <a href={`/vulnerabilities#cves/${encodeURIComponent(cveId)}`} className={ENTITY_LINK_CLASS}>{cveId}</a>;
+}
+
 const ACTION_BTN = 'rounded-md border px-2 py-1 text-xs font-medium transition hover:bg-muted/60 disabled:opacity-50';
 
 type ModalState =
@@ -85,6 +98,19 @@ type ModalState =
 type DeviceVulnerabilitiesTabProps = {
   deviceId: string;
   timezone?: string;
+  /** The device is offline: an installation waits until it reports again. */
+  offline?: boolean;
+};
+
+/** What the number of a tile counts. The first tile counts all of them and takes the choice back. */
+const SHOWS: Partial<Record<keyof DeviceVulnStats, { value: string; of: (f: DeviceVulnFinding) => boolean }>> = {
+  critical: { value: 'critical', of: (f) => f.severity?.toLowerCase() === 'critical' },
+  high: { value: 'high', of: (f) => f.severity?.toLowerCase() === 'high' },
+  medium: { value: 'medium', of: (f) => f.severity?.toLowerCase() === 'medium' },
+  low: { value: 'low', of: (f) => f.severity?.toLowerCase() === 'low' },
+  unscored: { value: 'unscored', of: UNSCORED },
+  kevFindingCount: { value: 'kev', of: (f) => f.knownExploited },
+  patchReadyFindingCount: { value: 'patchReady', of: PATCH_READY },
 };
 
 const EMPTY_STATS: DeviceVulnStats = {
@@ -113,7 +139,7 @@ function groupBy<T>(items: T[], keyFn: (item: T) => string): Map<string, T[]> {
   return map;
 }
 
-export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabProps) {
+export function DeviceVulnerabilitiesTab({ deviceId, offline = false }: DeviceVulnerabilitiesTabProps) {
   const orgId = useRecordOrgId();
   const { t } = useTranslation('devices');
   const [groups, setGroups] = useState<SoftwareGroup[]>([]);
@@ -127,10 +153,17 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
   const latestLoad = useRef(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
-  const [statusFilter, setStatusFilter] = useState<string>('open');
+  const [filters, setFilters] = useTabFilters('vulnerabilities', { vulnStatus: 'open', vulnShow: '' });
+  const statusFilter = STATUS_TOTAL_LABELS[filters.vulnStatus] ? filters.vulnStatus : 'open';
+  const shows = Object.values(SHOWS).find((s) => s.value === filters.vulnShow);
+  // What the open question would install; null = nothing is asked.
+  const [asking, setAsking] = useState<{ ids: string[]; what: string; one?: string } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const { can } = usePermissions();
+  // The permissions the routes ask for: remediate, mitigate, and accept or reopen.
+  const canRemediate = can('devices', 'execute');
+  const canMitigate = can('devices', 'write');
   const canAcceptRisk = can('vulnerabilities', 'accept_risk');
 
   const question = `${deviceId}|${statusFilter}`;
@@ -166,7 +199,11 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     return () => { latestLoad.current += 1; };
   }, [load]);
 
-  const findingsByGroup = useMemo(() => groupBy(findings, (f) => f.groupKey), [findings]);
+  const findingsByGroup = useMemo(
+    () => groupBy(shows ? findings.filter(shows.of) : findings, (f) => f.groupKey),
+    [findings, shows],
+  );
+  const shownGroups = shows ? groups.filter((g) => findingsByGroup.has(g.groupKey)) : groups;
 
   const toggleExpanded = useCallback((groupKey: string) => {
     setExpanded((prev) => {
@@ -180,40 +217,27 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     });
   }, []);
 
-  const onRemediate = useCallback(async (id: string) => {
-    if (busyId) return;
-    setBusyId(id);
-    try {
-      await remediateVuln([id], orgId);
-      await loadRef.current();
-    } catch (err) {
-      handleActionError(err, t('deviceVulnerabilitiesTab.errors.scheduleRemediation'));
-    } finally {
-      setBusyId(null);
-    }
-  }, [busyId, orgId, t]);
-
   const groupPatchReadyIds = useCallback(
     (groupKey: string) =>
       (findingsByGroup.get(groupKey) ?? [])
-        .filter((f) => f.status === 'open' && f.patchAvailable)
+        .filter(PATCH_READY)
         .map((f) => f.id),
     [findingsByGroup],
   );
 
-  const onRemediateGroup = useCallback(async (groupKey: string) => {
-    const ids = groupPatchReadyIds(groupKey);
-    if (ids.length === 0 || bulkBusy) return;
+  const remediateAsked = async () => {
+    if (!asking || bulkBusy) return;
     setBulkBusy(true);
     try {
-      await remediateVuln(ids, orgId);
+      await remediateVuln(asking.ids, orgId);
       await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.scheduleRemediation'));
     } finally {
       setBulkBusy(false);
+      setAsking(null);
     }
-  }, [groupPatchReadyIds, bulkBusy, orgId, t]);
+  };
 
   const onReopen = useCallback(async (id: string) => {
     if (busyId) return;
@@ -273,16 +297,16 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
       }
       return (
         <div className="flex flex-wrap justify-end gap-2">
-          <button
+          {canRemediate && <button
             type="button"
             data-testid={`remediate-${v.id}`}
             className={ACTION_BTN}
-            disabled={busyId === v.id || !v.patchAvailable}
+            disabled={bulkBusy || !v.patchAvailable}
             title={v.patchAvailable ? undefined : t('deviceVulnerabilitiesTab.noPatchAvailable')}
-            onClick={() => void onRemediate(v.id)}
+            onClick={() => setAsking({ ids: [v.id], what: v.cveId, one: v.cveId })}
           >
             {t('deviceVulnerabilitiesTab.actions.remediate')}
-          </button>
+          </button>}
           {canAcceptRisk && (
             <button
               type="button"
@@ -294,7 +318,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
               {t('deviceVulnerabilitiesTab.actions.acceptRisk')}
             </button>
           )}
-          <button
+          {canMitigate && <button
             type="button"
             data-testid={`mitigate-${v.id}`}
             className={ACTION_BTN}
@@ -302,11 +326,11 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
             onClick={() => setModal({ kind: 'mitigate', id: v.id, cveId: v.cveId })}
           >
             {t('deviceVulnerabilitiesTab.actions.mitigate')}
-          </button>
+          </button>}
         </div>
       );
     },
-    [busyId, onRemediate, onReopen, canAcceptRisk, t],
+    [busyId, bulkBusy, onReopen, canAcceptRisk, canMitigate, canRemediate, t],
   );
 
   const isOpenFilter = statusFilter === 'open';
@@ -339,7 +363,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
             return (
               <tr key={v.id} data-testid={`vulnerability-row-${v.id}`} className="transition hover:bg-muted/40">
                 <td className="px-4 py-3 text-sm font-medium">
-                  {v.cveId}
+                  <CveLink cveId={v.cveId} />
                   {openFilterAndPatchable && (
                     <span
                       data-testid={`patch-available-${v.id}`}
@@ -372,7 +396,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
         return (
           <DataCard key={v.id}>
             <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold">{v.cveId}</span>
+              <span className="text-sm font-semibold"><CveLink cveId={v.cveId} /></span>
               <SeverityBadge severity={v.severity} />
             </div>
             <div className="mt-3 space-y-2 border-t pt-3">
@@ -408,10 +432,20 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     <div className="space-y-4">
       {!error && <div data-testid="device-vuln-stats" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         {statTiles.map((tile) => (
-          <div key={tile.key} className="rounded-md border bg-card px-3 py-2 text-center">
-            <div className="text-lg font-semibold tabular-nums">{current ? stats[tile.key] : '—'}</div>
-            <div className="text-xs text-muted-foreground">{tile.label}</div>
-          </div>
+          <button
+            key={tile.key}
+            type="button"
+            data-testid={`vuln-show-${SHOWS[tile.key]?.value ?? 'all'}`}
+            aria-pressed={(SHOWS[tile.key]?.value ?? '') === (shows?.value ?? '')}
+            onClick={() => {
+              const value = SHOWS[tile.key]?.value ?? '';
+              setFilters({ vulnShow: value === shows?.value ? '' : value });
+            }}
+            className="rounded-md border bg-card px-3 py-2 text-center transition hover:bg-muted/60 aria-pressed:border-primary aria-pressed:bg-primary/5"
+          >
+            <span className="block text-lg font-semibold tabular-nums">{current ? stats[tile.key] : '—'}</span>
+            <span className="block text-xs text-muted-foreground">{tile.label}</span>
+          </button>
         ))}
       </div>}
 
@@ -423,7 +457,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
           id="vulnerability-device-status-filter"
           data-testid="vulnerability-device-status-filter"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => setFilters({ vulnStatus: e.target.value })}
           className="rounded-md border bg-background px-2 py-1 text-sm"
         >
           <option value="open">{t('deviceVulnerabilitiesTab.status.open')}</option>
@@ -454,9 +488,16 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
                   status: t(/* i18n-dynamic */ `deviceVulnerabilitiesTab.status.${statusFilter}`, { defaultValue: statusFilter }),
                 })}
         </div>
+      ) : shownGroups.length === 0 ? (
+        <div data-testid="device-vulnerabilities-none-shown" className="rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground">
+          <p>{t('deviceVulnerabilitiesTab.noneShown')}</p>
+          <button type="button" onClick={() => setFilters({ vulnShow: '' })} className={`mt-3 ${ACTION_BTN}`}>
+            {t('deviceVulnerabilitiesTab.showAll')}
+          </button>
+        </div>
       ) : (
         <div className="space-y-2">
-          {groups.map((g) => {
+          {shownGroups.map((g) => {
             const groupFindings = findingsByGroup.get(g.groupKey) ?? [];
             const isExpanded = expanded.has(g.groupKey);
             const patchReadyIds = groupPatchReadyIds(g.groupKey);
@@ -479,25 +520,25 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
                       <div className="truncate text-sm font-medium">{g.name}</div>
                       <div className="text-xs text-muted-foreground">
                         {t('deviceVulnerabilitiesTab.groupSummary', {
-                          cves: t('deviceVulnerabilitiesTab.cveCount', { count: g.cveCount }),
+                          cves: t('deviceVulnerabilitiesTab.cveCount', { count: shows ? new Set(groupFindings.map((f) => f.cveId)).size : g.cveCount }),
                           findings: t('deviceVulnerabilitiesTab.findingCount', { count: groupFindings.length }),
-                          patchReady: g.patchReadyFindingCount,
+                          patchReady: shows ? groupFindings.filter(PATCH_READY).length : g.patchReadyFindingCount,
                         })}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <SeverityBadge severity={g.worstSeverity} />
-                    <button
+                    {canRemediate && <button
                       type="button"
                       data-testid={`vuln-group-remediate-${g.groupKey}`}
                       className={`${ACTION_BTN} bg-primary text-primary-foreground hover:bg-primary/90`}
                       disabled={patchReadyIds.length === 0 || bulkBusy}
                       title={patchReadyIds.length === 0 ? t('deviceVulnerabilitiesTab.noPatchAvailable') : undefined}
-                      onClick={() => void onRemediateGroup(g.groupKey)}
+                      onClick={() => setAsking({ ids: patchReadyIds, what: g.name })}
                     >
                       {t('deviceVulnerabilitiesTab.actions.remediateAll')}
-                    </button>
+                    </button>}
                   </div>
                 </div>
 
@@ -515,6 +556,25 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
         </div>
       )}
       </StateRegion>
+
+      <ConfirmDialog
+        open={asking !== null}
+        onClose={() => { if (!bulkBusy) setAsking(null); }}
+        onConfirm={() => void remediateAsked()}
+        title={t('deviceVulnerabilitiesTab.confirm.title')}
+        message={asking && (
+          <>
+            {asking.one
+              ? t('deviceVulnerabilitiesTab.confirm.one', { cve: asking.one })
+              : t('deviceVulnerabilitiesTab.confirm.group', { name: asking.what, count: asking.ids.length })}
+            {offline && <> {t('recordWords.waitsWhileOffline')}</>}
+          </>
+        )}
+        confirmLabel={t('deviceVulnerabilitiesTab.actions.remediate')}
+        variant="warning"
+        isLoading={bulkBusy}
+        confirmTestId="vuln-remediate-confirm"
+      />
 
       {modal && (
         <VulnActionModal
@@ -545,14 +605,14 @@ function VulnActionModal({
   const isAccept = modal.kind === 'accept';
   const canSubmit = isAccept ? text.trim().length > 0 && until.length > 0 : text.trim().length > 0;
 
+  const title = isAccept
+    ? t('deviceVulnerabilitiesTab.modal.acceptTitle', { cve: modal.cveId })
+    : t('deviceVulnerabilitiesTab.modal.mitigateTitle', { cve: modal.cveId });
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md rounded-lg border bg-card p-5 shadow-lg" data-testid="vuln-action-modal">
-        <h3 className="text-base font-semibold">
-          {isAccept
-            ? t('deviceVulnerabilitiesTab.modal.acceptTitle', { cve: modal.cveId })
-            : t('deviceVulnerabilitiesTab.modal.mitigateTitle', { cve: modal.cveId })}
-        </h3>
+    <Dialog open onClose={() => { if (!busy) onCancel(); }} title={title} maxWidth="md" className="p-5">
+      <div data-testid="vuln-action-modal">
+        <h3 className="text-base font-semibold">{title}</h3>
         <div className="mt-4 space-y-3">
           <label className="block text-sm">
             <span className="text-muted-foreground">
@@ -601,7 +661,7 @@ function VulnActionModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

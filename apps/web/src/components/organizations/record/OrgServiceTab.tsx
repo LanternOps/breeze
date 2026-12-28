@@ -9,6 +9,7 @@ import { listDeliverables, unwrapData, type Deliverable } from '@/lib/api/servic
 import { formatDate } from '@/components/billing/shared/format';
 import { ActionError } from '@/lib/runAction';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
+import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UPCOMING_WINDOW_DAYS = 90;
@@ -129,13 +130,14 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
     [rows],
   );
 
+  const { can } = usePermissions();
   const bump = () => setRefreshKey((k) => k + 1);
 
   return (
     <div data-testid="org-service-tab" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold">{t('section.title')}</h2>
-        <div className="flex items-center gap-2">
+        {can('contracts', 'write') && <div className="flex items-center gap-2">
           <button
             type="button"
             data-testid="org-service-apply-template"
@@ -154,7 +156,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
             <Plus className="h-4 w-4" aria-hidden="true" />
             {t('actions.add')}
           </button>
-        </div>
+        </div>}
       </div>
 
       {adding && (

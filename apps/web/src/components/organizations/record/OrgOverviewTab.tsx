@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
-import { FileText, Network, Package, Radar } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { FileText, HardDrive, ListChecks, Network, Package, Printer, Radar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { resolveAlertTitle } from '@breeze/shared';
 import { formatDateOnly, utcDateOnly } from '@/lib/dateOnly';
@@ -8,16 +8,31 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import type { AlertRow, AlertsFeedData, AuditLogEntry } from '@/components/dashboard/types';
 import { auditResourceLink } from '@/components/audit/auditResourceLink';
+import {
+  AuditCorrectionMark,
+  AuditCorrectsNote,
+  useAuditCorrectionText,
+  type AuditCorrectionFields,
+} from '@/components/audit/AuditCorrectionMark';
 import { amountsByCode, formatByCurrency } from '@/components/billing/shared/format';
 import { UserLink } from '@/components/remote/UserLink';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { encodeAlertsHash, type AlertsLink } from '@/components/alerts/alertsHash';
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
 import HashLink from '@/components/shared/HashLink';
+import { useListFocus } from '@/components/shared/list/useListFocus';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
-import { orgConfigPolicies, orgNetworkAssets, orgNetworkMap, orgSoftwareInventory } from '@/lib/orgLinks';
+import {
+  orgBackups,
+  orgConfigPolicies,
+  orgCustomFields,
+  orgNetworkAssets,
+  orgNetworkMap,
+  orgPrinters,
+  orgSoftwareInventory,
+} from '@/lib/orgLinks';
 import { usePermissions } from '@/lib/permissions';
 import { useOrgStore } from '@/stores/orgStore';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
@@ -113,6 +128,8 @@ const CRITICAL_ALERTS_PATH = `/alerts?status=${CRITICAL_ALERTS.status.join(',')}
 const DEVICE_STATES = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'] as const;
 /** The figures of the Invoices tab: the summary has one sum over every currency, which is no amount. */
 const INVOICE_TOTALS_PATH = '/invoices/totals';
+type ActivityRow = AuditLogEntry & AuditCorrectionFields;
+
 const RECENT_ACTIVITY_PATH = '/audit-logs/logs?limit=20&skipCount=true';
 
 /** Feed timestamps: date plus minute-precision time (no seconds). */
@@ -247,11 +264,12 @@ export default function OrgOverviewTab({
   const { can } = usePermissions();
   const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === orgId)?.name);
   const formatAuditAction = useAuditActionFormatter();
+  const correctionText = useAuditCorrectionText();
   const fleetHeadingId = useId();
   const accountHeadingId = useId();
-  const [activity, setActivity] = useState<FeedState<AuditLogEntry[]>>(null);
+  const [activity, setActivity] = useState<FeedState<ActivityRow[]>>(null);
   const [alerts, setAlerts] = useState<FeedState<AlertsFeedData>>(null);
-  const activityLatest = useLatest<AuditLogEntry[] | 'failed'>();
+  const activityLatest = useLatest<ActivityRow[] | 'failed'>();
   const alertsLatest = useLatest<AlertsFeedData | 'failed'>();
   const [outstanding, setOutstanding] = useState<FeedState<OutstandingInvoices>>(null);
   const outstandingLatest = useLatest<OutstandingInvoices | 'failed'>();
@@ -261,9 +279,9 @@ export default function OrgOverviewTab({
     // gets a 403 on activity) must leave the other, and the stats, intact.
     const activityRun = activityLatest
       .run(
-        loadFeed<AuditLogEntry[]>(
+        loadFeed<ActivityRow[]>(
           orgFetch(RECENT_ACTIVITY_PATH),
-          (j) => (j.logs ?? j.auditLogs ?? j.data ?? []) as AuditLogEntry[],
+          (j) => (j.logs ?? j.auditLogs ?? j.data ?? []) as ActivityRow[],
           'activity',
         ),
       )
@@ -290,6 +308,8 @@ export default function OrgOverviewTab({
     void loadFeeds();
   }, [loadFeeds, orgId, archived]);
 
+  const accountRef = useRef<HTMLElement>(null);
+  useListFocus(accountRef, t('orgRecord.overview.account.title'));
   const showsInvoices = !archived && mode === 'native' && summary?.invoices !== undefined;
   const loadOutstanding = useCallback(async () => {
     if (!showsInvoices) return;
@@ -368,6 +388,30 @@ export default function OrgOverviewTab({
         // The map needs both grants; an entry carries one, so the other gates the href.
         href: can('topology', 'read') ? orgNetworkMap(orgId) : null,
         icon: <Network className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'printers',
+        label: t('common:nav.printers'),
+        href: orgPrinters(orgId),
+        icon: <Printer className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'backups',
+        label: t('common:nav.deviceBackup'),
+        href: orgBackups(orgId),
+        icon: <HardDrive className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'backup', action: 'read' },
+      },
+      {
+        id: 'customFields',
+        label: t('common:nav.customFields'),
+        href: orgCustomFields(orgId),
+        icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
         onClick: switchToOrgFirst,
         permission: { resource: 'devices', action: 'read' },
       },
@@ -549,6 +593,7 @@ export default function OrgOverviewTab({
       <div data-testid="org-overview-account-tier" className="grid items-start gap-4 lg:grid-cols-3">
         {visibleAccount.length > 0 && (
           <section
+            ref={accountRef}
             data-testid="org-overview-account"
             aria-labelledby={accountHeadingId}
             className="space-y-2 lg:col-span-2"
@@ -729,6 +774,14 @@ export default function OrgOverviewTab({
                 return (
                   <li key={row.id} className="px-4 py-2 text-sm">
                     <span className="font-medium">{formatAuditAction(row.action)}</span>
+                    {row.correction && (
+                      <AuditCorrectionMark
+                        outcome={row.correction.outcome}
+                        sentence={correctionText.sentence(row.correction)}
+                        className="ml-2 max-w-full whitespace-normal px-2 py-0.5"
+                      />
+                    )}
+                    {row.corrects && <AuditCorrectsNote corrects={row.corrects} className="mt-0.5" />}
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {actor && (
                         <>

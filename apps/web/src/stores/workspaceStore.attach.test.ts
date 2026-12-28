@@ -138,8 +138,16 @@ describe('restoreWorkspace hydrates and attaches each session tab', () => {
     on('/ai/sessions/sa', () => session('sa', { type: 'script_builder' }));
     await useWorkspaceStore.getState().restoreWorkspace();
     await flush();
-    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [] });
+    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [], lostSession: 'gone' });
     expect(callsTo('/ai/sessions/sa/stream')).toHaveLength(0);
+  });
+
+  it('a conversation that was closed meanwhile is said to be closed', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' })], activeTabId: 'a' });
+    on('/ai/sessions/sa', () => session('sa', { status: 'closed' }));
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    expect(tabOf('a')).toMatchObject({ sessionId: null, lostSession: 'closed' });
   });
 
   it('idle snapshot with a turnId → one extra GET; idle with turnId null → none (Gate B #15)', async () => {
@@ -378,7 +386,16 @@ describe('per-tab ownership (#5684 class)', () => {
     on('/ai/sessions/sa/stream', () => json({}, 404));
     await useWorkspaceStore.getState().restoreWorkspace();
     await flush();
-    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [], isStreaming: false });
+    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [], isStreaming: false, lostSession: 'gone' });
+  });
+
+  it('a new conversation in the tab forgets what became of the former one', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: null, lostSession: 'closed', wisp: { kind: 'plain' } })], activeTabId: 'a' });
+    on('/ai/sessions', () => json({ id: 'sb' }));
+    await useWorkspaceStore.getState().sendMessage('a', 'hello');
+    await flush();
+    expect(tabOf('a')).toMatchObject({ sessionId: 'sb' });
+    expect(tabOf('a')!.lostSession).toBeUndefined();
   });
 });
 

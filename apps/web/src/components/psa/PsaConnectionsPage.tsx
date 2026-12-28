@@ -11,6 +11,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError } from '../../lib/runAction';
+import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -200,6 +201,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   // Repo-wide rule for "what does a new config object default to" — do not
   // inline a literal here (epic #2135; 8 surfaces share this hook).
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  const { can } = usePermissions();
+  const canManage = can('organizations', 'write');
+  // The company import creates organizations and their sites.
+  const canImport = canManage && can('sites', 'write');
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
   const organizations = useOrgStore(s => s.organizations);
   const currentOrgId = useOrgStore(s => s.currentOrgId);
@@ -488,7 +493,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
     );
   }
 
-  const addConnectionButton = (
+  const addConnectionButton = canManage ? (
     <button
       type="button"
       onClick={handleAdd}
@@ -497,7 +502,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       <Plus className="h-4 w-4" />
       {t('longTail.psa.PsaConnectionsPage.actions.addConnection')}
     </button>
-  );
+  ) : null;
 
   return (
     <div className="space-y-6">
@@ -529,10 +534,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
 
       <PsaConnectionList
         connections={connections}
-        onEdit={handleEdit}
-        onToggleStatus={handleToggleStatus}
-        onDelete={handleDelete}
-        onImportCompanies={handleImportCompanies}
+        onEdit={canManage ? handleEdit : undefined}
+        onToggleStatus={canManage ? handleToggleStatus : undefined}
+        onDelete={canManage ? handleDelete : undefined}
+        onImportCompanies={canImport ? handleImportCompanies : undefined}
         isLockedPartnerWide={isLockedPartnerWide}
       />
 

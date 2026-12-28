@@ -159,12 +159,15 @@ export default function PatchComplianceCard({
           {data.unratedSummary.pending > 0 && (
             <p
               className={cn(
-                'text-xs font-medium text-muted-foreground',
+                'flex flex-wrap gap-x-3 text-xs font-medium text-muted-foreground',
                 data.criticalSummary.pending > 0 ? 'mt-1' : 'mt-3 border-t border-border/60 pt-3'
               )}
             >
               <DashboardMetric metric="patch.unratedPending">
                 {t('dashboard.patch.unratedPending', { count: data.unratedSummary.pending })}
+              </DashboardMetric>
+              <DashboardMetric metric="patch.viewUnratedPatches" className="font-normal text-muted-foreground">
+                {t('dashboard.patch.viewUnratedPatches')}
               </DashboardMetric>
             </p>
           )}

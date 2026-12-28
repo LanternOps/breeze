@@ -672,7 +672,6 @@ describe("M365CustomerGraphReadCard", () => {
   });
 
   it("warns that Microsoft consent remains, disconnects through runAction, and reloads", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     fetchWithAuthMock
       .mockResolvedValueOnce(makeResponse(envelope({ connection: connection() })))
       .mockResolvedValueOnce(makeResponse({ connection: connection({ status: "revoked" }) }))
@@ -680,22 +679,45 @@ describe("M365CustomerGraphReadCard", () => {
 
     render(<M365CustomerGraphReadCard />);
     fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Breeze" }));
-
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(3));
-    expect(confirm).toHaveBeenCalledWith(
+    const question = await screen.findByTestId("m365-read-disconnect-dialog");
+    expect(question).toHaveTextContent("Customer Graph Read: disconnect Northwind Tenant from Breeze?");
+    expect(question).toHaveTextContent(
       "Disconnecting stops Breeze from using this connection. Microsoft tenant-wide consent remains until a customer administrator removes it in Microsoft Entra.",
     );
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("m365-read-disconnect-confirm"));
+
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(3));
     expect(runActionMock).toHaveBeenCalledTimes(1);
     expect(fetchWithAuthMock).toHaveBeenNthCalledWith(
       2,
       `/m365/connections/${CONNECTION_ID}/disconnect?orgId=${ORG_A}`,
       { method: "POST" },
     );
-    confirm.mockRestore();
+  });
+
+  it("sends nothing when the disconnect question is cancelled", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(envelope({ connection: connection() })));
+    render(<M365CustomerGraphReadCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Breeze" }));
+    await screen.findByTestId("m365-read-disconnect-dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("m365-read-disconnect-dialog")).not.toBeInTheDocument();
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the disconnect question when the organization changes under it", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(envelope({ connection: connection() })));
+    const view = render(<M365CustomerGraphReadCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Breeze" }));
+    await screen.findByTestId("m365-read-disconnect-dialog");
+    state.currentOrgId = ORG_B;
+    view.rerender(<M365CustomerGraphReadCard />);
+    await screen.findByRole("button", { name: "Disconnect from Breeze" });
+    expect(screen.queryByTestId("m365-read-disconnect-dialog")).not.toBeInTheDocument();
   });
 
   it("does not let a deferred Org A disconnect reload or clear Org B action state", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const pendingDisconnect = deferredResponse();
     fetchWithAuthMock
       .mockResolvedValueOnce(makeResponse(envelope({ connection: connection() })))
@@ -709,6 +731,7 @@ describe("M365CustomerGraphReadCard", () => {
       })));
     const view = render(<M365CustomerGraphReadCard />);
     fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Breeze" }));
+    fireEvent.click(await screen.findByTestId("m365-read-disconnect-confirm"));
 
     state.currentOrgId = ORG_B;
     view.rerender(<M365CustomerGraphReadCard />);
@@ -722,7 +745,6 @@ describe("M365CustomerGraphReadCard", () => {
     expect(fetchWithAuthMock).toHaveBeenCalledTimes(3);
     expect(screen.getByText("Contoso B")).toBeInTheDocument();
     expect(state.successMessages).toEqual([]);
-    confirm.mockRestore();
   });
 
   it("does not navigate for deferred Org A consent and allows Org B consent", async () => {
@@ -790,9 +812,6 @@ describe("M365CustomerGraphReadCard", () => {
     ["disconnect", "Disconnect from Breeze"],
     ["sync", "Sync now"],
   ])("silences a stale %s network rejection after switching to Org B", async (operation, buttonName) => {
-    const confirm = operation === "disconnect"
-      ? vi.spyOn(window, "confirm").mockReturnValue(true)
-      : null;
     const pendingAction = deferredResponse();
     const hasConnection = operation !== "consent";
     fetchWithAuthMock
@@ -811,6 +830,7 @@ describe("M365CustomerGraphReadCard", () => {
       })));
     const view = render(<M365CustomerGraphReadCard />);
     fireEvent.click(await screen.findByRole("button", { name: buttonName }));
+    if (operation === "disconnect") fireEvent.click(await screen.findByTestId("m365-read-disconnect-confirm"));
 
     state.currentOrgId = ORG_B;
     view.rerender(<M365CustomerGraphReadCard />);
@@ -826,7 +846,6 @@ describe("M365CustomerGraphReadCard", () => {
     expect(state.successMessages).toEqual([]);
     expect(navigateToMicrosoftLoginMock).not.toHaveBeenCalled();
     expect(orgBAction).toBeEnabled();
-    confirm?.mockRestore();
   });
 
   it.each([
@@ -839,9 +858,6 @@ describe("M365CustomerGraphReadCard", () => {
     ["sync", "Sync now", "complete"],
     ["sync", "Sync now", "reject"],
   ])("silences a stale %s response body %s after switching to Org B", async (operation, buttonName, outcome) => {
-    const confirm = operation === "disconnect"
-      ? vi.spyOn(window, "confirm").mockReturnValue(true)
-      : null;
     let resolveBody!: (body: string) => void;
     let rejectBody!: (error: unknown) => void;
     const body = new Promise<string>((resolve, reject) => {
@@ -875,6 +891,7 @@ describe("M365CustomerGraphReadCard", () => {
       })));
     const view = render(<M365CustomerGraphReadCard />);
     fireEvent.click(await screen.findByRole("button", { name: buttonName }));
+    if (operation === "disconnect") fireEvent.click(await screen.findByTestId("m365-read-disconnect-confirm"));
     await waitFor(() =>
       expect(textMock.mock.calls.length + jsonMock.mock.calls.length).toBe(1),
     );
@@ -894,7 +911,6 @@ describe("M365CustomerGraphReadCard", () => {
     expect(state.successMessages).toEqual([]);
     expect(navigateToMicrosoftLoginMock).not.toHaveBeenCalled();
     expect(orgBAction).toBeEnabled();
-    confirm?.mockRestore();
   });
 
   it("uses at least 44px touch targets for every action", async () => {

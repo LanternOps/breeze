@@ -142,7 +142,7 @@
         "alsoNotified": "Ebenfalls benachrichtigt:",
         "removeChannel": "{{name}} nicht mehr benachrichtigen"
       },
-      "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
+      "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Offline-Geräts (bei Auswahl von „Überspringen“), eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden. Wurde ein Offline-Gerät per „Überspringen“ ausgelassen, laufen die übrigen Aktionen auf diesem Gerät nur bei „Weiter“."
     },
     "actions": {
       "saveAutomation": "Auftrag speichern",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Eingereihte Aufgaben warten auf das Gerät und werden bei der nächsten Verbindung ausgeführt oder verfallen nach 7 Tagen. Überspringen lässt den Schritt sofort fehlschlagen."
+      "whenOffline": "Eingereihte Aufgaben warten auf das Gerät und werden bei der nächsten Verbindung ausgeführt oder verfallen nach 7 Tagen. Überspringen lässt das Gerät aus: Der Schritt gilt als übersprungen, nicht als fehlgeschlagen. Bei „Ausführung stoppen“ oder „Stoppen und benachrichtigen“ werden auch die späteren Aktionen auf diesem Gerät übersprungen; bei „Weiter“ laufen sie trotzdem."
     },
     "placeholders": {
       "name": "Tägliche Wartungskontrolle",
@@ -596,16 +596,19 @@
       "exitCode": "Exit-Code"
     },
     "empty": "Keine Ausführungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "requested": "Angefordert {{time}}",
     "pageOnly": {
       "note": "Suche, Zeitraum, Sortierung und „Wird gestoppt“ gelten nur für die {{count}} Ausführungen auf dieser Seite: {{shown}} angezeigt. Die übrigen Status werden in allen Ausführungen gesucht.",
       "empty": "Keine Ausführung auf dieser Seite passt. Auf den anderen Seiten kann es eine geben."
     },
     "actions": {
       "viewDetails": "Details anzeigen",
+      "runAgainOn": "Auf {{device}} erneut ausführen",
       "stop": "Stoppen",
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
-      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort."
+      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort.",
+      "confirmStopOnDevice": "Breeze bittet das Gerät, {{script}} auf {{device}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort."
     },
     "errors": {
       "noLongerCancellable": "Diese Ausführung ist bereits abgeschlossen und kann nicht mehr gestoppt werden.",
@@ -696,7 +699,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Das Skript konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "save": "Das Skript konnte nicht gespeichert werden",
       "duplicate": "Das Skript konnte nicht dupliziert werden"
     },
@@ -709,9 +711,11 @@
       "backToScripts": "Zurück zu Skripten",
       "executionHistory": "Ausführungsgeschichte",
       "duplicate": "Duplizieren",
+      "run": "Auf Geräten ausführen",
       "create": "Skript erstellen",
       "saveChanges": "Änderungen speichern"
     },
+    "runUnsaved": "Speichern Sie Ihre Änderungen, um das Skript auszuführen: Eine Ausführung verwendet die gespeicherte Version.",
     "breadcrumb": {
       "scripts": "Skripte",
       "new": "Neues Skript",
@@ -725,7 +729,9 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Bitte wählen Sie mindestens ein Gerät aus",
-      "executionFailed": "Die Ausführung ist fehlgeschlagen"
+      "executionFailed": "Die Ausführung ist fehlgeschlagen",
+      "sitesUnread": "Die Standorte konnten nicht geladen werden. Die Geräte lassen sich daher nicht auf einen Standort eingrenzen.",
+      "sitesForbidden": "Sie haben keinen Zugriff auf die Standorte. Die Geräte lassen sich daher nicht auf einen Standort eingrenzen."
     },
     "title": "Skript ausführen",
     "fields": {
@@ -780,6 +786,11 @@
       "offlineFiltered_one": "Keine {{status}}-Geräte gefunden. {{count}} kompatibles Gerät ist durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um es einzubeziehen.",
       "offlineFiltered_other": "Keine {{status}}-Geräte gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
       "showAllDevices": "Alle Geräte anzeigen"
+    },
+    "leftOut": {
+      "some": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt.",
+      "counted_one": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weiteres Gerät kann dieses Skript ausführen.",
+      "counted_other": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weitere Geräte können dieses Skript ausführen."
     },
     "orSeparator": "oder",
     "progress": {
@@ -888,12 +899,12 @@
     "errors": {
       "fetchScript": "Das Skript konnte nicht abgerufen werden",
       "fetchExecutions": "Ausführungen konnten nicht abgerufen werden",
+      "openRun": "Die Ausführung aus diesem Link konnte nicht geöffnet werden.",
       "execute": "Skript konnte nicht ausgeführt werden"
     },
     "loading": "Ausführungen werden geladen...",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
-      "backToScript": "Zurück zum Skript",
       "runScript": "Skript ausführen"
     },
     "breadcrumb": {
@@ -961,6 +972,7 @@
       "source": "Quelle",
       "fallbackValue": "Ersatzwert"
     },
+    "categoriesUnread": "Die Kategorien der anderen Skripte konnten nicht geladen werden, daher stehen nur die Standardkategorien zur Auswahl.",
     "placeholders": {
       "name": "Temporäre Dateien löschen",
       "description": "Beschreiben Sie, was dieses Skript tut ...",
@@ -1040,7 +1052,9 @@
       "insertTitle": "Variable einfügen",
       "empty": "Noch keine Variablen.",
       "secretUnavailable": "Geheim – binden Sie sie über einen Parameter mit der Quelle „Aus einer geheimen Variablen“ ein.",
-      "unknown": "Für {{keys}} existiert keine Variable – die Ausführung schlägt auf jedem Zielgerät fehl, bis Sie sie anlegen."
+      "unknown": "Für {{keys}} existiert keine Variable – die Ausführung schlägt auf jedem Zielgerät fehl, bis Sie sie anlegen.",
+      "unread": "Die Variablen konnten nicht geladen werden, daher wird auf unbekannte Variablen im Skript nicht hingewiesen.",
+      "forbidden": "Sie haben keinen Zugriff auf die Variablen, daher wird auf unbekannte Variablen im Skript nicht hingewiesen."
     },
     "parameterSources": {
       "runtime": "Wird bei der Ausführung abgefragt",
@@ -1257,11 +1271,14 @@
       "deleteTryAgain": "Das Skript konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
       "alreadyInLibrary": "„{{name}}“ ist bereits in Ihrer Bibliothek",
       "import": "Skript konnte nicht importiert werden",
-      "duplicate": "Das Skript konnte nicht dupliziert werden"
+      "duplicate": "Das Skript konnte nicht dupliziert werden",
+      "runLink": "Das Skript aus diesem Link ist nicht in der Liste und kann hier nicht ausgeführt werden.",
+      "linkForbidden": "Ihnen fehlt die Berechtigung, die dieser Link erfordert."
     },
     "toast": {
       "deleting": "„{{name}}“ wird gelöscht...",
       "deleteCancelled": "Skriptlöschung abgebrochen",
+      "deleteTooLate": "Zu spät zum Rückgängigmachen: „{{name}}“ wird bereits gelöscht",
       "deleted": "„{{name}}“ gelöscht"
     },
     "loading": "Skripte werden geladen...",
@@ -1340,6 +1357,9 @@
     "exportLimit": "Sie können bis zu {{max}} Skripte pro Bundle exportieren.",
     "importDoneTitle": "Import abgeschlossen",
     "importDoneNothing": "Es wurde nichts importiert",
+    "importDonePartly": "Nur ein Teil der Skripte wurde importiert. Die Gründe stehen unten.",
+    "importDoneFailed": "Es wurde kein Skript importiert. Die Gründe stehen unten.",
+    "importDoneSkipped": "Nichts importiert: Alle Skripte wurden übersprungen.",
     "importDoneOpen": "Skript öffnen",
     "resultActionImported": "Importiert",
     "resultActionRenamed": "Umbenannt von {{name}}",
@@ -1360,6 +1380,7 @@
     "saveFirst": "Speichern Sie das Skript einmal, um Testläufe zu aktivieren.",
     "requiredParams": "Pflichtparameter ohne Standardwerte ({{params}}) — verwenden Sie stattdessen den Dialog „Skript ausführen“.",
     "offlineWarning": "Das ausgewählte Gerät ist offline — der Lauf wartet, bis es sich wieder verbindet.",
+    "sessionsUnread": "Die Sitzungen dieses Geräts konnten nicht geladen werden, daher kann keine davon ausgewählt werden.",
     "exitCode": "Exit {{code}}",
     "viewHistory": "Verlauf anzeigen",
     "runAgain": "Erneut ausführen",
@@ -1376,7 +1397,7 @@
     },
     "errors": {
       "execute": "Testlauf konnte nicht gestartet werden",
-      "save": "Speichern fehlgeschlagen — beheben Sie die Fehler oben und versuchen Sie es erneut.",
+      "save": "Speichern fehlgeschlagen – beheben Sie, worauf das Formular hinweist, und versuchen Sie es erneut.",
       "notStarted": "Der Lauf wurde nicht gestartet (das Gerät befindet sich möglicherweise in Wartung).",
       "pollDeadline": "Noch kein Ergebnis — prüfen Sie den Ausführungsverlauf.",
       "pollFailed": "Ergebnis konnte nicht gelesen werden — der Lauf wurde möglicherweise gelöscht oder Ihr Zugriff hat sich geändert."
@@ -1406,6 +1427,8 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
+    "savedScript": "In der Bibliothek gespeichert",
+    "openSavedScript": "Skript öffnen",
     "noReview": "Für dieses Skript ist keine KI-Prüfung erfasst.",
     "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
     "scanHits": "Warum der Sicherheitsscan das Skript abgelehnt hat",

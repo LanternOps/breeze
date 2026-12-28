@@ -112,4 +112,14 @@ describe('PartnerAiBudgetsTab: amounts', () => {
     await user.tab();
     expect(input.value).toBe('50.00');
   });
+
+  it.each([
+    [{ dailyBudgetCents: -100 }, 'Daily Budget ($)', 'Enter an amount of 0 or more.'],
+    [{ maxTurnsPerSession: 201 }, 'Max Turns per Session', 'Enter a whole number from 1 to 200.'],
+    [{ messagesPerMinutePerUser: 101 }, 'Messages per Minute per User', 'Enter a whole number from 1 to 100.'],
+  ])('says at the field why %o is refused', (data, label, words) => {
+    renderTab(data);
+    expect(screen.getByLabelText(label)).toBeInvalid();
+    expect(screen.getByLabelText(label)).toHaveAccessibleDescription(words);
+  });
 });

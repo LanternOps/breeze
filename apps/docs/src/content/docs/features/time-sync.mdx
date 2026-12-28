@@ -72,8 +72,8 @@ alertable through its monitor.
 
 ## Evidence exports
 
-Open **Time Sync**, next to **Fleet Posture**, for the Windows fleet report. Filter by
-health, finding, role, organization or site. **By AD domain** lists the domains of all
+Open **Reports → Time Sync**, next to **Fleet Posture**, for the Windows fleet report. Filter by
+health, finding, role or site; the organization is the one chosen in the header. **By AD domain** lists the domains of all
 matching devices, not only of one page: worst health first, with the number of devices and
 the number for each health. Each number opens the list of exactly those devices. The devices
 of an organization that report no domain are one row, and the same domain name in two
@@ -107,7 +107,7 @@ rows older than 400 days; the cutoff date itself remains eligible until the next
 
 ## Manage Windows time settings
 
-Open **Configuration Policies → Time sync**. A policy can belong to one
+Open **Fleet → Config Policies → Time sync**. Configuration Policies can belong to one
 organization or be shared across all organizations in a partner. Assignment
 inheritance chooses the effective policy for each device. Use the policy tab's
 Save button to save changes; an inherited tab can be overridden or reverted.
@@ -154,8 +154,12 @@ In a Windows device's **Info → Time** section:
 - **Apply time policy now** asks the agent to reconcile immediately, bypassing
   its normal rate limit. The agent still checks domain role and Group Policy.
 
-The fleet **Reporting → Time Sync** page can resync selected devices or set each
-selected device to its own expected timezone. The outcome list keeps a
+The fleet **Reports → Time Sync** page can resync selected devices or set each
+selected device to its own expected timezone. Tick the devices in the list; the
+selection holds over more than one page and is cleared when a filter changes or
+when you select **Refresh**, because the list can then hold other devices. Both
+commands take up to 500 devices at once, and **Set selected devices to their
+expected timezone** asks first, with the number of devices. The outcome list keeps a
 separate result for every selected device, including skipped and failed ones.
 Offline commands expire after one hour. A delivered command has up to
 60 seconds to execute.

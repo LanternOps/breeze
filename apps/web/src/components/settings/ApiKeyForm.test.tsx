@@ -24,6 +24,11 @@ describe('ApiKeyForm — fleet-view org picker', () => {
     expect(screen.getByTestId('api-key-org-select')).toBeTruthy();
   });
 
+  it('says what an empty rate limit means', () => {
+    render(<ApiKeyForm isOpen onSubmit={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByLabelText('Rate Limit (requests per hour)')).toHaveAccessibleDescription('Optional. Left empty, the key may make 1,000 requests an hour.');
+  });
+
   it('blocks submit with an error when no org is picked, instead of posting an org-less key', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(
