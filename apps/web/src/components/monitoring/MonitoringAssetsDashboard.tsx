@@ -20,6 +20,8 @@ import { NetworkAssetRowActions } from '../devices/networkDevice/NetworkAssetRow
 import { buildDetailHash } from '../devices/networkDevice/settings/settingsHash';
 import { typeConfig, type DiscoveredAssetType } from '../discovery/DiscoveredAssetList';
 import { useMonitoringFilters } from './useMonitoringFilters';
+import { SortableTh } from '../shared/SortableTh';
+import { formatTableSort, nextTableSort, parseTableSort, sortRows } from '@/lib/tableSort';
 
 /** W01 (spec §4.2). Absent on a pre-W01 API — treat every field as optional. */
 type Reachability = {
@@ -124,6 +126,11 @@ const STATE_FILTERS = {
 type StateFilter = keyof typeof STATE_FILTERS;
 const TILES = ['configured', 'active', 'paused', 'attention'] as const satisfies readonly StateFilter[];
 
+const SORT_KEYS = ['asset', 'ip', 'type', 'overall', 'collection'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+/** What needs a look comes first. */
+const COLLECTION_ORDER: readonly CollectionState[] = ['failing', 'no_agent', 'no_template', 'partial', 'never_polled', 'paused', 'collecting', 'not_configured'];
+
 type Props = {
   initialAssetId?: string | null;
   onOpenChecks?: () => void;
@@ -209,6 +216,16 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
       && (!typeFilter || asset.assetType === typeFilter)
       && (needle === '' || [asset.label, asset.hostname, asset.ipAddress].some((value) => value?.toLowerCase().includes(needle))));
   }, [assets, stateFilter, typeFilter, search]);
+  const sort = parseTableSort(filters.sort, SORT_KEYS);
+  const sortHeader = (key: SortKey) => ({
+    sortKey: key,
+    activeSort: sort?.key,
+    direction: sort?.direction ?? 'asc',
+    onSort: () => setFilters({ sort: formatTableSort(nextTableSort(sort, key)) }),
+    namespace: 'common',
+    className: 'px-4',
+    testId: `monitoring-assets-sort-${key}`,
+  } as const);
   const filtered = Boolean(stateFilter || typeFilter || search);
   // The types that occur, and the chosen one also when no asset has it.
   const typeOptions = useMemo(
@@ -280,6 +297,14 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     const meta = typeConfig[assetType as DiscoveredAssetType];
     return meta ? t(/* i18n-dynamic */ meta.labelKey) : assetType;
   };
+
+  const rows = sortRows(visible, sort, {
+    asset: (a) => a.label || a.hostname || a.ipAddress,
+    ip: (a) => a.ipAddress,
+    type: (a) => renderAssetType(a.assetType),
+    overall: (a) => (a.monitoring.configured ? (a.monitoring.active ? 1 : 0) : 2),
+    collection: (a) => COLLECTION_ORDER.indexOf(collectionStateOf(a.snmp)),
+  });
 
   const renderOverallBadge = (asset: MonitoringAsset) => {
     const overall = asset.monitoring.configured
@@ -487,12 +512,12 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.table.asset')}</th>
-                  <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.ip')}</th>
-                  <th className="px-4 py-3">{t('common:labels.type')}</th>
-                  <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.table.overall')}</th>
+                  <SortableTh label={t('longTail.monitoring.MonitoringAssetsDashboard.table.asset')} {...sortHeader('asset')} />
+                  <SortableTh label={t('longTail.monitoring.MonitoringAssetsDashboard.ip')} {...sortHeader('ip')} />
+                  <SortableTh label={t('common:labels.type')} {...sortHeader('type')} />
+                  <SortableTh label={t('longTail.monitoring.MonitoringAssetsDashboard.table.overall')} {...sortHeader('overall')} />
                   <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.table.reachability')}</th>
-                  <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.table.collection')}</th>
+                  <SortableTh label={t('longTail.monitoring.MonitoringAssetsDashboard.table.collection')} {...sortHeader('collection')} />
                   <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.snmp')}</th>
                   <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.networkChecks')}</th>
                   <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
@@ -506,7 +531,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                     </td>
                   </tr>
                 ) : (
-                  visible.map((asset) => (
+                  rows.map((asset) => (
                     <tr key={asset.id} className="transition hover:bg-muted/40">
                       <td className="px-4 py-3">
                         <div className="min-w-0">
@@ -539,7 +564,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                 <div className="py-2 text-center text-sm text-muted-foreground">{renderEmpty()}</div>
               </DataCard>
             ) : (
-              visible.map((asset) => (
+              rows.map((asset) => (
                 <DataCard key={asset.id}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">

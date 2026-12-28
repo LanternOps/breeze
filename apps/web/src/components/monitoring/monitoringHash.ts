@@ -4,7 +4,7 @@
 //   #add-network-asset&site=<uuid>   (the Assets tab with the add dialog open)
 //
 // The filters of a tab stand behind it and stay when another tab opens:
-//   Assets   all=1  state=<state>  type=<asset type>  q=<search>
+//   Assets   all=1  state=<state>  type=<asset type>  q=<search>  sort=[-]<column>
 //   Results  checkType=<type>  checkStatus=<status>
 //
 // `#checks` is the old name of `#results`. Built on the shared parser/writer in
@@ -50,7 +50,7 @@ export function writeMonitoringHash(current: string, next: { view?: MonitoringVi
   return `#${[next.view, ...pairs].join('&')}`;
 }
 
-const FILTER_KEYS = ['all', 'state', 'type', 'q', 'checkType', 'checkStatus'] as const;
+const FILTER_KEYS = ['all', 'state', 'type', 'q', 'sort', 'checkType', 'checkStatus'] as const;
 /** A filter that is not set has no key. */
 export type MonitoringFilters = Partial<Record<(typeof FILTER_KEYS)[number], string>>;
 

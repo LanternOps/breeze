@@ -405,3 +405,50 @@ describe('MonitoringAssetsDashboard — a read that failed', () => {
     expect(summary()).toBeNull();
   });
 });
+
+describe('MonitoringAssetsDashboard — sorting', () => {
+  const FLEET = [
+    { ...baseAsset, id: 'a1', hostname: 'sw-10', ipAddress: '10.0.0.10', assetType: 'switch' },
+    { ...baseAsset, id: 'a2', hostname: 'sw-9', ipAddress: '10.0.0.9', assetType: 'printer', snmp: { ...baseAsset.snmp, lastStatus: 'offline' } },
+    { ...baseAsset, id: 'a3', hostname: 'ap-1', ipAddress: '10.0.0.200', assetType: 'router', monitoring: { configured: true, active: false } },
+  ];
+  const names = () => within(screen.getByTestId('responsive-table-desktop')).getAllByRole('link').map((a) => a.textContent);
+  const sort = (key: string) => fireEvent.click(screen.getByTestId(`monitoring-assets-sort-${key}`));
+
+  it('sorts by the column that is pressed, turns it round, and goes back to the order of the server', async () => {
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    await screen.findByTestId('monitoring-assets-sort-ip');
+    await waitFor(() => expect(names()).toEqual(['sw-10', 'sw-9', 'ap-1']));
+    sort('ip');
+    expect(names()).toEqual(['sw-9', 'sw-10', 'ap-1']);
+    sort('ip');
+    expect(names()).toEqual(['ap-1', 'sw-10', 'sw-9']);
+    expect(screen.getByTestId('monitoring-assets-sort-ip').closest('th')).toHaveAttribute('aria-sort', 'descending');
+    sort('ip');
+    expect(names()).toEqual(['sw-10', 'sw-9', 'ap-1']);
+  });
+
+  it('puts what needs a look first when it sorts by state and by collection', async () => {
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    await waitFor(() => expect(names()).toHaveLength(3));
+    sort('overall');
+    expect(names()[0]).toBe('ap-1');
+    sort('collection');
+    expect(names()[0]).toBe('sw-9');
+  });
+
+  it('keeps the order in the address, beside the filters, and the cards follow it', async () => {
+    window.history.replaceState(null, '', '/monitoring#assets&q=sw&sort=-asset');
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    await waitFor(() => expect(names()).toEqual(['sw-10', 'sw-9']));
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    expect(cards.getAllByRole('link').map((a) => a.textContent)).toEqual(['sw-10', 'sw-9']);
+    sort('asset');
+    expect(window.location.hash).toBe('#assets&q=sw');
+    sort('asset');
+    expect(window.location.hash).toBe('#assets&q=sw&sort=asset');
+  });
+});
