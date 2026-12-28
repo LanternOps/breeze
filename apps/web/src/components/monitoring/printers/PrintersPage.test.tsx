@@ -787,6 +787,44 @@ describe('PrintersPage — what can be filtered by', () => {
   });
 });
 
+describe('PrintersPage — a site to read again, when an answer was cut', () => {
+  const readsSite = (path: string) => waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith(path) && String(url).includes(`siteId=${SITE_WH}`))).toBe(true));
+
+  it.each([
+    ['the printers', { fleet: { ...FLEET, truncated: true } }, '#supplies'],
+    ['the supply history', { fleet: { ...FLEET, supplyHistoryTruncated: true } }, '#supplies'],
+    ['the usage report', { usage: { ...USAGE, truncated: true } }, '#usage'],
+    ['a report refused as too large', { usageStatus: 400 }, '#usage'],
+  ])('%s: a chosen site is asked of the API, and the bar offers none of its own', async (_name, options, hash) => {
+    openAt(hash);
+    renderPage(options);
+    const site = await screen.findByTestId('printers-filter-site');
+    await userEvent.click(screen.getByTestId('printers-filter-add'));
+    expect(screen.queryByTestId('printers-filter-field-site')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.selectOptions(site, SITE_WH);
+    await readsSite(hash === '#usage' ? '/monitoring/printers/usage' : '/monitoring/printers');
+    expect(window.location.hash).toBe(`${hash}&site=${SITE_WH}`);
+    expect(await screen.findByTestId('site-scope-chip')).toBeInTheDocument();
+    expect(screen.queryByTestId('printers-filter-site')).toBeNull();
+  });
+
+  it('whole answers: the site is a filter of the bar only', async () => {
+    renderPage();
+    await screen.findByTestId('printers-card-monitored');
+    expect(screen.queryByTestId('printers-filter-site')).toBeNull();
+  });
+});
+
+describe('PrintersPage — Clear filters and the keyboard', () => {
+  it('stays in the list when no printer matched', async () => {
+    openAt('#supplies&q=zzzz');
+    renderPage();
+    await userEvent.click(within(await screen.findByTestId('printers-no-match')).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toContainElement(document.activeElement as HTMLElement));
+  });
+});
+
 describe('PrintersPage — the exports under a filter', () => {
   it('Supplies: the printers that match, under the same columns and name', async () => {
     renderPage();
@@ -798,6 +836,19 @@ describe('PrintersPage — the exports under a filter', () => {
     expect(some!.split('\n')[0]).toBe(whole!.split('\n')[0]);
     expect(some!.split('\n').slice(1)).toEqual(whole!.split('\n').filter((line) => line.includes('Lab Xerox')));
     expect(downloadMock.mock.calls[1]![1]).toBe(downloadMock.mock.calls[0]![1]);
+  });
+
+  it.each([
+    ['a filter', `&${filterLink(where('model', 'contains', 'laser'))}`, true],
+    ['a search', '&q=lexmark', true],
+    ['neither', '', false],
+  ])('Usage beside a list of printers that was cut, with %s: marked %s', async (_name, keys, marked) => {
+    openAt(`#usage${keys}`);
+    renderPage({ fleet: { ...FLEET, truncated: true, printers: [...PRINTERS, row({ assetId: 'p-partial' })] } });
+    await waitFor(() => expect(desktop().getByTestId('printer-usage-row-p-partial-VNB3K12345')).toBeInTheDocument());
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    expect(String(downloadMock.mock.calls[0]![1]).endsWith('-truncated.csv')).toBe(marked);
+    expect(toastMock).toHaveBeenCalledTimes(marked ? 1 : 0);
   });
 });
 

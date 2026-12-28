@@ -20,7 +20,7 @@ import { FilterBar } from '../../shared/filter/FilterBar';
 import { isGroup } from '../../shared/filter/filterGroup';
 import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState';
 import { useListFilterHash } from '../../shared/filter/useListFilterHash';
-import { StateRegion } from '../../shared/states/StateRegion';
+import { StateRegion, useStateRegion } from '../../shared/states/StateRegion';
 import { sameFilter } from '../../devices/deviceGroupMenuData';
 import { PRINTER_LEGACY_KEYS } from '../../networkAssets/legacyPrinterKeys';
 import { withHeldChoices } from '../../networkAssets/networkAssetFilters';
@@ -76,6 +76,16 @@ const asksRunOut = (filter: FilterConditionGroup | null): boolean =>
   filter !== null && filter.conditions.some((entry) => (isGroup(entry) ? asksRunOut(entry) : entry.field === 'runsOutWithinDays'));
 
 const tabPanel = (tab: PrintersTab) => ({ role: 'tabpanel', id: overflowPanelId(tab, TAB_PREFIX), 'aria-labelledby': overflowTabId(tab, TAB_PREFIX) });
+
+/** It goes with the message it stands in, so the region keeps the keyboard focus. */
+function ClearFilters({ label, onClear }: { label: string; onClear(): void }) {
+  const region = useStateRegion();
+  return (
+    <button type="button" onClick={(event) => { region?.retryStarted(event.currentTarget); onClear(); }} className={BUTTON}>
+      {label}
+    </button>
+  );
+}
 
 /**
  * Printer supplies and page counts across the fleet (#13018). The rows link to
@@ -194,6 +204,9 @@ export default function PrintersPage() {
 
   const fleetData = fleet.status === 'ready' ? fleet.data : null;
   const estimatesMissing = fleetData?.supplyHistoryTruncated === true;
+  // An answer that was cut is only made whole by reading one site: choosing it then is the page's scope, not a filter of what is here.
+  const cut = fleetData?.truncated === true || estimatesMissing
+    || (tab === 'usage' && (usage.status === 'ready' ? usage.data.truncated : usage.status === 'error' && usage.tooLarge === true));
   const showOrg = scope.ready && scope.scope === 'all';
   const printerRows = useMemo(() => toPrinterRows(fleetData?.printers ?? []), [fleetData]);
   const choices = useMemo<PrinterFilterChoices>(() => {
@@ -212,7 +225,7 @@ export default function PrintersPage() {
   // Named on the chip of a link that has it, but not offered: what cannot narrow this page now.
   const hiddenFields = [
     ...(showOrg && choices.organizations!.length > 0 ? [] : ['organization']),
-    ...(!siteInHash && choices.sites.length > 0 ? [] : ['site']),
+    ...(!siteInHash && !cut && choices.sites.length > 0 ? [] : ['site']),
     ...(estimatesMissing ? ['runsOutWithinDays'] : []),
   ];
   const visibleRows = useMemo(() => {
@@ -268,9 +281,9 @@ export default function PrintersPage() {
         lifeCount: t('printers.csv.lifeCount'),
         lastReading: t('printers.csv.lastReading'),
       });
-      const cut = fleetData.truncated === true;
-      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), csvName(`printers-supplies-${today()}`, cut));
-      if (cut) warnTruncatedExport(visibleRows.length);
+      const listCut = fleetData.truncated === true;
+      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), csvName(`printers-supplies-${today()}`, listCut));
+      if (listCut) warnTruncatedExport(visibleRows.length);
       if (estimatesMissing) showToast({ type: 'warning', message: t('printers.export.noEstimates') });
       return;
     }
@@ -289,12 +302,13 @@ export default function PrintersPage() {
       replaced: t('printers.csv.replaced'),
       notes: t('printers.csv.notes'),
     });
-    const cut = usageData.truncated === true;
+    // A filter is asked of the list of printers, so a report under one misses what that list does.
+    const usageCut = usageData.truncated === true || (fleetData?.truncated === true && (filter !== null || search.trim() !== ''));
     downloadBlob(
       new Blob([csv], { type: 'text/csv;charset=utf-8' }),
-      csvName(`printers-usage-${usageData.range.from}-to-${usageData.range.to}`, cut),
+      csvName(`printers-usage-${usageData.range.from}-to-${usageData.range.to}`, usageCut),
     );
-    if (cut) warnTruncatedExport(usageOrgs.reduce((sum, org) => sum + org.printers.length, 0));
+    if (usageCut) warnTruncatedExport(usageOrgs.reduce((sum, org) => sum + org.printers.length, 0));
   };
   const canExport = tab === 'supplies' ? visibleRows.length > 0 : usageOrgs.length > 0;
 
@@ -341,7 +355,7 @@ export default function PrintersPage() {
         size="sm"
         title={unknown && cardOnly ? t('printers.empty.runsOutUnknown') : t('printers.empty.noMatch')}
         description={unknown && !cardOnly ? t('printers.runsOut.historyTooLong') : undefined}
-        action={<button type="button" onClick={filterState.clearFilters} className={BUTTON}>{t('printers.filters.clear')}</button>}
+        action={<ClearFilters label={t('printers.filters.clear')} onClear={filterState.clearFilters} />}
         testId={testId}
       />
     );
@@ -374,6 +388,21 @@ export default function PrintersPage() {
         testId="printers-filter"
         testIds={(part) => (part === 'search' ? 'printers-search' : undefined)}
       />
+      {cut && !siteInHash && choices.sites.length > 0 && (
+        <select
+          value=""
+          // A new entry, so that Back restores the page; the site is resolved before anything is read.
+          onChange={(e) => { window.location.hash = writePrintersHash(window.location.hash, { filters: { siteId: e.target.value || null } }); }}
+          className={CONTROL}
+          aria-label={t('printers.filters.site')}
+          data-testid="printers-filter-site"
+        >
+          <option value="">{t('printers.filters.allSites')}</option>
+          {choices.sites.map(({ id, name, orgName }) => (
+            <option key={id} value={id}>{orgName ? t('networkAssets:cells.nameInOrg', { name, organization: orgName }) : name}</option>
+          ))}
+        </select>
+      )}
       {tab === 'usage' && (
         <div className="flex flex-wrap items-center gap-2">
           <select
