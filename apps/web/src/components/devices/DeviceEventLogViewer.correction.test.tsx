@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceEventLogViewer from './DeviceEventLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
@@ -45,6 +46,30 @@ describe('DeviceEventLogViewer: corrected and correcting audit entries', () => {
     const [row] = await show(corrected(outcome));
     expect(within(row!).getByTestId('audit-correction-mark')).toHaveAttribute('data-outcome', outcome);
     expect(within(row!).queryByTestId('audit-corrects-note')).toBeNull();
+  });
+
+  it('opens the sentence of the mark without opening the row, and stands in no other button', async () => {
+    const [row] = await show(corrected());
+    const mark = within(row!).getByRole('button', {
+      name: 'Request not saved', description: 'The request that recorded this did not save its database changes.',
+    });
+    expect(mark.parentElement!.closest('button, a')).toBeNull();
+    fireEvent.click(mark);
+    expect(screen.getByTestId('audit-correction-popover')).toBeInTheDocument();
+    mark.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
+    fireEvent.click(screen.getByTestId('audit-correction-popover'));
+    expect(within(row!).queryByTestId('event-log-detail-result')).toBeNull();
+
+    // The row's own button still opens and closes it, also by keyboard, and so does the space beside the mark.
+    fireEvent.click(within(row!).getByText('Updated device'));
+    expect(within(row!).getByTestId('event-log-detail-result')).toBeInTheDocument();
+    within(row!).getByText('Updated device').closest('button')!.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(within(row!).queryByTestId('event-log-detail-result')).toBeNull();
+    fireEvent.click(mark.parentElement!);
+    expect(within(row!).getByTestId('event-log-detail-result')).toBeInTheDocument();
   });
 
   it('says what a correcting entry corrects in place of "Failed"', async () => {

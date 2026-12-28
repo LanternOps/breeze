@@ -498,114 +498,125 @@ export default function DeviceEventLogViewer({
 
               return (
                 <div key={activity.id} data-testid="event-log-row" className="group">
-                  <button
-                    type="button"
+                  {/* The click of the row's button is taken here, so that the space around the mark opens the row as well. */}
+                  <div
                     onClick={() =>
                       setExpandedId(isExpanded ? null : activity.id)
                     }
-                    className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-muted/50"
+                    className="cursor-pointer py-3 transition hover:bg-muted/50"
                   >
-                    {/* Result dot */}
-                    <div className="mt-1.5">
-                      <span
-                        data-testid="event-log-result-dot"
-                        className={`inline-block h-2 w-2 rounded-full ${rc.dot}`}
-                      />
-                    </div>
+                    <button
+                      type="button"
+                      className="flex w-full items-start gap-3 px-4 text-left"
+                    >
+                      {/* Result dot */}
+                      <div className="mt-1.5">
+                        <span
+                          data-testid="event-log-result-dot"
+                          className={`inline-block h-2 w-2 rounded-full ${rc.dot}`}
+                        />
+                      </div>
 
-                    {/* Content */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium leading-snug">
-                            {activityTitle(activity)}
-                          </p>
-                          {correction && (
-                            <AuditCorrectionMark
-                              outcome={correction.outcome}
-                              sentence={correctionText.sentence(correction)}
-                              className="mt-1 max-w-full whitespace-normal"
+                      {/* Content */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium leading-snug">
+                              {activityTitle(activity)}
+                            </p>
+                            {corrects && <AuditCorrectsNote corrects={corrects} className="mt-0.5" />}
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                              <span className="flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                {formatDateTime(
+                                  activity.timestamp,
+                                  effectiveTimezone,
+                                ) ?? t("recordWords.unknown")}
+                                {relTime && (
+                                  <span className="text-muted-foreground/60">
+                                    ({relTime})
+                                  </span>
+                                )}
+                              </span>
+
+                              <span className="flex items-center gap-1">
+                                <User className="h-3 w-3" />
+                                {activity.actor.name}
+                              </span>
+
+                              {!corrects &&
+                                activity.result === "failure" &&
+                                activity.errorMessage && (
+                                  <span className="flex items-center gap-1 text-red-600">
+                                    <XCircle className="h-3 w-3" />
+                                    {activity.errorMessage.length > 60
+                                      ? `${activity.errorMessage.slice(0, 60)}...`
+                                      : activity.errorMessage}
+                                  </span>
+                                )}
+                            </div>
+                          </div>
+
+                          {/* Badges */}
+                          <div className="flex shrink-0 items-center gap-2">
+                            {/* Initiated by badge */}
+                            {activity.initiatedBy &&
+                              initiatedByConfig[activity.initiatedBy] &&
+                              (() => {
+                                const ib =
+                                  initiatedByConfig[activity.initiatedBy!];
+                                const IbIcon = ib.icon;
+                                return (
+                                  <span
+                                    data-testid={`event-initiated-by-${activity.initiatedBy}`}
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${ib.color}`}
+                                  >
+                                    <IbIcon className="h-2.5 w-2.5" />
+                                    {t(/* i18n-dynamic */ `recordWords.source.${activity.initiatedBy}`)}
+                                  </span>
+                                );
+                              })()}
+
+                            {/* Category badge */}
+                            <span
+                              data-testid={`event-category-${activity.category}`}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${cc.color}`}
+                            >
+                              <CatIcon className="h-2.5 w-2.5" />
+                              {categoryLabel}
+                            </span>
+
+                            {/* Result badge */}
+                            {!corrects && activity.result !== "success" && (
+                              <span
+                                data-testid={`event-log-result-badge-${activity.id}`}
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${rc.badge}`}
+                              >
+                                {resultLabel}
+                              </span>
+                            )}
+
+                            <ChevronDown
+                              className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`}
                             />
-                          )}
-                          {corrects && <AuditCorrectsNote corrects={corrects} className="mt-0.5" />}
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                            <span className="flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {formatDateTime(
-                                activity.timestamp,
-                                effectiveTimezone,
-                              ) ?? t("recordWords.unknown")}
-                              {relTime && (
-                                <span className="text-muted-foreground/60">
-                                  ({relTime})
-                                </span>
-                              )}
-                            </span>
-
-                            <span className="flex items-center gap-1">
-                              <User className="h-3 w-3" />
-                              {activity.actor.name}
-                            </span>
-
-                            {!corrects &&
-                              activity.result === "failure" &&
-                              activity.errorMessage && (
-                                <span className="flex items-center gap-1 text-red-600">
-                                  <XCircle className="h-3 w-3" />
-                                  {activity.errorMessage.length > 60
-                                    ? `${activity.errorMessage.slice(0, 60)}...`
-                                    : activity.errorMessage}
-                                </span>
-                              )}
                           </div>
                         </div>
-
-                        {/* Badges */}
-                        <div className="flex shrink-0 items-center gap-2">
-                          {/* Initiated by badge */}
-                          {activity.initiatedBy &&
-                            initiatedByConfig[activity.initiatedBy] &&
-                            (() => {
-                              const ib =
-                                initiatedByConfig[activity.initiatedBy!];
-                              const IbIcon = ib.icon;
-                              return (
-                                <span
-                                  data-testid={`event-initiated-by-${activity.initiatedBy}`}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${ib.color}`}
-                                >
-                                  <IbIcon className="h-2.5 w-2.5" />
-                                  {t(/* i18n-dynamic */ `recordWords.source.${activity.initiatedBy}`)}
-                                </span>
-                              );
-                            })()}
-
-                          {/* Category badge */}
-                          <span
-                            data-testid={`event-category-${activity.category}`}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${cc.color}`}
-                          >
-                            <CatIcon className="h-2.5 w-2.5" />
-                            {categoryLabel}
-                          </span>
-
-                          {/* Result badge */}
-                          {!corrects && activity.result !== "success" && (
-                            <span
-                              data-testid={`event-log-result-badge-${activity.id}`}
-                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${rc.badge}`}
-                            >
-                              {resultLabel}
-                            </span>
-                          )}
-
-                          <ChevronDown
-                            className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                      </div>
+                    </button>
+                    {/* The mark is a button of its own, so it stands under the row's button, not in it. */}
+                    {correction && (
+                      <div className="flex gap-3 px-4">
+                        <span className="w-2 shrink-0" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <AuditCorrectionMark
+                            outcome={correction.outcome}
+                            sentence={correctionText.sentence(correction)}
+                            className="mt-1 max-w-full whitespace-normal"
                           />
                         </div>
                       </div>
-                    </div>
-                  </button>
+                    )}
+                  </div>
 
                   {/* Expanded details */}
                   {isExpanded && (
