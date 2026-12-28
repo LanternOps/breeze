@@ -16,6 +16,7 @@ import { useScopeChange } from '@/hooks/useScopeChange';
 import { showToast } from '@/components/shared/Toast';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 import { usePermissions } from '@/lib/permissions';
+import { useHashParam } from '@/lib/useHashParam';
 import { useDocumentQuestion } from './useDocumentQuestion';
 
 /**
@@ -58,8 +59,10 @@ export function formatBytes(bytes: number): string {
 export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: string; orgName: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('organizations');
   const [state, setState] = useState<LoadState>(null);
-  const [category, setCategory] = useState<OrgDocumentCategory | ''>('');
-  const [includeSuperseded, setIncludeSuperseded] = useState(false);
+  const [categoryParam, setCategory] = useHashParam('documents.category');
+  const category = ORG_DOCUMENT_CATEGORIES.find((c) => c === categoryParam) ?? '';
+  const [supersededParam, setSupersededParam] = useHashParam('documents.superseded');
+  const includeSuperseded = supersededParam === '1';
   const [form, setForm] = useState<FormState>(null);
   const { can } = usePermissions();
   // Every change to the library (upload, replace, delete, the portal mark) asks for this one.
@@ -248,7 +251,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
             data-testid="org-documents-category-filter"
             aria-label={tr('column.category')}
             value={category}
-            onChange={(e) => setCategory(e.target.value as OrgDocumentCategory | '')}
+            onChange={(e) => setCategory(e.target.value)}
           >
             <option value="">{tr('filter.all')}</option>
             {ORG_DOCUMENT_CATEGORIES.map((c) => (
@@ -260,7 +263,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
               type="checkbox"
               data-testid="org-documents-show-superseded"
               checked={includeSuperseded}
-              onChange={(e) => setIncludeSuperseded(e.target.checked)}
+              onChange={(e) => setSupersededParam(e.target.checked ? '1' : '')}
             />
             {tr('showSuperseded')}
           </label>
