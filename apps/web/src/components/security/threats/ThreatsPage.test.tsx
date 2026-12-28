@@ -1,0 +1,95 @@
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
+import { useAuthStore } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
+import { encodeListFilter } from '../../shared/list/listFilterCodec';
+import { filterOf } from './findingFilters';
+import { threatsHrefFromOld } from './oldThreatLinks';
+import { EXAMPLE_ORG, exampleAnswer, exampleDetail, exampleRow } from './threatsTestKit';
+
+const asked: URL[] = [];
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: async (path: string) => {
+    const url = new URL(path, 'http://x');
+    const isList = url.pathname === '/security/findings';
+    if (isList) asked.push(url);
+    const body = isList ? exampleAnswer([ROW]) : { data: exampleDetail(ROW) };
+    return { ok: true, status: 200, json: async () => body };
+  },
+}));
+vi.mock('@/lib/listPreferences', () => ({ saveListPreferences: vi.fn(async () => undefined) }));
+
+// The actions and the drawer are the real files here, placeholders or finished.
+import { ThreatsPage } from './ThreatsPage';
+
+const ROW = exampleRow('breeze');
+const PATH = '/security/threats';
+const loaded = async () => { await waitFor(() => expect(within(screen.getByTestId('findings-table')).getByText(ROW.title)).toBeInTheDocument()); };
+const old = `#filters=${encodeURIComponent(encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'quarantined' }] })!)}`;
+
+beforeEach(() => {
+  asked.length = 0;
+  localStorage.clear();
+  window.history.replaceState(null, '', PATH);
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [EXAMPLE_ORG] } as never);
+});
+afterEach(cleanup);
+
+it('is the page Threats with its list', async () => {
+  render(<ThreatsPage />);
+  expect(screen.getByRole('heading', { level: 1, name: 'Threats' })).toBeInTheDocument();
+  await loaded();
+  expect(asked).toHaveLength(1);
+});
+
+describe('an old address on the page', () => {
+  it('is rewritten once and causes one request', async () => {
+    const expected = threatsHrefFromOld(PATH, old)!;
+    window.history.replaceState(null, '', `${PATH}?from=mail${old}`);
+    const rewrites = vi.spyOn(window.history, 'replaceState');
+    render(<ThreatsPage />);
+    await loaded();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.searchParams.get('state')).toBe('contained');
+    expect(asked[0]!.searchParams.get('source')).toBe('breeze');
+    expect(rewrites.mock.calls.filter(([, , url]) => String(url) === expected.replace('#', '?from=mail#'))).toHaveLength(1);
+    expect(window.location.search).toBe('?from=mail');
+    expect(window.location.hash).not.toMatch(/[#&]filters=/);
+    rewrites.mockRestore();
+  });
+
+  it('is rewritten too when it is opened on the page', async () => {
+    render(<ThreatsPage />);
+    await loaded();
+    act(() => { window.location.hash = old; });
+    await waitFor(() => expect(asked.at(-1)!.searchParams.get('state')).toBe('contained'));
+    expect(asked).toHaveLength(2);
+    expect(window.location.hash).not.toMatch(/[#&]filters=/);
+  });
+
+  it('leaves a new one as it is', async () => {
+    window.history.replaceState(null, '', `${PATH}#findings.filters=${encodeURIComponent(encodeListFilter(filterOf({ severity: ['high'] }))!)}`);
+    render(<ThreatsPage />);
+    await loaded();
+    expect(asked[0]!.searchParams.get('severity')).toBe('high');
+    expect(asked).toHaveLength(1);
+  });
+});
+
+it('keeps the list over a switch of the organization, without its organization, page and open finding', async () => {
+  const filter = { operator: 'AND' as const, conditions: [
+    { field: 'orgId', operator: 'equals' as const, value: EXAMPLE_ORG.id }, { field: 'severity', operator: 'equals' as const, value: 'high' },
+  ] };
+  window.history.replaceState(null, '', `${PATH}#findings.filters=${encodeURIComponent(encodeListFilter(filter)!)}&findings.sort=detectedAt.desc&findings.page=3&open=breeze%3A1`);
+  const { unmount } = render(<ThreatsPage />);
+  const kept = new URLSearchParams(orgSwitchKeptHash()!);
+  expect(kept.get('findings.filters')).toBe(encodeListFilter(filterOf({ severity: ['high'] })));
+  expect(kept.get('findings.sort')).toBe('detectedAt.desc');
+  expect(kept.has('findings.page')).toBe(false);
+  expect(kept.has('open')).toBe(false);
+  unmount();
+  expect(orgSwitchKeptHash()).toBeNull();
+});
