@@ -156,6 +156,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 64, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +3 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 155, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, Adware); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: the it-IT locale's self-name is intentionally identical in every catalog.
     // +1: bulkOrgImport.preview.status — "Status" is the same cognate in pt-BR
     // (already accepted for billing.json).
@@ -357,6 +367,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 64, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 125, // +5 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +1 (#9606): page title "CIS Benchmarks" is the product term, identical to nav; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: tenantVariablesPage.title — "Variables" is identical in Spanish.
     // +1: partnerAiProvider.endpointCardTitle (#3922 W4) — "Endpoint" is the
     // standard loanword in es-419 technical UI.
@@ -557,6 +577,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 66, // +2 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 150, // +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: orgDefaultsEditor.enrollment.capMinutes — "{{minutes}} minutes" is
     // spelled identically in French.
     // +2: bulkOrgImport.mapping.site + preview.site — "Site" is the same word
@@ -776,6 +806,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 66, // +2 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 150, // +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: orgDefaultsEditor.enrollment.capMinutes — "{{minutes}} minutes" is
     // spelled identically in French.
     // +2: bulkOrgImport.mapping.site + preview.site — "Site" is the same word
@@ -1012,6 +1052,16 @@ const namespaceDuplicateBaselines = {
     // German loanword in this locale, same root cause as "Status" above.
     // +4 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 185, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, Adware); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +2 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" and .targeted "{{devices}} in {{orgs}}" are placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: bulkOrgImport.preview.status — "Status" is the German word too.
     // +1: aiAgentsPage.fields.name — "Name" is the German word too.
     // +1: pre-existing 1-duplicate baseline drift from before wave 6.1 Task 4
@@ -1189,6 +1239,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 62, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +3 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 178, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); +2 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" and .targeted "{{devices}} in {{orgs}}" are placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: partnerAiProvider.endpointCardTitle (#3922 W4) — "Endpoint" is the
     // standard loanword in it-IT technical UI.
     // +1: pre-existing 1-duplicate baseline drift from before wave 6.1 Task 4
@@ -1342,6 +1402,16 @@ const namespaceDuplicateBaselines = {
     'restorePoints.json': 0,
     'scripts.json': 41, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     'security.json': 95, // +1 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, PUP); +1 #12699: dnsSecurityAddDnsIntegrationModal.providers.dnsfilter.label "DNSFilter" product name (was a corrupted string); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: pre-existing 1-duplicate baseline drift from before wave 6.1 Task 4
     // (see the pt-BR block's note above — same root cause, carried forward
     // rather than root-caused here). aiAgentsPage.runs (#3828 Task 4) itself

@@ -1138,3 +1138,6 @@ export type {
   BackupJobBulkCode,
   SoftwareTitleSkipReason,
 } from './bulkActions';
+
+// Open threats of every source in one list (#15677)
+export * from './securityFindings';
