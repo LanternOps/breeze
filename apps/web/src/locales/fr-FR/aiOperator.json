@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Exécutions liées",
-      "empty": "Aucune exécution liée pour le moment."
+      "empty": "Aucune exécution liée pour le moment.",
+      "numbered": "Exécution {{number}}"
     },
     "notFound": {
       "title": "Tâche introuvable",
@@ -171,6 +172,7 @@
     "loadFailed": "Échec du chargement des tâches.",
     "empty": "Aucune tâche IA pour l'instant.",
     "emptyHint": "Les tâches que vous lancez depuis la Bibliothèque, un ticket, un contact ou une alerte apparaissent ici.",
+    "allStates": "Tous les états",
     "loadMore": "Charger plus",
     "loadMoreFailed": "Échec du chargement de tâches supplémentaires.",
     "refreshFailed": "Les tâches n’ont pas pu être mises à jour. La liste les montre telles qu’elles étaient le {{time}}."
@@ -220,6 +222,8 @@
       "offboard": "Gérer le départ d'une personne",
       "notEnabled": "Cette recette n'est pas activée pour ce déploiement.",
       "fromDeviceOrAlert": "Lancez cette recette depuis un appareil ou une alerte.",
+      "openDevices": "Ouvrir les appareils",
+      "openAlerts": "Ouvrir les alertes",
       "onboard": "Intégrer une personne"
     },
     "recipe": {
@@ -235,6 +239,8 @@
   "startRecipe": {
     "title": "Gérer le départ d'une personne",
     "close": "Fermer",
+    "unnamedContact": "Contact sans nom",
+    "unnamedSite": "Site sans nom",
     "person": {
       "label": "Personne qui part",
       "hintLabel": "Nom ou adresse e-mail",
@@ -427,6 +433,7 @@
         "effects": "Approuver et effectuer les changements",
         "manualWork": "Travail de la liste de contrôle",
         "verifyOutcome": "Vérifier le résultat",
+        "observe": "Observer",
         "document": "Rédiger le compte rendu",
         "confirmDetails": "Confirmer les informations de la nouvelle personne",
         "createAccounts": "Approuver et créer les comptes",

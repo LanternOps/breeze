@@ -1023,6 +1023,28 @@ describe('ScriptTestRunner — run context (#4888)', () => {
 
   // #13072: the console at the Windows sign-in screen is listed for the desktop
   // picker (no user, signInScreen:true); a user-context test run cannot target it.
+  it('says that the sessions of the device could not be read, and reads them again', async () => {
+    mockRun(ON_DEMAND_DEVICE);
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    let down = true;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      (down && url.endsWith('/sessions/live') ? new Response('{}', { status: 500 }) : answer(url, init)));
+    render(
+      <ScriptTestRunner
+        scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false}
+        onSaveChanges={async () => true} scriptRunAs="user"
+      />
+    );
+    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    const notice = await screen.findByTestId('test-run-sessions-unread');
+    expect(notice).toHaveTextContent('The sessions of this device could not be loaded, so none of them can be chosen.');
+    down = false;
+    await act(async () => { fireEvent.click(notice.querySelector('button')!); });
+    expect(await screen.findByText(/fabrikam/)).toBeInTheDocument();
+    expect(screen.queryByTestId('test-run-sessions-unread')).toBeNull();
+  });
+
   it('does not offer the sign-in screen console as a session target', async () => {
     mockRun(ON_DEMAND_DEVICE);
     const routed = fetchWithAuthMock.getMockImplementation()!;

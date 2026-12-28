@@ -8,21 +8,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { AiOperatorTaskListItemDto } from '@breeze/shared';
+import { AI_OPERATOR_TASK_STATES, type AiOperatorTaskListItemDto, type AiOperatorTaskState } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useHashParam } from '@/lib/useHashParam';
+import { OrgNameLink } from '../aiAgents/OrgNameLink';
 import { EntityLink } from '../shared/EntityLink';
+import { FilterSelect } from '../shared/FilterSelect';
 import ReadFailed from '../shared/ReadFailed';
-import { isTaskUnfinished, taskAgentHref, taskStateLabel, TASK_REFRESH_MS, waitReasonLabel } from './operatorTaskLabels';
+import { NoMatchState } from '../shared/states/NoMatchState';
+import { isTaskUnfinished, taskAgentHref, TASK_IDLE_REFRESH_MS, taskStateLabel, TASK_REFRESH_MS, waitReasonLabel } from './operatorTaskLabels';
 import { WorkflowsLoadError, readServerError } from '@/lib/api/aiOperatorWorkflows';
 
 const PAGE_SIZE = 25;
 
 type Page = { data: AiOperatorTaskListItemDto[]; nextCursor: string | null };
 
-async function fetchPage(cursor: string | null): Promise<Page> {
+async function fetchPage(cursor: string | null, state: AiOperatorTaskState | ''): Promise<Page> {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (cursor) params.set('cursor', cursor);
+  if (state) params.set('state', state);
   const res = await fetchWithAuth(`/ai/operator/tasks?${params.toString()}`);
   if (!res.ok) {
     throw new WorkflowsLoadError(res.status, res.status >= 400 && res.status < 500 ? await readServerError(res) : null);
@@ -36,6 +41,8 @@ async function fetchPage(cursor: string | null): Promise<Page> {
 /** `active`: false while the list is mounted behind another tab of the page, where it is not kept up to date. */
 export default function OperatorTaskList({ active = true }: { active?: boolean }) {
   const { t } = useTranslation('aiOperator');
+  const [stateParam, setStateFilter] = useHashParam('state');
+  const stateFilter: AiOperatorTaskState | '' = AI_OPERATOR_TASK_STATES.find((state) => state === stateParam) ?? '';
   const [tasks, setTasks] = useState<AiOperatorTaskListItemDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<'loading' | 'error' | 'ready'>('loading');
@@ -53,8 +60,11 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
   const loadFirst = useCallback(async () => {
     const mine = ++seq.current;
     setStatus('loading');
+    // A next page still under way belongs to the list this one replaces.
+    loadingMore.current = false;
+    setMoreStatus('idle');
     try {
-      const page = await fetchPage(null);
+      const page = await fetchPage(null, stateFilter);
       if (mine !== seq.current) return;
       setTasks(page.data);
       setCursor(page.nextCursor);
@@ -68,7 +78,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
       setRefusal(err instanceof WorkflowsLoadError && !err.retryable ? err.serverMessage ?? t('taskList.loadFailed') : null);
       setStatus('error');
     }
-  }, []);
+  }, [stateFilter]);
 
   const loadMore = useCallback(async () => {
     if (!cursor) return;
@@ -77,7 +87,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
     loadingMore.current = true;
     setMoreStatus('loading');
     try {
-      const page = await fetchPage(cursor);
+      const page = await fetchPage(cursor, stateFilter);
       if (mine !== seq.current) return;
       setTasks((prev) => [...prev, ...page.data.filter((p) => !prev.some((x) => x.id === p.id))]);
       setCursor(page.nextCursor);
@@ -90,7 +100,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
     } finally {
       if (mine === seq.current) loadingMore.current = false;
     }
-  }, [cursor]);
+  }, [cursor, stateFilter]);
 
   /** The pages shown, read again. The rows stay as they are when a read fails. */
   const refresh = useCallback(async () => {
@@ -102,7 +112,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
       const rows = new Map<string, AiOperatorTaskListItemDto>();
       let next: string | null = null;
       for (let n = 0; n < pages.current && (n === 0 || next); n += 1) {
-        const page = await fetchPage(next);
+        const page = await fetchPage(next, stateFilter);
         if (mine !== seq.current) return;
         for (const row of page.data) rows.set(row.id, row);
         next = page.nextCursor;
@@ -118,7 +128,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
     } finally {
       refreshing.current = false;
     }
-  }, []);
+  }, [stateFilter]);
 
   useEffect(() => {
     void loadFirst();
@@ -127,45 +137,122 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
 
   const unfinished = status === 'ready' && tasks.some((task) => isTaskUnfinished(task.state));
   useEffect(() => {
-    if (!unfinished || !active) return undefined;
+    if (status !== 'ready' || !active) return undefined;
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
-    }, TASK_REFRESH_MS);
+    }, unfinished ? TASK_REFRESH_MS : TASK_IDLE_REFRESH_MS);
     return () => clearInterval(interval);
-  }, [unfinished, active, refresh]);
+  }, [status, unfinished, active, refresh]);
 
-  if (status === 'loading') {
-    return <p data-testid="operator-task-list-loading" className="text-sm text-muted-foreground">{t('taskList.loading')}</p>;
-  }
-  if (status === 'error') {
+  const rows = () => {
+    if (status === 'loading') {
+      return <p data-testid="operator-task-list-loading" className="text-sm text-muted-foreground">{t('taskList.loading')}</p>;
+    }
+    if (status === 'error') {
+      return (
+        <div data-testid="operator-task-list-error" className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
+          <p className="text-sm text-destructive">{refusal ?? t('taskList.loadFailed')}</p>
+          {refusal === null && (
+            <button
+              type="button"
+              data-testid="operator-task-list-retry"
+              onClick={() => void loadFirst()}
+              className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              {t('common:actions.retry')}
+            </button>
+          )}
+        </div>
+      );
+    }
+    if (tasks.length === 0 && stateFilter) {
+      return (
+        <NoMatchState
+          object={t('common:stateParts.objects.tasks')}
+          onClearFilters={() => setStateFilter('')}
+          testId="operator-task-list-no-match"
+        />
+      );
+    }
+    if (tasks.length === 0) {
+      return (
+        <div data-testid="operator-task-list-empty" className="rounded-lg border p-6 text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">{t('taskList.empty')}</p>
+          <p className="mt-1">{t('taskList.emptyHint')}</p>
+        </div>
+      );
+    }
+
     return (
-      <div data-testid="operator-task-list-error" className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{refusal ?? t('taskList.loadFailed')}</p>
-        {refusal === null && (
-          <button
-            type="button"
-            data-testid="operator-task-list-retry"
-            onClick={() => void loadFirst()}
-            className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t('common:actions.retry')}
-          </button>
+      <div className="space-y-3">
+        <ul data-testid="operator-task-list" className="divide-y rounded-lg border">
+          {tasks.map((task) => (
+            <li key={task.id} data-testid={`operator-task-list-item-${task.id}`} className="px-4 py-2.5 text-sm hover:bg-muted/50">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-xs font-medium">
+                  {taskStateLabel(t, task.state)}
+                </span>
+                <a
+                  href={`/operator/tasks/${task.id}`}
+                  data-testid={`operator-task-list-row-${task.id}`}
+                  className="min-w-0 truncate font-medium hover:underline"
+                >
+                  {task.objective}
+                </a>
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDateTime(task.updatedAt)}</span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                {/* A task about a person has no device; its label is the person's name. */}
+                {task.target.deviceId
+                  ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? t('common:labels.device')} tone="muted" />
+                  : task.target.label && <span>{task.target.label}</span>}
+                <OrgNameLink orgId={task.orgId} hideUnknown />
+                <a href={taskAgentHref(task.agent.id)} className="underline underline-offset-4 decoration-border hover:decoration-current">
+                  {task.agent.name}
+                </a>
+                {task.waitReason && isTaskUnfinished(task.state) && (
+                  <span>{t('operatorTaskDetail.waitReason.label')}: {waitReasonLabel(t, task.waitReason)}</span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+        {cursor && (
+          <div className="text-center">
+            <button
+              type="button"
+              data-testid="operator-task-list-more"
+              disabled={moreStatus === 'loading'}
+              onClick={() => void loadMore()}
+              className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
+            >
+              {t('taskList.loadMore')}
+            </button>
+            {moreStatus === 'error' && (
+              <p role="alert" data-testid="operator-task-list-more-error" className="mt-1 text-xs text-destructive">
+                {t('taskList.loadMoreFailed')}
+              </p>
+            )}
+          </div>
         )}
       </div>
     );
-  }
-  if (tasks.length === 0) {
-    return (
-      <div data-testid="operator-task-list-empty" className="rounded-lg border p-6 text-sm text-muted-foreground">
-        <p className="font-medium text-foreground">{t('taskList.empty')}</p>
-        <p className="mt-1">{t('taskList.emptyHint')}</p>
-      </div>
-    );
-  }
+  };
 
+  // The filter stays in place while the list below it loads, fails or is empty.
   return (
     <div className="space-y-3">
-      {refreshFailed && readAt && (
+      <FilterSelect
+        label={t('operatorTaskDetail.state.label')}
+        value={stateFilter}
+        onChange={(e) => setStateFilter(e.target.value)}
+        className="w-full sm:w-48"
+        data-testid="operator-task-list-state"
+      >
+        <option value="">{t('taskList.allStates')}</option>
+        {AI_OPERATOR_TASK_STATES.map((state) => <option key={state} value={state}>{taskStateLabel(t, state)}</option>)}
+      </FilterSelect>
+      {status === 'ready' && refreshFailed && readAt && (
         <ReadFailed
           variant="warning"
           message={t('taskList.refreshFailed', { time: formatDateTime(readAt) })}
@@ -174,55 +261,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
           retryTestId="operator-task-list-refresh-retry"
         />
       )}
-      <ul data-testid="operator-task-list" className="divide-y rounded-lg border">
-        {tasks.map((task) => (
-          <li key={task.id} data-testid={`operator-task-list-item-${task.id}`} className="px-4 py-2.5 text-sm hover:bg-muted/50">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-xs font-medium">
-                {taskStateLabel(t, task.state)}
-              </span>
-              <a
-                href={`/operator/tasks/${task.id}`}
-                data-testid={`operator-task-list-row-${task.id}`}
-                className="min-w-0 truncate font-medium hover:underline"
-              >
-                {task.objective}
-              </a>
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDateTime(task.updatedAt)}</span>
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-              {/* A task about a person has no device; its label is the person's name. */}
-              {task.target.deviceId
-                ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? task.target.deviceId} tone="muted" />
-                : task.target.label && <span>{task.target.label}</span>}
-              <a href={taskAgentHref(task.agent.id)} className="underline underline-offset-4 decoration-border hover:decoration-current">
-                {task.agent.name}
-              </a>
-              {task.waitReason && isTaskUnfinished(task.state) && (
-                <span>{t('operatorTaskDetail.waitReason.label')}: {waitReasonLabel(t, task.waitReason)}</span>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {cursor && (
-        <div className="text-center">
-          <button
-            type="button"
-            data-testid="operator-task-list-more"
-            disabled={moreStatus === 'loading'}
-            onClick={() => void loadMore()}
-            className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
-          >
-            {t('taskList.loadMore')}
-          </button>
-          {moreStatus === 'error' && (
-            <p role="alert" data-testid="operator-task-list-more-error" className="mt-1 text-xs text-destructive">
-              {t('taskList.loadMoreFailed')}
-            </p>
-          )}
-        </div>
-      )}
+      {rows()}
     </div>
   );
 }

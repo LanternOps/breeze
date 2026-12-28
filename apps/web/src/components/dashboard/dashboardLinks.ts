@@ -1,5 +1,6 @@
 // The one producer of dashboard click-through links (spec 2026-10-18 §3.6) and
-// the registry of every number the dashboard renders (§3.1).
+// the registry of every number the dashboard renders (§3.1). The analytics page
+// takes its links from here too (#15505).
 //
 // - Every href is built from the destination's OWN encoder (the Devices list's
 //   `devicesListHref`, C8 keys), never by concatenating a hash string by hand,
@@ -12,7 +13,8 @@
 //   `exempt` with a reason; the alert / vulnerability / security / patch waves
 //   flip them.
 import type { FilterCondition } from '@breeze/shared';
-import { deviceGroupDevicesHref, devicesListHref } from '../devices/list/devicesHref';
+import { deviceGroupDevicesHref, devicesListHash, devicesListHref } from '../devices/list/devicesHref';
+import { withRemovedInHash } from '../devices/list/removedDevices';
 import { encodeAlertsHash } from '../alerts/alertsHash';
 import type { AlertSeverity, AlertStatus } from '../alerts/alertConfig';
 import { encodeVulnHash, type VulnHashInput } from '../vulnerabilities/vulnHash';
@@ -29,6 +31,10 @@ export interface DashboardData {
   devices?: DeviceStats | null;
   /** The device group a Device groups card row counts. */
   groupId?: string;
+  /** The operating system an analytics row counts, as the API stores it. */
+  os?: { osType: string; osVersion: string } | null;
+  /** The start (UTC) of the week an enrollment count covers. */
+  week?: Date | null;
 }
 
 export interface MetricDef {
@@ -88,6 +94,41 @@ function otherStatuses(d: DashboardData): string[] {
 }
 
 const DEVICES_GATE = gatedBy('/devices');
+
+/** Agents of exactly one operating system type and version. */
+function osVersionHref({ os }: DashboardData): string | null {
+  // A blank value is none the list's filter can show or edit, so such a row opens no list.
+  if (!os || os.osType.trim() === '' || os.osVersion.trim() === '') return null;
+  return devicesListHref({
+    cls: 'agent',
+    filter: {
+      operator: 'AND',
+      conditions: [
+        { field: 'osType', operator: 'equals', value: os.osType },
+        { field: 'osVersion', operator: 'equals', value: os.osVersion },
+      ],
+    },
+  });
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Agents enrolled in one UTC week. `between` takes in both its ends, so the
+ * range ends at the last microsecond of the week (the resolution of the
+ * column): a device enrolled as the next week starts is in that week alone.
+ * The count keeps devices removed since, so the list shows them too.
+ */
+function weekEnrollmentsHref({ week }: DashboardData): string | null {
+  if (!week || Number.isNaN(week.getTime())) return null;
+  const lastMillisecond = new Date(week.getTime() + WEEK_MS - 1).toISOString();
+  const value = { from: week.toISOString(), to: lastMillisecond.replace('.999Z', '.999999Z') };
+  const hash = devicesListHash({
+    cls: 'agent',
+    filter: { operator: 'AND', conditions: [{ field: 'enrolledAt', operator: 'between', value }] },
+  });
+  return `/devices${withRemovedInHash(hash, true)}`;
+}
 
 /** An open alert: nobody has closed it, whether or not someone acknowledged it.
  *  Every alert number on the dashboard and in analytics counts this set
@@ -398,6 +439,24 @@ export const DASHBOARD_METRICS = {
     kind: 'exempt',
     reason: "Counts the user's own dashboard settings (groups of other organizations), not devices.",
   },
+
+  // --- Analytics page (#15505) ---------------------------------------------
+  // Its other numbers are the dashboard's own: kpi.*, fleet.legend.offline.
+  'analytics.lowAlerts': {
+    kind: 'count',
+    href: openAlertsHref('low'),
+    visible: alertsGate,
+  },
+  'analytics.osVersion': {
+    kind: 'count',
+    href: osVersionHref,
+    visible: DEVICES_GATE,
+  },
+  'analytics.weekEnrollments': {
+    kind: 'count',
+    href: weekEnrollmentsHref,
+    visible: DEVICES_GATE,
+  },
 } as const satisfies Record<string, MetricDef>;
 
 export type MetricKey = keyof typeof DASHBOARD_METRICS;
@@ -406,4 +465,10 @@ export type MetricKey = keyof typeof DASHBOARD_METRICS;
 export function metricHref(key: MetricKey, data: DashboardData = {}): string | null {
   const def: MetricDef = DASHBOARD_METRICS[key];
   return def.href ? def.href(data) : null;
+}
+
+/** The same href, or null for a viewer who cannot open its destination (R4). */
+export function visibleMetricHref(key: MetricKey, viewer: NavViewer, data: DashboardData = {}): string | null {
+  const def: MetricDef = DASHBOARD_METRICS[key];
+  return def.visible && !def.visible(viewer) ? null : metricHref(key, data);
 }

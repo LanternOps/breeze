@@ -125,6 +125,32 @@
         "stoppedByUser": "Von einer Person gestoppt",
         "agentDisabled": "Gestoppt, weil der Agent ausgeschaltet wurde"
       }
+    },
+    "again": {
+      "action": "Erneut ausführen",
+      "confirmTitle": "Diesen Agenten erneut ausführen?",
+      "confirmBody": "{{agent}} startet jetzt einen neuen Lauf auf {{device}}, mit den aktuellen Einstellungen des Agenten, auch dafür, was er selbst ändern darf.",
+      "confirmBodyNoName": "{{agent}} startet jetzt einen neuen Lauf auf demselben Gerät, mit den aktuellen Einstellungen des Agenten, auch dafür, was er selbst ändern darf.",
+      "confirmBodyAlone": "Der neue Lauf übernimmt keine Warnung und keine KI-Aufgabe, die diesen Lauf gestartet hat.",
+      "started": "Neuer Lauf gestartet.",
+      "failed": "Es konnte kein neuer Lauf gestartet werden.",
+      "gone": "Dieser Agent oder sein Gerät ist für Sie nicht mehr verfügbar, daher wurde kein Lauf gestartet.",
+      "cooldown": "Dieser Agent wartet zwischen zwei Läufen auf demselben Gerät, und der letzte Lauf ist noch nicht lange genug her. Auch der fehlgeschlagene Lauf zählt. Die Wartezeit wird am Agenten eingestellt.",
+      "openAgent": "Agenten öffnen",
+      "unsure": "Es kam keine eindeutige Antwort, daher ist nicht bekannt, ob der Lauf gestartet wurde. Sehen Sie in der Liste der Läufe nach, bevor Sie einen weiteren starten.",
+      "openRuns": "Liste der Läufe öffnen",
+      "skipped": {
+        "platformOff": "KI-Agenten sind derzeit plattformweit deaktiviert, daher wurde kein Lauf gestartet.",
+        "agentOff": "Dieser Agent ist für diese Organisation deaktiviert, daher wurde kein Lauf gestartet.",
+        "maintenance": "Das Gerät befindet sich in einem Wartungsfenster, daher wurde kein Lauf gestartet.",
+        "notCovered": "Die Einstellungen des Agenten umfassen dieses Gerät nicht, daher wurde kein Lauf gestartet.",
+        "tooOften": "Dieser Agent hat bereits so viele Läufe gestartet, wie in einer Stunde erlaubt sind. Versuchen Sie es später erneut.",
+        "tooMany": "Dieser Agent hat bereits so viele gleichzeitige Läufe wie erlaubt. Versuchen Sie es erneut, wenn einer beendet ist.",
+        "budget": "Das KI-Budget ist aufgebraucht, daher wurde kein Lauf gestartet.",
+        "model": "Das KI-Modell dieses Agenten ist nicht verfügbar, daher wurde kein Lauf gestartet. Ein Administrator muss ein anderes wählen.",
+        "deviceElsewhere": "Das Gerät gehört nicht mehr zu dieser Organisation, daher wurde kein Lauf gestartet.",
+        "other": "Der Lauf wurde nicht gestartet."
+      }
     }
   },
   "aiDataPolicy": {
@@ -3897,6 +3923,10 @@
         "minutesToDecision": "Mediane Minuten bis zur Entscheidung",
         "expiredUndecided": "Ohne Entscheidung abgelaufen",
         "agentFallback": "Helpdesk-Agent",
+        "profiles": {
+          "ticketWork": "Ticketbearbeitung",
+          "full": "Untersuchung"
+        },
         "omittedSiteRestricted": "Ausgeblendet, da Ihr Zugriff auf bestimmte Standorte beschränkt ist.",
         "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
         "truncated": "Die 100 aktivsten Zeilen werden angezeigt.",

@@ -7,6 +7,7 @@ import {
   DASHBOARD_METRICS,
   DESTINATION_GATES,
   metricHref,
+  visibleMetricHref,
   type MetricDef,
   type MetricKey,
 } from './dashboardLinks';
@@ -36,6 +37,8 @@ const viewer = (over: Partial<NavViewer> = {}): NavViewer => ({
 
 const entries = Object.entries(DASHBOARD_METRICS) as Array<[MetricKey, MetricDef]>;
 const GROUP_ID = '11111111-1111-4111-8111-111111111111';
+const OS = { osType: 'windows', osVersion: '10.0.22631' };
+const WEEK = new Date('2026-12-21T00:00:00.000Z');
 
 describe('DASHBOARD_METRICS registry', () => {
   it('every entry has a valid kind', () => {
@@ -58,7 +61,7 @@ describe('DASHBOARD_METRICS registry', () => {
 
   it('links never carry an org (R3)', () => {
     for (const [key] of entries) {
-      const href = metricHref(key, { devices: stats });
+      const href = metricHref(key, { devices: stats, os: OS, week: WEEK });
       if (href) expect(href, key).not.toMatch(/orgId/i);
     }
   });
@@ -216,7 +219,7 @@ describe('each metric is gated by its own destination', () => {
   for (const [key, def] of entries) {
     if (def.kind === 'exempt') continue;
     it(key, () => {
-      const href = metricHref(key, { devices: stats, groupId: GROUP_ID })!;
+      const href = metricHref(key, { devices: stats, groupId: GROUP_ID, os: OS, week: WEEK })!;
       // A sub-page (`/security/vulnerabilities`) is gated by its Sidebar section
       // root (`/security`): resolve to the longest registered gate prefix.
       const pathname = new URL(href, 'http://x').pathname;
@@ -257,10 +260,68 @@ describe('alert links', () => {
     ['kpi.critical', 'severity=critical'],
     ['kpi.high', 'severity=high'],
     ['alerts.mediumCount', 'severity=medium'],
+    ['analytics.lowAlerts', 'severity=low'],
     ['alerts.shownOfTotal', ''],
   ] as const)('%s builds the new keys', (key, severity) => {
     const href = metricHref(key, { devices: stats })!;
     expect(href).toMatch(/^\/alerts#filters=[\w-]+$/);
     expect(parseAlertsHash(href.slice('/alerts'.length))).toEqual(parseAlertsHash(`#status=active,acknowledged${severity && `&${severity}`}`));
+  });
+});
+
+// #15505: the numbers only the analytics page shows.
+describe('analytics links', () => {
+  const read = (href: string) => {
+    expect(href.startsWith('/devices#')).toBe(true);
+    const hash = href.slice(href.indexOf('#'));
+    const { cls, filter } = parseListHash(hash);
+    return { cls, filter, removed: new URLSearchParams(hash.slice(1)).get('removed') };
+  };
+
+  it('an operating system opens its agents of exactly that type and version', () => {
+    expect(read(metricHref('analytics.osVersion', { os: { osType: 'linux', osVersion: ' Ubuntu "24.04" & co' } })!)).toEqual({
+      cls: 'agent',
+      removed: null,
+      filter: {
+        operator: 'AND',
+        conditions: [
+          { field: 'osType', operator: 'equals', value: 'linux' },
+          { field: 'osVersion', operator: 'equals', value: ' Ubuntu "24.04" & co' },
+        ],
+      },
+    });
+  });
+
+  it.each([undefined, null, { osType: 'linux', osVersion: '' }, { osType: 'linux', osVersion: '  ' }, { osType: '', osVersion: '11' }])(
+    'an operating system that is not known in full has no link: %j', (os) => {
+      expect(metricHref('analytics.osVersion', { os })).toBeNull();
+    });
+
+  it('a week opens the devices enrolled from its start to the last microsecond before the next, removed ones included', () => {
+    expect(read(metricHref('analytics.weekEnrollments', { week: WEEK })!)).toEqual({
+      cls: 'agent',
+      removed: '1',
+      filter: {
+        operator: 'AND',
+        conditions: [{
+          field: 'enrolledAt',
+          operator: 'between',
+          value: { from: '2026-12-21T00:00:00.000Z', to: '2026-12-27T23:59:59.999999Z' },
+        }],
+      },
+    });
+  });
+
+  it('a week that was not read has no link', () => {
+    expect(metricHref('analytics.weekEnrollments')).toBeNull();
+    expect(metricHref('analytics.weekEnrollments', { week: null })).toBeNull();
+    expect(metricHref('analytics.weekEnrollments', { week: new Date('x') })).toBeNull();
+  });
+
+  it('visibleMetricHref gives the link only to a viewer who can open the destination', () => {
+    const alertsOnly = viewer({ permissions: [{ resource: 'alerts', action: 'read' }] });
+    expect(visibleMetricHref('analytics.osVersion', alertsOnly, { os: OS })).toBeNull();
+    expect(visibleMetricHref('kpi.high', alertsOnly)).toBe(metricHref('kpi.high'));
+    expect(visibleMetricHref('analytics.osVersion', viewer(), { os: OS })).toBe(metricHref('analytics.osVersion', { os: OS }));
   });
 });

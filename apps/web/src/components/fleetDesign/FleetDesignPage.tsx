@@ -23,6 +23,7 @@ import { exportReport, getBrowserTimezone } from "../reports/reportExport";
 import FleetDesignViewer from "./FleetDesignViewer";
 import DriftPanel from "./DriftPanel";
 import ApplyDrawer from "./ApplyDrawer";
+import { DesignProblemList } from "./designItems";
 import { useDesignSelection } from "./useDesignSelection";
 import {
   enableDesigner,
@@ -293,22 +294,31 @@ export default function FleetDesignPage() {
   };
 
   const detailSeq = useRef(0);
+  /** The design on the screen, or null. */
+  const detailShownRef = useRef<string | null>(null);
   const loadDetail = useCallback(
     async (reportRunId: string) => {
       const seq = ++detailSeq.current;
       setDetailLoading(true);
       setDetailError(undefined);
-      setRollbackResult(null);
       selection.clear();
       try {
         const [d, l] = await Promise.all([getDesign(reportRunId), listApplied(reportRunId)]);
         if (seq !== detailSeq.current) return;
         setDetail(d);
         setLedger(l);
+        detailShownRef.current = reportRunId;
         // The design decides: a link can open one of another organization.
         showOrgOfDesign(d.orgId);
       } catch {
         if (seq !== detailSeq.current) return;
+        // Read again (after an apply or a rollback, say), the design stays, and with
+        // it what that action left undone.
+        if (detailShownRef.current === reportRunId) {
+          setDetailError(t("page.detailStale"));
+          return;
+        }
+        detailShownRef.current = null;
         setDetail(null);
         setLedger([]);
         setDetailError(t("page.detailLoadError"));
@@ -346,12 +356,16 @@ export default function FleetDesignPage() {
 
   useEffect(() => {
     setConfirmRollback(false);
+    // Not in loadDetail: the page reads the design again right after a rollback,
+    // and what that rollback refused must stay readable.
+    setRollbackResult(null);
     if (selectedRunId) {
       void loadDetail(selectedRunId);
     } else {
       detailSeq.current += 1; // drop an answer still on its way
       setDetailLoading(false);
       setDetailError(undefined);
+      detailShownRef.current = null;
       setDetail(null);
       setLedger([]);
     }
@@ -464,8 +478,10 @@ export default function FleetDesignPage() {
   // The apply preview carries no confidence field of its own (#D8) — the
   // drawer reads it from the same report data FleetDesignViewer does.
   const functionConfidence: Record<string, number> = {};
+  const functionLabels: Record<string, string> = {};
   for (const f of [...(outcome?.sections.functions ?? []), ...(outcome?.sections.unsure.lowConfidenceFunctions ?? [])]) {
     functionConfidence[f.functionKey] = f.confidence;
+    if (f.label) functionLabels[f.functionKey] = f.label;
   }
 
   return (
@@ -659,8 +675,18 @@ export default function FleetDesignPage() {
       )}
       </StateRegion>
 
-      {detailLoading && <p className="text-sm text-muted-foreground">{t("page.loadingDesign")}</p>}
-      {detailError && <p className="text-sm text-destructive">{detailError}</p>}
+      <StateRegion label={t("page.title")} className="empty:hidden">
+      {detailLoading && <p className="text-sm text-muted-foreground" data-state-loading="">{t("page.loadingDesign")}</p>}
+      {detailError && selectedRunId && (
+        <ReadFailed
+          variant={outcome ? "warning" : "inline"}
+          message={detailError}
+          onRetry={() => loadDetail(selectedRunId)}
+          testId="fleet-design-detail-error"
+          retryTestId="fleet-design-detail-retry"
+        />
+      )}
+      </StateRegion>
 
       {outcome && selectedRunId && (
         <div className="space-y-4">
@@ -715,13 +741,7 @@ export default function FleetDesignPage() {
               data-testid="fleet-design-rollback-refused"
             >
               <p>{t("result.rollbackRefused")}</p>
-              <ul className="mt-1 list-disc pl-4">
-                {rollbackResult.refused.map((r) => (
-                  <li key={r.itemRef}>
-                    {r.itemRef}: {r.reason}
-                  </li>
-                ))}
-              </ul>
+              <DesignProblemList problems={rollbackResult.refused} outcome={outcome} deviceNames={detail?.deviceNames} className="mt-1 list-disc pl-4" />
             </div>
           )}
 
@@ -731,7 +751,7 @@ export default function FleetDesignPage() {
             </p>
           )}
 
-          {drift && <DriftPanel drift={drift} />}
+          {drift && <DriftPanel drift={drift} functionLabels={functionLabels} />}
 
           <FleetDesignViewer
             outcome={outcome}
@@ -758,7 +778,10 @@ export default function FleetDesignPage() {
             reportRunId={selectedRunId}
             approvalBase={selection.toApproval()}
             functionConfidence={functionConfidence}
+            outcome={outcome}
+            deviceNames={detail?.deviceNames}
             onApplied={() => {
+              setRollbackResult(null);
               if (isStillOpen(selectedRunId)) void loadDetail(selectedRunId);
               void loadList();
             }}

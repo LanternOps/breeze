@@ -899,7 +899,8 @@ describe('Log time from the timesheet (F2)', () => {
     render(<TimesheetPage />);
     await fillAndSave();
     expect(await screen.findByTestId('timesheet-day-2026-06-10')).toHaveAttribute('data-just-logged', 'true');
-    expect(screen.getByTestId('timesheet-day-2026-06-10')).toHaveFocus();
+    // The day gets the focus a moment after it is drawn.
+    await waitFor(() => expect(screen.getByTestId('timesheet-day-2026-06-10')).toHaveFocus());
     expect(window.location.hash).toBe('#week=2026-06-08');
     expect(screen.queryByTestId(P)).toBeNull();
     expect(posts()).toHaveLength(1);

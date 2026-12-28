@@ -596,16 +596,19 @@
       "exitCode": "Código de saída"
     },
     "empty": "Nenhuma execução encontrada. Tente ajustar os filtros.",
+    "requested": "Solicitada {{time}}",
     "pageOnly": {
       "note": "A busca, o período, a ordenação e “Interrompendo” consideram só as {{count}} execuções desta página: {{shown}} exibidas. Os demais status são procurados em todas as execuções.",
       "empty": "Nenhuma execução desta página corresponde. Pode haver uma nas outras páginas."
     },
     "actions": {
       "viewDetails": "Ver detalhes",
+      "runAgainOn": "Executar novamente em {{device}}",
       "stop": "Interromper",
       "forceStop": "Interromper imediatamente",
       "confirmStopTitle": "Interromper esta execução?",
-      "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
+      "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora.",
+      "confirmStopOnDevice": "O Breeze pedirá ao dispositivo que interrompa {{script}} em {{device}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
     },
     "errors": {
       "noLongerCancellable": "Esta execução já foi concluída e não pode mais ser interrompida.",
@@ -696,7 +699,6 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Falha ao buscar script",
-      "generic": "Ocorreu um erro",
       "save": "Falha ao salvar script",
       "duplicate": "Falha ao duplicar script"
     },
@@ -709,9 +711,11 @@
       "backToScripts": "Voltar para scripts",
       "executionHistory": "Histórico de execuções",
       "duplicate": "Duplicar",
+      "run": "Executar em dispositivos",
       "create": "Criar script",
       "saveChanges": "Salvar alterações"
     },
+    "runUnsaved": "Salve as alterações para executar o script: a execução usa a versão salva.",
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "Novo script",
@@ -725,7 +729,9 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Selecione pelo menos um dispositivo",
-      "executionFailed": "Falha na execução"
+      "executionFailed": "Falha na execução",
+      "sitesUnread": "Não foi possível carregar os sites, portanto os dispositivos não podem ser filtrados por site.",
+      "sitesForbidden": "Você não tem acesso aos sites, portanto os dispositivos não podem ser filtrados por site."
     },
     "title": "Executar script",
     "fields": {
@@ -780,6 +786,11 @@
       "offlineFiltered_one": "Nenhum dispositivo {{status}} corresponde. {{count}} dispositivo compatível está oculto pelo filtro de status — mostrar todos os dispositivos para incluí-lo.",
       "offlineFiltered_other": "Nenhum dispositivo {{status}} corresponde. {{count}} dispositivos compatíveis estão ocultos pelo filtro de status — mostrar todos os dispositivos para incluí-los.",
       "showAllDevices": "Mostrar todos os dispositivos"
+    },
+    "leftOut": {
+      "some": "Só são listados os dispositivos com o status “{{status}}”.",
+      "counted_one": "Só são listados os dispositivos com o status “{{status}}”. Mais {{formatted}} dispositivo pode executar este script.",
+      "counted_other": "Só são listados os dispositivos com o status “{{status}}”. Mais {{formatted}} dispositivos podem executar este script."
     },
     "orSeparator": " ou ",
     "progress": {
@@ -888,12 +899,12 @@
     "errors": {
       "fetchScript": "Falha ao buscar script",
       "fetchExecutions": "Falha ao buscar execuções",
+      "openRun": "Não foi possível abrir a execução deste link.",
       "execute": "Falha ao executar script"
     },
     "loading": "Carregando execuções...",
     "actions": {
       "backToScripts": "Voltar para scripts",
-      "backToScript": "Voltar para o script",
       "runScript": "Executar script"
     },
     "breadcrumb": {
@@ -961,6 +972,7 @@
       "source": "Origem",
       "fallbackValue": "Valor de reserva"
     },
+    "categoriesUnread": "Não foi possível carregar as categorias dos outros scripts, por isso só as padrão são oferecidas.",
     "placeholders": {
       "name": "Limpar arquivos temporários",
       "description": "Descreva o que este script faz...",
@@ -1040,7 +1052,9 @@
       "insertTitle": "Inserir uma variável",
       "empty": "Nenhuma variável ainda.",
       "secretUnavailable": "Secreto — vincule por um parâmetro com origem \"De uma variável secreta\".",
-      "unknown": "Não existe variável para {{keys}} — os dispositivos selecionados vão falhar até você criá-la."
+      "unknown": "Não existe variável para {{keys}} — os dispositivos selecionados vão falhar até você criá-la.",
+      "unread": "Não foi possível carregar as variáveis, por isso as desconhecidas no script não são indicadas.",
+      "forbidden": "Você não tem acesso às variáveis, por isso as desconhecidas no script não são indicadas."
     },
     "parameterSources": {
       "runtime": "Perguntado na execução",
@@ -1257,11 +1271,14 @@
       "deleteTryAgain": "Falha ao excluir script. Tente novamente.",
       "alreadyInLibrary": "\"{{name}}\" já está na sua biblioteca",
       "import": "Falha ao importar script",
-      "duplicate": "Falha ao duplicar script"
+      "duplicate": "Falha ao duplicar script",
+      "runLink": "O script deste link não está na lista, portanto não pode ser executado daqui.",
+      "linkForbidden": "Você não tem a permissão que este link exige."
     },
     "toast": {
       "deleting": "Excluindo \"{{name}}\"...",
       "deleteCancelled": "Exclusão do script cancelada",
+      "deleteTooLate": "Tarde demais para desfazer: “{{name}}” já está sendo excluído",
       "deleted": "\"{{name}}\" excluído"
     },
     "loading": "Carregando scripts...",
@@ -1340,6 +1357,9 @@
     "exportLimit": "Você pode exportar até {{max}} scripts por pacote.",
     "importDoneTitle": "Importação concluída",
     "importDoneNothing": "Nada foi importado",
+    "importDonePartly": "Apenas uma parte dos scripts foi importada. Os motivos estão abaixo.",
+    "importDoneFailed": "Nenhum script foi importado. Os motivos estão abaixo.",
+    "importDoneSkipped": "Nada foi importado: todos os scripts foram ignorados.",
     "importDoneOpen": "Abrir script",
     "resultActionImported": "Importado",
     "resultActionRenamed": "Renomeado de {{name}}",
@@ -1360,6 +1380,7 @@
     "saveFirst": "Salve o script uma vez para habilitar execuções de teste.",
     "requiredParams": "Parâmetros obrigatórios sem valores padrão ({{params}}) — use a caixa de diálogo Executar script.",
     "offlineWarning": "O dispositivo selecionado está offline — a execução aguardará até que ele reconecte.",
+    "sessionsUnread": "Não foi possível carregar as sessões deste dispositivo, por isso nenhuma pode ser escolhida.",
     "exitCode": "saída {{code}}",
     "viewHistory": "Ver histórico",
     "runAgain": "Executar novamente",
@@ -1376,7 +1397,7 @@
     },
     "errors": {
       "execute": "Falha ao iniciar a execução de teste",
-      "save": "Falha ao salvar — corrija os erros acima e tente novamente.",
+      "save": "Falha ao salvar — corrija o que o formulário indica e tente novamente.",
       "notStarted": "A execução não foi iniciada (o dispositivo pode estar em manutenção).",
       "pollDeadline": "Ainda sem resultado — verifique o histórico de execuções.",
       "pollFailed": "Não foi possível ler o resultado — a execução pode ter sido excluída ou seu acesso mudou."
@@ -1406,6 +1427,8 @@
     "statusLabel": "Status",
     "riskTierLabel": "Nível de risco",
     "reviewSummaryLabel": "Resumo do revisor",
+    "savedScript": "Salvo na biblioteca",
+    "openSavedScript": "Abrir o script",
     "noReview": "Não há nenhuma revisão por IA registrada para este script.",
     "dangerousPatterns": "Padrões perigosos encontrados no script",
     "scanHits": "Por que a verificação de segurança rejeitou o script",

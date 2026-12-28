@@ -13,6 +13,7 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvi
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import OperatorWorkspace from './OperatorWorkspace';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -90,6 +91,21 @@ describe('OperatorWorkspace (MOUNT)', () => {
     expect(await screen.findByTestId('start-recipe-form')).toBeInTheDocument();
     expect(screen.getByTestId('start-recipe-person-hint')).toBeInTheDocument();
     await waitFor(() => expect(window.location.hash).toBe('#tab=library&recipe=identity_offboarding'));
+  });
+
+  it.each([
+    ['tab=tasks&state=failed', 'tab=tasks&state=failed'],
+    ['state=failed', 'state=failed'],
+    // A recipe is what one organization can start, and its form is half filled in for it.
+    ['tab=library&recipe=identity_offboarding&state=waiting', 'tab=library&state=waiting'],
+    ['recipe=identity_offboarding', null],
+  ])('a change of the organization keeps the tab and the filter of "%s", not the open recipe', async (hash, kept) => {
+    window.location.hash = hash;
+    const { unmount } = render(<OperatorWorkspace />);
+    await act(async () => {});
+    expect(orgSwitchKeptHash()).toBe(kept);
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
   });
 
   it('the Astro page imports the workspace with an island directive', () => {
