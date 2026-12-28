@@ -4,13 +4,20 @@ import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { deviceDisplayLabel, deviceSecondaryHostname } from '../../lib/deviceDisplayLabel';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import { EntityLink } from '../shared/EntityLink';
 import { noteMissingPatchLinkFollowed } from './MissingPatchSection';
 import { encodeMissingPatchHash, parsePatchesHash } from './patchesHash';
 
 export type PatchDevice = {
   deviceId: string;
   hostname: string;
+  displayName?: string | null;
+  siteId?: string | null;
+  siteName?: string | null;
+  orgId?: string | null;
+  orgName?: string | null;
   status: string;
   lastCheckedAt: string | null;
 };
@@ -21,6 +28,8 @@ export type LoadPatchDevices = (patchId: string, page: number) => Promise<{ devi
 // Labelled with the device list's own wording (devices.json deviceList.statuses.full).
 const DEVICE_STATUSES = ['online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending'];
 const POPOVER_GAP_PX = 4;
+/** `w-80`. */
+const POPOVER_WIDTH_PX = 320;
 
 type Props = {
   patchId: string;
@@ -32,8 +41,8 @@ type Props = {
 };
 
 /**
- * The approval list's device count (#8728) and, on click, the hostnames
- * behind it. Hostnames are fetched on demand — never in the list payload — one
+ * The approval list's device count (#8728) and, on click, the devices
+ * behind it. They are fetched on demand — never in the list payload — one
  * page at a time. "Open as a list" leads to the same devices on the Compliance
  * tab's device list, where they can be selected and patched.
  *
@@ -135,7 +144,7 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
       setStyle({
         position: 'fixed',
         top: flip ? Math.max(POPOVER_GAP_PX, rect.top - POPOVER_GAP_PX - height) : below,
-        left: Math.max(POPOVER_GAP_PX, Math.min(rect.left, window.innerWidth - 288 - POPOVER_GAP_PX)),
+        left: Math.max(POPOVER_GAP_PX, Math.min(rect.left, window.innerWidth - POPOVER_WIDTH_PX - POPOVER_GAP_PX)),
       });
     };
     place();
@@ -174,7 +183,7 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
           aria-label={t('patchList.outstandingDevices.heading', { title: patchTitle })}
           data-testid="patch-devices-popover"
           style={style}
-          className="z-50 w-72 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md focus:outline-hidden"
+          className="z-50 w-80 max-w-[calc(100vw-0.5rem)] rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md focus:outline-hidden"
         >
           <p className="mb-2 text-xs font-semibold text-muted-foreground">
             {t('patchList.outstandingDevices.heading', { title: patchTitle })}
@@ -193,23 +202,35 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
             </div>
           ) : (
             <>
-              <ul className="max-h-64 space-y-1 overflow-y-auto">
-                {devices.map((device) => (
-                  <li key={device.deviceId} className="flex items-baseline justify-between gap-2">
-                    <a
-                      href={`/devices/${device.deviceId}#patches`}
-                      className="truncate font-medium text-primary hover:underline"
-                      title={device.lastCheckedAt
-                        ? t('patchList.outstandingDevices.lastChecked', { when: formatDateTime(device.lastCheckedAt) })
-                        : undefined}
-                    >
-                      {device.hostname}
-                    </a>
-                    <span className={cn('shrink-0 text-xs', device.status === 'online' ? 'text-success' : 'text-muted-foreground')}>
-                      {statusLabel(device.status)}
-                    </span>
-                  </li>
-                ))}
+              <ul className="max-h-64 space-y-2 overflow-y-auto">
+                {devices.map((device) => {
+                  const name = deviceDisplayLabel(device.displayName, device.hostname, device.deviceId);
+                  const hostname = deviceSecondaryHostname(name, device.hostname);
+                  return (
+                    <li key={device.deviceId} className="flex items-baseline justify-between gap-2">
+                      <div className="min-w-0">
+                        <div
+                          className="flex min-w-0"
+                          title={device.lastCheckedAt
+                            ? t('patchList.outstandingDevices.lastChecked', { when: formatDateTime(device.lastCheckedAt) })
+                            : undefined}
+                        >
+                          <EntityLink kind="device" id={device.deviceId} name={name} hash="patches" className="font-medium" />
+                        </div>
+                        {hostname && <div className="truncate text-xs text-muted-foreground">{hostname}</div>}
+                        {(device.siteName || device.orgName) && (
+                          <div className="flex min-w-0 gap-x-2 text-xs">
+                            <EntityLink kind="site" id={device.siteId ?? ''} name={device.siteName ?? ''} tone="muted" />
+                            <EntityLink kind="org" id={device.orgId ?? ''} name={device.orgName ?? ''} tone="muted" />
+                          </div>
+                        )}
+                      </div>
+                      <span className={cn('shrink-0 text-xs', device.status === 'online' ? 'text-success' : 'text-muted-foreground')}>
+                        {statusLabel(device.status)}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
               {loading && (
                 <div className="flex items-center gap-2 py-1 text-muted-foreground">
