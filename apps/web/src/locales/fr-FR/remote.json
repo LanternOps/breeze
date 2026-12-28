@@ -385,6 +385,7 @@
   },
   "proxyTunnelPage": {
     "errors": {
+      "bridgeOffline": "L’ordinateur relais est hors ligne, la page ne peut donc pas être ouverte. Réessayez lorsque l’ordinateur sera de nouveau en ligne.",
       "closeFailed": "Impossible de fermer le tunnel",
       "invalidProxyUrl": "Le serveur a renvoyé une adresse de proxy non valide.",
       "invalidTicket": "Ce lien n'est plus valide ou a expiré.",

@@ -385,6 +385,7 @@
   },
   "proxyTunnelPage": {
     "errors": {
+      "bridgeOffline": "El equipo puente está sin conexión, por lo que no se puede abrir la página. Inténtelo de nuevo cuando el equipo vuelva a estar en línea.",
       "closeFailed": "No se pudo cerrar el túnel",
       "invalidProxyUrl": "El servidor devolvió una dirección de proxy no válida.",
       "invalidTicket": "Este enlace no es válido o ha vencido.",

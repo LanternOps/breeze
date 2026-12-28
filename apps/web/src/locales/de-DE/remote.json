@@ -385,6 +385,7 @@
   },
   "proxyTunnelPage": {
     "errors": {
+      "bridgeOffline": "Der Brückencomputer ist offline, daher kann die Seite nicht geöffnet werden. Versuchen Sie es erneut, wenn der Computer wieder online ist.",
       "closeFailed": "Tunnel konnte nicht geschlossen werden",
       "invalidProxyUrl": "Der Server hat eine ungültige Proxy-Adresse zurückgegeben.",
       "invalidTicket": "Dieser Link ist ungültig oder abgelaufen.",

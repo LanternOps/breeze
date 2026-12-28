@@ -530,6 +530,34 @@ describe('ProxyTunnelPage: the device did not serve its page', () => {
     });
   });
 
+  describe('no ticket for the page', () => {
+    const OFFLINE = 'The bridge computer is offline, so the page cannot be opened. Try again when the computer is back online.';
+
+    it('says that the bridge computer is offline, without "Connected", and opens the page once it is back', async () => {
+      const working = mint;
+      mint = () => makeResponse({ error: 'Remote session access denied', reason: 'device_offline' }, 503);
+      await open();
+      expect(screen.getByTestId('proxy-open-error')).toHaveTextContent(OFFLINE);
+      expect(document.body.textContent).not.toContain('access denied');
+      expect(screen.queryByTestId('proxy-status')).toBeNull();
+      mint = working;
+      fireEvent.click(screen.getByTestId('proxy-open-error-retry'));
+      await flush();
+      await loadFrame();
+      expect(screen.queryByTestId('proxy-open-error')).toBeNull();
+      expect(frame()).not.toBeNull();
+      expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected');
+    });
+
+    it('shows any other refusal as it came', async () => {
+      mint = () => makeResponse({ error: 'Remote session access denied', reason: 'permission_denied' }, 403);
+      await open();
+      expect(screen.getByTestId('proxy-open-error')).toHaveTextContent('Remote session access denied');
+      expect(document.body.textContent).not.toContain(OFFLINE);
+      expect(screen.getByTestId('proxy-open-error-retry')).toBeInTheDocument();
+    });
+  });
+
   describe('which state is shown', () => {
     it('an untrusted certificate, over a code from before', async () => {
       await openFailed('target_timeout');

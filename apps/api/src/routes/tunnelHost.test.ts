@@ -846,6 +846,9 @@ describe('a page that is refused, or whose answer cannot be passed on', () => {
   /** What is refused, with the text a person has to be able to read. */
   const cases: Array<[string, () => void, string]> = [
     ['the bridge agent is offline', () => { joinRow = { ...row(), device: { ...row().device, status: 'offline' } }; }, 'Bridge agent offline'],
+    ['the live check finds the bridge computer offline', () => {
+      authorizeContinuationMock.mockResolvedValueOnce({ ok: false, status: 503, reason: 'device_offline' });
+    }, 'Bridge agent offline'],
     ['the content encoding is broken', () => {
       sendCommandMock.mockResolvedValueOnce(answer({ 'content-type': ['text/html'], 'content-encoding': ['gzip'] }, 'not gzip'));
     }, 'Malformed upstream content encoding'],
@@ -878,11 +881,13 @@ describe('a page that is refused, or whose answer cannot be passed on', () => {
     expect(await part.text()).toContain(message);
   });
 
-  it('a refusal with another status keeps it, also for a page', async () => {
+  it.each([
+    [403, 'permission_denied'], [503, 'authorization_unavailable'],
+  ])('another denial keeps its status and text, also for a page: %i %s', async (status, reason) => {
     const cookie = await enter();
-    authorizeContinuationMock.mockResolvedValueOnce({ ok: false, status: 403, reason: 'permission_denied' });
+    authorizeContinuationMock.mockResolvedValueOnce({ ok: false, status, reason });
     const res = await req('/', sameOrigin(cookie, { 'sec-fetch-dest': 'iframe' }));
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(status);
     expect(await res.text()).toBe('Access denied');
   });
 });

@@ -176,6 +176,14 @@ describe('per-request live authority', () => {
     expect(selectWhereMock).not.toHaveBeenCalled();
     expect(sendCommandMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [503, 'device_offline', { ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' }],
+    [503, 'prompt_policy_unavailable', { ok: false, status: 503, message: 'Access denied', reason: 'live_authority' }],
+  ] as const)('a denial with %i %s', async (status, reason, expected) => {
+    vi.mocked(authorizeRemoteSessionContinuation).mockResolvedValueOnce({ ok: false, status, reason });
+    expect(await runTunnelRequestGates(TUNNEL_ID, USER_ID)).toEqual(expected);
+  });
 });
 
 describe('the agent of a proxied page moves (#13656 W3b)', () => {

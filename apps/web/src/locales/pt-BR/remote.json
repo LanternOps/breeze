@@ -385,6 +385,7 @@
   },
   "proxyTunnelPage": {
     "errors": {
+      "bridgeOffline": "O computador ponte está offline, por isso a página não pode ser aberta. Tente novamente quando o computador voltar a ficar online.",
       "closeFailed": "Não foi possível fechar o túnel",
       "invalidProxyUrl": "O servidor retornou um endereço de proxy inválido.",
       "invalidTicket": "Este link é inválido ou expirou.",

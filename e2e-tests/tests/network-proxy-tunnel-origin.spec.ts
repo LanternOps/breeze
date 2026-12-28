@@ -11,6 +11,7 @@ import {
   appBaseUrl,
   setPartnerTunnelOriginOptIn,
   seedProxyTunnel,
+  setBridgeStatus,
   tunnelHost,
   tunnelStatus,
   TUNNEL_SUFFIX,
@@ -54,6 +55,29 @@ test('the iframe loads from the tunnel origin with the host-mode sandbox and aut
   // The exchange activated the session; nothing told the user to open a tab.
   expect(tunnelStatus(id)).toBe('active');
   await expect(page.getByTestId('proxy-cookie-blocked-notice')).toHaveCount(0);
+});
+
+test('a bridge computer whose row is offline is named as the reason, in the frame and on a reload', async ({ authedPage: page }) => {
+  const id = seedProxyTunnel();
+  const first = page.waitForResponse(onTunnel(id, '/'));
+  await openProxyPage(page, id);
+  await (await first).finished();
+  try {
+    setBridgeStatus('offline');
+    const next = page.waitForResponse(onTunnel(id, '/menu'));
+    const frame = page.frames().find((f) => f.url().startsWith('http') && new URL(f.url()).hostname === tunnelHost(id))!;
+    await frame.evaluate(() => { window.location.href = '/menu'; });
+    const refused = await next;
+    expect(refused.status()).toBe(503);
+    expect(await refused.text()).toContain('<h1>Bridge agent offline</h1>');
+
+    await page.reload();
+    await expect(page.getByTestId('proxy-open-error')).toContainText('The bridge computer is offline');
+    await expect(page.getByTestId('proxy-open-error-retry')).toBeVisible();
+    await expect(page.getByTestId('proxy-status')).toHaveCount(0);
+  } finally {
+    setBridgeStatus('online');
+  }
 });
 
 test('Open in New Tab opens a top-level tunnel tab with its own tab ticket and no opener', async ({ authedPage: page }) => {

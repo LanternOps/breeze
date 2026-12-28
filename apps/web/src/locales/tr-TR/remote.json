@@ -385,6 +385,7 @@
   },
   "proxyTunnelPage": {
     "errors": {
+      "bridgeOffline": "Köprü bilgisayar çevrimdışı olduğu için sayfa açılamıyor. Bilgisayar yeniden çevrimiçi olduğunda tekrar deneyin.",
       "closeFailed": "Tünel kapatılamadı",
       "invalidProxyUrl": "Sunucu geçersiz bir proxy adresi döndürdü.",
       "invalidTicket": "Bu bağlantı geçersiz veya süresi dolmuş.",

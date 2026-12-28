@@ -68,6 +68,9 @@ type CookieBlockedReason = 'cookie' | 'storage';
 // agent (25 s), for a frame that never reports a load.
 const ATTEMPT_SETTLED_AFTER_MS = 40_000;
 
+/** No ticket, because the computer that carries the connection is offline. */
+class BridgeOfflineError extends Error {}
+
 // How long the way to the new session waits for the old one to close.
 const CLOSE_WAIT_MS = 2_000;
 
@@ -112,6 +115,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const [statusUnread, setStatusUnread] = useState(false);
   // The ticket could not be minted; the tunnel itself is still there.
   const [error, setError] = useState<string | null>(null);
+  const [bridgeOffline, setBridgeOffline] = useState(false);
   // Raw `errorMessage` code from the last poll (e.g. 'tls_cert_untrusted') —
   // distinguishes the in-place TLS retry screen from the generic expiry overlay.
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -243,6 +247,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
     );
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
+      if (body?.reason === 'device_offline') throw new BridgeOfflineError(stableT('proxyTunnelPage.errors.bridgeOffline'));
       throw new Error(extractApiError(body, stableT('proxyTunnelPage.errors.obtainTicket')));
     }
     const body = await res.json();
@@ -286,6 +291,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       return true;
     } catch (err) {
       startAttempt(0);
+      setBridgeOffline(err instanceof BridgeOfflineError);
       setError(err instanceof Error ? err.message : stableT('proxyTunnelPage.errors.prepareConnection'));
       return false;
     }
@@ -459,6 +465,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       // clear whatever error/errorCode a prior poll had recorded so the
       // overlay/TLS screen don't linger over a fresh iframe.
       setError(null);
+      setBridgeOffline(false);
       setErrorCode(null);
     }
   }, [mintTicket, showTargetCode]);
@@ -568,8 +575,9 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
               of truth in that case, so the badge steps aside for it. Likewise
               for the cookie/storage-blocked notice: the iframe "loaded" (the
               bootstrap page), but the embedded session cannot work. And for a
-              page the device did not serve, which says so itself. */}
-          {!showExpiredOverlay && !blockedReason && !showTargetError && (
+              page the device did not serve, or a bridge computer that is offline:
+              both say so themselves. */}
+          {!showExpiredOverlay && !blockedReason && !showTargetError && !(bridgeOffline && !isTerminal) && (
             <span data-testid="proxy-status" className={`shrink-0 text-xs font-medium ${statusColor}`}>{statusLabel}</span>
           )}
         </div>

@@ -279,6 +279,9 @@ const AGENT_MOVED = {
 const agentMovedAway = (agentId: string) =>
   apiSlotsConfigured() && !holdsLiveAgentSocket(agentId) && !isAwaitingAgentReturn(agentId);
 
+/** The bridge computer cannot take a request now; the session waits for it. */
+const AGENT_OFFLINE = { ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' } as const;
+
 /**
  * Authz: live authority + owner + absolute cap + device online + agent
  * connected + policy (fail-closed). Same gates, same order, same responses as
@@ -291,6 +294,8 @@ export async function runTunnelRequestGates(tunnelId: string, userId: string): P
     // opened a new one. Only to a user who could still use the tunnel.
     if (liveAuthority.reason === 'session_inactive' && apiSlotsConfigured()
       && (await authorizeTunnelContinuation(tunnelId, userId, 'ended-by-move')).ok) return AGENT_MOVED;
+    // Its row says so already, so the gate for that below is not reached.
+    if (liveAuthority.reason === 'device_offline') return AGENT_OFFLINE;
     return { ok: false, status: liveAuthority.status as ContentfulStatusCode, message: 'Access denied', reason: 'live_authority' };
   }
   const session = await loadOwnedTunnelSession(tunnelId, userId);
@@ -314,7 +319,7 @@ export async function runTunnelRequestGates(tunnelId: string, userId: string): P
     return AGENT_MOVED;
   }
   if (session.deviceStatus !== 'online' || !session.agentId || !holdsLiveAgentSocket(session.agentId)) {
-    return { ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' };
+    return AGENT_OFFLINE;
   }
   const policy = await checkRemoteAccess(session.deviceId, 'proxy');
   if (!policy.allowed) {
