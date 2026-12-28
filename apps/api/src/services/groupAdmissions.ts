@@ -385,6 +385,7 @@ async function ruleMatchingDevices(group: AdmissionGroup, devices: Array<{ devic
       allowedDeviceIds: deviceIds,
       allowedSiteIds: group.siteId ? [group.siteId] : null,
       excludeDecommissioned: true,
+      machineSoftwareOnly: true,
     });
     for (const id of result.deviceIds) matched.add(id.toLowerCase());
   }

@@ -72,6 +72,19 @@ describe('software title columns', () => {
     }
   });
 
+  it('marks a title that users installed for themselves, with the number of devices', () => {
+    const none = cell('name', row({ perUserDeviceCount: 0 }));
+    expect(none.container.textContent).toBe('Chrome');
+    none.unmount();
+    for (const [count, text] of [[1, 'Per-user on 1 device'], [1200, 'Per-user on 1,200 devices']] as const) {
+      const r = row({ perUserDeviceCount: count });
+      const view = cell('name', r);
+      expect(screen.getByTestId(`software-title-per-user-${titleRowId(r)}`).textContent).toBe(text);
+      expect(screen.getByRole('button').textContent).toBe('Chrome');
+      view.unmount();
+    }
+  });
+
   it('falls back to No Policy for an unknown status', () => {
     cell('policyStatus', row({ policyStatus: 'weird' as never }));
     expect(screen.getByText('No Policy')).toBeTruthy();

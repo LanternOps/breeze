@@ -2709,6 +2709,9 @@
     "softwareInventory": {
       "allowed": "Erlaubt",
       "allowedRequired": "Erlaubt, erforderlich",
+      "perUser_one": "Pro Benutzer auf {{formatted}} Gerät",
+      "perUser_other": "Pro Benutzer auf {{formatted}} Geräten",
+      "perUserTitle": "Von einem Benutzer nur für sich installiert. Richtlinien und Deinstallationen erreichen diese Kopien nicht.",
       "blocked": "Blockiert",
       "audit": "Prüfung",
       "noPolicy": "Keine Richtlinie",

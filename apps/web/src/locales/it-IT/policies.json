@@ -2709,6 +2709,9 @@
     "softwareInventory": {
       "allowed": "Consentito",
       "allowedRequired": "Consentito, obbligatorio",
+      "perUser_one": "Per utente su {{formatted}} dispositivo",
+      "perUser_other": "Per utente su {{formatted}} dispositivi",
+      "perUserTitle": "Installato da un utente solo per sé. Criteri e disinstallazioni non raggiungono queste copie.",
       "blocked": "Bloccato",
       "audit": "Audit",
       "noPolicy": "Nessun criterio",

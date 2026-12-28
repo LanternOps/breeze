@@ -2709,6 +2709,9 @@
     "softwareInventory": {
       "allowed": "İzin veriliyor",
       "allowedRequired": "İzin veriliyor, zorunlu",
+      "perUser_one": "{{formatted}} cihazda kullanıcı başına",
+      "perUser_other": "{{formatted}} cihazda kullanıcı başına",
+      "perUserTitle": "Bir kullanıcının kendisi için yüklediği kopyalar. İlkeler ve kaldırma işlemleri bunlara uygulanmaz.",
       "blocked": "Engellendi",
       "audit": "Denetim",
       "noPolicy": "Politika Yok",

@@ -2709,6 +2709,9 @@
     "softwareInventory": {
       "allowed": "Allowed",
       "allowedRequired": "Allowed, required",
+      "perUser_one": "Per-user on {{formatted}} device",
+      "perUser_other": "Per-user on {{formatted}} devices",
+      "perUserTitle": "Installed by one user for themselves. Policies and removals do not reach these copies.",
       "blocked": "Blocked",
       "audit": "Audit",
       "noPolicy": "No Policy",

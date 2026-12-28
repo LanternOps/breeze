@@ -346,12 +346,13 @@ export async function listInventory(params: InventoryTitleFilterParams & {
       MIN(${softwareInventory.name}) AS name,
       MIN(${softwareInventory.vendor}) AS vendor,
       COUNT(DISTINCT ${softwareInventory.deviceId}) AS device_count,
+      COUNT(DISTINCT ${softwareInventory.deviceId}) FILTER (WHERE ${softwareInventory.scope} = 'user') AS per_user_device_count,
       MIN(${softwareInventory.lastSeen}) AS first_seen,
       MAX(${softwareInventory.lastSeen}) AS last_seen,
       jsonb_agg(DISTINCT jsonb_build_object('version', ${softwareInventory.version}, 'device_id', ${softwareInventory.deviceId}))
         FILTER (WHERE ${softwareInventory.version} IS NOT NULL) AS version_data`)}
     SELECT
-      t.name, t.vendor, t.device_count, t.first_seen, t.last_seen, t.version_data,
+      t.name, t.vendor, t.device_count, t.per_user_device_count, t.first_seen, t.last_seen, t.version_data,
       ps.policy_status AS policy_status,
       COALESCE(ps.allowed_required, false) AS allowed_required
     FROM titles t
@@ -365,6 +366,7 @@ export async function listInventory(params: InventoryTitleFilterParams & {
     name: string;
     vendor: string | null;
     device_count: string;
+    per_user_device_count: string;
     first_seen: string | null;
     last_seen: string | null;
     version_data: Array<{ version: string; device_id: string }> | null;
@@ -387,6 +389,8 @@ export async function listInventory(params: InventoryTitleFilterParams & {
       name: row.name,
       vendor: row.vendor,
       deviceCount: Number(row.device_count),
+      // Devices with a copy that one user installed: no policy or removal reaches it (#15396).
+      perUserDeviceCount: Number(row.per_user_device_count ?? 0),
       versions,
       firstSeen: row.first_seen,
       lastSeen: row.last_seen,

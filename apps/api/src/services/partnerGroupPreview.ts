@@ -55,6 +55,7 @@ export async function previewPartnerGroup(
     try {
       const preview = await evaluate(group.filterConditions, {
         orgId, allowedSiteIds: null, previewLimit: Math.max(0, previewLimit - result.devices.length),
+        machineSoftwareOnly: true,
       });
       result.total += preview.totalCount;
       result.devices.push(...preview.devices.slice(0, previewLimit - result.devices.length).map((device) => ({ ...device, orgId })));

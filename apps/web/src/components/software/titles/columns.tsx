@@ -50,14 +50,25 @@ export function softwareTitleColumns(opts: SoftwareTitleColumnOptions): ListColu
       card: 'title',
       exportValue: (row) => row.name,
       cell: (row) => (
-        <button
-          type="button"
-          onClick={() => onOpen(row)}
-          className="font-medium text-primary hover:underline text-left"
-          data-testid={`software-title-name-${titleRowId(row)}`}
-        >
-          {row.name}
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => onOpen(row)}
+            className="font-medium text-primary hover:underline text-left"
+            data-testid={`software-title-name-${titleRowId(row)}`}
+          >
+            {row.name}
+          </button>
+          {!!row.perUserDeviceCount && (
+            <span
+              className="ml-2 inline-flex rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+              title={i18n.t('policies:software.softwareInventory.perUserTitle')}
+              data-testid={`software-title-per-user-${titleRowId(row)}`}
+            >
+              {i18n.t('policies:software.softwareInventory.perUser', { count: row.perUserDeviceCount, formatted: formatNumber(row.perUserDeviceCount) })}
+            </span>
+          )}
+        </>
       ),
     },
     {

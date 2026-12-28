@@ -286,7 +286,7 @@ export async function replaceSoftwareInventoryProjection(
     .for('update', { of: deviceVulnerabilities });
 
   const previous = await tx.delete(softwareInventory).where(eq(softwareInventory.deviceId, device.id))
-    .returning({ name: softwareInventory.name, version: softwareInventory.version, vendor: softwareInventory.vendor });
+    .returning({ name: softwareInventory.name, version: softwareInventory.version, vendor: softwareInventory.vendor, scope: softwareInventory.scope });
   // Compare the resolved values that will actually be stored (not stale MSI versions).
   const next = items.map((item) => ({
     deviceId: device.id,
@@ -303,7 +303,9 @@ export async function replaceSoftwareInventoryProjection(
     observationId,
     scope: item.scope ?? null,
   }));
-  const changedFields = changedSoftwareFilterFields(previous, next);
+  // Group rules ignore a user's own programs, so these start no evaluation (#15396).
+  const machineWide = <T extends { scope: string | null }>(items: T[]) => items.filter((item) => item.scope !== 'user');
+  const changedFields = changedSoftwareFilterFields(machineWide(previous), machineWide(next));
   if (next.length === 0) return { changedFields };
   // #10859 — bounded statements (13 bound columns per row). One insert of a
   // ~2,500-item inventory was ~30k params and blocked the event loop while
@@ -321,7 +323,9 @@ export async function replaceSoftwareInventoryProjection(
     .where(and(
       eq(softwareInventory.deviceId, device.id),
       inArray(sql`lower(trim(${softwareInventory.name}))`, findingNames),
-    ));
+    ))
+    // The first one of a name is linked: the machine-wide one, which can be updated.
+    .orderBy(sql`${softwareInventory.scope} IS NOT DISTINCT FROM 'user'`);
 
   const key = (name: string, vendor: string | null) => JSON.stringify([
     name.trim().toLowerCase(),

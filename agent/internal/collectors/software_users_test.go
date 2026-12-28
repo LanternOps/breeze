@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -126,22 +128,81 @@ func TestUserSoftwareDropsAnUninstalledProgram(t *testing.T) {
 	}
 }
 
-func TestUserSoftwareFailsWhenOneUserCannotBeRead(t *testing.T) {
+func TestUserSoftwareKeepsTheLastListOfAUserWhoCannotBeRead(t *testing.T) {
+	d := newFakeUserDevice(t)
+	d.names(t)
+
+	// A new version of B is reported although A's hive is damaged.
+	d.readErr[testUserA] = errors.New("registry corrupt")
+	d.software[testUserA] = nil
+	d.software[testUserB] = []SoftwareItem{{Name: "Zoom", Version: "6.3"}}
+	for range 2 { // the kept list is saved again
+		if got := d.names(t); !reflect.DeepEqual(got, []string{"Zoom 6.3", "Zoom 6.1"}) {
+			t.Fatalf("damaged hive: %v", got)
+		}
+	}
+	// Signed out, and the profile list cannot be read.
+	d.hives, d.lookErr = []string{testUserB}, errors.New("access denied")
+	if got := d.names(t); !reflect.DeepEqual(got, []string{"Zoom 6.3", "Zoom 6.1"}) {
+		t.Fatalf("unknown profile: %v", got)
+	}
+}
+
+func TestUserSoftwareFailsWithoutTheHiveListOrTheCache(t *testing.T) {
 	d := newFakeUserDevice(t)
 	d.names(t)
 	before, _ := os.ReadFile(d.cache)
-
-	d.readErr[testUserA] = errors.New("access denied")
-	if items, err := d.source().collect(); err == nil || items != nil {
-		t.Fatalf("items=%v err=%v", items, err)
-	}
-	delete(d.readErr, testUserA)
-	d.hives, d.lookErr = []string{testUserB}, errors.New("access denied")
-	if _, err := d.source().collect(); err == nil {
-		t.Fatal("an unreadable profile list must fail the source")
+	source := d.source()
+	source.loadedHives = func() ([]string, error) { return nil, errors.New("access denied") }
+	if items, err := source.collect(); err == nil || items != nil {
+		t.Fatalf("no hive list: items=%v err=%v", items, err)
 	}
 	if after, _ := os.ReadFile(d.cache); string(after) != string(before) {
 		t.Fatal("a failed read changed the last known programs")
+	}
+
+	d.cache = t.TempDir() // a directory: it exists, but reading it fails
+	if items, err := d.source().collect(); err == nil || items != nil {
+		t.Fatalf("unreadable cache: items=%v err=%v", items, err)
+	}
+}
+
+func TestUserSoftwareLimitsOneUser(t *testing.T) {
+	d := newFakeUserDevice(t)
+	many := make([]SoftwareItem, 3*maxSoftwarePerUser)
+	for i := range many {
+		many[i] = SoftwareItem{Name: "Program", Version: strconv.Itoa(i)}
+	}
+	d.software[testUserA] = many
+	for _, hives := range [][]string{{testUserA, testUserB}, {testUserB}} { // read, then from the cache
+		d.hives = hives
+		got := d.names(t)
+		if len(got) != maxSoftwarePerUser+1 || got[0] != "Zoom 6.2" {
+			t.Fatalf("got %d entries, first %q", len(got), got[0])
+		}
+	}
+}
+
+func TestFitUserSoftwareKeepsTheReportBelowItsLimit(t *testing.T) {
+	users := make([]SoftwareItem, 200)
+	for i := range users {
+		users[i] = SoftwareItem{Name: "User program", Version: strconv.Itoa(i)}
+	}
+	machine := softwareSourceResult{Source: "machine", Items: make([]SoftwareItem, collectorResultLimit-100)}
+	for i := range machine.Items {
+		machine.Items[i] = SoftwareItem{Name: "Program", Version: strconv.Itoa(i)}
+	}
+	if got := fitUserSoftware(users[:99], []softwareSourceResult{machine}); len(got) != 99 {
+		t.Fatalf("everything fits: %d", len(got))
+	}
+	fitted := fitUserSoftware(users, []softwareSourceResult{machine})
+	observation := buildSoftwareObservation("test", []softwareSourceResult{machine, {Source: "users", Items: fitted}}, time.Now, func() string { return "id" })
+	if len(fitted) != 99 || observation.Truncated || observation.Completeness != SoftwareInventoryComplete {
+		t.Fatalf("fitted=%d truncated=%t completeness=%s", len(fitted), observation.Truncated, observation.Completeness)
+	}
+	machine.Items = make([]SoftwareItem, collectorResultLimit)
+	if got := fitUserSoftware(users, []softwareSourceResult{machine}); len(got) != 0 {
+		t.Fatalf("no room left: %d", len(got))
 	}
 }
 

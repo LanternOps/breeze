@@ -2709,6 +2709,9 @@
     "softwareInventory": {
       "allowed": "Autorisé",
       "allowedRequired": "Autorisé, obligatoire",
+      "perUser_one": "Par utilisateur sur {{formatted}} appareil",
+      "perUser_other": "Par utilisateur sur {{formatted}} appareils",
+      "perUserTitle": "Installé par un utilisateur pour lui-même. Les stratégies et les désinstallations n'atteignent pas ces copies.",
       "blocked": "Bloqué",
       "audit": "Audit",
       "noPolicy": "Aucune politique",
