@@ -12,7 +12,7 @@ import cpedictJson from './__fixtures__/cpe-dictionary.json';
 
 // Raise this when a rule or a dictionary entry changes: cached matches from an older
 // version are resolved again.
-export const RESOLVER_VERSION = 5;
+export const RESOLVER_VERSION = 6;
 
 // Tokens stripped from a raw registry DisplayName. Architecture, then version-ish
 // trailers. Order matters: strip arch/locale before trailing-number cleanup.
@@ -78,6 +78,9 @@ const STOPWORDS = new Set([
   'pro',
   'plus',
 ]);
+// Release channels of the same program, with the same version numbers.
+const CHANNEL_WORDS = new Set(['beta', 'dev', 'developer', 'canary', 'nightly', 'preview', 'insiders']);
+const VERSION_WORD = /^v?\d+$/;
 const MIN_DISTINCTIVE_TOKENS = 1;
 
 /**
@@ -126,6 +129,17 @@ function sharesEnoughWords(
   const distinctive = [...productTokens].filter((t) => !STOPWORDS.has(t) && !vendorWords.has(t));
   const shared = distinctive.filter((t) => queryWords.has(t)).length;
   return shared * 2 >= distinctive.length;
+}
+
+/**
+ * Whether the installed name has a distinctive word that the product does not have. Such a
+ * word names another program: "Chrome Remote Desktop Host" is not Google Chrome (#15622).
+ * Versions and release channels do not count.
+ */
+function hasForeignWord(queryWords: Set<string>, productWords: Set<string>): boolean {
+  return [...queryWords].some(
+    (w) => !productWords.has(w) && !STOPWORDS.has(w) && !CHANNEL_WORDS.has(w) && !VERSION_WORD.test(w),
+  );
 }
 
 export function normalizeDisplayName(name: string): string {
@@ -203,6 +217,8 @@ export interface CatalogIndex {
       cpeProduct: string | null;
       catalogVendor: string | null;
       productTokens: Set<string>;
+      /** Every word of the product: name, vendor and CPE. */
+      allWords: Set<string>;
     }
   >;
 }
@@ -253,6 +269,7 @@ export function buildCatalogIndex(products: CatalogProduct[]): CatalogIndex {
       cpeProduct: cpeParts?.product ?? null,
       catalogVendor: product.normalizedVendor,
       productTokens,
+      allWords: recallWords,
     });
   }
 
@@ -368,6 +385,7 @@ export function resolve(
   if (m.cpe && !isWellFormedCpe(m.cpe)) return NONE;
   // Checked on the winner only, so a rejected candidate never lets a weaker one win.
   if (!sharesEnoughWords(queryWords, m.productTokens, m.cpeVendor ?? m.catalogVendor)) return NONE;
+  if (hasForeignWord(queryWords, m.allWords)) return NONE;
   return {
     productId: best.id,
     cpe: m.cpe,
