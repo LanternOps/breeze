@@ -16,7 +16,7 @@ import { ReadRegion, readBody, useRead } from '../shared/states';
 import CreateScanModal from './CreateScanModal';
 import ScanDrawer, { type Scan } from './ScanDrawer';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
-import { SENSITIVE_TABS, scanHash, shortScanId } from './sensitiveDataView';
+import { SENSITIVE_TABS, scanHash, shortScanId, useMayRunActions } from './sensitiveDataView';
 import { readId, useHashParams } from '@/lib/useHashParams';
 import { markHistoryEntry } from '@/lib/replaceUrl';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -33,6 +33,7 @@ export default function ScansTab() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const showOrg = useShowRowOrganization();
   const connect = useDeviceConnect();
+  const { mayRun, refused } = useMayRunActions();
 
   // The open scan is in the address: `#scans&scan=<id>`.
   const [params, setParams] = useHashParams(SENSITIVE_TABS);
@@ -87,15 +88,18 @@ export default function ScansTab() {
           >
             <RefreshCw className={`h-4 w-4 ${read.loading ? 'animate-spin' : ''}`} /> {t('common:actions.refresh', { defaultValue: 'Refresh' })}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" /> {t('sensitiveDataScansTab.actions.newScan', { defaultValue: 'New Scan' })}
-          </button>
+          {mayRun && (
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              <Plus className="h-4 w-4" /> {t('sensitiveDataScansTab.actions.newScan', { defaultValue: 'New Scan' })}
+            </button>
+          )}
         </div>
       </div>
+      {refused && <p className="text-sm text-muted-foreground">{t('sensitiveDataFindingsTab.mayNotRun')}</p>}
 
       <ReadRegion
         read={read}

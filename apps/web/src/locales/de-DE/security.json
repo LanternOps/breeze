@@ -1687,6 +1687,7 @@
       "markFalsePositiveTitle": "Als falsch positiv markieren",
       "fp": "FP"
     },
+    "mayNotRun": "Sie sind nicht berechtigt, Aktionen auf Geräten auszuführen, und können daher keine Scans starten oder Befunde ändern.",
     "table": {
       "filePath": "Dateipfad",
       "type": "Typ",
@@ -1846,6 +1847,10 @@
       "open": "Scan {{scan}} öffnen",
       "loadFailed": "Der Scan konnte nicht geöffnet werden",
       "finished": "Beendet",
+      "filesRead": "Gelesene Dateien",
+      "filesSkipped": "Übersprungene Dateien",
+      "otherOrganization": "Dieser Scan gehört zu {{organization}}. Wählen Sie diese Organisation, um ihn zu sehen.",
+      "otherOrganizationUnnamed": "Dieser Scan gehört zu einer anderen Organisation. Wählen Sie diese Organisation, um ihn zu sehen.",
       "unfinished": "Der Scan ist noch nicht beendet. Aktualisieren Sie, um seine Befunde danach zu sehen.",
       "incomplete": "Dieser Scan hat nicht alles untersucht, was auf dem Gerät untersucht werden sollte.",
       "unread": "Das Gerät konnte Folgendes nicht lesen:",
@@ -1864,6 +1869,7 @@
       "foundTitle": "Zuerst von diesem Scan gefunden",
       "nothing": "Dieser Scan hat keine sensiblen Daten gefunden.",
       "nothingSoFar": "Der Scan hat in dem, was er untersucht hat, nichts gefunden.",
+      "readNothing": "Dieser Scan hat keine Dateien gelesen und sagt daher nichts über die Daten auf dem Gerät aus.",
       "nothingNew": "Dieser Scan hat nichts Neues gefunden.",
       "alreadyKnown": "Vom Scan erkannte Befunde: {{matched}}, davon neu: {{listed}}. Die übrigen gehören zu dem früheren Scan, der sie zuerst gefunden hat.",
       "showAll_one": "Befund anzeigen",

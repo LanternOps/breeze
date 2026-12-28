@@ -45,6 +45,15 @@
     },
     "allow": "Consenti…",
     "allowNamed": "Consenti {{name}}",
+    "mayNotAllow": "Non si dispone dell’autorizzazione per modificare i criteri delle periferiche, quindi qui non è possibile consentire una periferica bloccata.",
+    "inForce": {
+      "unknown": "Impossibile verificare quali criteri si applicano oggi a {{device}}. Un altro criterio potrebbe bloccare ancora la periferica.",
+      "others": "Altri criteri possono ancora bloccarla su {{device}}: {{policies}}. Un’eccezione qui non li modifica.",
+      "notThisOne": "“{{policy}}” oggi non la blocca su {{device}}.",
+      "these": "Questi criteri possono farlo:",
+      "none": "Oggi nessun criterio la blocca lì, quindi non c’è nulla da consentire. Se è ancora bloccata, il dispositivo potrebbe non avere ancora i criteri attuali.",
+      "allowIn": "Consenti in “{{policy}}”"
+    },
     "pagination": "Visualizzazione di {{from}}-{{to}} su {{total}}",
     "prev": "Prec.",
     "eventFilterLabel": "Tipo di evento"
@@ -127,7 +136,7 @@
     "removeTarget": "Rimuovi {{name}}",
     "moreTargets": "Sono elencate le prime {{shown}} destinazioni su {{total}}. Rimuovine una per vedere la successiva.",
     "targetMissing": "Scegli almeno una destinazione. Senza destinazioni il criterio non si applica ad alcun dispositivo.",
-    "targetLinkHint": "Un criterio di configurazione che usa questo criterio decide autonomamente quali dispositivi lo ricevono.",
+    "targetLinkHint": "Se un criterio di configurazione usa questo criterio, è quello a decidere quali dispositivi lo ricevono, non le destinazioni scelte qui. Il tipo di destinazione decide comunque quale criterio prevale quando più criteri raggiungono un dispositivo: dispositivi, poi gruppi di dispositivi, siti e tutti i dispositivi. Questo modulo non può sapere se un criterio di configurazione lo usa.",
     "targetReadOnlyHint": "Le destinazioni di un criterio per tutte le organizzazioni non possono essere modificate qui. Il salvataggio le mantiene.",
     "deviceClass": "Classe dispositivo",
     "classes": {
@@ -150,8 +159,14 @@
     "removeException": "Rimuovi l’eccezione {{number}}",
     "exceptionBlank": "L’eccezione {{number}} richiede un fornitore, un prodotto o un numero di serie. Senza, non corrisponde a nulla.",
     "fromEvent": {
-      "filled": "L’eccezione {{number}} è stata compilata dall’evento. Consente questa periferica su ogni dispositivo che riceve questo criterio. Nulla cambia finché non salvi.",
-      "noSerial": "Il dispositivo non ha segnalato alcun numero di serie, quindi l’eccezione consente tutte le periferiche con gli stessi dati, non solo questa.",
+      "filled": "L’eccezione {{number}} è stata compilata dall’evento. Nulla cambia finché non salvi.",
+      "allows": {
+        "one": "Consente questa periferica su ogni dispositivo che riceve questo criterio.",
+        "vendorProduct": "Senza numero di serie consente ogni “{{product}}” di “{{vendor}}”, non solo questo, su ogni dispositivo che riceve questo criterio.",
+        "product": "Senza fornitore e numero di serie consente ogni “{{product}}”, non solo questo, su ogni dispositivo che riceve questo criterio.",
+        "vendor": "Senza prodotto e numero di serie consente tutto ciò che è di “{{vendor}}” su ogni dispositivo che riceve questo criterio."
+      },
+      "noMatch": "Con i campi attuali, nessuna eccezione consente la periferica dell’evento.",
       "already": "L’eccezione {{number}} la consente già, quindi non ne è stata aggiunta alcuna. Se è ancora bloccata, il dispositivo potrebbe non avere ancora il criterio attuale."
     },
     "vendor": "Fornitore",

@@ -13,7 +13,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import FindingsTab from './FindingsTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 afterEach(() => { window.location.hash = ''; });
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -56,6 +56,7 @@ const WAYS: Array<[string, () => void]> = [
 
 describe('the ticks after a removal', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     answers = [];
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (url) => (url === '/sensitive-data/remediate'

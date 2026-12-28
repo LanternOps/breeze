@@ -45,6 +45,15 @@
     },
     "allow": "Erlauben…",
     "allowNamed": "{{name}} erlauben",
+    "mayNotAllow": "Sie sind nicht berechtigt, Peripherierichtlinien zu ändern, und können daher hier kein blockiertes Peripheriegerät erlauben.",
+    "inForce": {
+      "unknown": "Welche Richtlinien heute für {{device}} gelten, konnte nicht geprüft werden. Eine andere Richtlinie blockiert das Peripheriegerät möglicherweise weiterhin.",
+      "others": "Andere Richtlinien können es auf {{device}} weiterhin blockieren: {{policies}}. Eine Ausnahme hier ändert daran nichts.",
+      "notThisOne": "„{{policy}}“ blockiert es heute auf {{device}} nicht.",
+      "these": "Diese Richtlinien können es blockieren:",
+      "none": "Dort blockiert es heute keine Richtlinie, es gibt also nichts zu erlauben. Wird es weiterhin blockiert, hat das Gerät möglicherweise noch nicht die aktuellen Richtlinien.",
+      "allowIn": "In „{{policy}}“ erlauben"
+    },
     "pagination": "{{from}}–{{to}} von {{total}}",
     "prev": "Zurück",
     "eventFilterLabel": "Ereignistyp"
@@ -127,7 +136,7 @@
     "removeTarget": "{{name}} entfernen",
     "moreTargets": "Die ersten {{shown}} von {{total}} Zielen sind aufgeführt. Entfernen Sie eines, um das nächste zu sehen.",
     "targetMissing": "Wählen Sie mindestens ein Ziel. Ohne Ziel gilt die Richtlinie für kein Gerät.",
-    "targetLinkHint": "Eine Konfigurationsrichtlinie, die diese Richtlinie verwendet, bestimmt selbst, welche Geräte sie erhalten.",
+    "targetLinkHint": "Wenn eine Konfigurationsrichtlinie diese Richtlinie verwendet, bestimmt jene, welche Geräte sie erhalten, nicht die hier gewählten Ziele. Die Art des Ziels entscheidet weiterhin, welche Richtlinie gewinnt, wenn mehrere ein Gerät erreichen: Geräte, dann Gerätegruppen, Standorte und alle Geräte. Dieses Formular kann nicht erkennen, ob eine Konfigurationsrichtlinie sie verwendet.",
     "targetReadOnlyHint": "Die Ziele einer Richtlinie für alle Organisationen können hier nicht geändert werden. Beim Speichern bleiben sie erhalten.",
     "deviceClass": "Geräteklasse",
     "classes": {
@@ -150,8 +159,14 @@
     "removeException": "Ausnahme {{number}} entfernen",
     "exceptionBlank": "Ausnahme {{number}} braucht einen Hersteller, ein Produkt oder eine Seriennummer. Ohne diese Angabe trifft sie auf nichts zu.",
     "fromEvent": {
-      "filled": "Ausnahme {{number}} wurde aus dem Ereignis ausgefüllt. Sie erlaubt dieses Peripheriegerät auf jedem Gerät, das diese Richtlinie erhält. Bis zum Speichern ändert sich nichts.",
-      "noSerial": "Das Gerät hat keine Seriennummer gemeldet. Die Ausnahme erlaubt daher jedes Peripheriegerät mit denselben Angaben, nicht nur dieses.",
+      "filled": "Ausnahme {{number}} wurde aus dem Ereignis ausgefüllt. Bis zum Speichern ändert sich nichts.",
+      "allows": {
+        "one": "Sie erlaubt dieses Peripheriegerät auf jedem Gerät, das diese Richtlinie erhält.",
+        "vendorProduct": "Ohne Seriennummer erlaubt sie jedes „{{product}}“ von „{{vendor}}“, nicht nur dieses, auf jedem Gerät, das diese Richtlinie erhält.",
+        "product": "Ohne Hersteller und Seriennummer erlaubt sie jedes „{{product}}“, nicht nur dieses, auf jedem Gerät, das diese Richtlinie erhält.",
+        "vendor": "Ohne Produkt und Seriennummer erlaubt sie alles von „{{vendor}}“ auf jedem Gerät, das diese Richtlinie erhält."
+      },
+      "noMatch": "So wie die Felder jetzt ausgefüllt sind, erlaubt keine Ausnahme das Peripheriegerät aus dem Ereignis.",
       "already": "Ausnahme {{number}} erlaubt es bereits, daher wurde keine hinzugefügt. Wird es weiterhin blockiert, hat das Gerät möglicherweise noch nicht die aktuelle Richtlinie."
     },
     "vendor": "Hersteller",

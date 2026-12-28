@@ -1687,6 +1687,7 @@
       "markFalsePositiveTitle": "Mark False Positive",
       "fp": "FP"
     },
+    "mayNotRun": "You do not have permission to run actions on devices, so you cannot start scans or change findings.",
     "table": {
       "filePath": "File Path",
       "type": "Type",
@@ -1846,6 +1847,10 @@
       "open": "Open scan {{scan}}",
       "loadFailed": "The scan could not be opened",
       "finished": "Finished",
+      "filesRead": "Files read",
+      "filesSkipped": "Files skipped",
+      "otherOrganization": "This scan belongs to {{organization}}. Choose that organization to see it.",
+      "otherOrganizationUnnamed": "This scan belongs to another organization. Choose that organization to see it.",
       "unfinished": "The scan has not finished. Refresh to see its findings once it has.",
       "incomplete": "This scan did not look at everything on the device it was asked to.",
       "unread": "The device could not read:",
@@ -1864,6 +1869,7 @@
       "foundTitle": "Found first by this scan",
       "nothing": "This scan found no sensitive data.",
       "nothingSoFar": "The scan found nothing in what it looked at.",
+      "readNothing": "This scan read no files, so it says nothing about the data on the device.",
       "nothingNew": "This scan found nothing new.",
       "alreadyKnown": "Findings matched by the scan: {{matched}}, new: {{listed}}. The others belong to the earlier scan that found them first.",
       "showAll_one": "Show the finding",

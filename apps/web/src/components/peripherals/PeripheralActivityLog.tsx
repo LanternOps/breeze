@@ -14,7 +14,7 @@ import { useDeviceConnect } from "../remote/useDeviceConnect";
 import { RowDevice } from "../security/RowDevice";
 import { RowOrganization, useShowRowOrganization } from "../security/RowOrganization";
 import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
-import OpenPolicy from "./OpenPolicy";
+import AllowPeripheral, { type BlockedPeripheral } from "./AllowPeripheral";
 import { PERIPHERAL_TABS, policyHash, useMayChangePolicy, viewOf } from "./peripheralView";
 import { rowsIn } from "../security/readListBody";
 import { useListPaging } from "../security/useListPaging";
@@ -68,6 +68,10 @@ function periodOf(from: string, to: string): { start?: string; end?: string; pro
 /** What to call a peripheral; empty when nothing tells it apart, and then no exception can match it. */
 const nameOf = ({ product, vendor, serialNumber }: PeripheralEvent) => product || vendor || serialNumber || "";
 
+/** A blocked peripheral that can be told apart, of a policy that this person can read. */
+const mayBeAllowed = (event: PeripheralEvent): event is PeripheralEvent & BlockedPeripheral =>
+  event.eventType === "blocked" && Boolean(event.policyId && event.policyName && nameOf(event));
+
 interface ActivityPage {
   events: PeripheralEvent[];
   total: number;
@@ -78,8 +82,8 @@ export default function PeripheralActivityLog() {
   const showOrg = useShowRowOrganization();
   const connect = useDeviceConnect();
   // Allowing a blocked peripheral changes its policy, which asks for this permission.
-  const { mayWrite } = useMayChangePolicy();
-  const [allowing, setAllowing] = useState<PeripheralEvent | null>(null);
+  const { mayWrite, refused } = useMayChangePolicy();
+  const [allowing, setAllowing] = useState<(BlockedPeripheral & { id: string }) | null>(null);
   const { register, leaveViewDialog } = useUnsavedForms({ view: "activity/", viewOf });
 
   // Filters and page are in the address: `#activity&event=blocked&page=2`.
@@ -207,7 +211,7 @@ export default function PeripheralActivityLog() {
       {/* In sight wherever the event stands in the list: it can say that the policy cannot be opened or changed. */}
       <UnsavedFormsContext.Provider value={register}>
         <div className="sticky top-0 z-10 bg-background py-2 empty:hidden">
-          {allowing?.policyId && <OpenPolicy key={allowing.id} id={allowing.policyId} allow={allowing} onClose={() => setAllowing(null)} />}
+          {allowing && <AllowPeripheral key={allowing.id} event={allowing} onClose={() => setAllowing(null)} />}
         </div>
       </UnsavedFormsContext.Provider>
       {period.problem ? (
@@ -230,6 +234,9 @@ export default function PeripheralActivityLog() {
       >
         {({ events }) => (
           <div className="space-y-4">
+        {refused && events.some(mayBeAllowed) && (
+          <p className="text-sm text-muted-foreground">{t("peripheralActivityLog.mayNotAllow")}</p>
+        )}
         {events.length === 0 ? (
           filters.some(Boolean) ? (
             <NoMatchState object={t('common:stateParts.objects.events')} onClearFilters={clearFilters} testId="peripheral-activity-no-match" />
@@ -320,7 +327,7 @@ export default function PeripheralActivityLog() {
                     </td>
                     {mayWrite && (
                       <td className="sticky right-0 whitespace-nowrap bg-card px-4 py-1.5 text-right">
-                        {event.eventType === "blocked" && event.policyId && event.policyName && nameOf(event) && (
+                        {mayBeAllowed(event) && (
                           <button
                             type="button"
                             onClick={() => setAllowing(event)}

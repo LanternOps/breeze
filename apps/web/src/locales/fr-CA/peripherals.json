@@ -45,6 +45,15 @@
     },
     "allow": "Autoriser…",
     "allowNamed": "Autoriser {{name}}",
+    "mayNotAllow": "Vous n’avez pas l’autorisation de modifier les politiques de périphériques et ne pouvez donc pas autoriser ici un périphérique bloqué.",
+    "inForce": {
+      "unknown": "Impossible de vérifier quelles politiques s’appliquent aujourd’hui à {{device}}. Une autre politique bloque peut-être encore le périphérique.",
+      "others": "D’autres politiques peuvent encore le bloquer sur {{device}} : {{policies}}. Une exception ici ne les modifie pas.",
+      "notThisOne": "« {{policy}} » ne le bloque pas aujourd’hui sur {{device}}.",
+      "these": "Ces politiques le peuvent :",
+      "none": "Aucune politique ne l’y bloque aujourd’hui : il n’y a donc rien à autoriser. S’il est toujours bloqué, le dispositif n’a peut-être pas encore les politiques actuelles.",
+      "allowIn": "Autoriser dans « {{policy}} »"
+    },
     "pagination": "Affichage de {{from}} à {{to}} sur {{total}}",
     "prev": "Précédent",
     "eventFilterLabel": "Type d'événement"
@@ -127,7 +136,7 @@
     "removeTarget": "Retirer {{name}}",
     "moreTargets": "Les {{shown}} premières cibles sur {{total}} sont affichées. Retirez-en une pour voir la suivante.",
     "targetMissing": "Choisissez au moins une cible. Sans cible, la politique ne s’applique à aucun dispositif.",
-    "targetLinkHint": "Une politique de configuration qui utilise cette politique décide elle-même quels dispositifs la reçoivent.",
+    "targetLinkHint": "Si une politique de configuration utilise cette politique, c’est elle qui décide quels dispositifs la reçoivent, et non les cibles choisies ici. Le type de cible décide toujours quelle politique l’emporte lorsque plusieurs atteignent un dispositif : les dispositifs, puis les groupes de dispositifs, les sites et tous les dispositifs. Ce formulaire ne peut pas savoir si une politique de configuration l’utilise.",
     "targetReadOnlyHint": "Les cibles d’une politique pour toutes les organisations ne peuvent pas être modifiées ici. L’enregistrement les conserve.",
     "deviceClass": "Classe d’appareils",
     "classes": {
@@ -150,8 +159,14 @@
     "removeException": "Supprimer l’exception {{number}}",
     "exceptionBlank": "L’exception {{number}} doit avoir un fournisseur, un produit ou un numéro de série. Sans cela, elle ne correspond à rien.",
     "fromEvent": {
-      "filled": "L’exception {{number}} a été remplie à partir de l’événement. Elle autorise ce périphérique sur tous les dispositifs qui reçoivent cette politique. Rien ne change avant l’enregistrement.",
-      "noSerial": "Le dispositif n’a signalé aucun numéro de série; l’exception autorise donc tous les périphériques ayant les mêmes caractéristiques, pas seulement celui-ci.",
+      "filled": "L’exception {{number}} a été remplie à partir de l’événement. Rien ne change avant l’enregistrement.",
+      "allows": {
+        "one": "Elle autorise ce périphérique sur tous les dispositifs qui reçoivent cette politique.",
+        "vendorProduct": "Sans numéro de série, elle autorise tous les « {{product}} » de « {{vendor}} », pas seulement celui-ci, sur tous les dispositifs qui reçoivent cette politique.",
+        "product": "Sans fournisseur ni numéro de série, elle autorise tous les « {{product}} », pas seulement celui-ci, sur tous les dispositifs qui reçoivent cette politique.",
+        "vendor": "Sans produit ni numéro de série, elle autorise tout ce qui vient de « {{vendor}} » sur tous les dispositifs qui reçoivent cette politique."
+      },
+      "noMatch": "Avec les champs actuels, aucune exception n’autorise le périphérique de l’événement.",
       "already": "L’exception {{number}} l’autorise déjà, aucune n’a donc été ajoutée. S’il est toujours bloqué, le dispositif n’a peut-être pas encore la politique actuelle."
     },
     "vendor": "Fournisseur",

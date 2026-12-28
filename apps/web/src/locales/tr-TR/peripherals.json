@@ -45,6 +45,15 @@
     },
     "allow": "İzin ver…",
     "allowNamed": "{{name}} için izin ver",
+    "mayNotAllow": "Çevre birimi politikalarını değiştirme izniniz yok, bu yüzden engellenen bir çevre birimine buradan izin veremezsiniz.",
+    "inForce": {
+      "unknown": "Bugün {{device}} için hangi politikaların geçerli olduğu denetlenemedi. Başka bir politika çevre birimini hâlâ engelliyor olabilir.",
+      "others": "Başka politikalar onu {{device}} üzerinde hâlâ engelleyebilir: {{policies}}. Buradaki bir istisna onları değiştirmez.",
+      "notThisOne": "“{{policy}}” bugün onu {{device}} üzerinde engellemiyor.",
+      "these": "Şu politikalar engelleyebilir:",
+      "none": "Bugün orada onu engelleyen bir politika yok, bu yüzden izin verilecek bir şey yok. Hâlâ engelleniyorsa cihaz güncel politikaları henüz almamış olabilir.",
+      "allowIn": "“{{policy}}” içinde izin ver"
+    },
     "pagination": "{{from}}–{{to}} / {{total}} gösteriliyor",
     "prev": "Önceki",
     "eventFilterLabel": "Olay türü"
@@ -127,7 +136,7 @@
     "removeTarget": "{{name}} öğesini kaldır",
     "moreTargets": "{{total}} hedefin ilk {{shown}} tanesi listeleniyor. Sonrakini görmek için birini kaldırın.",
     "targetMissing": "En az bir hedef seçin. Hedef olmadan politika hiçbir cihaza uygulanmaz.",
-    "targetLinkHint": "Bu politikayı kullanan bir yapılandırma politikası, hangi cihazların onu alacağına kendisi karar verir.",
+    "targetLinkHint": "Bir yapılandırma politikası bu politikayı kullanıyorsa hangi cihazların onu alacağına burada seçilen hedefler değil, o politika karar verir. Bir cihaza birden fazla politika ulaştığında hangisinin geçerli olacağını yine hedef türü belirler: önce cihazlar, sonra cihaz grupları, siteler ve tüm cihazlar. Bu form, bir yapılandırma politikasının onu kullanıp kullanmadığını bilemez.",
     "targetReadOnlyHint": "Tüm kuruluşlar için olan bir politikanın hedefleri burada değiştirilemez. Kaydetmek onları korur.",
     "deviceClass": "Cihaz Sınıfı",
     "classes": {
@@ -150,8 +159,14 @@
     "removeException": "{{number}}. istisnayı kaldır",
     "exceptionBlank": "{{number}}. istisna için satıcı, ürün veya seri numarası gerekir. Bunlar olmadan hiçbir şeyle eşleşmez.",
     "fromEvent": {
-      "filled": "{{number}} numaralı istisna olaydan dolduruldu. Bu çevre birimine, bu politikayı alan her cihazda izin verir. Siz kaydedene kadar hiçbir şey değişmez.",
-      "noSerial": "Cihaz seri numarası bildirmedi; bu nedenle istisna yalnızca buna değil, aynı bilgilere sahip tüm çevre birimlerine izin verir.",
+      "filled": "{{number}} numaralı istisna olaydan dolduruldu. Siz kaydedene kadar hiçbir şey değişmez.",
+      "allows": {
+        "one": "Bu çevre birimine, bu politikayı alan her cihazda izin verir.",
+        "vendorProduct": "Seri numarası olmadan yalnızca buna değil, “{{vendor}}” üreticisinin tüm “{{product}}” ürünlerine, bu politikayı alan her cihazda izin verir.",
+        "product": "Üretici ve seri numarası olmadan yalnızca buna değil, tüm “{{product}}” ürünlerine, bu politikayı alan her cihazda izin verir.",
+        "vendor": "Ürün ve seri numarası olmadan “{{vendor}}” üreticisinin her şeyine, bu politikayı alan her cihazda izin verir."
+      },
+      "noMatch": "Alanların şu anki hâliyle hiçbir istisna olaydaki çevre birimine izin vermiyor.",
       "already": "{{number}} numaralı istisna buna zaten izin veriyor, bu yüzden yenisi eklenmedi. Hâlâ engelleniyorsa cihaz güncel politikayı henüz almamış olabilir."
     },
     "vendor": "Satıcı",

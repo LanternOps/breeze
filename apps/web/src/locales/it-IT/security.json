@@ -1687,6 +1687,7 @@
       "markFalsePositiveTitle": "Segna falso positivo",
       "fp": "FP"
     },
+    "mayNotRun": "Non si dispone dell’autorizzazione per eseguire azioni sui dispositivi, quindi non è possibile avviare scansioni o modificare i risultati.",
     "table": {
       "filePath": "Percorso file",
       "type": "Tipo",
@@ -1846,6 +1847,10 @@
       "open": "Apri la scansione {{scan}}",
       "loadFailed": "Impossibile aprire la scansione",
       "finished": "Terminata",
+      "filesRead": "File letti",
+      "filesSkipped": "File ignorati",
+      "otherOrganization": "Questa scansione appartiene a {{organization}}. Scegli quell’organizzazione per vederla.",
+      "otherOrganizationUnnamed": "Questa scansione appartiene a un’altra organizzazione. Scegli quell’organizzazione per vederla.",
       "unfinished": "La scansione non è terminata. Aggiorna per vedere i rilevamenti quando lo sarà.",
       "incomplete": "Questa scansione non ha esaminato tutto ciò che era richiesto sul dispositivo.",
       "unread": "Il dispositivo non ha potuto leggere:",
@@ -1864,6 +1869,7 @@
       "foundTitle": "Trovati per primi da questa scansione",
       "nothing": "Questa scansione non ha trovato dati sensibili.",
       "nothingSoFar": "La scansione non ha trovato nulla in ciò che ha esaminato.",
+      "readNothing": "Questa scansione non ha letto alcun file, quindi non dice nulla sui dati del dispositivo.",
       "nothingNew": "Questa scansione non ha trovato nulla di nuovo.",
       "alreadyKnown": "Rilevamenti individuati dalla scansione: {{matched}}, di cui nuovi: {{listed}}. Gli altri appartengono alla scansione precedente che li ha trovati per prima.",
       "showAll_one": "Mostra il rilevamento",

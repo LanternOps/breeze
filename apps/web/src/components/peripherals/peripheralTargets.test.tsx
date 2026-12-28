@@ -192,3 +192,38 @@ it('a policy with very many targets lists the first of them, and saves them all'
   await waitFor(() => expect(saved()).toHaveLength(1));
   expect(saved()[0].targetIds.siteIds).toHaveLength(59);
 });
+
+describe('A stored policy', () => {
+  it('that also holds ids of another kind does not bring them back', async () => {
+    const hidden = Array.from({ length: 60 }, (_, i) => `ffffffff-ffff-4fff-8fff-${String(i).padStart(12, '0')}`);
+    render(<PeripheralPolicyForm policy={{ ...stored, targetIds: { siteIds: [SITE], deviceIds: hidden } }} onClose={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: 'Remove HQ' })).toBeInTheDocument();
+    aim('device');
+    const pc = await screen.findByRole('button', { name: /PC-1/ });
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    fireEvent.click(pc);
+    // What was chosen since the form was opened does come back.
+    aim('site');
+    aim('device');
+    save(/Update Policy/);
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0]).toMatchObject({ targetType: 'device', targetIds: { deviceIds: [DEVICE] } });
+  });
+
+  it('says what its targets mean when a configuration policy uses it', async () => {
+    render(<PeripheralPolicyForm policy={stored} onClose={vi.fn()} />);
+    const hint = await screen.findByText(/If a configuration policy uses this policy/);
+    expect(hint).toHaveTextContent('not the targets chosen here');
+    expect(hint).toHaveTextContent(/kind of target still decides which policy wins/);
+  });
+
+  it('shows an exception that does not say "allow" as not allowing, and saves it so', async () => {
+    render(<PeripheralPolicyForm policy={{ ...stored, exceptions: [{ vendor: 'Acme' }, { vendor: 'Birch', allow: true }] }} onClose={vi.fn()} />);
+    expect(screen.getByTestId('peripheral-policy-exception-allow-0')).not.toBeChecked();
+    expect(screen.getByTestId('peripheral-policy-exception-allow-1')).toBeChecked();
+    fireEvent.change(screen.getByTestId('peripheral-policy-exception-reason-1'), { target: { value: 'Scanner' } });
+    save(/Update Policy/);
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0].exceptions).toEqual([{ vendor: 'Acme', allow: false }, { vendor: 'Birch', allow: true, reason: 'Scanner' }]);
+  });
+});

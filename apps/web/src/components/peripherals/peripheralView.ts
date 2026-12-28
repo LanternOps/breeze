@@ -27,15 +27,33 @@ export interface PeripheralIdentity {
 }
 const IDENTITY = ['vendor', 'product', 'serialNumber'] as const;
 
-/** The exception that allows this peripheral already, or -1. Matched as the agent does: every filled field, in any case. */
+/** The exception that allows this peripheral already, or -1. Matched as the agent does: every filled field, in any case, and `allow` said outright. */
 export const allowedBy = (exceptions: PeripheralPolicy['exceptions'], peripheral: PeripheralIdentity): number =>
   (exceptions ?? []).findIndex((rule) => {
     const filled = IDENTITY.filter((key) => rule[key]);
-    return rule.allow !== false
+    return rule.allow === true
       && filled.length > 0
       && !(rule.expiresAt && Date.parse(String(rule.expiresAt)) < Date.now())
       && filled.every((key) => String(rule[key]).toLowerCase() === (peripheral[key] ?? '').toLowerCase());
   });
+
+/** The device classes that a peripheral of this reported type can be of; any class for a type that this page does not know. */
+const CLASSES_OF: Record<string, string[]> = { usb: ['storage', 'all_usb'], bluetooth: ['bluetooth'] };
+
+/** A policy in force on one device, as `GET /peripherals/devices/:id/effective` tells it: one for each device class. */
+export interface PolicyInForce {
+  id: string;
+  name: string | null;
+  source: string;
+  deviceClass: string;
+  action: string;
+}
+
+/** The policies in force that can block a peripheral of this type, each once. */
+export const blockersOf = (inForce: PolicyInForce[], peripheralType: string): PolicyInForce[] =>
+  [...new Map(inForce
+    .filter(({ action, deviceClass }) => action === 'block' && (CLASSES_OF[peripheralType]?.includes(deviceClass) ?? true))
+    .map((policy) => [policy.id, policy])).values()];
 
 /** What an address shows: a tab, and on it a policy or none. */
 export const viewOf = (hash: string) => {
@@ -50,8 +68,9 @@ export const policyHash = (policyId: string, list = '#policies') => {
 };
 
 /** Who may change a policy: a partner-wide one asks for more than the permission. */
-export function useMayChangePolicy(): { mayWrite: boolean; mayChange: (policy: Pick<PeripheralPolicy, 'orgId'>) => boolean } {
-  const mayWrite = usePermissions().can('organizations', 'write');
+export function useMayChangePolicy(): { mayWrite: boolean; /** Known not to be allowed: not merely still being read. */ refused: boolean; mayChange: (policy: Pick<PeripheralPolicy, 'orgId'>) => boolean } {
+  const { permissions, can } = usePermissions();
+  const mayWrite = can('organizations', 'write');
   const partnerWide = useAuthStore((s) => s.user?.canManagePartnerWide !== false);
-  return { mayWrite, mayChange: (policy) => mayWrite && (policy.orgId !== null || partnerWide) };
+  return { mayWrite, refused: permissions !== undefined && !mayWrite, mayChange: (policy) => mayWrite && (policy.orgId !== null || partnerWide) };
 }

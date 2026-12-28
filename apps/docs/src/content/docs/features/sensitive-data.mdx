@@ -19,7 +19,7 @@ Open **Sensitive Data** from the Security section of the left sidebar. The page 
 |-----|---------------|
 | **Dashboard** | Stat cards for total findings, open findings, critical-open findings, and findings remediated in the last 24 hours, plus bar/pie breakdowns by data type and risk level. A number opens the findings it counts, except the one for the last 24 hours |
 | **Findings** | A paginated table of individual findings, filterable by data type, risk, and status, with row selection for bulk remediation. The search box looks only through the file paths of the page on screen. Each row carries **Connect** and the menu of its device |
-| **Scans** | The newest 200 scans with status, duration, and finding counts, plus a **New Scan** button. Click a scan ID to see why the scan failed, or the findings it was the first to find. It also says when a scan did not look at everything, and which places it could not read |
+| **Scans** | The newest 200 scans with status, duration, and finding counts, plus a **New Scan** button. Click a scan ID to see why the scan failed, or the findings it was the first to find. It also gives the number of files read and skipped, and says when a scan did not look at everything and which places it could not read |
 | **Policies** | Scan policies -- create, edit, and delete them here. Scheduled scans run only from these policies; the sensitive data settings of a configuration policy start no scan |
 
 <Steps>
@@ -29,7 +29,7 @@ Open **Sensitive Data** from the Security section of the left sidebar. The page 
 4. Submit. Each targeted device gets its own scan row, and **Refresh** shows how far it is.
 </Steps>
 
-To act on a finding, select one or more rows in the **Findings** tab and choose a remediation action. **Encrypt**, **Quarantine**, and **Secure Delete** are destructive and require a confirmation step; **Secure Delete** additionally asks for a second-approval token. Breeze does not issue it: whoever runs the Breeze server sets it (`SENSITIVE_DATA_SECOND_APPROVAL_TOKEN`) and decides whether it is required (`SENSITIVE_DATA_REQUIRE_SECOND_APPROVAL`). When it is required, a missing or wrong token deletes nothing. **Accept Risk** and **False Positive** apply immediately. After the result, files that went through are no longer selected and those that failed stay selected, so running the action again sends only what is left. The dialog cannot be closed while the request runs.
+To act on a finding, select one or more rows in the **Findings** tab and choose a remediation action. **Encrypt**, **Quarantine**, and **Secure Delete** are destructive and require a confirmation step; **Secure Delete** additionally asks for a second-approval token. Breeze does not issue it: whoever runs the Breeze server sets it (`SENSITIVE_DATA_SECOND_APPROVAL_TOKEN`) and decides whether it is required (`SENSITIVE_DATA_REQUIRE_SECOND_APPROVAL`). When it is required, a missing or wrong token deletes nothing. **Accept Risk** and **False Positive** apply immediately. After the result, files that went through are no longer selected and those that failed stay selected, so running the action again sends only what is left. The dialog cannot be closed while the request runs. Starting a scan and changing findings need the `devices:execute` permission.
 
 Policies created from the **Policies** tab can be owned by a single organization or, for partner-scope users, made **partner-wide** ("All organizations") so the same detection schedule applies across every managed org.
 

@@ -45,6 +45,15 @@
     },
     "allow": "Permitir…",
     "allowNamed": "Permitir {{name}}",
+    "mayNotAllow": "Você não tem permissão para alterar políticas de periféricos, portanto não pode permitir aqui um periférico bloqueado.",
+    "inForce": {
+      "unknown": "Não foi possível verificar quais políticas se aplicam hoje a {{device}}. Outra política talvez ainda bloqueie o periférico.",
+      "others": "Outras políticas ainda podem bloqueá-lo em {{device}}: {{policies}}. Uma exceção aqui não as altera.",
+      "notThisOne": "“{{policy}}” não o bloqueia hoje em {{device}}.",
+      "these": "Estas políticas podem:",
+      "none": "Nenhuma política o bloqueia ali hoje, portanto não há nada a permitir. Se ele ainda estiver bloqueado, o dispositivo talvez ainda não tenha as políticas atuais.",
+      "allowIn": "Permitir em “{{policy}}”"
+    },
     "pagination": "Exibindo {{from}}–{{to}} de {{total}}",
     "prev": "Anterior",
     "eventFilterLabel": "Tipo de evento"
@@ -127,7 +136,7 @@
     "removeTarget": "Remover {{name}}",
     "moreTargets": "Os primeiros {{shown}} de {{total}} destinos estão listados. Remova um para ver o próximo.",
     "targetMissing": "Escolha pelo menos um destino. Sem nenhum, a política não se aplica a nenhum dispositivo.",
-    "targetLinkHint": "Uma política de configuração que usa esta política decide por si mesma quais dispositivos a recebem.",
+    "targetLinkHint": "Se uma política de configuração usa esta política, é aquela que decide quais dispositivos a recebem, não os destinos escolhidos aqui. O tipo de destino ainda decide qual política prevalece quando várias alcançam um dispositivo: dispositivos, depois grupos de dispositivos, sites e todos os dispositivos. Este formulário não consegue saber se uma política de configuração a usa.",
     "targetReadOnlyHint": "Os destinos de uma política para todas as organizações não podem ser alterados aqui. Ao salvar, eles são mantidos.",
     "deviceClass": "Classe do dispositivo",
     "classes": {
@@ -150,8 +159,14 @@
     "removeException": "Remover a exceção {{number}}",
     "exceptionBlank": "A exceção {{number}} precisa de um fabricante, um produto ou um número de série. Sem isso, ela não corresponde a nada.",
     "fromEvent": {
-      "filled": "A exceção {{number}} foi preenchida com os dados do evento. Ela permite este periférico em todos os dispositivos que recebem esta política. Nada muda até você salvar.",
-      "noSerial": "O dispositivo não informou um número de série, portanto a exceção permite todos os periféricos com os mesmos dados, não apenas este.",
+      "filled": "A exceção {{number}} foi preenchida com os dados do evento. Nada muda até você salvar.",
+      "allows": {
+        "one": "Ela permite este periférico em todos os dispositivos que recebem esta política.",
+        "vendorProduct": "Sem número de série, ela permite todos os “{{product}}” de “{{vendor}}”, não apenas este, em todos os dispositivos que recebem esta política.",
+        "product": "Sem fabricante nem número de série, ela permite todos os “{{product}}”, não apenas este, em todos os dispositivos que recebem esta política.",
+        "vendor": "Sem produto nem número de série, ela permite tudo de “{{vendor}}” em todos os dispositivos que recebem esta política."
+      },
+      "noMatch": "Com os campos como estão agora, nenhuma exceção permite o periférico do evento.",
       "already": "A exceção {{number}} já o permite, portanto nenhuma foi adicionada. Se ele ainda estiver bloqueado, o dispositivo talvez ainda não tenha a política atual."
     },
     "vendor": "Fabricante",

@@ -1687,6 +1687,7 @@
       "markFalsePositiveTitle": "Marcar falso positivo",
       "fp": "FP"
     },
+    "mayNotRun": "Você não tem permissão para executar ações em dispositivos, portanto não pode iniciar varreduras nem alterar achados.",
     "table": {
       "filePath": "Caminho do arquivo",
       "type": "Tipo",
@@ -1846,6 +1847,10 @@
       "open": "Abrir a varredura {{scan}}",
       "loadFailed": "Não foi possível abrir a varredura",
       "finished": "Concluída",
+      "filesRead": "Arquivos lidos",
+      "filesSkipped": "Arquivos ignorados",
+      "otherOrganization": "Esta varredura pertence a {{organization}}. Escolha essa organização para vê-la.",
+      "otherOrganizationUnnamed": "Esta varredura pertence a outra organização. Escolha essa organização para vê-la.",
       "unfinished": "A varredura não terminou. Atualize para ver os achados quando ela terminar.",
       "incomplete": "Esta varredura não examinou tudo o que foi pedido no dispositivo.",
       "unread": "O dispositivo não conseguiu ler:",
@@ -1864,6 +1869,7 @@
       "foundTitle": "Encontrados primeiro por esta varredura",
       "nothing": "Esta varredura não encontrou dados sensíveis.",
       "nothingSoFar": "A varredura não encontrou nada no que examinou.",
+      "readNothing": "Esta varredura não leu nenhum arquivo, portanto não diz nada sobre os dados do dispositivo.",
       "nothingNew": "Esta varredura não encontrou nada novo.",
       "alreadyKnown": "Achados detectados pela varredura: {{matched}}; novos: {{listed}}. Os demais pertencem à varredura anterior que os encontrou primeiro.",
       "showAll_one": "Mostrar o achado",

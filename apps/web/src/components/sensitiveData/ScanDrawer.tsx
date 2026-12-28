@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
+import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { rowsIn } from '../security/readListBody';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { Drawer } from '../shared/Drawer';
@@ -30,7 +32,7 @@ export interface Scan {
     /** How the command ended, when the device answered. */
     commandStatus?: string;
     /** What the device says of its own work. A scan that stopped early is still `completed`. */
-    agentSummary?: { timedOut?: boolean; partial?: boolean; errors?: Array<{ path?: string; error?: string }> } | null;
+    agentSummary?: { filesScanned?: number; filesSkipped?: number; timedOut?: boolean; partial?: boolean; errors?: Array<{ path?: string; error?: string }> } | null;
   } & Record<string, unknown>;
   createdAt: string | null;
 }
@@ -49,7 +51,9 @@ const REASONS = ['authorization_invalid', 'device_org_changed', 'requester_autho
 /** One scan: how it went, why it failed, and what it found first. */
 export default function ScanDrawer({ scanId, onClose }: { scanId: string; onClose: () => void }) {
   const { t } = useTranslation('security');
-  const read = useRead(`/sensitive-data/scans/${scanId}`, async (url, signal) =>
+  const scope = useOrgScope();
+  // Not before the organization in view is known: the answer is compared with it.
+  const read = useRead(scope.status === 'loading' ? null : `/sensitive-data/scans/${scanId}`, async (url, signal) =>
     (await readBody<{ data: Scan }>(await fetchWithAuth(url, { signal }))).data);
   return (
     <Drawer
@@ -67,10 +71,23 @@ export default function ScanDrawer({ scanId, onClose }: { scanId: string; onClos
           layout="block"
           testId="sensitive-scan-read"
         >
-          {(scan) => <ScanDetail scan={scan} onRefresh={read.reload} />}
+          {(scan) => (scope.orgId && scan.orgId !== scope.orgId
+            ? <OtherOrganization orgId={scan.orgId} />
+            : <ScanDetail scan={scan} onRefresh={read.reload} />)}
         </ReadRegion>
       </div>
     </Drawer>
+  );
+}
+
+/** A link can open a scan of another organization than the one in view, whose findings would be asked for in the wrong one. */
+function OtherOrganization({ orgId }: { orgId: string }) {
+  const { t } = useTranslation('security');
+  const name = useOrgStore((s) => s.organizations.find((org) => org.id === orgId)?.name);
+  return (
+    <p role="status" className="text-sm">
+      {name ? t('sensitiveDataScansTab.detail.otherOrganization', { organization: name }) : t('sensitiveDataScansTab.detail.otherOrganizationUnnamed')}
+    </p>
   );
 }
 
@@ -107,8 +124,11 @@ function ScanDetail({ scan, onRefresh }: { scan: Scan; onRefresh: () => void }) 
   const { scanStatusLabel } = useSensitiveDataLabels();
   const showOrg = useShowRowOrganization();
   const matched = scan.summary?.findings?.total;
-  const { timedOut, partial } = scan.summary?.agentSummary ?? {};
+  const { timedOut, partial, filesScanned, filesSkipped } = scan.summary?.agentSummary ?? {};
   const incomplete = Boolean(timedOut || partial) || placesOf(scan).length > 0;
+  // An all-clear needs files that were read, and none that were passed over.
+  const outcome = filesScanned === 0 ? 'readNothing' : filesScanned && filesSkipped === 0 && !incomplete ? 'nothing' : 'nothingSoFar';
+  const count = (files: number | undefined) => (typeof files === 'number' ? formatNumber(files) : <MissingValue reason="notReported" />);
   const when = (iso: string | null) => (iso ? formatDateTime(iso) : <MissingValue reason="none" />);
   const facts: Array<[string, ReactNode]> = [
     [t('sensitiveDataScansTab.table.status'), (
@@ -120,6 +140,10 @@ function ScanDetail({ scan, onRefresh }: { scan: Scan; onRefresh: () => void }) 
     ...(showOrg ? [[t('common:labels.organization'), <RowOrganization orgId={scan.orgId} />] as [string, ReactNode]] : []),
     [t('sensitiveDataScansTab.table.started'), when(scan.startedAt)],
     [t('sensitiveDataScansTab.detail.finished'), when(scan.completedAt)],
+    ...(scan.status === 'completed' ? [
+      [t('sensitiveDataScansTab.detail.filesRead'), count(filesScanned)],
+      [t('sensitiveDataScansTab.detail.filesSkipped'), count(filesSkipped)],
+    ] as Array<[string, ReactNode]> : []),
   ];
   return (
     <div className="space-y-6">
@@ -146,7 +170,7 @@ function ScanDetail({ scan, onRefresh }: { scan: Scan; onRefresh: () => void }) 
           <UnreadPlaces scan={scan} />
         </section>
       )}
-      {scan.status === 'completed' && <ScanFindings scanId={scan.id} matched={matched} incomplete={incomplete} />}
+      {scan.status === 'completed' && <ScanFindings scanId={scan.id} matched={matched} outcome={outcome} />}
     </div>
   );
 }
@@ -171,7 +195,7 @@ function FailureReason({ scan }: { scan: Scan }) {
  * The findings whose record this scan made. A finding that was open already keeps the scan
  * that found it first, so there can be fewer than the scan matched: said below the list.
  */
-function ScanFindings({ scanId, matched, incomplete }: { scanId: string; matched: number | undefined; /** Finding nothing is then no all-clear. */ incomplete: boolean }) {
+function ScanFindings({ scanId, matched, outcome }: { scanId: string; matched: number | undefined; /** What finding nothing means. */ outcome: 'nothing' | 'nothingSoFar' | 'readNothing' }) {
   const { t } = useTranslation('security');
   const { riskLabel, findingStatusLabel, dataTypeLabel } = useSensitiveDataLabels();
   const read = useRead(`/sensitive-data/report?page=1&limit=${SHOWN}&scanId=${scanId}`, async (url, signal) => {
@@ -204,7 +228,7 @@ function ScanFindings({ scanId, matched, incomplete }: { scanId: string; matched
               </ul>
             )}
             {rows.length === 0 && (
-              <p className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `sensitiveDataScansTab.detail.${matched ? 'nothingNew' : incomplete ? 'nothingSoFar' : 'nothing'}`)}</p>
+              <p className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `sensitiveDataScansTab.detail.${matched ? 'nothingNew' : outcome}`)}</p>
             )}
             {matched !== undefined && matched > total && (
               <p className="text-sm text-muted-foreground">

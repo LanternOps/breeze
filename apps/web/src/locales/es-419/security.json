@@ -1687,6 +1687,7 @@
       "markFalsePositiveTitle": "Marcar falso positivo",
       "fp": "FP"
     },
+    "mayNotRun": "No tiene permiso para ejecutar acciones en los dispositivos, por lo que no puede iniciar escaneos ni cambiar hallazgos.",
     "table": {
       "filePath": "Ruta del archivo",
       "type": "Tipo",
@@ -1846,6 +1847,10 @@
       "open": "Abrir el escaneo {{scan}}",
       "loadFailed": "No se pudo abrir el escaneo",
       "finished": "Finalizado",
+      "filesRead": "Archivos leídos",
+      "filesSkipped": "Archivos omitidos",
+      "otherOrganization": "Este escaneo pertenece a {{organization}}. Elija esa organización para verlo.",
+      "otherOrganizationUnnamed": "Este escaneo pertenece a otra organización. Elija esa organización para verlo.",
       "unfinished": "El escaneo no ha terminado. Actualice para ver sus hallazgos cuando termine.",
       "incomplete": "Este escaneo no revisó todo lo que se le pidió en el dispositivo.",
       "unread": "El dispositivo no pudo leer:",
@@ -1864,6 +1869,7 @@
       "foundTitle": "Encontrados primero por este escaneo",
       "nothing": "Este escaneo no encontró datos confidenciales.",
       "nothingSoFar": "El escaneo no encontró nada en lo que revisó.",
+      "readNothing": "Este escaneo no leyó ningún archivo, por lo que no dice nada sobre los datos del dispositivo.",
       "nothingNew": "Este escaneo no encontró nada nuevo.",
       "alreadyKnown": "Hallazgos detectados por el escaneo: {{matched}}; nuevos: {{listed}}. Los demás pertenecen al escaneo anterior que los encontró primero.",
       "showAll_one": "Mostrar el hallazgo",

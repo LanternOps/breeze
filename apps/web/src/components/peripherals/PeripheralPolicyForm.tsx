@@ -20,12 +20,16 @@ type ExceptionRule = {
   allow: boolean;
   reason: string;
   expiresAt: string;
+  /** Filled in from an event; never sent. */
+  fromEvent?: true;
 };
 
 type PeripheralPolicyFormProps = {
   policy?: PeripheralPolicy | null;
   /** A peripheral to fill in as a new exception that allows it, unless the policy allows it already. */
   allow?: PeripheralIdentity;
+  /** Said beside what was filled in. */
+  allowNote?: string;
   onClose: (refresh?: boolean) => void;
 };
 
@@ -58,6 +62,7 @@ const emptyException = (): ExceptionRule => ({
 export default function PeripheralPolicyForm({
   policy,
   allow,
+  allowNote,
   onClose,
 }: PeripheralPolicyFormProps) {
   const { t } = useTranslation("peripherals");
@@ -87,14 +92,33 @@ export default function PeripheralPolicyForm({
       vendor: String(e.vendor ?? ""),
       product: String(e.product ?? ""),
       serialNumber: String(e.serialNumber ?? ""),
-      allow: e.allow !== false,
+      // The agent wants an outright `true`: without one the exception allows nothing.
+      allow: e.allow === true,
       reason: String(e.reason ?? ""),
       expiresAt: e.expiresAt ? String(e.expiresAt) : "",
     })));
   const [allowed] = useState(() => (allow ? allowedBy(policy?.exceptions, allow) : -1));
   const [exceptions, setExceptions] = useState<ExceptionRule[]>(() => (allow && allowed === -1
-    ? [...storedExceptions, { ...emptyException(), vendor: allow.vendor ?? "", product: allow.product ?? "", serialNumber: allow.serialNumber ?? "" }]
+    ? [...storedExceptions, { ...emptyException(), vendor: allow.vendor ?? "", product: allow.product ?? "", serialNumber: allow.serialNumber ?? "", fromEvent: true }]
     : storedExceptions));
+
+  // What the exceptions do for the peripheral of the event, told from what the fields hold now.
+  const eventNote = (): string[] => {
+    if (!allow) return [];
+    // As they would be saved: a field of blanks only is not sent.
+    const now = exceptions.map((ex) => ({
+      ...ex, vendor: ex.vendor.trim() && ex.vendor, product: ex.product.trim() && ex.product, serialNumber: ex.serialNumber.trim() && ex.serialNumber,
+    }));
+    const allows = allowedBy(now, allow);
+    const at = now.findIndex((ex) => ex.fromEvent);
+    const lines = at === -1 ? [] : [t("peripheralPolicyForm.fromEvent.filled", { number: at + 1 })];
+    if (allows === -1) return [...lines, t("peripheralPolicyForm.fromEvent.noMatch")];
+    if (allowed !== -1) return [t("peripheralPolicyForm.fromEvent.already", { number: allows + 1 })];
+    if (at === -1 || allowedBy([now[at]!], allow) === -1) return lines;
+    const { vendor, product, serialNumber } = now[at]!;
+    const reach = serialNumber ? "one" : vendor && product ? "vendorProduct" : product ? "product" : "vendor";
+    return [...lines, t(/* i18n-dynamic */ `peripheralPolicyForm.fromEvent.allows.${reach}`, { vendor, product })];
+  };
 
   // Only a policy of one organization is aimed here; one for all organizations keeps its targets.
   const organizations = useOrgStore((s) => s.organizations);
@@ -426,13 +450,11 @@ export default function PeripheralPolicyForm({
             )}
             {allow && (
               <p role="status" className="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
-                {allowed !== -1
-                  ? t("peripheralPolicyForm.fromEvent.already", { number: allowed + 1 })
-                  : [
-                      t("peripheralPolicyForm.fromEvent.filled", { number: storedExceptions.length + 1 }),
-                      allow.serialNumber ? "" : t("peripheralPolicyForm.fromEvent.noSerial"),
-                    ].filter(Boolean).join(" ")}
+                {eventNote().join(" ")}
               </p>
+            )}
+            {allowNote && (
+              <p className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{allowNote}</p>
             )}
             <div className="mt-2 space-y-3">
               {exceptions.map((ex, idx) => (
