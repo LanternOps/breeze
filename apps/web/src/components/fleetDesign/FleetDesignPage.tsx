@@ -758,6 +758,7 @@ export default function FleetDesignPage() {
             selection={selection}
             unavailable={Array.isArray(unavailable) ? unavailable.filter((key): key is string => typeof key === "string") : []}
             deviceNames={detail?.deviceNames}
+            orgId={detail?.orgId ?? null}
           />
           </fieldset>
 
