@@ -111,7 +111,8 @@ export function findingToIncident(
     orgId: row.orgId,
     title: clampTitle(`${source}: ${row.title}`),
     classification,
-    severity: mapEdrSeverity(row.severity),
+    // Below 'low'; only a severity that is not known is taken for a medium one.
+    severity: row.severity === 'info' ? 'p4' : mapEdrSeverity(row.severity),
     summary: `Promoted from ${source} ${noun} "${row.title}" on ${device}.${body ? ` ${body}` : ''}`.slice(0, 10000),
     affectedDevices: row.device ? [row.device.id] : [],
     detectedAt: row.foundAt,

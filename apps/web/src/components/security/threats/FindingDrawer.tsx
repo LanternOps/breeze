@@ -84,7 +84,7 @@ export function FindingDrawer({ findingKey, onClose, onChanged }: FindingDrawerP
           <ReadRegion read={read} label={t('finding')} errorTitle={t('loadFailed')} layout="block" testId={TEST_ID}>
             {(data) =>
               data === 'gone' ? (
-                <EmptyState variant="plain" title={t('goneTitle')} description={t('goneDescription')} testId={`${TEST_ID}-gone`} />
+                <EmptyState variant="plain" title={t('goneTitle')} description={scope.scope === 'org' ? t('goneInOrganization') : t('goneDescription')} testId={`${TEST_ID}-gone`} />
               ) : (
                 <FindingBody
                   finding={data}
@@ -204,6 +204,7 @@ function FindingBody({ finding, allOrgs, incidentId, pending, menu }: FindingBod
             version={status}
             label={t('moreDetails')}
             errorTitle={t('moreDetailsFailed')}
+            detectedOn={(threat, name) => t('detectedOn', { threat, device: name })}
             testId={`${TEST_ID}-breeze`}
           />
         </div>

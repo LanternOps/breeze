@@ -18,6 +18,8 @@
   "actionsOff": "Las acciones de EDR de Breeze están desactivadas. Trabaje en este hallazgo en {{source}}.",
   "moreDetails": "Regla, cronología y amenazas relacionadas",
   "moreDetailsFailed": "No se pudieron cargar la regla, la cronología ni las amenazas relacionadas",
+  "goneInOrganization": "Ya no existe, no tiene permiso para verla o pertenece a otra organización que la elegida en la parte superior de la página.",
+  "detectedOn": "Se detectó {{threat}} en {{device}}.",
   "sent": {
     "quarantine": "Cuarentena enviada",
     "remove": "Eliminación enviada",

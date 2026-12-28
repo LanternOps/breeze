@@ -169,6 +169,16 @@ describe('who can create one, and for what', () => {
 });
 
 describe('what the server refuses', () => {
+  it('a 401 is left to the sign-in redirect', async () => {
+    create = async () => answer({ error: 'Unauthorized' }, 401);
+    const row = exampleRow('s1');
+    render(<Row row={row} />);
+    await confirm(row);
+    expect(posts()).toHaveLength(1);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
   it('409 shows that there is one, and reads the list again', async () => {
     create = async () => answer({ error: 'This finding has already been promoted to an incident' }, 409);
     const row = exampleRow('s1');

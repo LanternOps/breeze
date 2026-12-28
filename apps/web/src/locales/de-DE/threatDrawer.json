@@ -1,7 +1,7 @@
 {
   "finding": "Bedrohung",
   "loadFailed": "Die Bedrohung konnte nicht geladen werden",
-  "goneTitle": "Diese Bedrohung ist nicht vorhanden",
+  "goneTitle": "Diese Bedrohung kann nicht angezeigt werden",
   "goneDescription": "Sie existiert nicht mehr, oder Sie dürfen sie nicht sehen.",
   "path": "Dateipfad",
   "process": "Prozess",
@@ -18,6 +18,8 @@
   "actionsOff": "Die EDR-Aktionen von Breeze sind ausgeschaltet. Bearbeiten Sie den Fund in {{source}}.",
   "moreDetails": "Regel, Zeitverlauf und verwandte Bedrohungen",
   "moreDetailsFailed": "Die Regel, der Zeitverlauf und die verwandten Bedrohungen konnten nicht geladen werden",
+  "goneInOrganization": "Sie existiert nicht mehr, Sie dürfen sie nicht sehen, oder sie gehört zu einer anderen Organisation als der oben auf der Seite gewählten.",
+  "detectedOn": "{{threat}} wurde auf {{device}} erkannt.",
   "sent": {
     "quarantine": "Quarantäne gesendet",
     "remove": "Entfernen gesendet",

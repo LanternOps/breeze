@@ -18,6 +18,8 @@
   "actionsOff": "Breeze’in EDR eylemleri kapalı. Bulguyu {{source}} içinde ele alın.",
   "moreDetails": "Kural, zaman çizelgesi ve ilgili tehditler",
   "moreDetailsFailed": "Kural, zaman çizelgesi ve ilgili tehditler yüklenemedi",
+  "goneInOrganization": "Artık yok, görme izniniz yok veya sayfanın üstünde seçili olandan başka bir kuruluşa ait.",
+  "detectedOn": "{{threat}}, {{device}} üzerinde algılandı.",
   "sent": {
     "quarantine": "Karantina gönderildi",
     "remove": "Kaldırma gönderildi",

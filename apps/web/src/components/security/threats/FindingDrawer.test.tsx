@@ -10,7 +10,7 @@ const { fetchWithAuth, showToast, flags, sending } = vi.hoisted(() => ({
   showToast: vi.fn(),
   flags: { ENABLE_EDR_INTEGRATIONS: true },
   // Stands in for the actions of the rows, which are a part of their own.
-  sending: { pending: null as string | null, run: null as null | ((key: string) => void) },
+  sending: { pending: null as string | null, pendingKey: null as string | null, run: null as null | ((key: string) => void) },
 }));
 vi.mock('@/stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/stores/auth')>()), fetchWithAuth }));
 vi.mock('@/lib/featureFlags', async (importOriginal) => ({
@@ -27,11 +27,12 @@ vi.mock('./findingActions', () => ({
       run: async ({ ids }: { ids: string[] }) => {
         sending.run?.(rowOf(ids[0]!)?.title ?? 'not known');
         sending.pending = 'quarantine';
+        sending.pendingKey = ids[0]!;
         onChanged();
       },
     }],
     dialog: <div data-testid="action-dialog" />,
-    pendingOf: () => sending.pending,
+    pendingOf: (key: string) => (key === sending.pendingKey ? sending.pending : null),
   }),
 }));
 
@@ -78,6 +79,7 @@ const drawer = () => screen.getByTestId('finding-drawer');
 beforeEach(() => {
   flags.ENABLE_EDR_INTEGRATIONS = true;
   sending.pending = null;
+  sending.pendingKey = null;
   sending.run = null;
   routes = {};
   signIn(['devices', 'read'], ['devices', 'execute'], ['alerts', 'read'], ['alerts', 'write']);
@@ -161,6 +163,7 @@ describe('a Breeze finding', () => {
     await open(row.key);
     expect(within(drawer()).getByTestId('threat-rule-name')).toHaveTextContent('example_rule');
     expect(drawer()).toHaveTextContent('Threat detected');
+    expect(drawer()).toHaveTextContent('Eicar-Test-File was detected on Front desk.');
     expect(within(drawer()).getByTestId('security-threat-related')).toHaveTextContent('Other-Test-File');
     // The parts, without the page around them.
     expect(drawer().querySelector('h1')).toBeNull();
@@ -195,6 +198,24 @@ describe('what cannot be shown', () => {
     await open(row.key);
     expect(screen.getByTestId('finding-drawer-gone')).toBeInTheDocument();
     expect(within(drawer()).queryByRole('button', { name: /try again|retry/i })).toBeNull();
+  });
+
+  it('while one organization is chosen it says that the threat can be of another one', async () => {
+    const row = exampleRow('s1');
+    serve(row, async () => answer({ error: 'Finding not found', notFound: 'finding' }, 404));
+    const view = await open(row.key);
+    expect(screen.getByTestId('finding-drawer-gone')).toHaveTextContent('another organization than the one chosen');
+    act(() => useOrgStore.setState({ currentOrgId: null, allOrgs: true }));
+    await view.show(row.key);
+    expect(screen.getByTestId('finding-drawer-gone')).not.toHaveTextContent('another organization');
+  });
+
+  it('a 401 draws no error: the sign-in redirect takes over', async () => {
+    const row = exampleRow('s1');
+    serve(row, async () => answer({ error: 'Unauthorized' }, 401));
+    await open(row.key);
+    expect(screen.queryByTestId('finding-drawer-error')).toBeNull();
+    expect(screen.queryByTestId('finding-drawer-gone')).toBeNull();
   });
 
   it('404 without it: this server does not have the list yet, with Retry', async () => {
@@ -300,6 +321,28 @@ describe('actions', () => {
     fireEvent.click(screen.getByTestId(`finding-drawer-menu-${row.key}`));
     expect(screen.queryByTestId(`finding-drawer-action-quarantine-${row.key}`)).toBeNull();
     expect(screen.getByTestId(`finding-drawer-action-create_incident-${row.key}`)).toBeInTheDocument();
+  });
+
+  it('draws the question of an action', async () => {
+    const row = exampleRow('s1');
+    serveDetail(row);
+    await open(row.key);
+    expect(screen.getByTestId('action-dialog')).toBeInTheDocument();
+  });
+
+  it('creates an incident, and then links to it', async () => {
+    const row = exampleRow('huntress');
+    serveDetail(row);
+    routes['/incidents'] = async () => answer({ id: 'inc-1' }, 201);
+    await open(row.key);
+    fireEvent.click(screen.getByTestId(`finding-drawer-menu-${row.key}`));
+    const create = screen.getByTestId(`finding-drawer-action-create_incident-${row.key}`);
+    await act(async () => { fireEvent.click(create); });
+    fireEvent.click(screen.getByTestId('promotion-confirm'));
+    await settle();
+    expect(asked('/incidents')).toBe(1);
+    expect(within(drawer()).getByRole('link', { name: 'Open incident' })).toHaveAttribute('href', '/incidents/inc-1');
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   it('a viewer without the permissions has no menu', async () => {

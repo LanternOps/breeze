@@ -8,6 +8,7 @@ import '../../lib/i18n';
 import { ClipboardList, FileSearch, History, LayoutDashboard } from 'lucide-react';
 import { changeIncidentStatus, type IncidentStep } from '@/lib/incidents';
 import { handleActionError } from '@/lib/runAction';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useOrgStore } from '@/stores/orgStore';
 import { fetchWithAuth } from '../../stores/auth';
 import IncidentIsolation from '../devices/networkIsolation/IncidentIsolation';
@@ -168,7 +169,7 @@ function IncidentFoundBy({ incident: { sourceType, orgId }, finding }: { inciden
     <section className="rounded-lg border bg-card p-4" data-testid="incident-found-by">
       <h2 className="mb-1 text-sm font-medium text-muted-foreground">{t('longTail.incidents.IncidentDetailPage.sourceFinding.heading')}</h2>
       {finding && !elsewhere ? (
-        <a href={openFindingHref(finding.key)} className="wrap-anywhere text-sm font-medium text-primary hover:underline" data-testid="incident-found-by-link">{text}</a>
+        <a href={openFindingHref(finding.key)} onClick={(event) => claimSamePageHashClick(event)} className="wrap-anywhere text-sm font-medium text-primary hover:underline" data-testid="incident-found-by-link">{text}</a>
       ) : (
         <p className="wrap-anywhere text-sm">{text}</p>
       )}

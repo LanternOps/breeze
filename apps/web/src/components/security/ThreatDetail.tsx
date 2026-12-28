@@ -124,12 +124,16 @@ const formatThreatDate = (value: string, timezone?: string): string => {
   if (Number.isNaN(date.getTime())) return value;
   return formatUserDateTime(date, { timeZone: timezone });
 };
-const timelineOf = (threat: ThreatDetailData, t: TFunction<"security">): TimelineEvent[] => {
+const timelineOf = (
+  threat: ThreatDetailData,
+  t: TFunction<"security">,
+  detected = `${threat.name} was detected on ${deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName)}.`,
+): TimelineEvent[] => {
   const events: TimelineEvent[] = [
     {
       id: `${threat.id}-detected`,
       title: t("securityThreatDetail.threatDetected"),
-      description: `${threat.name} was detected on ${deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName)}.`,
+      description: detected,
       timestamp: threat.detectedAt,
       icon: AlertTriangle,
     },
@@ -286,11 +290,13 @@ function RelatedThreatsPanel({ related, timezone, framed = true }: PartProps & {
  * other threats of its device, without the frame of the page. Give it a new
  * `version` to read them again.
  */
-export function ThreatDetailParts({ threatId, version = "", label, errorTitle, testId }: {
+export function ThreatDetailParts({ threatId, version = "", label, errorTitle, detectedOn, testId }: {
   threatId: string;
   version?: string;
   label: string;
   errorTitle: string;
+  /** The sentence of the first step of the timeline, in the language of the viewer. */
+  detectedOn: (threat: string, device: string) => string;
   testId: string;
 }) {
   const { t } = useTranslation("security");
@@ -304,7 +310,7 @@ export function ThreatDetailParts({ threatId, version = "", label, errorTitle, t
       {({ threat, rule, related }) => (
         <div className="space-y-6">
           {rule && <ThreatRulePanel rule={rule} framed={false} />}
-          <ThreatTimeline events={timelineOf(threat, t)} framed={false} />
+          <ThreatTimeline events={timelineOf(threat, t, detectedOn(threat.name, deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName)))} framed={false} />
           <RelatedThreatsPanel related={related} framed={false} />
         </div>
       )}

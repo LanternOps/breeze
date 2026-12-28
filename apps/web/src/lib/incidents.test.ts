@@ -171,6 +171,10 @@ describe('findingToIncident', () => {
     });
   });
 
+  it.each([['critical', 'p1'], ['high', 'p2'], ['medium', 'p3'], ['unknown', 'p3'], ['low', 'p4'], ['info', 'p4']] as const)('a finding of severity %s gives %s', (severity, incident) => {
+    expect(findingToIncident(exampleRow('s1', { severity })).severity).toBe(incident);
+  });
+
   it('puts the recommendation in the summary, else the description', () => {
     const row = exampleRow('huntress');
     expect(findingToIncident(row, exampleDetail(row)).summary).toMatch(/on Front desk\. What to do about it\.$/);
