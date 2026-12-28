@@ -282,15 +282,19 @@ func webOf(t *testing.T, host DiscoveredHost, port int) string {
 }
 
 func TestWebCheck_JSONHasThreeAnswers(t *testing.T) {
-	for want, port := range map[string]OpenPort{
-		`{"port":22,"service":"ssh"}`:             {Port: 22, Service: "ssh"},
-		`{"port":80,"service":"http","web":null}`: {Port: 80, Service: "http", Web: WebCheck{Checked: true}},
-		`{"port":80,"service":"","web":{"scheme":"http","checkedAt":"2026-01-02T03:04:05Z"}}`: {Port: 80, Web: WebCheck{Checked: true, Server: &WebServer{Scheme: "http", CheckedAt: "2026-01-02T03:04:05Z"}}},
-		`{"port":443,"service":"https","web":{"scheme":"https","tls":"untrusted","checkedAt":"2026-01-02T03:04:05Z"}}`: {Port: 443, Service: "https",
-			Web: WebCheck{Checked: true, Server: &WebServer{Scheme: "https", TLS: "untrusted", CheckedAt: "2026-01-02T03:04:05Z"}}},
+	for _, c := range []struct {
+		port OpenPort
+		want string
+	}{
+		{OpenPort{Port: 22, Service: "ssh"}, `{"port":22,"service":"ssh"}`},
+		{OpenPort{Port: 80, Service: "http", Web: WebCheck{Checked: true}}, `{"port":80,"service":"http","web":null}`},
+		{OpenPort{Port: 80, Web: WebCheck{Checked: true, Server: &WebServer{Scheme: "http", CheckedAt: "2026-01-02T03:04:05Z"}}},
+			`{"port":80,"service":"","web":{"scheme":"http","checkedAt":"2026-01-02T03:04:05Z"}}`},
+		{OpenPort{Port: 443, Service: "https", Web: WebCheck{Checked: true, Server: &WebServer{Scheme: "https", TLS: "untrusted", CheckedAt: "2026-01-02T03:04:05Z"}}},
+			`{"port":443,"service":"https","web":{"scheme":"https","tls":"untrusted","checkedAt":"2026-01-02T03:04:05Z"}}`},
 	} {
-		if got, err := json.Marshal(port); err != nil || string(got) != want {
-			t.Errorf("%s %v, want %s", got, err, want)
+		if got, err := json.Marshal(c.port); err != nil || string(got) != c.want {
+			t.Errorf("%s %v, want %s", got, err, c.want)
 		}
 	}
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
