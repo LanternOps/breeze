@@ -602,6 +602,7 @@ func captureFrameForScreenshot(cap ScreenCapturer) (*image.RGBA, error) {
 		}
 		return img, nil
 	}
+	noFrame := fmt.Errorf("no frame after retries")
 	for attempt := 0; attempt < 8; attempt++ {
 		img, err := cap.Capture()
 		if err != nil {
@@ -610,9 +611,20 @@ func captureFrameForScreenshot(cap ScreenCapturer) (*image.RGBA, error) {
 		if img != nil {
 			return normalizeOneShotFrame(cap, img), nil
 		}
+		// A repaint does not always change a pixel, and DXGI reports only
+		// changes: on a still screen every attempt can come back empty.
+		if fb, ok := cap.(oneShotFallbackCapturer); ok && attempt == 0 {
+			img, err := fb.captureCurrentFrame()
+			if img != nil && err == nil {
+				return img, nil
+			}
+			if err != nil {
+				noFrame = fmt.Errorf("%w (%w)", noFrame, err)
+			}
+		}
 		time.Sleep(30 * time.Millisecond)
 	}
-	return nil, fmt.Errorf("no frame after retries")
+	return nil, noFrame
 }
 
 // StopSession stops and removes a session
