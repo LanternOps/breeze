@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -150,6 +150,19 @@ describe('AdminAuditPage: the fleet and its filters', () => {
     fireEvent.change(screen.getByTestId('admin-audit-search'), { target: { value: 'pc-0' } });
     await waitFor(() => expect(reads().at(-1)).toMatch(/search=pc-0&os=linux/));
     expect(window.location.hash).toBe('#os=linux&q=pc-0');
+  });
+
+  it('says that the counts could not be read, and Retry reads them again', async () => {
+    const served = vi.mocked(fetchWithAuth).getMockImplementation()!;
+    vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => (
+      String(url).endsWith('limit=1') ? { ok: false, status: 500, statusText: 'ERROR', json: async () => ({}) } as unknown as Response : served(url, init)
+    ));
+    render(<AdminAuditPage />);
+    const notice = await screen.findByTestId('admin-audit-counts-error');
+    vi.mocked(fetchWithAuth).mockImplementation(served);
+    fireEvent.click(within(notice).getByRole('button'));
+    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-total')).toHaveTextContent('40'));
+    expect(screen.queryByTestId('admin-audit-counts-error')).toBeNull();
   });
 
   it('Not reported opens those devices', async () => {

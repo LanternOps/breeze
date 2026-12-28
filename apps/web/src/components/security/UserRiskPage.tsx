@@ -25,6 +25,9 @@ import { fetchWithAuth } from "../../stores/auth";
 import { useMlFeatureFlags } from "../../hooks/useMlFeatureFlags";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatNumber } from "@/lib/utils";
+import { useJwtClaims } from "@/lib/authScope";
+import { useFullPartnerAccess } from "@/lib/fullPartnerAccess";
+import { usePermissions } from "@/lib/permissions";
 import { useOrgStore } from "@/stores/orgStore";
 import { PageHeader } from "../shared/PageHeader";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
@@ -154,6 +157,8 @@ const formatFactor = (value: string): string =>
 const EVENTS_SHOWN = 6;
 const EVENTS_MAX = 100;
 const PAGE_SIZE = 25;
+/** What the server takes; a longer search is refused. */
+const SEARCH_MAX = 255;
 /** The list starts at this score. */
 const LOWEST_SCORE = 50;
 /** The bands of the list by their lowest score, as the numbers are coloured. */
@@ -195,7 +200,7 @@ export default function UserRiskPage() {
   const [address, setAddress] = useAddressKeys(ADDRESS_KEYS);
   const band = BANDS.find((b) => b.id === address.band) ?? null;
   const page = pageFrom(address.page);
-  const search = address.q;
+  const search = address.q.slice(0, SEARCH_MAX);
   const filtered = band !== null || search !== "";
   // The first person of the list until one is chosen; the address names the chosen one.
   const [first, setFirst] = useState<UserRiskScore | null>(null);
@@ -205,9 +210,8 @@ export default function UserRiskPage() {
   );
   const linked = useMemo(() => (address.user ? personFromAddress(address.user) : null), [address.user]);
   // A chosen person stays open while the list goes on to other rows.
-  const lastChosen = useRef<UserRiskScore | null>(null);
-  if (chosen) lastChosen.current = chosen;
-  const kept = lastChosen.current && personKey(lastChosen.current) === address.user ? lastChosen.current : null;
+  const [picked, setPicked] = useState<UserRiskScore | null>(null);
+  const kept = picked && personKey(picked) === address.user ? picked : null;
   const selected = linked ? chosen ?? kept ?? linked : first;
   const [total, setTotal] = useState<number | null>(null);
   const [bandTotals, setBandTotals] = useState<Partial<Record<BandId, number>>>({});
@@ -217,6 +221,14 @@ export default function UserRiskPage() {
   const shownList = useRef<string | null>(null);
   const organizations = useOrgStore((s) => s.organizations);
   const allOrgsInView = useOrgStore((s) => s.currentOrgId === null);
+  const { can } = usePermissions();
+  const session = useJwtClaims();
+  const fullPartnerAccess = useFullPartnerAccess();
+  /** Where this person is listed: the Users page holds the caller's own colleagues, so a partner finds them in the organization. */
+  const userHref = ({ orgId, userId }: UserRiskScore): string | null => {
+    if (session.status === "resolved" && session.claims.scope === "organization") return `/settings/users#${encodeURIComponent(userId)}`;
+    return fullPartnerAccess ? `/organizations/${orgId}#users` : null;
+  };
   const orgName = (orgId: string) => organizations.find((o) => o.id === orgId)?.name ?? null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -284,11 +296,16 @@ export default function UserRiskPage() {
         : [];
       if (mine !== asked.current) return;
       const pagination = scoresJson?.pagination as { total?: number; totalPages?: number } | undefined;
+      const sameList = shownList.current === listUrl;
       shownList.current = listUrl;
       setScores(rows);
       setTotal(typeof pagination?.total === "number" ? pagination.total : null);
       setEvaluation(evaluationJson?.data ?? null);
-      setFirst((current) => current ?? rows[0] ?? null);
+      // Another list has another first person; a refresh keeps the one on screen, with the new score.
+      setFirst((current) => {
+        if (!sameList || !current) return rows[0] ?? null;
+        return rows.find((row) => personKey(row) === personKey(current)) ?? current;
+      });
       // A page past the last one is not an empty list.
       if (rows.length === 0 && page > (pagination?.totalPages ?? 1)) setAddress({ page: "" });
     } catch (err) {
@@ -345,6 +362,7 @@ export default function UserRiskPage() {
   }, [loadBands]);
   const refresh = () => {
     void loadBands();
+    setDetailReloadKey((key) => key + 1);
     return loadScores(true);
   };
   useEffect(() => {
@@ -361,10 +379,16 @@ export default function UserRiskPage() {
     // After the first answer another filter keeps the page, and the search box, on screen.
     void loadScores(shownList.current !== null);
   }, [loadScores, mlFlags.loaded, userRiskDisabled]);
+  /** Whose evidence is on screen. */
+  const detailOf = useRef<string | null>(null);
   useEffect(() => {
-    setLoadedDetail(null);
-    if (userRiskDisabled || !selected) return;
-    const person = personKey(selected);
+    detailOf.current = loadedDetail?.detail ? loadedDetail.person : null;
+  }, [loadedDetail]);
+  useEffect(() => {
+    const person = selected && !userRiskDisabled ? personKey(selected) : null;
+    // Read again for the same person, the evidence stays until the answer.
+    setLoadedDetail((shown) => (shown?.person === person && shown.detail ? shown : null));
+    if (!selected || !person) return;
     let active = true;
     fetchWithAuth(`/user-risk/users/${selected.userId}?orgId=${selected.orgId}`)
       .then(async (response) => {
@@ -394,16 +418,19 @@ export default function UserRiskPage() {
         console.error("[UserRiskPage] failed to load user risk detail:", err);
         if (active) {
           const kind = errorKindOf(err);
+          const message =
+            err instanceof Error
+              ? err.message
+              : t("securityUserRiskPage.failedToLoadUserRiskDetail");
+          if (kind === "other" && detailOf.current === person) {
+            showToast({ type: "error", message });
+            return;
+          }
           setLoadedDetail({
             person,
             detail: null,
             // 'denied' renders AccessDenied, which supplies its own copy.
-            error:
-              kind !== "other"
-                ? null
-                : err instanceof Error
-                  ? err.message
-                  : t("securityUserRiskPage.failedToLoadUserRiskDetail"),
+            error: kind === "other" ? message : null,
             errorKind: kind,
           });
         }
@@ -421,8 +448,9 @@ export default function UserRiskPage() {
     [detail?.latestScore.factors, selected?.factors],
   );
   async function submitLabel(outcome: FeedbackOutcome) {
-    if (!selected) return;
+    if (!selected || !detail) return;
     const person = personKey(selected);
+    const { name } = detail.user;
     setLabelingBy((saves) => ({ ...saves, [person]: outcome }));
     try {
       await runAction({
@@ -433,17 +461,17 @@ export default function UserRiskPage() {
             body: JSON.stringify({
               orgId: selected.orgId,
               outcome,
-              score: selected.score,
+              score: detail.latestScore.score,
             }),
           }),
         errorFallback: t("securityUserRiskPage.couldNotSaveUserRiskFeedback"),
         successMessage:
           outcome === "true_positive"
             ? t("securityUserRiskPage.truePositiveLabelSaved", {
-                name: selected.userName,
+                name,
               })
             : t("securityUserRiskPage.falsePositiveLabelSaved", {
-                name: selected.userName,
+                name,
               }),
       });
       await refresh();
@@ -456,6 +484,7 @@ export default function UserRiskPage() {
       setLabelingBy(({ [person]: _done, ...rest }) => rest);
     }
   }
+  const selectedName = detail?.user.name ?? (selected?.userName || "—");
   const eventTotal = detail?.recentEvents.length ?? 0;
   const eventCounts = { shown: allEvents === selectedKey ? eventTotal : Math.min(eventTotal, EVENTS_SHOWN), total: eventTotal };
   if (loading) {
@@ -556,7 +585,7 @@ export default function UserRiskPage() {
             value={bandTotals[id] === undefined ? "—" : formatNumber(bandTotals[id])}
             variant={bandTotals[id] ? variant : "default"}
             active={band?.id === id}
-            href={bandTotals[id] === undefined ? undefined : addressWithKeys("/security/user-risk", { band: id, q: "", page: "" })}
+            href={bandTotals[id] === undefined ? undefined : addressWithKeys("/security/user-risk", { band: id, q: "", page: "", user: address.user })}
           />
         ))}
       </section>
@@ -609,7 +638,10 @@ export default function UserRiskPage() {
                   key={`${score.orgId}:${score.userId}`}
                   type="button"
                   aria-pressed={selectedKey === personKey(score)}
-                  onClick={() => setAddress({ user: personKey(score) })}
+                  onClick={() => {
+                    setPicked(score);
+                    setAddress({ user: personKey(score) });
+                  }}
                   className={`block w-full p-4 text-left hover:bg-muted/60 ${selected?.userId === score.userId && selected.orgId === score.orgId ? "bg-muted" : ""}`}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -671,9 +703,13 @@ export default function UserRiskPage() {
                   <div className="flex items-center gap-2">
                     <ShieldAlert className="h-5 w-5 text-orange-600" />
                     <h2 className="text-lg font-semibold">
-                      <a href={`/settings/users#${encodeURIComponent(selected.userId)}`} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>
-                        {detail?.user.name ?? (selected.userName || t("securityUserRiskPage.openUser"))}
-                      </a>
+                      {userHref(selected) ? (
+                        <a href={userHref(selected)!} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>
+                          {selectedName}
+                        </a>
+                      ) : (
+                        selectedName
+                      )}
                     </h2>
                   </div>
                   <p className="text-sm text-muted-foreground">
@@ -713,6 +749,8 @@ export default function UserRiskPage() {
                 </div>
               ) : null}
 
+              {/* What POST /user-risk/users/:id/feedback asks for. */}
+              {can("users", "write") && (
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -741,6 +779,7 @@ export default function UserRiskPage() {
                   {t("securityUserRiskPage.falsePositive")}
                 </button>
               </div>
+              )}
 
               <div>
                 <h3 className="mb-3 text-sm font-semibold">

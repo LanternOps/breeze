@@ -9,9 +9,18 @@ const showToast = vi.fn();
 // The open person is in the address: each test starts without one.
 beforeEach(() => window.history.replaceState(null, '', '/security/user-risk'));
 
+const { session } = vi.hoisted(() => ({
+  session: { user: {} as Record<string, unknown>, tokens: { accessToken: '' } },
+}));
+const signIn = (scope: string, user: Record<string, unknown> = {}) => {
+  session.user = { permissions: [{ resource: '*', action: '*' }], ...user };
+  session.tokens = { accessToken: `h.${btoa(JSON.stringify({ scope }))}.s` };
+};
+beforeEach(() => signIn('partner', { canManagePartnerWide: true }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: typeof session) => unknown) => select(session),
 }));
 
 vi.mock('../shared/Toast', () => ({
@@ -549,6 +558,7 @@ describe('UserRiskPage as a list of people', () => {
         const answer = response({ data: rows, pagination: { total: search ? 1 : 60, page: 1, limit: 25, totalPages: search ? 1 : 3 } });
         return search !== null && search === hold ? new Promise<Response>((resolve) => { held[search] = () => resolve(answer); }) : Promise.resolve(answer);
       }
+      if (url.endsWith('/feedback')) return Promise.resolve(response({ success: true }));
       const id = /\/user-risk\/users\/([^/?]+)/.exec(url)![1];
       return Promise.resolve(response({ data: {
         ...detailPayload.data,
@@ -560,6 +570,7 @@ describe('UserRiskPage as a list of people', () => {
 
   beforeEach(() => {
     fetchWithAuthMock.mockReset();
+    showToast.mockReset();
     window.history.replaceState(null, '', '/security/user-risk');
     useOrgStore.setState({ currentOrgId: null, organizations: [{ id: ORG, name: 'Alpha Org' }] } as never);
   });
@@ -601,11 +612,23 @@ describe('UserRiskPage as a list of people', () => {
     expect(new URLSearchParams(window.location.hash.slice(1)).get('q')).toBe('quick');
   });
 
-  it('names the organization of each person while all are in view, and leads to the user', async () => {
+  it('names the organization of each person while all are in view', async () => {
     serve();
     render(<UserRiskPage />);
     expect(await screen.findByTestId(`user-risk-org-${BOB}`)).toHaveTextContent('Alpha Org');
-    expect(await screen.findByRole('link', { name: 'Alice Admin' })).toHaveAttribute('href', `/settings/users#${ALICE}`);
+  });
+
+  it.each([
+    ['a partner member with every organization to the users of the organization', 'partner', true, `/organizations/${ORG}#users`],
+    ['a member of the organization to the entry on the Users page', 'organization', false, `/settings/users#${ALICE}`],
+    ['a partner member with some organizations nowhere, for that list is refused', 'partner', false, null],
+  ])('the name leads %s', async (_who, scope, canManagePartnerWide, href) => {
+    signIn(scope, { canManagePartnerWide });
+    serve();
+    render(<UserRiskPage />);
+    const name = within(await screen.findByRole('heading', { name: 'Alice Admin' }));
+    if (href) expect(name.getByRole('link')).toHaveAttribute('href', href);
+    else expect(name.queryByRole('link')).toBeNull();
   });
 
   it('opens the person of a link, also one who is not on the page of the list', async () => {
@@ -613,10 +636,76 @@ describe('UserRiskPage as a list of people', () => {
     window.history.replaceState(null, '', `/security/user-risk#user=${encodeURIComponent(`${ORG}:${OTHER}`)}`);
     serve();
     render(<UserRiskPage />);
-    expect(await screen.findByRole('link', { name: 'Bob Builder' })).toHaveAttribute('href', `/settings/users#${OTHER}`);
+    expect(await screen.findByRole('heading', { name: 'Bob Builder' })).toBeInTheDocument();
+    expect(fetchWithAuthMock).toHaveBeenCalledWith(`/user-risk/users/${OTHER}?orgId=${ORG}`);
+    // A label holds the score and the name that were read, not those of a row that is not there.
+    fireEvent.click(await feedbackButton(/true positive/i));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Bob Builder') })));
+    const [, init] = fetchWithAuthMock.mock.calls.find(([url]) => String(url).endsWith('/feedback'))!;
+    expect(JSON.parse(String(init!.body))).toMatchObject({ orgId: ORG, score: 88 });
     fireEvent.click(screen.getByRole('button', { name: /Alice Admin/ }));
-    expect(await screen.findByRole('link', { name: 'Alice Admin' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Alice Admin' })).toBeInTheDocument();
     expect(new URLSearchParams(window.location.hash.slice(1)).get('user')).toBe(`${ORG}:${ALICE}`);
+  });
+
+  it('keeps the chosen person open while the list goes to another page or band', async () => {
+    serve();
+    render(<UserRiskPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Bob Builder/ }));
+    expect(await screen.findByRole('heading', { name: 'Bob Builder' })).toBeInTheDocument();
+    fireEvent.click(await waitFor(() => screen.getByTestId('user-risk-band-70').closest('a')!));
+    await waitFor(() => expect(reads().at(-1)).toContain('minScore=70'));
+    expect(screen.getByRole('heading', { name: 'Bob Builder' })).toBeInTheDocument();
+  });
+
+  it('shows the first person of the list in view while none is chosen', async () => {
+    serve();
+    render(<UserRiskPage />);
+    expect(await screen.findByRole('heading', { name: 'Alice Admin' })).toBeInTheDocument();
+    const box = screen.getByTestId('user-risk-search');
+    fireEvent.change(box, { target: { value: 'bob' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(await screen.findByRole('heading', { name: 'Bob Builder' })).toBeInTheDocument();
+  });
+
+  it('Refresh reads the open person again, and keeps the evidence when that fails', async () => {
+    serve();
+    render(<UserRiskPage />);
+    await screen.findByText('Critical 88');
+    const details = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith('/user-risk/users/')).length;
+    expect(details()).toBe(1);
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) => String(url).startsWith('/user-risk/users/') ? Promise.resolve(response({}, false)) : served(url, init));
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await waitFor(() => expect(details()).toBe(2));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByText('Critical 88')).toBeInTheDocument();
+  });
+
+  it('never leaves the rows of the filter before under a filter that could not be read', async () => {
+    serve();
+    render(<UserRiskPage />);
+    await screen.findByRole('button', { name: /Bob Builder/ });
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) => String(url).includes('limit=25&minScore=70') ? Promise.resolve(response({}, false)) : served(url, init));
+    fireEvent.click(await waitFor(() => screen.getByTestId('user-risk-band-70').closest('a')!));
+    expect(await screen.findByRole('button', { name: /retry/i })).toBeInTheDocument();
+    expect(screen.queryByText('Bob Builder')).toBeNull();
+  });
+
+  it('asks for no longer search than the server takes', async () => {
+    window.history.replaceState(null, '', `/security/user-risk#q=${'x'.repeat(300)}`);
+    serve();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(new URL(reads().at(-1)!, 'http://x').searchParams.get('search')).toHaveLength(255));
+  });
+
+  it('offers no label to a person who may only read', async () => {
+    signIn('partner', { permissions: [{ resource: 'users', action: 'read' }], canManagePartnerWide: true });
+    serve();
+    render(<UserRiskPage />);
+    expect(await screen.findByText('Critical 88')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /true positive|false positive/i })).toBeNull();
   });
 
   it('says that the evidence is cut, and shows all of it', async () => {

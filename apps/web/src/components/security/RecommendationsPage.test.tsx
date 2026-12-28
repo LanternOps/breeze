@@ -291,6 +291,16 @@ describe('RecommendationsPage says more', () => {
     await waitFor(() => expect(screen.getByText('Open critical + high').parentElement).toHaveTextContent('Open critical + high1'));
   });
 
+  it('says that the open critical and high ones could not be counted', async () => {
+    const served = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((async (url: string, init?: never) => (
+      String(url).includes('limit=100') ? { ok: false, status: 500, statusText: 'ERROR', json: async () => ({}) } : served(url, init)
+    )) as never);
+    render(<RecommendationsPage />);
+    expect(await screen.findByTestId('recommendations-urgent-error')).toBeInTheDocument();
+    expect(screen.getByText('Open critical + high').parentElement).toHaveTextContent('Open critical + high—');
+  });
+
   it('names the one organization of a card while all are in view', async () => {
     render(<RecommendationsPage />);
     expect((await screen.findAllByText('Alpha Org · Open')).length).toBeGreaterThan(0);

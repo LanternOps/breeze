@@ -7,6 +7,7 @@ import { formatNumber, widthPercentClass } from "@/lib/utils";
 import { useOrgStore } from "@/stores/orgStore";
 import { loadDeviceListCounts, toDeviceListQuery } from "../../lib/deviceList/deviceListClient";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
+import ReadFailed from "../shared/ReadFailed";
 import { useRead, type Read } from "../shared/states";
 import { securityListHref } from "./securityListHref";
 
@@ -69,6 +70,9 @@ export default function EncryptionOverviewCard({ read }: { read: Read<Counts> })
       <div className="mt-4 space-y-3">
         {counts ? (
           <>
+            {read.error && (
+              <ReadFailed message={t("common:stateParts.error.refreshFailed")} onRetry={read.reload} retrying={read.loading} />
+            )}
             {STATES.filter((state) => state === "encrypted" || state === "unencrypted" || counts[state] > 0).map((state) => (
               <a
                 key={state}

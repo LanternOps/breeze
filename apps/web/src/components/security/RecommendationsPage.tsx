@@ -354,6 +354,14 @@ export default function RecommendationsPage() {
       </p>
 
       <StateRegion label={t("securityRecommendationsPage.securityRecommendations")}>
+        {data !== null && !error && urgent.error && (
+          <ReadFailed
+            message={t("securityRecommendationsPage.urgentCountFailed")}
+            onRetry={reload}
+            retrying={urgent.loading}
+            testId="recommendations-urgent-error"
+          />
+        )}
         {data !== null && error && (
           <ReadFailed
             variant="warning"

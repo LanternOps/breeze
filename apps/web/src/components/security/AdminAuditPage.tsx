@@ -12,6 +12,7 @@ import {
   cn,
   formatNumber,
 } from "@/lib/utils";
+import ReadFailed from "../shared/ReadFailed";
 import { FilterSelect } from "../shared/FilterSelect";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { fetchWithAuth } from "@/stores/auth";
@@ -249,8 +250,18 @@ export default function AdminAuditPage() {
         </FilterSelect>
       </div>
 
+      {fleet.error && fleet.error.kind !== "forbidden" && (
+        <ReadFailed
+          variant="warning"
+          message={summary ? t("common:stateParts.error.refreshFailed") : t("securityAdminAuditPage.countsFailed")}
+          onRetry={refresh}
+          retrying={fleet.loading}
+          testId="admin-audit-counts-error"
+        />
+      )}
+
       <ReadRegion
-        read={read}
+        read={{ ...read, reload: refresh }}
         label={t("securityAdminAuditPage.adminAccountAudit")}
         errorTitle={t("securityAdminAuditPage.loadFailed")}
         layout="rows"

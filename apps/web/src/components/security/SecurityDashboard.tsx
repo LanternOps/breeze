@@ -562,7 +562,8 @@ export default function SecurityDashboard({
     vulnerabilities: "none",
   });
   // When everything on screen was last read: a refresh that failed, also in
-  // part, leaves older numbers there, and the time with them.
+  // part, leaves older numbers there, and the time with them. The encryption
+  // card says its own failure.
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [settled, setSettled] = useState(false);
   const encryption = useEncryptionCounts();

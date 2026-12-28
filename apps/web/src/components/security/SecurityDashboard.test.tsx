@@ -250,6 +250,19 @@ describe('SecurityDashboard', () => {
     expect(card).not.toHaveTextContent('0');
   });
 
+  it('says that the encryption numbers are older when only their refresh fails', async () => {
+    routeSecurity(overviewPayload, threatsPayload);
+    render(<SecurityDashboard />);
+    const card = await screen.findByTestId('security-overview-encryption-card');
+    expect(await within(card).findByText('31')).toBeInTheDocument();
+    expect(within(card).queryByRole('alert')).toBeNull();
+    const route = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => (url === '/devices/query/counts' ? Promise.reject(new Error('down')) : route(url)));
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    expect(await within(card).findByRole('alert')).toHaveTextContent('may be out of date');
+    expect(within(card).getByText('31')).toBeInTheDocument();
+  });
+
   describe('the time after "Updated"', () => {
     afterEach(() => { vi.useRealTimers(); });
 
