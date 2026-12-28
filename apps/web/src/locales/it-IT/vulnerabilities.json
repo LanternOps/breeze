@@ -13,16 +13,8 @@
     "crossOrgNote_other": "La selezione include {{count}} organizzazioni — verrà creato un ticket per ogni organizzazione.",
     "autoDetailNote": "I dettagli di dispositivi e CVE vengono aggiunti automaticamente, per organizzazione.",
     "fields": {
-      "title": "Titolo",
       "note": "Nota (facoltativa)",
-      "notePlaceholder": "Aggiungi eventuale contesto per il tecnico (facoltativo)",
-      "priority": "Priorità"
-    },
-    "priorities": {
-      "low": "Bassa",
-      "normal": "Normale",
-      "high": "Alta",
-      "urgent": "Urgente"
+      "notePlaceholder": "Aggiungi eventuale contesto per il tecnico (facoltativo)"
     },
     "actions": {
       "create": "Crea ticket"

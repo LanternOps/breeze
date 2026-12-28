@@ -13,16 +13,8 @@
     "crossOrgNote_other": "Die Auswahl umfasst {{count}} Organisationen – es wird ein Ticket pro Organisation erstellt.",
     "autoDetailNote": "Geräte- und CVE-Details werden pro Organisation automatisch hinzugefügt.",
     "fields": {
-      "title": "Titel",
       "note": "Hinweis (optional)",
-      "notePlaceholder": "Fügen Sie einen beliebigen Kontext für den Techniker hinzu (optional)",
-      "priority": "Priorität"
-    },
-    "priorities": {
-      "low": "Niedrig",
-      "normal": "Normal",
-      "high": "Hoch",
-      "urgent": "Dringend"
+      "notePlaceholder": "Fügen Sie einen beliebigen Kontext für den Techniker hinzu (optional)"
     },
     "actions": {
       "create": "Ticket erstellen"

@@ -86,4 +86,20 @@ describe('CreateVulnTicketModal', () => {
     fireEvent.click(screen.getByTestId('vuln-ticket-submit'));
     expect(onSubmit).toHaveBeenCalledWith({ title: 'Patch it', priority: 'high', note: 'Handle during the next window' });
   });
+
+  it('asks before it drops what somebody typed, also on a click beside it', () => {
+    const onCancel = vi.fn();
+    render(<CreateVulnTicketModal findings={[finding()]} defaultTitle="T" busy={false} onCancel={onCancel} onSubmit={() => {}} />);
+    fireEvent.change(screen.getByTestId('vuln-ticket-note'), { target: { value: 'After hours only' } });
+    fireEvent.keyDown(screen.getByTestId('vuln-ticket-modal'), { key: 'Escape' });
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByTestId('vuln-ticket-note')).toHaveValue('After hours only');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what is missing while Create is off', () => {
+    render(<CreateVulnTicketModal findings={[finding()]} defaultTitle="" busy={false} onCancel={() => {}} onSubmit={() => {}} />);
+    expect(screen.getByTestId('vuln-ticket-submit')).toHaveAccessibleDescription(/Subject/);
+  });
 });

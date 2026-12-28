@@ -13,16 +13,8 @@
     "crossOrgNote_other": "Selection spans {{count}} organizations — one ticket per organization will be created.",
     "autoDetailNote": "Device and CVE details are added automatically, per organization.",
     "fields": {
-      "title": "Title",
       "note": "Note (optional)",
-      "notePlaceholder": "Add any context for the technician (optional)",
-      "priority": "Priority"
-    },
-    "priorities": {
-      "low": "Low",
-      "normal": "Normal",
-      "high": "High",
-      "urgent": "Urgent"
+      "notePlaceholder": "Add any context for the technician (optional)"
     },
     "actions": {
       "create": "Create ticket"

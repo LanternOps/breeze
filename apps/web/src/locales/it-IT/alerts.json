@@ -803,26 +803,13 @@
     "close": "Chiudi",
     "couldnTCheckForExistingTicketsOn": "Impossibile verificare l'esistenza di ticket per questo avviso - potrebbe già essere aperto un duplicato.",
     "openTicketNoNumberWarning": "Questo avviso ha già un ticket aperto. È possibile crearne un altro, ma il lavoro potrebbe essere duplicato.",
-    "subject": "Oggetto",
-    "description": "Descrizione",
-    "priority": "Priorità",
-    "category": "Categoria",
-    "none": "Nessuna",
-    "categoriesCouldnTBeLoaded": "Impossibile caricare l'elenco delle categorie.",
-    "retry": "Riprova",
     "cancel": "Annulla",
     "failedToCreateTicket": "Impossibile creare il ticket",
     "ticketCreatedWithNumber": "Ticket {{ticket}} creato",
     "ticketCreated": "Ticket creato",
     "openTicketWarning": "Questo avviso ha già il ticket aperto {{ticket}}. È consentito crearne un altro, ma potrebbe duplicare il lavoro.",
     "creating": "Creazione...",
-    "createTicket": "Crea ticket",
-    "priorityOption": {
-      "low": "Bassa",
-      "normal": "Normale",
-      "high": "Alta",
-      "urgent": "Urgente"
-    }
+    "createTicket": "Crea ticket"
   },
   "notificationChannelForm": {
     "channelName": "Nome canale",

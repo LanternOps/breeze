@@ -803,26 +803,13 @@
     "close": "Close",
     "couldnTCheckForExistingTicketsOn": "Couldn't check for existing tickets on this alert — a duplicate may already be open.",
     "openTicketNoNumberWarning": "This alert already has an open ticket. Creating another is allowed but may duplicate work.",
-    "subject": "Subject",
-    "description": "Description",
-    "priority": "Priority",
-    "category": "Category",
-    "none": "None",
-    "categoriesCouldnTBeLoaded": "Categories couldn't be loaded.",
-    "retry": "Retry",
     "cancel": "Cancel",
     "failedToCreateTicket": "Failed to create ticket",
     "ticketCreatedWithNumber": "Ticket {{ticket}} created",
     "ticketCreated": "Ticket created",
     "openTicketWarning": "This alert already has open ticket {{ticket}}. Creating another is allowed but may duplicate work.",
     "creating": "Creating…",
-    "createTicket": "Create ticket",
-    "priorityOption": {
-      "low": "Low",
-      "normal": "Normal",
-      "high": "High",
-      "urgent": "Urgent"
-    }
+    "createTicket": "Create ticket"
   },
   "notificationChannelForm": {
     "channelName": "Channel name",

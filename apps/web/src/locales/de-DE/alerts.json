@@ -803,26 +803,13 @@
     "close": "Schließen",
     "couldnTCheckForExistingTicketsOn": "Bei dieser Warnung konnte nicht nach vorhandenen Tickets gesucht werden – möglicherweise ist bereits ein Duplikat geöffnet.",
     "openTicketNoNumberWarning": "Dieser Alarm hat bereits ein offenes Ticket. Ein weiteres ist erlaubt, kann aber doppelte Arbeit verursachen.",
-    "subject": "Betreff",
-    "description": "Beschreibung",
-    "priority": "Priorität",
-    "category": "Kategorie",
-    "none": "Keine",
-    "categoriesCouldnTBeLoaded": "Kategorien konnten nicht geladen werden.",
-    "retry": "Versuchen Sie es noch einmal",
     "cancel": "Abbrechen",
     "failedToCreateTicket": "Ticket konnte nicht erstellt werden",
     "ticketCreatedWithNumber": "Ticket {{ticket}} erstellt",
     "ticketCreated": "Ticket erstellt",
     "openTicketWarning": "Für diese Warnung ist bereits das Ticket {{ticket}} geöffnet. Das Erstellen eines weiteren ist zulässig, es kann jedoch zu doppelter Arbeit kommen.",
     "creating": "Erstellen…",
-    "createTicket": "Ticket erstellen",
-    "priorityOption": {
-      "low": "Niedrig",
-      "normal": "Normal",
-      "high": "Hoch",
-      "urgent": "Dringend"
-    }
+    "createTicket": "Ticket erstellen"
   },
   "notificationChannelForm": {
     "channelName": "Kanalname",

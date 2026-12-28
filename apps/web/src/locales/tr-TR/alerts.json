@@ -803,26 +803,13 @@
     "close": "Kapat",
     "couldnTCheckForExistingTicketsOn": "Bu uyarıda mevcut biletler kontrol edilemedi; bir kopya zaten açık olabilir.",
     "openTicketNoNumberWarning": "Bu uyarının zaten açık bir bileti var. Başka bir tane oluşturabilirsiniz, ancak iş tekrarlanabilir.",
-    "subject": "Konu",
-    "description": "Açıklama",
-    "priority": "Öncelik",
-    "category": "Kategori",
-    "none": "Hiçbiri",
-    "categoriesCouldnTBeLoaded": "Kategoriler yüklenemedi.",
-    "retry": "Tekrar dene",
     "cancel": "İptal",
     "failedToCreateTicket": "Bilet oluşturulamadı",
     "ticketCreatedWithNumber": "Bilet {{ticket}} oluşturuldu",
     "ticketCreated": "Bilet oluşturuldu",
     "openTicketWarning": "Bu uyarının zaten açık bileti var {{ticket}}. Başka bir tane oluşturmaya izin verilir ancak çalışma çoğaltılabilir.",
     "creating": "Oluşturuluyor…",
-    "createTicket": "Bilet oluştur",
-    "priorityOption": {
-      "low": "Düşük",
-      "normal": "Normal",
-      "high": "Yüksek",
-      "urgent": "Acil"
-    }
+    "createTicket": "Bilet oluştur"
   },
   "notificationChannelForm": {
     "channelName": "Kanal adı",

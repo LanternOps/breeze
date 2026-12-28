@@ -803,26 +803,13 @@
     "close": "Fechar",
     "couldnTCheckForExistingTicketsOn": "Não foi possível verificar se há chamados neste alerta — talvez já exista um chamado duplicado aberto.",
     "openTicketNoNumberWarning": "Este alerta já tem um chamado aberto. É possível criar outro, mas o trabalho pode ser duplicado.",
-    "subject": "Assunto",
-    "description": "Descrição",
-    "priority": "Prioridade",
-    "category": "Categoria",
-    "none": "Nenhuma",
-    "categoriesCouldnTBeLoaded": "Não foi possível carregar as categorias.",
-    "retry": "Tentar novamente",
     "cancel": "Cancelar",
     "failedToCreateTicket": "Falha ao criar chamado",
     "ticketCreatedWithNumber": "Chamado {{ticket}} criado",
     "ticketCreated": "Chamado criado",
     "openTicketWarning": "Este alerta já tem o chamado aberto {{ticket}}. Criar outro é permitido, mas pode duplicar trabalho.",
     "creating": "Criando…",
-    "createTicket": "Criar chamado",
-    "priorityOption": {
-      "low": "Baixa",
-      "normal": "Normal",
-      "high": "Alta",
-      "urgent": "Urgente"
-    }
+    "createTicket": "Criar chamado"
   },
   "notificationChannelForm": {
     "channelName": "Nome do canal",
