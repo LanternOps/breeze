@@ -1,12 +1,14 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
 import { statusConfig, type TicketStatus } from '../tickets/ticketConfig';
+import { useUnsavedForm } from './unsavedForms';
+import { useDiscardGuard } from './useDiscardGuard';
 
 export interface StatusRow {
   id: string;
@@ -58,6 +60,8 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 
 const DEFAULT_COLOR = '#1c8a9e';
 
+const draftOf = (s: StatusRow): EditDraft => ({ name: s.name, coreStatus: s.coreStatus, color: s.color ?? DEFAULT_COLOR });
+
 export default function TicketStatusesTab() {
   const { t } = useTranslation('settings');
   const friendlyCode = (code: string): string | undefined =>
@@ -71,10 +75,39 @@ export default function TicketStatusesTab() {
   const [addName, setAddName] = useState('');
   const [addCore, setAddCore] = useState<TicketStatus>('new');
   const [addColor, setAddColor] = useState(DEFAULT_COLOR);
+  const [adding, setAdding] = useState(false);
 
   // Edit state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft>({ name: '', coreStatus: 'new', color: DEFAULT_COLOR });
+
+  const addDirty = addOpen && (addName.trim() !== '' || addCore !== 'new' || addColor !== DEFAULT_COLOR);
+  const editing = statuses.find((s) => s.id === editingId);
+  const editDirty = editing !== undefined && JSON.stringify(draft) !== JSON.stringify(draftOf(editing));
+  useUnsavedForm(addDirty || editDirty);
+
+  const closeAdd = useCallback(() => {
+    setAddName('');
+    setAddCore('new');
+    setAddColor(DEFAULT_COLOR);
+    setAddOpen(false);
+  }, []);
+  const addGuard = useDiscardGuard({ dirty: addDirty, busy: adding, onClose: closeAdd });
+
+  // Edit on another row, or Cancel, drops what was typed, so it asks.
+  const nextEdit = useRef<StatusRow | null>(null);
+  const editGuard = useDiscardGuard({
+    dirty: editDirty,
+    onClose: () => {
+      setEditingId(nextEdit.current?.id ?? null);
+      if (nextEdit.current) setDraft(draftOf(nextEdit.current));
+    },
+  });
+  const openEdit = (next: StatusRow | null) => {
+    if (next && next.id === editing?.id) return;
+    nextEdit.current = next;
+    editGuard.requestClose();
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -96,7 +129,8 @@ export default function TicketStatusesTab() {
   useEffect(() => { void load(); }, [load]);
 
   const create = useCallback(async () => {
-    if (!addName.trim()) return;
+    if (!addName.trim() || adding) return;
+    setAdding(true);
     const body: Record<string, unknown> = {
       name: addName.trim(),
       coreStatus: addCore,
@@ -111,21 +145,15 @@ export default function TicketStatusesTab() {
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
       });
-      setAddName('');
-      setAddCore('new');
-      setAddColor(DEFAULT_COLOR);
-      setAddOpen(false);
+      closeAdd();
       invalidateTicketConfig();
       void load();
     } catch (err) {
       handleActionError(err, 'Status creation failed. Retry.');
+    } finally {
+      setAdding(false);
     }
-  }, [addName, addCore, addColor, load]);
-
-  const startEdit = useCallback((s: StatusRow) => {
-    setEditingId(s.id);
-    setDraft({ name: s.name, coreStatus: s.coreStatus, color: s.color ?? DEFAULT_COLOR });
-  }, []);
+  }, [addName, addCore, addColor, adding, closeAdd, load]);
 
   const saveEdit = useCallback(async (id: string, isSystem: boolean) => {
     if (!draft.name.trim()) return;
@@ -212,7 +240,7 @@ export default function TicketStatusesTab() {
         </div>
         <button
           type="button"
-          onClick={() => setAddOpen((o) => !o)}
+          onClick={() => (addOpen ? addGuard.requestClose() : setAddOpen(true))}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
           data-testid="status-add-toggle"
         >
@@ -221,7 +249,11 @@ export default function TicketStatusesTab() {
       </div>
 
       {addOpen && (
-        <div className="mt-4 rounded-md border bg-muted/30 p-4" data-testid="status-add-form">
+        <form
+          className="mt-4 rounded-md border bg-muted/30 p-4"
+          data-testid="status-add-form"
+          onSubmit={(e) => { e.preventDefault(); void create(); }}
+        >
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-medium" htmlFor="status-form-name-input">{t('ticketStatusesTab.name')}</label>
@@ -262,21 +294,21 @@ export default function TicketStatusesTab() {
           </div>
           <div className="mt-3 flex gap-2">
             <button
-              type="button"
-              onClick={() => void create()}
-              disabled={!addName.trim()}
+              type="submit"
+              disabled={!addName.trim() || adding}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
               data-testid="status-form-submit"
             >
               {t('ticketStatusesTab.add')}</button>
             <button
               type="button"
-              onClick={() => setAddOpen(false)}
+              onClick={addGuard.requestClose}
               className="rounded-md border px-3 py-1.5 text-sm font-medium"
+              data-testid="status-form-cancel"
             >
               {t('ticketStatusesTab.cancel')}</button>
           </div>
-        </div>
+        </form>
       )}
 
       <div className="mt-6 space-y-6">
@@ -352,7 +384,7 @@ export default function TicketStatusesTab() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => startEdit(s)}
+                              onClick={() => openEdit(s)}
                               className="text-sm text-muted-foreground hover:text-foreground"
                               data-testid={`status-edit-${s.id}`}
                             >
@@ -421,7 +453,7 @@ export default function TicketStatusesTab() {
                                   {t('ticketStatusesTab.save')}</button>
                                 <button
                                   type="button"
-                                  onClick={() => setEditingId(null)}
+                                  onClick={() => openEdit(null)}
                                   className="rounded-md border px-3 py-1.5 text-sm font-medium"
                                   data-testid={`status-cancel-${s.id}`}
                                 >
@@ -439,6 +471,8 @@ export default function TicketStatusesTab() {
           })
         )}
       </div>
+      {addGuard.discardDialog}
+      {editGuard.discardDialog}
     </div>
   );
 }
