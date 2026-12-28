@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Aktif",
+      "consentedOff": "Onay verildi, yapay zekâ kapalı",
       "consentPending": "Onay bekleniyor",
       "notProvisioned": "Temel hazırlığı yapılmadı"
     },
@@ -435,6 +436,8 @@
       "flag": "Oturum işaretlenemedi",
       "unflag": "Oturumun işareti kaldırılamadı",
       "load": "Oturumlar yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
+      "users": "Kullanıcılar yüklenemedi; bu nedenle burada kullanıcı seçilemiyor.",
       "loadTranscript": "Oturum dökümü yüklenemedi."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Şablon silinemedi",
       "load": "Şablonlar yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
       "update": "Şablon güncellenemedi",
       "create": "Şablon oluşturulamadı"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Dışa aktarma başarısız oldu",
-      "load": "Kullanım raporu yüklenemedi."
+      "load": "Kullanım raporu yüklenemedi.",
+      "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor."
     },
     "fromMonth": "Aydan itibaren",
     "toMonth": "Aya kadar",
+    "utcMonths": "Aylar UTC’ye göre sayılır; bu nedenle ay başı veya sonundaki kullanım komşu aya yazılabilir.",
     "allOrganizations": "Tüm kuruluşlar",
     "exporting": "Dışa aktarılıyor…",
     "exportCsv": "CSV'yi dışa aktar",

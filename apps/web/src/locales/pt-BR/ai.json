@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Ativo",
+      "consentedOff": "Consentimento concedido, IA desativada",
       "consentPending": "Consentimento pendente",
       "notProvisioned": "Não provisionado"
     },
@@ -435,6 +436,8 @@
       "flag": "Falha ao sinalizar a sessão",
       "unflag": "Falha ao remover a sinalização da sessão",
       "load": "Falha ao carregar as sessões.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
+      "users": "Não foi possível carregar os usuários, por isso nenhum pode ser escolhido aqui.",
       "loadTranscript": "Falha ao carregar a transcrição da sessão."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Falha ao excluir o modelo",
       "load": "Falha ao carregar os modelos.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
       "update": "Falha ao atualizar o modelo",
       "create": "Falha ao criar o modelo"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Falha na exportação",
-      "load": "Falha ao carregar o relatório de uso."
+      "load": "Falha ao carregar o relatório de uso.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui."
     },
     "fromMonth": "Mês inicial",
     "toMonth": "Mês final",
+    "utcMonths": "Os meses são contados em UTC; por isso, o uso no início ou no fim de um mês pode cair no mês vizinho.",
     "allOrganizations": "Todas as organizações",
     "exporting": "Exportando…",
     "exportCsv": "Exportar CSV",

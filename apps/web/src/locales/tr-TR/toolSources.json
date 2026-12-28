@@ -14,6 +14,8 @@
     "lastDiscovered": "Son keşif",
     "never": "Hiçbir zaman",
     "toolCount": "{{total}} üzerinden {{enabled}} etkin",
+    "actionsFor": "{{name}} için diğer işlemler",
+    "deleteTitle": "“{{name}}” araç kaynağı silinsin mi?",
     "loadFailed": "Araç kaynakları yüklenemedi."
   },
   "form": {
@@ -136,7 +138,9 @@
     "created": "Araç kaynağı eklendi. Keşif kuyruğa alındı.",
     "saved": "Araç kaynağı kaydedildi.",
     "deleted": "Araç kaynağı silindi.",
+    "alreadyDeleted": "Bu araç kaynağı zaten silinmişti.",
     "discoveryQueued": "Keşif kuyruğa alındı.",
+    "rediscoveryNotQueued": "Keşif kuyruğa alınamadı. Yeniden deneyin.",
     "toolUpdated": "Araç güncellendi.",
     "bulkUpdated": "{{count}} araç güncellendi.",
     "testSucceeded": "Test çağrısı başarılı oldu.",

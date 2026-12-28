@@ -4,8 +4,11 @@ import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { Dialog } from "../shared/Dialog";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import ReadFailed from "../shared/ReadFailed";
+import { readBody, useRead } from "../shared/states";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
+import { formatDate } from "@/lib/dateTimeFormat";
 import { usePermissions } from "@/lib/permissions";
 import { useJwtClaims } from "@/lib/authScope";
 import { useTranslation } from "react-i18next";
@@ -117,10 +120,14 @@ export default function TemplatesTab() {
   const { can } = usePermissions();
   const canWrite = can("client_ai_templates", "write");
   const [rows, setRows] = useState<TemplateRow[]>([]);
-  // null = not loaded or the lookup failed (use the own-org fallback below).
-  const [orgOptions, setOrgOptions] = useState<
-    { orgId: string; orgName: string }[] | null
-  >(null);
+  // Choices for the create dialog (writers only). No data: not read yet, or the
+  // lookup failed (use the own-org fallback below).
+  const orgOptionsRead = useRead(
+    canWrite ? "/client-ai/admin/templates/org-options" : null,
+    async (url) =>
+      (await readBody<{ data?: { orgId: string; orgName: string }[] }>(await fetchWithAuth(url))).data ?? [],
+  );
+  const orgOptions = orgOptionsRead.data;
   const jwt = useJwtClaims();
   const orgScoped =
     jwt.status === "resolved" && jwt.claims.scope === "organization";
@@ -163,34 +170,6 @@ export default function TemplatesTab() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  // Org options for the create-dialog scope selector (writers only).
-  useEffect(() => {
-    if (!canWrite) return;
-    let cancelled = false;
-    void fetchWithAuth("/client-ai/admin/templates/org-options")
-      .then((r) =>
-        r.ok
-          ? (r.json() as Promise<{
-              data?: { orgId: string; orgName: string }[];
-            }>)
-          : null,
-      )
-      .then((b) => {
-        if (cancelled) return;
-        setOrgOptions(
-          b?.data
-            ? b.data.map(({ orgId, orgName }) => ({ orgId, orgName }))
-            : null,
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setOrgOptions(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canWrite]);
 
   const confirmDelete = async () => {
     if (!deleting || deleteBusy) return;
@@ -311,7 +290,7 @@ export default function TemplatesTab() {
                     {row.category ?? "—"}
                   </td>
                   <td className="px-4 py-2.5 text-xs text-muted-foreground">
-                    {new Date(row.updatedAt).toLocaleDateString()}
+                    {formatDate(row.updatedAt)}
                   </td>
                   {canWrite && (
                     <td className="px-4 py-2.5">
@@ -361,6 +340,7 @@ export default function TemplatesTab() {
           state={editor}
           orgs={orgs}
           offerPartnerWide={offerPartnerWide}
+          onRetryOrgs={orgOptionsRead.error && !orgScoped ? orgOptionsRead.reload : undefined}
           onClose={() => setEditor({ mode: "closed" })}
           onSaved={() => {
             setEditor({ mode: "closed" });
@@ -393,12 +373,15 @@ function TemplateEditorDialog({
   state,
   orgs,
   offerPartnerWide,
+  onRetryOrgs,
   onClose,
   onSaved,
 }: {
   state: Exclude<EditorState, { mode: "closed" }>;
   orgs: { orgId: string; orgName: string }[];
   offerPartnerWide: boolean;
+  /** Set when the organizations could not be read: reads them again. */
+  onRetryOrgs?: () => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -562,32 +545,42 @@ function TemplateEditorDialog({
             data-testid="ai-office-template-body"
           />
         </label>
-        <label className="block text-sm">
-          <span className="text-muted-foreground">
-            {t("templatesTab.columns.scope")}
-          </span>
-          <select
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
-            disabled={editing !== null}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60"
-            data-testid="ai-office-template-scope"
-          >
-            {showPartnerOption && (
-              <option value="partner">{t("templatesTab.partnerWide")}</option>
-            )}
-            {orgs.map((o) => (
-              <option key={o.orgId} value={o.orgId}>
-                {o.orgName}
-              </option>
-            ))}
-          </select>
-          {editing !== null && (
-            <span className="mt-1 block text-xs text-muted-foreground">
-              {t("templatesTab.scopeImmutable")}
+        <div>
+          <label className="block text-sm">
+            <span className="text-muted-foreground">
+              {t("templatesTab.columns.scope")}
             </span>
+            <select
+              value={scope}
+              onChange={(e) => setScope(e.target.value)}
+              disabled={editing !== null}
+              className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60"
+              data-testid="ai-office-template-scope"
+            >
+              {showPartnerOption && (
+                <option value="partner">{t("templatesTab.partnerWide")}</option>
+              )}
+              {orgs.map((o) => (
+                <option key={o.orgId} value={o.orgId}>
+                  {o.orgName}
+                </option>
+              ))}
+            </select>
+            {editing !== null && (
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {t("templatesTab.scopeImmutable")}
+              </span>
+            )}
+          </label>
+          {onRetryOrgs && editing === null && (
+            <ReadFailed
+              message={t("templatesTab.errors.organizations")}
+              onRetry={onRetryOrgs}
+              testId="ai-office-template-orgs-failed"
+              retryTestId="ai-office-template-orgs-retry"
+            />
           )}
-        </label>
+        </div>
         <div className="block text-sm">
           <span className="text-muted-foreground">
             {t("templatesTab.columns.apps")}

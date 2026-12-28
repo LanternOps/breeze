@@ -82,7 +82,7 @@ describe('ToolSourceDetail', () => {
     fireEvent.click(screen.getByTestId('tool-source-rediscover'));
     await vi.advanceTimersByTimeAsync(0);
     expect(showToast).toHaveBeenCalledExactlyOnceWith({
-      type: 'warning', message: 'Tool source saved, but discovery could not be queued. Try re-discovering tools.',
+      type: 'warning', message: 'Discovery could not be queued. Try again.',
     });
     await vi.advanceTimersByTimeAsync(61000);
     expect(api.getToolSource).toHaveBeenCalledTimes(1);

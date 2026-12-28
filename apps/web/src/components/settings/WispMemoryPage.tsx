@@ -1,22 +1,38 @@
 import '@/lib/i18n';
 import { usePageHistory } from '@/lib/usePageHistory';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { memoryBlockSubjectText, type MemoryBlockDto } from '@breeze/shared';
+import type { MemoryBlockDto } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useAiStore } from '../../stores/aiStore';
 import { useJwtClaims } from '../../lib/authScope';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { OverflowTabs } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
+import { ReadRegion, readBody, useRead } from '../shared/states';
+import { useDeviceFacts } from '../incidents/useDeviceNames';
+import { IncidentDeviceLink } from '../incidents/IncidentDeviceLink';
+import { UserLink } from '../remote/UserLink';
+import { MemoryContent, memoryDeviceId, memorySubject } from './wispMemoryContent';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { asList } from '@/lib/asList';
 import { useHashState } from '@/lib/useHashState';
+import { useHashParam } from '@/lib/useHashParam';
+import { writeHashKeys } from '@/lib/hashParams';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
+import { usePermissions } from '@/lib/permissions';
 import { useWispServerState } from '@/lib/wispVisibility';
 
 type TabId = 'mine' | 'org' | 'partner' | 'users';
 type UserOption = { id: string; name?: string; email?: string };
+
+/** The API answers at most this many, the most recently updated first (`MEMORY_LIST_LIMIT`), and does not say when it left some out. */
+const LIST_LIMIT = 500;
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -26,6 +42,8 @@ const STATUS_PILL: Record<MemoryBlockDto['status'], string> = {
   retracted: 'bg-muted text-muted-foreground',
 };
 
+const userName = (user: UserOption): string => user.name || user.email || user.id;
+
 const parseHashTab = (hash: string): TabId | undefined => {
   const id = /(?:^|&)tab=([a-z]+)/.exec(hash)?.[1];
   return id === 'mine' || id === 'org' || id === 'partner' || id === 'users' ? id : undefined;
@@ -33,8 +51,7 @@ const parseHashTab = (hash: string): TabId | undefined => {
 
 /**
  * Wisp memory (W03): review what Wisp remembered and confirm or retract it.
- * Block content is rendered as inert pretty-printed JSON inside <pre>; it is
- * never interpreted, linked, or rendered as markup.
+ * What a block holds is drawn as inert text (`MemoryContent`).
  */
 export default function WispMemoryPage() {
   usePageHistory();
@@ -44,6 +61,7 @@ export default function WispMemoryPage() {
   // `error` (no usable answer) falls through to the normal read, which reports its own failure.
   const wispState = useWispServerState();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
+  const viewerId = useAuthStore((s) => s.user?.id);
   const organizations = useOrgStore((s) => s.organizations);
   // UX only; the API re-checks. Undecodable token ⇒ treat as partner (server decides).
   const jwt = useJwtClaims();
@@ -59,19 +77,27 @@ export default function WispMemoryPage() {
 
   const [tab, setTabState] = useHashState<TabId>('mine', parseHashTab);
   const activeTab: TabId = tabs.includes(tab) ? tab : 'mine';
-  const [orgId, setOrgId] = useState('');
-  const [userId, setUserId] = useState('');
+  // The choice of a link holds; without one the tab follows the organization in the header.
+  const [pickedOrgId, setPickedOrgId] = useHashParam('org');
+  const headerOrgId = useOrgStore((s) => s.currentOrgId);
+  const orgId = pickedOrgId || headerOrgId || '';
+  const [userId, setUserId] = useHashParam('user');
   const [users, setUsers] = useState<UserOption[]>([]);
   const [usersError, setUsersError] = useState(false);
-  const [blocks, setBlocks] = useState<MemoryBlockDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [usersAttempt, setUsersAttempt] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [retracting, setRetracting] = useState<MemoryBlockDto | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  // The tab stays when the header moves to another organization; `org` and `user` belong to the one before.
+  useEffect(() => keepHashAcrossOrgSwitch(() => {
+    const open = parseHashTab(window.location.hash.replace(/^#/, ''));
+    return open ? `tab=${open}` : null;
+  }), []);
 
   const setTab = (next: TabId) => {
     setTabState(next);
-    window.location.hash = `tab=${next}`;
+    window.location.hash = writeHashKeys(window.location.hash, { tab: [next] }, []);
   };
 
   useEffect(() => {
@@ -96,7 +122,7 @@ export default function WispMemoryPage() {
     return () => {
       live = false;
     };
-  }, [activeTab, users.length]);
+  }, [activeTab, users.length, usersAttempt]);
 
   const listUrl = useMemo<string | null>(() => {
     if (activeTab === 'mine') return '/wisp/memory?scope=mine';
@@ -105,41 +131,24 @@ export default function WispMemoryPage() {
     return userId ? `/wisp/memory/users/${encodeURIComponent(userId)}` : null;
   }, [activeTab, orgId, userId]);
 
-  const load = useCallback(async () => {
-    if (wispState === 'loading' || wispState === 'off') {
-      if (wispState === 'off') setLoading(false);
-      return;
-    }
-    if (!listUrl) {
-      setBlocks([]);
-      setLoading(false);
-      setLoadError(false);
-      return;
-    }
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const response = await fetchWithAuth(listUrl);
-      if (response.status === 401) {
-        UNAUTHORIZED();
-        return;
-      }
-      if (!response.ok) throw new Error('load failed');
-      const body = (await response.json()) as { blocks?: MemoryBlockDto[] };
-      setBlocks(body.blocks ?? []);
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [listUrl, wispState]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const read = useRead<MemoryBlockDto[]>(
+    wispState === 'loading' || wispState === 'off' ? null : listUrl,
+    async (url, signal) => {
+      const response = await fetchWithAuth(url);
+      if (response.status === 401 && !signal.aborted) UNAUTHORIZED();
+      return (await readBody<{ blocks?: MemoryBlockDto[] }>(response)).blocks ?? [];
+    },
+    { keepOnFailure: (rows) => rows.length > 0 },
+  );
+  const { can } = usePermissions();
+  const canOpenDevices = can('devices', 'read');
+  const deviceIds = canOpenDevices ? (read.data ?? []).flatMap((block) => memoryDeviceId(block) ?? []) : [];
+  const deviceFacts = useDeviceFacts(deviceIds, activeTab === 'org' ? orgId : null, read.data);
+  const subjectOf = (block: MemoryBlockDto) => memorySubject(block) ?? t(/* i18n-dynamic */ `wispMemory.type.${block.blockType}`);
 
   const mutate = async (block: MemoryBlockDto, action: 'confirm' | 'retract') => {
     const failed = t(/* i18n-dynamic */ action === 'confirm' ? 'wispMemory.confirmFailed' : 'wispMemory.retractFailed');
+    const closeQuestion = () => setRetracting((open) => (open?.id === block.id ? null : open));
     setBusyId(block.id);
     try {
       await runAction({
@@ -148,13 +157,17 @@ export default function WispMemoryPage() {
         successMessage: t(/* i18n-dynamic */ action === 'confirm' ? 'wispMemory.confirmed' : 'wispMemory.retracted'),
         onUnauthorized: UNAUTHORIZED,
       });
-      await load();
+      if (action === 'retract') closeQuestion();
+      read.reload();
     } catch (error) {
       handleActionError(error, failed);
       // 404 (gone) / 409 (retracted or superseded meanwhile): the row is stale — reload so it stops offering actions.
-      if (error instanceof ActionError && (error.status === 404 || error.status === 409)) void load();
+      if (error instanceof ActionError && (error.status === 404 || error.status === 409)) {
+        if (action === 'retract') closeQuestion();
+        read.reload();
+      }
     } finally {
-      setBusyId(null);
+      setBusyId((id) => (id === block.id ? null : id));
     }
   };
 
@@ -173,14 +186,32 @@ export default function WispMemoryPage() {
     useAiStore.getState().open();
   };
 
+  // The API refuses the rest: memory for everyone is changed only by someone who manages
+  // every organization, and a person's own memory only by that person.
+  const mayChange = (block: MemoryBlockDto) => {
+    if (block.ownerKind === 'partner') return canManagePartnerWide;
+    return block.ownerKind !== 'user' || block.ownerUserId === viewerId;
+  };
+
+  const memoryDevice = (block: MemoryBlockDto) => {
+    const deviceId = memoryDeviceId(block);
+    if (!deviceId) return null;
+    const facts = deviceFacts(deviceId);
+    return (
+      <div className="mt-0.5 text-xs font-normal">
+        {facts?.left && !facts.name
+          ? <span className="text-muted-foreground">{t('wispMemory.deviceGone')}</span>
+          : <IncidentDeviceLink deviceId={deviceId} name={facts && facts.name} />}
+      </div>
+    );
+  };
+
   // No flash of the tabs and a spinner before an `off` answer replaces them.
   if (wispState === 'loading') return null;
   if (wispState === 'off') {
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('wispMemory.title')}</h1>
-        </div>
+        <PageHeader title={t('wispMemory.title')} />
         <p data-testid="wisp-memory-unavailable" className="rounded-lg border p-6 text-sm text-muted-foreground">
           {tCommon('nav.wispLockedServer')}
         </p>
@@ -188,44 +219,34 @@ export default function WispMemoryPage() {
     );
   }
 
+  const pickedUser = users.find((user) => user.id === userId);
   const selectClass = 'h-9 rounded-md border bg-background px-3 text-sm';
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('wispMemory.title')}</h1>
-        <p className="text-muted-foreground">{t('wispMemory.description')}</p>
-      </div>
+      <PageHeader title={t('wispMemory.title')} description={t('wispMemory.description')} />
 
-      <div role="tablist" className="flex flex-wrap gap-1 border-b">
-        {tabs.map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === id}
-            data-testid={`wisp-memory-tab-${id}`}
-            onClick={() => setTab(id)}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${
-              activeTab === id
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {t(/* i18n-dynamic */ `wispMemory.tabs.${id}`)}
-          </button>
-        ))}
-      </div>
+      <OverflowTabs
+        tabs={tabs.map((id) => ({ id, label: t(/* i18n-dynamic */ `wispMemory.tabs.${id}`), icon: null }))}
+        activeTab={activeTab}
+        onTabChange={(id) => setTab(id as TabId)}
+        testIdPrefix="wisp-memory-tab-"
+        ariaLabel={t('wispMemory.title')}
+        mobileMode="scroll"
+      />
 
       {activeTab === 'org' && (
         <select
           data-testid="wisp-memory-org-picker"
           aria-label={t('wispMemory.pickOrg')}
           value={orgId}
-          onChange={(e) => setOrgId(e.target.value)}
+          onChange={(e) => setPickedOrgId(e.target.value)}
           className={selectClass}
         >
-          <option value="">{t('wispMemory.pickOrg')}</option>
+          {!orgId && <option value="">{t('wispMemory.pickOrg')}</option>}
+          {orgId && !organizations.some((org) => org.id === orgId) && (
+            <option value={orgId}>{t('wispMemory.pickedUnavailable')}</option>
+          )}
           {organizations.map((org) => (
             <option key={org.id} value={org.id}>
               {org.name}
@@ -242,160 +263,165 @@ export default function WispMemoryPage() {
           className={selectClass}
         >
           <option value="">{t('wispMemory.pickUser')}</option>
+          {userId && !pickedUser && <option value={userId}>{t('wispMemory.pickedUnavailable')}</option>}
           {users.map((user) => (
             <option key={user.id} value={user.id}>
-              {user.name || user.email || user.id}
+              {userName(user)}
             </option>
           ))}
         </select>
       )}
+      {activeTab === 'users' && <p className="text-sm text-muted-foreground">{t('wispMemory.ownerOnly')}</p>}
       {activeTab === 'users' && usersError && (
-        <p data-testid="wisp-memory-users-error" className="text-sm text-destructive">{t('wispMemory.usersLoadFailed')}</p>
+        <ReadFailed
+          message={t('wispMemory.usersLoadFailed')}
+          onRetry={() => setUsersAttempt((n) => n + 1)}
+          testId="wisp-memory-users-error"
+        />
+      )}
+      {activeTab === 'users' && pickedUser && (
+        <p className="flex items-center gap-1 text-sm text-muted-foreground">
+          {t('wispMemory.technician')} <UserLink id={pickedUser.id} name={userName(pickedUser)} />
+        </p>
       )}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center">
-            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-            <p className="mt-4 text-sm text-muted-foreground">{t('wispMemory.loading')}</p>
-          </div>
-        </div>
-      ) : loadError ? (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{t('wispMemory.loadFailed')}</p>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t('wispMemory.retry')}
-          </button>
-        </div>
-      ) : !listUrl ? (
+      {!listUrl ? (
         <p className="py-8 text-center text-sm text-muted-foreground">{t('wispMemory.pickPrompt')}</p>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <table className="min-w-full divide-y" data-testid="wisp-memory-table">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">{t('wispMemory.columns.subject')}</th>
-                <th className="px-4 py-3">{t('wispMemory.columns.type')}</th>
-                <th className="px-4 py-3">{t('wispMemory.columns.status')}</th>
-                <th className="px-4 py-3">{t('wispMemory.columns.confidence')}</th>
-                <th className="px-4 py-3">{t('wispMemory.columns.updated')}</th>
-                <th className="px-4 py-3 text-right">{t('wispMemory.columns.actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {blocks.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-sm text-muted-foreground">
-                    {t('wispMemory.empty')}
-                  </td>
-                </tr>
-              ) : (
-                blocks.map((block) => (
-                  <tr
-                    key={block.id}
-                    data-testid={`wisp-memory-row-${block.id}`}
-                    data-status={block.status}
-                    className={block.status === 'retracted' ? 'opacity-50' : 'transition hover:bg-muted/40'}
-                  >
-                    <td className="px-4 py-3 align-top text-sm">
-                      <div className="font-medium">
-                        {memoryBlockSubjectText(block) ?? t('wispMemory.subjectFallback')}
-                      </div>
-                      <button
-                        type="button"
-                        data-testid={`wisp-memory-toggle-${block.id}`}
-                        onClick={() => setExpanded((prev) => ({ ...prev, [block.id]: !prev[block.id] }))}
-                        className="mt-1 text-xs text-primary hover:underline"
-                      >
-                        {expanded[block.id] ? t('wispMemory.hideContent') : t('wispMemory.showContent')}
-                      </button>
-                      {expanded[block.id] && (
-                        <div
-                          data-testid={`wisp-memory-key-${block.id}`}
-                          className="mt-2 max-w-md break-all font-mono text-xs text-muted-foreground"
-                        >
-                          {block.subjectKey}
-                        </div>
-                      )}
-                      {expanded[block.id] && (
-                        <pre
-                          data-testid={`wisp-memory-content-${block.id}`}
-                          className="mt-2 max-h-64 max-w-md overflow-auto whitespace-pre-wrap break-words rounded bg-muted/50 p-2 font-mono text-xs"
-                        >
-                          {JSON.stringify(block.content, null, 2)}
-                        </pre>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 align-top text-sm">{t(/* i18n-dynamic */ `wispMemory.type.${block.blockType}`)}</td>
-                    <td className="px-4 py-3 align-top text-sm">
-                      <span
-                        data-testid={`wisp-memory-status-${block.id}`}
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_PILL[block.status]}`}
-                      >
-                        {t(/* i18n-dynamic */ `wispMemory.statusValue.${block.status}`)}
-                      </span>
-                      {block.expired && (
-                        <span
-                          data-testid={`wisp-memory-expired-${block.id}`}
-                          className="ml-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                        >
-                          {t('wispMemory.expired')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 align-top text-sm text-muted-foreground">
-                      {t(/* i18n-dynamic */ `wispMemory.confidenceValue.${block.confidence}`)}
-                    </td>
-                    <td className="px-4 py-3 align-top text-sm text-muted-foreground">
-                      {formatDateTime(block.updatedAt)}
-                    </td>
-                    <td className="px-4 py-3 align-top text-right">
-                      <div className="flex flex-wrap justify-end gap-2">
-                        {block.sourceSessionId && (
-                          <button
-                            type="button"
-                            data-testid="wisp-memory-from-conversation"
-                            onClick={() => void openConversation(block.sourceSessionId as string)}
-                            className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
-                          >
-                            {t('wispMemory.fromConversation')}
-                          </button>
-                        )}
-                        {block.status === 'unconfirmed' && (
-                          <button
-                            type="button"
-                            data-testid={`wisp-memory-confirm-${block.id}`}
-                            disabled={busyId === block.id}
-                            onClick={() => void mutate(block, 'confirm')}
-                            className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-                          >
-                            {t('wispMemory.confirm')}
-                          </button>
-                        )}
-                        {block.status !== 'retracted' && (
-                          <button
-                            type="button"
-                            data-testid={`wisp-memory-retract-${block.id}`}
-                            disabled={busyId === block.id}
-                            onClick={() => void mutate(block, 'retract')}
-                            className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-60"
-                          >
-                            {t('wispMemory.retract')}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+        <ReadRegion read={read} label={t('wispMemory.title')} errorTitle={t('wispMemory.loadFailed')} layout="rows" testId="wisp-memory">
+          {(blocks) => (
+            <>
+              {blocks.length >= LIST_LIMIT && (
+                <p data-testid="wisp-memory-truncated" className="mb-3 text-sm text-muted-foreground">
+                  {t('wispMemory.truncated', { count: LIST_LIMIT })}
+                </p>
               )}
-            </tbody>
-          </table>
-        </div>
+              <div className="overflow-x-auto rounded-md border">
+                <table className="block min-w-full divide-y md:table" data-testid="wisp-memory-table">
+                  <thead className="hidden bg-muted/40 md:table-header-group">
+                    <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <th className="px-4 py-3">{t('wispMemory.columns.subject')}</th>
+                      <th className="px-4 py-3">{t('wispMemory.columns.type')}</th>
+                      <th className="px-4 py-3">{t('wispMemory.columns.status')}</th>
+                      <th className="px-4 py-3">{t('wispMemory.columns.confidence')}</th>
+                      <th className="px-4 py-3">{t('wispMemory.columns.updated')}</th>
+                      <th className="px-4 py-3 text-right">{t('wispMemory.columns.actions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="block divide-y md:table-row-group">
+                    {blocks.length === 0 ? (
+                      <tr className="block md:table-row">
+                        <td colSpan={6} className="block md:table-cell px-4 py-12 text-center text-sm text-muted-foreground">
+                          {t('wispMemory.empty')}
+                        </td>
+                      </tr>
+                    ) : (
+                      blocks.map((block) => (
+                        <tr
+                          key={block.id}
+                          data-testid={`wisp-memory-row-${block.id}`}
+                          data-status={block.status}
+                          className={`block py-2 md:table-row md:py-0 ${block.status === 'retracted' ? 'opacity-50' : 'transition hover:bg-muted/40'}`}
+                        >
+                          <td className="block px-4 py-1 md:table-cell md:py-3 align-top text-sm">
+                            <div className="break-words font-medium" data-testid={`wisp-memory-subject-${block.id}`}>
+                              {subjectOf(block)}
+                            </div>
+                            {canOpenDevices && memoryDevice(block)}
+                            <button
+                              type="button"
+                              data-testid={`wisp-memory-toggle-${block.id}`}
+                              onClick={() => setExpanded((prev) => ({ ...prev, [block.id]: !prev[block.id] }))}
+                              className="mt-1 text-xs text-primary hover:underline"
+                            >
+                              {expanded[block.id] ? t('wispMemory.hideContent') : t('wispMemory.showContent')}
+                            </button>
+                            {expanded[block.id] && (
+                              <MemoryContent content={block.content} testId={`wisp-memory-content-${block.id}`} />
+                            )}
+                          </td>
+                          <td className="block px-4 py-1 md:table-cell md:py-3 align-top text-sm">{t(/* i18n-dynamic */ `wispMemory.type.${block.blockType}`)}</td>
+                          <td className="block px-4 py-1 md:table-cell md:py-3 align-top text-sm">
+                            <span
+                              data-testid={`wisp-memory-status-${block.id}`}
+                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_PILL[block.status]}`}
+                            >
+                              {t(/* i18n-dynamic */ `wispMemory.statusValue.${block.status}`)}
+                            </span>
+                            {block.expired && (
+                              <span
+                                data-testid={`wisp-memory-expired-${block.id}`}
+                                className="ml-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                              >
+                                {t('wispMemory.expired')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="block px-4 py-1 md:table-cell md:py-3 align-top text-sm text-muted-foreground">
+                            <span className="md:hidden">{t('wispMemory.columns.confidence')}: </span>
+                            {t(/* i18n-dynamic */ `wispMemory.confidenceValue.${block.confidence}`)}
+                          </td>
+                          <td className="block px-4 py-1 md:table-cell md:py-3 align-top text-sm text-muted-foreground">
+                            <span className="md:hidden">{t('wispMemory.columns.updated')}: </span>
+                            {formatDateTime(block.updatedAt)}
+                          </td>
+                          <td className="block px-4 py-1 md:table-cell md:py-3 align-top md:text-right">
+                            <div className="flex flex-wrap gap-2 md:justify-end">
+                              {block.sourceSessionId && (
+                                <button
+                                  type="button"
+                                  data-testid="wisp-memory-from-conversation"
+                                  onClick={() => void openConversation(block.sourceSessionId as string)}
+                                  className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
+                                >
+                                  {t('wispMemory.fromConversation')}
+                                </button>
+                              )}
+                              {block.status === 'unconfirmed' && mayChange(block) && (
+                                <button
+                                  type="button"
+                                  data-testid={`wisp-memory-confirm-${block.id}`}
+                                  disabled={busyId === block.id || read.loading}
+                                  onClick={() => void mutate(block, 'confirm')}
+                                  className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+                                >
+                                  {t('wispMemory.confirm')}
+                                </button>
+                              )}
+                              {block.status !== 'retracted' && mayChange(block) && (
+                                <button
+                                  type="button"
+                                  data-testid={`wisp-memory-retract-${block.id}`}
+                                  disabled={busyId === block.id || read.loading}
+                                  onClick={() => setRetracting(block)}
+                                  className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-60"
+                                >
+                                  {t('wispMemory.retract')}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </ReadRegion>
       )}
+      <ConfirmDialog
+        open={retracting !== null}
+        onClose={() => setRetracting(null)}
+        onConfirm={() => retracting && void mutate(retracting, 'retract')}
+        title={t('wispMemory.retractConfirm.title')}
+        message={retracting ? t('wispMemory.retractConfirm.message', { subject: subjectOf(retracting) }) : ''}
+        confirmLabel={t('wispMemory.retract')}
+        isLoading={retracting !== null && busyId === retracting.id}
+        dialogTestId="wisp-memory-retract-dialog"
+        confirmTestId="wisp-memory-retract-confirm"
+      />
     </div>
   );
 }
