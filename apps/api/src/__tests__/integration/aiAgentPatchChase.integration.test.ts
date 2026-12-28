@@ -47,6 +47,7 @@ import { getTestDb } from './setup';
 import {
   assignUserToOrganization, createOrganization, createPartner, createRole, createSite, createUser, grantRolePermissions,
 } from './db-utils';
+import { analyzeTable } from './explainAsBreezeApp';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   actionIntents, aiAgents, aiAgentRuns, configPolicyAssignments, configPolicyFeatureLinks, configPolicyPatchSettings,
@@ -457,11 +458,23 @@ describe('the failedWork query plan', () => {
   runDb('reaches patch_job_results through idx_patch_job_results_status_created, never a bare sequential scan', async () => {
     const f = await seedFixture();
     await insertResult(f.jobId, f.deviceId, f.patchId);
-    // A test table is tiny, so the planner would legitimately pick a seq scan
-    // on cost alone; disabling it for this transaction asks the narrower
-    // question that matters here — does an index exist whose shape serves
-    // this predicate? Without the W03 migration the answer is a seq scan
-    // regardless (recorded in the PR: 6,000 rows, 5,761 removed by filter).
+    // The other results of the window, none of them failed, all for the same
+    // device, patch and job. Every other index on the table has to read them
+    // all, so the choice does not hang on the statistics another test file left
+    // behind (neither TRUNCATE nor DELETE clears pg_statistic). On a table of
+    // one row, leftovers alone decided it, and turning join strategies off only
+    // moved the plan on to patch_job_results_created_idx, which then costs the
+    // same.
+    await getTestDb().execute(sql`
+      INSERT INTO patch_job_results (job_id, device_id, patch_id, status, created_at, completed_at)
+      SELECT ${f.jobId}::uuid, ${f.deviceId}::uuid, ${f.patchId}::uuid, 'completed', t.at, t.at
+        FROM generate_series(1, 3000) i
+       CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE 'UTC') - make_interval(mins => i * 10) AS at) t`);
+    await analyzeTable(patchJobResults);
+    // Disabling the seq scan for this transaction asks the narrower question
+    // that matters here — does an index exist whose shape serves this
+    // predicate? Without the W03 migration the answer is a seq scan regardless
+    // (recorded in the PR: 6,000 rows, 5,761 removed by filter).
     const plan = await withSystemDbAccessContext(() => db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL enable_seqscan = off`);
       const rows = await tx.execute<{ 'QUERY PLAN': string }>(sql`
