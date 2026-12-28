@@ -11,7 +11,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', () => ({ showToast }));
 
 import { useAuthStore } from '@/stores/auth';
-import { answer, reads, serve, settle, type Handler } from './readStatesTestKit';
+import { answer, deferred, reads, serve, settle, type Handler } from './readStatesTestKit';
 import { parseScansHash } from './scansHash';
 import { pressFilter, threatFilterKeys } from './threatFilterTestKit';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
@@ -117,13 +117,29 @@ describe('The menu of a threat', () => {
     expect(error).not.toHaveTextContent('selected');
   });
 
-  it('says why a threat that is not active cannot be quarantined or removed', async () => {
+  it('offers Restore for a quarantined threat, as its own page does, asks, sends it and marks the row', async () => {
     await show();
-    const item = within(openMenu('2')).getByRole('menuitem', { name: /^Quarantine/ });
-    expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(item).toHaveTextContent('Only an active threat can be quarantined or removed');
-    fireEvent.click(item);
-    expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
+    const names = within(openMenu('2')).getAllByRole('menuitem').map((item) => item.textContent);
+    expect(names).toEqual(['Open threat', 'Restore']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Restore' }));
+    expect(screen.getByTestId('threat-action-dialog')).toHaveTextContent('Restore the file on HOST-2?');
+    expect(posts()).toEqual([]);
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await settle();
+    expect(posts()).toEqual(['/security/threats/2/restore']);
+    expect(screen.getAllByTestId('security-threat-sent-2')[0]).toHaveTextContent('Restore sent, not confirmed by the device yet');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Restore queued. The device will report back.' }));
+    // Once the device has done it, the mark goes.
+    rows = [threat('1'), threat('2', 'restored')];
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await settle();
+    expect(screen.queryByTestId('security-threat-sent-2')).toBeNull();
+  });
+
+  it.each(['removed', 'restored'])('offers no action for a %s threat', async (status) => {
+    rows = [threat('3', status)];
+    await show();
+    expect(within(openMenu('3')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Open threat']);
   });
 
   it('holds only Open for a person who may not run commands on devices', async () => {
@@ -132,9 +148,83 @@ describe('The menu of a threat', () => {
     expect(within(openMenu('1')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Open threat']);
   });
 
+  it('takes no action on the threats of the former page while the next one is read', async () => {
+    const gate = deferred<void>();
+    const page: Handler = async (url) => {
+      const number = Number(new URL(url, 'http://x').searchParams.get('page'));
+      if (number === 2) await gate.promise;
+      return answer({ data: [threat(number === 2 ? '9' : '1')], pagination: { page: number, limit: 50, total: 60, totalPages: 2 } });
+    };
+    serve(fetchWithAuth, { '/security/threats': page });
+    await show();
+    fireEvent.click(within(table()).getByRole('checkbox', { name: 'Select threat Threat-1' }));
+    fireEvent.click(screen.getByTestId('security-vulnerabilities-pager-next'));
+    await settle();
+    expect(within(openMenu('1')).getByRole('menuitem', { name: /^Remove/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('threats-bulk-remove')).toHaveAttribute('aria-disabled', 'true');
+    expect(within(table()).getByRole('checkbox', { name: 'Select threat Threat-1' })).toBeDisabled();
+    await act(async () => { gate.resolve(); });
+    await settle();
+    expect(within(openMenu('9')).getByRole('menuitem', { name: 'Remove' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('is on the card of a narrow screen too', async () => {
     await show();
     expect(within(screen.getByTestId('responsive-table-cards')).getByTestId('threat-menu-1')).toBeInTheDocument();
+  });
+});
+
+describe('Ticking threats', () => {
+  it('is not offered to a person who may not run commands on devices', async () => {
+    signIn('read');
+    await show();
+    expect(screen.getAllByTestId('security-threat-link-1').length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+  });
+
+  it('offers for the ticked threats what the menu of an active one offers', async () => {
+    await show();
+    fireEvent.click(within(table()).getByRole('checkbox', { name: 'Select threat Threat-1' }));
+    expect(screen.getByTestId('threats-bulk-quarantine')).toHaveTextContent('Quarantine');
+    expect(screen.getByTestId('threats-bulk-remove')).toHaveTextContent('Remove');
+    expect(screen.queryByTestId('threats-bulk-restore')).toBeNull();
+    expect(within(table()).getByRole('checkbox', { name: 'Select threat Threat-2' })).toBeDisabled();
+  });
+});
+
+describe('Two files that match one rule on one device', () => {
+  const LONG = 'C:\\Users\\Public\\Documents\\Quarterly\\Archive\\2026\\Invoices\\first.exe';
+  beforeEach(() => {
+    rows = [
+      { ...threat('1'), name: 'EICAR', filePath: LONG },
+      { ...threat('2'), name: 'EICAR', deviceId: 'd-1', deviceName: 'HOST-1', filePath: 'D:\\drop\\second.exe' },
+    ];
+  });
+
+  it('are told apart in the row, with the whole path on focus and on hover', async () => {
+    await show();
+    const [first, second] = ['1', '2'].map((id) => within(table()).getByTestId(`threat-path-${id}`));
+    expect(second).toHaveTextContent('D:\\drop\\second.exe');
+    expect(first!.querySelector('[aria-hidden]')!.textContent!.length).toBeLessThan(LONG.length);
+    expect(first!.querySelector('[aria-hidden]')).toHaveTextContent(/first\.exe$/);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.focus(first!);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(LONG);
+    fireEvent.keyDown(first!, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.mouseEnter(first!);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(LONG);
+    fireEvent.mouseLeave(first!);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(within(screen.getByTestId('responsive-table-cards')).getByTestId('threat-path-2')).toHaveTextContent('second.exe');
+  });
+
+  it('are told apart in the question, by the whole path', async () => {
+    await show();
+    fireEvent.click(within(openMenu('1')).getByRole('menuitem', { name: 'Remove' }));
+    const question = screen.getByTestId('threat-action-dialog');
+    expect(question).toHaveTextContent(LONG);
+    expect(question).not.toHaveTextContent('second.exe');
   });
 });
 

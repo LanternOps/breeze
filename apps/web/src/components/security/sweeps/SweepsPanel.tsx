@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
 import { ListPager } from "../../shared/list";
 import { LoadErrorState, StateRegion } from "../../shared/states";
+import { showToast } from "../../shared/Toast";
 import { SCANS_TABS } from "../scansHash";
 import { useListPaging } from "../useListPaging";
 import { useHeldUntilRead } from "../useHeldUntilRead";
@@ -21,7 +22,7 @@ import { useListRead } from "../useListRead";
 import SweepCancelDialog, { type SweepCancelRequest } from "./SweepCancelDialog";
 import SweepDialog, { type SweepDialogPrefill } from "./SweepDialog";
 import { describeSweepProgress } from "./sweepProgress";
-import { cancelSweep, cancelSweepGroup, getSweepGroup, listSweeps } from "./sweepsApi";
+import { cancelSweep, cancelSweepGroup, getSweepGroup, isGroupRefusal, listSweeps } from "./sweepsApi";
 
 /** Active sweeps are re-read this often while the tab is mounted. */
 const POLL_MS = 10_000;
@@ -36,12 +37,15 @@ const parsePage = (hash: string): number => {
 };
 
 interface SweepsAnswer {
+  /** The question it answers. */
+  key: string;
   /** The group it is of; null for the list of all sweeps. */
   group: string | null;
   rows: SweepSummary[];
   total: number;
 }
 
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 const NO_SWEEPS: SweepSummary[] = [];
 
 const TONE_BAR: Record<"info" | "success" | "warning", string> = {
@@ -70,13 +74,13 @@ export default function SweepsPanel({
   const key = group ? `group:${group}` : page === null ? null : `page:${page}`;
   const answer = useListRead<SweepsAnswer>(
     key,
-    async () => {
+    async (asked) => {
       if (group) {
         const { sweeps: rows } = await getSweepGroup(group);
-        return { group, rows, total: rows.length };
+        return { key: asked, group, rows, total: rows.length };
       }
       const { data: rows, total } = await listSweeps({ page: page ?? 1, limit: PAGE_SIZE });
-      return { group: null, rows, total };
+      return { key: asked, group: null, rows, total };
     },
     { keepOnFailure: (data) => data.rows.length > 0 },
   );
@@ -97,19 +101,26 @@ export default function SweepsPanel({
   // Rows of the list never stand in for those of a group, nor the other way round.
   const shown = read.data?.group === group ? read.data : null;
   const sweeps = shown?.rows ?? NO_SWEEPS;
-  const turning = shown !== null && answer.busy;
+  // Rows of another page: nothing is done with them.
+  const turning = shown !== null && shown.key !== key;
 
   const active = useMemo(() => sweeps.filter((s) => s.state === "active"), [sweeps]);
   const hasActive = active.length > 0;
   // A person limited to some sites or devices, who gets no skip counts, may cancel only what they started.
   const mayCancel = (s: SweepSummary) => canRun && (Object.keys(s.skipped).length > 0 || s.createdBy?.id === userId);
   const { loading, reload } = answer;
-  const { held: busyIds, hold, letGo } = useHeldUntilRead(loading);
+  const { held: busyIds, hold, letGo, release } = useHeldUntilRead(loading);
   useEffect(() => {
     if (!hasActive || loading) return;
     const timer = setTimeout(reload, POLL_MS);
     return () => clearTimeout(timer);
   }, [hasActive, loading, reload]);
+
+  // A sweep and its group are cancelled one after the other: while one is under way, the other is held.
+  const sweepHeld = (s: SweepSummary) => turning || busyIds.has(s.id) || busyIds.has(s.groupId);
+  const groupHeld = turning || (group !== null && busyIds.has(group)) || sweeps.some((s) => busyIds.has(s.id));
+  // A question about rows of another page or view goes with them.
+  useIsomorphicLayoutEffect(() => setQuestion(null), [key]);
 
   // Cancels exactly what the question named, whatever the list shows by now.
   const cancel = async ({ id, group: whole }: SweepCancelRequest) => {
@@ -117,12 +128,17 @@ export default function SweepsPanel({
     try {
       await (whole ? cancelSweepGroup(id) : cancelSweep(id));
     } catch (err) {
+      if (whole && isGroupRefusal(err)) {
+        // Refused as a whole: the list is right as it is.
+        showToast({ type: "error", message: t("sweeps.panel.groupCancelRefused") });
+        release(id);
+        return;
+      }
       handleActionError(err, t("common:states.error"));
-    } finally {
-      // Also after a failure: the answer may have been lost on its way.
-      letGo(id);
-      reload();
     }
+    // Also after a failure: the answer may have been lost on its way.
+    letGo(id);
+    reload();
   };
 
   const openResweep = (s: SweepSummary) =>
@@ -163,8 +179,8 @@ export default function SweepsPanel({
               type="button"
               data-testid="sweep-group-cancel-all"
               // Not `disabled`: the question returns the focus here.
-              aria-disabled={busyIds.has(group)}
-              onClick={() => { if (!busyIds.has(group)) setQuestion({ id: group, group: true, sweeps: active }); }}
+              aria-disabled={groupHeld}
+              onClick={() => { if (!groupHeld) setQuestion({ id: group, group: true, sweeps: active }); }}
               className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t("sweeps.panel.cancelAll")}
@@ -287,8 +303,8 @@ export default function SweepsPanel({
                           type="button"
                           data-testid={`sweep-cancel-${s.id}`}
                           // Not `disabled`: the question returns the focus here.
-                          aria-disabled={busyIds.has(s.id)}
-                          onClick={() => { if (!busyIds.has(s.id)) setQuestion({ id: s.id, sweeps: [s] }); }}
+                          aria-disabled={sweepHeld(s)}
+                          onClick={() => { if (!sweepHeld(s)) setQuestion({ id: s.id, sweeps: [s] }); }}
                           className="block w-full rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         >
                           {t("sweeps.panel.cancel")}
@@ -298,8 +314,9 @@ export default function SweepsPanel({
                         <button
                           type="button"
                           data-testid={`sweep-resweep-${s.id}`}
-                          onClick={() => openResweep(s)}
-                          className="block w-full rounded-md border px-2 py-1 text-xs hover:bg-muted"
+                          aria-disabled={turning}
+                          onClick={() => { if (!turning) openResweep(s); }}
+                          className="block w-full rounded-md border px-2 py-1 text-xs hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         >
                           {t("sweeps.panel.resweep")}
                         </button>
@@ -308,8 +325,9 @@ export default function SweepsPanel({
                         <button
                           type="button"
                           data-testid={`sweep-open-group-${s.id}`}
-                          onClick={() => onSelectGroup(s.groupId)}
-                          className="block w-full rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted"
+                          aria-disabled={turning}
+                          onClick={() => { if (!turning) onSelectGroup(s.groupId); }}
+                          className="block w-full rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         >
                           {t("sweeps.panel.openGroup")}
                         </button>

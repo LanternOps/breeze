@@ -19,5 +19,7 @@ export function useHeldUntilRead(loading: boolean) {
     held,
     hold: useCallback((id: string) => setHeld((ids) => new Set(ids).add(id)), []),
     letGo: useCallback((id: string) => { done.current.add(id); }, []),
+    /** At once, for an action that changed nothing: no read follows it. */
+    release: useCallback((id: string) => setHeld((ids) => new Set([...ids].filter((other) => other !== id))), []),
   };
 }
