@@ -43,6 +43,62 @@ const REQUEST_ID = '123e4567-e89b-42d3-a456-426614174000';
 // limits, so it must not leak between cases.
 beforeEach(() => resetBodyLimitTelemetry());
 
+describe('incoming ticket mail (#15400)', () => {
+  const PATH = '/api/v1/webhooks/tickets/email-inbound';
+  const send = (app: Hono, bytes: number, headers: Record<string, string> = { 'Content-Length': String(bytes) }) =>
+    app.request(PATH, { method: 'POST', headers, body: 'x'.repeat(bytes) });
+
+  function mailApp() {
+    const app = new Hono();
+    app.use('*', createGlobalBodyLimitMiddleware({ warn: () => undefined, capture: () => undefined }));
+    const waiting: Array<() => void> = [];
+    app.post(PATH, async (c) => {
+      const size = (await c.req.text()).length;
+      if (c.req.header('X-Hold')) await new Promise<void>((resolve) => waiting.push(resolve));
+      return c.json({ size });
+    });
+    return { app, waiting, releaseAll: () => waiting.splice(0).forEach((release) => release()) };
+  }
+
+  it('takes a mail as large as the mail service allows, and refuses a larger one', async () => {
+    const { app } = mailApp();
+    const mail = await send(app, 25 * MB);
+    expect(mail.status).toBe(200);
+    expect(await mail.json()).toEqual({ size: 25 * MB });
+    expect((await send(app, 32 * MB + 1)).status).toBe(413);
+  });
+
+  it.each([
+    ['declared', (bytes: number) => ({ 'Content-Length': String(bytes) })],
+    ['not declared', () => ({})],
+  ])('reads four large ones at a time (length %s); small mail is not held up', async (_name, lengthOf) => {
+    const { app, waiting, releaseAll } = mailApp();
+    const headers = lengthOf(2 * MB) as Record<string, string>;
+    const held = [1, 2, 3, 4].map(() => send(app, 2 * MB, { ...headers, 'X-Hold': '1' }));
+    await expect.poll(() => waiting.length).toBe(4);
+
+    const fifth = await send(app, 2 * MB, headers);
+    expect(fifth.status).toBe(503);
+    expect(fifth.headers.get('Retry-After')).toBe('60');
+    expect((await send(app, 1000)).status).toBe(200);
+
+    releaseAll();
+    expect((await Promise.all(held)).map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect((await send(app, 2 * MB, headers)).status).toBe(200);
+  });
+
+  it('gives the place back when the request is refused or fails', async () => {
+    const app = new Hono();
+    app.use('*', createGlobalBodyLimitMiddleware({ warn: () => undefined, capture: () => undefined }));
+    app.onError((_err, c) => c.text('failed', 500));
+    app.post(PATH, () => { throw new Error('boom'); });
+    for (let i = 0; i < 6; i++) {
+      expect((await send(app, 2 * MB)).status).toBe(500);
+      expect((await send(app, 32 * MB + 1)).status).toBe(413);
+    }
+  });
+});
+
 describe('createGlobalBodyLimitMiddleware', () => {
   it('flow webhook body over 262144 bytes is 413 before the handler; at 262144 it passes', async () => {
     const { app } = buildApp();

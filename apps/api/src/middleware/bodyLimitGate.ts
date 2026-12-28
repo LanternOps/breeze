@@ -147,6 +147,30 @@ export function countedBodyLimit(policy: BodyLimitPolicy): MiddlewareHandler {
   };
 }
 
+/** Large requests being read now, per rule (see `largeAtOnce`). */
+const largeInProgress = new Map<BodyLimitRule, number>();
+
+/** Runs `next` in one of the rule's places for a large body, or answers 503 when all are taken. */
+async function withLargeBodyPlace(
+  c: Context, policy: BodyLimitPolicy, next: () => Promise<Response | void>,
+): Promise<Response | void> {
+  const { largeAtOnce, rule } = policy;
+  const declared = safeContentLength(c.req.header('Content-Length'));
+  if (!largeAtOnce || !c.req.raw.body || (declared !== 'unknown' && Number(declared) <= largeAtOnce.above)) return next();
+  const taken = largeInProgress.get(rule) ?? 0;
+  if (taken >= largeAtOnce.max) {
+    console.warn(`[body-limit] busy rule=${rule} content_length=${declared} request_id=${requestCorrelationId(c)}`);
+    c.header('Retry-After', '60');
+    return c.json({ error: 'Too many large requests at once' }, 503);
+  }
+  largeInProgress.set(rule, taken + 1);
+  try {
+    return await next();
+  } finally {
+    largeInProgress.set(rule, largeInProgress.get(rule)! - 1);
+  }
+}
+
 /** The global request body-size gate, registered once as `app.use('*')`. */
 export function createGlobalBodyLimitMiddleware(
   telemetry: BodyLimitTelemetry = {}
@@ -163,9 +187,10 @@ export function createGlobalBodyLimitMiddleware(
     }
 
     const policy = bodyLimitForPath(tunnel ? TUNNEL_HOST_POLICY_PATH : c.req.path);
-    return bodyLimit({
+    const limit = bodyLimit({
       maxSize: policy.maxSize,
       onError: ctx => rejectBodyLimit(ctx, policy, telemetry),
-    })(c, next);
+    });
+    return withLargeBodyPlace(c, policy, () => limit(c, next));
   };
 }
