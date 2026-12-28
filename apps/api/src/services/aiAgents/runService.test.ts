@@ -875,11 +875,14 @@ describe('createAndEnqueueAgentRun skip reasons', () => {
       expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
     });
 
-    it('a failed policy check ends the admission: no run row, nothing enqueued', async () => {
+    it.each([
+      ['standalone', isDeviceInMaintenanceWindow],
+      ['policy', checkDeviceMaintenanceWindow],
+    ])('a failed %s check ends the admission: no run row, nothing enqueued', async (_kind, check) => {
       respecting();
       seedAdmissionReads();
-      checkDeviceMaintenanceWindow.mockRejectedValue(new Error('policy read failed'));
-      await expect(createAndEnqueueAgentRun(input())).rejects.toThrow('policy read failed');
+      check.mockRejectedValue(new Error('window read failed'));
+      await expect(createAndEnqueueAgentRun(input())).rejects.toThrow('window read failed');
       expect(dbMockState.insertValues).toEqual([]);
       expect(enqueueAgentRunJob).not.toHaveBeenCalled();
     });
