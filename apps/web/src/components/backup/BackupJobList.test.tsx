@@ -1566,6 +1566,27 @@ describe('BackupJobList', () => {
       expect(badge.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    it('a run that an agent restart interrupted is neutral in the whole row (#14315)', async () => {
+      const text = 'backup stopped because the agent was updated or restarted';
+      mockJobs(partialJob({ status: 'failed', errorCount: 0, errorLog: text, failureCategory: 'cancelled', failureCause: 'agent_restarted' }));
+
+      render(<BackupJobList />);
+
+      const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+      const chip = within(row).getByTestId('backup-job-status');
+      expect(chip.textContent).toBe('Interrupted');
+      expect(within(row).getByTestId('backup-job-error-summary').getAttribute('data-severity')).toBe('neutral');
+      expect(row.innerHTML).not.toMatch(/destructive/);
+    });
+
+    it('any other failure keeps the red chip', async () => {
+      mockJobs(partialJob({ status: 'failed', errorCount: 0, errorLog: 'x', failureCategory: 'agent', failureCause: 'helper_stopped' }));
+      render(<BackupJobList />);
+      const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+      expect(within(row).getByTestId('backup-job-status').textContent).toBe('Failed');
+      expect(within(row).getByTestId('backup-job-status').className).toMatch(/destructive/);
+    });
+
     it('shows the badge on a cancelled row that has no error text', async () => {
       mockJobs(partialJob({ status: 'cancelled', errorCount: 0, errorLog: null, failureCategory: 'cancelled' }));
 

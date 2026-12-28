@@ -143,6 +143,7 @@
     "partial": "Partielle",
     "queued": "En file d’attente",
     "cancelled": "Annulé",
+    "interrupted": "Interrompu",
     "device": "Dispositif",
     "config": "Configuration",
     "type": "Type",

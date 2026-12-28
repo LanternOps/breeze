@@ -143,6 +143,7 @@
     "partial": "Partial",
     "queued": "Queued",
     "cancelled": "Cancelled",
+    "interrupted": "Interrupted",
     "device": "Device",
     "config": "Config",
     "type": "Type",
