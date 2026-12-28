@@ -167,6 +167,7 @@
     "saveAsGroup": "Enregistrer les conditions d’appareil comme groupe",
     "saveAsGroupTitle": "Enregistre les conditions d’appareil de ce filtre comme groupe d’appareils",
     "sitesFailed": "Impossible de charger les sites",
+    "orgsFailed": "Impossible de charger les organisations",
     "refused": {
       "nested": "Les conditions sur l’alerte ne peuvent être jointes que par ET, hors d’un groupe",
       "twice": "La liste accepte une seule condition sur ce champ",
@@ -558,6 +559,13 @@
       "escalation": "Politiques d'escalade",
       "inheritedChannels": "Partagés par votre partenaire"
     },
+    "search": {
+      "rules": "Rechercher des règles par nom, condition, canal ou politique",
+      "ruleObjects": "règles de routage",
+      "policies": "Rechercher des politiques par nom",
+      "policyObjects": "politiques d’escalade",
+      "shown": "{{shown}} sur {{total}} affichées"
+    },
     "routing": {
       "everythingElse": "Tout le reste",
       "everythingElseHint": "Capte toute alerte qu'aucune ligne au-dessus ne couvre. Videz ses canaux pour « boîte de réception seulement ».",
@@ -639,7 +647,18 @@
     "inboxReduction": "Réduction de la boîte de réception",
     "avgNoiseCut": "Réduction moyenne du bruit",
     "tileScope": "dans les {{limit}} groupes les plus récents",
-    "limitNote": "Cette page affiche les {{limit}} groupes les plus récents. Il peut en exister de plus anciens.",
+    "limitNote": "Cette page affiche les {{limit}} groupes les plus récents, et la recherche et les filtres ne portent que sur ceux-ci. Il peut en exister de plus anciens.",
+    "filters": {
+      "category": "Groupe d’alertes",
+      "search": "Rechercher des groupes par alerte ou appareil",
+      "notHere": "Les groupes d’alertes ne peuvent pas être filtrés selon ce critère",
+      "object": "groupes d’alertes",
+      "shown_one": "Groupes affichés : {{shown}} sur {{total}}",
+      "shown_other": "Groupes affichés : {{shown}} sur {{total}}",
+      "hidesLinked": "Le filtre masque le groupe que cette adresse ouvre.",
+      "showAllGroups": "Afficher tous les groupes",
+      "showAllAlerts": "Afficher toutes les alertes groupées"
+    },
     "correlatedAlertGroups": "Groupes d’alerte corrélés",
     "clusterAlertsByLikelyIncidentAndShared": "Alertes ayant probablement la même cause, regroupées par preuves communes.",
     "refresh": "Actualiser",

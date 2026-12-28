@@ -167,6 +167,7 @@
     "saveAsGroup": "Salva le condizioni dei dispositivi come gruppo",
     "saveAsGroupTitle": "Salva le condizioni dei dispositivi di questo filtro come gruppo di dispositivi",
     "sitesFailed": "Impossibile caricare i siti",
+    "orgsFailed": "Impossibile caricare le organizzazioni",
     "refused": {
       "nested": "Le condizioni sull’avviso possono essere unite solo con E, fuori da un gruppo",
       "twice": "L’elenco accetta una sola condizione su questo campo",
@@ -558,6 +559,13 @@
       "escalation": "Criteri di escalation",
       "inheritedChannels": "Condivisi dal tuo partner"
     },
+    "search": {
+      "rules": "Cerca regole per nome, condizione, canale o criterio",
+      "ruleObjects": "regole di instradamento",
+      "policies": "Cerca criteri per nome",
+      "policyObjects": "criteri di escalation",
+      "shown": "Visualizzati {{shown}} di {{total}}"
+    },
     "routing": {
       "everythingElse": "Tutto il resto",
       "everythingElseHint": "Cattura ogni avviso che nessuna riga sopra intercetta. Svuota i canali per «solo posta in arrivo».",
@@ -639,7 +647,18 @@
     "inboxReduction": "Riduzione inbox",
     "avgNoiseCut": "Riduzione rumore media",
     "tileScope": "nei {{limit}} gruppi più recenti",
-    "limitNote": "Questa pagina mostra i {{limit}} gruppi più recenti. Potrebbero essercene di più vecchi.",
+    "limitNote": "Questa pagina mostra i {{limit}} gruppi più recenti; ricerca e filtri considerano solo questi. Potrebbero essercene di più vecchi.",
+    "filters": {
+      "category": "Gruppo di avvisi",
+      "search": "Cerca gruppi per avviso o dispositivo",
+      "notHere": "I gruppi di avvisi non possono essere filtrati in base a questo",
+      "object": "gruppi di avvisi",
+      "shown_one": "{{shown}} di {{total}} gruppo",
+      "shown_other": "{{shown}} di {{total}} gruppi",
+      "hidesLinked": "Il filtro nasconde il gruppo aperto da questo indirizzo.",
+      "showAllGroups": "Mostra tutti i gruppi",
+      "showAllAlerts": "Mostra tutti gli avvisi raggruppati"
+    },
     "correlatedAlertGroups": "Gruppi di avvisi correlati",
     "clusterAlertsByLikelyIncidentAndShared": "Avvisi che probabilmente hanno la stessa causa, raggruppati in base alle prove condivise.",
     "refresh": "Aggiorna",

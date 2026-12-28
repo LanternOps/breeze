@@ -37,6 +37,7 @@ export default function WispCompanionShell({
   testId,
   wisp,
   current,
+  currentUnread = false,
   needsYouCount,
   banners,
   column,
@@ -45,6 +46,8 @@ export default function WispCompanionShell({
   testId: string;
   wisp: NonNullable<WispState>;
   current: CurrentActivity;
+  /** The live activity could not be read: `current` null does not mean idle. */
+  currentUnread?: boolean;
   needsYouCount: number;
   /** Stale and partner-disabled notices, above the column. */
   banners?: ReactNode;
@@ -67,7 +70,7 @@ export default function WispCompanionShell({
       <div className="mx-auto flex min-w-0 max-w-[60rem] flex-1 flex-col gap-3">
         {banners}
         {!showAside && (
-          <WispRailStrip wisp={wisp} current={current} needsYouCount={needsYouCount} rail={rail} visibleWhenWide={wide} />
+          <WispRailStrip wisp={wisp} current={current} currentUnread={currentUnread} needsYouCount={needsYouCount} rail={rail} visibleWhenWide={wide} />
         )}
         {column}
       </div>

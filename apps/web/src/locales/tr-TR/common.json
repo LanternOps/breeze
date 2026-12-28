@@ -925,6 +925,12 @@
       "numberHint": "Açmak için {{mod}}1–9",
       "thisCustomerOnly": "Yalnızca bu müşteri",
       "partnerWide": "Tüm iş ortağı",
+      "openThen": {
+        "device": "Bir cihaz açın, ardından {{tab}}",
+        "policy": "Bir politika açın, ardından {{tab}}",
+        "baseline": "Bir uyumluluk esası açın, ardından {{tab}}",
+        "organization": "Bir organizasyonun ayarlarını açın, ardından {{tab}}"
+      },
       "siteTabs": {
         "policies": "Yapılandırma Politikaları",
         "details": "Ayrıntılar"
@@ -3426,6 +3432,13 @@
       "confirmBody": "Kaldırılan adımlar artık önerilmez ve bu listeden çıkar."
     },
     "empty": "Henüz hatırlanan düzeltme yok. Düzeltmeler, çalıştırılıp sonuçları gözlemlendikten sonra burada görünür.",
+    "sort": {
+      "reading": "Sıralamak için tüm düzeltmeler okunuyor…",
+      "off": "Sıralamadan göster",
+      "partial": "{{total}} düzeltmeden yalnızca {{shown}} tanesi okunup sıralandı. Kalanları sıralamak için listeyi filtreleyin.",
+      "failed": "Düzeltmelerin tümü okunamadı, bu nedenle sıralanmadı.",
+      "changed": "Liste okunurken değişti; bu nedenle bir düzeltme eksik olabilir."
+    },
     "loadMore": "Daha fazla yükle",
     "never": "Hiçbir zaman",
     "retry": "Yeniden dene",
@@ -3594,6 +3607,7 @@
     },
     "objects": {
       "sites": "siteler",
+      "organizations": "kuruluşlar",
       "catalogItems": "katalog öğeleri",
       "configurationPolicies": "yapılandırma politikaları",
       "peripheralPolicies": "çevre birimi politikaları",
@@ -3616,6 +3630,7 @@
       "remediations": "düzeltmeler",
       "elevationRequests": "yükseltme istekleri",
       "findings": "bulgular",
+      "documents": "belgeler",
       "scripts": "komut dosyaları",
       "backupJobs": "yedekleme işleri",
       "monitors": "monitörler",

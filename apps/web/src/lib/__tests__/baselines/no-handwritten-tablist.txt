@@ -6,7 +6,6 @@ components/integrations/AccountingMappingWorkbench.tsx
 components/organizations/record/OrgTicketsTab.tsx
 components/pam/PamPage.tsx
 components/security/detectionRules/RuleSetEditor.tsx
-components/settings/WispMemoryPage.tsx
 components/settings/aiModels/AiUsageBreakdown.tsx
 components/software/AddPackageModal.tsx
 components/software/PackageManagerPicker.tsx

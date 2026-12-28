@@ -918,6 +918,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/scripts/s9') return makeJsonResponse({ id: 's9', name: 'Far script' });
+      if (url === '/alerts/channels/n9') return makeJsonResponse({ id: 'n9', name: 'On-call' });
       if (url === '/software/catalog/c9') return makeJsonResponse({ data: { id: 'c9', name: 'Far package' } });
       return makeJsonResponse({ data: [], pagination: { page: 1, limit: 100, total: 130 } });
     });
@@ -928,9 +929,9 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     [{ type: 'run_script', script_id: 's9' }, 'Far script'],
     [{ type: 'deploy_software', catalogId: 'c9' }, 'Far package'],
     [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package'],
-    [{ type: 'send_notification', notificationChannelId: 'n9' }, 'Stored choice, not in this list'],
-    [{ type: 'send_notification', channelId: 'n9' }, 'Stored choice, not in this list'],
-    [{ type: 'send_notification', notification_channel_id: 'n9' }, 'Stored choice, not in this list'],
+    [{ type: 'send_notification', notificationChannelId: 'n9' }, 'On-call'],
+    [{ type: 'send_notification', channelId: 'n9' }, 'On-call'],
+    [{ type: 'send_notification', notification_channel_id: 'n9' }, 'On-call'],
   ])('%j reads as "%s" and is saved as it was', async (action, text) => {
     open(action);
     await waitFor(() => expect(picker()).toHaveTextContent(text));
@@ -950,6 +951,23 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     expect(picker()).toHaveTextContent(text);
     fireEvent.change(screen.getByDisplayValue('Nightly'), { target: { value: 'Weekly' } });
     expect(await savedAction()).toEqual(action);
+  });
+
+  it('a new automation and a schedule without a time are named in the language of the person', async () => {
+    await act(() => applyLocale('de-DE'));
+    render(<AutomationTab policyId="policy-1" linkedPolicyId={null} onLinkChanged={vi.fn()} existingLink={{
+      id: 'l1', featureType: 'automation', featurePolicyId: null,
+      inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggers: [{ id: 't1', kind: 'event', eventType: '' }, { id: 't2', kind: 'webhook' }], conditions: [], actions: [] }] },
+    } as never} />);
+    expect(await screen.findByText(/Kein Ereignis/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Automatisierung hinzufügen' }));
+    expect(screen.getByDisplayValue('Automatisierung 2')).toBeInTheDocument();
+    await act(() => i18n.changeLanguage('en'));
+  });
+
+  it('the chosen script opens its record', async () => {
+    open({ type: 'run_script', scriptId: 's9' });
+    expect(await screen.findByRole('link', { name: 'Open Far script' })).toHaveAttribute('href', '/scripts/s9');
   });
 
   it('reads one list and one name once, however many steps use them', async () => {

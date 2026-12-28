@@ -119,6 +119,22 @@ describe('readWholeList', () => {
     expect(fetchPage.mock.calls.length).toBeLessThanOrEqual(2);
   });
 
+  it('stops the check of the page ends too, once nobody waits for it', async () => {
+    let wanted = true;
+    let checks = 0;
+    const good = server(() => rows(0, 1050));
+    const read = await readWholeList<Row>(async (page, limit) => {
+      if (limit === 1) {
+        checks += 1;
+        wanted = false;
+      }
+      return good(page, limit);
+    }, { id, wanted: () => wanted });
+    expect(read).toBeNull();
+    // Those that were asked for together with the first, and none after them.
+    expect(checks).toBe(4);
+  });
+
   it('keeps what it read when the check of it fails, but does not call it complete', async () => {
     const good = server(() => rows(0, 150));
     const read = await readWholeList<Row>(async (page, limit) => {

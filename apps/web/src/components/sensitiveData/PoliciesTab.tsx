@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Layers, Plus, Pencil, Trash2, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
@@ -12,6 +12,7 @@ import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { showToast } from '../shared/Toast';
 import { rowsIn } from '../security/readListBody';
 import { ReadRegion, readBody, useRead } from '../shared/states';
@@ -73,6 +74,9 @@ export default function PoliciesTab() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(defaultForm);
   const [showForm, setShowForm] = useState(false);
+  // The form as it was opened.
+  const opened = useRef(defaultForm);
+  useUnsavedForm(showForm && JSON.stringify(form) !== JSON.stringify(opened.current));
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -93,6 +97,7 @@ export default function PoliciesTab() {
   const openCreate = () => {
     setEditingId(null);
     setForm(defaultForm);
+    opened.current = defaultForm;
     setOwnerScope(defaultOwnerScope);
     setShowForm(true);
   };
@@ -101,7 +106,7 @@ export default function PoliciesTab() {
     const classes = Array.isArray(policy.detectionClasses) ? policy.detectionClasses as string[] : ['credential'];
     const schedule = policy.schedule as Record<string, unknown> | null;
     setEditingId(policy.id);
-    setForm({
+    const stored: FormState = {
       name: policy.name,
       detectionClasses: classes,
       isActive: policy.isActive,
@@ -113,7 +118,9 @@ export default function PoliciesTab() {
       scheduleDeviceIds: Array.isArray(schedule?.deviceIds)
         ? (schedule.deviceIds as unknown[]).filter((v): v is string => typeof v === 'string')
         : undefined,
-    });
+    };
+    setForm(stored);
+    opened.current = stored;
     setShowForm(true);
   };
 
@@ -231,6 +238,7 @@ export default function PoliciesTab() {
             body: JSON.stringify({ isActive: !policy.isActive }),
           }),
         errorFallback: fallback,
+        successMessage: t(/* i18n-dynamic */ `sensitiveDataPoliciesTab.toasts.${policy.isActive ? 'policyOff' : 'policyOn'}`, { name: policy.name }),
         onUnauthorized: handleSessionExpired,
       });
       setError(undefined);

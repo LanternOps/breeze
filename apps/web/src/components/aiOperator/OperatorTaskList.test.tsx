@@ -4,8 +4,14 @@ import type { AiOperatorTaskListItemDto } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
+const applyOrgSwitchMock = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
+  applyOrgSwitch: applyOrgSwitchMock,
+}));
+
 import { fetchWithAuth } from '../../stores/auth';
-import { useOrgStore } from '../../stores/orgStore';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 import OperatorTaskList from './OperatorTaskList';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -292,5 +298,127 @@ describe('OperatorTaskList live updates', () => {
     expect(['t0', 't1', 't2'].map((id) => screen.queryByTestId(`operator-task-list-item-${id}`) !== null)).toEqual([true, true, true]);
     expect(String(fetchMock.mock.calls[3]![0])).toContain('cursor=CURA');
     expect(screen.getByTestId('operator-task-list-more')).toBeInTheDocument();
+  });
+});
+
+describe('OperatorTaskList organization filter', () => {
+  const lastUrl = () => String(fetchMock.mock.calls.at(-1)![0]);
+  const orgs = [{ id: 'org-2', name: 'Zenith Dental' }, { id: 'org-1', name: 'Acme Corp' }] as Organization[];
+  beforeEach(() => useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: orgs, organizationsLoaded: true }));
+  afterEach(() => useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [], organizationsLoaded: false }));
+
+  it('shows the tasks of one organization, keeps the choice in the address and pages with it', async () => {
+    window.location.hash = '#state=waiting';
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await screen.findByTestId('operator-task-list-row-t1');
+    const select = screen.getByRole('combobox', { name: 'Organization' });
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All organizations', 'Acme Corp', 'Zenith Dental']);
+
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t2', { orgId: 'org-2' })], nextCursor: 'CUR1' }));
+    fireEvent.change(select, { target: { value: 'org-2' } });
+    await screen.findByTestId('operator-task-list-row-t2');
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25&state=waiting&orgId=org-2');
+    expect(window.location.hash).toBe('#state=waiting&org=org-2');
+
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    fireEvent.click(screen.getByTestId('operator-task-list-more'));
+    await waitFor(() => expect(lastUrl()).toBe('/ai/operator/tasks?limit=25&cursor=CUR1&state=waiting&orgId=org-2'));
+  });
+
+  it('says that no task matches, and clears both filters', async () => {
+    window.location.hash = '#org=org-2&state=failed';
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await screen.findByTestId('operator-task-list-no-match');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    fireEvent.click(screen.getByTestId('operator-task-list-no-match-clear-filters'));
+    await screen.findByTestId('operator-task-list-row-t1');
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
+    expect(window.location.hash).toBe('');
+  });
+
+  it('leaves the choice to the header while one organization is selected there', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false });
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    // Not "no match": no filter is in force.
+    await screen.findByTestId('operator-task-list-empty');
+    expect(screen.queryByTestId('operator-task-list-org')).toBeNull();
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
+  });
+
+  it('filters by nothing that it does not show, before the organizations are known', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [], organizationsLoaded: false });
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await screen.findByTestId('operator-task-list-row-t1');
+    expect(screen.queryByTestId('operator-task-list-org')).toBeNull();
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
+  });
+
+  it('a live update asks for the same organization', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      window.location.hash = '#org=org-2';
+      fetchMock.mockImplementation(async () => json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+      render(<OperatorTaskList />);
+      await screen.findByTestId('operator-task-list-row-t1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      const urls = fetchMock.mock.calls.map(([url]) => String(url));
+      expect(urls.length).toBeGreaterThan(1);
+      expect(new Set(urls)).toEqual(new Set(['/ai/operator/tasks?limit=25&orgId=org-2']));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that no task matches when the organization is the only filter', async () => {
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    expect(await screen.findByTestId('operator-task-list-no-match')).toBeInTheDocument();
+    expect(screen.queryByTestId('operator-task-list-empty')).toBeNull();
+  });
+
+  it.each([
+    ['one the person may not see', 'org-9', 403, { error: 'Access to this organization denied' }],
+    ['a malformed one', 'x', 400, { success: false, error: { name: 'ZodError' } }],
+  ])('says that the organization of the address cannot be shown, and clears it: %s', async (_case, org, status, body) => {
+    window.location.hash = `#state=waiting&org=${org}`;
+    fetchMock.mockResolvedValueOnce(json(body, status));
+    render(<OperatorTaskList />);
+    const refused = await screen.findByTestId('operator-task-list-org-refused');
+    expect(refused).toHaveTextContent('This organization cannot be shown.');
+    expect(refused).not.toHaveTextContent('Access to this organization denied');
+    expect(screen.queryByTestId('operator-task-list-error')).toBeNull();
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    fireEvent.click(within(refused).getByRole('button', { name: 'Show all organizations' }));
+    await screen.findByTestId('operator-task-list-row-t1');
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25&state=waiting');
+    expect(window.location.hash).toBe('#state=waiting');
+  });
+
+  it('a refusal that is not about the organization keeps its own message', async () => {
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ error: 'Permission denied' }, 403));
+    render(<OperatorTaskList />);
+    expect(await screen.findByTestId('operator-task-list-error')).toHaveTextContent('Permission denied');
+  });
+
+  it('says whose tasks are shown when the link is for another organization, and switches to that one', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false });
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const note = await screen.findByTestId('operator-task-list-link-org');
+    expect(note).toHaveTextContent('This link is for Zenith Dental, but Acme Corp is selected in the header. You see Acme Corp.');
+    fireEvent.click(within(note).getByRole('button', { name: 'Switch to Zenith Dental' }));
+    expect(applyOrgSwitchMock).toHaveBeenCalledWith('org-2', 'Switched to Zenith Dental');
+    fireEvent.click(within(note).getByRole('button', { name: 'Stay with Acme Corp' }));
+    expect(screen.queryByTestId('operator-task-list-link-org')).toBeNull();
+    expect(window.location.hash).toBe('');
   });
 });

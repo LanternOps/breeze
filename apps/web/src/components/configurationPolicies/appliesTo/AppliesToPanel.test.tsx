@@ -5,7 +5,7 @@ import { i18n } from '@/lib/i18n';
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('../../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
 const useAssignmentPreview = vi.fn((..._args: unknown[]): Record<string, unknown> => ({}));
@@ -16,6 +16,9 @@ vi.mock('./useAssignmentPreview', () => ({
 }));
 
 import AppliesToPanel from './AppliesToPanel';
+import { useOrgStore } from '../../../stores/orgStore';
+import { groupReference } from '../../devices/deviceGroupMenuData';
+import { devicesListHref } from '../../devices/list/devicesHref';
 import { Drawer } from '../../shared/Drawer';
 import type { ConfigPolicyAppliesToSummary } from '../appliesToSummary';
 import type { ConfigPolicyReach } from './appliesToApi';
@@ -309,6 +312,18 @@ describe('AppliesToPanel', () => {
     await waitFor(() => expect(lastBody(applyCalls())).toEqual({
       add: [{ level: 'partner', priority: 0 }], update: [], remove: [A1], dryRun: true,
     }), { timeout: 3000 });
+  });
+
+  it('the group of an MSP-managed policy opens its devices in the organization that has the group', async () => {
+    useOrgStore.setState({ organizations: [{ id: ORG, name: 'Acme' }, { id: 'org-b', name: 'Contoso' }] as never });
+    assignments = [{ ...ORG_ROW, level: 'device_group', targetId: 'g-1' }];
+    const summary: ConfigPolicyAppliesToSummary = {
+      ...ONE_ROW, targets: [{ assignmentId: A1, level: 'device_group', targetId: 'g-1', name: 'Laptops', roleFilter: null, osFilter: null }],
+    };
+    useAssignmentPreview.mockImplementation(() => ({ [A1]: { state: 'unavailable', targetOrgId: 'org-b' } }));
+    renderPanel({ owner: { kind: 'msp' }, summary });
+    expect(await screen.findByRole('link', { name: 'Laptops' }))
+      .toHaveAttribute('href', devicesListHref({ orgId: 'org-b', cls: 'agent', filter: groupReference('g-1') }));
   });
 
   it('an MSP-managed policy with a partner row starts on All organizations', async () => {

@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { CardActions, CardField, DataCard } from '../ResponsiveTable';
+import { ListSortSelect } from './ListSortSelect';
 import type { ListRowSelection, ListSort } from './parts';
 import type { ListColumn, RowLayout } from './types';
 
@@ -34,14 +35,6 @@ function placeColumns<Row>(columns: readonly ListColumn<Row>[]) {
   return { title, subtitle, fields };
 }
 
-function parseSort(value: string): ListSort | null {
-  const i = value.lastIndexOf(':');
-  if (i < 0) return null;
-  const dir = value.slice(i + 1);
-  if (dir !== 'asc' && dir !== 'desc') return null;
-  return { key: value.slice(0, i), dir };
-}
-
 /** Phone layout of the shared list: one card per row, plus a sort select. */
 export function ListCards<Row>({
   columns,
@@ -57,33 +50,16 @@ export function ListCards<Row>({
   const { t } = useTranslation('common');
   const { title, subtitle, fields } = placeColumns(columns);
   const sortable = columns.filter((c) => c.sortKey);
-  const sortValue = sort ? `${sort.key}:${sort.dir}` : '';
-  const sortKnown = sortable.some((c) => c.sortKey === sort?.key);
 
   return (
     <div data-testid={testId}>
       {sortable.length > 0 && (
-        <div className="mb-3 flex items-center gap-2">
-          <label htmlFor={`${testId}-sort`} className="text-sm text-muted-foreground">
-            {t('list.sort.label')}
-          </label>
-          <select
-            id={`${testId}-sort`}
-            data-testid={`${testId}-sort`}
-            value={sortKnown ? sortValue : ''}
-            onChange={(e) => onSortChange(parseSort(e.target.value))}
-            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
-          >
-            <option value="">{t('list.sort.none')}</option>
-            {sortable.flatMap((c) =>
-              (['asc', 'desc'] as const).map((dir) => (
-                <option key={`${c.sortKey}:${dir}`} value={`${c.sortKey}:${dir}`}>
-                  {dir === 'asc' ? t('list.sort.optionAsc', { column: c.label }) : t('list.sort.optionDesc', { column: c.label })}
-                </option>
-              )),
-            )}
-          </select>
-        </div>
+        <ListSortSelect
+          options={sortable.map((c) => ({ key: c.sortKey!, label: c.label }))}
+          sort={sort}
+          onSortChange={onSortChange}
+          testId={`${testId}-sort`}
+        />
       )}
       <ul role="list" className="space-y-2">
         {rows.map((row, index) => {

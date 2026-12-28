@@ -8,6 +8,12 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import AddDnsIntegrationModal from './AddDnsIntegrationModal';
 import EditDnsRetentionModal from './EditDnsRetentionModal';
+import { usePermissions } from '@/lib/permissions';
+import { useHashParams } from '@/lib/useHashParams';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
+import { DNS_TABS, providerLabel } from './dnsView';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import ReadFailed from '../shared/ReadFailed';
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
@@ -20,16 +26,6 @@ type Provider =
   | 'opendns'
   | 'quad9'
   | 'adguard_home';
-
-const PROVIDER_LABEL_KEYS: Record<Provider, string> = {
-  umbrella: 'providers.umbrella',
-  cloudflare: 'providers.cloudflare',
-  dnsfilter: 'providers.dnsfilter',
-  pihole: 'providers.pihole',
-  opendns: 'providers.opendns',
-  quad9: 'providers.quad9',
-  adguard_home: 'providers.adguardHome',
-};
 
 type Integration = {
   id: string;
@@ -84,6 +80,13 @@ type FetchOutcome = 'ok' | 'failed' | 'stale' | 'aborted' | 'unauthorized';
 
 export default function DnsSecurityIntegrationsTab() {
   const { t } = useTranslation('security');
+  const { can } = usePermissions();
+  const mayChange = can('organizations', 'write');
+  const showOrg = useShowRowOrganization();
+  // `#integrations&integration=<id>`: the row that a policy links to.
+  const pointedAt = useHashParams(DNS_TABS)[0]?.integration?.[0];
+  const pointedRow = useRef<HTMLTableRowElement | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Integration | null>(null);
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -165,6 +168,11 @@ export default function DnsSecurityIntegrationsTab() {
     void fetchIntegrations(controller.signal);
     return () => controller.abort();
   }, [fetchIntegrations]);
+
+  const pointedIsHere = integrations.some(({ id }) => id === pointedAt);
+  useEffect(() => {
+    if (pointedIsHere && pointedRow.current) scrollWithinNearest(pointedRow.current);
+  }, [pointedIsHere, pointedAt]);
 
   const anyDeleting = integrations.some(isDeleting);
 
@@ -250,9 +258,7 @@ export default function DnsSecurityIntegrationsTab() {
   };
 
   const handleDelete = async (integration: Integration) => {
-    if (!window.confirm(t('dnsSecurityDnsSecurityIntegrationsTab.messages.deleteConfirm', { name: integration.name }))) {
-      return;
-    }
+    setDeleteTarget(null);
     setBusyId(integration.id);
     try {
       await runAction({
@@ -276,14 +282,16 @@ export default function DnsSecurityIntegrationsTab() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-medium">{t('dnsSecurityDnsSecurityIntegrationsTab.title')}</h2>
-        <button
-          type="button"
-          onClick={() => setShowAddModal(true)}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('dnsSecurityDnsSecurityIntegrationsTab.actions.addIntegration')}
-        </button>
+        {mayChange && (
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" />
+            {t('dnsSecurityDnsSecurityIntegrationsTab.actions.addIntegration')}
+          </button>
+        )}
       </div>
 
       <StateRegion label={t('dnsSecurityDnsSecurityIntegrationsTab.title')} className="space-y-4">
@@ -315,31 +323,34 @@ export default function DnsSecurityIntegrationsTab() {
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-md border">
+        <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-sm">
             <thead className="border-b bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.name')}</th>
+                {showOrg && <th className="px-4 py-2 text-left">{t('common:labels.organization')}</th>}
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.provider')}</th>
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.lastSync')}</th>
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.events')}</th>
-                <th className="px-4 py-2 text-right">{t('dnsSecurityDnsSecurityIntegrationsTab.table.actions')}</th>
+                {mayChange && <th className="px-4 py-2 text-right">{t('dnsSecurityDnsSecurityIntegrationsTab.table.actions')}</th>}
               </tr>
             </thead>
             <tbody>
               {integrations.map((it) => (
-                <tr key={it.id} className="border-b last:border-b-0">
+                <tr
+                  key={it.id}
+                  ref={it.id === pointedAt ? pointedRow : undefined}
+                  aria-current={it.id === pointedAt || undefined}
+                  className="border-b last:border-b-0 aria-[current=true]:bg-primary/5"
+                >
                   <td className="px-4 py-2 font-medium">{it.name}</td>
-                  <td className="px-4 py-2">
-                    {PROVIDER_LABEL_KEYS[it.provider]
-                      ? t(/* i18n-dynamic */ `dnsSecurityDnsSecurityIntegrationsTab.${PROVIDER_LABEL_KEYS[it.provider]}`)
-                      : it.provider}
-                  </td>
+                  {showOrg && <td className="px-4 py-2"><RowOrganization orgId={it.orgId} /></td>}
+                  <td className="px-4 py-2">{providerLabel(it.provider, t)}</td>
                   <td className="px-4 py-2">
                     {/* 'partial': the last run hit the provider's request budget and the
-                        rest resumes next run (#10018); the unfetched range is on hover.
+                        rest resumes next run (#10018).
                         'truncated': some records were past the provider's paging limit and
-                        will never be fetched (#10047); the affected windows are on hover. */}
+                        will never be fetched (#10047). The message under it says which. */}
                     {isDeleting(it) ? (
                       <span className="text-muted-foreground">{t('dnsSecurityDnsSecurityIntegrationsTab.deletingInBackground')}</span>
                     ) : it.lastSync ? (
@@ -347,12 +358,11 @@ export default function DnsSecurityIntegrationsTab() {
                         data-testid={`dns-integration-last-sync-${it.id}`}
                         className={
                           it.lastSyncStatus === 'error'
-                            ? 'text-destructive'
+                            ? 'text-destructive-ink'
                             : isWarningSyncStatus(it.lastSyncStatus)
-                              ? 'text-warning'
+                              ? 'text-warning-ink'
                               : ''
                         }
-                        title={isWarningSyncStatus(it.lastSyncStatus) ? it.lastSyncError ?? undefined : undefined}
                       >
                         {formatDateTime(it.lastSync)}
                         {it.lastSyncStatus === 'error' && t('dnsSecurityDnsSecurityIntegrationsTab.lastSyncFailedSuffix')}
@@ -362,8 +372,7 @@ export default function DnsSecurityIntegrationsTab() {
                     ) : (
                       <span
                         data-testid={`dns-integration-last-sync-${it.id}`}
-                        className={it.lastSyncStatus === 'error' ? 'text-destructive' : 'text-muted-foreground'}
-                        title={isWarningSyncStatus(it.lastSyncStatus) ? it.lastSyncError ?? undefined : undefined}
+                        className={it.lastSyncStatus === 'error' ? 'text-destructive-ink' : 'text-muted-foreground'}
                       >
                         {t('dnsSecurityDnsSecurityIntegrationsTab.never')}
                         {it.lastSyncStatus === 'error' && t('dnsSecurityDnsSecurityIntegrationsTab.lastSyncFailedSuffix')}
@@ -372,50 +381,54 @@ export default function DnsSecurityIntegrationsTab() {
                       </span>
                     )}
                     {/* A failed latest attempt shows the provider's (server-sanitised) message
-                        inline, as text only, whether or not an earlier sync succeeded (#12783).
-                        partial/truncated keep their message on hover. */}
-                    {!isDeleting(it) && it.lastSyncStatus === 'error' && it.lastSyncError && (
+                        inline, as text only, whether or not an earlier sync succeeded (#12783),
+                        and so does a sync that did not fetch everything. */}
+                    {!isDeleting(it) && (it.lastSyncStatus === 'error' || isWarningSyncStatus(it.lastSyncStatus)) && it.lastSyncError && (
                       <div
                         data-testid={`dns-integration-last-sync-error-${it.id}`}
-                        className="mt-0.5 max-w-xs truncate text-xs text-destructive"
-                        title={it.lastSyncError}
+                        className={`mt-0.5 max-w-xs break-words text-xs ${it.lastSyncStatus === 'error' ? 'text-destructive-ink' : 'text-muted-foreground'}`}
                       >
                         {it.lastSyncError}
                       </div>
                     )}
                   </td>
                   <td className="px-4 py-2">{it.totalEventsProcessed ?? 0}</td>
-                  <td className="px-4 py-2 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setRetentionTarget(it)}
-                        disabled={busyId === it.id || isDeleting(it)}
-                        title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.editRetention')}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                      >
-                        <Clock className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSync(it)}
-                        disabled={busyId === it.id || isDeleting(it)}
-                        title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.syncNow')}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                      >
-                        <RefreshCw className={`h-4 w-4 ${busyId === it.id ? 'animate-spin' : ''}`} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(it)}
-                        disabled={busyId === it.id || isDeleting(it)}
-                        title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </td>
+                  {mayChange && (
+                    <td className="sticky right-0 bg-card px-4 py-2 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setRetentionTarget(it)}
+                          disabled={busyId === it.id || isDeleting(it)}
+                          title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.editRetention')}
+                          aria-label={t('dnsSecurityDnsSecurityIntegrationsTab.actions.editRetention')}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                        >
+                          <Clock className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSync(it)}
+                          disabled={busyId === it.id || isDeleting(it)}
+                          title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.syncNow')}
+                          aria-label={t('dnsSecurityDnsSecurityIntegrationsTab.actions.syncNow')}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-4 w-4 ${busyId === it.id ? 'animate-spin' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(it)}
+                          disabled={busyId === it.id || isDeleting(it)}
+                          title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
+                          aria-label={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -447,6 +460,16 @@ export default function DnsSecurityIntegrationsTab() {
           onSaved={() => void fetchIntegrations()}
         />
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => { if (deleteTarget) void handleDelete(deleteTarget); }}
+        title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
+        message={t('dnsSecurityDnsSecurityIntegrationsTab.messages.deleteConfirm', { name: deleteTarget?.name ?? '' })}
+        confirmLabel={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
+        confirmTestId="dns-integration-delete-confirm"
+      />
 
       {showAddModal && (
         <AddDnsIntegrationModal
