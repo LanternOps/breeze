@@ -171,6 +171,7 @@
     "loadFailed": "Aufgaben konnten nicht geladen werden.",
     "empty": "Noch keine KI-Aufgaben.",
     "emptyHint": "Aufgaben, die Sie über die Bibliothek, ein Ticket, einen Kontakt oder eine Warnung starten, erscheinen hier.",
+    "allStates": "Alle Status",
     "loadMore": "Mehr laden",
     "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",
     "refreshFailed": "Die Aufgaben konnten nicht aktualisiert werden. Die Liste zeigt sie mit Stand {{time}}."
@@ -220,6 +221,8 @@
       "offboard": "Offboarding für eine Person",
       "notEnabled": "Dieses Rezept ist für diese Bereitstellung nicht aktiviert.",
       "fromDeviceOrAlert": "Starten Sie dieses Rezept über ein Gerät oder eine Warnung.",
+      "openDevices": "Geräte öffnen",
+      "openAlerts": "Warnungen öffnen",
       "onboard": "Onboarding für eine Person"
     },
     "recipe": {

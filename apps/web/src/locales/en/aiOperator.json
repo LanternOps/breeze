@@ -171,6 +171,7 @@
     "loadFailed": "Tasks failed to load.",
     "empty": "No AI tasks yet.",
     "emptyHint": "Tasks you start from the Library, a ticket, a contact or an alert appear here.",
+    "allStates": "All states",
     "loadMore": "Load more",
     "loadMoreFailed": "More tasks failed to load.",
     "refreshFailed": "The tasks could not be updated. The list shows them as of {{time}}."
@@ -220,6 +221,8 @@
       "offboard": "Offboard a person",
       "notEnabled": "This recipe is not enabled for this deployment.",
       "fromDeviceOrAlert": "Start this recipe from a device or an alert.",
+      "openDevices": "Open devices",
+      "openAlerts": "Open alerts",
       "onboard": "Onboard a person"
     },
     "recipe": {

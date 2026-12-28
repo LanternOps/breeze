@@ -3601,6 +3601,7 @@
       "checks": "check results",
       "sessions": "sessions",
       "tickets": "tickets",
+      "tasks": "tasks",
       "deployments": "deployments",
       "packages": "packages",
       "threats": "threats",

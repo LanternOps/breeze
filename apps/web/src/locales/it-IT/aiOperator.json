@@ -171,6 +171,7 @@
     "loadFailed": "Impossibile caricare le attività.",
     "empty": "Nessuna attività IA per ora.",
     "emptyHint": "Le attività che avvii dalla Libreria, da un ticket, da un contatto o da un avviso compaiono qui.",
+    "allStates": "Tutti gli stati",
     "loadMore": "Carica altro",
     "loadMoreFailed": "Impossibile caricare altre attività.",
     "refreshFailed": "Impossibile aggiornare le attività. L’elenco le mostra com’erano il {{time}}."
@@ -220,6 +221,8 @@
       "offboard": "Gestire l'uscita di una persona",
       "notEnabled": "Questa ricetta non è abilitata per questa installazione.",
       "fromDeviceOrAlert": "Avvia questa ricetta da un dispositivo o da un avviso.",
+      "openDevices": "Apri i dispositivi",
+      "openAlerts": "Apri gli avvisi",
       "onboard": "Gestire l'inserimento di una persona"
     },
     "recipe": {
