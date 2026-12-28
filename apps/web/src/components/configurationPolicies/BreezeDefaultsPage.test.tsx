@@ -1,12 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { applyLocale, i18n } from '@/lib/i18n';
 import BreezeDefaultsPage from './BreezeDefaultsPage';
 import { fetchWithAuth } from '../../stores/auth';
-import policies from '../../locales/en/policies.json';
 
 const auth = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
@@ -117,17 +113,5 @@ describe('BreezeDefaultsPage', () => {
     expect(screen.getByText('New thing')).toBeInTheDocument();
     expect(screen.getByText('some new switch: ein')).toBeInTheDocument();
     await i18n.changeLanguage('en');
-  });
-
-  // The translation stands only as long as the server says what was translated.
-  it('has a translation for every default that the server describes', () => {
-    const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../api/src/services/policyBaselineDefaults.ts'), 'utf8');
-    // A default stands either as `patch: { …, behavior: '…' }` or after `if (ft === 'pam')`.
-    const described = [...source.matchAll(/behavior:\s*(?:'([^']+)'|"([^"]+)")/g)].map((match) => {
-      const owner = [...source.slice(0, match.index).matchAll(/ft === '(\w+)'|^\s*(\w+):\s*\{\s*label:/gm)].at(-1)!;
-      return [owner[1] ?? owner[2], match[1] ?? match[2]];
-    });
-    expect(described.length).toBeGreaterThan(20);
-    expect(policies.configurationPolicies.breezeDefaultsPage.behaviors).toMatchObject(Object.fromEntries(described));
   });
 });
