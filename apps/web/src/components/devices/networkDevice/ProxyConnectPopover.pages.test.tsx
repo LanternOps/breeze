@@ -80,6 +80,16 @@ describe('ProxyConnectPopover: found pages', () => {
     expect(sent().skipTlsVerify).toBe(true);
   });
 
+  it('says nothing about a certificate that has no verdict, and leaves the box unticked', async () => {
+    await open({ pages: [{ port: 443, scheme: 'https', confirmed: true }] });
+    expect(screen.queryByTestId('proxy-popover-self-signed')).toBeNull();
+    expect(screen.queryByTestId('proxy-popover-not-checked')).toBeNull();
+    expect(screen.queryByTestId('proxy-popover-scheme-select')).toBeNull();
+    expect(screen.getByTestId('proxy-popover-allow-self-signed')).not.toBeChecked();
+    await connect();
+    expect(sent()).toMatchObject({ port: 443, scheme: 'https', skipTlsVerify: false });
+  });
+
   it('does not carry the ticked box to another page', async () => {
     await open({ pages: [SELF_SIGNED, { ...HTTPS, port: 9443 }] });
     await userEvent.click(screen.getByTestId('proxy-popover-allow-self-signed'));

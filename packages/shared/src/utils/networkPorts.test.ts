@@ -69,6 +69,23 @@ describe('findWebPages', () => {
     ]).pages).toEqual([{ port: 80, scheme: 'http', confirmed: true }, { port: 443, scheme: 'https', confirmed: true }]);
   });
 
+  it('takes https without a certificate verdict as confirmed, and gives no verdict', () => {
+    const { pages } = findWebPages([{ port: 443, service: 'https', web: { scheme: 'https', checkedAt: at } }]);
+    expect(pages).toEqual([{ port: 443, scheme: 'https', confirmed: true }]);
+    expect(pages[0]).not.toHaveProperty('tls');
+  });
+
+  it('keeps a web port that could not be asked, also when the same scan checked others', () => {
+    expect(findWebPages([
+      { port: 80, service: 'http', web: null },
+      { port: 443, service: 'https' },
+      { port: 8443, service: 'https', web: { scheme: 'https', checkedAt: at } },
+    ])).toEqual({
+      state: 'found',
+      pages: [{ port: 8443, scheme: 'https', confirmed: true }, { port: 443, scheme: 'https', confirmed: false }],
+    });
+  });
+
   it('lists a port once, and what was checked wins over a guess', () => {
     expect(findWebPages([{ port: 443 }, { port: 443, web: { scheme: 'http', checkedAt: at } }, 443]).pages)
       .toEqual([{ port: 443, scheme: 'http', confirmed: true }]);

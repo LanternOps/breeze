@@ -60,7 +60,7 @@ export interface DiscoveredOpenPort {
   port: number;
   protocol?: string;
   service?: string;
-  /** Absent: not checked for a web server. Null: checked, none answered. */
+  /** Absent: not checked, or it could not be asked. Null: checked, none answered. No `tls` on https: no verdict on the certificate. */
   web?: { scheme: 'http' | 'https'; tls?: 'trusted' | 'untrusted'; checkedAt: string } | null;
 }
 
