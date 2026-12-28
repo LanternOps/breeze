@@ -81,7 +81,7 @@
     "allStatus": "Todos os status",
     "createPolicy": "Criar política",
     "more": "Mostrando as primeiras {{shown}} de {{total}} políticas. Use os filtros para encontrar as outras.",
-    "notListed": "A política que você abriu não está nesta lista. Um filtro pode ocultá-la ou ela foi removida.",
+    "viewOnly": "Somente leitura. Sua função pode ver esta política, mas não alterá-la.",
     "partnerWideOnly": "“{{policy}}” vale para todas as organizações. Somente quem gerencia políticas de todas as organizações pode alterá-la.",
     "openFailed": "Não foi possível abrir a política",
     "empty": "Nenhuma política de periféricos encontrada. Crie uma para começar.",

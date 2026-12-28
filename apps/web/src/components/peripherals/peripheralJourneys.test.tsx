@@ -108,11 +108,27 @@ describe('Peripheral policies', () => {
     routes['/peripherals/policies'] = () => reply({ data: [{ ...policy, orgId: null }], pagination: { total: 1 } });
     routes[POLICY_URL] = () => reply({ data: { ...policy, orgId: null } });
     openAt(`#policies&policy=${POLICY}`);
-    expect((await screen.findByText('Block sticks')).closest('tr')).toHaveAttribute('aria-current', 'true');
+    await waitFor(() => expect(document.querySelector('tr[aria-current="true"]')).toHaveTextContent('Block sticks'));
     await waitFor(() => expect(sent('GET').map(({ url }) => url)).toContain(POLICY_URL));
     expect(await screen.findByText(/“Block sticks” applies to all organizations\. Only someone who manages/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Switch off/ })).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(screen.getByRole('dialog')).queryByRole('textbox')).toBeNull();
+  });
+
+  it('shows a reader the policy of the address with its exceptions, and no field to change', async () => {
+    signIn([['devices', 'read']]);
+    routes[POLICY_URL] = () => reply({ data: { ...policy, exceptions: [{ vendor: 'Acme', serialNumber: 'SN-7', allow: false, reason: 'Lab' }] } });
+    openAt(`#policies&policy=${POLICY}`);
+    const view = await screen.findByRole('dialog', { name: 'Block sticks' });
+    for (const text of ['Storage', 'Block', 'Specific sites (1)', 'Vendor: Acme', 'Serial Number: SN-7', 'Reason: Lab']) {
+      expect(within(view).getByText(text)).toBeInTheDocument();
+    }
+    expect(view).toHaveTextContent('View only.');
+    expect(view.querySelector('input, select, textarea, [role="switch"]')).toBeNull();
+    fireEvent.click(within(view).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(window.location.hash).toBe('#policies'));
+    // From the list, the name opens it too.
+    expect(await screen.findByRole('link', { name: 'Block sticks' })).toHaveAttribute('href', `#policies&policy=${POLICY}`);
   });
 
   it('asks for as many policies as one answer holds', async () => {

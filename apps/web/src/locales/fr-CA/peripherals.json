@@ -81,7 +81,7 @@
     "allStatus": "Tous les statuts",
     "createPolicy": "Créer une politique",
     "more": "Les {{shown}} premières politiques sur {{total}} sont affichées. Utilisez les filtres pour trouver les autres.",
-    "notListed": "La politique que vous avez ouverte n’est pas dans cette liste. Un filtre la masque peut-être, ou elle a été supprimée.",
+    "viewOnly": "Lecture seule. Votre rôle permet de consulter cette politique, mais pas de la modifier.",
     "partnerWideOnly": "« {{policy}} » s’applique à toutes les organisations. Seule une personne qui gère les politiques de toutes les organisations peut la modifier.",
     "openFailed": "Impossible d’ouvrir la politique",
     "empty": "Aucune politique de périphériques trouvée. Créez-en une pour commencer.",
