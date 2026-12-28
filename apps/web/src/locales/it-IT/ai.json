@@ -935,7 +935,8 @@
     },
     "live": {
       "checking": "Controllo di {{org}} in corso…",
-      "checkingUnnamed": "Controllo di un cliente in corso…"
+      "checkingUnnamed": "Controllo di un cliente in corso…",
+      "unread": "Impossibile leggere cosa sta controllando Wisp ora"
     },
     "thread": {
       "notFound": "Questo thread di Wisp non esiste o non è tuo.",

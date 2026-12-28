@@ -935,7 +935,8 @@
     },
     "live": {
       "checking": "Vérification de {{org}}…",
-      "checkingUnnamed": "Vérification d’un client…"
+      "checkingUnnamed": "Vérification d’un client…",
+      "unread": "Impossible de lire ce que Wisp vérifie en ce moment"
     },
     "thread": {
       "notFound": "Ce fil Wisp n’existe pas ou ne vous appartient pas.",

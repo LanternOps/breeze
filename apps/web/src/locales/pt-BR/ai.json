@@ -935,7 +935,8 @@
     },
     "live": {
       "checking": "Verificando {{org}}…",
-      "checkingUnnamed": "Verificando um cliente…"
+      "checkingUnnamed": "Verificando um cliente…",
+      "unread": "Não foi possível ler o que o Wisp está verificando agora"
     },
     "thread": {
       "notFound": "Esta conversa do Wisp não existe ou não é sua.",

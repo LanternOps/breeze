@@ -82,7 +82,8 @@ const noop = () => {};
  * posts (briefs, nudges, digests) come from the thread timeline, read without
  * the live session and paged backwards with Load earlier. `refreshKey` (the
  * page's poll signal) re-reads the newest page so new posts appear. A paused
- * grant shows its history read-only; an ended one reads nothing. There is no
+ * grant, or a conversation that cannot be opened, shows its history read-only;
+ * an ended grant reads nothing. There is no
  * "New conversation": one thread per grant, so rotating the session would
  * change nothing on screen (the closed session's turns stay in the timeline).
  *
@@ -172,10 +173,12 @@ export default function WispHomeThread({
   // The panel (or another tab of the store) moved the chat to another conversation: say so rather than show it here.
   const showingThisThread = storeThreadId === wisp.threadId;
 
-  // Live: everything but the store's session. Paused or no model provider: the whole history, read-only.
-  // Ended or not bound: nothing.
+  // Live: everything but the store's session. Paused, no model provider, or a
+  // conversation that cannot be opened here: the whole history, read-only.
+  // Ended or still opening: nothing.
   const live = active && binding === 'live' && showingThisThread;
-  const readOnly = wisp.status === 'paused' || (active && binding === 'not_configured');
+  const notOpen = active && (binding === 'failed' || (binding === 'live' && !showingThisThread));
+  const readOnly = wisp.status === 'paused' || notOpen || (active && binding === 'not_configured');
   const target = useMemo<TimelineTarget>(() => {
     if (readOnly) return { threadId: wisp.threadId, excludeSessionId: null };
     return live ? { threadId: wisp.threadId, excludeSessionId: storeSessionId ?? null } : null;
@@ -283,7 +286,8 @@ export default function WispHomeThread({
         ),
       };
     }),
-    ...(storeSessionId ? (sessionInstructions ?? []) : []).map((instruction) => ({
+    // Only of this thread's own session: the store may hold another conversation.
+    ...(live && storeSessionId ? (sessionInstructions ?? []) : []).map((instruction) => ({
       id: `wisp-instruction-${instruction.instructionId}`,
       at: new Date(instruction.capturedAt),
       render: () => <WispInstructionChip sessionId={storeSessionId as string} instruction={instruction} />,
@@ -363,7 +367,7 @@ export default function WispHomeThread({
     </>
   );
 
-  /** A paused grant (or no model provider): the thread so far, read-only, with the notice where the composer would be. */
+  /** A paused grant, no model provider, or a conversation that did not open: the thread so far, read-only, with the notice where the composer would be. */
   const historyOnly = (footer: ReactNode) => (
     <>
       <AiChatMessages
@@ -414,8 +418,8 @@ export default function WispHomeThread({
         withoutChat(
           <p className="px-1 py-3 text-sm text-muted-foreground" data-testid="wisp-home-thread-binding" aria-busy="true">{t('wisp.home.threadOpening')}</p>,
         )
-      ) : binding === 'failed' || !showingThisThread ? (
-        withoutChat(
+      ) : notOpen ? (
+        historyOnly(
           <div className="space-y-2 rounded-2xl border px-4 py-3 text-sm" data-testid="wisp-home-thread-failed">
             <p className="text-destructive">{t('wisp.home.threadOpenFailed')}</p>
             <button

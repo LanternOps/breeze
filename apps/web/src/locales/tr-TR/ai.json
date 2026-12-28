@@ -935,7 +935,8 @@
     },
     "live": {
       "checking": "{{org}} kontrol ediliyor…",
-      "checkingUnnamed": "Bir müşteri kontrol ediliyor…"
+      "checkingUnnamed": "Bir müşteri kontrol ediliyor…",
+      "unread": "Wisp’in şu anda neyi kontrol ettiği okunamadı"
     },
     "thread": {
       "notFound": "Bu Wisp konuşması yok ya da size ait değil.",

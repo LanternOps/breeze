@@ -739,6 +739,33 @@ describe('WispHomeThread reads the thread timeline (W02b #10213)', () => {
     expect(h.state.switchSession).not.toHaveBeenCalled();
   });
 
+  it('a conversation that cannot be opened still shows the posts and the history, with the reason and Try again', async () => {
+    reset({ enterWispMode: vi.fn(async () => { throw new Error('createSession failed'); }) });
+    fetchMock.mockImplementation(route({ timeline: () => page([post('p-1', 30), msg('m-1', 's-old', 10)]) }));
+    render(<WispHomeThread {...extra} wisp={wisp} lastSessionId="s-old" />);
+    expect(await screen.findByTestId('wisp-home-thread-failed')).toHaveTextContent('Could not open the conversation.');
+    await waitFor(() => expect(messageIds()).toEqual(['m-1']));
+    expect(extraIds()).toEqual(['p-1']);
+    expect(paramsOf(timelineCalls()[0] as string).has('excludeSessionId')).toBe(false);
+    expect(screen.getByTestId('wisp-home-thread-retry')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-chat-input-mock')).toBeNull();
+  });
+
+  it('the side panel on another conversation keeps this thread’s history here, and nothing of the other one', async () => {
+    fetchMock.mockImplementation(route({ timeline: () => page([post('p-1', 30), msg('m-1', 's-live', 10)]) }));
+    const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
+    await screen.findByTestId('ai-chat-input-mock');
+    useWispInstructionCaptureStore.setState({
+      bySession: { 's-plain': [{ instructionId: 'i-other', capturedAt: '2026-10-26T08:00:00.000Z' }] } as never,
+    });
+    act(() => { Object.assign(h.state, { wisp: null, sessionId: 's-plain', messages: [{ ...live[0]!, id: 'other-1' }] }); });
+    view.rerender(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
+    expect(screen.getByTestId('wisp-home-thread-failed')).toBeInTheDocument();
+    await waitFor(() => expect(messageIds()).toEqual(['m-1']));
+    expect(extraIds()).toEqual(['p-1']);
+    useWispInstructionCaptureStore.getState().reset();
+  });
+
   describe('#11287: no model provider on the server (503 ai_not_configured)', () => {
     /** As createSession leaves the store after the refusal: no session, the server's code kept. */
     const refused = () => vi.fn(async (w: typeof wisp) => {

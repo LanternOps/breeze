@@ -935,7 +935,8 @@
     },
     "live": {
       "checking": "{{org}} wird geprüft…",
-      "checkingUnnamed": "Ein Kunde wird geprüft…"
+      "checkingUnnamed": "Ein Kunde wird geprüft…",
+      "unread": "Was Wisp gerade prüft, konnte nicht gelesen werden"
     },
     "thread": {
       "notFound": "Dieser Wisp-Thread existiert nicht oder gehört Ihnen nicht.",

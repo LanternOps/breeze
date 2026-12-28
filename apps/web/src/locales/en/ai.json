@@ -935,7 +935,8 @@
     },
     "live": {
       "checking": "Checking {{org}}…",
-      "checkingUnnamed": "Checking a customer…"
+      "checkingUnnamed": "Checking a customer…",
+      "unread": "Couldn't read what Wisp is checking now"
     },
     "thread": {
       "notFound": "This Wisp thread doesn't exist or isn't yours.",

@@ -935,7 +935,8 @@
     },
     "live": {
       "checking": "Revisando {{org}}…",
-      "checkingUnnamed": "Revisando un cliente…"
+      "checkingUnnamed": "Revisando un cliente…",
+      "unread": "No se pudo leer qué está revisando Wisp ahora"
     },
     "thread": {
       "notFound": "Este hilo de Wisp no existe o no es tuyo.",
