@@ -74,3 +74,41 @@ Review run: in-session reviewer subagent, one round. Fixed: history gone during 
 ## Release note
 
 The Wisp pages keep the history on screen when a conversation cannot be opened, name and link the organization and record behind each concern, and say when the current activity could not be read. A chat tab whose conversation was closed keeps saying so after a reload.
+
+## Round 2
+
+PR #15556, same branch. It supersedes what round 1 says about these points.
+
+| point | result | seen red first |
+|---|---|---|
+| 1. "Continue it here" and "Try again" start a new conversation | fixed. Both resume the session shown here last, then the thread's last session as the page read it; a new one starts only when neither is active. `enterWispMode` takes a second session to try. | yes: 5 tests on the real chat store (`WispHomeThread.resume.test.tsx`) found a new session where the active one was expected |
+| 2. "The side panel has moved on" can be false | fixed. A refused session says "Could not open the conversation." with the store's error on its own line, kept after the error is dismissed in the panel. The reverse was wrong too: another chat picked while the conversation opens is now "moved on", not a failure. | yes: 4 tests |
+| 3. A reply still being written when the panel moves on | fixed. While the read-only history does not end with Wisp's words, it is read again after 5 s, then after twice as long each time, at most 5 times. | yes: 2 tests |
+| 4. Three changes without a test | added: the unread note in `WispRail`, the history during "Try again" after "no model provider", the end of the Workers reads when the panel is gone. | the code was already right, so each was seen red with that code taken out |
+
+**One difference from the text of point 2.** When the person leaves Wisp for the panel's own empty tab, the store holds no other conversation and no error. The page still says "moved on" there, because nothing failed to open.
+
+No new strings and none unused. `features/wisp.mdx` now says what the button does.
+
+### Checks
+
+| check | result |
+|---|---|
+| Web tests: `src/stores`, `src/components/{wisp,workspace,ai,shared}`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` | 417 files: 7290 passed, 1 todo, 1 failed. The failure was real (`extractionQuality`: an error text glued to a translated string) and is fixed. |
+| Web tests on the final code, after that fix: `src/components/wisp`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` | 142 files, 2449 passed, 1 todo, 0 failed. The other folders were not run again: the fix changed only `WispHomeThread.tsx`. |
+| `pnpm pre-pr` on the final code (eslint, `astro check` for web and docs included) | 61 passed, 0 failed, 0 skipped |
+| Newest `main` | had not moved at the last push, so there was nothing to merge |
+
+One commit on the branch (`3f928e0fad`) was pushed with 2 of its own tests red. The next commit (`909ffc4702`) fixes them.
+
+### Not verified
+
+- No browser check of this round. Worth a look: "Continue it here" after picking another chat (no `POST /ai/sessions`), and a refused session.
+- No second reviewer subagent; the diff was read once more by its author.
+- Playwright was not run; the Wisp specs use no control that changed.
+- The rest of the web suite, the API and the integration suites were left to CI, whose result was not awaited.
+- Known limit: a reply that takes longer than about two and a half minutes after the last row can still be missing until the page is opened again or refreshed by a new post. So can the rest of a reply when the last row at that moment is text that Wisp wrote before going on working.
+
+### Refused calls
+
+None.
