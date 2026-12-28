@@ -1488,9 +1488,7 @@
       "correctsAction": "Corrige l’entrée : {{action}}",
       "showCorrecting": "Afficher l’entrée de correction",
       "showCorrected": "Afficher l’entrée corrigée",
-      "loadFailed": "Impossible de charger l’autre entrée.",
-      "totalWithCorrected_one": "{{total}}, dont {{count}} corrigée",
-      "totalWithCorrected_other": "{{total}}, dont {{count}} corrigées"
+      "loadFailed": "Impossible de charger l’autre entrée."
     },
     "auditLogViewer": {
       "title": "Trace d’audit",
@@ -1535,39 +1533,6 @@
         "addDates": "La recherche est plus rapide avec une plage de dates.",
         "lastSevenDays": "Afficher les 7 derniers jours",
         "shortenDates": "Choisissez une plage de dates plus courte pour accélérer la recherche."
-      }
-    },
-    "userActivityReport": {
-      "title": "Rapport d’activité utilisateur",
-      "description": "Examinez les tendances d’activité et l’historique des exportations.",
-      "allUsers": "Tous les utilisateurs",
-      "unknown": "Inconnu",
-      "retry": "Réessayer",
-      "exportActivity": "Activité d’exportation",
-      "selectedActivity": "{{user}} activité",
-      "totalActions": "Nombre total d’actions",
-      "topAction": "Meilleure action",
-      "notApplicable": "N/D",
-      "occurrences": "{{count}} occurrences",
-      "occurrences_one": "{{count}} occurrence",
-      "occurrences_other": "{{count}} occurrences",
-      "distinctActions": "Actions distinctes",
-      "activityTimeline": "Chronologie des activités",
-      "noActivity": "Aucune activité trouvée.",
-      "actionsByType": "Actions par type",
-      "noActionsRecorded": "Aucune action enregistrée.",
-      "recentActions": "Actions récentes",
-      "noRecentActions": "Aucune action récente trouvée.",
-      "errors": {
-        "fetchUsers": "Impossible de récupérer les utilisateurs",
-        "fetchActivity": "Impossible de récupérer l’activité",
-        "loadData": "Impossible de charger les données"
-      },
-      "table": {
-        "time": "Temps",
-        "action": "Action",
-        "resource": "Ressource",
-        "ip": "IP"
       }
     }
   },

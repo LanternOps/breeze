@@ -1488,9 +1488,7 @@
       "correctsAction": "Corrige la entrada: {{action}}",
       "showCorrecting": "Mostrar la entrada que corrige",
       "showCorrected": "Mostrar la entrada corregida",
-      "loadFailed": "No se pudo cargar la otra entrada.",
-      "totalWithCorrected_one": "{{total}}, incluida {{count}} corregida",
-      "totalWithCorrected_other": "{{total}}, incluidas {{count}} corregidas"
+      "loadFailed": "No se pudo cargar la otra entrada."
     },
     "auditLogViewer": {
       "title": "Pista de auditoría",
@@ -1535,39 +1533,6 @@
         "addDates": "Con un rango de fechas, la búsqueda es más rápida.",
         "lastSevenDays": "Mostrar los últimos 7 días",
         "shortenDates": "Elija un rango de fechas más corto para que la búsqueda sea más rápida."
-      }
-    },
-    "userActivityReport": {
-      "title": "Informe de actividad del usuario",
-      "description": "Revisar las tendencias de actividad y el historial de exportaciones.",
-      "allUsers": "Todos los usuarios",
-      "unknown": "Desconocido",
-      "retry": "Intentar otra vez",
-      "exportActivity": "Actividad de exportación",
-      "selectedActivity": "Actividad de {{user}}",
-      "totalActions": "Acciones totales",
-      "topAction": "Acción superior",
-      "notApplicable": "n / A",
-      "occurrences": "ocurrencias {{count}}",
-      "occurrences_one": "ocurrencia {{count}}",
-      "occurrences_other": "ocurrencias {{count}}",
-      "distinctActions": "Acciones distintas",
-      "activityTimeline": "Cronograma de actividades",
-      "noActivity": "No se encontró actividad.",
-      "actionsByType": "Acciones por tipo",
-      "noActionsRecorded": "No se registraron acciones.",
-      "recentActions": "Acciones recientes",
-      "noRecentActions": "No se encontraron acciones recientes.",
-      "errors": {
-        "fetchUsers": "No se pudieron recuperar los usuarios",
-        "fetchActivity": "No se pudo recuperar la actividad",
-        "loadData": "No se pudieron cargar los datos"
-      },
-      "table": {
-        "time": "Tiempo",
-        "action": "Acción",
-        "resource": "Recurso",
-        "ip": "IP"
       }
     }
   },

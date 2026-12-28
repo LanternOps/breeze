@@ -1488,9 +1488,7 @@
       "correctsAction": "Düzelttiği kayıt: {{action}}",
       "showCorrecting": "Düzelten kaydı göster",
       "showCorrected": "Düzeltilen kaydı göster",
-      "loadFailed": "Diğer kayıt yüklenemedi.",
-      "totalWithCorrected_one": "{{total}}, bunların {{count}} tanesi düzeltildi",
-      "totalWithCorrected_other": "{{total}}, bunların {{count}} tanesi düzeltildi"
+      "loadFailed": "Diğer kayıt yüklenemedi."
     },
     "auditLogViewer": {
       "title": "Denetim İzi",
@@ -1535,39 +1533,6 @@
         "addDates": "Bir tarih aralığı seçmek aramayı hızlandırır.",
         "lastSevenDays": "Son 7 günü göster",
         "shortenDates": "Aramayı hızlandırmak için daha kısa bir tarih aralığı seçin."
-      }
-    },
-    "userActivityReport": {
-      "title": "Kullanıcı Etkinliği Raporu",
-      "description": "Etkinlik eğilimlerini ve dışa aktarma geçmişini inceleyin.",
-      "allUsers": "Tüm kullanıcılar",
-      "unknown": "Bilinmiyor",
-      "retry": "Tekrar deneyin",
-      "exportActivity": "Dışa Aktarma Etkinliği",
-      "selectedActivity": "{{user}} etkinliği",
-      "totalActions": "Toplam İşlemler",
-      "topAction": "En İyi İşlem",
-      "notApplicable": "yok",
-      "occurrences": "{{count}} olay",
-      "occurrences_one": "{{count}} olay",
-      "occurrences_other": "{{count}} olay",
-      "distinctActions": "Farklı Eylemler",
-      "activityTimeline": "Etkinlik Zaman Çizelgesi",
-      "noActivity": "Etkinlik bulunamadı.",
-      "actionsByType": "Türe göre Eylemler",
-      "noActionsRecorded": "Hiçbir işlem kaydedilmedi.",
-      "recentActions": "Son Eylemler",
-      "noRecentActions": "Son zamanlarda yapılan bir işlem bulunamadı.",
-      "errors": {
-        "fetchUsers": "Kullanıcılar getirilemedi",
-        "fetchActivity": "Etkinlik getirilemedi",
-        "loadData": "Veri yüklenemedi"
-      },
-      "table": {
-        "time": "Saat",
-        "action": "Eylem",
-        "resource": "Kaynak",
-        "ip": "IP"
       }
     }
   },
