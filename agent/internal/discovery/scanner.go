@@ -33,7 +33,8 @@ type ScanConfig struct {
 	ResolveHostnames bool
 	// WebCheck asks the open ports of webPorts whether a web server answers. It is
 	// only for a server that knows the answer (#15481): OpenPort.Web, and an empty
-	// OpenPorts for a host whose ports were scanned and are all closed.
+	// OpenPorts for a host whose ports were scanned and are all closed, and
+	// OpenPortsPartial.
 	WebCheck bool
 	// webExtras: the port list is the default one, and webExtraPorts are tried after it.
 	webExtras bool
@@ -66,15 +67,18 @@ type DiscoveredHost struct {
 	AssetType    string `json:"assetType"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 	Model        string `json:"model,omitempty"`
-	// OpenPorts is nil when the ports were not scanned. Only a scan with WebCheck
-	// tells that from an empty list.
-	OpenPorts      []OpenPort `json:"openPorts,omitzero"`
-	OSFingerprint  string     `json:"osFingerprint,omitempty"`
-	SNMPData       *SNMPInfo  `json:"snmpData,omitempty"`
-	ResponseTimeMs float64    `json:"responseTimeMs,omitempty"`
-	Methods        []string   `json:"methods"`
-	FirstSeen      time.Time  `json:"firstSeen"`
-	LastSeen       time.Time  `json:"lastSeen"`
+	// OpenPorts is nil when none was found open. A scan with WebCheck gives an empty
+	// list instead when it tried every port.
+	OpenPorts []OpenPort `json:"openPorts,omitzero"`
+	// OpenPortsPartial, only with WebCheck: OpenPorts has entries, but not every port of
+	// the scan's list was tried on this host, so a port that is missing may be open.
+	OpenPortsPartial bool      `json:"openPortsPartial,omitempty"`
+	OSFingerprint    string    `json:"osFingerprint,omitempty"`
+	SNMPData         *SNMPInfo `json:"snmpData,omitempty"`
+	ResponseTimeMs   float64   `json:"responseTimeMs,omitempty"`
+	Methods          []string  `json:"methods"`
+	FirstSeen        time.Time `json:"firstSeen"`
+	LastSeen         time.Time `json:"lastSeen"`
 }
 
 // Scanner coordinates network discovery methods.
@@ -182,14 +186,14 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 		if err != nil {
 			return nil, err
 		}
-		portResults := scanPorts(portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
+		portResults, missed := scanPorts(portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
 		for ip, openPorts := range portResults {
 			host := getOrCreateHost(hosts, ip, now)
 			host.OpenPorts = openPorts
 			host.Methods = addMethod(host.Methods, "port_scan")
 		}
 		if s.config.WebCheck {
-			s.checkWeb(context.Background(), hosts, portTargets, portResults)
+			s.checkWeb(context.Background(), hosts, portTargets, portResults, missed)
 		}
 	}
 

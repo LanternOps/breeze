@@ -169,14 +169,14 @@ func (s *Scanner) ScanContext(ctx context.Context) ([]DiscoveredHost, error) {
 	}
 
 	if scanPorts && ctx.Err() == nil {
-		found := scanPortsWith(ctx, b, portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
+		found, missed := scanPortsWith(ctx, b, portTargets, portRanges, s.config.Timeout, s.config.Concurrency)
 		for ip, openPorts := range found {
 			host := getOrCreateHost(hosts, ip, now)
 			host.OpenPorts = openPorts
 			host.Methods = addMethod(host.Methods, "port_scan")
 		}
 		if s.config.WebCheck {
-			s.checkWeb(ctx, hosts, portTargets, found)
+			s.checkWeb(ctx, hosts, portTargets, found, missed)
 		}
 	}
 

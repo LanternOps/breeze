@@ -22,7 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/netguard"
@@ -411,12 +410,12 @@ func trustOf(chain []*x509.Certificate, ip string, guarded bool) string {
 var systemMayFetch = runtime.GOOS != "linux"
 
 // checkWeb is what a scan with WebCheck does after its port scan: it tries the added
-// ports, and asks the web ports. found is the result of the port scan; its hosts are in
-// hosts.
-func (s *Scanner) checkWeb(ctx context.Context, hosts map[string]*DiscoveredHost, scanned []net.IP, found map[string][]OpenPort) {
+// ports, and asks the web ports. found is the result of the port scan of targets; its
+// hosts are in hosts. missed are the hosts on which that scan could not try a port.
+func (s *Scanner) checkWeb(ctx context.Context, hosts map[string]*DiscoveredHost, targets []net.IP, found map[string][]OpenPort, missed map[string]bool) {
 	b := s.config.Bind
 	s.fillMACs(ctx, hosts) // the system may forget a neighbour while this runs
-	s.scanned = scannedAddresses(scanned)
+	s.scanned = scannedAddresses(targets, missed)
 	if s.config.webExtras {
 		complete := scanAddedPorts(ctx, b, slices.Collect(maps.Keys(hosts)), found, s.config.Timeout, s.config.Concurrency)
 		for addr := range s.scanned {
@@ -428,6 +427,7 @@ func (s *Scanner) checkWeb(ctx context.Context, hosts map[string]*DiscoveredHost
 	checkWebPorts(ctx, b, found, s.config.Concurrency)
 	for ip, ports := range found {
 		hosts[ip].OpenPorts = ports
+		hosts[ip].OpenPortsPartial = !s.triedAll(ip)
 		hosts[ip].Methods = addMethod(hosts[ip].Methods, "port_scan")
 	}
 }
@@ -451,7 +451,7 @@ func scanAddedPorts(scan context.Context, b *netguard.Binding, ips []string, fou
 		wg.Go(func() {
 			for j := range jobs {
 				runProbe("discovery.addedPortWorker", b != nil, func() {
-					open, known := tryAddedPort(ctx, b, j.ip, j.port, timeout)
+					open, known := tryPort(ctx, b, j.ip, j.port, timeout)
 					mu.Lock()
 					defer mu.Unlock()
 					if known {
@@ -487,66 +487,32 @@ produce:
 	return complete
 }
 
-// saysClosed tells what a closed port or an absent host gives from a failure of this
-// computer, such as no free socket or no network.
-func saysClosed(err error) bool {
-	if isTimeout(err) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EHOSTDOWN) {
-		return true
-	}
-	number, _ := errors.AsType[syscall.Errno](err)
-	switch number { // Windows: timed out, refused, host down, host unreachable
-	case 10060, 10061, 10064, 10065:
-		return true
-	}
-	return false
-}
-
-// tryAddedPort is scanPort that also tells whether it could try: known is false when the
-// end of the pass or the guard is why there was no connection.
-func tryAddedPort(ctx context.Context, b *netguard.Binding, ip string, port int, timeout time.Duration) (open, known bool) {
-	if !mayProbe(ctx, b, timeout) {
-		return false, false
-	}
-	var report context.Context
-	if b != nil {
-		_, report = b.Reported()
-	}
-	cut := false
-	if end, ok := ctx.Deadline(); ok && time.Until(end) < timeout {
-		timeout, cut = time.Until(end), true
-		if timeout <= 0 { // no timeout would be no limit
-			return false, false
-		}
-	}
-	conn, err := openers.dialTCP(ctx, b, net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
-	if err != nil {
-		return false, !cut && ctx.Err() == nil && (report == nil || report.Err() == nil) && saysClosed(err)
-	}
-	_ = conn.Close()
-	return true, true
-}
-
-// scannedAddresses are the hosts whose ports a web-checked scan looked at.
-func scannedAddresses(targets []net.IP) map[netip.Addr]struct{} {
+// scannedAddresses are the targets without those that missed a port.
+func scannedAddresses(targets []net.IP, missed map[string]bool) map[netip.Addr]struct{} {
 	out := make(map[netip.Addr]struct{}, len(targets))
 	for _, ip := range targets {
-		if addr, ok := netip.AddrFromSlice(ip); ok {
+		if addr, ok := netip.AddrFromSlice(ip); ok && !missed[ip.String()] {
 			out[addr.Unmap()] = struct{}{}
 		}
 	}
 	return out
 }
 
-// markScanned gives a host whose ports are all closed an empty list. No list means
-// that its ports were not scanned.
-func (s *Scanner) markScanned(host *DiscoveredHost) {
-	if host.OpenPorts != nil {
-		return
+// triedAll tells whether every port of the scan's list was tried on this host.
+func (s *Scanner) triedAll(ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
 	}
-	if addr, err := netip.ParseAddr(host.IP); err == nil {
-		if _, ok := s.scanned[addr.Unmap()]; ok {
-			host.OpenPorts = []OpenPort{}
-		}
+	_, ok := s.scanned[addr.Unmap()]
+	return ok
+}
+
+// markScanned gives a host whose ports are all closed an empty list. No list means
+// that none was found open, but not every port was tried.
+func (s *Scanner) markScanned(host *DiscoveredHost) {
+	if host.OpenPorts == nil && s.triedAll(host.IP) {
+		host.OpenPorts = []OpenPort{}
 	}
 }
 
