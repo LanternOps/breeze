@@ -26,6 +26,7 @@ import {
 import type { FleetTimeDomainsResult, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 import { usePermissions } from '@/lib/permissions';
 import { PageHeader } from '../../shared/PageHeader';
+import { showToast } from '../../shared/Toast';
 import { FilterToggle } from '../../shared/FilterToggle';
 import { SearchBox } from '../../shared/filter/SearchBox';
 import { deviceDisplayLabel } from '../../../lib/deviceDisplayLabel';
@@ -129,12 +130,17 @@ export default function FleetTimeSyncReport() {
     setTo(localDateInputValue(end));
     setFrom(localDateInputValue(new Date(+end - 6 * 86_400_000)));
   }, []);
+  // The view on screen with the query it answers, for a read of the same one again.
+  const shown = useRef<{ query: string; loaded: Loaded } | null>(null);
+  const untickRows = useRef(selection.untickRows);
+  untickRows.current = selection.untickRows;
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    const before = shown.current?.loaded.filters === filters && shown.current.query === query ? shown.current.loaded : null;
     setLoading(true);
     setError(false);
-    setLoaded((shown) => (shown?.filters === filters ? shown : null));
+    setLoaded((last) => (last?.filters === filters ? last : null));
     void (async () => {
       try {
         const response = await fetchWithAuth(`/time-status${view === 'domain' ? '/domains' : ''}?${query}`, {
@@ -142,9 +148,29 @@ export default function FleetTimeSyncReport() {
         });
         if (!response.ok) throw new Error('load failed');
         const result = await response.json();
-        if (active) setLoaded({ filters, view, result } as Loaded);
+        if (!active) return;
+        const next = { filters, view, result } as Loaded;
+        const lastPage = Math.ceil(next.result.total / next.result.limit);
+        const { page } = readFleetHash(window.location.hash.replace(/^#/, ''));
+        if (next.result.data.length === 0 && lastPage >= 1 && page > lastPage) {
+          // The last device of this page left the list.
+          change({ page: lastPage }, { inPlace: true });
+          return;
+        }
+        if (before?.view === 'list' && next.view === 'list') {
+          const still = new Set(next.result.data.map(rowId));
+          untickRows.current(before.result.data.filter((row) => !still.has(rowId(row))));
+        }
+        shown.current = { query, loaded: next };
+        setLoaded(next);
       } catch {
         if (!active) return;
+        if (before) {
+          // The rows of the last answer stay, with what was ticked on them.
+          showToast({ type: 'error', message: t('timeFleet.loadError') });
+          return;
+        }
+        shown.current = null;
         setLoaded(null);
         setError(true);
       } finally {
@@ -467,10 +493,7 @@ export default function FleetTimeSyncReport() {
               onSort={(key) => change({ sort: nextFleetSort(state.sort, key), page: 1 })}
               onSortChange={(sort) => change({ sort: sort ? `${sort.key}.${sort.dir}` : '', page: 1 })}
               nameOrganization={!org}
-              onOutdated={(row, left) => {
-                if (left) selection.untickRows([row]);
-                setReread((n) => n + 1);
-              }}
+              onOutdated={() => setReread((n) => n + 1)}
             />
           ) : (
             <DomainGroupView

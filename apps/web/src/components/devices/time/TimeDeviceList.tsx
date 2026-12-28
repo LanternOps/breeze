@@ -2,7 +2,6 @@ import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
-import { deviceRowChanged } from '../../configurationPolicies/deviceRowChanged';
 import { EntityLink } from '../../shared/EntityLink';
 import { ColumnChooser, DeviceCell, useListPreferences } from '../../shared/list';
 import { ListCards } from '../../shared/list/ListCards';
@@ -11,6 +10,7 @@ import type { ListRowSelection } from '../../shared/list/parts';
 import type { ListColumn, ListContext } from '../../shared/list/types';
 import type { ListSelectionApi } from '../../shared/list/useListSelection';
 import { DeviceMenuOnDemand } from '../DeviceMenu';
+import type { Device } from '../deviceTypes';
 import { FLEET_PAGE_SIZE, type FleetSortKey } from './fleetState';
 import type { FleetTimeRow } from './fleetTypes';
 
@@ -25,7 +25,12 @@ const HEALTH_BADGE = {
 };
 const rowId = (row: FleetTimeRow) => row.deviceId;
 const rowName = (row: FleetTimeRow) => deviceDisplayLabel(row.displayName, row.hostname);
-const isRemoved = (row: FleetTimeRow) => row.status === 'decommissioned';
+const isRemoved = (row: Pick<FleetTimeRow, 'status'>) => row.status === 'decommissioned';
+/** Whether the row says something else of the device than its menu has just read. */
+const isOutdated = (row: FleetTimeRow, device: Device) =>
+  isRemoved(device) !== isRemoved(row) || device.orgId !== row.orgId
+  || (device.siteId || null) !== row.siteId
+  || (device.displayName || null) !== (row.displayName || null) || device.hostname !== row.hostname;
 
 function useTimeColumns(): ListColumn<FleetTimeRow>[] {
   const { t } = useTranslation('devices');
@@ -143,8 +148,8 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
   onSortChange: (sort: Sort | null) => void;
   /** Devices of more than one organization stand here: the questions of the menu say whose one is. */
   nameOrganization: boolean;
-  /** The menu found the device removed, renamed or gone. */
-  onOutdated: (row: FleetTimeRow, left: boolean) => void;
+  /** The menu found the device gone, or other than its row says. */
+  onOutdated: () => void;
 }) {
   const { t } = useTranslation('devices');
   const columns = useTimeColumns();
@@ -175,9 +180,9 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
       name={rowName(row)}
       testId={`${testId}-${row.deviceId}`}
       nameOrganization={nameOrganization}
-      onRead={(device, _asked, before) => {
-        const left = !device || (device.status === 'decommissioned') !== isRemoved(row);
-        if (left || deviceRowChanged(device, before)) onOutdated(row, left);
+      onRead={(device) => {
+        if (!device || isRemoved(device) !== isRemoved(row)) selection?.untickRows([row]);
+        if (!device || isOutdated(row, device)) onOutdated();
       }}
     />
   );

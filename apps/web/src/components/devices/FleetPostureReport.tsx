@@ -89,8 +89,10 @@ const DEFAULT_WINDOW = 7;
 
 /**
  * The list that is open: a set of scans, or one product row as organization,
- * product and detection status. In the address: `open=stale`, or
- * `open=<organization>,<product>,<status>`.
+ * product and detection status. In the address: `open=stale` over every
+ * organization, `open=stale,<organization>` while the header names one, or
+ * `open=<organization>,<product>,<status>`. One of another organization, as Back
+ * after a switch brings it, opens nothing: its filters are of that one.
  */
 type OpenList = readonly string[];
 const isOpen = (open: OpenList | undefined, list: OpenList) =>
@@ -270,9 +272,10 @@ export default function FleetPostureReport() {
   const shownList =
     summary?.category === category && summary.stalenessDays === stalenessDays ? openList : undefined;
   // The scan lists share the drill-down's hash keys, so only one of them is open.
-  const toggleScanSet = (set: PostureScanSet) => setOpenList(isOpen(openList, [set]) ? undefined : [set]);
+  const scanList = (set: PostureScanSet): OpenList => (currentOrgId ? [set, currentOrgId] : [set]);
+  const toggleScanSet = (set: PostureScanSet) => setOpenList(openScanSet === set ? undefined : scanList(set));
   const openScanSet = (["neverScanned", "stale"] as const).find(
-    (set) => isOpen(shownList, [set]) && (summary?.totals[set] ?? 0) > 0,
+    (set) => isOpen(shownList, scanList(set)) && (summary?.totals[set] ?? 0) > 0,
   );
   const unknownCaveat = (unknown: number) =>
     competing ? t("fleetPosture.zeroCaveat", { unknown }) : t("fleetPosture.unknownCaveat", { unknown });

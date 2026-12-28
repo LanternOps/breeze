@@ -7,6 +7,7 @@ import type { FleetTimeDomainSummary, FleetTimeResult, FleetTimeRow } from './fl
 const m = vi.hoisted(() => ({
   fetch: vi.fn(),
   download: vi.fn(),
+  toast: vi.fn(),
   sites: vi.fn(),
   currentOrgId: null as string | null,
   can: vi.fn((_resource: string, _action: string) => true),
@@ -17,6 +18,7 @@ vi.mock('../../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: m.fetch,
   registerOrgIdProvider: vi.fn(),
 }));
+vi.mock('../../shared/Toast', () => ({ showToast: m.toast }));
 vi.mock('../../../lib/downloadBlob', () => ({ downloadBlob: m.download }));
 vi.mock('../../../lib/fetchAllSites', () => ({ fetchAllSites: m.sites }));
 vi.mock('../../../stores/orgStore', () => ({
@@ -85,6 +87,7 @@ beforeEach(() => {
   m.can.mockReset().mockReturnValue(true);
   m.fetch.mockReset().mockResolvedValue(response(result([row('Member')])));
   m.download.mockReset();
+  m.toast.mockReset();
   m.sites.mockReset().mockResolvedValue([]);
   window.localStorage.clear();
   useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U' } } as never);
@@ -541,6 +544,68 @@ describe('the menu of a device in the list', () => {
     expect(listReads()).toBe(before + 1);
     expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
     expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+  });
+
+  it.each([
+    ['moved to another organization', { orgId: '99999999-9999-4999-8999-999999999999' }],
+    ['renamed, so that the search does not find it', { displayName: 'Something else' }],
+  ])('unticks a device that left the list because it was %s', async (_what, over) => {
+    let gone = false;
+    serve(() => (gone ? [row('Stays')] : [row('Moved'), row('Stays')]), () => { gone = true; return read('Moved', over); });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Moved');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    await openMenu('Moved');
+    await waitFor(() => expect(screen.queryByTestId('time-row-Moved')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected'));
+    expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+  });
+
+  it('shows the new site of a device that was moved', async () => {
+    const site = '33333333-3333-4333-8333-333333333333';
+    let moved = false;
+    serve(
+      () => [{ ...row('Member'), siteId: moved ? site : null, siteName: moved ? 'New office' : null }],
+      () => { moved = true; return read('Member', { siteId: site }); },
+    );
+    render(<FleetTimeSyncReport />);
+    await openMenu('Member');
+    expect(await within(await screen.findByTestId('time-row-Member')).findByRole('link', { name: 'New office' })).toBeInTheDocument();
+  });
+
+  it('keeps the rows and the ticks when the list cannot be read again, and says so', async () => {
+    let fails = false;
+    m.fetch.mockImplementation(async (url: string) => {
+      if (/^\/devices\/[^/]+$/.test(url)) { fails = true; return read('Gone', { status: 'decommissioned' }); }
+      return url.startsWith('/time-status?') ? response(result([row('Gone'), row('Stays')]), !fails) : response({ data: [] });
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Gone');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    await openMenu('Gone');
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ type: 'error', message: 'Time synchronization data could not be loaded.' }));
+    expect(screen.getByTestId('time-row-Stays')).toBeInTheDocument();
+    expect(screen.queryByTestId('time-load-error')).toBeNull();
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
+    expect(screen.getByTestId('time-results')).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it('goes to the last page that there is when its page has no device any more', async () => {
+    window.location.hash = 'page=2';
+    let gone = false;
+    m.fetch.mockImplementation(async (url: string) => {
+      if (/^\/devices\/[^/]+$/.test(url)) { gone = true; return read('Last', { status: 'decommissioned' }); }
+      if (!url.startsWith('/time-status?')) return response({ data: [] });
+      if (!url.includes('page=2')) return response({ ...result([row('First')]), total: 50 });
+      return response({ ...result(gone ? [] : [row('Last')]), total: gone ? 50 : 51, page: 2 });
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Last');
+    const steps = window.history.length;
+    await openMenu('Last');
+    expect(await screen.findByTestId('time-row-First')).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('page')).toBe('1');
+    expect(window.history.length).toBe(steps);
   });
 
   it('leaves the list alone while the device is as the list says', async () => {

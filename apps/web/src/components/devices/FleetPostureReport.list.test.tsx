@@ -394,6 +394,25 @@ describe('the window and the opened list are in the address (SF3)', () => {
     expect(screen.getByTestId('posture-scan-list-preset')).toHaveTextContent('Last scan more than 90 days ago');
   });
 
+  it('does not open the scans of the former organization, with its filters, in another one', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    serveReport();
+    const first = render(<FleetPostureReport />);
+    fireEvent.click(await screen.findByTestId('posture-total-stale'));
+    await screen.findByTestId('posture-scan-list-table');
+    const address = window.location.hash;
+    first.unmount();
+    // The same organization: open again. Another one, as Back after a switch: not.
+    const second = render(<FleetPostureReport />);
+    await screen.findByTestId('posture-scan-list-table');
+    second.unmount();
+    useOrgStore.setState({ currentOrgId: ORG_B } as never);
+    window.history.replaceState(null, '', `/devices/posture${address}`);
+    render(<FleetPostureReport />);
+    await productRows();
+    expect(screen.queryByTestId('posture-scan-list-stale')).toBeNull();
+  });
+
   it('Refresh reads the numbers again and leaves the opened product open', async () => {
     const server = serveReport();
     render(<FleetPostureReport />);
