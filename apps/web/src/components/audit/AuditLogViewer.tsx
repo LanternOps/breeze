@@ -156,6 +156,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   );
   const [reload, setReload] = useState(0);
   const latestFetch = useRef(0);
+  // An answer that comes after the page was left changes nothing, least of all the address.
+  useEffect(() => () => { latestFetch.current++; }, []);
   /** How many reads the address stands for, as far as this list knows. */
   const pagesKept = useRef(1);
 
@@ -472,7 +474,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
             </tr>
           </thead>
           <tbody className="divide-y">
-            {!shown ? (
+            {!shown || (isLoading && entries.length === 0) ? (
               <tr>
                 <td colSpan={COLUMN_COUNT} className="px-4 py-16 text-center text-sm text-muted-foreground" role="status" data-testid="audit-loading">
                   <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin" aria-hidden="true" />

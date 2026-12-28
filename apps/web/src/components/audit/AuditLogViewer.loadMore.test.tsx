@@ -98,6 +98,30 @@ describe('the audit trail loads more', () => {
     expect(screen.queryByTestId('audit-more-error')).toBeNull();
   });
 
+  it('an answer that comes after the page was left does not touch the address of the next one', async () => {
+    window.history.replaceState(null, '', '/audit#q=printer');
+    let finish!: () => void;
+    fetchMock.mockImplementation((url) => new Promise((resolve) => { finish = () => resolve(answer(String(url))); }));
+    const { unmount } = render(<AuditLogViewer />);
+    await waitFor(() => expect(listQueries()).toHaveLength(1));
+    unmount();
+    window.history.replaceState(null, '', '/devices');
+    await act(async () => { finish(); });
+    expect(window.location.pathname + window.location.hash).toBe('/devices');
+  });
+
+  it('an empty list says that it loads while the next one is read, not that there is nothing', async () => {
+    trail = [];
+    window.history.replaceState(null, '', '/audit#q=printer');
+    render(<AuditLogViewer />);
+    await screen.findByTestId('audit-no-match');
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    act(() => { window.location.hash = '#q=scanner'; });
+    expect(await screen.findByTestId('audit-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('audit-no-match')).toBeNull();
+    expect(screen.queryByTestId('audit-empty')).toBeNull();
+  });
+
   it('an uncounted trail that ends with a full read says so after the last press', async () => {
     trail = range(1, 25);
     render(<AuditLogViewer />);
