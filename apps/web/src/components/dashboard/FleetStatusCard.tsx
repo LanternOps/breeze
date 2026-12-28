@@ -7,10 +7,14 @@ import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { useOrgStore } from '../../stores/orgStore';
 import { DeviceMenuOnDemand } from '../devices/DeviceMenu';
+import type { Device } from '../devices/deviceTypes';
 import SegmentedBar from './SegmentedBar';
 import { DashboardMetric } from './DashboardMetric';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertsSummary, DeviceStats, OfflineDevice } from './types';
+
+/** The Offline count leaves out a device in maintenance and one that was removed. */
+const countsAsGone = (device: Device) => isInMaintenance(device) || device.status === 'decommissioned';
 
 /**
  * Fleet availability at a glance: online/offline/other split as a status
@@ -29,7 +33,7 @@ export default function FleetStatusCard({
   alerts: DashboardQueryState<AlertsSummary>;
   /** All organizations are shown: a device says whose it is. */
   showOrg: boolean;
-  /** An offline device is no longer there: read the card again. */
+  /** An offline device is no longer one, by what its menu did: read the card again. */
   onChanged: () => void;
 }) {
   const { t } = useTranslation('common');
@@ -157,7 +161,9 @@ export default function FleetStatusCard({
                   deviceId={device.id}
                   name={name}
                   testId={`dashboard-offline-menu-${device.id}`}
-                  onRead={(read) => { if (!read) onChanged(); }}
+                  onRead={(read, _asked, before) => {
+                    if (!read || (before && !countsAsGone(before) && countsAsGone(read))) onChanged();
+                  }}
                 />
               </div>
             );

@@ -80,6 +80,27 @@ describe('the offline devices', () => {
     fireEvent.click(screen.getByRole('button', { name: /Actions.*Front desk|Front desk.*[Aa]ctions/ }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/devices/d1'));
   });
+
+  it('are read again once the menu put one into maintenance, and not for a mere look', async () => {
+    const onChanged = vi.fn();
+    let maintenanceUntil: string | null = null;
+    fetchMock.mockImplementation(async () => respond({ id: 'd1', hostname: 'ws-1', status: 'offline', orgId: 'org-1', maintenanceUntil }));
+    render(<FleetStatusCard devices={loaded(stats)} offline={loaded(rows)} alerts={loaded(summary)} showOrg onChanged={onChanged} />);
+    const trigger = () => screen.getByTestId('dashboard-offline-menu-d1');
+    const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/devices/d1').length;
+    fireEvent.click(trigger());
+    await screen.findAllByRole('menuitem');
+    fireEvent.click(trigger());
+    fireEvent.click(trigger());
+    await waitFor(() => expect(reads()).toBeGreaterThan(1));
+    await act(async () => {});
+    expect(onChanged).not.toHaveBeenCalled();
+
+    maintenanceUntil = new Date(Date.now() + 3_600_000).toISOString();
+    fireEvent.click(trigger());
+    fireEvent.click(trigger());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
 });
 
 describe('an alert of the feed', () => {
