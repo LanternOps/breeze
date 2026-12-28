@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 
 const { fetchWithAuth } = vi.hoisted(() => ({
@@ -14,9 +14,11 @@ vi.mock('../../lib/featureFlags', () => ({
   ENABLE_EDR_INTEGRATIONS: false
 }));
 
-import { act } from '@testing-library/react';
+import { act, fireEvent } from '@testing-library/react';
 import { useOrgStore } from '@/stores/orgStore';
 import SecurityDashboard from './SecurityDashboard';
+import { ENCRYPTION_TILES } from './EncryptionPage';
+import { parseListHash } from '../shared/list/useListHashState';
 
 // fetchJson in the component reads response.text(), not json().
 function ok(body: unknown) {
@@ -24,7 +26,8 @@ function ok(body: unknown) {
     ok: true,
     status: 200,
     statusText: 'OK',
-    text: async () => JSON.stringify(body)
+    text: async () => JSON.stringify(body),
+    json: async () => body
   } as Response;
 }
 
@@ -86,9 +89,13 @@ function routeSecurity(overview: unknown, threats: unknown) {
         ? Promise.reject(threats)
         : Promise.resolve(ok(threats));
     }
+    if (url === '/devices/query/counts') return Promise.resolve(ok({ counts: encryptionCounts }));
     return Promise.resolve(ok({}));
   });
 }
+
+// POST /devices/query/counts for the encryption card: every method, Linux too.
+const encryptionCounts = { encrypted: 31, partial: 4, unencrypted: 5, unknown: 0, notReported: 3 };
 
 beforeEach(() => {
   fetchWithAuth.mockReset();
@@ -208,11 +215,74 @@ describe('SecurityDashboard', () => {
       expect.stringMatching(/latest security snapshot/i)
     );
     const card = screen.getByTestId('security-overview-encryption-card');
-    expect(card).toHaveTextContent(/BitLocker partial\s*4/);
-    // No partial FileVault machines -> no FileVault partial row.
-    expect(card).not.toHaveTextContent(/FileVault partial/);
+    expect(await within(card).findByRole('link', { name: 'Partial 4' })).toBeInTheDocument();
     expect(screen.getByTestId('security-overview-score-card')).toBeInTheDocument();
     expect(screen.getByTestId('security-overview-recommendations-card')).toBeInTheDocument();
+  });
+
+  it('counts encryption over every method, and each number opens the devices it counts', async () => {
+    routeSecurity(overviewPayload, threatsPayload);
+    render(<SecurityDashboard />);
+    const card = await screen.findByTestId('security-overview-encryption-card');
+    const encrypted = await within(card).findByRole('link', { name: 'Encrypted 31' });
+    expect(card).toHaveTextContent('43 devices reviewed');
+    // 31 of the 40 devices that sent a report.
+    expect(within(card).getByRole('progressbar', { name: '78% encrypted' })).toBeInTheDocument();
+    // An empty bucket is no row.
+    expect(card).not.toHaveTextContent('Unknown');
+
+    const links = { encrypted, partial: within(card).getByRole('link', { name: 'Partial 4' }), unencrypted: within(card).getByRole('link', { name: 'Unencrypted 5' }), notReported: within(card).getByRole('link', { name: 'Not reported 3' }) };
+    for (const [tile, link] of Object.entries(links)) {
+      const [path, hash] = link.getAttribute('href')!.split('#');
+      expect(path).toBe('/security/encryption');
+      // The condition the Encryption page's tile of that name counts.
+      expect(parseListHash(hash!).filter).toEqual({ operator: 'AND', conditions: [ENCRYPTION_TILES[tile as keyof typeof ENCRYPTION_TILES]] });
+    }
+  });
+
+  it('shows no encryption numbers, and no zero, when their read fails', async () => {
+    routeSecurity(overviewPayload, threatsPayload);
+    const route = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => (url === '/devices/query/counts' ? Promise.reject(new Error('down')) : route(url)));
+    render(<SecurityDashboard />);
+    const card = await screen.findByTestId('security-overview-encryption-card');
+    expect(await within(card).findByText('Data unavailable')).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('0');
+  });
+
+  describe('the time after "Updated"', () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('stays that of the data on screen when a refresh fails', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T10:00:00') });
+      routeSecurity(overviewPayload, threatsPayload);
+      render(<SecurityDashboard />);
+      const before = (await screen.findByText(/^Updated\s/)).textContent;
+
+      vi.setSystemTime(new Date('2026-12-01T11:30:00'));
+      routeSecurity(new Error('down'), new Error('down'));
+      fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+      await screen.findByTestId('security-dashboard-load-error');
+      expect(screen.getByText(/^Updated\s/).textContent).toBe(before);
+
+      routeSecurity(overviewPayload, threatsPayload);
+      fireEvent.click(screen.getByTestId('security-dashboard-retry'));
+      await waitFor(() => expect(screen.getByText(/^Updated\s/).textContent).not.toBe(before));
+    });
+
+    it('is not there when nothing was ever read', async () => {
+      routeSecurity(new Error('down'), new Error('down'));
+      render(<SecurityDashboard />);
+      await screen.findByTestId('security-dashboard-load-error');
+      expect(screen.queryByText(/^Updated\s/)).toBeNull();
+    });
+  });
+
+  it.each([[2000, true], [1999, false]])('with %i measured devices, says that the score stops at 2,000: %s', async (totalDevices, said) => {
+    routeSecurity({ ...overviewPayload, totalDevices }, threatsPayload);
+    render(<SecurityDashboard />);
+    const card = await screen.findByTestId('security-overview-score-card');
+    expect(/at most 2,000 devices/.test(card.textContent ?? '')).toBe(said);
   });
 
   it('feeds the Vulnerabilities card from CVE findings by severity, never /security/threats (#9640)', async () => {
@@ -231,7 +301,7 @@ describe('SecurityDashboard', () => {
     expect(urls).toContain('/vulnerabilities/stats');
   });
 
-  it('refetches the overview, the vulnerability summary and the admin summary when the selected org changes (#9642)', async () => {
+  it('refetches the overview, the vulnerability summary, the admin summary and the encryption counts when the selected org changes (#9642)', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
     render(<SecurityDashboard />);
@@ -241,7 +311,7 @@ describe('SecurityDashboard', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
 
     await vi.waitFor(() =>
-      expect(fetchWithAuth.mock.calls.length).toBe(before + 3)
+      expect(fetchWithAuth.mock.calls.length).toBe(before + 4)
     );
   });
 

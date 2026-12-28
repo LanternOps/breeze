@@ -6,7 +6,6 @@ import {
   ChevronRight,
   KeyRound,
   Loader2,
-  Lock,
   RefreshCw,
   Shield,
   ShieldCheck,
@@ -34,6 +33,9 @@ import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
+import EncryptionOverviewCard, { useEncryptionCounts } from "./EncryptionOverviewCard";
+import { chartDate } from "./chartDate";
+import { PageHeader } from "../shared/PageHeader";
 import { encodeVulnHash } from "../vulnerabilities/vulnHash";
 import { SEVERITY_CHIP } from "../shared/chipTones";
 
@@ -65,13 +67,7 @@ type SecurityOverview = {
     disabled: number;
     unknown: number;
   };
-  encryption: {
-    bitlockerEnabled: number;
-    bitlockerPartial: number;
-    filevaultEnabled: number;
-    filevaultPartial: number;
-    total: number;
-  };
+  encryption: { total: number };
   /** How many devices comply, as the Password Policy page counts them; null when the answer does not say it. */
   passwordPolicy: PasswordPolicyShare | null;
   /** `null` when the answer does not say it. */
@@ -107,6 +103,8 @@ type AdminReporting = {
 };
 /** `/security/dashboard` sends at most this many flagged devices. */
 const FLAGGED_DEVICES_MAX = 10;
+/** The most devices the score, its trend and the recommendations are worked out from (`/security/dashboard`). */
+export const POSTURE_DEVICES_MAX = 2000;
 type VulnerabilitySummary = {
   critical: number;
   high: number;
@@ -142,13 +140,7 @@ const defaultOverview: SecurityOverview = {
   securityScore: null,
   antivirus: { protected: 0, unprotected: 0, unknown: 0 },
   firewall: { enabled: 0, disabled: 0, unknown: 0 },
-  encryption: {
-    bitlockerEnabled: 0,
-    bitlockerPartial: 0,
-    filevaultEnabled: 0,
-    filevaultPartial: 0,
-    total: 0,
-  },
+  encryption: { total: 0 },
   passwordPolicy: null,
   totalDevices: null,
   adminAudit: {
@@ -447,20 +439,6 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
   const encryptionRecord = getRecord(
     data.encryption ?? data.diskEncryption ?? data.encryptionStatus,
   );
-  const bitlockerEnabled = pickNumber(
-    encryptionRecord.bitlockerEnabled,
-    encryptionRecord.bitlocker,
-    encryptionRecord.windowsEnabled,
-    encryptionRecord.bitlockerCount,
-  );
-  const filevaultEnabled = pickNumber(
-    encryptionRecord.filevaultEnabled,
-    encryptionRecord.filevault,
-    encryptionRecord.macosEnabled,
-    encryptionRecord.filevaultCount,
-  );
-  const bitlockerPartial = pickNumber(encryptionRecord.bitlockerPartial);
-  const filevaultPartial = pickNumber(encryptionRecord.filevaultPartial);
   const encryptionTotal = pickOptionalNumber(
     encryptionRecord.total,
     encryptionRecord.devices,
@@ -499,13 +477,7 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
       disabled: firewallDisabled,
       unknown: firewallUnknown,
     },
-    encryption: {
-      bitlockerEnabled,
-      bitlockerPartial,
-      filevaultEnabled,
-      filevaultPartial,
-      total: encryptionTotal ?? bitlockerEnabled + filevaultEnabled,
-    },
+    encryption: { total: encryptionTotal ?? 0 },
     passwordPolicy,
     totalDevices: parseNumber(data.totalDevices) ?? null,
     adminAudit,
@@ -590,7 +562,11 @@ export default function SecurityDashboard({
     overview: "none",
     vulnerabilities: "none",
   });
+  // When everything on screen was last read: a refresh that failed, also in
+  // part, leaves older numbers there, and the time with them.
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [settled, setSettled] = useState(false);
+  const encryption = useEncryptionCounts();
   // Monotonic request id: a slow response for the previous org must not
   // overwrite the data for the org just switched to.
   const requestSeq = useRef(0);
@@ -644,7 +620,9 @@ export default function SecurityDashboard({
     ]);
     if (!isCurrent()) return;
     setLoadFailures(failures);
-    setLastUpdated(new Date());
+    const outcomes = Object.values(failures);
+    if (outcomes.includes("none") && !outcomes.includes("other")) setLastUpdated(new Date());
+    setSettled(true);
     setLoading(false);
   }, []);
   // Refetch when the header switcher changes org (#9642). fetchWithAuth reads the
@@ -653,6 +631,11 @@ export default function SecurityDashboard({
   useEffect(() => {
     fetchSecurityData();
   }, [fetchSecurityData, currentOrgId]);
+  const reloadEncryption = encryption.reload;
+  const refreshAll = useCallback(() => {
+    void fetchSecurityData();
+    reloadEncryption();
+  }, [fetchSecurityData, reloadEncryption]);
   const score = overview?.securityScore ?? null;
   const scoreMeta = useMemo(
     () => (score === null ? null : getScoreMeta(score)),
@@ -686,12 +669,6 @@ export default function SecurityDashboard({
   const firewallUnknownPercent = firewallTotal
     ? Math.round((ovData.firewall.unknown / firewallTotal) * 100)
     : 0;
-  const encryptionEnabledTotal =
-    ovData.encryption.bitlockerEnabled + ovData.encryption.filevaultEnabled;
-  const encryptionTotal = ovData.encryption.total || encryptionEnabledTotal;
-  const encryptionPercent = encryptionTotal
-    ? Math.round((encryptionEnabledTotal / encryptionTotal) * 100)
-    : 0;
   const { passwordPolicy } = ovData;
   const sortedRecommendations = useMemo(
     () =>
@@ -700,7 +677,7 @@ export default function SecurityDashboard({
       ),
     [ovData.recommendations],
   );
-  const isInitialLoading = loading && !lastUpdated;
+  const isInitialLoading = loading && !settled;
   // NB: these are LoadErrorKind strings now, so they must be compared against
   // 'none' — a bare truthiness check would treat "none" as a failure.
   const anyLoadFailed =
@@ -724,7 +701,7 @@ export default function SecurityDashboard({
     !anyLoadFailed &&
     antivirusTotal === 0 &&
     firewallTotal === 0 &&
-    encryptionTotal === 0 &&
+    ovData.encryption.total === 0 &&
     ovData.adminAudit.deviceCount === 0 &&
     ovData.trend.length === 0 &&
     ovData.recommendations.length === 0 &&
@@ -784,24 +761,18 @@ export default function SecurityDashboard({
     );
 
   const pageHeader = (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-      <div>
-        <h1 className="text-xl font-semibold">
-          {t("securitySecurityDashboard.security")}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            "securitySecurityDashboard.trackProtectionCoverageVulnerabilitiesAndPolicyCompliance",
-          )}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
+    <PageHeader
+      title={t("securitySecurityDashboard.security")}
+      description={t(
+        "securitySecurityDashboard.trackProtectionCoverageVulnerabilitiesAndPolicyCompliance",
+      )}
+      actions={<>
         {/* Refresh is an error-recovery affordance here; on a fully-denied
             dashboard it could only 403 again, so it is withheld. */}
         {!bothDenied && (
           <button
             type="button"
-            onClick={fetchSecurityData}
+            onClick={refreshAll}
             title={t("securitySecurityDashboard.refreshTooltip")}
             className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted"
             disabled={loading}
@@ -821,8 +792,8 @@ export default function SecurityDashboard({
             })}
           </span>
         )}
-      </div>
-    </div>
+      </>}
+    />
   );
 
   // Nothing on this dashboard is readable by this user. Terminate the render
@@ -871,7 +842,7 @@ export default function SecurityDashboard({
             {anyTransient && (
               <button
                 type="button"
-                onClick={fetchSecurityData}
+                onClick={refreshAll}
                 data-testid="security-dashboard-retry"
                 className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
               >
@@ -980,6 +951,11 @@ export default function SecurityDashboard({
                   </p>
                 )}
               </div>
+              {(ovData.totalDevices ?? 0) >= POSTURE_DEVICES_MAX && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {t("securitySecurityDashboard.postureCapped", { limit: formatNumber(POSTURE_DEVICES_MAX) })}
+                </p>
+              )}
               <div className="mt-4 flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">
                   {t("securitySecurityDashboard.overallPosture")}
@@ -1024,6 +1000,7 @@ export default function SecurityDashboard({
                       />
                       <XAxis
                         dataKey="timestamp"
+                        tickFormatter={chartDate}
                         tick={{ fontSize: 10 }}
                         className="text-muted-foreground"
                       />
@@ -1032,11 +1009,11 @@ export default function SecurityDashboard({
                         tick={{ fontSize: 10 }}
                         className="text-muted-foreground"
                       />
-                      <Tooltip wrapperClassName="chart-tooltip" />
+                      <Tooltip wrapperClassName="chart-tooltip" labelFormatter={chartDate} />
                       <Line
                         type="monotone"
                         dataKey="score"
-                        name="Score"
+                        name={t("securitySecurityDashboard.securityScore")}
                         stroke="#22c55e"
                         strokeWidth={2}
                         dot={false}
@@ -1285,92 +1262,7 @@ export default function SecurityDashboard({
               </div>
             </div>
 
-            <div data-testid="security-overview-encryption-card" className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-sm font-semibold">
-                    {t("securitySecurityDashboard.encryptionStatus")}
-                  </p>
-                  {overview && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("securitySecurityDashboard.devicesReviewed", {
-                        count: encryptionTotal,
-                        countLabel: formatNumber(encryptionTotal),
-                      })}
-                    </p>
-                  )}
-                </div>
-                <div className="rounded-full border bg-muted/30 p-2.5">
-                  <Lock className="h-4 w-4 text-muted-foreground" />
-                </div>
-              </div>
-              <div className="mt-4 space-y-3">
-                {overview ? (
-                  <>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {t("securitySecurityDashboard.bitlockerEnabled")}
-                      </span>
-                      <span className="font-medium">
-                        {formatNumber(overview.encryption.bitlockerEnabled)}
-                      </span>
-                    </div>
-                    {overview.encryption.bitlockerPartial > 0 && (
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-muted-foreground">
-                          {t("securitySecurityDashboard.bitlockerPartial")}
-                        </span>
-                        <span className="font-medium">
-                          {formatNumber(overview.encryption.bitlockerPartial)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {t("securitySecurityDashboard.filevaultEnabled")}
-                      </span>
-                      <span className="font-medium">
-                        {formatNumber(overview.encryption.filevaultEnabled)}
-                      </span>
-                    </div>
-                    {overview.encryption.filevaultPartial > 0 && (
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-muted-foreground">
-                          {t("securitySecurityDashboard.filevaultPartial")}
-                        </span>
-                        <span className="font-medium">
-                          {formatNumber(overview.encryption.filevaultPartial)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="h-2 w-full rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          "h-2 rounded-full bg-violet-500",
-                          widthPercentClass(encryptionPercent),
-                        )}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {t("securitySecurityDashboard.dataUnavailable")}
-                  </p>
-                )}
-              </div>
-              <div className="mt-4 flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">
-                  {t("securitySecurityDashboard.diskProtection")}
-                </span>
-                <a
-                  href="/security/encryption"
-                  className="inline-flex items-center gap-1 text-primary hover:underline"
-                >
-                  {t("securitySecurityDashboard.viewDetails")}
-                  <ChevronRight className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
+            <EncryptionOverviewCard read={encryption} />
 
             <div data-testid="security-overview-password-card" className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-4">
               <div className="flex items-start justify-between">
