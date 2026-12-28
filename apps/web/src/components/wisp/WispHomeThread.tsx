@@ -203,8 +203,8 @@ export default function WispHomeThread({
   const showingThisThread = storeThreadId === wisp.threadId;
   // The store also drops the thread when the server refuses its next session.
   // Then it holds no other session, and the refusal's error: that is a
-  // failure, not the panel moving on. Judged once, as the thread goes: a later error belongs to
-  // whatever the panel shows by then.
+  // failure, not the panel moving on. Judged once, as the thread goes: a later
+  // error belongs to whatever the panel shows by then.
   const dropped = active && binding === 'live' && !showingThisThread;
   const judgedDrop = useRef(false);
   useLayoutEffect(() => {
@@ -484,8 +484,9 @@ export default function WispHomeThread({
         historyOnly(
           <div className="space-y-2 rounded-2xl border px-4 py-3 text-sm" data-testid="wisp-home-thread-failed">
             {binding === 'failed'
-              ? <p className="text-destructive">{t('wisp.home.threadOpenFailed')}{openError && ` ${openError}`}</p>
+              ? <p className="text-destructive">{t('wisp.home.threadOpenFailed')}</p>
               : <p className="text-muted-foreground">{t('wisp.home.threadMoved')}</p>}
+            {binding === 'failed' && openError && <p className="text-muted-foreground">{openError}</p>}
             <button
               type="button"
               data-testid="wisp-home-thread-retry"
