@@ -5,7 +5,7 @@ import NotificationChannelList, { type NotificationChannel } from '../Notificati
 import NotificationChannelForm, { type NotificationChannelFormValues } from '../NotificationChannelForm';
 import { ActionError } from '../../../lib/runAction';
 import { fetchChannelRoutingImpact, runChannelDelete, runChannelSave, runChannelTest, type ChannelRoutingImpact } from './deliveryActions';
-import { formSecretValue } from '../../../lib/redactedSecret';
+import { formSecretValue, isRedactedSecret } from '../../../lib/redactedSecret';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { Drawer } from '../../shared/Drawer';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
@@ -21,6 +21,27 @@ function storedRecipients(config: Record<string, unknown>): string[] {
   const stored = config.recipients || config.to;
   const list = (Array.isArray(stored) ? stored : [stored]).filter((value): value is string => typeof value === 'string');
   return list.length > 0 ? list : [''];
+}
+
+/** The settings that the form writes itself, for each type. `to` is the older name of `recipients`. */
+const FORM_SETTINGS: Record<NotificationChannelFormValues['type'], readonly string[]> = {
+  email: ['recipients', 'to'],
+  slack: ['webhookUrl', 'channel'],
+  teams: ['webhookUrl'],
+  pagerduty: ['integrationKey', 'routingKey', 'severity'],
+  webhook: ['url', 'method', 'headers', 'authType', 'authUsername', 'authPassword', 'authToken'],
+  sms: ['phoneNumbers', 'from', 'messagingServiceSid'],
+  pushover: ['token', 'user', 'device', 'sound', 'priority'],
+};
+
+/**
+ * The stored settings that the form has no field for (a timeout, retries, a payload template). The API replaces
+ * the whole configuration, so they are sent back as they came. A secret among them is left out: the API keeps a
+ * stored secret that the request does not name, and it treats `headers` as secret on every type.
+ */
+function settingsWithoutField({ type, config }: NotificationChannel): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(config).filter(([name, value]) =>
+    name !== 'headers' && !FORM_SETTINGS[type].includes(name) && !isRedactedSecret(value)));
 }
 
 export default function ChannelsSection({ channels, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
@@ -135,9 +156,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
           authType: values.webhookAuthType,
           authUsername: values.webhookAuthUsername,
           authPassword: values.webhookAuthPassword,
-          authToken: values.webhookAuthToken,
-          // The form has no fields for an API key: it keeps the one that is stored.
-          ...(values.webhookAuthType === 'api_key' ? { apiKeyHeader: editing?.config.apiKeyHeader } : {})
+          authToken: values.webhookAuthToken
         };
         break;
       case 'sms':
@@ -159,6 +178,9 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         };
         if (values.pushoverToken?.trim()) {
           config.token = values.pushoverToken.trim();
+        } else if (!creating) {
+          // The server restores a secret that is left out; empty means that the token of the partner is used.
+          config.token = '';
         }
         if (values.pushoverDevice?.trim()) {
           config.device = values.pushoverDevice.trim();
@@ -171,6 +193,8 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         }
         break;
     }
+
+    if (!creating && editing) config = { ...settingsWithoutField(editing), ...config };
 
     // Per-channel templates
     const templates: Record<string, string> = {};
@@ -345,6 +369,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
           defaultValues={!creating && editing ? transformChannelToForm(editing) : undefined}
           submitLabel={creating ? t('notificationChannelsPage.createChannel') : t('common:actions.save')}
           loading={submitting}
+          typeLocked={!creating}
           lead={<>
             {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
             {/* Ownership scope — partner-scope creators only, create-only (#2130) */}

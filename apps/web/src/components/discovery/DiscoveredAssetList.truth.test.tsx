@@ -214,7 +214,8 @@ describe('DiscoveredAssetList: approving and dismissing several', () => {
     await decide(/Approve selected/);
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     expect(vi.mocked(showToast).mock.calls[0]![0].message).toMatch(/it is not known whether the selected assets were approved/);
-    await waitFor(() => expect(table().getAllByText('Approved')).toHaveLength(2));
+    // Two assets, each with its column and with the same badge folded under the name for narrow screens.
+    await waitFor(() => expect(table().getAllByText('Approved')).toHaveLength(4));
     expect(table().queryByText('Pending')).not.toBeInTheDocument();
   });
 

@@ -1969,7 +1969,7 @@
     "disconnectMessage": "{{address}} adresine gelen e-postalar artık bilete dönüşmez ve bilet yanıtları bu adresten gönderilmez. Mevcut biletler kalır. Posta kutusunu yeniden kullanmak için tekrar bağlamanız gerekir.",
     "title": "Microsoft 365 destek posta kutusu",
     "description": "Paylaşılan destek posta kutunuzu bağlayın, böylece müşteri e-postası destek bildirimlerine dönüşür ve yanıtlar buradan gönderilir. MX veya yönlendirme değişikliği gerekmez.",
-    "changeNeedsPartnerWide": "Bir posta kutusunu yeniden test etmek veya bağlantısını kesmek için iş ortağı kuruluşlarına tam erişim gerekir.",
+    "changeNeedsPartnerWide": "Bir posta kutusunu bağlamak, yeniden test etmek, değiştirmek veya bağlantısını kesmek için iş ortağı kuruluşlarına tam erişim gerekir.",
     "status": {
       "pending_consent": "İzin bekleniyor",
       "connected": "Bağlandı",
@@ -2007,6 +2007,7 @@
   "imapMailbox": {
     "title": "IMAP posta kutuları",
     "description": "Kendi sunucunuzda barındırılan bir destek posta kutusunu doğrulayıp kaydedin. Bu sürüm e-postaları içe aktarmaz.",
+    "changeNeedsPartnerWide": "Bir posta kutusunu eklemek, değiştirmek veya devre dışı bırakmak için iş ortağı kuruluşlarına tam erişim gerekir.",
     "unavailable": "Sunucu işletmecisi IMAP kurulumunu devre dışı bıraktı.",
     "loadFailed": "IMAP posta kutuları yüklenemedi.",
     "verified": "Bağlantı doğrulandı",
@@ -2029,6 +2030,7 @@
   "gmailMailbox": {
     "title": "Google Workspace destek posta kutusu",
     "description": "Müşteri e-postalarının talebe dönüşmesi için bir Google Workspace posta kutusu bağlayın. Alan genelinde yetki devri kullanılır; MX veya yönlendirme değişikliği ve OAuth yönlendirmesi gerekmez.",
+    "changeNeedsPartnerWide": "Bir posta kutusunu bağlamak, değiştirmek veya bağlantısını kesmek için iş ortağı kuruluşlarına tam erişim gerekir.",
     "connectHint": "Posta kutusu, seçilen kuruluşun Google Workspace hizmet hesabı bağlantısıyla okunur; kimlik bilgisi bu kuruluşta tutulur. İş ortağına ait bir posta kutusu için (kendi help@ adresiniz gibi) Workspace'i bu posta kutusunu içeren kuruluşu seçin. Bağlamak için paylaşılan destek posta kutusunu girin.",
     "status": {
       "pending_consent": "Beklemede",
@@ -9297,6 +9299,9 @@
       "description": "Gelen e-postadan oluşturulan her yeni talep, hiçbir yönlendirme kuralı atamadığında bu kişiye atanır. Kişi talebin kuruluşuna erişemiyorsa talep atanmamış kalır.",
       "label": "Varsayılan atanan kişi",
       "unavailable": "Kullanılamayan kullanıcı",
+      "nameNotShown": "Bir kişi seçili (adı gösterilmiyor)",
+      "changeNeedsPartnerWide": "Varsayılan atanan kişiyi değiştirmek için iş ortağı kuruluşlarına tam erişim gerekir.",
+      "changeNeedsPermission": "Varsayılan atanan kişiyi değiştirme izniniz yok.",
       "saveFailed": "Yedek atanan kişi kaydedilemedi. Tekrar deneyin.",
       "saved": "Yedek atanan kişi kaydedildi",
       "loadFailed": "Yedek atanan kişi yüklenemedi."

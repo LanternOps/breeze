@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { LIST_PAGE_SIZE, LIST_PAGE_SIZE_CHOICES, type PolicyListPageSize, type StatusFilter } from "./policyListQuery";
+import { DEFAULT_LIST_STATE, LIST_PAGE_SIZE, LIST_PAGE_SIZE_CHOICES, serializeListHash, type PolicyListPageSize, type StatusFilter } from "./policyListQuery";
 import {
   Layers,
   Search,
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { FilterSelect } from "../shared/FilterSelect";
 import { EmptyState } from "../shared/EmptyState";
 import { EntityLink } from "../shared/EntityLink";
+import HashLink from "../shared/HashLink";
 import { ListPager } from "../shared/list";
 import { formatDate } from "@/lib/dateTimeFormat";
 import PolicyRowStateMenu from "./page/PolicyRowStateMenu";
@@ -265,6 +266,10 @@ export default function ConfigPolicyList({
   // does not claim the tenant is new: it only says the list is empty with the
   // filters at rest.
   const hasNoPoliciesAtAll = total === 0 && (filtersAtRest ?? !hasActiveFilters);
+  // With one organization the list holds only what applies to it. Whether other
+  // policies exist is not known here, so the empty list speaks for the organization.
+  const emptyOrg = hasNoPoliciesAtAll && filters.org !== "all";
+  const emptyOrgName = orgOptions.find((org) => org.id === filters.org)?.name;
   const firstShown = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const lastShown = Math.min(total, (safePage - 1) * pageSize + policies.length);
 
@@ -453,10 +458,13 @@ export default function ConfigPolicyList({
       ) : paginatedPolicies.length === 0 ? (
         hasNoPoliciesAtAll ? (
           // Nothing to adjust: the list is empty and the filters are at rest.
-          // This does NOT establish that the tenant has no policies, since the
-          // list can be org-scoped, so the copy stays a suggestion.
           <EmptyState
-            title={i18n.t("policies:configurationPolicies.configPolicyList.noPoliciesYet")}
+            title={!emptyOrg
+              ? i18n.t("policies:configurationPolicies.configPolicyList.noPoliciesYet")
+              : emptyOrgName
+                ? i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesToOrg", { organization: emptyOrgName })
+                : i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesToThisOrg")}
+            description={emptyOrg ? i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesHint") : undefined}
             action={canCreate &&
               <a
                 href="/configuration-policies/new"
@@ -464,6 +472,15 @@ export default function ConfigPolicyList({
               >
                 {i18n.t("policies:configurationPolicies.configurationPoliciesPage.newPolicy")}
               </a>
+            }
+            secondary={emptyOrg &&
+              <HashLink
+                hash={serializeListHash({ ...DEFAULT_LIST_STATE, org: "all", pageSize })}
+                className="text-primary hover:underline"
+                data-testid="config-policies-empty-show-all"
+              >
+                {i18n.t("policies:configurationPolicies.configPolicyList.showAllPolicies")}
+              </HashLink>
             }
             testId="config-policies-empty"
           />

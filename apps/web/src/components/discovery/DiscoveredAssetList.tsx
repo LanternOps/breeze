@@ -21,6 +21,7 @@ import {
 } from './networkTypes';
 import { findWebPages, type WebPages } from '@breeze/shared';
 import { asList } from '@/lib/asList';
+import { cn } from '@/lib/utils';
 import { ipInSubnet, parseProfileSubnets, type SubnetCidr } from './topologySubnets';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { handleActionError, mayHaveHappened, runAction } from '@/lib/runAction';
@@ -279,6 +280,11 @@ function FilterChipGroup({ label, chips, activeKey, onToggle, showIcon }: Filter
   );
 }
 
+// Columns that fold into the host cell on narrower screens, so that the row's actions stay in view.
+const TYPE_COLUMN = 'hidden lg:table-cell';
+const APPROVAL_COLUMN = 'hidden min-[1200px]:table-cell';
+const LAST_SEEN_COLUMN = 'hidden min-[1400px]:table-cell';
+
 const filterDivider = <div className="h-4 w-px bg-border" />;
 const primaryChipColor = 'border-primary/40 bg-primary/10 text-primary';
 
@@ -532,13 +538,13 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
         className={`inline-block h-2 w-2 shrink-0 rounded-full ${responding ? 'bg-green-500' : 'bg-muted-foreground/40'}`}
       />
       <div className="min-w-0">
-        <div className="truncate text-sm">
+        <div className="truncate text-sm" title={asset.label || asset.hostname || asset.ip}>
           <EntityLink kind="networkDevice" id={asset.id} name={asset.label || asset.hostname || asset.ip} />
         </div>
         {(asset.label || asset.hostname) && (
           <div className="flex items-baseline gap-2 text-muted-foreground">
-            {asset.label && asset.hostname && <span className="truncate text-sm">{asset.hostname}</span>}
-            <span className="font-mono text-xs">{asset.ip}</span>
+            {asset.label && asset.hostname && <span className="truncate text-sm" title={asset.hostname}>{asset.hostname}</span>}
+            <span className="shrink-0 font-mono text-xs">{asset.ip}</span>
           </div>
         )}
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
@@ -743,10 +749,10 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                     className="h-4 w-4 rounded border-muted-foreground/40"
                   />
                 </th>}
-                <th className="px-4 py-3">{t('discoveredAssetList.columns.host')}</th>
-                <th className="px-4 py-3">{t('common:labels.type')}</th>
-                <th className="px-4 py-3">{t('discoveredAssetList.columns.approval')}</th>
-                <th className="px-4 py-3">{t('discoveredAssetList.columns.lastSeen')}</th>
+                <th className="w-full min-w-[14rem] px-4 py-3">{t('discoveredAssetList.columns.host')}</th>
+                <th className={cn('px-4 py-3', TYPE_COLUMN)}>{t('common:labels.type')}</th>
+                <th className={cn('px-4 py-3', APPROVAL_COLUMN)}>{t('discoveredAssetList.columns.approval')}</th>
+                <th className={cn('px-4 py-3 whitespace-nowrap', LAST_SEEN_COLUMN)}>{t('discoveredAssetList.columns.lastSeen')}</th>
                 <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
               </tr>
             </thead>
@@ -774,11 +780,22 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                         className="mt-0.5 h-4 w-4 rounded border-muted-foreground/40"
                       />
                     </td>}
-                    <td className="px-4 py-3">{renderHostInfo(asset)}</td>
-                    <td className="px-4 py-3 align-top">{renderTypeBadge(asset)}</td>
-                    <td className="px-4 py-3 align-top">{renderApprovalBadge(asset)}</td>
-                    <td className="px-4 py-3 align-top text-xs text-muted-foreground whitespace-nowrap">{formatLastSeen(asset.lastSeen, timezone)}</td>
-                    <td className="px-4 py-3 align-top">{renderActions(asset)}</td>
+                    <td className="px-4 py-3">
+                      {/* Its text asks for no width of its own, so a long name takes none from the actions. */}
+                      <div className="w-0 min-w-full" data-testid={`discovered-asset-host-${asset.id}`}>
+                        {renderHostInfo(asset)}
+                        {/* The columns that are hidden at this width repeat here. */}
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-4 text-xs text-muted-foreground min-[1400px]:hidden" data-testid={`discovered-asset-folded-${asset.id}`}>
+                          <span className="lg:hidden">{renderTypeBadge(asset)}</span>
+                          <span className="min-[1200px]:hidden">{renderApprovalBadge(asset)}</span>
+                          <span>{t('discoveredAssetList.columns.lastSeen')}: {formatLastSeen(asset.lastSeen, timezone)}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className={cn('px-4 py-3 align-top whitespace-nowrap', TYPE_COLUMN)}>{renderTypeBadge(asset)}</td>
+                    <td className={cn('px-4 py-3 align-top', APPROVAL_COLUMN)}>{renderApprovalBadge(asset)}</td>
+                    <td className={cn('px-4 py-3 align-top text-xs text-muted-foreground whitespace-nowrap', LAST_SEEN_COLUMN)}>{formatLastSeen(asset.lastSeen, timezone)}</td>
+                    <td className="px-4 py-3 align-top whitespace-nowrap" data-testid={`discovered-asset-actions-${asset.id}`}>{renderActions(asset)}</td>
                   </tr>
                 ))
               )}

@@ -1969,7 +1969,7 @@
     "disconnectMessage": "Email sent to {{address}} no longer becomes tickets, and ticket replies are no longer sent from it. Existing tickets stay. To use the mailbox again, you have to connect it again.",
     "title": "Microsoft 365 support mailbox",
     "description": "Connect your shared support mailbox so customer email becomes tickets and replies are sent from it. No MX or forwarding changes required.",
-    "changeNeedsPartnerWide": "Re-testing or disconnecting a mailbox requires full partner org access.",
+    "changeNeedsPartnerWide": "Connecting, re-testing, changing or disconnecting a mailbox requires full partner org access.",
     "status": {
       "pending_consent": "Pending consent",
       "connected": "Connected",
@@ -2007,6 +2007,7 @@
   "imapMailbox": {
     "title": "IMAP mailboxes",
     "description": "Verify and save a self-hosted support mailbox. Mail import is not enabled in this build.",
+    "changeNeedsPartnerWide": "Adding, changing or disabling a mailbox requires full partner org access.",
     "unavailable": "IMAP setup is disabled by the server operator.",
     "loadFailed": "Could not load IMAP mailboxes.",
     "verified": "Connection verified",
@@ -2029,6 +2030,7 @@
   "gmailMailbox": {
     "title": "Google Workspace support mailbox",
     "description": "Connect a Google Workspace mailbox so customer email becomes tickets. Domain-wide delegation is used, so there are no MX or forwarding changes and no OAuth redirect.",
+    "changeNeedsPartnerWide": "Connecting, changing or disconnecting a mailbox requires full partner org access.",
     "connectHint": "The mailbox is read with the selected organization's Google Workspace service-account connection, so that organization holds its credential. For a partner-owned mailbox (such as your own help@), pick the organization whose Workspace contains the mailbox. Enter the shared support mailbox to connect it.",
     "status": {
       "pending_consent": "Pending",
@@ -9297,6 +9299,9 @@
       "description": "Every new ticket created from inbound email is assigned to this person when no routing rule assigns it. If they cannot access the ticket's organization, the ticket stays unassigned.",
       "label": "Default assignee",
       "unavailable": "Unavailable user",
+      "nameNotShown": "A person is chosen (name not shown)",
+      "changeNeedsPartnerWide": "Changing the default assignee requires full partner org access.",
+      "changeNeedsPermission": "You do not have permission to change the default assignee.",
       "saveFailed": "Could not save the fallback assignee. Try again.",
       "saved": "Fallback assignee saved",
       "loadFailed": "Could not load the fallback assignee."
