@@ -1253,18 +1253,18 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-web,')
-    # ~1030 jsdom vitest files, 17 min unsharded — the longest job on an
-    # api-only queue entry once the iOS build is gated. Split like test-api;
-    # vitest partitions by file so `clearMocks`/`restoreMocks` in
+    # 3,119 jsdom vitest files (2026-12-28), about 65 min unsharded. Split like
+    # test-api; vitest partitions by file so `clearMocks`/`restoreMocks` in
     # vitest.config.ts keep each shard order-independent.
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
-    # Room for a whole-shard retry (W1, #10744): "Run Web tests" measured
-    # 10.7 min median / 11.9 max, setup ≤ 1 min, across six CI runs
-    # 2026-10-29..30. Explicit so retry-shard's --budget-minutes (this minus a
-    # 5-min setup allowance) has a real ceiling to fit a retry inside.
+    # Room for a whole-shard retry (W1, #10744): "Run Web tests" took 8.8 to
+    # 14.9 min in the first run with six shards (2026-12-28), setup ≤ 1.5 min. With
+    # four, more than a third took over 17.5 min and had no time to retry.
+    # Explicit so retry-shard's --budget-minutes (this minus a 5-min setup
+    # allowance) has a real ceiling to fit a retry inside.
     timeout-minutes: 40
     # The flaky ledger is read from the BASE commit, never the PR head
     # (retry-shard + flaky-ledger.mjs, W1 #10744). Empty for other events →

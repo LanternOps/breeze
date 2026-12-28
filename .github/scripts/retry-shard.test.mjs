@@ -885,12 +885,13 @@ test('CLI go: a quarantined test failing twice in an untouched package → exit 
 // six CI runs 2026-10-29..30); 5 leaves room for a cold pnpm/Go cache.
 // MAX_STEP_MIN is the slowest successful wrapped step in those runs, except
 // test-agent-race: the slowest first attempt of the unsplit job (2026-12-16); each
-// of its two shards (#15190) runs about half of that work.
+// of its two shards (#15190) runs about half of that work; and test-web: the slowest
+// attempt in the first run with six shards (2026-12-28).
 
 const SETUP_ALLOWANCE = 5;
 const MAX_STEP_MIN = {
   'test-api': 11.7,
-  'test-web': 11.9,
+  'test-web': 14.9,
   'test-agent': 5.9,
   'test-agent-race': 27.6,
   'integration-test': 24.3,
