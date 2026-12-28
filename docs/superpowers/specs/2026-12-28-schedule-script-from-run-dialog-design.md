@@ -1,348 +1,380 @@
 ---
-title: Run a script now, once later, or on a schedule, from the dialog that runs it
-status: draft, waiting for the owner's answers (section 8)
+title: Schedule a script from the dialog that runs it
+status: draft, second version, waiting for the owner's answers (section 9)
 date: 2026-12-28
 issues: "#14941, #14970"
 related: "#12433 (Jobs are retired into Flows), #13824 (several triggers per flow), #14682 (partner device groups in flows), #13116 (queued actions)"
 ---
 
-# Run a script now, once later, or on a schedule, from the dialog that runs it
+# Schedule a script from the dialog that runs it
 
-API paths are relative to `apps/api/src/`, web paths to `apps/web/src/`, unless they start with `apps/`, `docs/`
-or `packages/`. Facts about today were read in the code at `56ea2f8bf7`. Nothing was run in a browser. A
-statement marked *assumed* was not confirmed in code.
+API paths are relative to `apps/api/src/`, web paths to `apps/web/src/`, unless they start with `apps/`, `docs/` or `packages/`.
+Facts about today were read in the code at `347c9de17c`. Nothing was run in a browser. A statement marked *assumed* was not
+confirmed in code.
 
-**The change in one paragraph.** The run dialogs get one new choice, **When**: **Now**, **Once, at a time** or
-**On a schedule**. **Now** works as it does today. The other two make a normal flow with one script step and
-switch it on, without leaving the page. The flow is listed on the script, the device and the device group it was
-made from, and in Automations, where it is changed and stopped. There is no new table and no migration.
+**The change in one paragraph.** Three stages, each complete and useful alone. **Stage 1:** the run dialogs get **Schedule…**,
+which opens the flow editor already filled in. It needs no server change. **Stage 2:** a flow can start **once**, at a chosen
+time, and afterwards says how that went. **Stage 3:** the script, the device and the device group show what is scheduled for
+them, with **Stop**. A schedule is always a normal flow. There is no new table and no migration, with one limit that was
+measured (section 6.2).
 
-| Word | Meaning |
-|---|---|
-| **schedule** | in this document, a flow made from a run dialog: one time rule, one script step |
-| **maker** | the person who switched the flow on; its runs use that person's rights |
-| **device limit** | the most devices one run may take without asking (`maxTargets`) |
+**Maker:** the person who enabled the flow; its runs use that person's rights. **Version:** what is published when a flow is
+enabled (`flow_versions`); it never changes. **Device limit:** the most devices one run may take without asking (`maxTargets`).
 
 ## 1. What a technician wants
 
-1. **Tonight, not now.** A fix restarts a service. The technician has the device open at 14:00 and wants the
-   script to run at 22:00 at the customer's site, once.
-2. **Every Sunday.** Twelve servers are ticked in the Devices list. A cleanup script should run on them every week.
-3. **The whole group, whoever is in it.** A check should run each morning on the group "Reception PCs", also on
-   the PC that joins next month.
-4. **What is planned here?** A colleague opens a device, sees a script that ran at 02:00, and wants to know what
-   started it, when it runs next, and how to stop it.
-5. **Not this week.** The customer has an event. The technician stops the schedule and starts it again later.
+1. **Every Sunday.** Twelve servers are ticked in the Devices list. A cleanup script should run on them each week.
+2. **The whole group, whoever is in it.** A check should run each morning on the group "Reception PCs", also on the PC that
+   joins next month.
+3. **Tonight, not now.** A fix restarts a service. The technician has the device open at 14:00 and wants the script to run at
+   22:00 at the customer's site, once.
+4. **What is planned here?** A colleague sees a script that ran at 02:00 and wants to know what started it, when it runs next,
+   and how to stop it.
+5. **Not this week.** The technician stops the schedule and starts it again later.
+
+Stage 1 answers 1, 2 and 5, stage 2 answers 3, stage 3 answers 4.
 
 ## 2. What exists today
 
 ### 2.1 Where a script is run
 
-| Start | Code | Can choose |
-|---|---|---|
-| Device record | `components/devices/useDeviceRecordActions.tsx`, `ScriptPickerModal.tsx` | script, identity, parameters, session |
-| Devices list, organization devices, devices of an application | `components/devices/useScriptRun.tsx`: picker, then a question with the number of devices | script, identity, parameters |
-| Device groups page | `components/devices/GroupScriptRun.tsx`: count from the server, picker, question | the same, on groups |
-| Scripts list, script editor, script runs, "Run again" on a device | `components/scripts/ScriptExecutionModal.tsx` | devices or groups, identity, parameters |
-| Fleet fix | `components/fleet/FixPickerModal.tsx` uses the same picker | not part of this spec |
+| Start | Code |
+|---|---|
+| Device record | `components/devices/useDeviceRecordActions.tsx`, `ScriptPickerModal.tsx` |
+| Devices list, organization devices, devices of an application | `components/devices/useScriptRun.tsx`: picker, then a question |
+| Device groups page | `components/devices/GroupScriptRun.tsx`: count from the server, picker, question |
+| Scripts list, script editor, script runs, "Run again" | `components/scripts/ScriptExecutionModal.tsx`: devices or groups |
+
+*Verified:* none has a choice of time. Scenario S8 in `docs/agents/ui-coherence.md` records this as a fail; rule 8 there allows
+a hand-off "with the action and the target filled in". In the picker, a script without parameters starts as soon as its row is
+clicked.
+
+### 2.2 Flows
 
 *Verified:*
 
-- None of them has a choice of time. Scenario S8 in `docs/agents/ui-coherence.md` records this as a fail. Rule 8
-  there asks for the choice, and allows a hand-off to the feature that owns the schedule.
-- All send `POST /scripts/:id/execute`. A run on groups first reads `POST /scripts/group-target/preview`.
-- A script without parameters starts as soon as its row in the picker is clicked. On the device record nothing
-  is asked after that.
-- Runs are listed on `/scripts/:id/executions` and on the device's **Scripts** tab (`DeviceScriptHistory.tsx`).
-
-### 2.2 What can already run a script on a schedule
-
-A **flow** (`db/schema/flows.ts`, pages `/flows`, `/flows/new`, `/flows/:id`, `/flows/:id/edit`). *Verified:*
-
-- It belongs to one organization or to the partner. Its document holds up to five triggers, at most three of them
-  schedules (`packages/shared/src/validators/flows.ts`). A schedule is a cron rule with a time zone. **There is no
-  trigger for one point in time.**
-- `compileFlowForm` (`packages/shared/src/flows/form/compile.ts`) already builds a document with a schedule and a
-  script step from plain values.
-- Making one takes two steps: save a draft, then **Enable**, with MFA (`routes/flows.ts`). An enabled flow is
-  read-only until it is disabled.
-- `jobs/flowScheduleTick.ts` looks once a minute. A start missed by less than 24 hours is made up, only the latest
-  one. Older ones are not.
-- The script step (`services/flows/builtins/runScriptOnTargets.ts`) reads its devices anew on every run, at most
-  500. Its results are normal script runs, so they show in the script and device history.
-- A script step needs an approval for each run, unless the person who enables the flow approves it in advance with
-  a device limit. The approval in advance holds the script's content, parameters, identity and offline choice, the
-  target, and the rule of a dynamic group (`services/flows/fleetPreApproval.ts`). A change to one of them stops
-  the next run and pauses the flow, with a reason and an in-app notice.
-- `GET /flows` filters by organization and status. It cannot answer "which flows run this script" or "when next".
-- **Jobs** (`/jobs`, table `automations`) can also run a script on a cron rule. They are being retired into flows.
-
-### 2.3 Time zones and maintenance windows
-
-- *Verified:* a site has a time zone, and so has the partner (`db/schema/orgs.ts`). An organization can have one
-  in its settings; the order site, organization, partner is in `services/featureConfigResolver.ts`. The flow
-  editor starts with the browser's zone.
-- *Verified:* a maintenance window that suppresses scripts applies to every run of a script, also from a flow. The
-  device is recorded as skipped, not as failed (`services/scriptFleetDispatch.ts`).
+- `editorState.ts:newFlowValues` already starts a new flow with a schedule (02:00 each day) and one script action
+  (`components/flows/editor/`). `FlowEditorPage.tsx` saves, and with **Save and enable** opens the enable step on the same page.
+  It has no way to be opened with values.
+- A document holds up to five triggers, three of them schedules. A schedule is a cron rule with a time zone. There is no trigger
+  for one point in time.
+- `jobs/flowScheduleTick.ts` looks once a minute. A start missed by less than 24 hours is made up, only the latest.
+- The script step (`services/flows/builtins/runScriptOnTargets.ts`) works out its devices on every run.
+- A script step waits for an approval on each run, unless the maker approves it in advance with a device limit. The approval in
+  advance counts for scheduled starts and for starts by hand (`services/flows/fleetPreApproval.ts`).
+- `GET /flows` filters by organization and status and ignores any other key (`routes/flows.ts:listQuerySchema`).
+- `/automations` leads to `/flows` when flows are on, else to `/jobs` (`AutomationsRedirect.tsx`).
 
 ## 3. Three ways
 
-| | A. Hand off to the editor | **B. Make the flow in the dialog** | C. A table of scheduled scripts |
+| | **A. Hand off to the editor** | B. Schedule form inside the run dialog | C. A table of scheduled scripts |
 |---|---|---|---|
-| What the person sees | **Schedule...** opens `/flows/new` with script and devices filled in | two more choices in the same dialog, then one question | the same as B |
-| Work | about 900 lines | about 6,400 lines in ten parts, tests included | B, plus a table, a worker, approvals, history and pages |
-| Database | none | none | new tenant table, with export, merge and delete rules |
-| What it breaks | the person leaves the page and the selection, meets steps, triggers and drafts, and must find **Enable** on a third page | nothing that exists; the flow document gains one trigger kind | there would be two kinds of schedule, in two lists, while Jobs are being removed to get to one |
-| "Once" | not possible without the new trigger kind | the new trigger kind | own column |
+| What the person sees | the editor, filled in; two more clicks | a time choice and one question in the dialog | the same as B |
+| Work | about 1,900 lines, web only | about 3,000 lines more than A, with a save-and-enable address | B, plus a table, a worker, approvals, history |
+| What it breaks | the person leaves the page | the form, its checks and its errors exist twice, here and in the editor | two kinds of schedule, while Jobs are being removed to get to one |
 
-**Recommendation: B.** It meets the five situations on the page where they start, and leaves one kind of schedule
-in the product. The editor stays the place for everything more: several steps, alerts, notices. A is kept as a
-link inside B (**More options in the editor**) for a person who needs that. C is not justified: everything it
-would store fits in a flow, and the flow engine already has the approvals, the limits and the history.
+**Recommendation: A, as stage 1.** It gives a weekly schedule from the dialog with parts that exist. "Once" and the list of what
+is scheduled do not depend on where the form stands, so they follow as stages 2 and 3. C is not justified: a flow already has
+the approvals, the limits and the history. **B is for later:** it is worth it when people often open the editor from
+**Schedule…** and leave without enabling.
 
-## 4. The design
+## 4. Stage 1: Schedule… opens the editor, filled in
 
-### 4.1 The When choice
+### 4.1 In the run dialogs
 
-One shared control, used by both run dialogs:
+- **`ScriptPickerModal`:** each script row gets a second button, **Schedule…**. A click on the row still runs. A script with
+  parameters opens the parameter step first; there **Schedule…** stands next to the run button.
+- **`ScriptExecutionModal`:** **Schedule…** stands next to the run button, for devices and for groups.
 
-- **Now** (always preselected). No other field. Every click, question and message of today stays the same.
-- **Once, at a time.** Date, time, time zone.
-- **On a schedule.** Every day, every week (one or more days) or every month (day 1 to 28), a time, a time zone.
-  **Custom** takes a cron rule. Below it one sentence says the rule in words, and the next three starts.
+A chosen signed-in session belongs to a run now and does not travel. "As the signed-in user" does.
 
-In `ScriptPickerModal` the control stands under the search field, next to **Run as**, and again on the parameter
-step with the same value. It comes before the script for the same reason as **Run as**: a click on a script
-without parameters ends the picker. With **Once** or **On a schedule** that click leads to the question in 4.2 and
-starts nothing. The hint above the list then reads "Choose the script to schedule". In `ScriptExecutionModal` it
-stands above the buttons, and the button reads **Review schedule** instead of the run label.
-
-Rules:
-
-- **Time zone.** Filled in from the site when all chosen devices are at one site, else from the organization, else
-  from the partner. For devices of several sites a line says: "One time for all devices. Sites in other time zones
-  start at the same moment, not at the same local time." The person can change the zone.
-- **A time in the past** is refused at the field.
-- **Clock changes.** A time that happens twice in autumn starts the first time. A time that the clock skips in
-  spring: **Once** starts at the next minute that exists; a repeating schedule passes over that day, as every flow
-  does today. The three next starts are worked out with the rules of the scheduler, so they show the gap.
-- **Session.** The choice of a signed-in session belongs to **Now**. With another choice it is hidden, and "as the
-  signed-in user" means whoever is signed in when the script starts.
-- **Offline devices.** **Wait until the device is online** (up to the normal delivery time, 7 days unless the
-  server is set otherwise) or **Skip this time**. Preselected: wait for once, weekly and monthly; skip for daily
-  and custom, so that a laptop that was away for a week does not get seven copies.
-
-**When the choice is not available**, both options are disabled and say why in place:
+**When it is not possible**, the button is disabled and says why. It is absent when flows are off on the server.
 
 | Situation | Text |
 |---|---|
 | no `automations:write` | "Scheduling needs the permission to change automations." |
-| access limited to some sites | "Your access is limited to some sites. Someone with access to the whole organization can schedule this." |
 | devices or groups of several organizations | "A schedule belongs to one organization. Choose devices of one organization, or a partner-wide device group." |
-| a partner-wide group, without the right to manage partner-wide items | "Only people who manage partner-wide items can schedule on this group." |
-| flows are switched off on the server | the control is not shown at all |
+| a partner-wide group, and the person does not manage partner-wide items | "Only people who manage partner-wide items can schedule on this group." |
+| a partner-wide group and a script of one organization | "A partner-wide schedule takes only partner-wide and built-in scripts." |
+| the script would run elevated | "A schedule cannot run a script elevated. Choose another identity." |
 
-Two kinds of script are disabled in the list, with the reason on the row, while **When** is not **Now**: one saved
-to run elevated, until another identity is chosen (needs `scripts:write`, as today); and a script of one
-organization when the target is a partner-wide group, because a partner-wide flow takes only partner-wide and
-built-in scripts. A group above 500 devices is refused before the list opens, as it is for a run now.
+### 4.2 How the choice travels
 
-### 4.2 The question before it is made
+`lib/selectionHandoff.ts` does this for software: the selection waits in `sessionStorage`, and the address carries only a short
+key. Its reader deletes the entry at once, so a reload loses it. Stage 1 adds `lib/flowPrefill.ts` with the same storage and
+key, and other reading rules:
 
-One step, in the shared `Dialog`, for every start point:
+- The address is `/flows/new#from=@<key>`. It has the same length for one device and for 200.
+- The entry holds the owner (organization or partner), the script, parameters, identity, the ids and names of the devices or
+  groups, and the address the person came from. Secret parameters are never typed in a run dialog; the server fills them in, so
+  none is stored.
+- **Reading keeps the entry.** The editor writes each change back to it, so a reload shows the form as it was left.
+- **Back** returns to the page. The Devices list ticks the same devices again from the entry; its own address got the key before
+  the person left. The dialog does not open again. **Forward** shows the editor as it was left.
+- The editor's tabs write the whole hash today (`openTab`). They must keep `from`, with `lib/hashParams.ts`.
+- The entry is deleted when the draft is saved, when another person signs in, and after 24 hours. Saving changes the address to
+  `/flows/:id/edit`, as today.
+- If the browser refuses to store it, the dialog stays open and says so. If the key is unknown, the editor opens empty with "The
+  choice from the run dialog is no longer here."
 
-- **Name**, filled in as "`<script>` on `<device or group>`". It can be changed.
-- The script, the devices or groups, the organization, the time rule in words and the first start.
-- **For a group:** "Runs on the devices that are in the group at that time. Now: 14 devices."
-- **Approval**, two options:
-  - **Run without asking each time.** Preselected when it is possible. For groups it shows **At most N devices per
-    run**, filled in with the count of now plus a quarter, at least 10 more, at most 500. For a list of devices the
-    limit is their number and is not shown. For a partner-wide group the limit counts per organization, is filled
-    in from the largest one, and the text adds: "If one organization goes over it, the schedule pauses for all."
-  - **Ask for approval each time.** When the first option is not possible, this one is selected and the reason
-    stands under the other, in the words the enable dialog uses today (`flows:enable.notEligible.*`).
-- Buttons **Cancel**, **More options in the editor**, and **Schedule**.
+One trap: the editor takes its organization from the header and empties the target when the organization changes
+(`forOrganization`). The hand-off must set owner and target together, before that comparison starts.
 
-**Schedule** goes through `runAction`. The dialog closes on success, and the message reads "Scheduled. First start:
-Sunday 22:00 (Europe/Paris)" with the link **Open**. When the server refuses, the dialog stays open with
-everything filled in and the reason in it, and nothing is left behind.
+### 4.3 What the person sees first
 
-**More options in the editor** saves the same values as a draft and opens `/flows/:id/edit`. The person sees "Saved
-as a draft. It does not run until you enable it."
+The editor, with everything filled in, and one notice at the top:
 
-### 4.3 Finding, changing and stopping it
+> Filled in from the run dialog: **Clean temp files** on **12 devices**. Choose when it runs, then **Save and enable**.
+> Nothing runs before that.
 
-One shared part, **Scheduled**, shows a short list: name, time rule in words, next start, last run, state, and a
-menu with **Open**, **Edit** and **Stop**. The last run is told in devices ("11 of 12, 1 offline") and links to it,
-so a schedule that fails every time is seen although it stays on. A paused or stopped one has no next start. The
-part is collapsed to one line ("2 schedules, next Sunday 22:00"). It is absent when there are none or the person
-has no `automations:read`.
+- The focus is on the time. It starts at 02:00 each day, as for every new flow; every week is one choice in the same field.
+- **Name:** "`<script>` on `<device, group or number of devices>`".
+- **Time zone:** the site's when all devices are at one site, else the browser's, as today. `GET /orgs/sites` already answers
+  with it.
+- **Offline devices:** wait, as for every new flow. The field stands next to the script.
+- The enable step stays as it is: approval in advance is not ticked. The notice adds: "In the last step, approve the script in
+  advance, or every run waits for someone to approve it." This is question 2.
 
-| Page | Where | What it lists |
+After **Enable** the flow's page opens, as today. **Without the right:** the button is disabled as in 4.1. Someone who opens
+such an address anyway sees the form without Save, as `/flows/new` does today. A refusal in the enable step keeps the saved
+draft and shows the reason, as today.
+
+### 4.4 Groups: one preview
+
+`GroupScriptRun` shows the server's count (`POST /scripts/group-target/preview`). `ScriptExecutionModal` counts in the browser.
+Stage 1 moves the second onto the first through one shared hook, for a run now and for **Schedule…**. The owner comes from the
+group. The two limits differ, and the dialog says so where it matters:
+
+| | Run now | A run of a flow |
 |---|---|---|
-| `/scripts/:id/executions` | above the runs | flows that run this script |
-| device record, **Scripts** tab | above the runs | flows that name the device, a group it is in, or all devices of its organization |
-| Device groups page | the card of the group, as **Schedules** in its menu; also in the delete question, next to the reports that use the group | flows that target the group |
-| `/flows` | new column **Next start**; no other change | all flows |
-| `/flows/:id` | the header says "Next start" | |
+| Counted | all devices of all chosen groups together | each organization on its own |
+| Most | 500 | 500 in each organization, or the device limit when that is lower |
+| Above it | refused before it starts | nothing runs in that organization |
 
-A flow can name a group in a target, in a filter or in the older condition list; the lookup reads all three. Flows
-that choose devices by a filter are not matched to a device. The list on the device says so below its rows.
+So a partner-wide group of 1,200 devices in four organizations cannot run now, but can be scheduled. The preview leaves the
+numbers per organization out above 500 in total. In stage 1 the button then stays on, with "The limit of 500 counts for each
+organization when it runs." Stage 2 adds the owner, the time zone and the numbers per organization to the preview's answer.
 
-- **Stop** is the existing **Disable** with its question. The question adds: "Scripts already sent to devices, or
-  waiting for offline devices, still run."
-- **Change** is the existing editor: **Disable and edit**, save, **Enable**. The editor learns the new "Once"
-  trigger. It gets no other new field.
-- **Start again** after a stop is **Enable** on the flow.
+## 5. Stage 2: once, and how it ended
 
-### 4.4 A flow that runs once
-
-The flow document gets one more kind of trigger, in version 2 documents only:
+### 5.1 The trigger
 
 ```json
-{ "kind": "once", "at": "2027-01-14T22:00", "timezone": "Europe/Paris" }
+{ "id": "…", "kind": "once", "at": "2027-01-14T22:00", "timezone": "Europe/Paris" }
 ```
 
-`at` is the local time at `timezone`. It counts as a schedule for the limit of three. Configuration policies share
-the list rules (`packages/shared/src/validators/automationTriggers.ts`) and do not accept it.
+Version 2 documents only. `at` is the local time in `timezone`. It counts as one of the three schedules. Configuration policies
+share the list rules (`packages/shared/src/validators/automationTriggers.ts`) and refuse it. The editor's schedule field gets
+**Once**, with date, time and zone; **Schedule…** then opens with that choice in view. A time in the past is refused at the
+field and by enable: "Choose a time that is still to come." A time that the clock skips in spring starts at the next minute that
+exists; one that happens twice in autumn starts the first time. For a flow with only "once" triggers the editor sets the quiet
+period to 0, so a run by hand shortly before does not swallow the start.
 
-- The tick treats it as a schedule with one start: the same 24 hours for a late start, the same key that keeps a
-  start from happening twice. The run is recorded with the existing trigger kind `schedule`.
-- **Afterwards** the tick disables the flow when all its triggers are "once", each start is dealt with, and no run
-  is open. A start is dealt with when the flow's cursor (`flows.schedule_last_occurrence_key`) holds it, or when it
-  is more than 24 hours late; the tick then writes it to the cursor as missed. A start that is still being tried
-  again is not dealt with. The check and the change are one conditional update.
-- The API works out the end from the cursor: **Finished**, **Finished without a run** (missed), or plain
-  **Disabled** for a flow that a person stopped before its time. Nothing new is stored in a column.
-- Enabling a flow whose triggers are all in the past is refused as invalid: "Choose a time that is still to come."
+### 5.2 A start belongs to its version
 
-### 4.5 What happens when
+Today the tick reads a version and then asks `createFlowRun` for a run of the flow. That call takes whatever version is enabled
+at that moment. A flow that is stopped, edited and enabled in between would run its new content at the old time. Manual, webhook
+and tool starts already pass the version they were checked against (`expectedPublicationSeq`). "Once" starts do the same, and
+the version is part of the key that keeps a start from happening twice. When the version is no longer the enabled one, nothing
+runs; the new version waits for its own time. Stopping the flow already cancels a run that is still queued.
 
-| Case | Behaviour | New? |
-|---|---|---|
-| A device is offline at the start | waits or is skipped, as chosen. A skipped device makes the run read failed, as in every flow today; **Scheduled** therefore says how many were offline | list only |
-| A device joins the group | it is in the next run | no |
-| A device leaves the group, or a dynamic group no longer matches it | it is not in the next run; a script already waiting for it still runs | no |
-| The rule of a dynamic group is edited | with approval in advance: the next run starts nothing, the flow pauses with the reason; otherwise the approver sees the new devices | no |
-| The group grows past the device limit | nothing runs and the flow pauses; the reason names the limit. For a partner-wide group: nothing runs in that organization, others may already have run, and the flow pauses for all | wording |
-| The group is deleted, or grows past 500 devices | nothing runs, the run fails with the reason, the flow stays on; **Scheduled** shows the failed last run, and the delete question warned | list only |
-| A device in a fixed list is moved to another organization or deleted | it drops out; with none left the run ends without devices | no |
-| The script is edited | as for a group rule: the flow pauses until someone enables it again | no |
-| The script needs an approval for each run | the run waits, with its list of devices fixed at that moment, up to the approval time (24 hours unless the server is set otherwise), then ends | no |
-| A device is in a maintenance window that suppresses scripts | skipped for this run, not made up later | no |
-| The script does not fit the device's system | that device is a failure, so the run reads failed; the others run | no |
-| The maker loses a needed permission, leaves, or becomes limited to some sites | the next run starts nothing; the flow pauses with "the person who enabled it no longer has the access it needs"; a colleague who has it can enable it and becomes the maker | wording: today it says "no longer active" |
-| The organization is suspended | its starts are passed over, not made up later | no |
-| The monthly limit of runs is reached | that start is refused and shown on the flow, as for every flow | no |
+### 5.3 How it ended
 
-A paused flow is visible without a notice being read: **Scheduled** shows **Paused** with the reason, and its line
-on the script, device and group then starts with "1 paused".
+The tick's bookmark (`schedule_last_occurrence_key`) says only that the tick has dealt with a start. It also moves on when the
+organization is suspended or the start was refused. So the bookmark decides **whether** the flow is over, and the runs of that
+version decide **how**. A run started by hand does not count.
 
-### 4.6 The document that is made
+| Shown | When |
+|---|---|
+| **Ran** | the start has a run in that version, and the script was sent to every device or waits for it |
+| **Ran in part** | the run failed, was cancelled or expired, or left devices out; for a partner-wide flow also when that is so in one organization |
+| **Refused** | no run, and the flow holds a refusal (a limit of runs) from the start time or later |
+| **Missed** | no run and no refusal: the server was off for 24 hours, or the organization was suspended |
+| **Stopped before it ran** | the bookmark does not hold the start |
 
-Version 2. One trigger. `quietPeriodMinutes: 0`, so that a second start on one day is not swallowed. One
-`run_script_on_targets` step from `compileFlowForm`, with a `devices` or a `groups` target, the parameters, and
-`runAs` only when the person chose another identity than the saved one. On failure: stop. No notice step; the
-editor adds one. The flow is owned by the organization of the devices, or by the partner for a partner-wide group.
+A refused start leaves no run, so **Refused** cannot come from the runs. It comes from `last_admission_refusal_at` and its code,
+which the flow already stores, at most once a minute; a refusal less than a minute before the start therefore counts too. The
+flow no longer starts anything then, so the value stays.
 
-### 4.7 API
+**When it is over:** all triggers are "once", the bookmark holds each start (the tick also enters one that is more than 24 hours
+late), and no run of that version is open. The tick then disables the flow in one conditional update. That clears the enabled version and the reason for a pause, as **Disable** does.
+The versions, the runs, the bookmark and the refusal stay, because the result is read from them. The approval in advance ends
+with the version. To use the flow again, a person sets a new time and enables it.
 
-| Address | Change | Permission |
-|---|---|---|
-| `POST /flows/publish` | new. Takes the owner, the document, the approval in advance and the device limit. Saves and enables in one transaction, through `saveDraftFlow` and `enableFlow`. Both answer a refusal without throwing, so the route throws inside `withDbTransaction` and catches outside it; audit entries are written after the commit. A refusal leaves no draft and no audit entry of one. Answers with the flow and its next start | `automations:write` and MFA, the same as enable; enabling still checks the rights each step needs |
-| `POST /flows/validate` | the answer gains `preApprovalEligibility`, so that the question can show the reason before anything is saved | unchanged |
-| `GET /flows` | new filters `scriptId`, `deviceId`, `groupId`; each row gains `triggers`, `nextRunAt`, `pausedReason`, `ended` (finished, missed) and `lastRun` (status and device counts) | unchanged |
-| `GET /flows/:id` | gains `nextRunAt` and `ended` | unchanged |
+A paused flow is not ended. It says "Its time passed while it was paused", and enabling asks for a new time. **Run now** on a
+waiting "once" flow is an extra run and does not use up the start. The question before it says "This is an extra run. The
+planned start on 14 January, 22:00 stays." This is question 5.
 
-`nextRunAt` is worked out when it is read and not stored. `nextCronOccurrenceAt` (`packages/shared/src/utils/cron.ts`)
-does not know clock changes, so the new helper checks its answer against the scheduler's rule and moves on.
-`POST /scripts/:id/execute` does not change. No permission, role or setting is added.
+### 5.4 Who started a run
 
-**Table or migration:** none. The new trigger is part of the document column. The states `disabled` and `paused`
-and the trigger kind `schedule` exist already.
+A script run that a flow started shows only "Flow" on the device, and nothing on the script's page. The only trace of the flow
+is in the run's step ledger, whose contents are cleared after 90 days (the default). Stage 2 makes the dispatch write the flow
+run into columns that exist on `script_executions`: `trigger_kind` `automation`, `trigger_ref_id` the flow run, `trigger_key`
+`flow:<flow id>`. The check on that column already allows this value. Stage 3 reads it. Runs from before stage 2 keep saying
+"Flow".
 
-**Agents:** no change of any version. A scheduled start sends the same script command as a run from the dialog.
+### 5.5 Two releases, and a step back
 
-**Mixed versions:** an API older than part 1 cannot read a "once" flow, also after a rollback. An API with part 1
-but not part 2 would accept one and never start it, so parts 1 and 2 go into the same release, before any web part.
+A reader that does not know a kind gets `undefined` from `flowTriggerViews`, and `TriggerSummary.tsx` and `FlowEnableDialog.tsx`
+fail on it. So the readers ship **one release before** the first writer: stage 1 contains the part that shows an unknown kind as
+"A start this version does not know". One release for both is not enough, because an open page or a server stepped back by one
+version would meet a stored "once" flow.
 
-### 4.8 Addresses
+After a step back to a release with that part, a stored "once" flow:
 
-All old addresses keep working and none is added: `/flows` and the pages under it, `/jobs`,
-`/scripts/:id/executions`, `/devices/:id#scripts`. `/automations` still leads to `/jobs`.
+- is listed, can be opened and can be stopped; the editor shows it read-only on the Document tab;
+- does not start. If the flow also has a cron rule, that does not start either, because the whole document is refused;
+- after the next update starts if its time was less than 24 hours ago, else reads **Missed**.
 
-### 4.9 Shared parts used
+## 6. Stage 3: what is scheduled here
 
-`Dialog`, `ActionMenu`, `TimezoneSelect`, `describeCron`, `lib/simpleCron`, `TriggerSummary`, `FleetMaxTargetsField`,
-`FlowDisableDialog`, `EntityLink`, `lib/dateTimeFormat`, `runAction`, `StateRegion`. New shared parts: **When** and
-**Scheduled**. No new table, tab strip, search box or local date formatter.
+### 6.1 The list
 
-## 5. What goes away
+One shared part, **Scheduled**: name, rule in words, next start, last run, state, and a menu with **Open**, **Edit** and
+**Stop**. It is closed to one line at first: "3 schedules, 1 paused, next Sunday 22:00". It is absent without
+`automations:read`, when there are none, and when the server does not know the address (6.2).
 
-- **The detour.** Making a flow by hand to repeat a script that was just run. `/flows/new` stays for flows with
-  more than one step, so there is no redirect.
-- **Scenario S8** moves from Fails to Passes in `docs/agents/ui-coherence.md`.
-- **No page, address or button is removed.** The two run dialogs stay two; they share the control and the question.
+| Page | Lists |
+|---|---|
+| `/scripts/:id/executions`, above the runs | flows that run this script |
+| device record, **Scripts** tab, above the runs | flows that name the device, a group it is in, or all devices of its organization |
+| Device groups page, **Schedules** in the group's menu, and the delete question | flows that name the group |
 
-## 6. Parts
+- Flows that choose devices by a filter are not matched to a device; the list says so below its rows.
+- **Stop** is the existing **Disable** with its question. It adds: "Scripts already sent to devices, or waiting for offline
+  devices, still run." **Edit** is the existing editor. Starting again is **Enable**.
+- **Last run** says "sent to 11 of 12, 1 offline" and links to the run. It never says that the script succeeded.
+- **The runs below** show the flow's name as a link where they said "Flow". The page's run ids are looked up in one read, from
+  `trigger_ref_id` to the flow run and the name in that run's version. A person who may not read the flow, or a deleted flow,
+  leaves the word "Flow".
 
-Each part is one PR of at most about 800 changed lines, tests included. A file has one owner. Parts on the same
-line of the order can be built at the same time.
+### 6.2 The lookup
+
+**A new address, `GET /flows/scheduled`**, with exactly one of `scriptId`, `deviceId`, `groupId`, and `orgId`. An older API
+takes `scheduled` for a flow id and answers 400, so the web shows nothing instead of other flows. The answer also repeats what
+it was asked for, and the web offers **Stop** only when that matches. Permission: as `GET /flows`.
+
+- **One condition** finds the matching flows. The count, the number paused, the earliest next start and the page all come from
+  it. Next starts are worked out in code; above 500 matches the line gives the number without a next start.
+- **Which content counts:** for an enabled or paused flow the published version, for a draft or disabled one its document. A
+  paused flow edited since then is listed by what is published and says "Changed, not enabled yet".
+- **The last run** of the flows on the page is read in one query, on the index over flow and time (measured for 50 flows: one index step each).
+- **What is reused:** `fleetBuiltinReferences` (`services/flows/validateBuiltins.ts`) knows every place where a step names a
+  script, group or device. A contract test holds the database condition to it. From `services/groupConsumers.ts` come the rule
+  for which flows a person may see named and the count of the others. Its own search looks for the id in the document's text;
+  its flow branch moves to the new condition.
+
+**Measured** on a local database with all migrations, 100,000 flows and 180,000 versions:
+
+| Lookup | What was read |
+|---|---|
+| for one organization and its partner's flows (script, device or group) | only the flows of those two owners, through indexes that exist |
+| without an organization, by text or by structure | every published version |
+| without an organization, with an index on the document's steps | still every published version: the index was not used |
+
+So **no migration** holds for a lookup in one organization. A device always has one. A script or a partner-wide group seen with
+**All organizations** in the header does not, and the part then says "Choose an organization to see its schedules". Showing all
+organizations at once needs a small table of references, filled when a flow is enabled. In the same measurement it read only the
+matches. That table is **later**, worth it when people ask for that view.
+
+## 7. For all stages
+
+### 7.1 What happens when
+
+| Case | Behaviour |
+|---|---|
+| A device is offline | waits up to the normal delivery time, or is skipped, as chosen. A skipped device makes the run read failed |
+| A device joins or leaves the group | it is in, or not in, the next run. A script already waiting for it still runs |
+| The rule of a dynamic group, or the script, is edited | with approval in advance: nothing runs and the flow pauses until someone enables it again. Otherwise the approver sees the new content |
+| The group grows past the device limit | nothing runs and the flow pauses. For a partner-wide group: nothing runs in that organization, others may have run, the flow pauses for all |
+| The group is deleted, or grows past 500 devices in an organization | nothing runs, the run fails with the reason, the flow stays on and fails again next time |
+| **One device of a fixed list moved to another organization or no longer exists** | **the step is refused as a whole: no device gets the script. The flow stays on and fails each time, until someone takes the device out of the list and enables it again** |
+| A device changes organization while an approval is awaited | the approved list no longer holds; nothing runs and the flow pauses |
+| The script needs an approval for each run | the run waits, with its devices fixed at that moment, 24 hours by default, then ends |
+| A device is in a maintenance window that suppresses scripts | skipped for this run, not made up later |
+| The maker loses a needed permission or leaves | the next run starts nothing and the flow pauses. A colleague who has the permission can enable it and becomes the maker |
+
+**What a run promises.** A run is complete when the script was **sent** to its devices or waits for them. Its numbers count sent
+scripts, not results. Whether a script succeeded is in the script runs of each device, and every text about a flow run keeps to
+that. Because one moved device stops a fixed list, the notice in 4.3 adds for more than one device: "If one of these devices
+moves to another organization, nothing runs until you change the list. A device group follows changes."
+
+### 7.2 Addresses, API, database, agents
+
+- **Addresses.** None goes away: `/flows` and the pages under it, `/jobs`, `/scripts/:id/executions`, `/devices/:id#scripts`
+  with its views and run ids (`lib/deviceScriptsLink.ts`). `/automations` keeps leading to `/flows` or `/jobs`; only
+  `/flows/new` learns `#from`.
+- **API.** Stage 1: nothing. Stage 2: the trigger; `ended` and `nextRunAt` on `GET /flows/:id`; three fields on the group
+  preview. Stage 3: `GET /flows/scheduled`; `startedByFlow` on the two lists of script runs. Permissions and MFA stay as they
+  are. No role or setting is added.
+- **Database.** No table, no migration. A "once" run is stored with the trigger kind `schedule`.
+- **Agents.** No change, for any version: a scheduled start sends the same command as a run from the dialog.
+- **What goes away.** Building a flow by hand to repeat a script; the browser's own group count in `ScriptExecutionModal`; the
+  text search for flows in `groupConsumers.ts`. No page, address or button is removed, so no redirect is needed.
+
+## 8. Parts, tests and walks
+
+Each part is one PR of at most about 800 changed lines, tests included. A file has one owner within a stage. Parts with the same
+order can be built at the same time. Line counts are estimates.
 
 | Order | Part | Files it owns | Lines |
 |---|---|---|---|
-| 1 | **1. The "once" rule** in the shared package, and the new fields of the answers | `packages/shared/src/validators/flows.ts`, `automationTriggers.ts`, new `flowPublish.ts`, `flows/form/*`, new `utils/flowNextStart.ts`; `services/flows/triggerIds.ts` (its switch must know the kind) | 700 |
-| 2 | **2. The tick runs and finishes it**; enable refuses a past time, save an unknown time zone | `jobs/flowScheduleTick.ts`, `services/flows/definitionSql.ts`, `scheduleCursor.ts`, `versions.ts`, `services/flowValidator.ts`, new `finishOnce.ts`, `services/aiToolsFlows.ts` (the trigger kinds the assistant is told) | 750 |
-| 2 | **3. Publish in one call, and the lookups** | `routes/flows.ts`, `services/flows/service.ts`, `draftValidation.ts`, new `publish.ts` and `flowReferences.ts` | 750 |
-| 2 | **4. The words and the When control** | new `locales/*/scriptSchedule.json` (the new strings of parts 4 to 10, every language) and its registration, new `components/scripts/when/WhenChoice.tsx`, `whenValue.ts`, `components/flows/TriggerSummary.tsx`, `lib/simpleCron.ts` and `components/automations/describeCron.ts` (several weekdays in words) | 800 |
-| 3 | **5. The question and the request** | new `components/scripts/when/ScheduleQuestion.tsx`, `useScheduleScript.tsx`, `components/flows/api.ts` | 700 |
-| 3 | **6. The editor and the flow page** know "once", next start and Finished | `components/configurationPolicies/featureTabs/AutomationTriggerList.tsx`, `components/flows/flowRecordHeader.tsx`, `flowIssueMessage.ts`, `FlowDisableDialog.tsx`, `FlowsPage.tsx`, `locales/*/flows.json` (changed wording) | 550 |
-| 4 | **7. Device record and device lists** | `components/devices/ScriptPickerModal.tsx`, `useScriptRun.tsx`, `useDeviceRecordActions.tsx` | 600 |
-| 4 | **8. Scripts pages** | `components/scripts/ScriptExecutionModal.tsx` | 400 |
-| 4 | **9. Scheduled on script and device** | new `components/scripts/when/ScheduledRuns.tsx`, `ScriptExecutionsPage.tsx`, `DeviceScriptHistory.tsx` | 500 |
-| 5 | **10. Device groups**: schedule and list | `components/devices/GroupScriptRun.tsx`, `DeviceGroupsPage.tsx`, `DeviceGroupMenu.tsx`, new `DeviceGroupSchedules.tsx`, `docs/agents/ui-coherence.md` | 600 |
+| | **Stage 1** | | **1,900** |
+| 1 | **1a. The hand-off and the editor** | new `lib/flowPrefill.ts`; `components/flows/editor/FlowEditorPage.tsx`, `editorState.ts`; `hooks/useNewRecordOrg.ts`; new `components/scripts/schedule/ScheduleButton.tsx`; new `locales/*/scriptSchedule.json` (all strings of stage 1) | 700 |
+| 1 | **1b. Unknown start kinds are tolerated** | `packages/shared/src/validators/flows.ts`, `components/flows/TriggerSummary.tsx`, `FlowEnableDialog.tsx`, `locales/*/flows.json` | 200 |
+| 2 | **1c. Device record, device lists, groups** | `components/devices/ScriptPickerModal.tsx`, `useScriptRun.tsx`, `useDeviceRecordActions.tsx`, `GroupScriptRun.tsx`, `DevicesPage.tsx` (ticks on Back) | 550 |
+| 2 | **1d. Scripts pages, one preview** | `components/scripts/ScriptExecutionModal.tsx`, `lib/scriptRunGroupPreview.ts` | 350 |
+| 3 | **1e. End to end** | one Playwright test; S8 in `docs/agents/ui-coherence.md` becomes a pass | 100 |
+| | **Stage 2**, one release after 1b | | **2,500** |
+| 1 | **2a. The "once" kind** | `packages/shared/src/validators/flows.ts`, `automationTriggers.ts`, `flows/form/*`, new `utils/flowNextStart.ts`; `services/flows/triggerIds.ts`, `services/flowValidator.ts`, `services/aiToolsFlows.ts` | 650 |
+| 1 | **2b. Dispatch names its flow run** | `services/scriptFleetDispatch.ts` | 150 |
+| 2 | **2c. The tick, the version, the end** | `jobs/flowScheduleTick.ts`, `services/flows/runService.ts`, `definitionSql.ts`, `scheduleCursor.ts`, `versions.ts`, `service.ts`, new `finishOnce.ts` and `onceOutcome.ts` | 800 |
+| 2 | **2d. The preview's owner, zone and numbers** | `services/scriptRunGroupPreview.ts`, its shared type, `lib/scriptRunGroupPreview.ts` | 250 |
+| 3 | **2e. Editor and flow page** | `components/configurationPolicies/featureTabs/AutomationTriggerList.tsx`, `components/flows/flowRecordHeader.tsx`, `FlowRunDialog.tsx`, `TriggerSummary.tsx`, `locales/*/flows.json`; one Playwright test | 650 |
+| | **Stage 3** | | **2,100** |
+| 1 | **3a. The lookup** | `routes/flows.ts`, new `services/flows/flowReferences.ts` and `scheduledFlows.ts`, `services/groupConsumers.ts` | 750 |
+| 1 | **3b. The flow's name on script runs** | `routes/scripts.ts`, `routes/devices/scripts.ts`, new `services/scriptRunFlow.ts` | 300 |
+| 2 | **3c. Scheduled on script and device** | new `components/scripts/schedule/ScheduledFlows.tsx`, `ScriptExecutionsPage.tsx`, `ExecutionHistory.tsx`, `components/devices/DeviceScriptHistory.tsx`, `components/flows/FlowDisableDialog.tsx`, `locales/*/scriptSchedule.json` | 650 |
+| 3 | **3d. Device groups, end to end** | `components/devices/DeviceGroupsPage.tsx`, `DeviceGroupMenu.tsx`; one Playwright test | 400 |
 
-Part 10 needs the picker of part 7 and the list of part 9. Parts 7, 8 and 10 each turn the choice on for their
-own dialog; until then the dialog has no **When**. Part 9 may land before them: it then lists flows made by hand.
+2a and 2c go into one release; without 2c the server refuses to enable a "once" flow.
 
-## 7. Tests and browser walks
-
-| Part | Tests | Walk |
+| Part | Tests | Browser walk |
 |---|---|---|
-| 1 | "once" is accepted in a flow and refused in a configuration policy; it counts toward three; values to document and back give the same values; next start across both clock changes | none (no page) |
-| 2 | starts once; a second tick starts nothing; late by 23 hours starts, by 25 is missed; a failed creation is tried again and does not finish the flow, also with one of two organizations; finishes only with no open run; stopped before its time never reads Finished; a flow that also has a cron rule never finishes; enable with a past time is refused | local stack: a flow for two minutes ahead runs, then reads Disabled |
-| 3 | a refusal leaves no flow and no audit entry; MFA and permission as for enable; each filter; a device found through a static and a dynamic group; a group found in each of the three selector forms; next start is empty when paused or stopped; last run with offline devices; an organization over the limit pauses a partner flow; an organization user sees only their own rows (integration suite) | none |
-| 4 | each choice gives the expected value; past time; time zone order; offline choice per rule; several weekdays; the three starts across a clock change; disabled reasons; hidden when flows are off; all languages have all keys | none (not mounted yet) |
-| 5 | the reason under a disabled approval; the limit filled in; a refusal keeps the values; **More options** saves a draft and opens it; success names the first start | none (not mounted yet) |
-| 6 | "once" is edited and saved unchanged; Finished and Finished without a run | open a "once" flow, change its time, enable it; see Next start in the list |
-| 7 | **Now** sends exactly what it sends today, with and without parameters; a row click with **Once** starts nothing; several organizations; elevated script | device record: schedule a script once, tonight. Devices list: tick three, schedule weekly, open it from the message |
-| 8 | the same for devices and for groups; "Run again" starts with **Now** | Scripts list: schedule on a group. Run again: still immediate |
-| 9 | rows, paused line, no permission, failed read with retry | script page and device tab show a weekly flow made by hand; stop it there |
-| 10 | the count is read again before the question; a partner-wide group makes a partner flow and disables scripts of one organization; the delete question names the schedules | schedule on a group, add a device, see it in the next run; walk scenario S8 |
+| 1a | 200 devices; reload before and after an edit; the Document tab keeps the key; unknown key; another person; storage refused; the header shows another organization and the target stays | open a stored choice, reload, save and enable |
+| 1b | an invented kind renders in the list, on the flow page and in the enable step | none |
+| 1c | a row click still sends what it sends today; each disabled reason; a partner-wide group makes a partner flow | tick three devices, schedule weekly, press Back: three ticks |
+| 1d | both dialogs show the same count; more than 500 in total, below 500 in each organization | Scripts list, group, **Schedule…** |
+| 1e | S8 from the Devices list to the enabled flow | S8 |
+| 2a | accepted in a flow, refused in a configuration policy; counts toward three; form to document and back; both clock changes | none |
+| 2b | the three columns are written; a second attempt sends nothing twice | none |
+| 2c | starts once; late by 23 and by 25 hours; stop, edit and enable between read and start runs nothing early; every row of 5.3, for one and for two organizations; Run now changes none of them; the end waits for an open run; a flow that also has a cron rule never ends | a flow two minutes ahead runs, then reads **Ran** |
+| 2d | numbers per organization above 500; older answer without the fields | none |
+| 2e | "once" is edited and saved unchanged; each result has its text | schedule once from a device, then **Run now**: the planned start stays |
+| 3a | each kind of reference against `fleetBuiltinReferences`; count, paused, earliest start and page agree; published against edited; one key only (integration suite) | none |
+| 3b | name from the version that ran; deleted flow; person without the right; a run from before stage 2 | none |
+| 3c | 400 from an older server hides the part; an answer for something else offers no **Stop**; failed read with retry; All organizations | find a weekly flow on the script and the device, stop it there |
+| 3d | the delete question names the flows | schedule on a group, add a device, see it in the next run |
 
-An end-to-end test (`data-testid` only) for "schedule once from the device record, then stop it" comes with part 9.
+## 9. Owner questions
 
-## 8. Owner questions
+1. **Should the two built-in technician roles be able to schedule?** They have `scripts:execute` but not `automations:write`, so
+   on a new installation they see the button disabled with the reason. *Recommendation:* change no role now; an administrator
+   can add the permission to a role of their own. *No answer:* it stays disabled.
+2. **Is the approval in advance ticked for a flow that comes from a run dialog?** *Recommendation:* not preselected, because
+   approval in advance also covers starts by hand; the enable step stays as it is, and the notice in the editor explains it. *No
+   answer:* not ticked.
+3. **Is stage 1 enough for version 1.0?** *Recommendation:* yes, with stages 2 and 3 after it. *No answer:* yes.
+4. **What do offline devices do by default?** The editor waits for them, so a laptop that was away for a week can get several
+   copies of a daily script. *Recommendation:* keep "wait" in stage 1, as for every new flow, and preselect "skip" for a daily
+   rule in stage 2. *No answer:* as recommended.
+5. **Does "Run now" on a "once" flow use up its start?** *Recommendation:* no, it is an extra run, and the question before it
+   says so. *No answer:* no.
+6. **What becomes of a "once" flow afterwards?** *Recommendation:* it stays in the list with its result, so that its run can be
+   found. *No answer:* it stays.
 
-1. **Should the two built-in technician roles be able to schedule?** They have `scripts:execute` but not
-   `automations:write`, so on a new installation they see the choice disabled with the reason. *Recommendation:*
-   change no role now; an administrator can add the permission to a role of their own. *No answer:* the choice
-   stays disabled for those two roles.
-2. **Is "Run without asking each time" preselected?** The enable dialog of a flow starts with it off. *Recommendation:*
-   preselected here, because a script planned for the night that waits for a click has missed its purpose, and the
-   question names script, devices and limit. *No answer:* preselected.
-3. **May a selection of several organizations be scheduled?** *Recommendation:* not in this version. One flow per
-   organization would leave a person with several to change and stop; a partner-wide group covers the repeated
-   case. *No answer:* refused, with the text in 4.1.
-4. **What does a daily schedule do with offline devices?** *Recommendation:* skip is preselected for daily and
-   custom, wait for the others. *No answer:* as recommended.
-5. **What becomes of a "once" flow afterwards?** *Recommendation:* it stays in the list as **Finished**, so its
-   run can be found. Clearing old ones is a later question. *No answer:* it stays.
-6. **Can this be on while Flows are still marked as a preview?** The question and the message lead into pages with
-   that mark. *Recommendation:* yes, and remove the mark when part 10 lands. *No answer:* it is on, and the mark
-   stays.
+## 10. Not in this spec
 
-## 9. Not in this spec
-
-A start in each device's own maintenance window or time zone; the fleet fix dialog; schedules for other actions
-(software, reboot); joining the two run dialogs; a new notice when a run fails (the editor can add one today).
+A selection of several organizations (one flow for each would leave several to change and stop); a start in each device's own
+time zone or maintenance window; the fleet fix dialog; schedules for other actions (software, reboot); joining the two run
+dialogs; a new notice when a run fails (the editor can add one today).
