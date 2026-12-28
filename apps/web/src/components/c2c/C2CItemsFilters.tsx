@@ -26,7 +26,7 @@ export function C2CItemsFilters({ items, searchScope, testId }: { items: C2cItem
         <option value="">{t('longTail.c2c.C2CDashboard.filters.allTypes')}</option>
         {ITEM_TYPES.map((type) => <option key={type} value={type}>{typeLabel(type)}</option>)}
       </FilterSelect>
-      <div className="max-sm:w-full" role="group" aria-label={t('common:labels.user')} aria-describedby={hintId}>
+      <div className="max-sm:w-full sm:w-80" role="group" aria-label={t('common:labels.user')} aria-describedby={hintId}>
         <div className={BOX}>
           <SearchBox
             value={items.userEmail}

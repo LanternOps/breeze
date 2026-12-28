@@ -889,7 +889,6 @@
   "common.longTail.c2c.C2CDashboard.table.displayName",
   "common.longTail.c2c.C2CDashboard.table.lastSync",
   "common.longTail.c2c.C2CDashboard.table.targetUsers",
-  "common.longTail.c2c.C2CRestoreDialog.allTypes",
   "common.longTail.c2c.C2CRestoreDialog.errors.loadBackupItems",
   "common.longTail.c2c.C2CRestoreDialog.noUser",
   "common.longTail.c2c.C2CRestoreDialog.searchItems",
