@@ -342,9 +342,10 @@ records the view and shows it.
   time it failed in is scaled down, so it is tried again. A clean stop during the try counts
   as a window only if the file had about as long as ever before. After ten turns a file is
   given up in any case. A turn is a closing part in which it was tried, or which was too
-  short for it as a whole. If the service stops or the computer shuts down during the try, no
-  part is published and the same one runs again, so each of these tries is a turn as well. A
-  part that other files filled is none. Once a file is stored, all of this starts from zero.
+  short for it as a whole. If the service stops, the computer shuts down or the agent
+  is gone during the try, no part is published and the same one runs again, so each stopped
+  try is a turn as well. A part that other files filled is none. Once a file is stored, all of
+  this starts from zero.
 - **Never reached in time.** Other files change every day and come first in the walk, so a
   large file finds too little time left in two closing parts in a row. It is put off in the
   same way, from then on by the rule above, but this is no interruption: three abnormal

@@ -478,7 +478,7 @@ func (c *seedCheckpoint) exhaustedAllowance(f backupFile, stopped bool) error {
 		prior.Stops++
 	}
 	prior.Path = []byte(key)
-	prior = c.hadTurn(prior)
+	prior = c.hadTurn(prior, stopped)
 	if prior.Windows >= 3 || prior.Turns >= maxTurns {
 		run.skipped = ""
 		return c.outstanding(f, prior.givenUp())
@@ -647,7 +647,7 @@ func (c *seedCheckpoint) runFlight(ctx context.Context, part []fileDecision, mar
 		// on top of the stop.
 		if c.cut != nil {
 			if cutErr := c.countCutOff(); cutErr != nil {
-				log.Warn("Breeze could not note that the last try of a file was stopped. The file will be tried once more than usual.", "error", cutErr.Error())
+				log.Warn("Breeze could not save that the last try of a file was stopped. The file may be tried more often than usual.", "error", cutErr.Error())
 			}
 		}
 	}

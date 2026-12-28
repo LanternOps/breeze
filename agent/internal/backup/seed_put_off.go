@@ -71,10 +71,11 @@ func (c *seedCheckpoint) missedTurn(file backupFile) (late bool, err error) {
 }
 
 // hadTurn counts the part for a file that was put off, once if the part runs
-// again: the file was tried, or the whole part was too short for it. A part
-// that is cut off keeps its number until it gets through, so each time counts.
-func (c *seedCheckpoint) hadTurn(r outstandingRecord) outstandingRecord {
-	if c.reconcile != nil && r.putOff() && (r.WindowOrdinal != c.coverage.Ordinal || c.cut != nil) {
+// again: the file was tried, or the whole part was too short for it. A stop can
+// end the part before it is published, and then it runs again with the same
+// number. So each stopped try counts.
+func (c *seedCheckpoint) hadTurn(r outstandingRecord, stopped bool) outstandingRecord {
+	if c.reconcile != nil && r.putOff() && (stopped || r.WindowOrdinal != c.coverage.Ordinal) {
 		r.Turns++
 	}
 	r.WindowOrdinal = c.coverage.Ordinal
@@ -82,9 +83,9 @@ func (c *seedCheckpoint) hadTurn(r outstandingRecord) outstandingRecord {
 }
 
 // cutOff is for an upload that ends because the whole run does: the service
-// stops, the computer goes down or the agent is gone. Nothing is published, so
-// settle never sees the file. A stop that was asked for goes there, and so does
-// a storage session that ended while the agent was still there.
+// stops, the computer goes down or the agent is gone. Nothing is published, and
+// settle never sees the file. An upload that a requested stop ended goes there,
+// and so does one whose storage session ended while the agent was still there.
 func (c *seedCheckpoint) cutOff(f backupFile) {
 	if c == nil || c.dispatch == nil || c.reconcile == nil || !c.dispatch.dedicated {
 		return
@@ -118,7 +119,7 @@ func (c *seedCheckpoint) wholeTooShort(d heldUpload) (givenUp bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if item = c.hadTurn(item); item.Turns >= maxTurns {
+	if item = c.hadTurn(item, false); item.Turns >= maxTurns {
 		return true, c.crashes.record(key, item.givenUp())
 	}
 	return false, c.crashes.appendRecord(item)

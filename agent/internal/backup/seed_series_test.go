@@ -36,6 +36,7 @@ type seriesServer struct {
 	stoppable                 bool
 	requestStop               func() // asks the running part to stop, as a planned restart does
 	cutOff                    func() // ends the running part at once, as a stop of the service does
+	onPublish                 func() // before the manifest of a part is stored
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -78,6 +79,7 @@ type seriesWriter struct {
 	deadline     bool
 	pace         time.Duration
 	onUpload     func(ctx context.Context, name string) error
+	onPublish    func()
 }
 
 type seriesReceiptKey struct{}
@@ -134,6 +136,12 @@ func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) 
 			return providers.UploadDigest{}, providers.ErrSeedObjectsLimit
 		}
 	}
+	if path.Base(key) == snapshotManifestKey && p.onPublish != nil {
+		p.onPublish()
+		if err := ctx.Err(); err != nil {
+			return providers.UploadDigest{}, err
+		}
+	}
 	d, err := p.checkpointSession.UploadWithDigest(ctx, local, key)
 	if fn, ok := ctx.Value(seriesReceiptKey{}).(func(string, string)); ok && err == nil {
 		fn("A", d.SHA256)
@@ -162,7 +170,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	issuer.backing = s.store
 	p := &seriesWriter{checkpointSession: &checkpointSession{digestIssuer: &digestIssuer{fakeIssuer: issuer, t: t, identity: "series-store", single: "A"}}, until: time.Now().Add(24 * time.Hour)}
 	p.remaining.Store(limit)
-	p.onUpload = s.onUpload
+	p.onUpload, p.onPublish = s.onUpload, s.onPublish
 	b := s.next
 	ctx := t.Context()
 	switch mode {

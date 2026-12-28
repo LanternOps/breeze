@@ -217,8 +217,9 @@ func (n *nights) finish(t *testing.T) (*Snapshot, *BackupJob) {
 			n.compare(t, part)
 			return part, j
 		}
-		// Never exactly a week, when a journal is too old to publish but not
-		// yet to be read.
+		// A part that begins within a week of its journal and ends after it
+		// cannot be published. It fails once and starts afresh. No night here
+		// is one of those.
 		time.Sleep(time.Until(start.Add(24*time.Hour + time.Minute)))
 	}
 	t.Fatalf("the series does not end. Uploads: %v", n.uploads)
@@ -574,6 +575,34 @@ func TestSeedPutOffCutOffEveryNight(t *testing.T) {
 	}
 }
 
+// A planned restart asks for a stop first, and then does not wait until the part
+// is published. The try was the same one, and the part runs again as well.
+func TestSeedPutOffRestartWhilePublishing(t *testing.T) {
+	eachPlace(t, "", func(t *testing.T, large string) {
+		n := newNights(t, large, time.Hour, minutes(90), nil)
+		tried := false
+		n.stop = func(name string) (time.Duration, bool) {
+			tried = tried || name == large
+			// Never as long as before, so that no try counts as a whole window.
+			return max(1, time.Duration(50-4*n.night)) * time.Minute, name == large
+		}
+		n.onPublish = func() {
+			if tried {
+				tried = false
+				n.cuts++
+				n.cutOff()
+			}
+		}
+		closed, job := n.finish(t)
+		if o := closed.Coverage.Outstanding; len(o) != 1 || o[0].Reason != "set_aside_after_crashes" || n.cuts > 10 || n.night > 11 {
+			t.Fatalf("%d tries in %d nights, outstanding %+v. Uploads: %v", n.cuts, n.night, o, n.uploads)
+		}
+		if !strings.Contains(job.Warning, "was interrupted repeatedly while this file was being uploaded") {
+			t.Errorf("warning %q", job.Warning)
+		}
+	})
+}
+
 // One stop of the service, or several early ones, cost a healthy file nothing.
 func TestSeedPutOffCutOffThenStored(t *testing.T) {
 	for _, cuts := range []int{1, 2, 5} {
@@ -779,7 +808,7 @@ func TestSeedPutOffTurns(t *testing.T) {
 	late, healthy := outstandingRecord{Late: true}, outstandingRecord{}
 	for _, ordinal := range []int{4, 4, 7} {
 		c.coverage.Ordinal = ordinal
-		late, healthy = c.hadTurn(late), c.hadTurn(healthy)
+		late, healthy = c.hadTurn(late, false), c.hadTurn(healthy, false)
 	}
 	if late.Turns != 2 || healthy.Turns != 0 {
 		t.Errorf("%d and %d turns", late.Turns, healthy.Turns)
