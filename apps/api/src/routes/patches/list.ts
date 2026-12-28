@@ -2,6 +2,7 @@ import { neverAutoPrepare } from '../../db/autoPrepare';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq, inArray, sql, asc, desc, type SQL, type Column } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import { requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { db, getCurrentDbAccessContext } from '../../db';
@@ -309,7 +310,7 @@ export const visibleCatalogColumns = (
   matches: SQL<boolean>,
   values: Pick<CatalogValues, 'title' | 'version'>,
   forSelection: boolean,
-): Record<string, SQL | Column> => ({
+): Record<string, SQL | PgColumn> => ({
   id: patches.id,
   source: patches.source,
   matches,

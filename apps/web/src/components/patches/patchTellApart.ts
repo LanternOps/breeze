@@ -14,8 +14,8 @@ export function tellApart(t: TFunction<'patches'>, patches: readonly Named[]): (
   return (patch) => {
     if ((counts.get(keyOf(patch)) ?? 0) < 2) return null;
     const parts = [
-      patch.version ? t('patchList.disambiguator.version', { version: patch.version }) : null,
-      patch.externalId ? t('patchList.disambiguator.id', { id: patch.externalId }) : null,
+      patch.version ? t('patches:patchList.disambiguator.version', { version: patch.version }) : null,
+      patch.externalId ? t('patches:patchList.disambiguator.id', { id: patch.externalId }) : null,
     ].filter((part): part is string => part !== null);
     return parts.length > 0 ? parts.join(' · ') : null;
   };
