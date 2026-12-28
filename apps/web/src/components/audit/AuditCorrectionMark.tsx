@@ -104,12 +104,25 @@ function MarkWithSentence({ outcome, sentence, className }: MarkProps & { senten
         left: Math.max(VIEWPORT_MARGIN_PX, Math.min(mark.left, viewportWidth - width - VIEWPORT_MARGIN_PX)),
       });
     };
+    // The popover stands outside the list, so the list does not hide it together with the mark.
+    const onScroll = (event: Event) => {
+      const list = event.target;
+      if (markRef.current && list instanceof Element && list.contains(markRef.current)) {
+        const mark = markRef.current.getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        if (mark.bottom <= box.top || mark.top >= box.bottom || mark.right <= box.left || mark.left >= box.right) {
+          setOpen(false);
+          return;
+        }
+      }
+      place();
+    };
     place();
     // Capture phase: a scroll inside any container moves the mark, and scroll events do not bubble.
-    window.addEventListener('scroll', place, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', place);
     return () => {
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', place);
     };
   }, [open, sentence]);

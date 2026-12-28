@@ -156,4 +156,33 @@ describe('AuditCorrectionMark with a sentence', () => {
     expect(container.contains(popover())).toBe(false);
     expect(popover()).toHaveStyle({ position: 'fixed', ...expected });
   });
+
+  it('follows the mark when its list scrolls, and closes when the mark scrolls out of sight', async () => {
+    let top = 100;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.testid === 'audit-correction-popover') return rect({ left: 0, top: 0, width: 256, height: 60 });
+      if (this.dataset.testid === 'list') return rect({ left: 0, top: 50, width: 390, height: 300 });
+      if (this.dataset.testid === 'other') return rect({ left: 500, top: 0, width: 100, height: 100 });
+      return rect({ left: 40, top, width: 120, height: 22 });
+    });
+    render(
+      <>
+        <div data-testid="list"><AuditCorrectionMark outcome="not_saved" sentence={SENTENCE} /></div>
+        <div data-testid="other" />
+      </>,
+    );
+    await userEvent.click(mark());
+    top = 80;
+    fireEvent.scroll(screen.getByTestId('list'));
+    expect(popover()).toHaveStyle({ top: '106px' });
+    top = 90;
+    fireEvent(window, new Event('resize'));
+    expect(popover()).toHaveStyle({ top: '116px' });
+    // Another part of the page that scrolls says nothing about the mark.
+    fireEvent.scroll(screen.getByTestId('other'));
+    expect(popover()).not.toBeNull();
+    top = 20;
+    fireEvent.scroll(screen.getByTestId('list'));
+    expect(popover()).toBeNull();
+  });
 });
