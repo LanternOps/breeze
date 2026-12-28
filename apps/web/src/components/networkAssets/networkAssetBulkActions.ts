@@ -17,7 +17,7 @@ export function networkAssetRowFacts(row: NetworkAssetListRow): RowFacts {
   return { class: 'network', status: row.facts?.approvalStatus ?? '', orgId: row.orgId, siteId: row.siteId, decommissioned: false };
 }
 
-export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm }: {
+export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm: askFirst }: {
   t: TFunction;
   /**
    * Read list and numbers again. `done`: the server changed the ticked assets, so
@@ -26,7 +26,7 @@ export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm }: {
   onChanged(outcome: 'done' | 'unknown'): void;
   orgNameOf(id: string): string;
   /** Asked before the assets of several customers are approved. */
-  confirm(counts: OrgCount[]): Promise<boolean>;
+  confirm: (counts: OrgCount[]) => Promise<boolean>;
 }): ObjectAction<NetworkAssetListRow, NetworkAssetQuery>[] {
   /** The ticked ids and how many there are of each customer, by name. */
   const read = (targets: ActionTargets<NetworkAssetQuery>): { ids: string[]; counts: OrgCount[] } => {
@@ -95,7 +95,7 @@ export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm }: {
       sameOrg: true,
       run: async (targets) => {
         const { ids, counts } = read(targets);
-        if (counts.length > 1 && !(await confirm(counts))) return;
+        if (counts.length > 1 && !(await askFirst(counts))) return;
         await send('approve', ids, counts.length === 1 ? counts[0]!.orgId : null);
       },
     },
