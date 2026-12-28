@@ -8,7 +8,7 @@ import SavedSecretInput from './SavedSecretInput';
 import { useSettingsDraft, type SettingsPatch } from './useSettingsDraft';
 import { useReportDirty } from './useReportDirty';
 
-type NotificationsData = {
+type NotificationsBase = {
   fromAddress?: string;
   replyTo?: string;
   useCustomSmtp?: boolean;
@@ -19,16 +19,16 @@ type NotificationsData = {
   smtpEncryption?: string;
   slackWebhookUrl?: string;
   slackChannel?: string;
-  webhooks?: string[];
   preferences?: Record<string, Record<string, boolean>>;
 };
+type NotificationsData = NotificationsBase & { webhooks?: string[] };
 
 /**
  * Webhooks are saved as what was added and removed here, never as a whole
  * list: another person may have added one since this page was loaded (#15074).
  */
 type WebhookEdits = { add?: string[]; remove?: string[] };
-type NotificationsForm = Omit<NotificationsData, 'webhooks'> & { webhooks?: WebhookEdits };
+type NotificationsForm = NotificationsBase & { webhooks?: WebhookEdits };
 
 type OrgNotificationSettingsProps = {
   notifications?: NotificationsData;
@@ -71,7 +71,7 @@ export default function OrgNotificationSettings({
   const { webhooks: savedWebhooks = [], ...stored } = notifications ?? {};
   const form = useSettingsDraft<NotificationsForm>(stored, NO_DEFAULTS, onDirty);
   // A locked field shows the partner's value, which is the one that applies.
-  const value = <K extends Exclude<keyof NotificationsData, 'webhooks'>>(field: K): NotificationsData[K] =>
+  const value = <K extends keyof NotificationsBase>(field: K): NotificationsBase[K] =>
     isLocked(field) ? effective?.[field] : form.shown[field];
   const slackWebhookUrl = value('slackWebhookUrl');
   const slackChannel = value('slackChannel') ?? '';
