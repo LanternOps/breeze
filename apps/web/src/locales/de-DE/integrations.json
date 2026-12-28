@@ -289,7 +289,7 @@
     "title": "Verbindungsstatus",
     "allHealthy": "Keine Probleme bei den Verbindungen, die Sie sehen können",
     "allHealthyDetail": "Das umfasst verbundene Integrationen, die Breeze automatisch prüft und auf die Sie Zugriff haben. Probleme erscheinen hier und neben der Integration in der Liste.",
-    "nextCheck": "Breeze prüft alle 15 Minuten. Eine reparierte Verbindung verschwindet nach der nächsten Prüfung aus dieser Liste.",
+    "nextCheck": "Eine reparierte Verbindung verschwindet aus dieser Liste, sobald zwei Prüfungen in Folge sie als funktionierend erkannt haben. Das kann zwei Stunden oder länger dauern.",
     "loadError": "Der Verbindungsstatus konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
     "since": "seit {{time}}",

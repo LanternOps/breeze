@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, PowerOff, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -165,6 +165,16 @@ export default function BackupProviderConnectionCard({
   const [name, setName] = useState(connection.name);
   const [isActive, setIsActive] = useState(connection.isActive);
   const [showInPortal, setShowInPortal] = useState(connection.showProviderNameInPortal);
+  // The card stays open while the list is read again. A field nobody touched
+  // follows the stored value, or a save would write an old one back.
+  const stored = useRef(connection);
+  useEffect(() => {
+    const prev = stored.current;
+    stored.current = connection;
+    setName((v) => (v === prev.name ? connection.name : v));
+    setIsActive((v) => (v === prev.isActive ? connection.isActive : v));
+    setShowInPortal((v) => (v === prev.showProviderNameInPortal ? connection.showProviderNameInPortal : v));
+  }, [connection]);
   const [editingCredentials, setEditingCredentials] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [showPassword, setShowPassword] = useState(false);

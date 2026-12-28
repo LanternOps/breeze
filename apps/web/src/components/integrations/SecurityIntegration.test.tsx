@@ -374,6 +374,26 @@ describe("SecurityIntegration", () => {
     expect(screen.getByTestId("s1-coverage")).toHaveTextContent("High/critical threats, including resolved");
   });
 
+  it("keeps the numbers of all organizations when the answer for one organization arrives late", async () => {
+    asOrgUser(); // the token is not known yet
+    mockPartnerLoad({ integration: existingIntegration });
+    const base = fetchWithAuth.getMockImplementation()!;
+    let releaseOne: (r: Response) => void = () => undefined;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit & { orgIdOverride?: null }) => {
+      if (url !== "/s1/status") return base(url, init);
+      if (init?.orgIdOverride === null) return jsonResponse({ summary: { ...summary, totalAgents: 4321 }, mapped: true });
+      return new Promise<Response>((resolve) => { releaseOne = resolve; });
+    });
+    const { rerender } = render(<SecurityIntegration />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith("/s1/status"));
+    asPartnerAdmin();
+    rerender(<SecurityIntegration />);
+    await waitFor(() => expect(screen.getByTestId("s1-coverage")).toHaveTextContent("4321"));
+
+    await act(async () => releaseOne(jsonResponse({ summary: { ...summary, totalAgents: 17 }, mapped: true })));
+    expect(screen.getByTestId("s1-coverage")).toHaveTextContent("4321");
+  });
+
   it("does not promise all organizations to an organization user", async () => {
     asOrgUser();
     mockPartnerLoad({ integration: existingIntegration });
@@ -432,11 +452,45 @@ describe("SecurityIntegration", () => {
       expect(screen.getByTestId("s1-sync")).toBeEnabled();
     });
 
-    it("says that the sync failed, with the reason", async () => {
+    it("says that the sync failed, with the reason, once the retries are over", async () => {
       await startSync();
       await syncEnds({ lastSyncStatus: "error", lastSyncError: "Token expired", updatedAt: "2026-06-19T12:00:00.000Z" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync failed: Token expired");
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "SentinelOne sync failed: Token expired" }));
+    });
+
+    it("does not call a sync failed whose retry succeeds", async () => {
+      await startSync();
+      await syncEnds({ lastSyncStatus: "error", lastSyncError: "Upstream busy", updatedAt: "2026-06-19T12:00:00.000Z" });
+      await syncEnds({ lastSyncAt: "2026-06-19T12:00:05.000Z" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync finished");
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+    });
+
+    it("does not report an old failure as the new one when the connection is saved meanwhile", async () => {
+      const old = { lastSyncStatus: "error", lastSyncError: "Token expired" };
+      server = old;
+      const saved = { ...existingIntegration, ...old, updatedAt: "2026-06-19T12:00:00.000Z" };
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === "/s1/integration" && init?.method === "POST") {
+          server = saved; // a save moves updatedAt and leaves the old error
+          return jsonResponse({ data: saved });
+        }
+        return base(url, init);
+      });
+      await startSync();
+      fireEvent.click(screen.getByTestId("s1-save"));
+      await screen.findByTestId("s1-save-message");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByTestId("s1-sync-message")).not.toHaveTextContent("failed");
+      await syncEnds({ lastSyncAt: "2026-06-19T12:01:00.000Z" });
+      expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync finished");
     });
 
     it("says that a sync was only partly read", async () => {

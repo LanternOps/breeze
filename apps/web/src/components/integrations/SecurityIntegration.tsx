@@ -24,7 +24,7 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
-import { waitForSyncCompletion } from "./pax8SyncPoll";
+import { waitForSyncCompletion, type SyncSnapshot } from "./pax8SyncPoll";
 
 type Integration = {
   id: string;
@@ -68,6 +68,9 @@ type SyncState = {
   status: "idle" | "syncing" | "done" | "warning" | "error";
   message?: string;
 };
+
+// A failed sync is tried again twice within seconds, and each try is recorded.
+const S1_FAILURE_READS = 4;
 
 const SYNC_MESSAGE_CLASS: Record<SyncState["status"], string> = {
   idle: "text-muted-foreground",
@@ -175,6 +178,11 @@ export default function SecurityIntegration() {
   const isPartnerAdmin = jwt.status === "resolved" && jwt.claims.scope === "partner" && !!jwt.claims.partnerId;
   const orgDependency = isPartnerAdmin ? null : currentOrgId;
   const syncAbortRef = useRef<AbortController | null>(null);
+  // What a running sync is compared with; a save moves its updatedAt along.
+  const syncBeforeRef = useRef<SyncSnapshot | null>(null);
+  // Only the newest load may write: the first one can start before the token
+  // is known, for one organization instead of all.
+  const loadSeq = useRef(0);
   useEffect(() => () => syncAbortRef.current?.abort(), []);
 
   const unmappedCount = useMemo(
@@ -188,13 +196,14 @@ export default function SecurityIntegration() {
 
   // `fill` writes the stored values into the form; every later read leaves the
   // form alone, so it cannot take away what was typed.
-  const fetchIntegration = useCallback(async (fill: boolean) => {
+  const fetchIntegration = useCallback(async (fill: boolean, isLatest: () => boolean) => {
     const res = await fetchWithAuth("/s1/integration");
     const json = await res.json().catch(() => ({}));
     if (!res.ok)
       throw new Error(
         readError(json, `Failed to load integration (${res.status})`),
       );
+    if (!isLatest()) return;
     const data = (json as { data?: Integration | null }).data ?? null;
     const mapped = (json as { mapped?: boolean }).mapped !== false;
     // Partner is connected if we got the full integration object back, or the
@@ -211,7 +220,7 @@ export default function SecurityIntegration() {
     }
   }, []);
 
-  const fetchStatus = useCallback(async () => {
+  const fetchStatus = useCallback(async (isLatest: () => boolean = () => true) => {
     // The tab is partner-wide, so its numbers are too.
     const res = await (isPartnerAdmin
       ? fetchWithAuth("/s1/status", { orgIdOverride: null })
@@ -223,6 +232,7 @@ export default function SecurityIntegration() {
       );
       return;
     }
+    if (!isLatest()) return;
     setMappedForOrg((json as { mapped?: boolean }).mapped !== false);
     setSummary((json as { summary?: StatusSummary }).summary ?? null);
   }, [isPartnerAdmin]);
@@ -257,19 +267,22 @@ export default function SecurityIntegration() {
 
   // `quiet` reads again behind the open panel and keeps the form as it is.
   const load = useCallback(async (quiet = false) => {
+    const mine = ++loadSeq.current;
+    const isLatest = () => mine === loadSeq.current;
     if (!quiet) setLoading(true);
     setLoadError(null);
     try {
-      await fetchIntegration(!quiet);
-      await Promise.all([fetchStatus(), fetchSites(), fetchOrgs()]);
+      await fetchIntegration(!quiet, isLatest);
+      await Promise.all([fetchStatus(isLatest), fetchSites(), fetchOrgs()]);
     } catch (err) {
+      if (!isLatest()) return;
       setLoadError(
         err instanceof Error
           ? err.message
           : t("securityIntegration.failedToLoadSentinelOneIntegration"),
       );
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [fetchIntegration, fetchStatus, fetchSites, fetchOrgs]);
 
@@ -288,7 +301,7 @@ export default function SecurityIntegration() {
       };
       if (apiToken.trim().length > 0) body.apiToken = apiToken.trim();
 
-      const result = await runAction<{ warning?: string }>({
+      const result = await runAction<{ warning?: string; data?: { updatedAt?: string } }>({
         request: () =>
           fetchWithAuth("/s1/integration", {
             method: "POST",
@@ -302,6 +315,8 @@ export default function SecurityIntegration() {
           : t("securityIntegration.integrationConnected"),
         onUnauthorized: UNAUTHORIZED,
       });
+      if (syncBeforeRef.current && result?.data?.updatedAt)
+        syncBeforeRef.current.updatedAt = result.data.updatedAt;
       setSaveState({
         status: "saved",
         message: result?.warning ?? t("securityIntegration.integrationSaved"),
@@ -333,7 +348,12 @@ export default function SecurityIntegration() {
     try {
       // Read before asking: a scheduled sync may have ended since the page was
       // opened, and that one must not count as the new one.
-      const before = (await read().catch(() => null)) ?? integration;
+      const start = (await read().catch(() => null)) ?? integration;
+      const before: SyncSnapshot = {
+        lastSyncAt: start?.lastSyncAt ?? null,
+        updatedAt: start?.updatedAt ?? null,
+      };
+      syncBeforeRef.current = before;
       await runAction({
         request: () =>
           fetchWithAuth("/s1/sync", {
@@ -352,7 +372,8 @@ export default function SecurityIntegration() {
       });
       let latest: Integration | null = null;
       const finished = await waitForSyncCompletion({
-        before: before ?? { lastSyncAt: null },
+        before,
+        failureReads: S1_FAILURE_READS,
         signal: controller.signal,
         read: async () => (latest = await read()),
       });
@@ -389,7 +410,10 @@ export default function SecurityIntegration() {
         t("securityIntegration.failedToScheduleASentinelOneSync"),
       );
     } finally {
-      if (syncAbortRef.current === controller) syncAbortRef.current = null;
+      if (syncAbortRef.current === controller) {
+        syncAbortRef.current = null;
+        syncBeforeRef.current = null;
+      }
     }
   }, [isPartnerAdmin, integration, load, t]);
 

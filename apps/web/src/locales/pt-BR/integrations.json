@@ -289,7 +289,7 @@
     "title": "Integridade das conexões",
     "allHealthy": "Nenhum problema nas conexões que você pode ver",
     "allHealthyDetail": "Isso abrange as integrações conectadas que o Breeze verifica automaticamente e às quais você tem acesso. Os problemas aparecem aqui e ao lado da integração na lista.",
-    "nextCheck": "O Breeze verifica a cada 15 minutos. Uma conexão reparada sai desta lista após a próxima verificação.",
+    "nextCheck": "Uma conexão reparada sai desta lista quando duas verificações seguidas confirmam que ela funciona. Isso pode levar duas horas ou mais.",
     "loadError": "Não foi possível carregar a integridade das conexões.",
     "retry": "Tentar novamente",
     "since": "desde {{time}}",

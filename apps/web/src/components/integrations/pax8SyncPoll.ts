@@ -19,6 +19,9 @@ export function syncFinished(before: SyncSnapshot, now: SyncSnapshot): boolean {
  * Poll `read` every `intervalMs` (at most `maxAttempts` times) until the sync
  * snapshot changes. Resolves true when it finished, false on timeout or abort.
  * Read errors count as an attempt; they never reject.
+ *
+ * `failureReads`: how many reads in a row must show the same failure before it
+ * counts. A worker that tries a failed job again records each attempt.
  */
 export async function waitForSyncCompletion(opts: {
   before: SyncSnapshot;
@@ -26,8 +29,10 @@ export async function waitForSyncCompletion(opts: {
   signal: AbortSignal;
   intervalMs?: number;
   maxAttempts?: number;
+  failureReads?: number;
 }): Promise<boolean> {
-  const { before, read, signal, intervalMs = SYNC_POLL_INTERVAL_MS, maxAttempts = SYNC_POLL_MAX_ATTEMPTS } = opts;
+  const { before, read, signal, intervalMs = SYNC_POLL_INTERVAL_MS, maxAttempts = SYNC_POLL_MAX_ATTEMPTS, failureReads = 1 } = opts;
+  let failure = { updatedAt: null as string | null, reads: 0 };
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -46,7 +51,11 @@ export async function waitForSyncCompletion(opts: {
       now = null;
     }
     if (signal.aborted) return false;
-    if (now && syncFinished(before, now)) return true;
+    if (!now || !syncFinished(before, now)) continue;
+    if ((now.lastSyncAt ?? null) !== (before.lastSyncAt ?? null)) return true;
+    const updatedAt = now.updatedAt ?? null;
+    failure = { updatedAt, reads: failure.updatedAt === updatedAt ? failure.reads + 1 : 1 };
+    if (failure.reads >= failureReads) return true;
   }
   return false;
 }

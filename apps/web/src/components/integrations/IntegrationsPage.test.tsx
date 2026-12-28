@@ -1266,8 +1266,10 @@ describe("IntegrationsPage — health overview, status badges, scope (critique 1
     it("keeps the last list when a later read fails", async () => {
       render(<IntegrationsPage />);
       await screen.findByTestId("integrations-nav-status-huntress");
-      open = async () => new Response("{}", { status: 500 });
+      const failing = vi.fn(async () => new Response("{}", { status: 500 }));
+      open = failing;
       await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(failing).toHaveBeenCalledTimes(1);
       expect(badge()).toBeInTheDocument();
       expect(screen.queryByTestId("connection-health-error")).toBeNull();
     });
@@ -1288,7 +1290,7 @@ describe("IntegrationsPage — health overview, status badges, scope (critique 1
     it("says when a repaired connection leaves the list", async () => {
       render(<IntegrationsPage />);
       expect(await screen.findByTestId("connection-health-next-check")).toHaveTextContent(
-        "Breeze checks every 15 minutes. A repaired connection leaves this list after the next check.",
+        "A repaired connection leaves this list once two checks in a row have found it working. This can take two hours or more.",
       );
     });
   });

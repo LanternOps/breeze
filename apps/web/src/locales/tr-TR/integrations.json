@@ -289,7 +289,7 @@
     "title": "Bağlantı durumu",
     "allHealthy": "Görebildiğiniz bağlantılarda sorun yok",
     "allHealthyDetail": "Bu, Breeze'in otomatik denetlediği ve erişiminiz olan bağlı entegrasyonları kapsar. Sorunlar burada ve listede entegrasyonun yanında gösterilir.",
-    "nextCheck": "Breeze her 15 dakikada bir denetler. Onarılan bağlantı bir sonraki denetimden sonra bu listeden çıkar.",
+    "nextCheck": "Onarılan bağlantı, art arda iki denetimde çalıştığı görülünce bu listeden çıkar. Bu iki saat veya daha uzun sürebilir.",
     "loadError": "Bağlantı durumu yüklenemedi.",
     "retry": "Yeniden dene",
     "since": "{{time}} beri",

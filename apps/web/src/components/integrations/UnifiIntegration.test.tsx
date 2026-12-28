@@ -1182,13 +1182,14 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
       if (url === "/unifi") return Promise.resolve(res(status));
       if (url === "/unifi/sync") return Promise.resolve(res({ success: true }));
       if (url === "/unifi/sync-runs") return Promise.resolve(res({ runs }));
-      if (url === "/unifi/collectors") return Promise.resolve(res({ collectors: [COLLECTOR] }));
+      if (url === "/unifi/collectors") return Promise.resolve(res({ collectors: [COLLECTOR, { ...COLLECTOR, id: "col-3", unifiHostId: "host-3", controllerUrl: "https://192.0.2.3" }] }));
       if (init?.method === "DELETE") return Promise.resolve(deleteAnswer);
       if (url === "/unifi/hosts")
         return Promise.resolve(res({
           hosts: [
             { id: "host:1", name: "UDM Pro", model: "UDMPRO", sites: [{ id: "s1", name: "Main" }] },
             { id: "host-2", name: "UDM Annex", model: "UDM", sites: [] },
+            { id: "host-3", name: "UDM Depot", model: "UDM", sites: [] },
           ],
         }));
       return base(url, init);
@@ -1212,13 +1213,14 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
   it("waits for the sync, shows its result and keeps what was typed", async () => {
     render(<UnifiIntegration />);
     const urls = await screen.findAllByTestId("unifi-collector-url");
-    fireEvent.change(urls[1]!, { target: { value: "https://192.0.2.9" } });
+    await waitFor(() => expect(urls[2]).toHaveValue("https://192.0.2.3"));
+    fireEvent.change(urls[2]!, { target: { value: "https://192.0.2.9" } });
     expect(screen.getByTestId("unifi-history-empty")).toBeInTheDocument();
 
     await syncEnds({});
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success", message: "UniFi sync finished" })));
     expect(screen.getAllByTestId("unifi-history-row")).toHaveLength(1);
-    expect(screen.getAllByTestId("unifi-collector-url")[1]).toHaveValue("https://192.0.2.9");
+    expect(screen.getAllByTestId("unifi-collector-url")[2]).toHaveValue("https://192.0.2.9");
     expect(screen.getByTestId("unifi-sync")).toBeEnabled();
   });
 
@@ -1232,13 +1234,47 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: "UniFi sync finished" }));
   });
 
+  it("does not call a sync finished when UniFi was disconnected elsewhere", async () => {
+    render(<UnifiIntegration />);
+    await screen.findByTestId("unifi-sync");
+    fireEvent.click(screen.getByTestId("unifi-sync"));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    status = { connected: false };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(await screen.findByTestId("unifi-connect-mode")).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: "UniFi sync finished" }));
+  });
+
+  it("leaves the telemetry on the site picked while a collector was being removed", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let removed: (r: Response) => void = () => undefined;
+    fetchMock.mockImplementation((url, init) => {
+      if (init?.method === "DELETE") return new Promise<Response>((resolve) => { removed = resolve; });
+      if (String(url).startsWith("/orgs/sites"))
+        return Promise.resolve(res({ data: [{ id: "site-1", name: "HQ", orgId: "org-1" }, { id: "site-2", name: "Annex", orgId: "org-1" }] }));
+      return base(url, init);
+    });
+    render(<UnifiIntegration />);
+    fireEvent.click((await screen.findAllByTestId("unifi-collector-remove"))[0]!);
+    const picker = await screen.findByTestId("unifi-telemetry-site");
+    await waitFor(() => expect(within(picker).getByRole("option", { name: /Annex/ })).toBeInTheDocument());
+    fireEvent.change(picker, { target: { value: "site-1" } });
+    fireEvent.click(await screen.findByTestId("unifi-collector-remove-confirm"));
+    fireEvent.change(picker, { target: { value: "site-2" } });
+    await act(async () => removed(res({ success: true })));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(picker).toHaveValue("site-2");
+  });
+
   it("removes a collector after a question that names the console and says what stops", async () => {
     render(<UnifiIntegration />);
     const rows = await screen.findAllByTestId("unifi-collector-row");
     // Only a console that has a collector offers it.
     await waitFor(() => expect(within(rows[0]!).getByTestId("unifi-collector-remove")).toBeInTheDocument());
     expect(within(rows[1]!).queryByTestId("unifi-collector-remove")).toBeNull();
-    fireEvent.change(within(rows[1]!).getByTestId("unifi-collector-url"), { target: { value: "https://192.0.2.9" } });
+    fireEvent.change(within(rows[2]!).getByTestId("unifi-collector-url"), { target: { value: "https://192.0.2.9" } });
 
     fireEvent.click(within(rows[0]!).getByTestId("unifi-collector-remove"));
     const question = await screen.findByTestId("unifi-collector-remove-dialog");
@@ -1247,25 +1283,25 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
 
     fireEvent.click(screen.getByTestId("unifi-collector-remove-confirm"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/unifi/collectors/host%3A1", { method: "DELETE" }));
-    await waitFor(() => expect(screen.queryByTestId("unifi-collector-remove")).toBeNull());
+    await waitFor(() => expect(screen.getAllByTestId("unifi-collector-remove")).toHaveLength(1));
     const after = screen.getAllByTestId("unifi-collector-url");
     expect(after[0]).toHaveValue("");
-    expect(after[1]).toHaveValue("https://192.0.2.9");
+    expect(after[2]).toHaveValue("https://192.0.2.9");
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success", message: "Deep telemetry removed from UDM Pro" }));
   });
 
   it("keeps the collector when the server refuses to remove it, and when the question is cancelled", async () => {
     deleteAnswer = res({ error: "Not allowed" }, false, 403);
     render(<UnifiIntegration />);
-    fireEvent.click(await screen.findByTestId("unifi-collector-remove"));
+    fireEvent.click((await screen.findAllByTestId("unifi-collector-remove"))[0]!);
     await screen.findByTestId("unifi-collector-remove-dialog");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(0);
 
-    fireEvent.click(screen.getByTestId("unifi-collector-remove"));
+    fireEvent.click(screen.getAllByTestId("unifi-collector-remove")[0]!);
     fireEvent.click(await screen.findByTestId("unifi-collector-remove-confirm"));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not allowed" })));
-    expect(screen.getByTestId("unifi-collector-remove")).toBeEnabled();
+    expect(screen.getAllByTestId("unifi-collector-remove")[0]).toBeEnabled();
     expect(screen.getAllByTestId("unifi-collector-url")[0]).toHaveValue("https://192.0.2.1");
   });
 });

@@ -289,7 +289,7 @@
     "title": "État des connexions",
     "allHealthy": "Aucun problème dans les connexions que vous pouvez voir",
     "allHealthyDetail": "Cela couvre les intégrations connectées que Breeze vérifie automatiquement et auxquelles vous avez accès. Les problèmes s’affichent ici et à côté de l’intégration dans la liste.",
-    "nextCheck": "Breeze vérifie toutes les 15 minutes. Une connexion réparée quitte cette liste après la prochaine vérification.",
+    "nextCheck": "Une connexion réparée quitte cette liste lorsque deux vérifications de suite ont confirmé qu'elle fonctionne. Cela peut prendre deux heures ou plus.",
     "loadError": "Impossible de charger l'état des connexions.",
     "retry": "Réessayer",
     "since": "depuis {{time}}",

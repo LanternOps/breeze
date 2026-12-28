@@ -289,7 +289,7 @@
     "title": "Connection health",
     "allHealthy": "No problems in the connections you can see",
     "allHealthyDetail": "This covers connected integrations that Breeze checks automatically and that your access includes. Problems show here and beside the integration in the list.",
-    "nextCheck": "Breeze checks every 15 minutes. A repaired connection leaves this list after the next check.",
+    "nextCheck": "A repaired connection leaves this list once two checks in a row have found it working. This can take two hours or more.",
     "loadError": "Could not load connection health.",
     "retry": "Retry",
     "since": "since {{time}}",

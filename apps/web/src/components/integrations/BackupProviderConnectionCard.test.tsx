@@ -50,6 +50,14 @@ describe("BackupProviderConnectionCard", () => {
     expect(screen.getByTestId("backup-connection-ambiguous").textContent).toContain("4");
   });
 
+  it("takes over what a colleague changed, and keeps what was typed here", async () => {
+    const { rerender } = render(<BackupProviderConnectionCard connection={connection({ isActive: true })} onChanged={onChanged} onTestResult={onTestResult} />);
+    fireEvent.change(screen.getByTestId("backup-connection-name"), { target: { value: "Typed name" } });
+    rerender(<BackupProviderConnectionCard connection={connection({ isActive: false, name: "Their name" })} onChanged={onChanged} onTestResult={onTestResult} />);
+    expect(screen.getByTestId("backup-connection-active")).not.toBeChecked();
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
+  });
+
   it.each([
     ["axcient", "maturity-badge-backup_provider_axcient"],
     ["dropsuite", "maturity-badge-backup_provider_dropsuite"],

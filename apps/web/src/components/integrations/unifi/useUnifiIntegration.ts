@@ -175,6 +175,7 @@ export function useUnifiIntegration() {
     useState(false);
   // Telemetry viewer state.
   const [telemetrySite, setTelemetrySite] = useState<string>("");
+  const telemetrySiteRef = useRef("");
   const [telemetry, setTelemetry] = useState<{
     devices: TelemetryDevice[];
     clients: TelemetryClient[];
@@ -740,6 +741,7 @@ export function useUnifiIntegration() {
 
   const handleLoadTelemetry = useCallback(
     async (siteId: string) => {
+      telemetrySiteRef.current = siteId;
       setTelemetrySite(siteId);
       setTelemetry(null);
       setTelemetryError(null);
@@ -795,14 +797,14 @@ export function useUnifiIntegration() {
           Object.fromEntries(Object.entries(all).filter(([id]) => id !== hostId));
         setCollectors(without);
         setCollectorDrafts(without);
-        if (telemetrySite) void handleLoadTelemetry(telemetrySite);
+        if (telemetrySiteRef.current) void handleLoadTelemetry(telemetrySiteRef.current);
       } catch (err) {
         handleActionError(err, t("unifiIntegration.failedToRemoveCollector"));
       } finally {
         setRemovingCollector(null);
       }
     },
-    [onUnauthorized, telemetrySite, handleLoadTelemetry, t],
+    [onUnauthorized, handleLoadTelemetry, t],
   );
 
   const handleConnect = useCallback(async () => {
@@ -893,6 +895,12 @@ export function useUnifiIntegration() {
         signal: controller.signal,
         read: async () => {
           const next = await read();
+          if (next && !next.connected && !controller.signal.aborted) {
+            // Disconnected somewhere else: show that, there is no sync to report.
+            setStatus(next);
+            controller.abort();
+            return null;
+          }
           latest = next;
           return next;
         },
