@@ -15,10 +15,13 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('../shared/Toast')>()), showToast: vi.fn() }));
+
 import { useAuthStore } from '@/stores/auth';
 import { i18n, loadLocale } from '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
 
+import { showToast } from '../shared/Toast';
 import RecommendationsPage from './RecommendationsPage';
 
 const signIn = (...permissions: Array<[string, string]>) =>
@@ -252,5 +255,80 @@ describe('RecommendationsPage permission and words', () => {
     expect(card).toHaveTextContent('Hoch');
     expect(card).toHaveTextContent('Niedrig');
     expect(card).not.toHaveTextContent(/dismissed|high|low/);
+  });
+});
+
+describe('RecommendationsPage says more', () => {
+  const ORG_A = '11111111-1111-4111-8111-111111111111';
+  const rec = (over: Record<string, unknown> = {}) => ({
+    id: 'rec-1', title: 'Turn on encryption', description: 'd', priority: 'high', category: 'encryption', status: 'open',
+    impact: 'high', effort: 'low', affectedDevices: 3, steps: [], orgs: [{ orgId: ORG_A, status: 'open', affectedDevices: 3 }], ...over,
+  });
+  const all = [
+    rec(), rec({ id: 'rec-2', priority: 'critical', status: 'completed', category: 'vulnerability_management' }),
+    rec({ id: 'rec-3', priority: 'critical', status: 'dismissed' }), rec({ id: 'rec-4', priority: 'low' }),
+  ];
+  const serve = () => fetchWithAuth.mockImplementation((async (url: string, init?: { method?: string }) => {
+    const status = new URL(url, 'http://x').searchParams.get('status');
+    const body = init?.method === 'POST'
+      ? { data: { id: 'rec-1', status: 'completed' } }
+      : { data: status ? all.filter((r) => r.status === status) : all, summary: { total: 4, open: 2, completed: 1, dismissed: 1, criticalAndHigh: 3, noDataDevices: 0 } };
+    return { ok: true, status: 200, statusText: 'OK', json: async () => body };
+  }) as never);
+  const listReads = () => fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('limit=50'));
+
+  beforeEach(() => {
+    fetchWithAuth.mockReset();
+    vi.mocked(showToast).mockReset();
+    window.history.replaceState(null, '', '/security/recommendations');
+    act(() => useOrgStore.setState({ currentOrgId: null, organizations: [{ id: ORG_A, name: 'Alpha Org' }] } as never));
+    serve();
+  });
+
+  it('counts only open ones as critical and high', async () => {
+    render(<RecommendationsPage />);
+    expect(await screen.findByText('Open critical + high')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Open critical + high').parentElement).toHaveTextContent('Open critical + high1'));
+  });
+
+  it('names the one organization of a card while all are in view', async () => {
+    render(<RecommendationsPage />);
+    expect((await screen.findAllByText('Alpha Org · Open')).length).toBeGreaterThan(0);
+  });
+
+  it('says that an action worked, for what and whom, and that a completed one can open again', async () => {
+    render(<RecommendationsPage />);
+    expect(await screen.findByText(/opens again when a later reading still shows the problem/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /mark complete/i })[0]!);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success', message: expect.stringMatching(/"Turn on encryption" marked complete for Alpha Org\. It opens again/),
+    })));
+    fireEvent.click(screen.getAllByRole('button', { name: /dismiss/i })[0]!);
+    await waitFor(() => expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: '"Turn on encryption" dismissed for Alpha Org.' })));
+  });
+
+  it('keeps the filters in the address, and opens with those of a link', async () => {
+    window.history.replaceState(null, '', '/security/recommendations#category=encryption&status=open');
+    render(<RecommendationsPage />);
+    await waitFor(() => expect(listReads().at(-1)).toMatch(/category=encryption&status=open/));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Priority' }), { target: { value: 'high' } });
+    await waitFor(() => expect(listReads().at(-1)).toContain('priority=high'));
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('priority')).toBe('high');
+  });
+
+  it('a tile opens the list it counts, whatever was filtered before', async () => {
+    window.history.replaceState(null, '', '/security/recommendations#category=encryption');
+    render(<RecommendationsPage />);
+    fireEvent.click(await screen.findByRole('link', { name: /^Completed/ }));
+    await waitFor(() => expect(listReads().at(-1)).toBe('/security/recommendations?page=1&limit=50&status=completed'));
+    fireEvent.click(screen.getByRole('link', { name: /^Total/ }));
+    await waitFor(() => expect(listReads().at(-1)).toBe('/security/recommendations?page=1&limit=50'));
+  });
+
+  it('a card leads to the page of its category, unless the category mixes several', async () => {
+    render(<RecommendationsPage />);
+    const links = await screen.findAllByRole('link', { name: 'Open Encryption' });
+    expect(links).toHaveLength(3);
+    expect(links[0]).toHaveAttribute('href', '/security/encryption');
   });
 });
