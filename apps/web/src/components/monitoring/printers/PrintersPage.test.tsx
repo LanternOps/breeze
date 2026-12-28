@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PrinterFleetResponse, PrinterFleetRow, PrinterUsageResponse } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup, PrinterFleetResponse, PrinterFleetRow, PrinterUsageResponse } from '@breeze/shared';
 
 import PrintersPage from './PrintersPage';
 import { fetchWithAuth } from '@/stores/auth';
@@ -11,6 +11,9 @@ import { downloadBlob } from '@/lib/downloadBlob';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '@/components/shared/Toast';
 import { giveTabsRoom } from '@/testUtils/tabWidths';
+import { parseListHash } from '@/components/shared/list/useListHashState';
+import { encodeListFilter } from '@/components/shared/list/listFilterCodec';
+import { PRINTERS_TABS } from './printersHash';
 import { row, supply, usageRow } from './printerTestFixtures';
 
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
@@ -110,6 +113,14 @@ function renderPage({ fleet = FLEET, usage = USAGE, fleetStatus = 200, usageStat
   return render(<PrintersPage />);
 }
 
+const where = (field: string, operator: FilterCondition['operator'], value: FilterCondition['value']): FilterCondition => ({ field, operator, value });
+const all = (...conditions: FilterCondition[]): FilterConditionGroup => ({ operator: 'AND', conditions });
+const filterLink = (...conditions: FilterCondition[]) => `filters=${encodeListFilter(all(...conditions))}`;
+/** The filter and the search that the address holds now. */
+const linked = () => parseListHash(window.location.hash, { knownTabs: PRINTERS_TABS });
+const openAt = (hash: string) => window.history.replaceState(window.history.state, '', `/monitoring/printers${hash}`);
+const shownIds = () => desktop().queryAllByTestId(/^printer-row-/).map((el) => el.dataset.testid!.replace('printer-row-', ''));
+
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 
 beforeEach(() => {
@@ -141,7 +152,7 @@ describe('PrintersPage — supplies', () => {
     renderPage({ fleet: FLEET });
     await userEvent.click(await screen.findByTestId('printers-card-notMonitored'));
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
-    expect(window.location.hash).toContain('state=not_monitored');
+    expect(linked().filter).toEqual(all(where('printerState', 'equals', 'not_monitored')));
     expect(screen.getByTestId('printers-card-notMonitored')).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(screen.getByTestId('printers-card-notMonitored'));
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(FLEET.printers.length);
@@ -166,23 +177,25 @@ describe('PrintersPage — supplies', () => {
     renderPage({ fleet: FLEET });
     await screen.findByTestId('printers-card-monitored');
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
-    expect(screen.getByTestId('printers-filter-state')).toHaveValue('not_monitored');
+    expect(screen.getByTestId('printers-filter-active')).toHaveTextContent('Not monitored');
   });
 
-  it('search and the site filter narrow the rows', async () => {
+  it('search and the filters narrow the rows, without a request of their own', async () => {
     renderPage({ fleet: FLEET });
     await userEvent.type(await screen.findByTestId('printers-search'), 'xerox');
-    expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
+    expect(shownIds()).toEqual(['p-crit']);
     expect(window.location.hash).toContain('q=xerox');
     await userEvent.clear(screen.getByTestId('printers-search'));
-    await userEvent.selectOptions(screen.getByTestId('printers-filter-site'), SITE_WH);
-    // Choosing a site makes it the page's scope: resolved, then asked of the API.
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/monitoring/printers?siteId=${SITE_WH}`));
-    expect(await screen.findByTestId('site-scope-chip')).toBeInTheDocument();
-    expect(screen.queryByTestId('printers-filter-site')).toBeNull();
-    expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
-    await userEvent.selectOptions(screen.getByTestId('printers-filter-state'), 'not_monitored');
-    expect(screen.getByTestId('printers-no-match')).toBeInTheDocument();
+    expect(shownIds()).toHaveLength(PRINTERS.length);
+    await userEvent.click(screen.getByTestId('printers-filter-add'));
+    await userEvent.click(screen.getByTestId('printers-filter-field-site'));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Warehouse' }));
+    await userEvent.click(screen.getByTestId('printers-filter-chip-site-apply'));
+    expect(shownIds()).toEqual(['p-crit']);
+    expect(linked().filter).toEqual(all(where('site', 'in', [SITE_WH])));
+    // The site of the page's own scope is another thing: it comes with a link.
+    expect(window.location.hash).not.toContain('site=');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/monitoring/printers']);
   });
 
   it('works with all orgs selected and shows the Organization column only then', async () => {
@@ -591,7 +604,7 @@ describe('PrintersPage — the usage report under the filters', () => {
     renderPage({ usage });
     await userEvent.type(await screen.findByTestId('printers-search'), 'ddd4');
     await waitFor(() => expect(rows()).toEqual(['printer-usage-row-p-notrep-DDD444']));
-    await userEvent.selectOptions(screen.getByTestId('printers-filter-state'), 'not_monitored');
+    await userEvent.type(screen.getByTestId('printers-search'), 'x');
     const none = screen.getByTestId('printers-usage-no-match');
     await userEvent.click(within(none).getByRole('button', { name: 'Clear filters' }));
     expect(rows()).toHaveLength(4);
@@ -602,6 +615,189 @@ describe('PrintersPage — the usage report under the filters', () => {
     renderPage({ usage });
     // Five monitored printers, four of them in the report.
     expect(await screen.findByTestId('printers-usage-without-readings')).toHaveTextContent('1 printer has no readings in this period');
+  });
+});
+
+describe('PrintersPage — the cards', () => {
+  it.each([
+    ['monitored', 5], ['low', 2], ['runsOutSoon', 2], ['notReporting', 1], ['notMonitored', 1],
+  ] as const)('%s opens as many rows as it counts, and is pressed only then', async (id, count) => {
+    openAt(`#supplies&q=front&${filterLink(where('model', 'contains', 'no such model'))}`);
+    renderPage();
+    const card = await screen.findByTestId(`printers-card-${id}`);
+    expect(card).toHaveTextContent(String(count));
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(card);
+    expect(shownIds()).toHaveLength(count);
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.type(screen.getByTestId('printers-search'), 'o');
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('is not pressed beside a second condition', async () => {
+    openAt(`#supplies&${filterLink(where('printerState', 'equals', 'not_monitored'), where('model', 'contains', 'a'))}`);
+    renderPage();
+    expect(await screen.findByTestId('printers-card-notMonitored')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('a press writes to the address once', async () => {
+    openAt('#supplies&q=front&sort=printer&page=3');
+    renderPage();
+    const card = await screen.findByTestId('printers-card-low');
+    const write = vi.spyOn(window.history, 'replaceState');
+    await userEvent.click(card);
+    expect(write).toHaveBeenCalledTimes(1);
+    write.mockRestore();
+    expect(window.location.hash).toBe(`#supplies&sort=printer&${filterLink(where('printerState', 'in', ['critical', 'low']))}`);
+  });
+});
+
+describe('PrintersPage — the filter in the address', () => {
+  const ATTENTION = where('printerState', 'in', ['critical', 'low']);
+
+  it('an old link to Supplies means what it meant, and is rewritten once', async () => {
+    openAt(`#supplies&state=attention&site=${SITE_HQ}&q=brother&sort=-pages`);
+    const write = vi.spyOn(window.history, 'replaceState');
+    renderPage();
+    await waitFor(() => expect(shownIds()).toEqual(['p-low']));
+    expect(write).toHaveBeenCalledTimes(1);
+    write.mockRestore();
+    expect(window.location.hash).toBe(`#supplies&site=${SITE_HQ}&q=brother&sort=-pages&${filterLink(ATTENTION)}`);
+    expect(screen.getByTestId('printers-search')).toHaveValue('brother');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/monitoring/printers?siteId=${SITE_HQ}`);
+  });
+
+  it('an old link to Usage too, with its period', async () => {
+    openAt(`#usage&period=custom&from=2026-11-01&to=2026-11-30&state=attention&site=${SITE_HQ}&q=xerox`);
+    const write = vi.spyOn(window.history, 'replaceState');
+    renderPage({ usage: { ...USAGE, orgs: [{ ...USAGE.orgs[0]!, printers: [
+      usageRow({ assetId: 'p-crit', name: 'Lab Xerox', serialNumber: 'B' }),
+      usageRow({ assetId: 'p-low', name: 'Office Brother', serialNumber: 'C' }),
+      usageRow({ assetId: 'p-ok', name: 'Old Xerox', serialNumber: 'A' }),
+    ] }] } });
+    await waitFor(() => expect(desktop().getByTestId('printer-usage-row-p-crit-B')).toBeInTheDocument());
+    expect(desktop().getAllByTestId(/^printer-usage-row-/)).toHaveLength(1);
+    expect(write).toHaveBeenCalledTimes(1);
+    write.mockRestore();
+    expect(window.location.hash).toBe(`#usage&period=custom&from=2026-11-01&to=2026-11-30&site=${SITE_HQ}&q=xerox&${filterLink(ATTENTION)}`);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/monitoring/printers/usage?from=2026-11-01&to=2026-11-30&siteId=${SITE_HQ}`);
+  });
+
+  it.each([
+    ['an old state that never was', 'state=bogus'],
+    ['a value nobody can read', 'filters=nonsense'],
+    ['a field of another list', filterLink(where('approval', 'equals', 'pending'))],
+  ])('%s: no rows and no export on both tabs, until Clear', async (_name, key) => {
+    openAt(`#supplies&${key}`);
+    renderPage();
+    const held = await screen.findByTestId('printers-unreadable');
+    expect(held).toHaveTextContent('filter cannot be applied here');
+    expect(screen.queryByTestId('responsive-table-desktop')).toBeNull();
+    expect(screen.getByTestId('printers-export-csv')).toBeDisabled();
+    // The numbers are not of the filter; none of them is the list's.
+    expect(screen.getByTestId('printers-card-monitored')).toHaveTextContent('5');
+    expect(screen.getByTestId('printers-card-monitored')).toHaveAttribute('aria-pressed', 'false');
+
+    await userEvent.click(screen.getByTestId('printers-tab-usage'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/usage'))).toBe(true));
+    await act(async () => {});
+    expect(screen.getByTestId('printers-unreadable')).toBeInTheDocument();
+    expect(screen.queryByTestId('responsive-table-desktop')).toBeNull();
+    expect(screen.queryByTestId('printers-usage-without-readings')).toBeNull();
+    expect(screen.getByTestId('printers-export-csv')).toBeDisabled();
+
+    await userEvent.click(screen.getByTestId('printers-unreadable-clear'));
+    expect(screen.queryByTestId('printers-unreadable')).toBeNull();
+    expect(await desktop().findByText(/Readings begin/)).toBeInTheDocument();
+    expect(screen.getByTestId('printers-export-csv')).toBeEnabled();
+    await userEvent.click(screen.getByTestId('printers-tab-supplies'));
+    expect(shownIds()).toHaveLength(PRINTERS.length);
+    expect(window.location.hash).toBe('#supplies');
+  });
+
+  it('a filter set on Supplies holds on Usage, and after leaving the page and coming back', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByTestId('printers-card-low'));
+    const filter = linked().filter;
+    await userEvent.click(screen.getByTestId('printers-tab-usage'));
+    expect(window.location.hash).toMatch(/^#usage/);
+    expect(linked().filter).toEqual(filter);
+    expect(screen.getByTestId('printers-card-low')).toHaveAttribute('aria-pressed', 'true');
+    cleanup();
+    renderPage();
+    expect(await screen.findByTestId('printers-card-low')).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByTestId('printers-tab-supplies'));
+    expect(shownIds()).toEqual(['p-crit', 'p-low']);
+  });
+
+  it('Back to another filter shows that one', async () => {
+    openAt(`#supplies&${filterLink(ATTENTION)}`);
+    renderPage();
+    await waitFor(() => expect(shownIds()).toEqual(['p-crit', 'p-low']));
+    await act(async () => {
+      openAt(`#supplies&${filterLink(where('printerState', 'equals', 'not_reporting'))}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(shownIds()).toEqual(['p-notrep']);
+  });
+
+  it('clearing the filters leaves the site, the period and the order', async () => {
+    openAt(`#supplies&site=${SITE_HQ}&period=last90&sort=printer&q=zzzz`);
+    renderPage();
+    await userEvent.click(within(await screen.findByTestId('printers-no-match')).getByRole('button', { name: 'Clear filters' }));
+    expect(window.location.hash).toBe(`#supplies&site=${SITE_HQ}&period=last90&sort=printer`);
+  });
+});
+
+describe('PrintersPage — what can be filtered by', () => {
+  const ORG_ACME = '1a2b3c4d-1111-4222-8333-444455556666';
+  const ORG_BIRCH = '2a2b3c4d-1111-4222-8333-444455556666';
+  const offered = async () => {
+    await screen.findByTestId('printers-card-monitored');
+    await userEvent.click(screen.getByTestId('printers-filter-add'));
+    return screen.getAllByTestId(/^printers-filter-field-/).map((el) => el.dataset.testid!.replace('printers-filter-field-', ''));
+  };
+
+  it('one organization: no organization', async () => {
+    renderPage();
+    expect(await offered()).toEqual(['printerState', 'runsOutWithinDays', 'site', 'model']);
+  });
+
+  it('All organizations: the organization, and each site with its own', async () => {
+    renderPage({ scope: 'all', fleet: { ...FLEET, printers: PRINTERS.map((p) => ({ ...p, orgId: p.orgName === 'Birch' ? ORG_BIRCH : ORG_ACME })) } });
+    expect(await offered()).toEqual(['printerState', 'runsOutWithinDays', 'organization', 'site', 'model']);
+    await userEvent.click(screen.getByTestId('printers-filter-field-organization'));
+    expect(screen.getAllByRole('checkbox').map((el) => el.closest('label')?.textContent)).toEqual(['Acme', 'Birch']);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Acme' }));
+    await userEvent.click(screen.getByTestId('printers-filter-chip-organization-apply'));
+    expect(shownIds()).toEqual(['p-ok']);
+  });
+
+  it('a page that is of one site already: no site', async () => {
+    openAt(`#supplies&site=${SITE_HQ}`);
+    renderPage();
+    expect(await offered()).toEqual(['printerState', 'runsOutWithinDays', 'model']);
+  });
+
+  it('a site of a link that no printer has can be taken out', async () => {
+    openAt(`#supplies&${filterLink(where('site', 'in', ['11111111-2222-4333-8444-555555555555']))}`);
+    renderPage();
+    await screen.findByTestId('printers-no-match');
+    expect(screen.getByTestId('printers-filter-active')).toHaveTextContent('Unknown site');
+  });
+});
+
+describe('PrintersPage — the exports under a filter', () => {
+  it('Supplies: the printers that match, under the same columns and name', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByTestId('printers-export-csv'));
+    openAt(`#supplies&${filterLink(where('runsOutWithinDays', 'lessThanOrEquals', 5))}`);
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    const [whole, some] = await Promise.all(downloadMock.mock.calls.map(([blob]) => (blob as Blob).text()));
+    expect(some!.split('\n')[0]).toBe(whole!.split('\n')[0]);
+    expect(some!.split('\n').slice(1)).toEqual(whole!.split('\n').filter((line) => line.includes('Lab Xerox')));
+    expect(downloadMock.mock.calls[1]![1]).toBe(downloadMock.mock.calls[0]![1]);
   });
 });
 
@@ -769,7 +965,9 @@ describe('PrintersPage — supply history too long to read', () => {
     expect(card).toHaveTextContent('Unknown');
     expect(card).not.toHaveTextContent('0');
     expect(card.tagName).not.toBe('BUTTON');
-    expect(within(screen.getByTestId('printers-filter-state')).getByRole('option', { name: 'Runs out in 14 days' })).toBeDisabled();
+    await userEvent.click(screen.getByTestId('printers-filter-add'));
+    expect(screen.getByTestId('printers-filter-field-printerState')).toBeInTheDocument();
+    expect(screen.queryByTestId('printers-filter-field-runsOutWithinDays')).toBeNull();
   });
 
   it('still shows a real 0', async () => {
@@ -788,6 +986,16 @@ describe('PrintersPage — supply history too long to read', () => {
     window.history.replaceState(window.history.state, '', '/monitoring/printers#supplies&state=runs_out_soon');
     renderPage({ fleet: NO_ESTIMATES });
     expect(await screen.findByTestId('printers-no-match')).toHaveTextContent('not known which printers run out');
+    expect(screen.getByTestId('printers-filter-active')).toHaveTextContent('Runs out within (days)');
+  });
+
+  it('says so of any number of days, on both tabs', async () => {
+    openAt(`#supplies&${filterLink(where('runsOutWithinDays', 'lessThanOrEquals', 30))}`);
+    renderPage({ fleet: NO_ESTIMATES });
+    expect(await screen.findByTestId('printers-no-match')).toHaveTextContent('supply history is too long to read');
+    expect(screen.getByTestId('printers-no-match')).not.toHaveTextContent('14 days');
+    await userEvent.click(screen.getByTestId('printers-tab-usage'));
+    expect(await screen.findByTestId('printers-usage-no-match')).toHaveTextContent('supply history is too long to read');
   });
 
   it('exports the whole list under its usual name, and warns about the estimates', async () => {

@@ -1,10 +1,12 @@
-// Client-side filter, search and sort order for the printers supplies table.
+// The order of the printers supplies table, the levels it shows, and the usage
+// report under a filter. What a filter means is `matchesPrinterRow`.
 import {
   PRINTER_THRESHOLDS,
   type PrinterFleetRow,
   type PrinterState,
   type PrinterSupplyView,
   type PrinterUsageOrg,
+  type PrinterUsageRow,
 } from '@breeze/shared';
 import { sortRows, type TableSort } from '@/lib/tableSort';
 
@@ -12,14 +14,12 @@ export const PRINTER_SORT_KEYS = ['printer', 'org', 'site', 'lowest', 'runsOut',
 export type PrinterSortKey = (typeof PRINTER_SORT_KEYS)[number];
 
 export type PrinterStateFilter = 'all' | 'monitored' | 'attention' | 'runs_out_soon' | 'not_reporting' | 'not_monitored';
-export type PrinterFilters = { state: PrinterStateFilter; siteId: string | null; query: string };
+/** The site of the page's own scope. State, search and the other filters are the filter bar's. */
+export type PrinterFilters = { siteId: string | null };
 
-export const PRINTER_STATE_FILTERS: readonly PrinterStateFilter[] = [
-  'all', 'monitored', 'attention', 'runs_out_soon', 'not_reporting', 'not_monitored',
-];
+export const DEFAULT_PRINTER_FILTERS: PrinterFilters = { siteId: null };
 
-export const DEFAULT_PRINTER_FILTERS: PrinterFilters = { state: 'all', siteId: null, query: '' };
-
+/** What the summary counts, by the words of the old addresses. */
 export function matchesStateFilter(row: PrinterFleetRow, filter: PrinterStateFilter): boolean {
   switch (filter) {
     case 'all':
@@ -39,35 +39,19 @@ export function matchesStateFilter(row: PrinterFleetRow, filter: PrinterStateFil
   }
 }
 
-const contains = (values: ReadonlyArray<string | null | undefined>, needle: string): boolean =>
-  values.some((value) => value?.toLowerCase().includes(needle));
-
-const searched = (row: PrinterFleetRow) => [row.name, row.orgName, row.siteName, row.model, row.serialNumber, row.ipAddress];
-
-export function filterPrinters(rows: readonly PrinterFleetRow[], filters: PrinterFilters): PrinterFleetRow[] {
-  const needle = filters.query.trim().toLowerCase();
-  return rows.filter((row) =>
-    matchesStateFilter(row, filters.state)
-    && (filters.siteId === null || row.siteId === filters.siteId)
-    && (needle === '' || contains(searched(row), needle)));
+/** Whether a search finds a printer by what the usage report says of it, such as a serial number it had in the period. */
+export function matchesUsageSearch(printer: PrinterUsageRow, orgName: string, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  return [printer.name, printer.serialNumber, printer.siteName, orgName].some((value) => (value ?? '').toLowerCase().includes(needle));
 }
 
-/**
- * The usage report under the same state and search as the supplies list. The
- * report carries no state, so it is taken from the printer's row in `rows`; the
- * totals of an organization are those of the rows that are left. The site is
- * the request's own scope.
- */
-export function filterUsage(orgs: readonly PrinterUsageOrg[], rows: readonly PrinterFleetRow[], filters: PrinterFilters): PrinterUsageOrg[] {
-  const needle = filters.query.trim().toLowerCase();
-  if (filters.state === 'all' && needle === '') return [...orgs];
-  const byAsset = new Map(rows.map((row) => [row.assetId, row]));
+/** The usage report with only the rows that `keep` takes; the totals of an organization are those of its rows that are left. */
+export function filterUsage(
+  orgs: readonly PrinterUsageOrg[],
+  keep: (printer: PrinterUsageRow, org: PrinterUsageOrg) => boolean,
+): PrinterUsageOrg[] {
   return orgs.flatMap((org) => {
-    const printers = org.printers.filter((printer) => {
-      const row = byAsset.get(printer.assetId);
-      if (filters.state !== 'all' && !(row && matchesStateFilter(row, filters.state))) return false;
-      return needle === '' || contains([printer.name, printer.serialNumber, printer.siteName, org.orgName, ...(row ? searched(row) : [])], needle);
-    });
+    const printers = org.printers.filter((printer) => keep(printer, org));
     return printers.length === 0 ? [] : [{
       ...org,
       printers,
