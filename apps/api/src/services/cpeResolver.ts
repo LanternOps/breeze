@@ -12,7 +12,7 @@ import cpedictJson from './__fixtures__/cpe-dictionary.json';
 
 // Raise this when a rule or a dictionary entry changes: cached matches from an older
 // version are resolved again.
-export const RESOLVER_VERSION = 4;
+export const RESOLVER_VERSION = 5;
 
 // Tokens stripped from a raw registry DisplayName. Architecture, then version-ish
 // trailers. Order matters: strip arch/locale before trailing-number cleanup.
@@ -79,6 +79,19 @@ const STOPWORDS = new Set([
   'plus',
 ]);
 const MIN_DISTINCTIVE_TOKENS = 1;
+
+/**
+ * Installed names that look like a catalog product but are a different program, by
+ * canonical vendor. They resolve to no product instead of a wrong one.
+ *
+ * "Photos" (#14492): the Windows agent reads the Uninstall registry keys, which do not
+ * list Store apps, so this entry is never the Store app that the catalog calls
+ * "Microsoft Photos". Its versions (26.x) also use another scheme than that product's
+ * (2022.x), so every old CVE matched.
+ */
+const NAMES_WITHOUT_PRODUCT: Record<string, ReadonlySet<string>> = {
+  microsoft: new Set(['photos']),
+};
 
 function canonicalVendor(vendor: string): string {
   const v = vendor.toLowerCase().trim();
@@ -272,6 +285,8 @@ export function resolve(
   curated: Map<string, CuratedEntry>,
 ): Resolution {
   const normName = normalizeDisplayName(displayName);
+
+  if (vendor && NAMES_WITHOUT_PRODUCT[canonicalVendor(vendor)]?.has(normName)) return NONE;
 
   // Layer A.1 - curated translation dictionary.
   const curatedHit = curated.get(normName);
