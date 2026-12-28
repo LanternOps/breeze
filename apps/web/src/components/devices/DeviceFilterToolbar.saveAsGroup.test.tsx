@@ -5,7 +5,7 @@
  * group by reference.
  */
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import type { FilterConditionGroup } from '@breeze/shared';
@@ -71,12 +71,6 @@ beforeEach(() => {
 });
 
 describe('Save as group', () => {
-  it('names the page\'s own filter as not saved: the group would hold more devices than the list', async () => {
-    renderToolbar({ presetChip: { label: 'Missing: Edge 131' } });
-    await saveAsGroupFromMenu();
-    expect(dialogProps.current!.notSaved).toEqual(['Missing: Edge 131']);
-  });
-
   it('opens the group dialog in place with the list filter as its rule', async () => {
     renderToolbar();
     await saveAsGroupFromMenu();
@@ -96,14 +90,14 @@ describe('Save as group', () => {
     expect(dialogProps.current!.notSaved).toEqual([]);
   });
 
-  it('names the search text, VPN filter, device class, sort, columns and page size a group cannot hold', async () => {
-    window.history.replaceState(null, '', '/devices#deviceClass=agent&sort=cpu.desc');
+  it('sort, columns and page size are still listed as not saved', async () => {
+    window.history.replaceState(null, '', '/devices#class=agent&sort=cpu.desc');
     writeColumnVisibility(['hostname', 'status']);
     writePageSizePreference(50);
-    renderToolbar({ listFilters: { search: 'web', vpn: 'any' }, deviceClass: 'agent' });
+    renderToolbar({ listFilters: { search: '', vpn: 'any' }, deviceClass: 'agent' });
     await saveAsGroupFromMenu();
     expect(dialogProps.current!.notSaved).toEqual(
-      ['search', 'vpn', 'deviceClass', 'sort', 'columns', 'pageSize'].map(notSavedLabel),
+      ['vpn', 'sort', 'columns', 'pageSize'].map(notSavedLabel),
     );
   });
 
@@ -161,6 +155,126 @@ describe('Save as group', () => {
   });
 });
 
+// A group can start work on its members, so it never holds more devices than the list showed (#15696).
+describe('Save as group on a narrowed list', () => {
+  const siteRule: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: 's-1' }] };
+  const both: FilterConditionGroup = { operator: 'AND', conditions: [...siteRule.conditions, ...windowsRule.conditions] };
+  const sitePage = { label: 'Site: Main', filter: siteRule };
+  const lockedPage = { label: 'OneDrive reported', filter: null };
+  const groupRef: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-x' }] };
+  const reason = (key: string, vars?: Record<string, string>) => i18n.t(/* i18n-dynamic */ `devices:deviceGroupMenu.${key}`, vars);
+  const saveButton = async () => {
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    return screen.findByTestId('device-group-menu-save-as-group');
+  };
+  const newGroup = () => {
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    fireEvent.click(screen.getByTestId('filter-add-new-group'));
+  };
+
+  it('the rule is the page\'s filter and the person\'s, page first, and nothing is named as not saved', async () => {
+    renderToolbar({ pageRule: sitePage, presetChip: { label: sitePage.label } });
+    await saveAsGroupFromMenu();
+    expect(dialogProps.current).toMatchObject({ initialFilter: both, notSaved: [] });
+  });
+
+  it('keeps an "any of" filter of the person\'s one condition beside the page\'s', async () => {
+    const either: FilterConditionGroup = { operator: 'OR', conditions: [...windowsRule.conditions, { field: 'osType', operator: 'equals', value: 'macos' }] };
+    renderToolbar({ pageRule: sitePage, value: either });
+    await saveAsGroupFromMenu();
+    expect(dialogProps.current!.initialFilter).toEqual({ operator: 'AND', conditions: [...siteRule.conditions, either] });
+  });
+
+  it('is offered on a page with only its own filter', async () => {
+    renderToolbar({ pageRule: sitePage, value: null });
+    await saveAsGroupFromMenu();
+    expect(dialogProps.current!.initialFilter).toEqual(siteRule);
+  });
+
+  it('New group starts with the same rule', async () => {
+    renderToolbar({ pageRule: sitePage });
+    newGroup();
+    await screen.findByTestId('group-dialog-stub');
+    expect(dialogProps.current!.initialFilter).toEqual(both);
+  });
+
+  it.each([['with', windowsRule], ['without', null]])('is off when the page\'s filter cannot be a rule, and names it (%s a filter of the person\'s)', async (_name, value) => {
+    renderToolbar({ pageRule: lockedPage, value });
+    const button = await saveButton();
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', reason('saveAsGroupPageFilter', { name: lockedPage.label }));
+    expect(button.title).toContain(lockedPage.label);
+  });
+
+  it('is off while a search is typed, and says to remove it', async () => {
+    renderToolbar({ pageRule: sitePage, listFilters: { search: 'w' } });
+    const button = await saveButton();
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', reason('saveAsGroupSearch'));
+  });
+
+  it('a search of spaces narrows nothing and does not block', async () => {
+    renderToolbar({ listFilters: { search: '  ' } });
+    expect(await saveButton()).toBeEnabled();
+  });
+
+  it.each(['network', 'manual'] as const)('is off while the class is %s, and names it', async (deviceClass) => {
+    renderToolbar({ deviceClass });
+    const button = await saveButton();
+    const name = i18n.t(/* i18n-dynamic */ `devices:deviceClassSegment.segments.${deviceClass}`);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', reason('saveAsGroupClass', { name }));
+    expect(button.title).toContain(name);
+  });
+
+  it.each(['all', 'agent', undefined] as const)('the class %s does not block: a group holds agent devices only', async (deviceClass) => {
+    renderToolbar({ deviceClass });
+    await saveAsGroupFromMenu();
+    expect(dialogProps.current).toMatchObject({ initialFilter: windowsRule, notSaved: [] });
+  });
+
+  it('says the first reason that applies: the page\'s filter, then the search, then the class, then the wait', async () => {
+    const all = { pageRule: lockedPage, listFilters: { search: 'web' }, deviceClass: 'network' as const, rowsCurrent: false };
+    const network = i18n.t('devices:deviceClassSegment.segments.network');
+    for (const [props, title] of [
+      [all, reason('saveAsGroupPageFilter', { name: lockedPage.label })],
+      [{ ...all, pageRule: sitePage }, reason('saveAsGroupSearch')],
+      [{ ...all, pageRule: sitePage, listFilters: { search: '' } }, reason('saveAsGroupClass', { name: network })],
+      [{ ...all, pageRule: sitePage, listFilters: { search: '' }, deviceClass: 'agent' as const }, reason('waitForList')],
+    ] as const) {
+      cleanup();
+      renderToolbar(props);
+      expect(await saveButton()).toHaveAttribute('title', title);
+    }
+  });
+
+  it.each([
+    ['a search', { listFilters: { search: 'web' } }],
+    ['another class', { deviceClass: 'manual' as const }],
+    ['a page filter that cannot be a rule', { pageRule: lockedPage }],
+    ['a group shown by reference', { pageRule: sitePage, value: groupRef }],
+  ])('New group starts empty under %s', async (_name, props) => {
+    renderToolbar(props);
+    newGroup();
+    await screen.findByTestId('group-dialog-stub');
+    expect(dialogProps.current!.initialFilter ?? null).toBeNull();
+  });
+
+  it('is off for a group shown by reference, also on a page with its own filter', async () => {
+    renderToolbar({ pageRule: sitePage, value: groupRef });
+    expect(await saveButton()).toBeDisabled();
+  });
+
+  it('is off while the link\'s filter cannot be read: the page\'s filter alone is wider', async () => {
+    renderToolbar({ pageRule: sitePage, value: null, unreadable: true });
+    const button = await saveButton();
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', reason('waitForList'));
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    expect(screen.getByTestId('filter-add-new-group')).toBeDisabled();
+  });
+});
+
 describe('Groups menu through the toolbar', () => {
   it('copies a group\'s rule into the list exactly as stored (Edit rule is not merged by the chip rules)', async () => {
     // Two `equals` on one field: the chip bar would merge them into one `in`,
@@ -184,13 +298,13 @@ describe('Groups menu through the toolbar', () => {
 
 describe('New group', () => {
   it('opens the same dialog from the Add filter picker, without leaving the page', async () => {
-    renderToolbar({ listFilters: { search: 'web', vpn: 'all' } });
+    renderToolbar();
     fireEvent.click(screen.getByTestId('filter-more-button'));
     const shortcut = screen.getByTestId('filter-add-new-group');
     expect(shortcut.tagName).toBe('BUTTON');
     fireEvent.click(shortcut);
     await screen.findByTestId('group-dialog-stub');
-    expect(dialogProps.current).toMatchObject({ mode: 'create', initialFilter: windowsRule, notSaved: [notSavedLabel('search')] });
+    expect(dialogProps.current).toMatchObject({ mode: 'create', initialFilter: windowsRule, notSaved: [] });
     expect(window.location.pathname).toBe('/devices');
   });
 

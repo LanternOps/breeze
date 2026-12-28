@@ -5902,9 +5902,7 @@
     "listShowsGroup": "Liste bir grubu gösteriyor. Ondan yeni bir grup oluşturmak için önce grubun kuralını düzenleyin.",
     "waitForList": "Liste bu filtreyi gösterene kadar bekleyin, ardından bir gruba kaydedin.",
     "notSaved": {
-      "search": "Arama metni",
       "vpn": "VPN filtresi",
-      "deviceClass": "Cihaz sınıfı",
       "sort": "Sıralama düzeni",
       "columns": "Sütun seçimi",
       "pageSize": "Sayfa boyutu"
@@ -5928,7 +5926,11 @@
     "updateConfirm": "Grubu güncelle",
     "updated": "“{{name}}” grubunun kuralı güncellendi",
     "updateFailed": "Grup güncellenemedi",
-    "saveAsGroupPageFields": "Bu filtre yalnızca bu listenin okuyabildiği alanları kullandığı için cihaz grubu olamaz"
+    "saveAsGroupPageFields": "Bu filtre yalnızca bu listenin okuyabildiği alanları kullandığı için cihaz grubu olamaz",
+    "saveAsGroupPageFilter": "Bu sayfanın kendi filtresi “{{name}}” bir gruba kaydedilemez.",
+    "saveAsGroupSearch": "Bu filtreyi grup olarak kaydetmek için arama metnini kaldırın.",
+    "saveAsGroupClass": "Bir grup yalnızca temsilcili cihazları içerir. Bu filtreyi grup olarak kaydetmek için cihaz sınıfını “{{name}}” yerine Temsilci veya Hepsi yapın.",
+    "updateGroupPageFilter": "Bu sayfa ayrıca “{{name}}” ile filtreliyor. Yeni bir grup kaydedin veya grubun kuralını Cihazlar sayfasında güncelleyin."
   },
   "deviceListV2": {
     "label": "Cihazlar",

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 
-import '../../../lib/i18n';
+import { i18n } from '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { decodeListFilter, encodeListFilter } from '../../shared/list/listFilterCodec';
@@ -348,5 +348,112 @@ describe('the bar in the list', () => {
     act(() => { fireEvent.change(panel.getByTestId('value-enum-select'), { target: { value: 'offline' } }); });
     await waitFor(() => expect(queries.length).toBeGreaterThan(asked));
     expect(queries.at(-1)!.filter).toEqual(and({ ...ONLINE, value: 'offline' }));
+  });
+});
+
+// A group can start work on its members, so it never holds more devices than the list showed (#15696).
+describe('saving the list as a group', () => {
+  const SITE = { field: 'siteId', operator: 'equals', value: 'bbbbbbbb-0000-4000-8000-000000000001' } as const;
+  const sitePreset = { filter: and(SITE), label: 'Site: Main' };
+  const only = (field: string, value: unknown = true) => and({ field, operator: 'equals', value } as never);
+  const saveButton = async () => {
+    await screen.findAllByText('host-1');
+    if (!screen.queryByTestId('device-group-menu')) fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    return screen.findByTestId('device-group-menu-save-as-group');
+  };
+  const pageReason = (name: string) => i18n.t('devices:deviceGroupMenu.saveAsGroupPageFilter', { name });
+
+  it('the dialog shows both parts: the page\'s filter and the person\'s', async () => {
+    open(`#filters=${encodeListFilter(and(ONLINE))}`, { preset: sitePreset });
+    const button = await saveButton();
+    await waitFor(() => expect(button).toBeEnabled());
+    // What is saved is what the list asked for.
+    expect(queries.at(-1)!.filter).toEqual(and(SITE, ONLINE));
+    fireEvent.click(button);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getAllByTestId('condition-field-button').map((button) => button.textContent)).toEqual(['Site', 'Status']);
+    expect(dialog.queryByTestId('group-form-not-saved')).toBeNull();
+  });
+
+  it.each([
+    ['OneDrive has reported', only('onedrive.reported')],
+    ['a finding\'s members', only('fleetFinding.member')],
+    ['a software title\'s devices', only('software.app.installed')],
+    ['one field of it in a nested group', and(SITE, { operator: 'OR', conditions: [ONLINE, ...only('onedrive.reported').conditions] })],
+  ])('is off when the page\'s filter cannot be a rule, though the page does not offer its field: %s', async (label, filter) => {
+    open(`#filters=${encodeListFilter(and(ONLINE))}`, { preset: { filter, label } });
+    const button = await saveButton();
+    await waitFor(() => expect(button).toHaveAttribute('title', pageReason(label)));
+    expect(button).toBeDisabled();
+  });
+
+  it('a custom field in the page\'s filter can be a rule', async () => {
+    open('', { preset: { filter: only('custom.region', 'north'), label: 'North' } });
+    const button = await saveButton();
+    await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it('is off on a list fixed to a group by scope, and names the group', async () => {
+    open(`#filters=${encodeListFilter(and(ONLINE))}`, { scopeGroupIds: [GROUP], toolbarOptions: { groups: [{ id: GROUP, name: 'Kiosks', type: 'static', deviceCount: 1 }] } });
+    const button = await saveButton();
+    await waitFor(() => expect(button).toHaveAttribute('title', pageReason('Kiosks')));
+    expect(button).toBeDisabled();
+  });
+
+  it.each([['', undefined], ['', sitePreset], [`&filters=${encodeListFilter(and(ONLINE))}`, undefined]])('is off while the address names a group (group=)%s', async (rest, preset) => {
+    open(`#group=${GROUP}${rest}`, { preset, toolbarOptions: { groups: [{ id: GROUP, name: 'Kiosks', type: 'static', deviceCount: 1 }] } });
+    const button = await saveButton();
+    expect(queries.at(-1)!.scope.groupIds).toEqual([GROUP]);
+    await waitFor(() => expect(button).toHaveAttribute('title', pageReason('Kiosks')));
+    expect(button).toBeDisabled();
+  });
+
+  it('a group the page has not read is still named as one', async () => {
+    open(`#group=${GROUP}&filters=${encodeListFilter(and(ONLINE))}`);
+    const button = await saveButton();
+    await waitFor(() => expect(button).toHaveAttribute('title', pageReason(i18n.t('devices:filterAddDropdown.fields.groupId'))));
+    expect(button).toBeDisabled();
+  });
+
+  it.each(['network', 'manual'])('is off while the address names the class %s', async (cls) => {
+    open(`#class=${cls}&filters=${encodeListFilter(and(ONLINE))}`);
+    const button = await saveButton();
+    const name = i18n.t(/* i18n-dynamic */ `devices:deviceClassSegment.segments.${cls}`);
+    await waitFor(() => expect(button).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.saveAsGroupClass', { name })));
+    expect(button).toBeDisabled();
+  });
+
+  it.each([
+    ['class All', '#class=all&', {}],
+    ['a page that opens on All', '#', { defaultClass: 'all' as const }],
+    ['a page of agents only, whatever the address names', '#class=network&', { agentOnly: true }],
+  ])('%s does not block', async (_name, hash, props) => {
+    open(`${hash}filters=${encodeListFilter(and(ONLINE))}`, props);
+    const button = await saveButton();
+    await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it('is off at once when a search is typed, and on again when it is removed', async () => {
+    open(`#filters=${encodeListFilter(and(ONLINE))}`, { preset: sitePreset });
+    const save = saveButton;
+    await waitFor(async () => expect(await save()).toBeEnabled());
+    fireEvent.change(screen.getByTestId('device-filter-search'), { target: { value: 'host' } });
+    expect(await save()).toBeDisabled();
+    await waitFor(() => expect(queries.at(-1)!.search).toBe('host'));
+    expect(await save()).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.saveAsGroupSearch'));
+    fireEvent.change(screen.getByTestId('device-filter-search'), { target: { value: '' } });
+    await waitFor(async () => expect(await save()).toBeEnabled());
+  });
+
+  it('a filter of the page\'s that can be removed counts while it is on', async () => {
+    const view = open('', { preset: { ...sitePreset, onRemove: vi.fn() } });
+    await waitFor(async () => expect(await saveButton()).toBeEnabled());
+    view.rerender(<DeviceListView context={{ scope: 'all' }} handlers={{}} messagingEnabled={false} />);
+    await waitFor(async () => expect(await saveButton()).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.buildFilterFirst')));
+  });
+
+  it('a list without a page filter behaves as before', async () => {
+    open('');
+    expect(await saveButton()).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.buildFilterFirst'));
   });
 });

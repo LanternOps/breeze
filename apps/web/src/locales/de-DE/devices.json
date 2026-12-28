@@ -5902,9 +5902,7 @@
     "listShowsGroup": "Die Liste zeigt eine Gruppe. Um daraus eine neue Gruppe zu erstellen, bearbeiten Sie zuerst die Regel der Gruppe.",
     "waitForList": "Warten Sie, bis die Liste diesen Filter anzeigt, und speichern Sie ihn dann in einer Gruppe.",
     "notSaved": {
-      "search": "Suchtext",
       "vpn": "VPN-Filter",
-      "deviceClass": "Geräteklasse",
       "sort": "Sortierreihenfolge",
       "columns": "Spaltenauswahl",
       "pageSize": "Seitengröße"
@@ -5928,7 +5926,11 @@
     "updateConfirm": "Gruppe aktualisieren",
     "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
     "updateFailed": "Die Gruppe konnte nicht aktualisiert werden",
-    "saveAsGroupPageFields": "Dieser Filter verwendet Felder, die nur diese Liste lesen kann, und kann daher keine Gerätegruppe sein"
+    "saveAsGroupPageFields": "Dieser Filter verwendet Felder, die nur diese Liste lesen kann, und kann daher keine Gerätegruppe sein",
+    "saveAsGroupPageFilter": "Der eigene Filter dieser Seite „{{name}}“ kann nicht in einer Gruppe gespeichert werden.",
+    "saveAsGroupSearch": "Entfernen Sie den Suchtext, um diesen Filter als Gruppe zu speichern.",
+    "saveAsGroupClass": "Eine Gruppe enthält nur Agent-Geräte. Wechseln Sie die Geräteklasse von „{{name}}“ zu Agent oder Alle, um diesen Filter als Gruppe zu speichern.",
+    "updateGroupPageFilter": "Diese Seite filtert auch nach „{{name}}“. Speichern Sie eine neue Gruppe, oder aktualisieren Sie die Regel der Gruppe auf der Seite „Geräte“."
   },
   "deviceListV2": {
     "label": "Geräte",

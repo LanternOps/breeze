@@ -15,11 +15,12 @@ import type { FilterBarProps, FilterSupports, PresetChip, QuickFilter, SetListFi
 import { useSyncCustomFilterFields } from './customFilterFieldsSync';
 import type { DeviceClassFilter } from './deviceClassFilter';
 import { DeviceGroupFormDialog } from './DeviceGroupFormDialog';
-import { DeviceGroupMenu } from './DeviceGroupMenu';
+import { DeviceGroupMenu, type PageRule } from './DeviceGroupMenu';
 import { groupReference, referencedGroupId } from './deviceGroupMenuData';
 import type { ListFilters } from './deviceListFilters';
 import { FilterPreviewFooter } from './FilterPreviewFooter';
 import { FilterValueEditor, summarizeCondition, type NamedRef } from './FilterValueEditor';
+import { combinePresetFilter } from '../../lib/deviceList/deviceListClient';
 import { EVERY_ORGANIZATION } from '../../lib/deviceList/optionsOrg';
 import { useListOptionsOrgId } from './listOptionsOrg';
 import { activeListStateNotSaved, notSavedLabel } from './listStateNotSaved';
@@ -28,7 +29,7 @@ import { QUICK_ADD_CHIPS } from './QuickAddChips';
 import { useDeviceFilterFields } from './useDeviceFilterFields';
 import { useDeviceGroupMenuState } from './useDeviceGroupMenuState';
 
-export type { QuickFilter };
+export type { PageRule, QuickFilter };
 
 type Group = NamedRef & { type: 'static' | 'dynamic'; deviceCount: number };
 
@@ -43,7 +44,7 @@ export interface DeviceFilterToolbarProps {
   groups?: Group[];
   softwareOptions?: string[];
   onSoftwareSearch?: (q: string) => void;
-  /** The list's device class segment, for Save as group's "not saved" list. */
+  /** The class the list shows. A group holds agent devices only, so a list without them is not saved as one. */
   deviceClass?: DeviceClassFilter;
   /** Fields the list pins or cannot use (an org-pinned list: orgId). */
   hiddenFields?: readonly string[];
@@ -58,6 +59,8 @@ export interface DeviceFilterToolbarProps {
   /** What the list accepts; the same function the list is given. */
   supports?: FilterSupports;
   presetChip?: PresetChip;
+  /** What the page narrows the list by beside `value`: part of the rule a group is saved with, or why there is none. */
+  pageRule?: PageRule | null;
   /** False while the list holds or loads: its rows are not the filter's, so the filter is not saved as a group yet. */
   rowsCurrent?: boolean;
 }
@@ -111,6 +114,7 @@ export function DeviceFilterToolbar({
   listKey,
   supports,
   presetChip,
+  pageRule = null,
   rowsCurrent = true,
 }: DeviceFilterToolbarProps) {
   const { t } = useTranslation('devices');
@@ -141,16 +145,24 @@ export function DeviceFilterToolbar({
   // The filter as a rule of a new group, or why it cannot be one. A list that
   // shows a group by reference starts New group empty: its filter as a rule would
   // be "in that group", a copy of the group that drifts from it.
-  const rule = value && value.conditions.length > 0 && referencedGroupId(value) === null && !usesPageFields ? value : null;
-  const waitForList = rowsCurrent ? undefined : t('deviceGroupMenu.waitForList');
+  // A group can start work on its devices, so it is never wider than the list:
+  // the page's own filter is part of the rule, and what a rule cannot hold
+  // blocks saving, with the first reason that applies (#15696).
+  const notARule = usesPageFields
+    ? t('deviceGroupMenu.saveAsGroupPageFields')
+    : pageRule && pageRule.filter === null
+      ? t('deviceGroupMenu.saveAsGroupPageFilter', { name: pageRule.label })
+      : listFilters.search.trim() !== ''
+        ? t('deviceGroupMenu.saveAsGroupSearch')
+        : deviceClass === 'network' || deviceClass === 'manual'
+          ? t('deviceGroupMenu.saveAsGroupClass', { name: t(/* i18n-dynamic */ `deviceClassSegment.segments.${deviceClass}`) })
+          : undefined;
+  const rule = notARule === undefined && referencedGroupId(value) === null ? combinePresetFilter(pageRule?.filter, value) ?? null : null;
+  const waitForList = rowsCurrent && !unreadable ? undefined : t('deviceGroupMenu.waitForList');
   const openGroupDialog = () =>
     setGroupDialog({
       initialFilter: rule,
-      notSaved: [
-        // The page's own filter is not part of the rule: the group is wider than the list.
-        ...(presetChip ? [presetChip.label] : []),
-        ...activeListStateNotSaved({ listFilters, deviceClass, hash: window.location.hash }).map((key) => notSavedLabel(t, key)),
-      ],
+      notSaved: activeListStateNotSaved({ listFilters, hash: window.location.hash }).map((key) => notSavedLabel(t, key)),
     });
   // The list switches to the new group by reference, the same set every
   // feature that targets the group sees.
@@ -219,9 +231,9 @@ export function DeviceFilterToolbar({
         supports={supports}
         search={{ scope: t('deviceFilterToolbar.searchDevices'), wait: false }}
         groups={{
-          menu: (menu) => <DeviceGroupMenu {...menu} state={groupMenuState} />,
+          menu: (menu) => <DeviceGroupMenu {...menu} pageRule={pageRule} state={groupMenuState} />,
           onSaveAsGroup: canCreateGroup ? openGroupDialog : undefined,
-          ruleBlockedReason: usesPageFields ? t('deviceGroupMenu.saveAsGroupPageFields') : waitForList,
+          ruleBlockedReason: notARule ?? waitForList,
           create: canCreateGroup
             ? { label: t('filterAddDropdown.newGroup'), onSelect: openGroupDialog, unavailable: rule ? waitForList : undefined }
             : undefined,

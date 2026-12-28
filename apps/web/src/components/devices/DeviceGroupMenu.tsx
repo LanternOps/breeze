@@ -32,6 +32,12 @@ import { DeviceGroupMenuConfirm, type GroupMenuConfirmation } from './DeviceGrou
 import { groupReference, sameFilter, type MenuGroup } from './deviceGroupMenuData';
 import { useDeviceGroupMenuState, type DeviceGroupMenuState } from './useDeviceGroupMenuState';
 
+/**
+ * What the page itself narrows its list by, beside the person's filter. `filter`
+ * null: it cannot be a group's rule, so nothing on the list can be saved as one.
+ */
+export type PageRule = { label: string; filter: FilterConditionGroup } | { label: string; filter: null };
+
 export interface DeviceGroupMenuProps {
   /** The list's current filter. */
   value: FilterConditionGroup | null;
@@ -43,8 +49,14 @@ export interface DeviceGroupMenuProps {
   saveAsGroupText?: { label: string; title: string };
   /** What narrows the list and is no part of `value`: Update group says that it is left out. */
   notSaved?: readonly string[];
-  /** Why the list's filter cannot be a group's rule (it uses fields only this list reads). */
+  /** Why the list's filter cannot be a group's rule now (a search is typed, or it uses fields only this list reads). */
   ruleBlockedReason?: string;
+  /**
+   * The page's own filter, which narrows the list beside `value`. Save as group
+   * is offered for it alone too; Update group is not offered, because `value` is
+   * then only a part of what the list shows.
+   */
+  pageRule?: PageRule | null;
   /** The list's filter cannot be read: `value` is null, which is not "no filter". */
   unreadable?: boolean;
   /** Bumped by the toolbar after it saves a group, so the menu re-reads the list. */
@@ -92,7 +104,7 @@ function StandaloneGroupMenu(props: Omit<DeviceGroupMenuProps, 'state'>) {
   return <GroupMenu {...props} state={useDeviceGroupMenuState(props)} />;
 }
 
-function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, notSaved, ruleBlockedReason, state }: DeviceGroupMenuProps & { state: DeviceGroupMenuState }) {
+function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, notSaved, ruleBlockedReason, pageRule = null, state }: DeviceGroupMenuProps & { state: DeviceGroupMenuState }) {
   const { t } = useTranslation('devices');
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   // The group routes' write check (devices.write): create, update, Refresh and
@@ -119,7 +131,7 @@ function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, notSaved, r
     if (open) searchRef.current?.focus();
   }, [open]);
 
-  const hasFilter = value !== null && value.conditions.length > 0;
+  const hasFilter = pageRule !== null || (value !== null && value.conditions.length > 0);
   const editingGroup = editing && value && !activeId ? groups.find((group) => group.id === editing.id) ?? null : null;
   const ruleChanged = editingGroup !== null && !sameFilter(value, editingGroup.filterConditions);
 
@@ -270,7 +282,7 @@ function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, notSaved, r
               <p className="truncate text-sm font-medium">{t('deviceGroupMenu.editingRule', { name: editingGroup.name })}</p>
               {ruleChanged && (
                 <>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{ruleBlockedReason ?? t('deviceGroupMenu.ruleChanged')}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{ruleBlockedReason ?? (pageRule ? t('deviceGroupMenu.updateGroupPageFilter', { name: pageRule.label }) : t('deviceGroupMenu.ruleChanged'))}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {saveAsGroup && !ruleBlockedReason && (
                       <button
@@ -285,7 +297,7 @@ function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, notSaved, r
                         {t('deviceGroupMenu.saveAsNewGroup')}
                       </button>
                     )}
-                    {canWriteGroup(editingGroup) && editing && !ruleBlockedReason && (
+                    {canWriteGroup(editingGroup) && editing && !ruleBlockedReason && !pageRule && (
                       <button
                         type="button"
                         data-testid="device-group-menu-update-group"

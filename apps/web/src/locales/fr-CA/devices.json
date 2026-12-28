@@ -5902,9 +5902,7 @@
     "listShowsGroup": "La liste affiche un groupe. Pour créer un nouveau groupe à partir de celui-ci, modifiez d’abord la règle du groupe.",
     "waitForList": "Attendez que la liste affiche ce filtre, puis enregistrez-le dans un groupe.",
     "notSaved": {
-      "search": "Texte de recherche",
       "vpn": "Filtre VPN",
-      "deviceClass": "Classe d’appareil",
       "sort": "Ordre de tri",
       "columns": "Choix des colonnes",
       "pageSize": "Taille de la page"
@@ -5928,7 +5926,11 @@
     "updateConfirm": "Mettre à jour le groupe",
     "updated": "La règle du groupe « {{name}} » a été mise à jour",
     "updateFailed": "Impossible de mettre à jour le groupe",
-    "saveAsGroupPageFields": "Ce filtre utilise des champs que seule cette liste peut lire; il ne peut donc pas devenir un groupe d’appareils"
+    "saveAsGroupPageFields": "Ce filtre utilise des champs que seule cette liste peut lire; il ne peut donc pas devenir un groupe d’appareils",
+    "saveAsGroupPageFilter": "Le filtre propre à cette page « {{name}} » ne peut pas être enregistré dans un groupe.",
+    "saveAsGroupSearch": "Retirez le texte de recherche pour enregistrer ce filtre en tant que groupe.",
+    "saveAsGroupClass": "Un groupe ne contient que des appareils avec agent. Passez la classe d’appareil de « {{name}} » à Agent ou Tous pour enregistrer ce filtre en tant que groupe.",
+    "updateGroupPageFilter": "Cette page filtre aussi par « {{name}} ». Enregistrez un nouveau groupe ou mettez à jour la règle du groupe sur la page Appareils."
   },
   "deviceListV2": {
     "label": "Appareils",

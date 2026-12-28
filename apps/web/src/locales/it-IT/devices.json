@@ -5902,9 +5902,7 @@
     "listShowsGroup": "L’elenco mostra un gruppo. Per creare un nuovo gruppo a partire da questo, modifica prima la regola del gruppo.",
     "waitForList": "Attendi che l'elenco mostri questo filtro, poi salvalo in un gruppo.",
     "notSaved": {
-      "search": "Testo di ricerca",
       "vpn": "Filtro VPN",
-      "deviceClass": "Classe di dispositivo",
       "sort": "Criterio di ordinamento",
       "columns": "Selezione delle colonne",
       "pageSize": "Dimensione della pagina"
@@ -5928,7 +5926,11 @@
     "updateConfirm": "Aggiorna gruppo",
     "updated": "La regola del gruppo «{{name}}» è stata aggiornata",
     "updateFailed": "Impossibile aggiornare il gruppo",
-    "saveAsGroupPageFields": "Questo filtro usa campi che solo questo elenco può leggere, quindi non può diventare un gruppo di dispositivi"
+    "saveAsGroupPageFields": "Questo filtro usa campi che solo questo elenco può leggere, quindi non può diventare un gruppo di dispositivi",
+    "saveAsGroupPageFilter": "Il filtro proprio di questa pagina «{{name}}» non può essere salvato in un gruppo.",
+    "saveAsGroupSearch": "Rimuovi il testo di ricerca per salvare questo filtro come gruppo.",
+    "saveAsGroupClass": "Un gruppo contiene solo dispositivi con agente. Cambia la classe di dispositivo da «{{name}}» ad Agente o Tutti per salvare questo filtro come gruppo.",
+    "updateGroupPageFilter": "Questa pagina filtra anche per «{{name}}». Salva un nuovo gruppo oppure aggiorna la regola del gruppo nella pagina Dispositivi."
   },
   "deviceListV2": {
     "label": "Dispositivi",
