@@ -4,6 +4,10 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { usePermissions } from '../../lib/permissions';
+import { entityHref } from '../shared/EntityLink';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { flagCondition } from '../tickets/ticketsPageHash';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { PARTNER_WIDE, type MigrationWindow } from './ticketImportApi';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -19,8 +23,20 @@ import { ImportReadFailed, Panel, OrgName, buttonDanger, buttonSecondary, import
  * (step 8) reuses the summary table and the close button.
  */
 
+/**
+ * The organization's imported tickets, in every status. They can be of other
+ * windows as well: the list has no filter for one window, so the link stands
+ * beside the counts and not on them.
+ */
+const importedTicketsHref = (orgId: string): string => {
+  const filters = encodeListFilter({ operator: 'AND', conditions: [flagCondition('imported')] });
+  return entityHref('org', orgId, `tickets&tickets.status=all&tickets.filters=${encodeURIComponent(filters)}`);
+};
+
 export function WindowSummaryTable({ win, nameOfOrg }: { win: MigrationWindow; nameOfOrg: (orgId: string) => string }) {
   const { t } = useTranslation('ticketImport');
+  const { can } = usePermissions();
+  const mayReadTickets = can('tickets', 'read');
   return (
     <table className="w-full text-sm" data-testid={`ticket-import-window-summary-${win.id}`}>
       <thead className="text-left text-xs text-muted-foreground">
@@ -34,7 +50,19 @@ export function WindowSummaryTable({ win, nameOfOrg }: { win: MigrationWindow; n
       <tbody>
         {win.counts.orgs.map((o) => (
           <tr key={o.orgId} className="border-t">
-            <td className="py-1 pr-2"><OrgName orgId={o.orgId} nameOf={nameOfOrg} /></td>
+            <td className="py-1 pr-2">
+              <OrgName orgId={o.orgId} nameOf={nameOfOrg} />
+              {mayReadTickets && o.ticketsImported > 0 && nameOfOrg(o.orgId) !== o.orgId && (
+                <a
+                  href={importedTicketsHref(o.orgId)}
+                  aria-label={t('windows.importedTicketsOf', { org: nameOfOrg(o.orgId) })}
+                  className="block w-fit text-xs text-primary-ink hover:underline"
+                  data-testid={`ticket-import-window-org-tickets-${o.orgId}`}
+                >
+                  {t('windows.importedTickets')}
+                </a>
+              )}
+            </td>
             <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(o.ticketsImported)}</td>
             <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(o.commentsImported)}</td>
             <td className="py-1 text-right tabular-nums">{formatNumber(o.attachmentsImported)}</td>

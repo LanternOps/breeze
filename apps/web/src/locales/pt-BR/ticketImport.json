@@ -430,6 +430,8 @@
     "countsLine": "{{tickets}} chamados, {{comments}} comentários, {{attachments}} arquivos",
     "showOrgs": "Por organização",
     "hideOrgs": "Ocultar",
+    "importedTickets": "Chamados importados",
+    "importedTicketsOf": "Chamados importados de {{org}}",
     "org": "Organização",
     "tickets": "Chamados",
     "comments": "Comentários",

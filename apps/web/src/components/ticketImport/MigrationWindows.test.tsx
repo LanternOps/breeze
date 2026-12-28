@@ -4,16 +4,19 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { fetchMock, toastMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), toastMock: vi.fn() }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+const refused = vi.hoisted(() => new Set<string>());
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !refused.has(`${r}:${a}`) }) }));
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 
 import { writeLocalePreference } from '../../lib/appearance';
 import MigrationWindowList from './MigrationWindows';
 import CloseStep from './CloseStep';
+import OrgTicketsTab from '../organizations/record/OrgTicketsTab';
 import { ORG_A, WINDOW_ID, json, migrationWindow, sourceDetail } from './testFixtures';
 
 const nameOfOrg = (id: string) => (id === ORG_A ? 'Acme' : id);
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); refused.clear(); });
 
 describe('MigrationWindowList (#8313 W6)', () => {
   it('lists every window with its counts and closes an open one after confirmation', async () => {
@@ -97,5 +100,32 @@ describe('MigrationWindowList — organizations and numbers', () => {
     } finally {
       writeLocalePreference('en');
     }
+  });
+
+  it('the imported tickets of an organization open from its row, in every status', async () => {
+    show();
+    const href = screen.getByRole('link', { name: 'Imported tickets of Acme' }).getAttribute('href')!;
+    expect(href.split('#')[0]).toBe(`/organizations/${ORG_A}`);
+    // What the page behind the link then asks the server for.
+    window.history.replaceState(null, '', href);
+    fetchMock.mockResolvedValue(json(200, { data: [] }));
+    const orgFetch = vi.fn(async (_path: string) => json(200, { data: [], pagination: { total: 0 } }));
+    render(<OrgTicketsTab orgId={ORG_A} orgFetch={orgFetch as never} />);
+    await waitFor(() => expect(orgFetch).toHaveBeenCalled());
+    const query = new URLSearchParams(orgFetch.mock.calls[0]![0].split('?')[1]);
+    expect(query.get('imported')).toBe('true');
+    expect(query.has('statusGroup')).toBe(false);
+    expect(query.has('status')).toBe(false);
+  });
+
+  it('an organization with no imported ticket has no such link', () => {
+    show(counts(ORG_A, 0));
+    expect(screen.queryByRole('link', { name: /Imported tickets/ })).toBeNull();
+  });
+
+  it('without the right to read tickets there is no link to them', () => {
+    refused.add('tickets:read');
+    show();
+    expect(screen.queryByRole('link', { name: /Imported tickets/ })).toBeNull();
   });
 });
