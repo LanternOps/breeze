@@ -18,7 +18,6 @@ components/c2c/C2CConnectionWizard.tsx
 components/cisHardening/CisBaselineForm.tsx
 components/devices/DeviceEdrPanel.tsx
 components/devices/DeviceSoftwareInventory.tsx
-components/devices/DeviceVulnerabilitiesTab.tsx
 components/devices/RmmCustomFieldImport.tsx
 components/discovery/NetworkTopologyMap.tsx
 components/fleet/FleetOrchestrationPage.tsx
