@@ -1,6 +1,7 @@
 import { AlertTriangle, Target } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import { EntityLink } from "../shared/EntityLink";
 import { AssignmentFilterBadges } from "./AssignmentRoleOsFilters";
 import ReachCount from "./appliesTo/ReachCount";
 import type { ConfigPolicyReach } from "./appliesTo/appliesToApi";
@@ -53,7 +54,7 @@ export default function AppliesToStrip({ summary, status, onEdit, reach = null }
             className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-0.5 text-sm"
           >
             <span data-testid="config-policy-applies-to-target-name" className="font-medium text-foreground">
-              {target.text}
+              {target.link ? <EntityLink {...target.link} name={target.text} /> : target.text}
             </span>
             {hasFilters(target.roleFilter, target.osFilter) && (
               <AssignmentFilterBadges roleFilter={target.roleFilter} osFilter={target.osFilter} />

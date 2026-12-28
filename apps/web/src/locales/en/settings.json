@@ -1694,6 +1694,7 @@
     "saveNow": "Save this enrollment key now. It will not be shown again.",
     "copied": "Copied",
     "copyKey": "Copy key",
+    "copyFailed": "The key was not copied. Select it above and copy it by hand before you dismiss this message: it is shown only once.",
     "dismiss": "Dismiss",
     "hideExpired": "Hide expired",
     "deleteExpired": "Delete expired",
@@ -1705,7 +1706,9 @@
     "usage": "Usage",
     "expires": "Expires",
     "empty": "No enrollment keys found. Create one to get started.",
+    "emptyExpiredHidden": "No valid enrollment keys. Expired keys are hidden.",
     "copyShortCode": "Copy short code",
+    "shortCodeCopyFailed": "The short code was not copied. Select it in the list and copy it by hand.",
     "never": "Never",
     "downloadInstaller": "Download pre-configured installer",
     "downloading": "Downloading...",
@@ -1731,7 +1734,9 @@
     "createASite": "Create a site",
     "maxUsage": "Max Usage (optional)",
     "defaultDeviceLimit": "{{count}} (org default)",
+    "defaultDeviceLimitUnread": "Default of the organization, or 1 device",
     "expiresAtHelp": "Leave blank for {{duration}} (org default).",
+    "expiresAtHelpUnread": "Leave blank for the default of the organization, or of this server if it has none.",
     "usageFromDefault": "default",
     "usageFromDefaultTitle": "Device limit came from the organization default.",
     "maxUsageHelp": "Maximum number of agents that can enroll with this key.",
@@ -1740,7 +1745,6 @@
     "deleteTitle": "Delete Enrollment Key",
     "deleteConfirm": "Are you sure you want to delete <name>{{name}}</name>? This action cannot be undone.",
     "deleteWarning": "Agents will no longer be able to enroll using this key.",
-    "deleting": "Deleting...",
     "deleteKey": "Delete Key",
     "rotateTitle": "Rotate Enrollment Key",
     "rotateConfirm": "Rotate \"{{name}}\" now? Devices that are already enrolled are not affected. For everything else:",
@@ -2772,7 +2776,7 @@
     "user": "User",
     "role": "Role",
     "permissions": "Permissions",
-    "lastActive": "Last Active",
+    "lastLogin": "Last login",
     "decision": "Decision",
     "reason": "Reason",
     "more": "more",
@@ -2802,6 +2806,8 @@
     "completeWithRevocations_one": "This will complete the review and revoke access for {{count}} user. Continue?",
     "completeWithRevocations_other": "This will complete the review and revoke access for {{count}} users. Continue?",
     "completeConfirm": "This will complete the review. Continue?",
+    "completeLosesReasons": "A reason that you typed is not saved and will be lost.",
+    "completeTitle": "Complete {{name}}?",
     "selectUser": "Select {{name}}",
     "completeWithRevocations": "This will complete the review and revoke access for {{count}} user(s). Continue?",
     "failedToFetchAccessReviews": "Failed to fetch access reviews",
@@ -5618,8 +5624,7 @@
     "expiration": "Expiration",
     "neverExpires": "Never expires",
     "rateLimitRequestsPerHour": "Rate Limit (requests per hour)",
-    "leaveEmptyForDefault": "Leave empty for default",
-    "optionalLeaveEmptyToUseTheDefaultRateLimit": "Optional. Leave empty to use the default rate limit.",
+    "rateLimitHint": "Optional. Left empty, the key may make {{limit}} requests an hour.",
     "scopes": "Scopes",
     "selectAll": "Select all",
     "clearAll": "Clear all",
@@ -5965,7 +5970,7 @@
   },
   "changePasswordForm": {
     "currentPasswordIsRequired": "Current password is required",
-    "passwordMustBeAtLeast8Characters": "Password must be at least 8 characters",
+    "passwordRule": "Use 8 to 128 characters, with a lowercase letter, an uppercase letter and a number.",
     "confirmYourNewPassword": "Confirm your new password",
     "passwordsDoNotMatch": "Passwords do not match",
     "newPasswordMustBeDifferentFromCurrentPassword": "New password must be different from current password",
@@ -5976,7 +5981,7 @@
     "strong": "Strong",
     "enterAPassword": "Enter a password",
     "changePassword": "Change password",
-    "updateYourPasswordToKeepYourAccountSecure": "Update your password to keep your account secure.",
+    "signsYouOut": "Changing your password signs you out everywhere, here too, and closes your live remote sessions.",
     "currentPassword": "Current password",
     "enterYourCurrentPassword": "Enter your current password",
     "newPassword": "New password",
@@ -6012,10 +6017,11 @@
     "loadingConnectedApps": "Loading connected apps…",
     "redirectingToSignIn": "Redirecting to sign in…",
     "noConnectedAppsYet": "No connected apps yet",
-    "whenSomeoneAuthorizesAnMCPClientClaudeAiChatGPTCursorAga": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) against your tenant, it will appear here so you can revoke access at any time.",
+    "emptyHint": "When someone authorizes an MCP client (Claude.ai, ChatGPT, Cursor, …) to access your partner's data, it will appear here so you can revoke access at any time.",
     "app": "App",
     "registered": "Registered",
     "lastUsed": "Last used",
+    "never": "Never",
     "actions": "Actions",
     "requestFailed": "Request failed ({{status}})",
     "notEnabledTitle": "Connected apps are not enabled on this server",
@@ -6166,11 +6172,12 @@
     "name": "Name",
     "yourName": "Your name",
     "email": "Email",
-    "emailCannotBeChangedContactSupportForAssistance": "Email cannot be changed. Contact support for assistance.",
+    "emailCannotBeChangedHere": "Your email address cannot be changed on this page.",
     "passkeys": "Passkeys",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Manage passkeys that can be used as multi-factor authentication for your account.",
     "loadingPasskeys": "Loading passkeys...",
     "lastUsedAt": "Last used: {{date}}",
+    "neverUsed": "Never used",
     "rename": "Rename",
     "noPasskeysAreRegisteredForThisAccount": "No passkeys are registered for this account.",
     "addPasskey": "Add passkey",
@@ -6184,7 +6191,7 @@
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
-    "passwordChangedSuccessfully": "Password changed successfully",
+    "passwordChanged": "Password changed. You are signed out everywhere, here too. Sign in with the new password.",
     "multiFactorAuthenticationEnabledSuccessfully": "Multi-factor authentication enabled successfully",
     "multiFactorAuthenticationDisabled": "Multi-factor authentication disabled",
     "newRecoveryCodesGenerated": "New recovery codes generated",
@@ -6360,6 +6367,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Loading roles...",
+    "accessDenied": "You don't have permission to manage roles.",
     "tryAgain": "Try again",
     "roles": "Roles",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Manage user roles and permissions. System roles cannot be modified.",
@@ -6375,6 +6383,8 @@
     "failedToCreateRole": "Failed to create role",
     "failedToUpdateRole": "Failed to update role",
     "failedToCloneRole": "Failed to clone role",
+    "cannotCloneWildcard": "\"{{name}}\" cannot be cloned: it holds permissions for everything (*), and a custom role lists each permission. Create a new role instead.",
+    "cannotCloneNotHeld": "You cannot clone \"{{name}}\": it has permissions that you do not have ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Role cloned, but applying the edited permissions failed. Edit the new role to retry.",
     "failedToDeleteRole": "Failed to delete role",
     "anErrorOccurred": "An error occurred",
@@ -8174,7 +8184,7 @@
       "invite": "Invite user",
       "resendInvite": "Resend invite",
       "manageMobileDevices": "Manage this user's mobile devices",
-      "devices": "Devices",
+      "mobileDevices": "Mobile devices",
       "resetMfa": "Reset MFA"
     },
     "searchLabel": "Search users",
@@ -8184,6 +8194,12 @@
       "all": "All sites",
       "count_one": "{{count}} site",
       "count_other": "{{count}} sites"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organization",
+      "count_other": "{{count}} organizations",
+      "unnamed_one": "{{count}} that is not in your list",
+      "unnamed_other": "{{count}} that are not in your list"
     },
     "columns": {
       "siteAccess": "Site access",
@@ -8195,8 +8211,7 @@
     "status": {
       "active": "Active",
       "invited": "Invited",
-      "suspended": "Suspended",
-      "pending": "Pending"
+      "disabled": "Disabled"
     },
     "mfaStatus": {
       "enrolled": "Enrolled",
@@ -8221,9 +8236,7 @@
     "never": "Never",
     "actions": {
       "tryAgain": "Try again",
-      "saveChanges": "Save changes",
-      "removing": "Removing...",
-      "resetting": "Resetting..."
+      "saveChanges": "Save changes"
     },
     "errors": {
       "fetchUsers": "Failed to fetch users",
@@ -8251,8 +8264,7 @@
     },
     "remove": {
       "title": "Remove User",
-      "messagePrefix": "Are you sure you want to remove",
-      "messageSuffix": " They will lose access immediately."
+      "message": "Remove {{name}} ({{email}})? They lose access immediately."
     },
     "toasts": {
       "noInviteLink": "{{email}} was not sent an invitation: no invite link could be created. Resend the invite later.",
@@ -8269,8 +8281,7 @@
     },
     "resetMfa": {
       "title": "Reset MFA?",
-      "messagePrefix": "This removes the second factor for",
-      "messageSuffix": " They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
+      "message": "This removes the second factor for {{name}} ({{email}}). They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
       "confirm": "Reset MFA"
     }
   },
@@ -8338,6 +8349,8 @@
     "title": "Variables",
     "description": "Define a value once — a vendor site token, an internal repo URL — and reference it from scripts instead of hardcoding it per customer.",
     "loading": "Loading variables…",
+    "valueUnreadable": "The stored value cannot be read. Enter it again.",
+    "replacedByOwn": "Not used for {{organization}}, which has its own value.",
     "actions": {
       "add": "New variable",
       "save": "Save",
@@ -8362,13 +8375,14 @@
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "Available to every customer you manage.",
-      "thisOrg": "This organization"
+      "thisOrg": "This organization",
+      "oneOrg": "One organization"
     },
     "issues": {
       "key": "Enter a key of lowercase letters, digits and underscores, starting with a letter.",
       "value": "Enter a value.",
       "unsecret": "Enter a replacement value to stop treating this variable as a secret.",
-      "org": "Select an organization before creating an organization-scoped variable."
+      "org": "Choose the organization the variable is for."
     },
     "empty": {
       "title": "No variables yet",
@@ -8389,6 +8403,7 @@
     },
     "toasts": {
       "saved": "Variable saved",
+      "savedForOrg": "Variable saved for {{organization}}. Select that organization to see it in the list.",
       "saveFailed": "Could not save the variable",
       "deleted": "Variable deleted",
       "deleteFailed": "Could not delete the variable"

@@ -1694,6 +1694,7 @@
     "saveNow": "Bu kayıt anahtarını şimdi kaydedin. Bir daha gösterilmeyecek.",
     "copied": "Kopyalandı",
     "copyKey": "Anahtarı kopyala",
+    "copyFailed": "Anahtar kopyalanmadı. Bu iletiyi kapatmadan önce yukarıdan seçip elle kopyalayın: yalnızca bir kez gösterilir.",
     "dismiss": "Kapat",
     "hideExpired": "Süresi dolmuşları gizle",
     "deleteExpired": "Silinme süresi doldu",
@@ -1705,7 +1706,9 @@
     "usage": "Kullanım",
     "expires": "Süresi doluyor",
     "empty": "Kayıt anahtarı bulunamadı. Başlamak için bir tane oluşturun.",
+    "emptyExpiredHidden": "Geçerli kayıt anahtarı yok. Süresi dolmuş anahtarlar gizli.",
     "copyShortCode": "Kısa kodu kopyala",
+    "shortCodeCopyFailed": "Kısa kod kopyalanmadı. Listeden seçip elle kopyalayın.",
     "never": "Hiçbir zaman",
     "downloadInstaller": "Önceden yapılandırılmış yükleyiciyi indirin",
     "downloading": "İndiriliyor...",
@@ -1731,7 +1734,9 @@
     "createASite": "Bir site oluşturun",
     "maxUsage": "Maksimum Kullanım (isteğe bağlı)",
     "defaultDeviceLimit": "{{count}} (kuruluş varsayılanı)",
+    "defaultDeviceLimitUnread": "Kuruluşun varsayılanı veya 1 cihaz",
     "expiresAtHelp": "{{duration}} için boş bırakın (kuruluş varsayılanı).",
+    "expiresAtHelpUnread": "Kuruluşun varsayılanı, yoksa bu sunucunun varsayılanı için boş bırakın.",
     "usageFromDefault": "varsayılan",
     "usageFromDefaultTitle": "Cihaz sınırı kuruluş varsayılanından geldi.",
     "maxUsageHelp": "Bu anahtarla kaydolabilecek maksimum temsilci sayısı.",
@@ -1740,7 +1745,6 @@
     "deleteTitle": "Kayıt Anahtarını Sil",
     "deleteConfirm": "<name>{{name}}</name> silmek istediğinizden emin misiniz? Bu eylem geri alınamaz.",
     "deleteWarning": "Temsilciler artık bu anahtarı kullanarak kayıt olamayacak.",
-    "deleting": "Siliniyor...",
     "deleteKey": "Anahtarı Sil",
     "rotateTitle": "Kayıt Anahtarını Döndür",
     "rotateConfirm": "\"{{name}}\" şimdi döndürülsün mü? Zaten kayıtlı cihazlar etkilenmez. Diğer her şey için:",
@@ -2772,7 +2776,7 @@
     "user": "Kullanıcı",
     "role": "Rol",
     "permissions": "İzinler",
-    "lastActive": "Son Aktif",
+    "lastLogin": "Son giriş",
     "decision": "Karar",
     "reason": "Sebep",
     "more": "daha fazla",
@@ -2802,6 +2806,8 @@
     "completeWithRevocations_one": "Bu, incelemeyi tamamlayacak ve {{count}} kullanıcısının erişimini iptal edecektir. Devam etmek?",
     "completeWithRevocations_other": "Bu, incelemeyi tamamlayacak ve {{count}} kullanıcıların erişimini iptal edecektir. Devam etmek?",
     "completeConfirm": "Bu, incelemeyi tamamlayacaktır. Devam etmek?",
+    "completeLosesReasons": "Yazdığınız bir gerekçe kaydedilmedi ve kaybolacak.",
+    "completeTitle": "{{name}} tamamlansın mı?",
     "selectUser": "{{name}} seçeneğini seçin",
     "completeWithRevocations": "Bu, incelemeyi tamamlayacak ve {{count}} kullanıcısının/kullanıcılarının erişimini iptal edecektir. Devam etmek?",
     "failedToFetchAccessReviews": "Erişim incelemeleri getirilemedi",
@@ -5618,8 +5624,7 @@
     "expiration": "Son kullanma tarihi",
     "neverExpires": "Süresi asla dolmaz",
     "rateLimitRequestsPerHour": "Fiyat Sınırı (saat başına istek)",
-    "leaveEmptyForDefault": "Varsayılan olarak boş bırakın",
-    "optionalLeaveEmptyToUseTheDefaultRateLimit": "İsteğe bağlı. Varsayılan hız sınırını kullanmak için boş bırakın.",
+    "rateLimitHint": "İsteğe bağlı. Boş bırakılırsa anahtar saatte {{limit}} istek yapabilir.",
     "scopes": "Kapsamlar",
     "selectAll": "Tümünü seç",
     "clearAll": "Tümünü temizle",
@@ -5965,7 +5970,7 @@
   },
   "changePasswordForm": {
     "currentPasswordIsRequired": "Geçerli şifre gerekli",
-    "passwordMustBeAtLeast8Characters": "Şifre en az 8 karakterden oluşmalıdır",
+    "passwordRule": "8 ile 128 karakter arasında, bir küçük harf, bir büyük harf ve bir rakam kullanın.",
     "confirmYourNewPassword": "Yeni şifrenizi onaylayın",
     "passwordsDoNotMatch": "Şifreler eşleşmiyor",
     "newPasswordMustBeDifferentFromCurrentPassword": "Yeni şifre mevcut şifreden farklı olmalıdır",
@@ -5976,7 +5981,7 @@
     "strong": "Güçlü",
     "enterAPassword": "Bir şifre girin",
     "changePassword": "Şifreyi değiştir",
-    "updateYourPasswordToKeepYourAccountSecure": "Hesabınızı güvende tutmak için şifrenizi güncelleyin.",
+    "signsYouOut": "Parolanızı değiştirdiğinizde burası dahil her yerde oturumunuz kapanır ve etkin uzak oturumlarınız sonlandırılır.",
     "currentPassword": "Mevcut şifre",
     "enterYourCurrentPassword": "Mevcut şifrenizi girin",
     "newPassword": "Yeni şifre",
@@ -6012,10 +6017,11 @@
     "loadingConnectedApps": "Bağlı uygulamalar yükleniyor…",
     "redirectingToSignIn": "Oturum açmaya yönlendiriliyorsunuz…",
     "noConnectedAppsYet": "Henüz bağlı uygulama yok",
-    "whenSomeoneAuthorizesAnMCPClientClaudeAiChatGPTCursorAga": "Birisi kiracınıza karşı bir MCP istemcisine (Claude.ai, ChatGPT, Cursor, …) yetki verdiğinde, burada görünecektir, böylece erişimi istediğiniz zaman iptal edebilirsiniz.",
+    "emptyHint": "Birisi bir MCP istemcisine (Claude.ai, ChatGPT, Cursor, …) iş ortağınızın verilerine erişim yetkisi verdiğinde burada görünür; erişimi istediğiniz zaman iptal edebilirsiniz.",
     "app": "Uygulama",
     "registered": "Kayıtlı",
     "lastUsed": "Son kullanılan",
+    "never": "Hiçbir zaman",
     "actions": "Eylemler",
     "requestFailed": "İstek başarısız oldu ({{status}})",
     "notEnabledTitle": "Bağlı uygulamalar bu sunucuda etkin değil",
@@ -6168,11 +6174,12 @@
     "name": "İsim",
     "yourName": "Adınız",
     "email": "E-posta",
-    "emailCannotBeChangedContactSupportForAssistance": "E-posta değiştirilemez. Yardım için desteğe başvurun.",
+    "emailCannotBeChangedHere": "E-posta adresiniz bu sayfada değiştirilemez.",
     "passkeys": "Geçiş Anahtarları",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Hesabınız için çok faktörlü kimlik doğrulama olarak kullanılabilecek şifre anahtarlarını yönetin.",
     "loadingPasskeys": "Şifre anahtarları yükleniyor...",
     "lastUsedAt": "Son kullanım: {{date}}",
+    "neverUsed": "Hiç kullanılmadı",
     "rename": "Yeniden adlandır",
     "noPasskeysAreRegisteredForThisAccount": "Bu hesap için kayıtlı şifre anahtarı yok.",
     "addPasskey": "Şifre ekle",
@@ -6186,7 +6193,7 @@
     "failedToLoadProfileData": "Profil verileri yüklenemedi",
     "profileUpdatedSuccessfully": "Profil başarıyla güncellendi",
     "avatarSavedButNameUpdateFailed": "Profil fotoğrafı değişikliği kaydedildi ancak adınız güncellenemedi: {{error}}",
-    "passwordChangedSuccessfully": "Şifre başarıyla değiştirildi",
+    "passwordChanged": "Parola değiştirildi. Burası dahil her yerde oturumunuz kapatıldı. Yeni parolayla oturum açın.",
     "multiFactorAuthenticationEnabledSuccessfully": "Çok faktörlü kimlik doğrulama başarıyla etkinleştirildi",
     "multiFactorAuthenticationDisabled": "Çok faktörlü kimlik doğrulama devre dışı",
     "newRecoveryCodesGenerated": "Yeni kurtarma kodları oluşturuldu",
@@ -6360,6 +6367,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Roller yükleniyor...",
+    "accessDenied": "Rolleri yönetme izniniz yok.",
     "tryAgain": "Tekrar deneyin",
     "roles": "Roller",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Kullanıcı rollerini ve izinlerini yönetin. Sistem rolleri değiştirilemez.",
@@ -6375,6 +6383,8 @@
     "failedToCreateRole": "Rol oluşturulamadı",
     "failedToUpdateRole": "Rol güncellenemedi",
     "failedToCloneRole": "Rol kopyalanamadı",
+    "cannotCloneWildcard": "\"{{name}}\" kopyalanamaz: her şey için izinleri (*) var, özel bir rol ise izinleri tek tek listeler. Bunun yerine yeni bir rol oluşturun.",
+    "cannotCloneNotHeld": "\"{{name}}\" rolünü kopyalayamazsınız: sizde olmayan izinler içeriyor ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rol kopyalandı, ancak düzenlenen izinlerin uygulanması başarısız oldu. Yeniden denemek için yeni rolü düzenleyin.",
     "failedToDeleteRole": "Rol silinemedi",
     "anErrorOccurred": "Bir hata oluştu",
@@ -8179,7 +8189,7 @@
       "invite": "Kullanıcıyı davet et",
       "resendInvite": "Daveti yeniden gönder",
       "manageMobileDevices": "Bu kullanıcının mobil cihazlarını yönetin",
-      "devices": "Cihazlar",
+      "mobileDevices": "Mobil cihazlar",
       "resetMfa": "MFA'yı sıfırla"
     },
     "searchLabel": "Kullanıcıları arayın",
@@ -8189,6 +8199,12 @@
       "all": "Tüm siteler",
       "count_one": "{{count}} site",
       "count_other": "{{count}} site"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} kuruluş",
+      "count_other": "{{count}} kuruluş",
+      "unnamed_one": "listenizde olmayan {{count}}",
+      "unnamed_other": "listenizde olmayan {{count}}"
     },
     "columns": {
       "siteAccess": "Site erişimi",
@@ -8207,8 +8223,7 @@
     "status": {
       "active": "Aktif",
       "invited": "Davet edildi",
-      "suspended": "Askıya alındı",
-      "pending": "Beklemede"
+      "disabled": "Devre dışı"
     },
     "empty": "Aramanızla eşleşen kullanıcı yok.",
     "partnerTitle": "İş ortağı personeli",
@@ -8226,9 +8241,7 @@
     "never": "Hiçbir zaman",
     "actions": {
       "tryAgain": "Tekrar deneyin",
-      "saveChanges": "Değişiklikleri kaydet",
-      "removing": "Kaldırılıyor...",
-      "resetting": "Sıfırlanıyor..."
+      "saveChanges": "Değişiklikleri kaydet"
     },
     "errors": {
       "fetchUsers": "Kullanıcılar getirilemedi",
@@ -8256,8 +8269,7 @@
     },
     "remove": {
       "title": "Kullanıcıyı Kaldır",
-      "messagePrefix": "Kaldırmak istediğinizden emin misiniz?",
-      "messageSuffix": "Erişimi hemen kaybedecekler."
+      "message": "{{name}} ({{email}}) kaldırılsın mı? Erişimini hemen kaybeder."
     },
     "toasts": {
       "noInviteLink": "{{email}} adresine davet gönderilmedi: davet bağlantısı oluşturulamadı. Daveti daha sonra yeniden gönderin.",
@@ -8274,8 +8286,7 @@
     },
     "resetMfa": {
       "title": "MFA sıfırlansın mı?",
-      "messagePrefix": "Bu, ikinci faktörü ortadan kaldırır.",
-      "messageSuffix": "Yalnızca parolalarıyla oturum açacaklar, MFA'yı yeniden kurmaları istenecek ve tüm etkin oturumların oturumları kapatılacak.",
+      "message": "Bu, {{name}} ({{email}}) için ikinci faktörü kaldırır. Yalnızca parolasıyla oturum açar, MFA'yı yeniden kurması istenir ve etkin oturumları kapatılır.",
       "confirm": "MFA'yı sıfırla"
     }
   },
@@ -8343,6 +8354,8 @@
     "title": "Değişkenler",
     "description": "Bir satıcı site belirteci, dahili bir depo URL'si gibi bir değeri bir kez tanımlayın ve bunu müşteri başına sabit kodlamak yerine komut dosyalarından referans alın.",
     "loading": "Değişkenler yükleniyor…",
+    "valueUnreadable": "Kayıtlı değer okunamıyor. Yeniden girin.",
+    "replacedByOwn": "{{organization}} için kullanılmaz; kendi değeri var.",
     "actions": {
       "add": "Yeni değişken",
       "save": "Kaydet",
@@ -8367,13 +8380,14 @@
       "scopeLegend": "Şunlar için geçerlidir:",
       "allOrgs": "Tüm kuruluşlar",
       "allOrgsHint": "Yönettiğiniz her müşteriye açıktır.",
-      "thisOrg": "Bu kuruluş"
+      "thisOrg": "Bu kuruluş",
+      "oneOrg": "Tek bir kuruluş"
     },
     "issues": {
       "key": "Bir harfle başlayan, küçük harflerden, rakamlardan ve alt çizgilerden oluşan bir anahtar girin.",
       "value": "Bir değer girin.",
       "unsecret": "Bu değişkenin gizli dizi olarak değerlendirilmesini durdurmak için bir değiştirme değeri girin.",
-      "org": "Kuruluş kapsamındaki bir değişken oluşturmadan önce bir kuruluş seçin."
+      "org": "Değişkenin hangi kuruluş için olduğunu seçin."
     },
     "empty": {
       "title": "Henüz değişken yok",
@@ -8394,6 +8408,7 @@
     },
     "toasts": {
       "saved": "Değişken kaydedildi",
+      "savedForOrg": "Değişken {{organization}} için kaydedildi. Listede görmek için o kuruluşu seçin.",
       "saveFailed": "Değişken kaydedilemedi",
       "deleted": "Değişken silindi",
       "deleteFailed": "Değişken silinemedi"

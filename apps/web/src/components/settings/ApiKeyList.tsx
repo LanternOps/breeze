@@ -1,6 +1,7 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { formatDate } from '@/lib/dateTimeFormat';
 import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
 import { FilterSelect } from '../shared/FilterSelect';
 import { EntityLink } from '../shared/EntityLink';
@@ -69,7 +70,7 @@ const statusStyles: Record<ApiKeyStatus, string> = {
   expired: STATUS_CHIP.warning
 };
 
-const statusLabelKeys: Record<ApiKeyStatus, string> = {
+export const apiKeyStatusLabelKeys: Record<ApiKeyStatus, string> = {
   active: 'apiKeyList.active',
   revoked: 'apiKeyList.revoked',
   expired: 'apiKeyList.expired'
@@ -107,11 +108,7 @@ export default function ApiKeyList({
   // Ensure apiKeys is always an array
   const safeApiKeys = Array.isArray(apiKeys) ? apiKeys : [];
 
-  const formatDate = (value: string | null) => {
-    if (!value) return t('apiKeysPage.never');
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
-  };
+  const dateOrNever = (value: string | null) => (value ? formatDate(value) : t('apiKeysPage.never'));
 
   const formatKeyPrefix = (prefix: string) => {
     return `${prefix}...`;
@@ -149,8 +146,8 @@ export default function ApiKeyList({
             className="w-full sm:w-40"
           >
             <option value="all">{t('apiKeyList.allStatuses')}</option>
-            {(Object.keys(statusLabelKeys) as ApiKeyStatus[]).map(option => (
-              <option key={option} value={option}>{t(/* i18n-dynamic */ statusLabelKeys[option])}</option>
+            {(Object.keys(apiKeyStatusLabelKeys) as ApiKeyStatus[]).map(option => (
+              <option key={option} value={option}>{t(/* i18n-dynamic */ apiKeyStatusLabelKeys[option])}</option>
             ))}
           </FilterSelect>
         </div>
@@ -242,8 +239,8 @@ export default function ApiKeyList({
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(apiKey.createdAt)}</td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(apiKey.lastUsedAt)}</td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground">{dateOrNever(apiKey.createdAt)}</td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground">{dateOrNever(apiKey.lastUsedAt)}</td>
                   <td className="px-4 py-3 text-sm text-muted-foreground" data-testid={`api-key-expires-${apiKey.id}`}>
                     {apiKey.expiresAt ? formatDate(apiKey.expiresAt) : t('apiKeyList.neverExpires')}
                   </td>
@@ -254,7 +251,7 @@ export default function ApiKeyList({
                         statusStyles[apiKey.status]
                       )}
                     >
-                      {t(/* i18n-dynamic */ statusLabelKeys[apiKey.status])}
+                      {t(/* i18n-dynamic */ apiKeyStatusLabelKeys[apiKey.status])}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
