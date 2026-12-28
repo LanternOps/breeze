@@ -73,13 +73,13 @@ describe('InlineEntityPicker when its list holds only a part', () => {
 
 /** A stand-in for a list route: pages of 100, and a search when the route has one. */
 const rowsOf = (total: number, name: string) => Array.from({ length: total }, (_, i) => ({ id: `r${i + 1}`, name: `${name} ${i + 1}` }));
-const listRoute = (all: { id: string; name: string; description?: string }[], fail?: (url: string) => boolean) =>
+const listRoute = (all: { id: string; name: string; description?: string }[], fail?: (url: string) => boolean, size = 100) =>
   m.fetchWithAuth.mockImplementation(async (url: string) => {
     if (fail?.(url)) return json({}, 500);
     const q = new URLSearchParams(url.split('?')[1]);
     const page = Number(q.get('page') ?? 1);
     const found = all.filter((r) => `${r.name}\n${r.description ?? ''}`.includes(q.get('search') ?? ''));
-    return json({ data: found.slice((page - 1) * 100, page * 100), pagination: { page, limit: 100, total: found.length } });
+    return json({ data: found.slice((page - 1) * size, page * size), pagination: { page, limit: size, total: found.length } });
   });
 const urls = () => m.fetchWithAuth.mock.calls.map(([url]) => String(url));
 const type = (value: string) => fireEvent.change(screen.getByRole('textbox'), { target: { value } });
@@ -299,13 +299,14 @@ describe('InlineEntityPicker for a route without a search', () => {
   });
 
   it('stops at a limit and names it', async () => {
-    listRoute(rowsOf(2400, 'Mail'));
+    // Large pages: the limit counts rows, and every page draws the whole list again.
+    listRoute(rowsOf(2400, 'Mail'), undefined, 1000);
     mount();
     fireEvent.click(trigger());
-    // Twenty requests, one after the other.
     const notice = await screen.findByTestId('inline-entity-picker-partial', {}, { timeout: 10_000 });
     expect(notice).toHaveTextContent('2000 of 2400');
     expect(notice).toHaveTextContent(/search looks only at these/i);
+    expect(urls()).toHaveLength(2);
   }, 15_000);
 });
 
