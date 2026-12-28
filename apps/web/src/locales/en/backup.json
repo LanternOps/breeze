@@ -213,7 +213,6 @@
     "storageUsageTrendByProviderOverTime": "Storage usage trend by provider over time",
     "providerUsageHistoryChart": "Provider usage history chart",
     "total": "Total",
-    "backupOverview": "Backup Overview",
     "monitorProtectionCoverageStorageTrendsAndRecentActivity": "Monitor protection coverage, storage trends, and recent activity.",
     "runAllBackups": "Run all backups",
     "noBackupMetricsYetConfigureABackupPolicy": "No backup metrics yet. Configure a backup policy to start tracking protection coverage.",

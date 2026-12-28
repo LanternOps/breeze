@@ -8,7 +8,7 @@ import { AlertFilterBar } from './AlertFilterBar';
 import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, toggleCounted } from './alertFilterQuery';
 import AlertDetails, { type NotificationHistory, type LinkedAlertTicket } from './AlertDetails';
 import BulkActionDialog from './BulkActionDialog';
-import { PageHeader } from '../shared/PageHeader';
+import { TabIntro } from '../shared/TabIntro';
 import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
@@ -738,21 +738,16 @@ export default function AlertsPage() {
   const pageHeading = (
     <>
       <AlertsTabStrip currentPath="/alerts" />
-      <PageHeader
-        title={t('alertsPage.alerts')}
-        description={(
-          <span data-testid="alerts-subtitle">
-            <Trans
-              i18nKey="alertsPage.subtitle"
-              t={t}
-              components={{
-                monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
-                policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
-              }}
-            />
-          </span>
-        )}
-      />
+      <TabIntro testId="alerts-subtitle">
+        <Trans
+          i18nKey="alertsPage.subtitle"
+          t={t}
+          components={{
+            monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
+            policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
+          }}
+        />
+      </TabIntro>
     </>
   );
   const siteChip = (
@@ -773,7 +768,7 @@ export default function AlertsPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {pageHeading}
       {siteChip}
 
