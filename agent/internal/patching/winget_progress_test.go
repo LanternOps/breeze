@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Real output of `winget upgrade` on Windows 11 (winget 1.21.10120): the download
@@ -55,14 +56,60 @@ func TestParseWingetUpgradeUnreadableRows(t *testing.T) {
 	}
 }
 
-// A name in characters that take two cells each shifts its row to the left. Such a row
-// is dropped, not read with a cut id.
+// winget pads its columns by display width, and a Chinese or Japanese character takes two
+// cells. The second table is the one where counting characters read the version as the id.
 func TestParseWingetWideCharactersNeverCutAnID(t *testing.T) {
 	out := "Name       Id          Version Available\n" + strings.Repeat("-", 40) + "\n" +
 		"微信       Vendor.Chat 1.0     2.0\n" +
 		"7-Zip      7zip.7zip   23.01   26.06\n"
 	patches, err := parseWingetUpgradeOutput(out)
-	if err != nil || len(patches) != 1 || patches[0].ID != "7zip.7zip" {
+	if err != nil || len(patches) != 2 ||
+		patches[0].ID != "Vendor.Chat" || patches[0].Title != "微信" || patches[0].Version != "2.0" ||
+		patches[1].ID != "7zip.7zip" {
 		t.Errorf("patches %+v, err %v", patches, err)
+	}
+
+	name := "一二三四五六七八九十百"
+	list := "Name                   Id      Version Source\n" + strings.Repeat("-", 46) + "\n" +
+		name + " Git.Git 2.51.0  winget\n"
+	installed, rejected := parseWingetListOutputCounted(list)
+	if len(rejected) != 0 || len(installed) != 1 || installed[0].ID != "Git.Git" ||
+		installed[0].Title != name || installed[0].Version != "2.51.0" {
+		t.Errorf("installed %+v, rejected %v", installed, rejected)
+	}
+}
+
+func TestDisplayCells(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		cells int
+	}{
+		{"Git", 3},
+		{"Long na…", 8},
+		{"微信", 4},
+		{"カタカナ", 8},
+		{"ｶﾅ", 2},       // halfwidth
+		{"ＡＢ", 4},       // fullwidth
+		{"한글", 4},       // Hangul
+		{"e\u0301", 1},  // e and a combining accent
+		{"か\u3099", 2},  // ka and a combining voiced mark
+		{"👨\u200d💻", 2}, // joined emoji
+		{"Привет é", 8}, // one cell each
+	} {
+		cells := displayCells(tc.text)
+		if len(cells) != tc.cells || strings.Join(cells, "") != tc.text {
+			t.Errorf("%q: %d cells %q, want %d", tc.text, len(cells), cells, tc.cells)
+		}
+	}
+}
+
+// The download bar can stand before the header of `winget list` too.
+func TestInstalledListAfterProgressBarIsComplete(t *testing.T) {
+	out := "\r   - \r\u2588\u2592  1 MB / 4 MB\r      \rName        Id        Version Source\r\n" +
+		strings.Repeat("-", 36) + "\r\n7-Zip 23.01 7zip.7zip 23.01   winget\r\n"
+	p := &SystemWingetProvider{run: func(string, []string, time.Duration) (string, string, int, error) { return out, "", 0, nil }}
+	installed, complete, err := p.GetInstalledWithCompleteness()
+	if err != nil || !complete || len(installed) != 1 {
+		t.Errorf("installed %+v, complete %v, err %v", installed, complete, err)
 	}
 }

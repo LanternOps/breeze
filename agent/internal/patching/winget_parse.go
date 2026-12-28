@@ -5,7 +5,10 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/width"
 )
 
 // validWingetPkgID matches the winget package identifiers the agent accepts
@@ -119,7 +122,7 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 	}
 
 	var patches []AvailablePatch
-	unreadable := 0
+	var unreadable []string
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	pastSeparator := false
 
@@ -149,7 +152,10 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 
 		name, id, version, available := extractUpgradeColumns(line, cols)
 		if id == "" || !validWingetPkgID.MatchString(id) {
-			unreadable++
+			if id == "" {
+				id = strings.TrimSpace(line)
+			}
+			unreadable = append(unreadable, id)
 			continue
 		}
 
@@ -164,8 +170,13 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 		})
 	}
 
-	if len(patches) == 0 && unreadable > 0 {
-		return nil, errWingetNoReadableRow
+	if len(unreadable) > 0 {
+		if len(patches) == 0 {
+			return nil, errWingetNoReadableRow
+		}
+		log.Warn("winget upgrade list has rows that could not be read; these updates are missing",
+			"rejectedCount", len(unreadable),
+			"rejectedIds", rejectedWingetIDsForLog(unreadable))
 	}
 	return patches, nil
 }
@@ -183,8 +194,7 @@ func parseWingetListOutput(output string) []InstalledPatch {
 
 // parseWingetListOutputCounted is parseWingetListOutput that also returns the
 // non-blank table rows it dropped because no valid Id could be read from them
-// (a cell winget cut short with "…", or a wide character that shifted the
-// byte-offset columns). Those packages are still installed (#14480). Each
+// (a cell winget cut short with "…", or a row that does not follow the columns). Those packages are still installed (#14480). Each
 // entry is the row's Id cell, or the start of the row when that cell is empty,
 // so the caller can log what was dropped (#14566).
 func parseWingetListOutputCounted(output string) ([]InstalledPatch, []string) {
@@ -302,7 +312,7 @@ func isSeparatorLine(line string) bool {
 
 // extractUpgradeColumns extracts Name, Id, Version, Available from a data row.
 func extractUpgradeColumns(line string, cols *columnPositions) (name, id, version, available string) {
-	row := []rune(line)
+	row := displayCells(line)
 	if !rowFitsColumns(row, cols) {
 		return
 	}
@@ -329,7 +339,7 @@ func extractUpgradeColumns(line string, cols *columnPositions) (name, id, versio
 
 // extractListColumns extracts Name, Id, Version from a data row.
 func extractListColumns(line string, cols *columnPositions) (name, id, version string) {
-	row := []rune(line)
+	row := displayCells(line)
 	if !rowFitsColumns(row, cols) {
 		return
 	}
@@ -356,21 +366,43 @@ func extractListColumns(line string, cols *columnPositions) (name, id, version s
 }
 
 // rowFitsColumns reports whether the Id cell of row starts and ends where the header
-// says. A character that a console draws two cells wide shifts the row, and reading it
-// anyway would cut the id short.
-func rowFitsColumns(row []rune, cols *columnPositions) bool {
-	return len(row) > cols.id && row[cols.id-1] == ' ' &&
-		(len(row) <= cols.version || row[cols.version-1] == ' ')
+// says. Reading a shifted row anyway would cut the id short.
+func rowFitsColumns(row []string, cols *columnPositions) bool {
+	return len(row) > cols.id && row[cols.id-1] == " " &&
+		(len(row) <= cols.version || row[cols.version-1] == " ")
 }
 
-// cell returns the trimmed text between two columns. It counts characters, not bytes:
-// winget cuts a long name with "…", which is one column but three bytes.
-func cell(row []rune, start, end int) string {
+// displayCells splits a line into the cells a console draws, because winget pads its
+// columns by display width. A wide character (Chinese, Japanese, Korean, most emoji) takes
+// two cells: its text is in the first one and the second is empty. A combining mark takes
+// none and stays with the character before it.
+func displayCells(line string) []string {
+	cells := make([]string, 0, len(line))
+	last := -1 // the cell of the previous character
+	joined := false
+	for _, r := range line {
+		joiner := r == '\u200d'
+		if last >= 0 && (joiner || joined || unicode.In(r, unicode.Mn, unicode.Me)) {
+			cells[last] += string(r)
+			joined = joiner
+			continue
+		}
+		last = len(cells)
+		cells = append(cells, string(r))
+		if kind := width.LookupRune(r).Kind(); kind == width.EastAsianWide || kind == width.EastAsianFullwidth {
+			cells = append(cells, "")
+		}
+	}
+	return cells
+}
+
+// cell returns the trimmed text between two columns of displayCells.
+func cell(row []string, start, end int) string {
 	end = min(end, len(row))
 	if start >= end {
 		return ""
 	}
-	return strings.TrimSpace(string(row[start:end]))
+	return strings.TrimSpace(strings.Join(row[start:end], ""))
 }
 
 // safeSubstring extracts a substring with bounds checking and trims whitespace.
