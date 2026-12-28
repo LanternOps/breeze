@@ -69,7 +69,7 @@ export const orgsInFilter = (entry: Entry | null): string[] => {
   return entry.field === 'orgId' ? chosenBy(entry).map(String).filter((v) => v !== '') : [];
 };
 
-export function alertGroupFilterFields(t: TFunction, orgs: ReadonlyMap<string, string>): FilterFieldDefinition[] {
+export function alertGroupFilterFields(t: TFunction): FilterFieldDefinition[] {
   const own = { category: 'alertGroup', categoryLabel: t('alerts:correlatedAlertGroups.filters.category'), type: 'enum' as const, operators: CHOICE };
   const labelled = (values: readonly string[], label: (value: string) => string) => ({
     enumValues: [...values], enumLabels: Object.fromEntries(values.map((v) => [v, label(v)])),
@@ -77,8 +77,8 @@ export function alertGroupFilterFields(t: TFunction, orgs: ReadonlyMap<string, s
   return [
     { ...own, key: 'status', label: t('alerts:alertList.status'), ...labelled(GROUP_STATUSES, (v) => t(/* i18n-dynamic */ `alerts:correlatedAlertGroups.status.${v}`)) },
     { ...own, key: 'severity', label: t('alerts:alertList.severity'), ...labelled(severityOrder, (v) => t(/* i18n-dynamic */ `alerts:correlatedAlertGroups.severity.${v}`)) },
-    // A list first: a new filter then waits for a choice instead of taking the first organization.
-    { ...own, key: 'orgId', label: t('common:labels.organization'), operators: ['in', 'notIn', 'equals', 'notEquals'], ...labelled([...orgs.keys()], (id) => orgs.get(id)!) },
+    // The bar brings the organizations. A list first: a new filter then waits for a choice instead of taking the first organization.
+    { ...own, key: 'orgId', label: t('common:labels.organization'), operators: ['in', 'notIn', 'equals', 'notEquals'], enumValues: [], enumLabels: {} },
   ];
 }
 

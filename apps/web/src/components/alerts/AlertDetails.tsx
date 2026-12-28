@@ -15,6 +15,7 @@ import type { Alert } from './AlertList';
 import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
+import { UserLink } from '../remote/UserLink';
 import { isDeviceAlert } from './AlertSubjectChip';
 import { entityHref } from '../shared/EntityLink';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -238,7 +239,7 @@ export default function AlertDetails({
                     {alert.acknowledgedBy && (
                       <span className="text-muted-foreground" title={alert.acknowledgedBy}>
                         {' '}{t('alertDetails.by')}{' '}
-                        {alert.acknowledgedByName || t('alertDetails.unknownUser')}
+                        {alert.acknowledgedByName ? <UserLink id={alert.acknowledgedBy} name={alert.acknowledgedByName} /> : t('alertDetails.unknownUser')}
                       </span>
                     )}
                   </p>
@@ -252,7 +253,7 @@ export default function AlertDetails({
                     {alert.resolvedBy && (
                       <span className="text-muted-foreground" title={alert.resolvedBy}>
                         {' '}{t('alertDetails.by')}{' '}
-                        {alert.resolvedByName || t('alertDetails.unknownUser')}
+                        {alert.resolvedByName ? <UserLink id={alert.resolvedBy} name={alert.resolvedByName} /> : t('alertDetails.unknownUser')}
                       </span>
                     )}
                   </p>

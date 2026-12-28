@@ -46,10 +46,12 @@ const addFilter = (field: string) => {
 
 // All-organizations view by default (no current org, fleet toggle on); a test
 // can pin one org instead.
+const ORG_A = 'aaaaaaaa-1111-4222-8333-444455556666';
+const ORG_B = 'bbbbbbbb-1111-4222-8333-444455556666';
 let mockCurrentOrgId: string | null = null;
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: Record<string, unknown>) => unknown) =>
-    selector({ orgScope: mockCurrentOrgId ? 'current' : 'all', currentOrgId: mockCurrentOrgId, allOrgs: !mockCurrentOrgId && h.orgsLoaded, error: null, organizationsLoaded: h.orgsLoaded, organizations: [] }),
+    selector({ orgScope: mockCurrentOrgId ? 'current' : 'all', currentOrgId: mockCurrentOrgId, allOrgs: !mockCurrentOrgId && h.orgsLoaded, error: null, organizationsLoaded: h.orgsLoaded, organizations: [{ id: ORG_B, name: 'Org B' }, { id: ORG_A, name: 'Org A' }] }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -558,5 +560,59 @@ describe('AlertsPage server-side filters (#12324)', () => {
     expect(alertsCalls()).toHaveLength(0);
     openHash('');
     expect(await screen.findByText('Noise 0')).toBeInTheDocument();
+  });
+});
+
+describe('AlertsPage: the organization of the alert (#14905)', () => {
+  const inOrg = (value: string) => link({ field: 'orgId', operator: 'equals', value });
+
+  it('shows the alerts of one organization, also those that are about no device, and counts that organization', async () => {
+    const vault = alertRow('vault', 'Backup vault full', { deviceId: null, ownerKind: 'backup_workload', ownerLabel: 'Vault', orgId: ORG_B, orgName: 'Org B' });
+    mockApi((params) => (params.get('orgId') === ORG_B ? { data: [vault], total: 1 } : { data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    addFilter('orgId');
+    // Nothing is taken for the person: it waits for a choice.
+    expect(lastAlertsCall().has('orgId')).toBe(false);
+    const choice = within(screen.getByTestId('alert-filter-chip-orgId-editor')).getAllByRole('combobox').at(-1)!;
+    expect(within(choice).getAllByRole('option').map((option) => option.textContent)).toEqual(expect.arrayContaining(['Org A', 'Org B']));
+    fireEvent.change(choice, { target: { value: ORG_B } });
+    fireEvent.click(screen.getByTestId('alert-filter-chip-orgId-apply'));
+    expect(await screen.findByText('Backup vault full')).toBeInTheDocument();
+    expect(lastAlertsCall().get('orgId')).toBe(ORG_B);
+    expect(lastAlertsCall().get('deviceFilter')).toBeNull();
+    expect(screen.getByTestId('alert-filter-chip-orgId')).toHaveTextContent('Org B');
+    // The strip opens the alerts it counts: with this filter those are of the organization too.
+    await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(`/alerts/summary?orgId=${ORG_B}`));
+  });
+
+  it('is not offered while one organization is selected, and never shows another one for a link', async () => {
+    mockCurrentOrgId = ORG_A;
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    window.location.hash = inOrg(ORG_B);
+    render(<AlertsPage />);
+    expect(await screen.findByTestId('alerts-filter-unreadable')).toBeInTheDocument();
+    expect(alertsCalls()).toEqual([]);
+    fireEvent.click(screen.getByTestId('alert-filter-add'));
+    expect(screen.queryByTestId('alert-filter-field-orgId')).toBeNull();
+  });
+
+  it('takes a link that names the organization which is selected', async () => {
+    mockCurrentOrgId = ORG_A;
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    window.location.hash = inOrg(ORG_A);
+    render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    expect(lastAlertsCall().get('orgId')).toBe(ORG_A);
+  });
+
+  it('names an organization of a link that is not in the list, without its id', async () => {
+    mockApi(() => ({ data: [], total: 0 }));
+    const gone = 'cccccccc-1111-4222-8333-444455556666';
+    window.location.hash = inOrg(gone);
+    render(<AlertsPage />);
+    const chip = await screen.findByTestId('alert-filter-chip-orgId');
+    expect(chip).toHaveTextContent('Unknown organization');
+    expect(chip).not.toHaveTextContent(gone);
   });
 });

@@ -8,6 +8,9 @@ vi.mock('../remediation/RemediationSuggestionsPanel', () => ({
   default: () => null,
 }));
 
+const held = vi.hoisted(() => ({ permissions: [] as string[] }));
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: (r: string, a: string) => held.permissions.includes(`${r}:${a}`) }) }));
+
 import AlertDetails from './AlertDetails';
 import type { Alert } from './AlertList';
 
@@ -40,6 +43,21 @@ describe('AlertDetails — acknowledged/resolved actor (#3966)', () => {
 
     expect(screen.getByText(/Breeze Admin/)).toBeTruthy();
     expect(container.textContent).not.toContain(ACK_USER_ID);
+  });
+
+  it('opens the user from their name, for a reader who may open users', () => {
+    const alert: Alert = {
+      ...baseAlert, status: 'resolved', resolvedAt: '2026-08-24T18:00:00Z',
+      acknowledgedBy: ACK_USER_ID, acknowledgedByName: 'Breeze Admin', resolvedBy: RESOLVE_USER_ID, resolvedByName: 'Dana Tech',
+    };
+    held.permissions = ['users:read'];
+    const { unmount } = renderDrawer(alert);
+    expect(screen.getByRole('link', { name: 'Breeze Admin' })).toHaveAttribute('href', `/settings/users#${ACK_USER_ID}`);
+    expect(screen.getByRole('link', { name: 'Dana Tech' })).toHaveAttribute('href', `/settings/users#${RESOLVE_USER_ID}`);
+    unmount();
+    held.permissions = [];
+    renderDrawer(alert);
+    expect(screen.queryByRole('link', { name: 'Breeze Admin' })).toBeNull();
   });
 
   it('keeps the raw id available as a tooltip for tooling', () => {

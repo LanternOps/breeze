@@ -79,6 +79,12 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
 
   const describe = useCallback<NonNullable<FilterBarProps['describe']>>(
     (field, condition) => {
+      if (field.key === 'orgId') {
+        const known = orgs?.some((org) => org.id === condition.value);
+        return summarizeCondition(field, condition, {
+          orgs: known ? orgs : [{ id: String(condition.value), name: t('correlatedAlertGroups.unknownOrganization') }],
+        });
+      }
       if (field.key === 'deviceId') {
         const device = devices.find((d) => d.id === condition.value);
         if (!device) return undefined;
@@ -95,6 +101,12 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
   );
   const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
     (field, condition, onChange) => {
+      if (field.key === 'orgId') {
+        // The endpoint takes one, so this is a choice of one, not the multi-select of the device's organization.
+        const byName = [...(orgs ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+        const choice = { ...field, key: 'alertOrg', type: 'enum' as const, enumValues: byName.map((org) => org.id), enumLabels: Object.fromEntries(byName.map((org) => [org.id, org.name])) };
+        return <FilterValueEditor field={choice} condition={condition} onChange={onChange} orgs={[]} />;
+      }
       if (!canReadDevices) return undefined;
       const sitesNotice = sitesFailed && (
         <div role="alert" data-testid="alert-sites-failed" className="flex items-center justify-between gap-2 text-xs">
@@ -161,7 +173,11 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
   const fields = useMemo(() => alertFilterFields(t), [t]);
   const quickFilters = useMemo(() => alertQuickFilters(t), [t]);
   const deviceFields = useMemo(() => alertDeviceFields(t, catalog), [t, catalog]);
-  const hiddenFields = useMemo(() => (hidden ? ['deviceId', ...deviceFields.map((f) => f.key)] : undefined), [hidden, deviceFields]);
+  // Among the alerts of one organization there is none to choose.
+  const hiddenFields = useMemo(
+    () => [...(orgId ? ['orgId'] : []), ...(hidden ? ['deviceId', ...deviceFields.map((f) => f.key)] : [])],
+    [orgId, hidden, deviceFields],
+  );
   const defaultStatus = t('alertFilters.defaultStatus');
   const choosesStatus = alertConditionsOf(filter).some((c) => c.field === 'status');
 

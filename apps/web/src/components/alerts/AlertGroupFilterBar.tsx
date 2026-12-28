@@ -18,14 +18,16 @@ export interface AlertGroupFilterBarProps {
 
 export default function AlertGroupFilterBar({ state, supports, groups, orgNames }: AlertGroupFilterBarProps) {
   const { t } = useTranslation('alerts');
-  const fields = useMemo(() => {
+  const fields = useMemo(() => alertGroupFilterFields(t).map((field) => {
+    if (field.key !== 'orgId') return field;
     // The organizations of the groups, and what the filter names, as it is written there, so that it can be taken out.
     const held = orgsInFilter(state.filter);
     const heldIds = held.map((id) => id.toLowerCase());
     const owners = [...new Set(groups.flatMap((group) => (group.orgId ? [group.orgId] : [])))].filter((id) => !heldIds.includes(id.toLowerCase()));
     const nameOf = (id: string) => orgNames.get(id) ?? orgNames.get(id.toLowerCase()) ?? t('correlatedAlertGroups.unknownOrganization');
-    return alertGroupFilterFields(t, new Map([...owners, ...held].map((id) => [id, nameOf(id)])));
-  }, [t, groups, orgNames, state.filter]);
+    const ids = [...owners, ...held];
+    return { ...field, enumValues: ids, enumLabels: Object.fromEntries(ids.map((id) => [id, nameOf(id)])) };
+  }), [t, groups, orgNames, state.filter]);
   const quickFilters = useMemo(() => alertGroupQuickFilters(t), [t]);
 
   return (

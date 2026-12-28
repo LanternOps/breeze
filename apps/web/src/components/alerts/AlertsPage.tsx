@@ -106,8 +106,8 @@ function normalizeAlertRows(rows: Record<string, unknown>[], unknownDevice: stri
 const MAX_SEARCH_LENGTH = 200;
 
 function alertsListParams(filter: FilterConditionGroup | null, search: string, { page, pageSize }: AlertsPlace, siteId: string | undefined): string {
-  const { status, severity, deviceId, startDate, deviceFilter, hideAiNoise } = alertFilterParams(filter, Date.now());
-  const params = Object.entries({ page: String(page), limit: String(pageSize), status, severity, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
+  const { status, severity, orgId, deviceId, startDate, deviceFilter, hideAiNoise } = alertFilterParams(filter, Date.now());
+  const params = Object.entries({ page: String(page), limit: String(pageSize), status, severity, orgId, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
   return new URLSearchParams(params.filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
 }
 
@@ -196,10 +196,11 @@ export default function AlertsPage() {
   const { permissions, can } = usePermissions();
   const permissionsKnown = permissions !== undefined;
   const canReadDevices = can('devices', 'read');
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // One rule for what the bar offers and what the list is asked for.
   const supports = useMemo(
-    () => alertFilterSupports(t, { canReadDevices: canReadDevices || !permissionsKnown }),
-    [t, canReadDevices, permissionsKnown],
+    () => alertFilterSupports(t, { canReadDevices: canReadDevices || !permissionsKnown, onlyOrgId: currentOrgId }),
+    [t, canReadDevices, permissionsKnown, currentOrgId],
   );
   const filterHash = useListFilterHash({ legacyKeys: ALERTS_LEGACY_KEYS, supports });
   const { filter, held, clearFilters, setFilter: setHashFilter } = filterHash;
@@ -221,6 +222,8 @@ export default function AlertsPage() {
   }, [waitsForPermissions, readPermissions]);
   const searchTooLong = search.length > MAX_SEARCH_LENGTH;
   const deviceFiltered = devicePartOf(filter) !== null;
+  // The organization of the alert, which one without a device has too.
+  const filterOrgId = alertFilterParams(filter, 0).orgId;
   const filterDeviceId = alertConditionsOf(filter).find((c) => c.field === 'deviceId')?.value;
   // A site in the hash holds every read until it resolves under its own
   // organization; an unreadable site shows its state with no rows.
@@ -240,7 +243,6 @@ export default function AlertsPage() {
   // scope. fetchWithAuth's chokepoint already drops orgId when currentOrgId is
   // null (global route); this just makes the page refetch instead of showing
   // the previous scope.
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const allOrgs = useOrgStore((s) => s.allOrgs);
   // Gates the mount fetch below (#4147, same fix as DevicesPage). Without this,
   // a fresh page load fires an unscoped /alerts fetch in the sub-second window
@@ -368,7 +370,7 @@ export default function AlertsPage() {
       );
       if (fetchId !== alertsFetchId.current) return; // superseded by a newer fetch; drop
       // About the site only when the request names nothing else that can be refused.
-      const refusal = response.ok || (filter !== null && namesDevice(filter)) ? null : siteRefusal(response.status, siteId);
+      const refusal = response.ok || filterOrgId || (filter !== null && namesDevice(filter)) ? null : siteRefusal(response.status, siteId);
       if (refusal) {
         // Shown as the site's state with no rows; never retried without the site.
         setSiteRefused(refusal);
@@ -423,10 +425,13 @@ export default function AlertsPage() {
     const fetchId = ++summaryFetchId.current;
     try {
       const response = await fetchWithAuth(
-        siteId ? `/alerts/summary?${new URLSearchParams({ siteId }).toString()}` : '/alerts/summary',
+        // A number of the strip opens the list with the rest of the filter on.
+        siteId || filterOrgId
+          ? `/alerts/summary?${new URLSearchParams({ ...(filterOrgId && { orgId: filterOrgId }), ...(siteId && { siteId }) }).toString()}`
+          : '/alerts/summary',
       );
       if (fetchId !== summaryFetchId.current) return;
-      const refusal = response.ok ? null : siteRefusal(response.status, siteId);
+      const refusal = response.ok || filterOrgId ? null : siteRefusal(response.status, siteId);
       if (refusal) {
         setSiteRefused(refusal);
         setOpenSeverityCounts(null);
@@ -451,7 +456,7 @@ export default function AlertsPage() {
       setScopeAlertTotal(null);
     }
     // scopeKey carries the organization, the fleet view and the site.
-  }, [scopeKey, siteId, listAllowed]);
+  }, [scopeKey, siteId, filterOrgId, listAllowed]);
 
   // Id of the alert the drawer is currently for. Detail/ticket responses for
   // any other alert (a superseded click, or a drawer already closed) are
