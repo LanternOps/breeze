@@ -204,11 +204,11 @@ describe('OrganizationsBoardPage: organizations that could not be checked', () =
 });
 
 describe('OrganizationsBoardPage: footer and repair links', () => {
-  it('"active accounts" counts the active ones', async () => {
+  it('"active organizations" counts the active ones', async () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
-    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active accounts');
+    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active organizations');
   });
 
   it('No policy assigned opens the policies of that organization, No backup configured switches to it first', async () => {

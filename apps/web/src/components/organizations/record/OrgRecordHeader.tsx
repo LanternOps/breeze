@@ -35,7 +35,7 @@ export interface OrgHeaderOptions {
   banner?: ReactNode;
 }
 
-/** The scope line's id: "Work in this org" is described by it. */
+/** The scope line's id: "Work in this organization" is described by it. */
 const SCOPE_LINE_ID = 'org-record-scope-line';
 const BUTTON = 'inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-accent';
 
@@ -48,7 +48,7 @@ const BUTTON = 'inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text
  * The page draws three things in the layout's open slots. The status has the
  * colours of the organizations list and the switcher. The scope line stands
  * under the status, where the layout's own (`scope.line`) would go above it;
- * "Work in this org" is described by it, so the page draws that too.
+ * "Work in this organization" is described by it, so the page draws that too.
  */
 export function orgHeader(
   t: TFunction<'organizations'>,

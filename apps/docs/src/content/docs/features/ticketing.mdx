@@ -27,7 +27,7 @@ Across the top, view tabs slice the queue:
 | **Closed** | Resolved and closed tickets, newest first |
 | **Archived** | Deleted tickets, with a **Restore** action -- only visible to Partner Admins and Org Admins (see [Deleting and Restoring Tickets](#deleting-and-restoring-tickets)) |
 
-Below the tabs, a filter bar narrows any view by **organization**, **priority**, **category**, and **assignee**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low.
+Below the tabs, a filter bar narrows any view by **organization**, **status**, **priority**, **category**, **assignee**, and **device**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low. The menu at the end of a row holds what you can do without opening the ticket first, such as **Assign to me**, and opens the ticket's organization and device.
 
 ### Finding replies
 
@@ -182,7 +182,7 @@ While live, the console refreshes the visible thread every 3 seconds and renews 
 
 ### Deleting and Restoring Tickets
 
-Click **Delete**, next to **Move to another org…** in the ticket header, to remove a ticket. A confirm dialog explains that the ticket is hidden from every queue and can be restored by an admin, then deletes it. The same **Delete** action is available from the bulk action bar for a batch of selected tickets.
+Click **Delete**, next to **Move to another org…** in the ticket header, to remove a ticket. A confirm dialog explains that the ticket is hidden from every queue and can be restored by an admin, then deletes it. The same **Delete** action is in the menu at the end of each queue row, and in the bulk action bar for a batch of selected tickets.
 
 A deleted ticket disappears immediately from every list, from stats, from the customer portal, from AI tools, and from email threading -- a customer replying to an old email about a deleted ticket can't reopen it. No notification is sent to the requester when a ticket is deleted.
 
@@ -576,7 +576,7 @@ The built-in **Partner Viewer** role does not include `time_entries:read` on new
 
 A **work type** says *what* the work was -- Remote, On-site, Project, After hours. The technician picks it on the time entry; Breeze decides what the customer pays for it by looking the work type up on the organization's billing profile -- see [Rates](/features/rates/) for how profiles, coverage, minimums and rounding work, and how to manage the work-type list itself. Work types are partner-wide, so one list covers every customer organization you manage, and a ticket category can name a default one for entries logged without a pick.
 
-The work-type picker appears everywhere technicians log time: the ticket's **Log time** quick-add, the **Start timer** form, the row editor on **/timesheet** (which also gains a **Work Type** column), the mobile app's timer, and the Outlook add-in's time widget. Choosing nothing is always allowed -- an entry with no work type is valid, and is priced from the profile's **All other work** row.
+The work-type picker appears everywhere technicians log time: the ticket's **Log time** quick-add, the **Start timer** form, the row editor on **/timesheet** (which shows each entry's work type), the mobile app's timer, and the Outlook add-in's time widget. Choosing nothing is always allowed -- an entry with no work type is valid, and is priced from the profile's **All other work** row.
 
 ### Rates
 

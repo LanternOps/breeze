@@ -191,8 +191,7 @@
       },
       "newTicket": "Yeni bilet",
       "loadFailed": "Biletler yüklenemedi.",
-      "forbidden": "Biletleri görüntüleme izniniz yok.",
-      "truncated": "{{total}} biletten {{shown}} tanesi gösteriliyor."
+      "forbidden": "Biletleri görüntüleme izniniz yok."
     },
     "billing": {
       "sections": {
@@ -716,7 +715,7 @@
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} kuruluş)",
     "partnerOption_one": "{{id}}… ({{count}} kuruluş)",
-    "partnerScopeHint": "Tek bir iş ortağının hesapları gösteriliyor; aşağıdaki toplamlar yalnızca bu iş ortağına aittir",
+    "partnerScopeHint": "Tek bir iş ortağının kuruluşları gösteriliyor; aşağıdaki toplamlar yalnızca bu iş ortağına aittir",
     "title": "Kuruluşlar",
     "description": "Her müşteri, hâlâ neye ihtiyacı olduğu ve neyin açık olduğu.",
     "loading": "Kuruluşlar yükleniyor…",
@@ -750,8 +749,8 @@
     "sort": { "label": "Sırala", "manual": "Elle sıralama", "name": "A'dan Z'ye", "tickets": "Açık biletler" },
     "columns": { "organization": "Kuruluş", "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "actions": "Satır işlemleri", "integrations": "Entegrasyonlar" },
     "band": {
-      "label": "Hesap hazırlığı",
-      "all": "Hesaplar",
+      "label": "Kuruluş hazırlığı",
+      "all": "Kuruluşlar",
       "allSub": "{{trial}} deneme · {{suspended}} askıda",
       "setupIncomplete": "Kurulum tamamlanmadı",
       "accountMissing": "Hesap verileri eksik",
@@ -848,8 +847,8 @@
       "moved": "{{name}}, {{total}} kuruluş içinde {{position}}. sıraya taşındı"
     },
     "footer": {
-      "summary": "{{accounts}} etkin hesap · {{devices}} cihaz",
-      "summaryWithTickets": "{{accounts}} etkin hesap · {{devices}} cihaz · {{tickets}} açık bilet",
+      "summary": "{{organizations}} etkin kuruluş · {{devices}} cihaz",
+      "summaryWithTickets": "{{organizations}} etkin kuruluş · {{devices}} cihaz · {{tickets}} açık bilet",
       "manualHint": "Elle sıralama: bir satırı sürükleyin veya tutamacında ok tuşlarını kullanın."
     },
     "empty": {
@@ -885,8 +884,7 @@
       "fetchOrganizations": "Kuruluşlar getirilemedi",
       "generic": "Bir hata oluştu",
       "saveOrder": "Kuruluş sırası kaydedilemedi",
-      "saveOrganization": "Kuruluş kaydedilemedi",
-      "readiness": "Bazı kuruluşların hesap hazırlığı denetlenemedi."
+      "saveOrganization": "Kuruluş kaydedilemedi"
     },
     "unchecked": {
       "title_one": "{{count}} kuruluş denetlenemedi",

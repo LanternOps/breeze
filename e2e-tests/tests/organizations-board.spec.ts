@@ -69,7 +69,7 @@ test.describe('organizations board', () => {
       await expect(board.filter('setupIncomplete')).toHaveAttribute('aria-pressed', 'true');
       await board.search().fill(org.name);
       await expect(board.row(org.id)).toBeVisible();
-      await expect(page).toHaveURL(/#lens=both&filter=setupIncomplete$/);
+      await expect(page).toHaveURL(/#lens=both&filter=setupIncomplete(&|$)/);
     });
 
     await test.step('3. the Account lens hides the Setup chips; a Setup filter forces the lens back to Both', async () => {

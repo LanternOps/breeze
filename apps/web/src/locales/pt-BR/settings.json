@@ -7551,11 +7551,41 @@
       "survivorPlaceholder": "Selecione uma organização sobrevivente...",
       "noEligibleSurvivors": "Nenhuma organização elegível para mesclagem.",
       "previewLoading": "Calculando o que seria movido...",
-      "totalMovableRows": "{{count}} linhas serão movidas",
-      "tablesHeading": "Tabelas afetadas",
-      "tableRowSummary": "{{table}}: {{loserRows}} linha(s), {{wouldDrop}} seriam descartadas",
+      "totalMovableRows": "{{count}} registros serão movidos",
+      "tablesHeading": "Registros desta organização",
+      "tableRowSummary": "{{group}}: {{outcome}}",
+      "outcome": {
+        "moves_one": "{{records}} será movido",
+        "moves_other": "{{records}} serão movidos",
+        "movesNotAll_one": "{{records}} será movido, mas não será mantido",
+        "movesNotAll_other": "{{records}} serão movidos, dos quais não serão mantidos: {{notKept}}",
+        "stays_one": "{{records}} permanecerá na organização antiga",
+        "stays_other": "{{records}} permanecerão na organização antiga",
+        "deleted_one": "{{records}} será excluído permanentemente",
+        "deleted_other": "{{records}} serão excluídos permanentemente"
+      },
+      "groups": {
+        "devices": "Dispositivos",
+        "sites": "Locais",
+        "people": "Contatos, usuários e acesso",
+        "tickets": "Chamados e serviço",
+        "assets": "Ativos manuais e empréstimos",
+        "billing": "Faturamento e contratos",
+        "documents": "Documentos e relatórios",
+        "settings": "Campos personalizados, variáveis e filtros salvos",
+        "monitoring": "Alertas e monitoramento",
+        "network": "Rede",
+        "software": "Software e patches",
+        "automation": "Scripts, políticas e automações",
+        "backups": "Backups",
+        "security": "Segurança",
+        "integrations": "Integrações",
+        "ai": "IA",
+        "audit": "Histórico de auditoria",
+        "other": "Outros registros"
+      },
       "warningsHeading": "Avisos",
-      "tooLarge": "Esta mesclagem moveria linhas demais para ser executada automaticamente. Entre em contato com o suporte para agendar uma mesclagem manual.",
+      "tooLarge": "Esta mesclagem moveria registros demais para ser executada automaticamente. Entre em contato com o suporte para agendar uma mesclagem manual.",
       "confirmLabel": "Digite \"{{name}}\" para confirmar",
       "cancel": "Cancelar",
       "confirmButton": "Mesclar organização",
@@ -7563,7 +7593,7 @@
       "progressTitle": "Mesclagem em andamento",
       "progressDescription": "Isso pode levar alguns minutos.",
       "doneTitle": "Mesclagem concluída",
-      "resultSummary": "{{moved}} linha(s) movida(s), {{dropped}} linha(s) descartada(s)",
+      "resultSummary": "Registros movidos: {{moved}}. Não mantidos: {{dropped}}.",
       "close": "Fechar",
       "failedTitle": "Falha na mesclagem",
       "retry": "Repetir mesclagem",
@@ -7659,7 +7689,8 @@
       "devices": "Dispositivos"
     },
     "details": {
-      "title": "Informações do site"
+      "title": "Informações do site",
+      "readOnly": "Você pode ver este site, mas não alterá-lo."
     },
     "address": {
       "title": "Endereço"
@@ -7792,8 +7823,8 @@
   },
   "siteList": {
     "title": "Sites",
-    "count": "{{filtered}} de sites {{total}}",
-    "searchPlaceholder": "Pesquisar sites",
+    "searchPlaceholder": "Pesquisar nome, endereço ou contato",
+    "searchWithOrganization": "Pesquisar nome, organização, endereço ou contato",
     "removedDevices_one": "{{count}} removido",
     "removedDevices_other": "{{count}} removidos",
     "viewRemovedDevicesAt": "ver os dispositivos removidos em {{name}}",
@@ -7801,11 +7832,7 @@
     "deleteBlockedByRemoved_other": "{{count}} dispositivos removidos ainda pertencem a este site. Exclua-os permanentemente primeiro.",
     "actions": {
       "add": "Adicionar site",
-      "open": "Abrir",
-      "openSite": "Abrir {{name}}",
-      "rowMenu": "Ações para {{name}}",
-      "editSite": "Editar {{name}}",
-      "deleteSite": "Excluir {{name}}"
+      "open": "Abrir"
     },
     "columns": {
       "timezone": "Fuso horário",
@@ -8472,6 +8499,7 @@
     "description": "As pessoas que sua equipe procura neste cliente. Um contato pode ficar preso a um local ou valer para toda a organização.",
     "organizationLevel": "Organização",
     "unknownSite": "Local indisponível",
+    "objectPlural": "contatos",
     "empty": "Nenhum contato ainda. Adicione um ou importe um CSV da sua ferramenta anterior.",
     "loading": "Carregando contatos…",
     "deleteTitle": "Excluir o contato?",

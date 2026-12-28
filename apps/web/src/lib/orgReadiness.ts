@@ -541,13 +541,15 @@ export function connectorRepairs(connectors: ReadinessConnector[] | null | undef
 export interface BoardHashState {
   lens?: BoardLens;
   filter?: BoardFilter;
+  sort?: BoardSort;
+  search?: string;
   /** A bare `#<uuid>`: scroll to and briefly highlight that row. */
   highlightOrgId?: string;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** `lens=setup&filter=all` → state; a bare uuid → row highlight; anything else → undefined (useHashState's default). */
+/** `lens=setup&filter=all&sort=name&q=acme` → state; a bare uuid → row highlight; anything else → undefined (useHashState's default). */
 export function parseBoardHash(hash: string): BoardHashState | undefined {
   const raw = hash.replace(/^#/, '');
   if (!raw) return undefined;
@@ -558,10 +560,15 @@ export function parseBoardHash(hash: string): BoardHashState | undefined {
   const state: BoardHashState = {};
   if (lens && isBoardLens(lens)) state.lens = lens;
   if (filter && isBoardFilter(filter)) state.filter = filter;
+  const sort = params.get('sort');
+  if (sort && isBoardSort(sort)) state.sort = sort;
+  const search = params.get('q');
+  if (search) state.search = search;
   return Object.keys(state).length > 0 ? state : undefined;
 }
 
-/** Always both keys: the hash must win over the localStorage default for BOTH values once the user has chosen. */
-export function serializeBoardHash(state: { lens: BoardLens; filter: BoardFilter }): string {
-  return `lens=${state.lens}&filter=${state.filter}`;
+/** Always lens, filter and sort: the hash must win over the localStorage defaults once the user has chosen, also in another browser. */
+export function serializeBoardHash(state: { lens: BoardLens; filter: BoardFilter; sort: BoardSort; search: string }): string {
+  const search = state.search ? `&q=${encodeURIComponent(state.search)}` : '';
+  return `lens=${state.lens}&filter=${state.filter}&sort=${state.sort}${search}`;
 }
