@@ -1,6 +1,7 @@
 ---
 title: Schedule a script from the dialog that runs it
-status: draft, second version, waiting for the owner's answers (section 9)
+status: approved (2026-12-28)
+plan: docs/superpowers/plans/2026-12-28-schedule-script-from-run-dialog.md (stage 1)
 date: 2026-12-28
 issues: "#14941, #14970"
 related: "#12433 (Jobs are retired into Flows), #13824 (several triggers per flow), #14682 (partner device groups in flows), #13116 (queued actions)"
@@ -9,7 +10,7 @@ related: "#12433 (Jobs are retired into Flows), #13824 (several triggers per flo
 # Schedule a script from the dialog that runs it
 
 API paths are relative to `apps/api/src/`, web paths to `apps/web/src/`, unless they start with `apps/`, `docs/` or `packages/`.
-Facts about today were read in the code at `347c9de17c`. Nothing was run in a browser. A statement marked *assumed* was not
+Facts about today were read in the code at `347c9de17c`; the files of stage 1 were read again at `0cc5d6cf27`. Nothing was run in a browser. A statement marked *assumed* was not
 confirmed in code.
 
 **The change in one paragraph.** Three stages, each complete and useful alone. **Stage 1:** the run dialogs get **Schedule…**,
@@ -133,7 +134,7 @@ The editor, with everything filled in, and one notice at the top:
   with it.
 - **Offline devices:** wait, as for every new flow. The field stands next to the script.
 - The enable step stays as it is: approval in advance is not ticked. The notice adds: "In the last step, approve the script in
-  advance, or every run waits for someone to approve it." This is question 2.
+  advance, or every run waits for someone to approve it." See decision 2.
 
 After **Enable** the flow's page opens, as today. **Without the right:** the button is disabled as in 4.1. Someone who opens
 such an address anyway sees the form without Save, as `/flows/new` does today. A refusal in the enable step keeps the saved
@@ -203,7 +204,7 @@ with the version. To use the flow again, a person sets a new time and enables it
 
 A paused flow is not ended. It says "Its time passed while it was paused", and enabling asks for a new time. **Run now** on a
 waiting "once" flow is an extra run and does not use up the start. The question before it says "This is an extra run. The
-planned start on 14 January, 22:00 stays." This is question 5.
+planned start on 14 January, 22:00 stays." See decision 5.
 
 ### 5.4 Who started a run
 
@@ -314,6 +315,8 @@ moves to another organization, nothing runs until you change the list. A device 
 
 ## 8. Parts, tests and walks
 
+The plan cuts stage 1 (1a to 1e) into ten waves and is the one to follow for its files.
+
 Each part is one PR of at most about 800 changed lines, tests included. A file has one owner within a stage. Parts with the same
 order can be built at the same time. Line counts are estimates.
 
@@ -322,8 +325,8 @@ order can be built at the same time. Line counts are estimates.
 | | **Stage 1** | | **1,900** |
 | 1 | **1a. The hand-off and the editor** | new `lib/flowPrefill.ts`; `components/flows/editor/FlowEditorPage.tsx`, `editorState.ts`; `hooks/useNewRecordOrg.ts`; new `components/scripts/schedule/ScheduleButton.tsx`; new `locales/*/scriptSchedule.json` (all strings of stage 1) | 700 |
 | 1 | **1b. Unknown start kinds are tolerated** | `packages/shared/src/validators/flows.ts`, `components/flows/TriggerSummary.tsx`, `FlowEnableDialog.tsx`, `locales/*/flows.json` | 200 |
-| 2 | **1c. Device record, device lists, groups** | `components/devices/ScriptPickerModal.tsx`, `useScriptRun.tsx`, `useDeviceRecordActions.tsx`, `GroupScriptRun.tsx`, `DevicesPage.tsx` (ticks on Back) | 550 |
-| 2 | **1d. Scripts pages, one preview** | `components/scripts/ScriptExecutionModal.tsx`, `lib/scriptRunGroupPreview.ts` | 350 |
+| 2 | **1c. Device record, device lists, groups** | `components/devices/ScriptPickerModal.tsx`, `useScriptRun.tsx`, `useListDeviceActions.tsx`, `useDeviceRecordActions.tsx`, `GroupScriptRun.tsx`, `DeviceGroupsPage.tsx`, `components/software/ApplicationDevicesDrawer.tsx`; ticks on Back: `components/shared/list/useListSelection.ts`, `ObjectList.tsx`, `components/devices/list/DeviceListView.tsx`, `DevicesPage.tsx` | 550 |
+| 2 | **1d. Scripts pages, one preview** | `components/scripts/ScriptExecutionModal.tsx`, `GroupTargetPicker.tsx` (where the browser counts today), `lib/scriptRunGroupPreview.ts` | 350 |
 | 3 | **1e. End to end** | one Playwright test; S8 in `docs/agents/ui-coherence.md` becomes a pass | 100 |
 | | **Stage 2**, one release after 1b | | **2,500** |
 | 1 | **2a. The "once" kind** | `packages/shared/src/validators/flows.ts`, `automationTriggers.ts`, `flows/form/*`, new `utils/flowNextStart.ts`; `services/flows/triggerIds.ts`, `services/flowValidator.ts`, `services/aiToolsFlows.ts` | 650 |
@@ -356,22 +359,19 @@ order can be built at the same time. Line counts are estimates.
 | 3c | 400 from an older server hides the part; an answer for something else offers no **Stop**; failed read with retry; All organizations | find a weekly flow on the script and the device, stop it there |
 | 3d | the delete question names the flows | schedule on a group, add a device, see it in the next run |
 
-## 9. Owner questions
+## 9. Decisions
 
-1. **Should the two built-in technician roles be able to schedule?** They have `scripts:execute` but not `automations:write`, so
-   on a new installation they see the button disabled with the reason. *Recommendation:* change no role now; an administrator
-   can add the permission to a role of their own. *No answer:* it stays disabled.
-2. **Is the approval in advance ticked for a flow that comes from a run dialog?** *Recommendation:* not preselected, because
-   approval in advance also covers starts by hand; the enable step stays as it is, and the notice in the editor explains it. *No
-   answer:* not ticked.
-3. **Is stage 1 enough for version 1.0?** *Recommendation:* yes, with stages 2 and 3 after it. *No answer:* yes.
-4. **What do offline devices do by default?** The editor waits for them, so a laptop that was away for a week can get several
-   copies of a daily script. *Recommendation:* keep "wait" in stage 1, as for every new flow, and preselect "skip" for a daily
-   rule in stage 2. *No answer:* as recommended.
-5. **Does "Run now" on a "once" flow use up its start?** *Recommendation:* no, it is an extra run, and the question before it
-   says so. *No answer:* no.
-6. **What becomes of a "once" flow afterwards?** *Recommendation:* it stays in the list with its result, so that its run can be
-   found. *No answer:* it stays.
+Taken by the owner on 2026-12-28.
+
+1. **No role changes now.** The two built-in technician roles have `scripts:execute` but not `automations:write`, so on a new
+   installation they see the button disabled with the reason. An administrator can add the permission to a role of their own.
+2. **The approval in advance is not ticked** for a flow that comes from a run dialog, because it also covers starts by hand. The
+   enable step stays as it is, and the notice in the editor explains it.
+3. **Stage 1 is enough for version 1.0.** Stages 2 and 3 follow after it.
+4. **Offline devices wait in stage 1,** as for every new flow. Because a laptop that was away for a week can then get several
+   copies of a daily script, stage 2 preselects "skip" for a daily rule.
+5. **"Run now" on a "once" flow does not use up its start.** It is an extra run, and the question before it says so.
+6. **A "once" flow stays in the list with its result** afterwards, so that its run can be found.
 
 ## 10. Not in this spec
 
