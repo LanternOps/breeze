@@ -6,10 +6,11 @@
  * The Library is for the org currently selected in the org switcher; with no
  * org selected it says so instead of guessing one.
  */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ListChecks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { useHashState } from '@/lib/useHashState';
 import { useOrgStore } from '../../stores/orgStore';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -17,11 +18,17 @@ import { PageHeader } from '../shared/PageHeader';
 import OperatorTaskList from './OperatorTaskList';
 import RecipeLibrary from './RecipeLibrary';
 import StartRecipeForm from './StartRecipeForm';
-import { readHashParam, writeHashParam } from './operatorHash';
+import { readHashParam, readHashParams, writeHashParam } from './operatorHash';
 
 const TABS = ['tasks', 'library'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_PREFIX = 'operator-tab-';
+
+/** What stays when the header changes the organization: the tab and the filter of the tasks. A recipe is what one organization can start. */
+function orgAgnosticHash(hash: string): string {
+  const params = readHashParams(hash);
+  return new URLSearchParams([...params].filter(([key]) => key === 'tab' || key === 'state')).toString();
+}
 
 export default function OperatorWorkspace() {
   const { t } = useTranslation('aiOperator');
@@ -33,6 +40,8 @@ export default function OperatorWorkspace() {
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(new Set());
   const seen = new Set<Tab>([...visited, tab]);
   if (seen.size !== visited.size) setVisited(seen);
+
+  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticHash(window.location.hash)), []);
 
   const select = (next: Tab) => {
     setTab(next);

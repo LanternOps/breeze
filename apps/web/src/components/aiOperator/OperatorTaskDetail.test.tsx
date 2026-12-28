@@ -313,6 +313,20 @@ describe('OperatorTaskDetail panels (W06 R1b)', () => {
     expect(screen.getByTestId('task-step-effects')).toHaveTextContent('Waiting for approval of the plan.');
   });
 
+  it('names a device without a stored name by a word, and its runs by number, never by an id', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: {
+      ...identityTask(),
+      target: { deviceId: 'device-9', label: null, detachedAt: null, detachedReason: null },
+      // Newest first, as the server sends them.
+      runs: [{ id: 'run-b', status: 'completed' }, { id: 'run-a', status: 'failed' }],
+    } }));
+    const { container } = render(<OperatorTaskDetail taskId="task-1" />);
+    expect(await screen.findByRole('link', { name: 'Device' })).toHaveAttribute('href', '/devices/device-9');
+    expect(screen.getByTestId('operator-task-run-run-b')).toHaveTextContent('Run 2');
+    expect(screen.getByTestId('operator-task-run-run-a')).toHaveTextContent('Run 1');
+    expect(container).not.toHaveTextContent(/device-9|run-a|run-b/);
+  });
+
   it('has the objective as its page title, the shared tab strip, and says a run status in words', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { ...identityTask(), runs: [{ id: 'run-1', status: 'awaiting_approval' }] } }));
     render(<OperatorTaskDetail taskId="task-1" />);

@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Esecuzioni collegate",
-      "empty": "Nessuna esecuzione collegata ancora."
+      "empty": "Nessuna esecuzione collegata ancora.",
+      "numbered": "Esecuzione {{number}}"
     },
     "notFound": {
       "title": "Attività non trovata",
@@ -238,6 +239,8 @@
   "startRecipe": {
     "title": "Gestire l'uscita di una persona",
     "close": "Chiudi",
+    "unnamedContact": "Contatto senza nome",
+    "unnamedSite": "Sito senza nome",
     "person": {
       "label": "Persona che lascia l'azienda",
       "hintLabel": "Nome o indirizzo email",

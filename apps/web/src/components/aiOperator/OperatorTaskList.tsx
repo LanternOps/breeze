@@ -204,7 +204,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
               <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
                 {/* A task about a person has no device; its label is the person's name. */}
                 {task.target.deviceId
-                  ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? task.target.deviceId} tone="muted" />
+                  ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? t('common:labels.device')} tone="muted" />
                   : task.target.label && <span>{task.target.label}</span>}
                 <OrgNameLink orgId={task.orgId} hideUnknown />
                 <a href={taskAgentHref(task.agent.id)} className="underline underline-offset-4 decoration-border hover:decoration-current">

@@ -645,6 +645,10 @@ describe('ImpactPage', () => {
     await waitFor(() => expect(screen.getByTestId('ai-impact-by-org')).toBeInTheDocument());
     expect(within(screen.getByTestId('ai-impact-by-org-row-org-1')).getByRole('link', { name: 'Acme Corp' }))
       .toHaveAttribute('href', '/organizations/org-1');
+    // A long name is cut, not the last columns; the whole of it is the title.
+    const nameCell = within(screen.getByTestId('ai-impact-by-org-row-org-1')).getByText('Acme Corp').closest('td');
+    expect(nameCell).toHaveClass('max-w-64');
+    expect(nameCell).toHaveAttribute('title', 'Acme Corp');
     expect(screen.getByTestId('ai-impact-by-org-truncated')).toBeInTheDocument();
   });
 

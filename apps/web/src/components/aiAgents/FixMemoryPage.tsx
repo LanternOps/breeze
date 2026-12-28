@@ -8,7 +8,9 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
-import { useListUrlState } from '@/lib/useListUrlState';
+import { orgAgnosticListHash, useListUrlState } from '@/lib/useListUrlState';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
+import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { formatPercent } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -21,7 +23,7 @@ import ReadFailed from '../shared/ReadFailed';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import { formatOsLabel } from '../devices/formatOsLabel';
-import { OrgNameLink } from './OrgNameLink';
+import { OrgNameLink, useOrgName } from './OrgNameLink';
 
 const TABS = ['fixes', 'steps'] as const;
 const TAB_PREFIX = 'fix-memory-tab-';
@@ -91,11 +93,23 @@ function statusTone(status: FixStatus, stale: boolean): { key: StatusKey; classN
   return { key: 'active', className: 'bg-success/15 text-success' };
 }
 
+/** The organization a fix is for, cut to the width of the column, with the whole name as title. */
+function ScopeOrg({ orgId }: { orgId: string }) {
+  return <div className="max-w-48 text-xs" title={useOrgName(orgId)}><OrgNameLink orgId={orgId} hideUnknown /></div>;
+}
+
 export default function FixMemoryPage() {
   const { t } = useTranslation('common');
   const stableT = useStableT(t);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
-  const [tab, setTab] = useHashState<Tab>('fixes', (hash) => (parseHashGrammar(hash, TABS).tab as Tab | null) ?? undefined);
+  const { can, permissions } = usePermissions();
+  // Each tab asks its own route. Until the permissions are read, both stand.
+  const mayOpen: Record<Tab, boolean> = {
+    fixes: permissions === undefined || can('ai_agents', 'read'),
+    steps: permissions === undefined || can('devices', 'read'),
+  };
+  const [askedTab, setTab] = useHashState<Tab>('fixes', (hash) => (parseHashGrammar(hash, TABS).tab as Tab | null) ?? undefined);
+  const tab: Tab = mayOpen[askedTab] ? askedTab : TABS.find((id) => mayOpen[id]) ?? askedTab;
   const selectTab = (next: Tab) => {
     replaceUrl(window.location.pathname + window.location.search + hashForTab(window.location.hash, next));
     setTab(next);
@@ -103,6 +117,7 @@ export default function FixMemoryPage() {
 
   // Every loaded row is on the page, so there is no page number to start over for another organization.
   const view = useListUrlState({ tabs: TABS, filters: FILTERS, scope: null });
+  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, { tabs: TABS, filters: FILTERS })), []);
   const { ready } = view;
   const { osType, status, scope } = view.filters;
   const condition = view.search.trim();
@@ -225,13 +240,14 @@ export default function FixMemoryPage() {
       default: return t('fixMemoryPage.status.active');
     }
   };
-  const canRetire = (r: FixMemoryRow) => r.status !== 'retired' && (r.scope === 'this_client' || canManagePartnerWide);
+  const canRetire = (r: FixMemoryRow) => can('ai_agents', 'write') && r.status !== 'retired' && (r.scope === 'this_client' || canManagePartnerWide);
+  const canRetireSteps = can('scripts', 'write') && canManagePartnerWide;
   const fmtDate = (v: string | null) => (v ? formatDateTime(v) : t('fixMemoryPage.never'));
 
   const tabs = [
-    { id: 'fixes', label: t('fixMemoryPage.tabs.fixes'), icon: null },
-    { id: 'steps', label: t('fixMemoryPage.tabs.steps'), icon: null },
-  ];
+    { id: 'fixes' as const, label: t('fixMemoryPage.tabs.fixes'), icon: null },
+    { id: 'steps' as const, label: t('fixMemoryPage.tabs.steps'), icon: null },
+  ].filter(({ id }) => mayOpen[id] || id === tab);
 
   const retryButton = (testId: string) => (
     <button type="button" data-testid={testId} onClick={() => setReloadKey((k) => k + 1)} className="h-9 rounded-md border px-3 text-sm hover:bg-muted">
@@ -311,7 +327,7 @@ export default function FixMemoryPage() {
                         <td className="px-3 py-2 tabular-nums">{formatPercent(r.successRate, { maximumFractionDigits: 0 })}</td>
                         <td className="px-3 py-2">
                           {scopeLabel(r.scope)}
-                          {r.scope === 'this_client' && r.orgId && <div className="text-xs"><OrgNameLink orgId={r.orgId} hideUnknown /></div>}
+                          {r.scope === 'this_client' && r.orgId && <ScopeOrg orgId={r.orgId} />}
                         </td>
                         <td className="px-3 py-2">{r.osType ? formatOsLabel(r.osType, null) : '—'}</td>
                         <td className="px-3 py-2 font-mono text-xs">{r.condition ?? t('fixMemoryPage.signature', { prefix: r.signatureKeyPrefix })}</td>
@@ -377,7 +393,7 @@ export default function FixMemoryPage() {
                         {[s.osType && formatOsLabel(s.osType, null), fmtDate(s.reviewedAt)].filter(Boolean).join(' · ')}
                       </p>
                     </div>
-                    {canManagePartnerWide && (
+                    {canRetireSteps && (
                       <button type="button" data-testid={`fix-steps-retire-${s.id}`} onClick={() => setRetireTarget({ kind: 'steps', id: s.id })} className="rounded-md border px-2 py-1 text-xs hover:bg-muted">
                         {t('fixMemoryPage.retire.action')}
                       </button>

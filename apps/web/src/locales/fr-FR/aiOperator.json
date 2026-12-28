@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Exécutions liées",
-      "empty": "Aucune exécution liée pour le moment."
+      "empty": "Aucune exécution liée pour le moment.",
+      "numbered": "Exécution {{number}}"
     },
     "notFound": {
       "title": "Tâche introuvable",
@@ -238,6 +239,8 @@
   "startRecipe": {
     "title": "Gérer le départ d'une personne",
     "close": "Fermer",
+    "unnamedContact": "Contact sans nom",
+    "unnamedSite": "Site sans nom",
     "person": {
       "label": "Personne qui part",
       "hintLabel": "Nom ou adresse e-mail",

@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Execuções vinculadas",
-      "empty": "Ainda não há execuções vinculadas."
+      "empty": "Ainda não há execuções vinculadas.",
+      "numbered": "Execução {{number}}"
     },
     "notFound": {
       "title": "Tarefa não encontrada",
@@ -238,6 +239,8 @@
   "startRecipe": {
     "title": "Desligar uma pessoa",
     "close": "Fechar",
+    "unnamedContact": "Contato sem nome",
+    "unnamedSite": "Local sem nome",
     "person": {
       "label": "Pessoa que está saindo",
       "hintLabel": "Nome ou e-mail",

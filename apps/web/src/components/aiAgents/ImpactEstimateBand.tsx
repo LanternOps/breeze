@@ -421,7 +421,7 @@ export default function ImpactEstimateBand({
                 data-testid={`ai-impact-by-org-row-${row.orgId}`}
                 className="text-sm"
               >
-                <td className="px-4 py-3 font-medium"><EntityLink kind="org" id={row.orgId} name={row.orgName} /></td>
+                <td className="min-w-32 max-w-64 px-4 py-3 font-medium" title={row.orgName}><EntityLink kind="org" id={row.orgId} name={row.orgName} /></td>
                 <td className="px-4 py-3 tabular-nums">{formatNumber(row.alertsJudged)}</td>
                 <td className="px-4 py-3 tabular-nums">
                   {formatNumber(row.ticketsTriaged)}

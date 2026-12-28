@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Linked runs",
-      "empty": "No linked runs yet."
+      "empty": "No linked runs yet.",
+      "numbered": "Run {{number}}"
     },
     "notFound": {
       "title": "Task not found",
@@ -238,6 +239,8 @@
   "startRecipe": {
     "title": "Offboard a person",
     "close": "Close",
+    "unnamedContact": "Contact without a name",
+    "unnamedSite": "Site without a name",
     "person": {
       "label": "Person leaving",
       "hintLabel": "Name or email",

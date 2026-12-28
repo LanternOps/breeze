@@ -249,6 +249,9 @@ describe('RunsListPage', () => {
     // per viewport — see "RunsListPage mobile cards") also shows the org
     // name once per row, so an unscoped count would double.
     expect(within(screen.getByTestId('runs-list-table-wrapper')).getAllByText('Acme Corp')).toHaveLength(2);
+    // A long name is cut, not the last columns; the whole of it is the title.
+    expect(within(screen.getByTestId('runs-list-row-run-1')).getByText('Acme Corp').closest('td')).toHaveClass('max-w-48');
+    expect(within(screen.getByTestId('runs-list-row-run-1')).getByText('Acme Corp').closest('td')).toHaveAttribute('title', 'Acme Corp');
   });
 
   it('links the organization of a run, in the table and on the card, without opening the run', async () => {

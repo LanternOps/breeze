@@ -2,13 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FixMemoryPage from './FixMemoryPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 
-const authState = vi.hoisted(() => ({ canManagePartnerWide: true as boolean | undefined }));
+const ALL = [{ resource: '*', action: '*' }];
+const authState = vi.hoisted(() => ({ canManagePartnerWide: true as boolean | undefined, permissions: undefined as Array<{ resource: string; action: string }> | undefined }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: authState.canManagePartnerWide } }),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: authState.canManagePartnerWide, permissions: authState.permissions } }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const f = vi.mocked(fetchWithAuth);
@@ -21,7 +23,7 @@ const orgRow = { ...row, id: 'm-2', scope: 'this_client', orgId: 'org-1', label:
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 });
 
 describe('FixMemoryPage', () => {
-  beforeEach(() => { f.mockReset(); window.location.hash = ''; authState.canManagePartnerWide = true; });
+  beforeEach(() => { f.mockReset(); window.location.hash = ''; authState.canManagePartnerWide = true; authState.permissions = ALL; });
 
   it('lists entries with track record, scope and signature', async () => {
     f.mockResolvedValue(json({ data: [row, orgRow], total: 2 }));
@@ -61,6 +63,65 @@ describe('FixMemoryPage', () => {
     await screen.findByTestId('fix-memory-row-m-1');
     expect(screen.queryByTestId('fix-memory-retire-m-1')).toBeNull();
     expect(screen.getByTestId('fix-memory-retire-m-2')).toBeTruthy();
+  });
+
+  const may = (...grants: string[]) => {
+    authState.permissions = grants.map((g) => ({ resource: g.split(':')[0]!, action: g.split(':')[1]! }));
+  };
+
+  it('offers Retire for a fix only to a person who may change AI agents', async () => {
+    may('ai_agents:read', 'devices:read');
+    f.mockResolvedValue(json({ data: [row, orgRow], total: 2 }));
+    const { unmount } = render(<FixMemoryPage />);
+    await screen.findByTestId('fix-memory-row-m-1');
+    expect(screen.queryByTestId('fix-memory-retire-m-1')).toBeNull();
+    expect(screen.queryByTestId('fix-memory-retire-m-2')).toBeNull();
+    unmount();
+    may('ai_agents:read', 'ai_agents:write');
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-memory-retire-m-2')).toBeTruthy();
+  });
+
+  it('shows the steps only to a person who may read devices, and never asks for them otherwise', async () => {
+    may('ai_agents:read');
+    window.location.hash = '#steps';
+    f.mockResolvedValue(json({ data: [row], total: 1 }));
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-memory-row-m-1')).toBeTruthy();
+    expect(screen.queryByTestId('fix-memory-tab-steps')).toBeNull();
+    expect(f.mock.calls.every(([url]) => !String(url).includes('instructions'))).toBe(true);
+  });
+
+  it('opens on the steps for a person who may read devices but not AI agents', async () => {
+    may('devices:read');
+    f.mockResolvedValue(json({ data: [] }));
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-steps-empty')).toBeTruthy();
+    expect(screen.queryByTestId('fix-memory-tab-fixes')).toBeNull();
+    expect(f.mock.calls.every(([url]) => url === '/fix-memory/instructions')).toBe(true);
+  });
+
+  it('offers Retire for steps only to a person who may change scripts for every client', async () => {
+    window.location.hash = '#steps';
+    f.mockResolvedValue(json({ data: [{ id: 'fi-1', title: 'Clear print queue', steps: ['a'], osType: null, reviewedAt: '2026-11-01T00:00:00Z' }] }));
+    may('devices:read', 'ai_agents:read', 'ai_agents:write');
+    const { unmount } = render(<FixMemoryPage />);
+    await screen.findByTestId('fix-steps-row-fi-1');
+    expect(screen.queryByTestId('fix-steps-retire-fi-1')).toBeNull();
+    unmount();
+    may('devices:read', 'scripts:write');
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-steps-retire-fi-1')).toBeTruthy();
+  });
+
+  it('a change of the organization keeps the tab, the filters and the search', async () => {
+    window.location.hash = '#steps&q=disk&status=demoted';
+    f.mockResolvedValue(json({ data: [] }));
+    const { unmount } = render(<FixMemoryPage />);
+    await screen.findByTestId('fix-steps-empty');
+    expect(orgSwitchKeptHash()).toBe('steps&q=disk&status=demoted');
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
   });
 
   it('an empty list says so (never a blank table)', async () => {
@@ -195,6 +256,8 @@ describe('FixMemoryPage', () => {
     render(<FixMemoryPage />);
     const link = within(await screen.findByTestId('fix-memory-row-m-2')).getByRole('link', { name: 'Example Dental' });
     expect(link).toHaveAttribute('href', '/organizations/org-1');
+    // A long name is cut, not the last columns; the whole of it is the title.
+    expect(link.closest('[title="Example Dental"]')).toHaveClass('max-w-48');
     expect(within(screen.getByTestId('fix-memory-row-m-1')).queryByTestId('org-record-link')).toBeNull();
   });
 

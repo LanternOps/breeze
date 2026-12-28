@@ -1124,7 +1124,7 @@ export default function RunsListPage() {
                             </p>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground"><RunOrg run={run} /></td>
+                        <td className="min-w-32 max-w-48 px-4 py-3 text-muted-foreground" title={run.orgName ?? undefined}><RunOrg run={run} /></td>
                         <td className="px-4 py-3">
                           <span
                             className={badgeClass(runStatusTone(run.status), { size: 'sm' })}

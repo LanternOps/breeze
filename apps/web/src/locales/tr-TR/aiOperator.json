@@ -103,7 +103,8 @@
     },
     "runs": {
       "heading": "Bağlı çalıştırmalar",
-      "empty": "Henüz bağlı çalıştırma yok."
+      "empty": "Henüz bağlı çalıştırma yok.",
+      "numbered": "{{number}}. çalıştırma"
     },
     "notFound": {
       "title": "Görev bulunamadı",
@@ -238,6 +239,8 @@
   "startRecipe": {
     "title": "Bir kişinin ayrılış işlemlerini yap",
     "close": "Kapat",
+    "unnamedContact": "Adsız kişi",
+    "unnamedSite": "Adsız site",
     "person": {
       "label": "Ayrılan kişi",
       "hintLabel": "Ad veya e-posta",

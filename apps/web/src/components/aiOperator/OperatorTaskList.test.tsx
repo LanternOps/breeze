@@ -97,6 +97,18 @@ describe('OperatorTaskList rows', () => {
   });
 });
 
+describe('OperatorTaskList device without a stored name', () => {
+  it('links it with a word, not with its id', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [
+      item('t1', { target: { deviceId: 'd1', label: null, detachedAt: null, detachedReason: null } }),
+    ], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const row = await screen.findByTestId('operator-task-list-item-t1');
+    expect(within(row).getByRole('link', { name: 'Device' })).toHaveAttribute('href', '/devices/d1');
+    expect(row).not.toHaveTextContent('d1');
+  });
+});
+
 describe('OperatorTaskList organization', () => {
   it('names and links the organization of a task, and leaves an unknown one out', async () => {
     useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never });
