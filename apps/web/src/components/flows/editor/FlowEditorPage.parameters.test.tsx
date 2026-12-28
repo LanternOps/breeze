@@ -3,7 +3,7 @@
  * store the name before it, and the way to the Document tab must not drop it.
  */
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileFlowForm, type FlowFormValues } from '@breeze/shared';
 import { CHANNEL, MockDeviceTargetSelector, SCRIPT } from './formTestUtils';
@@ -122,6 +122,19 @@ describe('FlowEditorPage: a refused parameter name', () => {
     type(names()[1]!, 'C');
     fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
     expect((screen.getByTestId('stub-doc') as HTMLTextAreaElement).value).toContain('"C": "2"');
+  });
+
+  it('is still there, and still holds Save, after Back to the Document tab', async () => {
+    render(<FlowEditorPage flowId={ID} />);
+    await screen.findByLabelText(/^folder/);
+    type(names()[1]!, 'A');
+    act(() => { window.location.hash = 'document'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(await screen.findByTestId('stub-doc')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    expect(api.updateFlowDraft).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('flow-editor-names-held')).toBeInTheDocument();
+    expect(names().map((n) => n.value)).toEqual(['A', 'A']);
+    expect(await screen.findByText('Another parameter already has this name.')).toBeInTheDocument();
   });
 });
 

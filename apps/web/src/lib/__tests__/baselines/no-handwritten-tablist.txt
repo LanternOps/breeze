@@ -1,7 +1,6 @@
 components/admin/system/SystemPage.tsx
 components/auth/AuthPage.tsx
 components/devices/networkIsolation/BreakGlassCodePopover.tsx
-components/flows/editor/FlowEditorPage.tsx
 components/integrations/AccountingMappingWorkbench.tsx
 components/organizations/record/OrgTicketsTab.tsx
 components/pam/PamPage.tsx

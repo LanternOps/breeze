@@ -6,7 +6,7 @@ import InlineEntityPicker from '../../configurationPolicies/featureTabs/InlineEn
 import '@/lib/i18n';
 import { ALERT_SEVERITIES, deviceCountsSuffix, type FlowFormAction } from '@breeze/shared';
 import type { ScriptParameter } from '../../scripts/ScriptFormSchema';
-import { nameProblems, type TypedNames } from './scriptParameterNames';
+import { openNames, takeOver, type TypedNames } from './scriptParameterNames';
 import { ScriptParametersEditor } from './ScriptParametersEditor';
 
 /** The notify and create_alert built-ins' message ceiling (`packages/shared/src/flows/builtins.ts`). */
@@ -47,7 +47,10 @@ export function ActionsSection({
   scripts,
   channels,
   scriptsLoaded = false,
+  scriptsFailed = false,
   readOnly = false,
+  typedNames: namesAbove,
+  onTypedNamesChange: setNamesAbove,
   onNamesHeldChange,
 }: {
   actions: FlowFormAction[];
@@ -55,8 +58,13 @@ export function ActionsSection({
   scripts: ScriptOption[];
   /** The list was read, so a script it lacks is not in it. */
   scriptsLoaded?: boolean;
+  /** The list could not be read, so what the scripts ask for stays unknown. */
+  scriptsFailed?: boolean;
   channels: ChannelOption[];
   readOnly?: boolean;
+  /** Parameter names as typed that the document does not hold yet, by the place of the action. Kept above where the form comes and goes. */
+  typedNames?: readonly TypedNames[];
+  onTypedNamesChange?: (names: TypedNames[]) => void;
   /** Whether a typed parameter name is refused, so that the document does not hold it. Must be stable. */
   onNamesHeldChange?: (held: boolean) => void;
 }) {
@@ -70,17 +78,38 @@ export function ActionsSection({
   const keys = useRef<number[]>([]);
   while (keys.current.length < actions.length) keys.current.push(nextKey.current++);
   keys.current.length = actions.length;
-  const [typedNames, setTypedNames] = useState<Record<number, TypedNames>>({});
+  const [namesHere, setNamesHere] = useState<readonly TypedNames[]>([]);
+  const typedNames = namesAbove ?? namesHere;
+  const onTypedNamesChange = setNamesAbove ?? setNamesHere;
+  const typedAt = (names: readonly TypedNames[]) => actions.map((_, i) => names[i] ?? {});
   /** Null while the list does not say what the script asks for. */
   const ownParameters = (scriptId: string): readonly ScriptParameter[] | null => {
     const script = scripts.find((s) => s.id === scriptId);
     return scriptsLoaded && script ? script.parameters ?? [] : null;
   };
+  const reservedIn = (scriptId: string) => ownParameters(scriptId)?.map((p) => p.name);
   const held = actions.some((action, i) => action.type === 'run_script'
-    && nameProblems(action.parameters ?? {}, typedNames[keys.current[i]!] ?? {}, ownParameters(action.scriptId)?.map((p) => p.name)).size > 0);
+    && Object.keys(openNames(action.parameters ?? {}, typedNames[i] ?? {}, reservedIn(action.scriptId))).length > 0);
   useEffect(() => onNamesHeldChange?.(held), [held, onNamesHeldChange]);
-  // On another tab the fields are gone, and what was refused in them.
-  useEffect(() => () => onNamesHeldChange?.(false), [onNamesHeldChange]);
+
+  // Another script, or its list read again, may free a name that was refused: the document then takes it over.
+  const settled = scriptsLoaded || scriptsFailed;
+  useEffect(() => {
+    if (!held || readOnly || !settled) return;
+    const names = typedAt(typedNames);
+    let changed = false;
+    const next = actions.map((action, i) => {
+      if (action.type !== 'run_script' || !action.parameters) return action;
+      const taken = takeOver(action.parameters, names[i]!, reservedIn(action.scriptId));
+      if (taken.parameters === action.parameters) return action;
+      changed = true;
+      names[i] = taken.typed;
+      return { ...action, parameters: taken.parameters };
+    });
+    if (!changed) return;
+    onTypedNamesChange(names);
+    onChange(next);
+  });
 
   const replace = (i: number, next: FlowFormAction) => onChange(actions.map((a, j) => (j === i ? next : a)));
   const move = (i: number, delta: -1 | 1) => {
@@ -89,11 +118,15 @@ export function ActionsSection({
     const next = [...actions];
     [next[i], next[j]] = [next[j], next[i]];
     [keys.current[i], keys.current[j]] = [keys.current[j]!, keys.current[i]!];
+    const names = typedAt(typedNames);
+    [names[i], names[j]] = [names[j]!, names[i]!];
+    onTypedNamesChange(names);
     onChange(next);
   };
 
   const remove = (i: number) => {
     keys.current.splice(i, 1);
+    onTypedNamesChange(typedAt(typedNames).filter((_, j) => j !== i));
     onChange(actions.filter((_, j) => j !== i));
   };
 
@@ -170,10 +203,10 @@ export function ActionsSection({
                     testId={`flow-form-action-${i}-parameters`}
                     parameters={action.parameters ?? {}}
                     own={ownParameters(action.scriptId)}
-                    typed={typedNames[keys.current[i]!] ?? {}}
+                    typed={typedNames[i] ?? {}}
                     readOnly={readOnly}
                     onChange={({ parameters, typed }) => {
-                      setTypedNames((prev) => ({ ...prev, [keys.current[i]!]: typed }));
+                      onTypedNamesChange(typedAt(typedNames).map((names, j) => (j === i ? typed : names)));
                       const { parameters: _drop, ...rest } = action;
                       replace(i, Object.keys(parameters).length > 0 ? { ...rest, parameters } : rest);
                     }}

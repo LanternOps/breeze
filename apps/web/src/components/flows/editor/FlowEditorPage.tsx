@@ -59,6 +59,7 @@ import {
   type EditorState,
   type EditorTab,
 } from './editorState';
+import type { TypedNames } from './scriptParameterNames';
 import { useFlowValidation } from './useFlowValidation';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -240,6 +241,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const [targetUnsetHeld, setTargetUnsetHeld] = useState(false);
   // Save was held because it is not chosen who a new flow is for; cleared on a choice.
   const [ownerUnsetHeld, setOwnerUnsetHeld] = useState(false);
+  // Parameter names as typed that the document does not hold: kept here, as the form goes away with its tab.
+  const [typedNames, setTypedNames] = useState<readonly TypedNames[]>([]);
   // A parameter name typed in the form is refused, so the document does not hold it.
   const [namesHeld, setNamesHeld] = useState(false);
   // Save, or the way to the other tab, was held because of it.
@@ -277,6 +280,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         setLoadedState({ flow, baseline: flow.definition, version: flow.definitionVersion, validation });
         setEditor(next);
         setFormKey((n) => n + 1);
+        setTypedNames([]);
+        setNamesHeld(false);
         setSaveError(null);
         setTargetFilterMessage(null);
         setTargetUnsetHeld(false);
@@ -493,6 +498,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     // The field says which name; saving would store the name before it, unseen.
     if (namesHeld) {
       setNamesAsked(true);
+      if (tab !== 'form') openTab('form');
       return;
     }
     // The form produced the text being saved and its triggers list shows a blocking issue: the inline
@@ -605,6 +611,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     setTargetUnsetHeld(false);
     setTouched(true);
     setEdited(true);
+    // The names are now written in the document itself.
+    setTypedNames([]);
+    setNamesHeld(false);
     setEditor((e) => (e ? withText(e, text) : e));
   };
 
@@ -668,7 +677,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
           tabs={EDITOR_TABS.map((id) => ({ id, label: id === 'form' ? t('flowEditor.tabs.form') : t('flowEditor.tabs.document'), icon: null }))}
           activeTab={tab}
           onTabChange={(id) => {
-            // The refused name is only in the form: leaving it would drop what was typed.
+            // The Document tab would show the name before the refused one.
             if (id !== 'form' && namesHeld) setNamesAsked(true);
             else openTab(id as EditorTab);
           }}
@@ -700,6 +709,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
             orgId={partnerWide ? undefined : (flow?.orgId ?? newOrgId ?? undefined)}
             orgName={organizations.length > 1 ? (id) => organizations.find((org) => org.id === id)?.name : undefined}
             onListsFailedChange={setListsFailed}
+            typedNames={typedNames}
+            onTypedNamesChange={setTypedNames}
             onNamesHeldChange={setNamesHeld}
           />
           <FlowIssuesPanel issues={issues} hideNone={targetFilterMessage !== null} />

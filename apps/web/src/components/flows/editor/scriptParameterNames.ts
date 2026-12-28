@@ -11,11 +11,20 @@ const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, 
 export const shownName = (typed: TypedNames, stored: string): string => (has(typed, stored) ? typed[stored]! : stored);
 
 /**
+ * The typed names that wait. Not one whose row became a parameter of the
+ * script: that has a field of its own, which shows no name to correct.
+ */
+export function openNames(parameters: ParameterValues, typed: TypedNames, reserved: readonly string[] = []): TypedNames {
+  return Object.fromEntries(Object.entries(typed).filter(([stored, name]) => has(parameters, stored) && !reserved.includes(stored) && name !== stored));
+}
+
+/**
  * Why a typed name is not taken over, by the stored name of its row. A document
  * holds one value for each name, so taking over a second one would drop a row.
  * `reserved`: the names of the script's own parameters.
  */
-export function nameProblems(parameters: ParameterValues, typed: TypedNames, reserved: readonly string[] = []): Map<string, NameProblem> {
+export function nameProblems(parameters: ParameterValues, all: TypedNames, reserved: readonly string[] = []): Map<string, NameProblem> {
+  const typed = openNames(parameters, all, reserved);
   const rows = Object.keys(parameters);
   const problems = new Map<string, NameProblem>();
   for (const stored of rows) {
@@ -29,7 +38,7 @@ export function nameProblems(parameters: ParameterValues, typed: TypedNames, res
 
 /** Takes the typed names over once none of them is refused; until then the document keeps the names it has. */
 export function takeOver(parameters: ParameterValues, typed: TypedNames, reserved: readonly string[] = []): { parameters: ParameterValues; typed: TypedNames } {
-  const open = Object.fromEntries(Object.entries(typed).filter(([stored, name]) => has(parameters, stored) && name !== stored));
+  const open = openNames(parameters, typed, reserved);
   if (Object.keys(open).length === 0 || nameProblems(parameters, open, reserved).size > 0) return { parameters, typed: open };
   return { parameters: Object.fromEntries(Object.entries(parameters).map(([stored, value]) => [shownName(open, stored), value])), typed: {} };
 }

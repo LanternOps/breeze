@@ -81,4 +81,16 @@ describe('the devices of an enabled flow', () => {
     expect(summary.textContent).toMatch(/windows/i);
     expect(summary.textContent).not.toContain('conditions');
   });
+
+  it('a site or an organization the person may not see is said to be unknown, without its id', async () => {
+    answers['/orgs/sites'] = () => json({ data: [{ id: 'site-1', name: 'Main office' }], pagination: { total: 1 } });
+    const summary = open({ type: 'filter', filter: { operator: 'AND', conditions: [
+      { field: 'siteId', operator: 'in', value: ['site-1', HIDDEN] },
+      { field: 'orgId', operator: 'equals', value: GROUP },
+    ] } });
+    await waitFor(() => expect(summary).toHaveTextContent('Main office, Unknown site'));
+    expect(summary).toHaveTextContent('Unknown organization');
+    expect(summary).not.toHaveTextContent(HIDDEN);
+    expect(summary).not.toHaveTextContent(GROUP);
+  });
 });

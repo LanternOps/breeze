@@ -5,6 +5,7 @@ import { asList } from '@/lib/asList';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useDeviceOptions } from '../../../hooks/useDeviceOptions';
+import { useOrgStore } from '../../../stores/orgStore';
 import { fetchWithAuth } from '../../../stores/auth';
 import { describeFilterConditions } from '../../devices/filterMigration';
 import { EntityLink } from '../../shared/EntityLink';
@@ -25,6 +26,14 @@ async function readGroups(url: string, signal: AbortSignal): Promise<Named[]> {
 
 const uses = (group: FilterConditionGroup, key: string): boolean =>
   group.conditions.some((entry: FilterCondition | FilterConditionGroup) => ('conditions' in entry ? uses(entry, key) : entry.field === key));
+
+/** The values a filter names for one field. */
+const valuesOf = (group: FilterConditionGroup, key: string): string[] =>
+  group.conditions.flatMap((entry: FilterCondition | FilterConditionGroup) =>
+    'conditions' in entry ? valuesOf(entry, key) : entry.field === key ? [entry.value].flat().filter((v): v is string => typeof v === 'string') : []);
+/** The names, and `unknown` for a value the person's list does not hold: its id says nothing. */
+const withUnknown = (ids: string[], rows: readonly Named[], unknown: string): Named[] =>
+  [...rows, ...ids.filter((id) => !rows.some((row) => row.id === id)).map((id) => ({ id, name: unknown }))];
 
 const LIST = 'max-h-40 space-y-0.5 overflow-y-auto break-words rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -93,11 +102,18 @@ function ChosenGroups({ ids, ...owner }: { ids: string[] } & Owner) {
 function ChosenFilter({ filter, ...owner }: { filter: FilterConditionGroup } & Owner) {
   const { t } = useTranslation('flows');
   const { t: tc } = useTranslation('common');
+  const { t: ts } = useTranslation('scripts');
   const groups = useRead(uses(filter, 'groupId') ? groupsUrl(owner) : null, readGroups);
   const sites = useRead(
     uses(filter, 'siteId') ? (owner.orgId ? `/orgs/sites?organizationId=${encodeURIComponent(owner.orgId)}` : '/orgs/sites') : null,
     (url, signal) => fetchAllSites<Named>(url, { signal }),
   );
+  const organizations = useOrgStore((s) => s.organizations);
+  const names = {
+    groups: groups.data ?? undefined,
+    sites: withUnknown(valuesOf(filter, 'siteId'), sites.data ?? [], tc('filters.value.unknownSite')),
+    orgs: withUnknown(valuesOf(filter, 'orgId'), organizations, ts('scriptFilters.unknownOrganization')),
+  };
   const label = t('step.fleet.target.filter');
   const retry = () => { if (groups.error) groups.reload(); if (sites.error) sites.reload(); };
   return (
@@ -107,7 +123,7 @@ function ChosenFilter({ filter, ...owner }: { filter: FilterConditionGroup } & O
         : groups.error || sites.error ? <ReadFailed message={t('flowEditor.form.target.namesFailed')} onRetry={retry} testId="flow-form-target-names-failed" />
           : (
             <ul className={LIST} tabIndex={0} aria-label={label}>
-              {describeFilterConditions(filter, undefined, { groups: groups.data ?? undefined, sites: sites.data ?? undefined }).map((line, i) => <li key={`${i}-${line}`}>{line}</li>)}
+              {describeFilterConditions(filter, undefined, names).map((line, i) => <li key={`${i}-${line}`}>{line}</li>)}
             </ul>
           )}
     </>
