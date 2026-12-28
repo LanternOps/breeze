@@ -266,7 +266,7 @@ The patch job service checks `checkDeviceMaintenanceWindow()` before creating a 
 
 ### AI Agents
 
-An [AI agent](/features/ai-agents/) with **Respect maintenance windows** on does not start a run for a device while a maintenance window is open on it. Both kinds of window count: the window of the device's effective configuration policy, and a standalone window that targets the device. The suppression flags make no difference here: any open window holds the run.
+An [AI agent](/features/ai-agents/) with **Respect maintenance windows** on does not start a run for a device while a maintenance window is open on it. Both kinds of window count: the window of the device's effective configuration policy, and a `scheduled` standalone window that names the device, its site or one of its groups. The suppression flags make no difference here: any open window holds the run.
 
 The trigger is skipped with the reason `maintenance_window`, not queued: the agent does not start that run later, when the window closes. If the window check itself fails, that attempt starts no run; Breeze may try the trigger again. Runs without a device, and agents with the setting off, do not check maintenance windows.
 
