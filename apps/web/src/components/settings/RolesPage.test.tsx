@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RolesPage from './RolesPage';
@@ -41,6 +41,18 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
+/** The row of a role in the table (the phone cards draw it a second time). */
+const roleRow = async (name: string) =>
+  (await waitFor(() => within(screen.getByTestId('roles-list-table')).getByRole('button', { name }))).closest<HTMLElement>('tr')!;
+/** An action of a role: the button in its row, or the entry in its menu. */
+async function act(name: string, action: 'Edit' | 'Clone') {
+  const row = await roleRow(name);
+  const inline = within(row).queryByRole('button', { name: action });
+  if (inline) return fireEvent.click(inline);
+  fireEvent.click(within(row).getByRole('button', { name: `Actions for ${name}` }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+}
+
 describe('RolesPage — access control on the roles list', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -79,7 +91,7 @@ describe('RolesPage — access control on the roles list', () => {
     });
     render(<RolesPage />);
 
-    await waitFor(() => expect(screen.getByText('Partner Admin')).toBeInTheDocument());
+    await screen.findAllByText('Partner Admin');
     expect(screen.queryByTestId('access-denied')).not.toBeInTheDocument();
   });
 });
@@ -247,8 +259,7 @@ describe('RolesPage — explicit role scope on create (#8370)', () => {
       return json({}, false, 404);
     });
     render(<RolesPage />);
-    await waitFor(() => expect(screen.getByText('Partner Tech')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await act('Partner Tech', 'Edit');
     const save = await screen.findByRole('button', { name: 'Save Changes' });
 
     expect(screen.queryByTestId('role-owner')).toBeNull();
@@ -317,8 +328,7 @@ describe('RolesPage — create/clone dialogs (#9603)', () => {
   it('Clone: description is pre-filled with a localized "Copy of <name>"', async () => {
     seed();
     render(<RolesPage />);
-    await screen.findByText('Admin');
-    fireEvent.click(screen.getByRole('button', { name: /clone/i }));
+    await act('Admin', 'Clone');
     const desc = (await screen.findByLabelText('Description')) as HTMLTextAreaElement;
     await waitFor(() => expect(desc.value).toBe('Copy of Admin'));
   });
@@ -335,8 +345,7 @@ describe('RolesPage — create/clone dialogs (#9603)', () => {
       return json({}, false, 404);
     });
     render(<RolesPage />);
-    await screen.findByText('Admin');
-    fireEvent.click(screen.getByRole('button', { name: /clone/i }));
+    await act('Admin', 'Clone');
     const desc = (await screen.findByLabelText('Description')) as HTMLTextAreaElement;
     await waitFor(() => expect(desc.value).toBe('Copy of Admin'));
     fireEvent.change(screen.getByPlaceholderText('e.g., Technician'), { target: { value: 'Dup' } });
@@ -378,8 +387,7 @@ describe('RolesPage — a clone and its parent', () => {
       return json({}, false, 404);
     });
     render(<RolesPage />);
-    await screen.findByText('Child');
-    fireEvent.click(screen.getAllByRole('button', { name: /clone/i })[0]!);
+    await act('Child', 'Clone');
     fireEvent.change(await screen.findByPlaceholderText('e.g., Technician'), { target: { value: 'Dup' } });
     edit?.();
     const submit = await waitFor(() => {
@@ -402,7 +410,7 @@ describe('RolesPage — a clone and its parent', () => {
     await cloneChild({ parentRoleId: null, parentRoleOmitted: true, missingPermissions: [{ resource: 'devices', action: 'read' }] });
     const notice = await screen.findByTestId('role-clone-notice');
     expect(notice).toHaveTextContent('Dup');
-    expect(notice).toHaveTextContent('devices:read');
+    expect(notice).toHaveTextContent('Devices: Read');
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
@@ -410,7 +418,7 @@ describe('RolesPage — a clone and its parent', () => {
     await cloneChild({ parentRoleId: null, parentRoleOmitted: true, missingPermissions: [] }, [{ resource: 'devices', action: 'read' }], () => {
       fireEvent.click(screen.getAllByRole('checkbox').find((box) => (box as HTMLInputElement).checked)!);
     });
-    expect(await screen.findByTestId('role-clone-notice')).toHaveTextContent('devices:read');
+    expect(await screen.findByTestId('role-clone-notice')).toHaveTextContent('Devices: Read');
   });
 });
 
@@ -440,8 +448,7 @@ describe('RolesPage — a clone with changes', () => {
       return json({}, false, 404);
     });
     render(<RolesPage />);
-    await screen.findByText('Child');
-    fireEvent.click(screen.getAllByRole('button', { name: /clone/i })[0]!);
+    await act('Child', 'Clone');
     fireEvent.change(await screen.findByPlaceholderText('e.g., Technician'), { target: { value: 'Dup' } });
   }
 
@@ -474,7 +481,7 @@ describe('RolesPage — a clone with changes', () => {
     await waitFor(() => expect(document.querySelector('table input[type="checkbox"]')).not.toBeNull());
     fireEvent.click(document.querySelector('table input[type="checkbox"]')!);
     await submit();
-    expect(await screen.findByText('Dup')).toBeInTheDocument();
+    expect(await roleRow('Dup')).toBeInTheDocument();
     expect(screen.queryByPlaceholderText('e.g., Technician')).toBeNull();
     expect(screen.getByText(/Role cloned, but applying the edited permissions failed/)).toBeInTheDocument();
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
@@ -507,19 +514,19 @@ describe('RolesPage — the inherited permissions could not be read', () => {
 
   const written = () => fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method);
 
-  async function open(action: RegExp) {
+  async function open(action: 'Edit' | 'Clone' | 'Create Role') {
     render(<RolesPage />);
-    await screen.findByText('Child');
-    fireEvent.click(screen.getAllByRole('button', { name: action })[0]!);
+    if (action === 'Create Role') fireEvent.click(await screen.findByRole('button', { name: action }));
+    else await act('Child', action);
     const name = await screen.findByPlaceholderText('e.g., Technician');
     fireEvent.change(name, { target: { value: 'Dup' } });
     return name;
   }
 
   it.each([
-    [/clone/i, 'Clone Role'],
-    [/edit/i, 'Save Changes'],
-  ])('%s: shows the error with Retry in place of the permissions and submits nothing until they were read', async (action, submitLabel) => {
+    ['Clone', 'Clone Role'],
+    ['Edit', 'Save Changes'],
+  ] as const)('%s: shows the error with Retry in place of the permissions and submits nothing until they were read', async (action, submitLabel) => {
     seed();
     const name = await open(action);
     await screen.findByTestId('role-inherited-error');
@@ -540,13 +547,13 @@ describe('RolesPage — the inherited permissions could not be read', () => {
 
   it('an answer without the list is a failed read, not "nothing inherited"', async () => {
     seed(() => json({ data: [] }));
-    await open(/clone/i);
+    await open('Clone');
     expect(await screen.findByTestId('role-inherited-error')).toBeInTheDocument();
   });
 
   it('says so for a parent picked in the window, and is done with it when no parent is picked', async () => {
     seed();
-    await open(/^create role$/i);
+    await open('Create Role');
     const select = screen.getByLabelText('Inherit From (Parent Role)');
     fireEvent.change(select, { target: { value: 'parent' } });
     await screen.findByTestId('role-inherited-error');
@@ -557,7 +564,7 @@ describe('RolesPage — the inherited permissions could not be read', () => {
 
   it('submits nothing while the read is on its way', async () => {
     seed(() => new Promise(() => {}));
-    const name = await open(/clone/i);
+    const name = await open('Clone');
     expect(screen.getByRole('button', { name: 'Clone Role' })).toBeDisabled();
     fireEvent.submit(name.closest('form')!);
     expect(written()).toBe(false);
@@ -577,8 +584,7 @@ describe('RolesPage — the users of a role', () => {
       return json({}, false, 404);
     });
     render(<RolesPage />);
-    await screen.findByText('Ops');
-    fireEvent.click(screen.getByRole('button', { name: '1 user' }));
+    fireEvent.click(within(await roleRow('Ops')).getByRole('button', { name: '1 user' }));
 
     expect(await screen.findByTestId('role-users-error')).toBeInTheDocument();
     expect(screen.queryByText('No users are assigned to this role')).toBeNull();

@@ -13,6 +13,7 @@ import RoleManager, {
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
+import { permissionLabel } from './permissionLabels';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
 import { PageHeader } from '../shared/PageHeader';
@@ -228,7 +229,7 @@ export default function RolesPage() {
       (p) => !hasPermission(ownPermissions, p.resource as PermissionResource, p.action as PermissionAction),
     );
     return missing.length > 0
-      ? t('rolesPage.cannotCloneNotHeld', { name: role.name, permissions: missing.map((p) => `${p.resource}:${p.action}`).join(', ') })
+      ? t('rolesPage.cannotCloneNotHeld', { name: role.name, permissions: missing.map(permissionLabel).join(', ') })
       : null;
   };
 
@@ -404,7 +405,7 @@ export default function RolesPage() {
           ...(clonedRole.missingPermissions ?? []).map(keyOf)
         ])].filter((key) => !kept.has(key));
         setCloneNotice(missing.length > 0
-          ? t('rolesPage.roleClonedWithoutParent', { name: data.name, permissions: missing.join(', ') })
+          ? t('rolesPage.roleClonedWithoutParent', { name: data.name, permissions: missing.map((key) => { const [resource = '', action = ''] = key.split(':'); return permissionLabel({ resource, action }); }).join(', ') })
           : t('rolesPage.roleClonedWithoutParentNothingMissing', { name: data.name }));
       } else if (!editsFailed) {
         showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
@@ -488,6 +489,15 @@ export default function RolesPage() {
       <PageHeader
         title={t('rolesPage.roles')}
         description={t('rolesPage.manageUserRolesAndPermissionsSystemRolesCannotBeModified')}
+        actions={canWrite && (
+          <button
+            type="button"
+            onClick={handleCreateRole}
+            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          >
+            {t('roleManager.createRole')}
+          </button>
+        )}
       />
 
       {error && (
@@ -515,7 +525,6 @@ export default function RolesPage() {
 
       <RoleManager
         roles={roles}
-        onCreateRole={canWrite ? handleCreateRole : undefined}
         onEditRole={canWrite ? handleEditRole : undefined}
         onDeleteRole={canDelete ? handleDeleteRole : undefined}
         onCloneRole={canWrite ? handleCloneRole : undefined}
