@@ -446,6 +446,8 @@
   "deploy": {
     "title": "Deploy monitor",
     "monitor": "Monitor to deploy",
+    "monitorCount_one": "{{formatted}} monitor",
+    "monitorCount_other": "{{formatted}} monitors",
     "selectMonitor": "Select a monitor",
     "noMonitorsForPartnerGroup": "No monitor can watch this group. A partner-wide group takes only partner-wide monitors, and there are none.",
     "noMonitorsForOrganizationGroup": "No monitor can watch this group. An organization group takes only that organization's monitors and partner-wide monitors, and there are none.",
@@ -466,6 +468,8 @@
     "defaultName": "Monitors — {{target}}",
     "attach": "Attach",
     "attached": "Monitor attached",
+    "attachedCount_one": "{{formatted}} monitor attached",
+    "attachedCount_other": "{{formatted}} monitors attached",
     "cancel": "Cancel",
     "detachConfirm": "Detach from {{policy}}?",
     "detach": "Detach",
@@ -478,6 +482,8 @@
       "detach": "Failed to detach monitor",
       "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
       "notAttachable": "This monitor cannot be attached to that configuration policy. A policy for all organizations takes only monitors for all organizations, and the policy of one organization takes no monitor of another.",
+      "notAttachableShort": "This configuration policy does not take them, because it belongs to another organization or to all",
+      "mixedOwners": "These monitors belong to different organizations, and one configuration policy cannot hold them all. Attach the monitors of each organization separately.",
       "loadMonitors": "Couldn't load monitors.",
       "loadPolicies": "Couldn't load configuration policies."
     },

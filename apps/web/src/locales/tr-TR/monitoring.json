@@ -446,6 +446,8 @@
   "deploy": {
     "title": "Monitörü dağıt",
     "monitor": "Dağıtılacak monitör",
+    "monitorCount_one": "{{formatted}} monitör",
+    "monitorCount_other": "{{formatted}} monitör",
     "selectMonitor": "Bir monitör seçin",
     "noMonitorsForPartnerGroup": "Bu grubu hiçbir monitör izleyemez. İş ortağı genelindeki bir grup yalnızca iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
     "noMonitorsForOrganizationGroup": "Bu grubu hiçbir monitör izleyemez. Bir kuruluş grubu yalnızca o kuruluşun monitörlerini ve iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
@@ -466,6 +468,8 @@
     "defaultName": "Monitörler – {{target}}",
     "attach": "Ekle",
     "attached": "Monitör eklendi",
+    "attachedCount_one": "{{formatted}} monitör eklendi",
+    "attachedCount_other": "{{formatted}} monitör eklendi",
     "cancel": "İptal",
     "detachConfirm": "{{policy}} politikasından kaldırılsın mı?",
     "detach": "Kaldır",
@@ -478,6 +482,8 @@
       "detach": "Monitör kaldırılamadı",
       "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
       "notAttachable": "Bu monitör o yapılandırma politikasına eklenemez. Tüm kuruluşlara yönelik bir politika yalnızca tüm kuruluşlara yönelik monitörleri, bir kuruluşun politikası ise başka bir kuruluşun monitörünü kabul etmez.",
+      "notAttachableShort": "Bu yapılandırma politikası başka bir kuruluşa veya tüm kuruluşlara ait olduğu için bunları kabul etmiyor",
+      "mixedOwners": "Bu monitörler farklı kuruluşlara ait ve tek bir yapılandırma politikası hepsini içeremez. Her kuruluşun monitörlerini ayrı ayrı ekleyin.",
       "loadMonitors": "Monitörler yüklenemedi.",
       "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },

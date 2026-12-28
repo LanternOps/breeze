@@ -6,7 +6,9 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { formatNumber } from '../../lib/i18n/format';
 import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
+import { attachMonitors, isLinkedToFeaturePolicy, type AttachTo, type MonitorToAttach } from './attachMonitors';
 import { useListLoad, type ListLoadResult } from './useListLoad';
 import ListLoadNotice from './ListLoadNotice';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -40,6 +42,8 @@ export interface DeployMonitorDialogProps {
    * group ("Monitor this group"): it then asks which monitor first.
    */
   monitorId?: string;
+  /** The monitors to deploy together to one policy, in place of `monitorId`, `monitorName` and `orgId`. */
+  monitors?: readonly MonitorToAttach[];
   /** Its name, for a page that does not show it already. */
   monitorName?: string;
   /**
@@ -69,7 +73,17 @@ export interface DeployMonitorDialogProps {
   onDeployed: () => void;
 }
 
-export default function DeployMonitorDialog({ monitorId, monitorName, orgId, preselectedGroupId, preselectedGroupOwner, open, onClose, onDeployed }: DeployMonitorDialogProps) {
+const NONE: readonly MonitorToAttach[] = [];
+
+export default function DeployMonitorDialog({ monitors: together = NONE, preselectedGroupId, preselectedGroupOwner, open, onClose: close, onDeployed, ...one }: DeployMonitorDialogProps) {
+  const several = together.length > 1;
+  // A policy of one organization takes its monitors and those for all organizations; a policy for all takes only the
+  // latter. So a new policy is made for a monitor that has an organization, when there is one.
+  const ordered = [...together.filter((monitor) => monitor.orgId), ...together.filter((monitor) => !monitor.orgId)];
+  const mixedOwners = new Set(ordered.flatMap((monitor) => monitor.orgId ?? [])).size > 1;
+  const monitorId = ordered[0]?.id ?? one.monitorId;
+  const monitorName = ordered[0]?.name ?? one.monitorName;
+  const orgId = ordered.length > 0 ? ordered[0]!.orgId : one.orgId;
   const { t } = useTranslation('monitoring');
   // Without a monitor (opened from a group) the user picks one; its org then
   // stands where the `orgId` prop would.
@@ -104,6 +118,8 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
   const [nameTyped, setNameTyped] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+  // The requests for the monitors that are left would go on behind a closed dialog.
+  const onClose = () => { if (!(several && submitting)) close(); };
 
   useEffect(() => {
     if (!open) return;
@@ -165,7 +181,7 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
     setSubmitting(true);
     setError(undefined);
     try {
-      const body =
+      const body: AttachTo =
         mode === 'existing'
           ? { configPolicyId: selectedPolicyId }
           : {
@@ -175,6 +191,14 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
                 name: policyName || undefined,
               },
             };
+      if (mode === 'existing' && await isLinkedToFeaturePolicy(selectedPolicyId)) {
+        setError(t('deploy.errors.linkedFeature'));
+        return;
+      }
+      if (several) {
+        if (await attachMonitors(ordered, body) > 0) onDeployed();
+        return;
+      }
       await runAction({
         request: () =>
           fetchWithAuth(`/monitor-definitions/${effectiveMonitorId}/attachments`, {
@@ -211,7 +235,7 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
   const partnerWideHidden = offeredMonitors.length < acceptedOnGroup.length;
   const noMonitorsOffered = Boolean(preselectedGroupOwner) && monitorsLoaded && !monitorsError && offeredMonitors.length === 0;
 
-  const canSubmit = Boolean(effectiveMonitorId) && (
+  const canSubmit = Boolean(effectiveMonitorId) && !mixedOwners && (
     mode === 'existing'
       ? !!selectedPolicyId
       : level === 'organization'
@@ -224,7 +248,15 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
         <h2 id="deploy-monitor-dialog-title" className="text-sm font-semibold">
           {t('deploy.title')}
         </h2>
-        {monitorName && <p className="text-sm">{monitorName}</p>}
+        {several ? (
+          <div className="text-sm">
+            <p className="font-medium">{t('deploy.monitorCount', { count: ordered.length, formatted: formatNumber(ordered.length) })}</p>
+            <p className="max-h-24 overflow-y-auto text-muted-foreground">{ordered.map((monitor) => monitor.name).join(', ')}</p>
+          </div>
+        ) : monitorName && <p className="text-sm">{monitorName}</p>}
+        {mixedOwners && (
+          <p role="alert" className="text-sm text-destructive" data-testid="deploy-monitor-mixed-owners">{t('deploy.errors.mixedOwners')}</p>
+        )}
         {!monitorId && (
           <div className="space-y-2">
             <label htmlFor="deploy-monitor-monitor-select" className="text-sm font-medium">{t('deploy.monitor')}</label>
@@ -392,7 +424,7 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
             onClick={() => void handleSubmit()}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {t('deploy.attach')}
+            {several && submitting ? t('common:states.saving') : t('deploy.attach')}
           </button>
         </div>
       </div>

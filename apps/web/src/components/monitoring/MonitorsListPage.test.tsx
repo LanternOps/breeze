@@ -172,6 +172,27 @@ describe('MonitorsListPage (#5289)', () => {
     await waitFor(() => expect(reads()).toBe(before + 1));
   });
 
+  it('attaches the ticked monitors to one configuration policy', async () => {
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ data: { configPolicyId: 'cp-1' } }, true, 201);
+      if (input.endsWith('/features')) return json({ data: [] });
+      if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp-1', name: 'Servers', orgId: null, partnerId: 'p-1' }] });
+      return json({ data: input.startsWith('/monitor-definitions') ? rows : [] });
+    });
+    render(<MonitorsListPage />);
+    await screen.findByTestId('monitors-list-table-row-m-org');
+    for (const id of ['m-org', 'm-partner']) fireEvent.click(within(screen.getByTestId(`monitors-list-table-row-${id}`)).getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('monitors-list-bulk-action-attach'));
+    expect(await screen.findByTestId('deploy-monitor-dialog')).toHaveTextContent('2 monitors');
+    await screen.findByRole('option', { name: 'Servers (All organizations)' });
+    fireEvent.change(screen.getByTestId('deploy-monitor-existing-select'), { target: { value: 'cp-1' } });
+    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+    await waitFor(() => expect(screen.queryByTestId('deploy-monitor-dialog')).toBeNull());
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual([
+      '/monitor-definitions/m-org/attachments', '/monitor-definitions/m-partner/attachments',
+    ]);
+  });
+
   it('deletes a monitor and refetches the list', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (init?.method === 'DELETE') return json({}, true, 204);
@@ -418,14 +439,14 @@ describe('MonitorsListPage (#5289)', () => {
     expect(row.getByTestId('monitors-list-enabled-m-org')).toHaveAttribute('title', expect.stringMatching(/permission/));
   });
 
-  it('attaching the recommended monitors follows devices:write, the permission its route asks for', async () => {
+  it('attaching the recommended monitors follows alerts:write, the permission its route asks for', async () => {
     auth.permissions = [{ resource: 'alerts', action: 'write' }];
     fetchMock.mockImplementation(async (input: string) =>
-      json({ data: isList(input) ? [rows[0], { ...rows[1]!, builtinKey: 'offline' }] : [] }));
+      json({ data: isList(input) ? [rows[0], { ...rows[1]!, builtinKey: 'offline', attachmentCount: 0 }] : [] }));
     render(<MonitorsListPage />);
     await screen.findByTestId('monitors-list-table-row-m-org');
     expect(screen.getByTestId('monitors-list-new')).toBeInTheDocument();
-    expect(screen.queryByTestId('library-recommended')).toBeNull();
+    expect(screen.getByTestId('library-recommended')).toBeInTheDocument();
   });
 
   it('without partner-wide access only the switch of a monitor for all organizations is locked', async () => {

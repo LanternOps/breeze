@@ -446,6 +446,8 @@
   "deploy": {
     "title": "Distribuisci monitor",
     "monitor": "Monitor da distribuire",
+    "monitorCount_one": "{{formatted}} monitor",
+    "monitorCount_other": "{{formatted}} monitor",
     "selectMonitor": "Seleziona un monitor",
     "noMonitorsForPartnerGroup": "Nessun monitor può controllare questo gruppo. Un gruppo a livello di partner accetta solo monitor a livello di partner, e non ce ne sono.",
     "noMonitorsForOrganizationGroup": "Nessun monitor può controllare questo gruppo. Un gruppo dell’organizzazione accetta solo i monitor di quell’organizzazione e i monitor a livello di partner, e non ce ne sono.",
@@ -466,6 +468,8 @@
     "defaultName": "Monitor – {{target}}",
     "attach": "Collega",
     "attached": "Monitor collegato",
+    "attachedCount_one": "{{formatted}} monitor collegato",
+    "attachedCount_other": "{{formatted}} monitor collegati",
     "cancel": "Annulla",
     "detachConfirm": "Scollegare da {{policy}}?",
     "detach": "Scollega",
@@ -478,6 +482,8 @@
       "detach": "Impossibile scollegare il monitor",
       "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
       "notAttachable": "Questo monitor non può essere collegato a quel criterio di configurazione. Un criterio per tutte le organizzazioni accetta solo monitor per tutte le organizzazioni, e quello di un’organizzazione non accetta monitor di un’altra.",
+      "notAttachableShort": "Questo criterio di configurazione non li accetta, perché appartiene a un'altra organizzazione o a tutte",
+      "mixedOwners": "Questi monitor appartengono a organizzazioni diverse e un solo criterio di configurazione non può contenerli tutti. Collega separatamente i monitor di ogni organizzazione.",
       "loadMonitors": "Impossibile caricare i monitor.",
       "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },

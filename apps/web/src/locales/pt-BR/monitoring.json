@@ -446,6 +446,8 @@
   "deploy": {
     "title": "Implantar monitor",
     "monitor": "Monitor a implantar",
+    "monitorCount_one": "{{formatted}} monitor",
+    "monitorCount_other": "{{formatted}} monitores",
     "selectMonitor": "Selecione um monitor",
     "noMonitorsForPartnerGroup": "Nenhum monitor pode vigiar este grupo. Um grupo de todo o parceiro aceita apenas monitores de todo o parceiro, e não há nenhum.",
     "noMonitorsForOrganizationGroup": "Nenhum monitor pode vigiar este grupo. Um grupo da organização aceita apenas monitores dessa organização e monitores de todo o parceiro, e não há nenhum.",
@@ -466,6 +468,8 @@
     "defaultName": "Monitores – {{target}}",
     "attach": "Anexar",
     "attached": "Monitor anexado",
+    "attachedCount_one": "{{formatted}} monitor anexado",
+    "attachedCount_other": "{{formatted}} monitores anexados",
     "cancel": "Cancelar",
     "detachConfirm": "Desanexar de {{policy}}?",
     "detach": "Desanexar",
@@ -478,6 +482,8 @@
       "detach": "Falha ao desanexar o monitor",
       "linkedFeature": "Os monitores desta política vêm de uma política de recurso compartilhada. Edite essa política ou escolha outra.",
       "notAttachable": "Este monitor não pode ser anexado a essa política de configuração. Uma política para todas as organizações aceita apenas monitores para todas as organizações, e a de uma organização não aceita monitores de outra.",
+      "notAttachableShort": "Esta política de configuração não os aceita porque pertence a outra organização ou a todas",
+      "mixedOwners": "Estes monitores pertencem a organizações diferentes, e uma única política de configuração não comporta todos. Anexe separadamente os monitores de cada organização.",
       "loadMonitors": "Não foi possível carregar os monitores.",
       "loadPolicies": "Não foi possível carregar as políticas de configuração."
     },

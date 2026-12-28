@@ -346,10 +346,12 @@ export default function MonitorsListPage() {
       ) : (
         <div {...panel} className="space-y-6">
           {/* Only after a successful load: a failed read must never read as "nothing deployed". */}
-          {!loading && !error && can('devices', 'write') && <RecommendedMonitors rows={rows} isShown={isShown} onAttached={() => void fetchMonitors()} />}
+          {!loading && !error && canWrite && <RecommendedMonitors rows={rows} isShown={isShown} onAttached={() => void fetchMonitors()} />}
 
           <ObjectList<MonitorRow, never>
             listId="monitors"
+            // Four actions, and Delete belongs beside the others.
+            bulkInlineCount={4}
             label={t('monitoring:list.title')}
             object={t('common:stateParts.objects.monitors')}
             columns={columns}

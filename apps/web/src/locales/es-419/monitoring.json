@@ -446,6 +446,8 @@
   "deploy": {
     "title": "Desplegar monitor",
     "monitor": "Monitor a desplegar",
+    "monitorCount_one": "{{formatted}} monitor",
+    "monitorCount_other": "{{formatted}} monitores",
     "selectMonitor": "Seleccione un monitor",
     "noMonitorsForPartnerGroup": "Ningún monitor puede vigilar este grupo. Un grupo de todo el socio solo acepta monitores de todo el socio, y no hay ninguno.",
     "noMonitorsForOrganizationGroup": "Ningún monitor puede vigilar este grupo. Un grupo de organización solo acepta monitores de esa organización y monitores de todo el socio, y no hay ninguno.",
@@ -466,6 +468,8 @@
     "defaultName": "Monitores: {{target}}",
     "attach": "Adjuntar",
     "attached": "Monitor adjuntado",
+    "attachedCount_one": "{{formatted}} monitor adjuntado",
+    "attachedCount_other": "{{formatted}} monitores adjuntados",
     "cancel": "Cancelar",
     "detachConfirm": "¿Separar de {{policy}}?",
     "detach": "Separar",
@@ -478,6 +482,8 @@
       "detach": "No se pudo separar el monitor",
       "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra.",
       "notAttachable": "Este monitor no se puede adjuntar a esa política de configuración. Una política para todas las organizaciones solo admite monitores para todas las organizaciones, y la de una organización no admite monitores de otra.",
+      "notAttachableShort": "Esta política de configuración no los admite porque pertenece a otra organización o a todas",
+      "mixedOwners": "Estos monitores pertenecen a distintas organizaciones y una sola política de configuración no puede contenerlos a todos. Adjunte por separado los monitores de cada organización.",
       "loadMonitors": "No se pudieron cargar los monitores.",
       "loadPolicies": "No se pudieron cargar las políticas de configuración."
     },
