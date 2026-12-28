@@ -2525,6 +2525,14 @@
       "noPermission": "You do not have permission to change baselines."
     },
     "loading": "Loading baselines...",
+    "filters": {
+      "search": "Search name or organization",
+      "searchName": "Search name",
+      "os": "Operating system",
+      "allOs": "All operating systems",
+      "state": "State",
+      "allStates": "Active and inactive"
+    },
     "actions": {
       "newBaseline": "New Baseline",
       "edit": "Edit"
@@ -2535,6 +2543,8 @@
       "confirm": "Activate"
     },
     "baselineCount": "{{count}} baselines",
+    "shownOfTotal": "{{shown}} of {{total}} baselines",
+    "hiddenByFilter": "“{{name}}” is not in the list: the search or a filter leaves it out.",
     "baselineCount_one": "{{count}} baseline",
     "baselineCount_other": "{{count}} baselines",
     "table": {
@@ -2732,6 +2742,12 @@
       "expires": "Expires",
       "actions": "Actions",
       "requestedBy": "Requested by"
+    },
+    "approvalFilters": {
+      "search": "Search baseline, organization or person",
+      "searchOneOrg": "Search baseline or person",
+      "allStatuses": "All statuses",
+      "object": "approval requests"
     },
     "baselineState": {
       "changed": "The baseline has changed since this request was made. Submit a new request to apply the current settings.",

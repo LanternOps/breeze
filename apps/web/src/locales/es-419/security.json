@@ -2525,6 +2525,14 @@
       "noPermission": "No tiene permiso para cambiar las líneas base."
     },
     "loading": "Cargando líneas base...",
+    "filters": {
+      "search": "Buscar nombre u organización",
+      "searchName": "Buscar nombre",
+      "os": "Sistema operativo",
+      "allOs": "Todos los sistemas operativos",
+      "state": "Estado",
+      "allStates": "Activas e inactivas"
+    },
     "actions": {
       "newBaseline": "Nueva línea de base",
       "edit": "Editar"
@@ -2535,6 +2543,8 @@
       "confirm": "Activar"
     },
     "baselineCount": "líneas base {{count}}",
+    "shownOfTotal": "{{shown}} de {{total}} líneas base",
+    "hiddenByFilter": "“{{name}}” no aparece en la lista: la búsqueda o un filtro lo excluye.",
     "baselineCount_one": "línea base {{count}}",
     "baselineCount_other": "líneas base {{count}}",
     "table": {
@@ -2732,6 +2742,12 @@
       "expires": "Vence",
       "actions": "Acciones",
       "requestedBy": "Solicitado por"
+    },
+    "approvalFilters": {
+      "search": "Buscar línea base, organización o persona",
+      "searchOneOrg": "Buscar línea base o persona",
+      "allStatuses": "Todos los estados",
+      "object": "solicitudes de aprobación"
     },
     "baselineState": {
       "changed": "La línea base cambió desde que se hizo esta solicitud. Envíe una nueva solicitud para aplicar la configuración actual.",

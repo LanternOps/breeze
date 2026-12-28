@@ -2525,6 +2525,14 @@
       "noPermission": "Vous n’avez pas l’autorisation de modifier les références."
     },
     "loading": "Chargement des lignes de base...",
+    "filters": {
+      "search": "Chercher un nom ou une organisation",
+      "searchName": "Chercher un nom",
+      "os": "Système d’exploitation",
+      "allOs": "Tous les systèmes d’exploitation",
+      "state": "État",
+      "allStates": "Actives et inactives"
+    },
     "actions": {
       "newBaseline": "Nouvelle base",
       "edit": "Modifier"
@@ -2535,6 +2543,8 @@
       "confirm": "Activer"
     },
     "baselineCount": "{{count}} lignes de base",
+    "shownOfTotal": "{{shown}} références sur {{total}}",
+    "hiddenByFilter": "« {{name}} » n’est pas dans la liste : la recherche ou un filtre l’exclut.",
     "baselineCount_one": "{{count}} Base",
     "baselineCount_other": "{{count}} Lignes de base",
     "table": {
@@ -2732,6 +2742,12 @@
       "expires": "Expiration",
       "actions": "Actions",
       "requestedBy": "Demandé par"
+    },
+    "approvalFilters": {
+      "search": "Chercher une référence, une organisation ou une personne",
+      "searchOneOrg": "Chercher une référence ou une personne",
+      "allStatuses": "Tous les statuts",
+      "object": "demandes d’approbation"
     },
     "baselineState": {
       "changed": "La référence a changé depuis cette demande. Soumettez une nouvelle demande pour appliquer les paramètres actuels.",
