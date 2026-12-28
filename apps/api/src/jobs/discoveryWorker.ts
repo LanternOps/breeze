@@ -1100,6 +1100,9 @@ export function resolveScanIdentity(
   });
 }
 
+/** A MAC without case and separators, so that only the address itself is compared. */
+const macKey = (mac: string): string => mac.trim().toLowerCase().replace(/[:.-]/g, '');
+
 /**
  * The scan's UPDATE set for an already-known asset (#5213).
  *
@@ -1112,6 +1115,11 @@ export function resolveScanIdentity(
  * printer that DNS does not resolve, so each is written as a guarded CASE
  * evaluated by Postgres against the STORED row (never against the SELECT above,
  * which can go stale mid-scan — the same race #3011 was about).
+ *
+ * On every other row a scan without a value keeps the stored one (#15530): no
+ * answer to a name lookup does not mean that the device has no name. Not when the
+ * scan brings a MAC that is not the stored one: the address may belong to another
+ * device now, and a missing name is better than a wrong one.
  *
  * `label` needs no guard: the scan never writes it (assetData has no `label`
  * key). Do not add one.
@@ -1128,11 +1136,20 @@ export function buildScanUpdateSet(
   // keeps its own meaning (last POSITIVE sighting) and is untouched here.
   updateSet.statusObservedAt = new Date();
   updateSet.statusSource = 'scan';
+  const mac = typeof assetData.macAddress === 'string' ? macKey(assetData.macAddress) : '';
   for (const col of ['hostname', 'manufacturer', 'model'] as const) {
-    const proposed = assetData[col] ?? null;
-    updateSet[col] = sql`case when ${discoveredAssets.source} = 'manual'
-                              then ${discoveredAssets[col]}
-                              else ${proposed} end`;
+    const proposed = assetData[col] || null;
+    if (proposed === null && !mac) {
+      delete updateSet[col];
+    } else if (proposed === null) {
+      updateSet[col] = sql`case when ${discoveredAssets.source} = 'manual'
+                                  or lower(translate(trim(${discoveredAssets.macAddress}), ':.-', '')) = ${mac}
+                                then ${discoveredAssets[col]} end`;
+    } else {
+      updateSet[col] = sql`case when ${discoveredAssets.source} = 'manual'
+                                then ${discoveredAssets[col]}
+                                else ${proposed} end`;
+    }
   }
   if (classification) {
     const write = buildClassificationWrite(classification.source, {
