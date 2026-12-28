@@ -8,7 +8,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /**
  * The org's partner and that partner's trust state, read on the CALLER'S
  * transaction through `breeze_org_partner_trust_state` (migration
- * 2026-12-05-110000). An org-scoped context cannot read `partners`, and the
+ * 2026-12-06-100100). An org-scoped context cannot read `partners`, and the
  * alternative, the system-context readers in `partnerTrust.repo`, borrows a
  * second pooled connection while the caller still holds this one (#1105,
  * #15416). Savepointed, so a failure leaves the transaction usable.

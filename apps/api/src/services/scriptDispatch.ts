@@ -212,8 +212,9 @@ export type DispatchScriptInput = {
   /**
    * #15416 — this device's entry from `prepareScriptDispatches`. REQUIRED for a
    * caller whose transaction has a tenant scope: without it the system-scope
-   * reads open a second connection while that transaction holds locks. A caller
-   * in a system context leaves it out.
+   * reads would need a second connection while that transaction holds locks, so
+   * a dispatch in a held tenant scope without a preparation throws. A caller in
+   * a system context leaves it out.
    */
   preparation?: ScriptDispatchPreparation;
 };
