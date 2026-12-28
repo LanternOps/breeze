@@ -179,6 +179,8 @@ vi.mock('./modelBlocked', () => ({ notifyModelBlocked }));
 
 const isDeviceInMaintenanceWindow = vi.hoisted(() => vi.fn());
 vi.mock('../deploymentEngine', () => ({ isDeviceInMaintenanceWindow }));
+const checkDeviceMaintenanceWindow = vi.hoisted(() => vi.fn());
+vi.mock('../featureConfigResolver', () => ({ checkDeviceMaintenanceWindow }));
 
 const publishEvent = vi.hoisted(() => vi.fn());
 vi.mock('../eventBus', () => ({ publishEvent }));
@@ -241,6 +243,14 @@ const dialect = new PgDialect();
 function compiled(cond: SQL | undefined): string {
   if (!cond) return '';
   return dialect.sqlToQuery(cond).sql;
+}
+
+/** A configuration policy's window status that suppresses nothing. */
+function policyWindow(active: boolean) {
+  return {
+    active, suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false,
+    rebootIfPending: false, windowEndsAt: active ? new Date(Date.now() + 3_600_000) : null,
+  };
 }
 
 function triggers(over: Partial<AiAgentTriggers> = {}): AiAgentTriggers {
@@ -381,6 +391,7 @@ beforeEach(() => {
   readOrgPartnerId.mockResolvedValue(PARTNER_ID);
   resolveModel.mockResolvedValue(makeResolvedModel('platform', { surface: 'ai_agents' }));
   isDeviceInMaintenanceWindow.mockResolvedValue(false);
+  checkDeviceMaintenanceWindow.mockResolvedValue(policyWindow(false));
   publishEvent.mockResolvedValue('event-id');
   isCircuitOpen.mockResolvedValue(false);
   recordRunTerminal.mockResolvedValue(undefined);
@@ -807,25 +818,71 @@ describe('createAndEnqueueAgentRun skip reasons', () => {
     expect(result).toMatchObject({ created: true });
   });
 
-  it('maintenance_window when the device is inside one', async () => {
-    resolveEffectiveAgentSystem.mockResolvedValue(
+  describe('maintenance windows', () => {
+    const respecting = () => resolveEffectiveAgentSystem.mockResolvedValue(
       snapshot({ triggers: triggers({ respectMaintenanceWindows: true }) }),
     );
-    isDeviceInMaintenanceWindow.mockResolvedValue(true);
-    expect(await createAndEnqueueAgentRun(input())).toEqual({
-      created: false,
-      skipped: 'maintenance_window',
-    });
-    expect(isDeviceInMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
-  });
 
-  it('does not consult maintenance windows when the run has no device', async () => {
-    resolveEffectiveAgentSystem.mockResolvedValue(
-      snapshot({ triggers: triggers({ respectMaintenanceWindows: true }) }),
-    );
-    seedAdmissionReads();
-    await createAndEnqueueAgentRun(input({ deviceId: null }));
-    expect(isDeviceInMaintenanceWindow).not.toHaveBeenCalled();
+    it('skips when only a standalone window is open', async () => {
+      respecting();
+      isDeviceInMaintenanceWindow.mockResolvedValue(true);
+      expect(await createAndEnqueueAgentRun(input())).toEqual({
+        created: false,
+        skipped: 'maintenance_window',
+      });
+      expect(isDeviceInMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
+      expect(dbMockState.insertValues).toEqual([]);
+    });
+
+    // policyWindow() leaves every suppress option off: an open window counts whatever it suppresses.
+    it('skips when only a configuration policy window is open, whatever it suppresses', async () => {
+      respecting();
+      checkDeviceMaintenanceWindow.mockImplementation(async () => {
+        // Same pooled connection as the rest of the admission.
+        expect(dbMockState.systemContextDepth).toBe(1);
+        return policyWindow(true);
+      });
+      expect(await createAndEnqueueAgentRun(input())).toEqual({
+        created: false,
+        skipped: 'maintenance_window',
+      });
+      expect(checkDeviceMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
+      expect(dbMockState.insertValues).toEqual([]);
+    });
+
+    it('runs when neither kind of window is open', async () => {
+      respecting();
+      seedAdmissionReads();
+      expect(await createAndEnqueueAgentRun(input())).toMatchObject({ created: true });
+      expect(isDeviceInMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
+      expect(checkDeviceMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
+    });
+
+    it('asks neither check when the setting is off', async () => {
+      isDeviceInMaintenanceWindow.mockResolvedValue(true);
+      checkDeviceMaintenanceWindow.mockResolvedValue(policyWindow(true));
+      seedAdmissionReads();
+      expect(await createAndEnqueueAgentRun(input())).toMatchObject({ created: true });
+      expect(isDeviceInMaintenanceWindow).not.toHaveBeenCalled();
+      expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
+    });
+
+    it('asks neither check when the run has no device', async () => {
+      respecting();
+      seedAdmissionReads();
+      expect(await createAndEnqueueAgentRun(input({ deviceId: null }))).toMatchObject({ created: true });
+      expect(isDeviceInMaintenanceWindow).not.toHaveBeenCalled();
+      expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
+    });
+
+    it('a failed policy check ends the admission: no run row, nothing enqueued', async () => {
+      respecting();
+      seedAdmissionReads();
+      checkDeviceMaintenanceWindow.mockRejectedValue(new Error('policy read failed'));
+      await expect(createAndEnqueueAgentRun(input())).rejects.toThrow('policy read failed');
+      expect(dbMockState.insertValues).toEqual([]);
+      expect(enqueueAgentRunJob).not.toHaveBeenCalled();
+    });
   });
 
   it('cooldown when a recent run exists for the same agent/org/device', async () => {
