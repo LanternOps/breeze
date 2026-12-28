@@ -811,6 +811,7 @@
     "enabled": "Aktiviert",
     "enableThisNotificationChannel": "Aktivieren Sie diesen Benachrichtigungskanal",
     "channelType": "Kanaltyp",
+    "channelTypeLocked": "Der Typ eines Kanals kann nicht geändert werden. Erstellen Sie stattdessen einen neuen Kanal.",
     "emailConfiguration": "E-Mail-Konfiguration",
     "addRecipient": "Empfänger hinzufügen",
     "emailExampleCom": "email@example.com",

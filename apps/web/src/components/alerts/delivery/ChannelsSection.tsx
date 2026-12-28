@@ -194,8 +194,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         break;
     }
 
-    // What belongs to the type the channel had does not travel to another type.
-    if (!creating && editing?.type === values.type) config = { ...settingsWithoutField(editing), ...config };
+    if (!creating && editing) config = { ...settingsWithoutField(editing), ...config };
 
     // Per-channel templates
     const templates: Record<string, string> = {};
@@ -370,6 +369,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
           defaultValues={!creating && editing ? transformChannelToForm(editing) : undefined}
           submitLabel={creating ? t('notificationChannelsPage.createChannel') : t('common:actions.save')}
           loading={submitting}
+          typeLocked={!creating}
           lead={<>
             {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
             {/* Ownership scope — partner-scope creators only, create-only (#2130) */}

@@ -39,7 +39,7 @@ beforeEach(() => {
 
 describe('settings of a channel without a field in the form', () => {
   it('a webhook keeps its timeout, retries, payload template and API key header', async () => {
-    const kept = { timeout: 20000, retryCount: 2, payloadTemplate: '{"text":"{{alertName}}"}', apiKeyHeader: 'X-Key' };
+    const kept = { timeout: 20000, retryCount: 2, payloadTemplate: '{"text":{{alertName}}}', apiKeyHeader: 'X-Key' };
     const sent = await savedConfig('webhook', { url: secret, method: 'PUT', authType: 'none', ...kept });
     expect(sent).toMatchObject({ url: '********', method: 'PUT', ...kept });
   });
@@ -73,12 +73,36 @@ describe('settings of a channel without a field in the form', () => {
       fireEvent.change(document.querySelector<HTMLInputElement>('input[name="pushoverToken"]')!, { target: { value: '' } }));
     expect(sent).toMatchObject({ token: '', user: '********' });
   });
+});
 
-  it('nothing of the old type travels to a new type', async () => {
-    const sent = await savedConfig('webhook', { url: secret, timeout: 20000, apiKeyHeader: 'X-Key' }, () => {
+describe('the type of a channel', () => {
+  const REASON = 'The type of a channel cannot be changed. Create a new channel instead.';
+  const tiles = () => screen.getAllByRole('button').filter((button) => button.hasAttribute('aria-pressed'));
+
+  it('is locked for a stored channel, with the reason, and a save keeps it', async () => {
+    const sent = await savedConfig('webhook', { url: secret, method: 'PUT', authType: 'none' }, () => {
+      expect(tiles()).toHaveLength(7);
+      for (const tile of tiles()) {
+        expect(tile).toBeDisabled();
+        expect(tile).toHaveAccessibleDescription(REASON);
+      }
+      expect(tiles().filter((tile) => tile.getAttribute('aria-pressed') === 'true')).toEqual([screen.getByRole('button', { name: /^Webhook/ })]);
       fireEvent.click(screen.getByRole('button', { name: /^Email/ }));
-      fireEvent.change(screen.getByPlaceholderText('email@example.com'), { target: { value: 'ops@example.com' } });
+      expect(screen.queryByPlaceholderText('email@example.com')).not.toBeInTheDocument();
     });
-    expect(sent).toEqual({ recipients: ['ops@example.com'] });
+    expect(sent).toMatchObject({ url: '********', method: 'PUT' });
+  });
+
+  it('is free for a new channel', () => {
+    render(
+      <ChannelsSection
+        channels={[]} currentOrgId="org-1" isPartnerScope={false} defaultOwnerScope="organization"
+        onChanged={async () => {}} onUnauthorized={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /new channel|create channel|add channel/i })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /^PagerDuty/ }));
+    expect(screen.getByRole('button', { name: /^PagerDuty/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText(REASON)).not.toBeInTheDocument();
   });
 });

@@ -167,6 +167,8 @@ type NotificationChannelFormProps = {
   defaultValues?: Partial<NotificationChannelFormValues>;
   submitLabel?: string;
   loading?: boolean;
+  /** A stored channel: the API cannot change its type. */
+  typeLocked?: boolean;
   /** Shown above the fields, inside the part that scrolls. */
   lead?: ReactNode;
   /** Says whether something was typed that is not saved. */
@@ -195,6 +197,7 @@ export default function NotificationChannelForm({
   defaultValues,
   submitLabel,
   loading,
+  typeLocked = false,
   lead,
   onDirtyChange
 }: NotificationChannelFormProps) {
@@ -321,6 +324,7 @@ export default function NotificationChannelForm({
       {/* Channel Type Selection */}
       <div className="space-y-2">
         <label className="text-sm font-medium">{t('notificationChannelForm.channelType')}</label>
+        {typeLocked && <p id="channel-type-locked" className="text-sm text-muted-foreground">{t('notificationChannelForm.channelTypeLocked')}</p>}
         <Controller
           name="type"
           control={control}
@@ -333,11 +337,14 @@ export default function NotificationChannelForm({
                     key={opt.value}
                     type="button"
                     onClick={() => field.onChange(opt.value)}
+                    disabled={typeLocked}
+                    aria-pressed={field.value === opt.value}
+                    aria-describedby={typeLocked ? 'channel-type-locked' : undefined}
                     className={cn(
                       'flex items-start gap-3 rounded-lg border p-4 text-left transition',
                       field.value === opt.value
                         ? 'border-primary bg-primary/5'
-                        : 'border-input hover:bg-muted'
+                        : 'border-input enabled:hover:bg-muted disabled:opacity-50'
                     )}
                   >
                     <div

@@ -811,6 +811,7 @@
     "enabled": "Etkin",
     "enableThisNotificationChannel": "Bu bildirim kanalını etkinleştirin",
     "channelType": "Kanal Türü",
+    "channelTypeLocked": "Bir kanalın türü değiştirilemez. Bunun yerine yeni bir kanal oluşturun.",
     "emailConfiguration": "E-posta Yapılandırması",
     "addRecipient": "Alıcı Ekle",
     "emailExampleCom": "e-posta@example.com",
