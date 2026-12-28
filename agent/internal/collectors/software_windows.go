@@ -5,11 +5,14 @@ package collectors
 import (
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/breeze-rmm/agent/internal/config"
 )
 
 // Registry paths for installed software
@@ -23,11 +26,68 @@ var softwareRegistryPaths = []struct {
 	{SoftwareSourceWindowsHKLM64, registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`, false},
 	// 32-bit applications on 64-bit Windows
 	{SoftwareSourceWindowsHKLM32, registry.LOCAL_MACHINE, `SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`, true},
-	// Per-user applications
+	// The account the agent runs as (SYSTEM for the service). Other users: software_users.go.
 	{SoftwareSourceWindowsHKCU, registry.CURRENT_USER, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`, true},
 }
 
 var softwareRegistryCollect = collectFromRegistry
+
+const (
+	uninstallKeyPath   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
+	profileListKeyPath = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`
+)
+
+var userSoftwareCollect = func() ([]SoftwareItem, error) {
+	return userSoftwareSource{
+		loadedHives:   loadedUserHives,
+		readHive:      readUserHive,
+		profileExists: userProfileExists,
+		cachePath:     filepath.Join(config.GetDataDir(), "user_software.json"),
+	}.collect()
+}
+
+func loadedUserHives() ([]string, error) {
+	key, err := registry.OpenKey(registry.USERS, "", registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = key.Close() }()
+	return key.ReadSubKeyNames(-1)
+}
+
+func registryKeyExists(root registry.Key, path string) (bool, error) {
+	key, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_ = key.Close()
+	return true, nil
+}
+
+// readUserHive reads one signed-in user's Uninstall key. The hive can be unloaded at any
+// moment, which cuts a listing short without an error, so the result only counts if the hive
+// is still there afterwards.
+func readUserHive(sid string) ([]SoftwareItem, error) {
+	items, readErr := collectFromRegistry(registry.USERS, sid+`\`+uninstallKeyPath)
+	loaded, err := registryKeyExists(registry.USERS, sid)
+	if err != nil {
+		return nil, err
+	}
+	if !loaded {
+		return nil, errUserHiveNotLoaded
+	}
+	if errors.Is(readErr, registry.ErrNotExist) {
+		return nil, nil // nothing installed for this user
+	}
+	return items, readErr
+}
+
+func userProfileExists(sid string) (bool, error) {
+	return registryKeyExists(registry.LOCAL_MACHINE, profileListKeyPath+`\`+sid)
+}
 
 // CollectObservation retrieves installed software and accounts for each applicable registry root.
 func (c *SoftwareCollector) CollectObservation() (SoftwareInventoryObservationV2, error) {
@@ -47,6 +107,15 @@ func (c *SoftwareCollector) CollectObservation() (SoftwareInventoryObservationV2
 		}
 		results = append(results, softwareSourceResult{Source: regPath.source, Items: items})
 	}
+	users := softwareSourceResult{Source: SoftwareSourceWindowsUsers}
+	items, err := userSoftwareCollect()
+	if err != nil {
+		slog.Warn("software inventory source failed", "source", users.Source, "error", err.Error())
+		users.FailureCode = SoftwareFailureRegistryReadFailed
+	} else {
+		users.Items = items
+	}
+	results = append(results, users)
 	return buildSoftwareObservation(c.collectorVersion, results, c.now, c.newObservationID), nil
 }
 

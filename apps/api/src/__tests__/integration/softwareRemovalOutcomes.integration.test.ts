@@ -362,7 +362,7 @@ describe('cancel, expiry, running (Task 2)', () => {
   });
 });
 
-function report(items: Array<{ name: string; vendor?: string; version?: string }>, over: Partial<SoftwareInventoryObservationV2> = {}): SoftwareInventoryObservationV2 {
+function report(items: Array<{ name: string; vendor?: string; version?: string; scope?: 'user' }>, over: Partial<SoftwareInventoryObservationV2> = {}): SoftwareInventoryObservationV2 {
   return {
     schemaVersion: 2,
     observationId: randomUUID(),
@@ -410,6 +410,14 @@ describe('removed or still present (Task 3)', () => {
     expect(outcome.reasonCode).toBe('accepted_complete');
     expect((await target(runId, f.one)).status).toBe('removed');
     expect(await run(runId)).toMatchObject({ devicesRemoved: 1, devicesFailed: 0 });
+  });
+
+  it('one that lists the title only as a user\'s own installation moves them to removed (#15396)', async () => {
+    const runId = await uninstalledRun([f.one]);
+
+    await ingestLater(f.one, [{ name: f.title, vendor: f.vendor, version: '1.0', scope: 'user' }]);
+
+    expect((await target(runId, f.one)).status).toBe('removed');
   });
 
   it('one that still lists the title moves them to still_present', async () => {

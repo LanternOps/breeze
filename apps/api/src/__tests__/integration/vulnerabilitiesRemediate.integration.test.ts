@@ -187,6 +187,7 @@ async function seedThirdPartyFinding(opts: {
   patchVersion?: string;
   invName?: string;
   invVendor?: string;
+  invScope?: 'user';
   extraPatch?: { title: string; packageId: string };
   vulnerableRange?: { versionEndExcluding: string };
   approved?: boolean;
@@ -203,6 +204,7 @@ async function seedThirdPartyFinding(opts: {
       name: opts.invName ?? 'Mozilla Firefox (x64 en-US)',
       version: '128.0',
       vendor: opts.invVendor ?? 'Mozilla',
+      scope: opts.invScope,
     })
     .returning({ id: softwareInventory.id });
   if (!inv) throw new Error('failed to seed software inventory');
@@ -430,6 +432,18 @@ describe('POST /api/v1/vulnerabilities/remediate', () => {
       .from(deviceCommands)
       .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'install_patches')));
     expect(cmds.length).toBe(1);
+  });
+
+  runDb('installs nothing for a program that one user installed (#15396)', async () => {
+    const { env, deviceId, dvId } = await seedThirdPartyFinding({ cveId: 'CVE-2025-60396', invScope: 'user' });
+    const res = await buildApp().request('/api/v1/vulnerabilities/remediate', {
+      method: 'POST',
+      headers: await mfaHeaders(env),
+      body: JSON.stringify({ deviceVulnerabilityIds: [dvId] }),
+    });
+    expect(await res.json()).toMatchObject({ scheduled: 0, skipped: [{ reason: 'no_available_patch' }] });
+    const cmds = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.deviceId, deviceId));
+    expect(cmds).toEqual([]);
   });
 
   runDb('matches a vendor-prefixed inventory name against a bare patch title when the packageId corroborates the vendor', async () => {

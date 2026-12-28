@@ -25,6 +25,7 @@
   "RACE_LOST": "Qualcun altro ha già gestito questa richiesta",
   "RE_ENROLLMENT_REQUIRED": "Questo dispositivo deve essere registrato di nuovo",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "L'aggiornamento dell'inventario software è occupato al momento: riprova tra poco",
+  "SOFTWARE_PER_USER_INSTALL": "Installato per un solo utente di questo dispositivo. Breeze non può aggiornarlo né disinstallarlo",
   "SOFTWARE_REMOVAL_PROTECTED_TITLE": "L'agente Breeze e Breeze Assist non possono essere rimossi dai dispositivi",
   "SOFTWARE_REMOVAL_OUTSIDE_SITES": "Uno o più dispositivi si trovano fuori dai siti che puoi gestire",
   "SOFTWARE_REMOVAL_SITE_DENIED": "Non puoi gestire i dispositivi di questo sito",

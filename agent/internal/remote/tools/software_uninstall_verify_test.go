@@ -380,3 +380,14 @@ func TestSoftwareStillInstalledPropagatesCollectorError(t *testing.T) {
 		t.Fatal("expected the collector error to propagate")
 	}
 }
+
+func TestSoftwareStillInstalledIgnoresAUsersOwnCopy(t *testing.T) {
+	original := softwareInventoryFn
+	t.Cleanup(func() { softwareInventoryFn = original })
+	softwareInventoryFn = func() ([]collectors.SoftwareItem, error) {
+		return []collectors.SoftwareItem{{Name: "Zoom", Scope: collectors.SoftwareScopeUser}}, nil
+	}
+	if still, err := softwareStillInstalled("Zoom"); err != nil || still {
+		t.Fatalf("still=%v err=%v", still, err)
+	}
+}

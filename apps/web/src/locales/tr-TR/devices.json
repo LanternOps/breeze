@@ -2828,11 +2828,13 @@
       "pageOf": "Sayfa {{page}} / {{total}}",
       "showing": "{{start}} - {{end}} / {{total}} gösteriliyor"
     },
+    "perUserBadge": "Kullanıcı başına",
     "policyEnableNudge": "— aşağıda ayrı ayrı güncelleyin veya bunları otomatik olarak yönetmek için bir yapılandırma ilkesinde üçüncü taraf düzeltme ekini etkinleştirin.",
     "policyManagedNudge": "— üçüncü taraf güncellemeleri bu cihazda politikayla yönetilir.",
     "reasons": {
       "appleManaged": "Apple imzalı uygulamalar macOS tarafından yönetilmektedir; Ayarlar aracılığıyla kaldırın, Yazılım Güncelleme yoluyla güncelleyin.",
       "noUpdate": "Güncelleme mevcut değil — bu paket güncel veya bir paket yöneticisi tarafından izlenmiyor.",
+      "perUser": "Bu cihazın yalnızca bir kullanıcısı için yüklü. Breeze bu programı güncelleyemez veya kaldıramaz.",
       "unsupportedOs": "Yazılım eylemleri {{os}} üzerinde desteklenmez."
     },
     "searchPlaceholder": "Ada, yayıncıya, sürüme göre arayın...",

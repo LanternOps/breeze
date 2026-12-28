@@ -9,6 +9,8 @@ export interface SoftwareInventoryItem {
   uninstallString?: string;
   fileHash?: string;
   hashAlgorithm?: string;
+  /** 'user': installed for one user of the device (which one is never sent). Absent: machine-wide or unknown. */
+  scope?: 'machine' | 'user';
 }
 
 export type SoftwareInventoryCompleteness = 'complete' | 'partial' | 'failed';
@@ -40,6 +42,7 @@ export const softwareInventoryItemSchema = z.object({
   uninstallString: z.string().max(8192).optional(),
   fileHash: z.string().max(128).optional(),
   hashAlgorithm: z.string().max(10).optional(),
+  scope: z.enum(['machine', 'user']).optional(),
 }).strict();
 
 const sourceNameSchema = z.string().min(1).max(100);

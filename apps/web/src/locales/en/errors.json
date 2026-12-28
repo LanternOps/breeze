@@ -25,6 +25,7 @@
   "RACE_LOST": "Someone else already handled this request",
   "RE_ENROLLMENT_REQUIRED": "This device needs to be re-enrolled",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "Software inventory update is busy right now — try again shortly",
+  "SOFTWARE_PER_USER_INSTALL": "Installed for one user of this device. Breeze cannot update or uninstall it",
   "SOFTWARE_REMOVAL_PROTECTED_TITLE": "The Breeze agent and Breeze Assist cannot be removed from devices",
   "SOFTWARE_REMOVAL_OUTSIDE_SITES": "One or more devices are outside the sites you can manage",
   "SOFTWARE_REMOVAL_SITE_DENIED": "You cannot manage devices in this site",

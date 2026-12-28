@@ -39,6 +39,7 @@ import { pgErrorCode } from '../utils/pgErrors';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { targetDeviceIncarnationsSql } from './automationRunTargetIncarnations';
 import { comparePolicyRegistryValueMatchKey, isSecretPolicyRegistryValue } from '../routes/agents/policyProbeSafety';
+import { machineWideSoftware } from './softwareInventoryScope';
 
 // `pending` (#12130): no rule failed, but at least one rule could not be
 // assessed because its value is not collected. It raises no violation and runs
@@ -1997,7 +1998,7 @@ export async function evaluatePolicy(
           version: softwareInventory.version,
         })
         .from(softwareInventory)
-        .where(inArray(softwareInventory.deviceId, targetDeviceIds)),
+        .where(and(inArray(softwareInventory.deviceId, targetDeviceIds), machineWideSoftware())),
       // At most DEVICE_POLICY_STATE_ROW_LIMIT rows per device (newest first).
       loadDeviceRegistryStateRows(targetDeviceIds),
       loadDeviceConfigStateRows(targetDeviceIds),
@@ -2300,7 +2301,7 @@ export async function evaluateDeviceComplianceFromConfigPolicy(
         version: softwareInventory.version,
       })
       .from(softwareInventory)
-      .where(eq(softwareInventory.deviceId, deviceId)),
+      .where(and(eq(softwareInventory.deviceId, deviceId), machineWideSoftware())),
     // At most DEVICE_POLICY_STATE_ROW_LIMIT rows (newest first).
     loadDeviceRegistryStateRows([deviceId]),
     loadDeviceConfigStateRows([deviceId]),

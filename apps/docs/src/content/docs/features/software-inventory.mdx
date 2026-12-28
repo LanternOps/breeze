@@ -451,6 +451,21 @@ The device software inventory records what is actually installed on each endpoin
 | `uninstallString` | text | The uninstall command or registry key for removing the software. |
 | `isManaged` | boolean | Whether the software is managed through the Breeze catalog. Defaults to `false`. |
 | `lastSeen` | timestamp | When the agent last reported this software as installed. |
+| `scope` | string | `user` for a program that is installed for one user of the device. Otherwise empty. |
+
+### Programs installed for one user (Windows)
+
+Some Windows programs install for one user, not for the whole computer. The agent reads these programs for every user who is signed in. For a user who signed out, it keeps the last known programs until the user's profile is deleted from the device. A user who has not signed in since the agent was updated is not covered yet.
+
+The device's **Software** tab marks these programs **Per-user**. Breeze sends only this mark, not the user's name or the install path. If two users have different versions, both are listed.
+
+Breeze observes these programs only:
+
+- They are checked for known vulnerabilities, so the number of open findings can rise after the agent update.
+- Software policies, removals from the inventory, and software alerts do not count them.
+- Breeze does not update or uninstall them. The API answers `409` with the code `SOFTWARE_PER_USER_INSTALL`.
+
+A program without an uninstall entry in the registry, such as a portable copy, is not listed.
 
 ### Inventory Source Types
 

@@ -2828,11 +2828,13 @@
       "pageOf": "Seite {{page}} von {{total}}",
       "showing": "Zeigt {{start}} - {{end}} von {{total}}"
     },
+    "perUserBadge": "Pro Benutzer",
     "policyEnableNudge": "– unten einzeln aktualisieren oder Drittanbieter-Patches in einer Konfigurationsrichtlinie aktivieren, um diese automatisch zu verwalten.",
     "policyManagedNudge": "– Updates von Drittanbietern werden auf diesem Gerät richtlinienverwaltet.",
     "reasons": {
       "appleManaged": "Von Apple signierte Apps werden von macOS verwaltet – Deinstallation über Einstellungen, Aktualisierung über Software-Update.",
       "noUpdate": "Kein Update verfügbar – dieses Paket ist aktuell oder wird nicht von einem Paketmanager verfolgt.",
+      "perUser": "Nur für einen Benutzer dieses Geräts installiert. Breeze kann das Programm nicht aktualisieren oder deinstallieren.",
       "unsupportedOs": "Softwareaktionen werden auf {{os}} nicht unterstützt."
     },
     "searchPlaceholder": "Nach Name, Hersteller oder Version suchen...",

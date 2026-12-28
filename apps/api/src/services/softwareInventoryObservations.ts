@@ -301,10 +301,11 @@ export async function replaceSoftwareInventoryProjection(
     hashAlgorithm: item.hashAlgorithm || null,
     lastSeen: receivedAt,
     observationId,
+    scope: item.scope ?? null,
   }));
   const changedFields = changedSoftwareFilterFields(previous, next);
   if (next.length === 0) return { changedFields };
-  // #10859 — bounded statements (12 bound columns per row). One insert of a
+  // #10859 — bounded statements (13 bound columns per row). One insert of a
   // ~2,500-item inventory was ~30k params and blocked the event loop while
   // drizzle built it. Every chunk runs on the caller's `tx`, so the
   // delete-and-replace stays atomic.

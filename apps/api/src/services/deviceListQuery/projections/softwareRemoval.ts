@@ -96,7 +96,7 @@ function deviceState(args: DeviceListSoftwareRemovalProjectionArgs): SQL {
     : sql` AND lower(coalesce(si.vendor, '')) = lower(${args.vendor})`;
   return sql`CASE WHEN t.status = 'removed' AND EXISTS (
              SELECT 1 FROM ${softwareInventory} si
-              WHERE si.device_id = ${devices.id} AND lower(si.name) = lower(${args.name})${vendor}
+              WHERE si.device_id = ${devices.id} AND si.scope IS DISTINCT FROM 'user' AND lower(si.name) = lower(${args.name})${vendor}
            ) THEN 'found_again' ELSE t.status END`;
 }
 

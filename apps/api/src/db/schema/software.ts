@@ -275,6 +275,10 @@ export const softwareInventory = pgTable('software_inventory', {
   fileHash: varchar('file_hash', { length: 128 }),
   hashAlgorithm: varchar('hash_algorithm', { length: 10 }),
   observationId: uuid('observation_id').references(() => softwareInventoryObservations.id, { onDelete: 'set null' }),
+  // 'user' = installed for one user (#15396): observed only, see
+  // services/softwareInventoryScope.ts. NULL = machine-wide or not reported.
+  // Constrained by software_inventory_scope_chk.
+  scope: varchar('scope', { length: 16 }),
 }, (table) => ({
   deviceIdx: index('software_inventory_device_id_idx').on(table.deviceId),
   catalogIdx: index('software_inventory_catalog_id_idx').on(table.catalogId),

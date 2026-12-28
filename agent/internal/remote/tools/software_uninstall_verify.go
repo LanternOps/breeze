@@ -56,6 +56,10 @@ func softwareStillInstalled(name string) (bool, error) {
 	}
 
 	for _, item := range installed {
+		// An uninstall removes the machine-wide program; a user's own copy stays (#15396).
+		if item.Scope == collectors.SoftwareScopeUser {
+			continue
+		}
 		if normalizeSoftwareNameForMatch(item.Name) == target {
 			return true, nil
 		}

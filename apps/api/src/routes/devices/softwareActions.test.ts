@@ -66,6 +66,13 @@ vi.mock('./helpers', async (importOriginal) => ({
 }));
 
 const queueCommandForExecutionMock = vi.fn();
+const perUserOnlyMock = vi.fn();
+
+vi.mock('../../services/softwareInventoryScope', () => ({
+  isPerUserSoftwareOnly: (...args: unknown[]) => perUserOnlyMock(...args),
+  PER_USER_SOFTWARE_CODE: 'SOFTWARE_PER_USER_INSTALL',
+  PER_USER_SOFTWARE_MESSAGE: 'per-user',
+}));
 
 vi.mock('../../services/commandQueue', () => ({
   CommandTypes: {
@@ -102,6 +109,7 @@ describe('device software actions routes', () => {
     vi.clearAllMocks();
     loadHeldMock.mockResolvedValue(new Map());
     queueCommandForExecutionMock.mockReset();
+    perUserOnlyMock.mockReset().mockResolvedValue(false);
     app = new Hono();
     app.route('/devices', softwareActionsRoutes);
   });
@@ -623,6 +631,26 @@ describe('device software actions routes', () => {
       expect(await res.json()).toEqual({ error: 'Access to this site denied' });
       expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
     });
+  });
+
+  // #15396: the version of an update is the target, not the installed one.
+  it.each([
+    ['update', undefined],
+    ['uninstall', '6.1'],
+  ])('%s of a program installed for one user only is 409 and queues nothing', async (action, judgedVersion) => {
+    (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: 'device-1', orgId: 'org-123', siteId: null, hostname: 'host-1', status: 'online', osType: 'windows',
+    });
+    perUserOnlyMock.mockResolvedValue(true);
+    const res = await app.request(`/devices/device-1/software/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Zoom', version: '6.1' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'SOFTWARE_PER_USER_INSTALL' });
+    expect(perUserOnlyMock.mock.calls[0]!.slice(0, 3)).toEqual(['device-1', 'Zoom', ...(judgedVersion ? [judgedVersion] : [])]);
+    expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
   });
 
   describe('POST /devices/:id/software/uninstall', () => {
