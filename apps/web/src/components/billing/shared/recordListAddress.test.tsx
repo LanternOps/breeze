@@ -75,8 +75,22 @@ describe.each(LISTS)("the $name of an organization's record", ({ name, Page, sor
     render(<Page lockedOrgId="org-9" />);
     await showRows();
     for (const key of ['status', 'sort', 'dir', 'from']) expect(last().get(key), key).toBeNull();
-    at(`#billing&${name}.sort=${sort}.sideways`);
+  });
+
+  it.each(['sideways', '', 'asc.more'])('does not ask for an order whose direction is "%s"', async (dir) => {
+    at(`#billing&${name}.sort=${sort}.${dir}`);
+    render(<Page lockedOrgId="org-9" />);
+    await showRows();
     expect(last().get('sort')).toBeNull();
+    expect(last().get('dir')).toBeNull();
+  });
+
+  it('cuts a search that is longer than the server takes, in the box and in the question', async () => {
+    at(`#billing&${name}.q=${'a'.repeat(250)}`);
+    render(<Page lockedOrgId="org-9" />);
+    await showRows();
+    expect(screen.getByTestId(`${name}-search`)).toHaveValue('a'.repeat(200));
+    expect(last().get('search')).toBe('a'.repeat(200));
   });
 
   it('its own page does not read or write these keys', async () => {
@@ -101,4 +115,15 @@ it("the invoices of an organization's record keep their dates, and Clear takes e
   fireEvent.click(screen.getByTestId('invoices-filters-clear'));
   // The order is not a filter.
   expect(window.location.hash).toBe('#billing&quotes.status=sent&invoices.sort=due.asc');
+});
+
+it.each(['2026-13-45', '2026-02-30', '2026-1-1'])('%s in the address is no date, and is not asked for', async (day) => {
+  window.history.replaceState(null, '', `/organizations/org-9#billing&invoices.from=${day}&invoices.to=${day}`);
+  fetchWithAuth.mockReset();
+  fetchWithAuth.mockImplementation(async (url: string) => json(url.startsWith('/invoices?') ? { data: [LISTS[0]!.row], total: 1 } : { data: [] }));
+  render(<InvoicesPage lockedOrgId="org-9" />);
+  await screen.findByTestId('invoices-sort-due');
+  const query = new URLSearchParams(String(fetchWithAuth.mock.calls.find(([u]) => String(u).startsWith('/invoices?'))![0]).split('?')[1]);
+  expect(query.get('from')).toBeNull();
+  expect(query.get('to')).toBeNull();
 });
