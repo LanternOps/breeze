@@ -79,7 +79,7 @@ describe('list hash state', () => {
   });
 
   it('round-trips a full state', () => {
-    const state = { status: 'active' as const, notApplied: true, org: ORG, search: 'a b&c', page: 3 };
+    const state = { status: 'active' as const, notApplied: true, org: ORG, search: 'a b&c', page: 3, pageSize: 100 as const };
     const hash = serializeListHash(state);
     expect(hash).toContain('status=active');
     expect(hash).toContain('notApplied=1');

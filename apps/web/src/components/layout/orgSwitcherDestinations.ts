@@ -16,9 +16,11 @@ export const ORG_SWITCHER_DESTINATIONS = [
 export type OrgSwitcherDestination = (typeof ORG_SWITCHER_DESTINATIONS)[number];
 
 export function destinationTarget(dest: OrgSwitcherDestination, orgId: string): string {
+  // The id can come from a form field.
+  const organization = `/organizations/${encodeURIComponent(orgId)}`;
   switch (dest) {
     case 'overview':
-      return `/organizations/${orgId}`;
+      return organization;
     case 'devices':
       return '/devices';
     case 'tickets':
@@ -26,9 +28,9 @@ export function destinationTarget(dest: OrgSwitcherDestination, orgId: string): 
     case 'alerts':
       return '/alerts';
     case 'sites':
-      return `/organizations/${orgId}#sites`;
+      return `${organization}#sites`;
     case 'billing':
-      return `/organizations/${orgId}#billing`;
+      return `${organization}#billing`;
   }
 }
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore, type Site } from '../../stores/orgStore';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
@@ -6,15 +6,19 @@ import { navigateTo } from '@/lib/navigation';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import AccessDenied from '../shared/AccessDenied';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
-import {
-  PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT,
-  PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES,
-} from '@breeze/shared';
+import { useJwtClaims } from '@/lib/authScope';
+import { usePermissions } from '@/lib/permissions';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { destinationTarget } from '../layout/orgSwitcherDestinations';
+import { useDiscardGuard } from './useDiscardGuard';
 import { useStableT } from '@/lib/i18n/useStableT';
 import DeleteExpiredKeysDialog, { deleteExpiredRequest, type DeleteExpiredTarget } from './DeleteExpiredKeysDialog';
 import InstallerDownloadDialog, {
@@ -93,6 +97,9 @@ interface CreateFormValues {
   expiresAt?: string;
 }
 
+/** `copiedId` of the key that was just made. */
+const NEW_KEY = '__newly-created__';
+
 type ModalMode = 'closed' | 'create' | 'delete';
 
 /** "7 days" / "12 hours" / "90 minutes" in the user's locale. */
@@ -110,26 +117,27 @@ function formatDefaultDuration(minutes: number, locale: string): string {
   }
 }
 
+function KeyOrganization({ orgId, name }: { orgId: string; name?: string }) {
+  const { t } = useTranslation('settings');
+  return name
+    ? <EntityLink kind="org" id={orgId} name={name} tone="muted" />
+    : <span className="text-muted-foreground">{t('apiKeyList.organizationUnknown')}</span>;
+}
+
 export default function EnrollmentKeyManager() {
   const formId = useId();
   const { t, i18n } = useTranslation('settings');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { currentOrgId, organizations, enrollmentDefaults: storeDefaults } = useOrgStore();
-  // #9876: the store only fills `enrollmentDefaults` on an org-switcher
-  // fetchSites, so a direct page load sees null. Fetch them here in that case.
+  const { can } = usePermissions();
+  const canWrite = can('organizations', 'write');
+  const jwt = useJwtClaims();
+  const isOrgSession = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
+  const showOrganization = !currentOrgId && organizations.length > 1;
   const [fetchedDefaults, setFetchedDefaults] = useState<{
     orgId: string;
     defaults: NonNullable<typeof storeDefaults>;
   } | null>(null);
-  const enrollmentDefaults =
-    storeDefaults ?? (fetchedDefaults?.orgId === currentOrgId ? fetchedDefaults.defaults : null);
-  // #9616: the partner->org resolved enrollment defaults ride on the sites
-  // response (same source as Add Device). Until they load, or if the API
-  // soft-failed the read, fall back to the product defaults.
-  const defaultDeviceCount =
-    enrollmentDefaults?.deviceCount ?? PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT;
-  const defaultTtlMinutes =
-    enrollmentDefaults?.ttlMinutes ?? PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES;
   // Keys created this session whose device limit came from the default (the
   // API doesn't record provenance, so the hint can't outlive the page).
   const [defaultedKeyIds, setDefaultedKeyIds] = useState<Set<string>>(() => new Set());
@@ -144,6 +152,7 @@ export default function EnrollmentKeyManager() {
   const [submitting, setSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<{ id: string; key: string; expiresAt?: string | null } | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [rotateTarget, setRotateTarget] = useState<EnrollmentKey | null>(null);
@@ -164,6 +173,14 @@ export default function EnrollmentKeyManager() {
   // Organization dropdown; everyone else (org-scoped token, or a partner with
   // exactly one org) is defaulted straight to the active org.
   const [formOrgId, setFormOrgId] = useState('');
+  // #9616: the partner->org resolved enrollment defaults ride on the sites
+  // response (same source as Add Device). The store holds those of the header's
+  // organization, and only after an org-switcher fetchSites (#9876); for any
+  // other case they are read here, for the organization of the form. Null until
+  // they are known: the form then names no number.
+  const defaultsInStore = formOrgId === currentOrgId ? storeDefaults : null;
+  const enrollmentDefaults =
+    defaultsInStore ?? (fetchedDefaults?.orgId === formOrgId ? fetchedDefaults.defaults : null);
   const [formSiteId, setFormSiteId] = useState('');
   const [formSites, setFormSites] = useState<Site[]>([]);
   const [sitesLoading, setSitesLoading] = useState(false);
@@ -173,13 +190,19 @@ export default function EnrollmentKeyManager() {
   const [sitesError, setSitesError] = useState(false);
   const [sitesReloadNonce, setSitesReloadNonce] = useState(0);
 
+  // Once there is a list it stays on screen while it is read again, and an
+  // older answer never replaces a newer one.
+  const loadedRef = useRef(false);
+  const readRef = useRef(0);
   const fetchKeys = useCallback(async (page = 1) => {
+    const read = ++readRef.current;
     try {
-      setLoading(true);
+      if (!loadedRef.current) setLoading(true);
       setError(undefined);
       const params = new URLSearchParams({ page: String(page) });
       if (hideExpired) params.set('expired', 'false');
       const response = await fetchWithAuth(`/enrollment-keys?${params.toString()}`);
+      if (read !== readRef.current) return;
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
@@ -193,15 +216,24 @@ export default function EnrollmentKeyManager() {
       }
       setAccessDenied(false);
       const data = await response.json();
-      setKeys(data.data ?? []);
+      if (read !== readRef.current) return;
       const total = data.pagination?.total ?? 0;
       const limit = data.pagination?.limit ?? 50;
-      setTotalPages(Math.max(1, Math.ceil(total / limit)));
+      const pages = Math.max(1, Math.ceil(total / limit));
+      // The last key of the last page is gone: the page before is the last now.
+      if ((data.data ?? []).length === 0 && page > pages) {
+        await fetchKeys(pages);
+        return;
+      }
+      loadedRef.current = true;
+      setKeys(data.data ?? []);
+      setTotalPages(pages);
       setCurrentPage(data.pagination?.page ?? page);
     } catch (err) {
+      if (read !== readRef.current) return;
       setError(err instanceof Error ? err.message : stableT('enrollmentKeys.genericError'));
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, [hideExpired, stableT]);
 
@@ -210,27 +242,27 @@ export default function EnrollmentKeyManager() {
   }, [fetchKeys]);
 
   useEffect(() => {
-    if (storeDefaults || !currentOrgId) return;
+    if (modalMode !== 'create' || defaultsInStore || !formOrgId) return;
     let cancelled = false;
     (async () => {
       try {
         const res = await fetchWithAuth(
-          `/orgs/sites?organizationId=${currentOrgId}&includeEnrollmentDefaults=1&page=1&limit=1`,
+          `/orgs/sites?organizationId=${formOrgId}&includeEnrollmentDefaults=1&page=1&limit=1`,
         );
         if (!res.ok) return;
         const body = await res.json();
         if (!cancelled && body?.enrollmentDefaults) {
-          setFetchedDefaults({ orgId: currentOrgId, defaults: body.enrollmentDefaults });
+          setFetchedDefaults({ orgId: formOrgId, defaults: body.enrollmentDefaults });
         }
       } catch {
-        // Soft-fail: the form falls back to product defaults and omits the
-        // fields so the server resolves them.
+        // Soft-fail: the form names no number and omits the fields so the
+        // server resolves them.
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [storeDefaults, currentOrgId]);
+  }, [modalMode, defaultsInStore, formOrgId]);
 
   useEffect(() => {
     if (!downloadDropdownId) return;
@@ -283,9 +315,13 @@ export default function EnrollmentKeyManager() {
     try {
       await navigator.clipboard.writeText(key);
       setCopiedId(id);
+      if (id === NEW_KEY) setCopyFailed(false);
       setTimeout(() => setCopiedId(null), 2000);
     } catch {
-      // Fallback for older browsers
+      // No clipboard, or it was refused. What was to be copied is on screen.
+      setCopiedId(null);
+      if (id === NEW_KEY) setCopyFailed(true);
+      else showToast({ type: 'error', message: t('enrollmentKeys.shortCodeCopyFailed') });
     }
   };
 
@@ -293,7 +329,8 @@ export default function EnrollmentKeyManager() {
     setFormName('');
     setFormMaxUsage('');
     setFormExpiresAt('');
-    setFormOrgId(currentOrgId ?? organizations[0]?.id ?? '');
+    // With several in view the person says whose key it is.
+    setFormOrgId(currentOrgId ?? (organizations.length === 1 ? organizations[0]!.id : ''));
     setFormSiteId('');
     setModalMode('create');
   };
@@ -307,6 +344,9 @@ export default function EnrollmentKeyManager() {
     setModalMode('closed');
     setSelectedKey(null);
   };
+
+  const formDirty = modalMode === 'create' && (formName !== '' || formMaxUsage !== '' || formExpiresAt !== '');
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
 
   // Standard runAction catch: 401 is the session-expiry redirect, a non-401
   // ActionError was already toasted, anything else gets the fallback toast.
@@ -358,23 +398,18 @@ export default function EnrollmentKeyManager() {
       // fields are OMITTED so the server resolves them: posting product values
       // would be treated as an explicit choice (and 400 against a lower
       // partner TTL cap) and would ignore the real partner/org defaults.
-      // The store's defaults belong to the org switcher's org; a partner admin
-      // can aim the form at another org, whose defaults we don't have: omit and
-      // let the server resolve for the right org.
-      const defaultsApply =
-        enrollmentDefaults != null && (!body.orgId || body.orgId === currentOrgId);
-      const usedDefaultCount = !formMaxUsage;
+      const usedDefaultCount = !formMaxUsage && enrollmentDefaults !== null;
       if (formMaxUsage) {
         body.maxUsage = parseInt(formMaxUsage, 10);
-      } else if (defaultsApply) {
-        body.maxUsage = defaultDeviceCount;
+      } else if (enrollmentDefaults) {
+        body.maxUsage = enrollmentDefaults.deviceCount;
       }
       if (formExpiresAt) {
         body.expiresAt = new Date(formExpiresAt).toISOString();
-      } else if (defaultsApply) {
+      } else if (enrollmentDefaults) {
         // ttlMinutes, not a computed expiresAt: the server does the time math
         // and applies the partner cap to it.
-        body.ttlMinutes = defaultTtlMinutes;
+        body.ttlMinutes = enrollmentDefaults.ttlMinutes;
       }
 
       const created = await runAction<Record<string, unknown> | null>({
@@ -387,6 +422,7 @@ export default function EnrollmentKeyManager() {
         onUnauthorized: handleSessionExpired,
       });
       if (created && typeof created.key === 'string' && created.key.length > 0) {
+        setCopyFailed(false);
         setNewlyCreatedKey({
           id: String(created.id),
           key: created.key,
@@ -456,6 +492,7 @@ export default function EnrollmentKeyManager() {
         onUnauthorized: handleSessionExpired,
       });
       if (rotated && typeof rotated.key === 'string' && rotated.key.length > 0) {
+        setCopyFailed(false);
         setNewlyCreatedKey({
           id: rotateTarget.id,
           key: rotated.key,
@@ -571,9 +608,9 @@ export default function EnrollmentKeyManager() {
   };
 
   const STATUS_STYLES = {
-    expired: { key: 'expired', active: false, className: 'bg-red-500/10 text-red-400 border-red-500/30' },
-    exhausted: { key: 'exhausted', active: false, className: 'bg-amber-500/10 text-amber-400 border-amber-500/30' },
-    active: { key: 'active', active: true, className: 'bg-green-500/10 text-green-400 border-green-500/30' },
+    expired: { key: 'expired', active: false, className: 'border-destructive/30 bg-destructive/15 text-destructive-ink' },
+    exhausted: { key: 'exhausted', active: false, className: 'border-warning/30 bg-warning/15 text-warning-ink' },
+    active: { key: 'active', active: true, className: 'border-success/30 bg-success/15 text-success-ink' },
   } as const;
 
   /**
@@ -614,32 +651,83 @@ export default function EnrollmentKeyManager() {
     return STATUS_STYLES.exhausted;
   };
 
+  // The key is shown once: whatever the page shows below, this stays until it
+  // is dismissed.
+  const newKeyBanner = newlyCreatedKey && (
+    <div
+      data-testid="new-enrollment-key"
+      className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+    >
+      <p className="font-medium text-warning-ink">
+        {t('enrollmentKeys.saveNow')}
+      </p>
+      <code className="mt-2 block overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs">
+        {newlyCreatedKey.key}
+      </code>
+      {newlyCreatedKey.expiresAt && (
+        <p className="mt-2 text-xs">
+          {t('enrollmentKeys.validUntil', { date: formatDateTime(newlyCreatedKey.expiresAt) })}
+        </p>
+      )}
+      {copyFailed && (
+        <p role="alert" className="mt-2 text-xs text-destructive-ink">{t('enrollmentKeys.copyFailed')}</p>
+      )}
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          onClick={() => handleCopyKey(newlyCreatedKey.key, NEW_KEY)}
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
+        >
+          {copiedId === NEW_KEY ? t('enrollmentKeys.copied') : t('enrollmentKeys.copyKey')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setNewlyCreatedKey(null)}
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
+        >
+          {t('enrollmentKeys.dismiss')}
+        </button>
+      </div>
+    </div>
+  );
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('enrollmentKeys.loading')}</p>
+      <div className="space-y-6">
+        {newKeyBanner}
+        <div className="flex items-center justify-center py-12">
+          <div className="text-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
+            <p className="mt-4 text-sm text-muted-foreground">{t('enrollmentKeys.loading')}</p>
+          </div>
         </div>
       </div>
     );
   }
 
   if (accessDenied) {
-    return <AccessDenied testId="enrollment-keys-denied" />;
+    return (
+      <div className="space-y-6">
+        {newKeyBanner}
+        <AccessDenied testId="enrollment-keys-denied" />
+      </div>
+    );
   }
 
   if (error && keys.length === 0) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => fetchKeys()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('common:actions.retry')}
-        </button>
+      <div className="space-y-6">
+        {newKeyBanner}
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
+          <p className="text-sm text-destructive">{error}</p>
+          <button
+            type="button"
+            onClick={() => fetchKeys()}
+            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
       </div>
     );
   }
@@ -647,14 +735,14 @@ export default function EnrollmentKeyManager() {
   // Whether the create form's site list reflects a completed load. Only once
   // resolved do we show the "no sites yet" empty state — otherwise it flashes
   // before the async site list has actually landed.
-  const formSitesResolved = !sitesLoading;
+  const formSitesResolved = !sitesLoading && formOrgId !== '';
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('enrollmentKeys.title')}</h1>
-          <p className="text-muted-foreground">
+      <PageHeader
+        title={t('enrollmentKeys.title')}
+        description={
+          <>
             {/* `key` maps the literal CLI placeholder `<key/>`. Authored as a
                 tag rather than plain `<key>` because <Trans> parses the value
                 as markup: an unmapped `<key>` is escaped and reaches the user
@@ -670,8 +758,9 @@ export default function EnrollmentKeyManager() {
                 key: <>{'<key>'}</>,
               }}
             />
-          </p>
-        </div>
+          </>
+        }
+        actions={canWrite && (
         <button
           type="button"
           onClick={handleOpenCreate}
@@ -682,7 +771,8 @@ export default function EnrollmentKeyManager() {
           </svg>
           {t('enrollmentKeys.createKey')}
         </button>
-      </div>
+        )}
+      />
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -690,40 +780,7 @@ export default function EnrollmentKeyManager() {
         </div>
       )}
 
-      {newlyCreatedKey && (
-        <div
-          data-testid="new-enrollment-key"
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
-        >
-          <p className="font-medium text-amber-700 dark:text-amber-300">
-            {t('enrollmentKeys.saveNow')}
-          </p>
-          <code className="mt-2 block overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs">
-            {newlyCreatedKey.key}
-          </code>
-          {newlyCreatedKey.expiresAt && (
-            <p className="mt-2 text-xs">
-              {t('enrollmentKeys.validUntil', { date: formatDateTime(newlyCreatedKey.expiresAt) })}
-            </p>
-          )}
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              onClick={() => handleCopyKey(newlyCreatedKey.key, '__newly-created__')}
-              className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
-            >
-              {copiedId === '__newly-created__' ? t('enrollmentKeys.copied') : t('enrollmentKeys.copyKey')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setNewlyCreatedKey(null)}
-              className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
-            >
-              {t('enrollmentKeys.dismiss')}
-            </button>
-          </div>
-        </div>
-      )}
+      {newKeyBanner}
 
       {/* Table toolbar: hide-expired toggle + purge-expired action */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -737,15 +794,17 @@ export default function EnrollmentKeyManager() {
           />
           {t('enrollmentKeys.hideExpired')}
         </label>
-        <button
-          type="button"
-          data-testid="delete-expired-keys"
-          onClick={() => setPurgeConfirmOpen(true)}
-          disabled={submitting}
-          className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {t('enrollmentKeys.deleteExpired')}
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            data-testid="delete-expired-keys"
+            onClick={() => setPurgeConfirmOpen(true)}
+            disabled={submitting}
+            className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {t('enrollmentKeys.deleteExpired')}
+          </button>
+        )}
       </div>
 
       {/* Keys Table */}
@@ -755,6 +814,7 @@ export default function EnrollmentKeyManager() {
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">{t('common:labels.name')}</th>
+                {showOrganization && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
                 <th className="px-4 py-3">{t('common:labels.site')}</th>
                 <th className="px-4 py-3">{t('enrollmentKeys.shortCode')}</th>
                 <th className="px-4 py-3">{t('common:labels.status')}</th>
@@ -767,8 +827,8 @@ export default function EnrollmentKeyManager() {
             <tbody>
               {keys.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
-                    {t('enrollmentKeys.empty')}
+                  <td colSpan={showOrganization ? 9 : 8} className="px-4 py-8 text-center text-muted-foreground">
+                    {hideExpired ? t('enrollmentKeys.emptyExpiredHidden') : t('enrollmentKeys.empty')}
                   </td>
                 </tr>
               ) : (
@@ -777,6 +837,11 @@ export default function EnrollmentKeyManager() {
                   return (
                     <tr key={key.id} className="border-b last:border-b-0 hover:bg-muted/50">
                       <td className="px-4 py-3 font-medium">{key.name}</td>
+                      {showOrganization && (
+                        <td className="px-4 py-3" data-testid={`key-org-${key.id}`}>
+                          <KeyOrganization orgId={key.orgId} name={organizations.find((o) => o.id === key.orgId)?.name} />
+                        </td>
+                      )}
                       <td className="px-4 py-3" data-testid={`key-site-${key.id}`}>
                         {key.siteName ?? '—'}
                       </td>
@@ -793,7 +858,7 @@ export default function EnrollmentKeyManager() {
                               title={t('enrollmentKeys.copyShortCode')}
                             >
                               {copiedId === key.id ? (
-                                <svg className="h-4 w-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <svg className="h-4 w-4 text-success-ink" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                                 </svg>
                               ) : (
@@ -888,9 +953,9 @@ export default function EnrollmentKeyManager() {
                           );
                         })()}
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground">
+                      <td className="px-4 py-3 text-muted-foreground" data-testid={`key-expires-${key.id}`}>
                         {key.expiresAt
-                          ? formatDate(key.expiresAt)
+                          ? formatDateTime(key.expiresAt)
                           : t('enrollmentKeys.never')}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
@@ -904,7 +969,7 @@ export default function EnrollmentKeyManager() {
                               an expired key, so a row kept "Active" by a live
                               installer token must not offer a download that
                               can only fail. */}
-                          {isParentActive(key) && key.siteId && (
+                          {canWrite && isParentActive(key) && key.siteId && (
                             <div className="relative">
                               <button
                                 type="button"
@@ -944,21 +1009,25 @@ export default function EnrollmentKeyManager() {
                               )}
                             </div>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => handleRotateKey(key)}
-                            disabled={submitting}
-                            className="rounded-md px-2 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
-                          >
-                            {t('enrollmentKeys.rotate')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDelete(key)}
-                            className="rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
-                          >
-                            {t('common:actions.delete')}
-                          </button>
+                          {canWrite && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleRotateKey(key)}
+                                disabled={submitting}
+                                className="rounded-md px-2 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
+                              >
+                                {t('enrollmentKeys.rotate')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenDelete(key)}
+                                className="rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
+                              >
+                                {t('common:actions.delete')}
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -999,9 +1068,16 @@ export default function EnrollmentKeyManager() {
 
       {/* Create Modal */}
       {modalMode === 'create' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('enrollmentKeys.createTitle')}</h2>
+        <Dialog
+          open
+          onClose={requestClose}
+          title={t('enrollmentKeys.createTitle')}
+          labelledBy={`${formId}-title`}
+          alignTop
+          dismissOnBackdrop={!formDirty}
+          className="my-auto p-6"
+        >
+            <h2 id={`${formId}-title`} className="text-lg font-semibold">{t('enrollmentKeys.createTitle')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {t('enrollmentKeys.createDescription')}
             </p>
@@ -1032,6 +1108,7 @@ export default function EnrollmentKeyManager() {
                     required
                     className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
                   >
+                    <option value="" disabled>{t('apiKeyForm.selectOrganization')}</option>
                     {organizations.map((org) => (
                       <option key={org.id} value={org.id}>{org.name}</option>
                     ))}
@@ -1059,10 +1136,11 @@ export default function EnrollmentKeyManager() {
                     </button>
                   </div>
                 ) : formSitesResolved && formSites.length === 0 ? (
-                  <div className="mt-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+                  <div className="mt-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink">
                     {t('enrollmentKeys.noSitesForOrg')}{' '}
                     <a
-                      href="/organizations"
+                      href={isOrgSession ? '/settings/sites' : destinationTarget('sites', formOrgId)}
+                      onClick={(event) => claimSamePageHashClick(event)}
                       className="font-medium underline hover:no-underline"
                     >
                       {t('enrollmentKeys.createASite')}
@@ -1097,7 +1175,9 @@ export default function EnrollmentKeyManager() {
                   type="number"
                   value={formMaxUsage}
                   onChange={(e) => setFormMaxUsage(e.target.value)}
-                  placeholder={t('enrollmentKeys.defaultDeviceLimit', { count: defaultDeviceCount })}
+                  placeholder={enrollmentDefaults
+                    ? t('enrollmentKeys.defaultDeviceLimit', { count: enrollmentDefaults.deviceCount })
+                    : t('enrollmentKeys.defaultDeviceLimitUnread')}
                   min={1}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
                 />
@@ -1119,9 +1199,11 @@ export default function EnrollmentKeyManager() {
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
                 />
                 <p id={`${formId}-expires-at-help`} className="mt-1 text-xs text-muted-foreground">
-                  {t('enrollmentKeys.expiresAtHelp', {
-                    duration: formatDefaultDuration(defaultTtlMinutes, i18n.language),
-                  })}
+                  {enrollmentDefaults
+                    ? t('enrollmentKeys.expiresAtHelp', {
+                        duration: formatDefaultDuration(enrollmentDefaults.ttlMinutes, i18n.language),
+                      })
+                    : t('enrollmentKeys.expiresAtHelpUnread')}
                 </p>
                 {expiryInPast && (
                   <p role="alert" className="mt-1 text-xs text-destructive">
@@ -1133,7 +1215,8 @@ export default function EnrollmentKeyManager() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+                  disabled={submitting}
+                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {t('common:actions.cancel')}
                 </button>
@@ -1146,43 +1229,24 @@ export default function EnrollmentKeyManager() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
+      {discardDialog}
 
-      {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('enrollmentKeys.deleteTitle')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              <Trans i18nKey="enrollmentKeys.deleteConfirm" t={t} values={{ name: selectedKey.name }} components={{ name: <span className="font-medium" /> }} />
-            </p>
-            <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3">
-              <p className="text-xs text-destructive">
-                {t('enrollmentKeys.deleteWarning')}
-              </p>
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('enrollmentKeys.deleting') : t('enrollmentKeys.deleteKey')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={modalMode === 'delete' && selectedKey !== null}
+        onClose={() => { if (!submitting) handleCloseModal(); }}
+        onConfirm={() => void handleConfirmDelete()}
+        title={t('enrollmentKeys.deleteTitle')}
+        message={
+          <>
+            <Trans i18nKey="enrollmentKeys.deleteConfirm" t={t} values={{ name: selectedKey?.name }} components={{ name: <span className="font-medium" /> }} />{' '}
+            {t('enrollmentKeys.deleteWarning')}
+          </>
+        }
+        confirmLabel={t('enrollmentKeys.deleteKey')}
+        isLoading={submitting}
+      />
       <InstallerDownloadDialog
         target={installerTarget}
         downloading={downloading}
