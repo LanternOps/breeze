@@ -129,7 +129,7 @@ func buildWinEventCommand(logName, xpath string) string {
 		`$errs = @($gwe | Where-Object { $_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*' }); `+
 		`if ($ev.Count -eq 0 -and $errs.Count -gt 0) { [Console]::Error.WriteLine($errs[0].Exception.Message); exit 3 }; `+
 		`if ($errs.Count -gt 0) { [Console]::Error.WriteLine($errs[0].Exception.Message) }; `+
-		`$ev | Select-Object RecordId, LogName, Level, Keywords, @{N='TimeCreated';E={$_.TimeCreated.ToString('o')}}, @{N='TimeCreatedUtc';E={$_.TimeCreated.ToUniversalTime().ToString('o')}}, ProviderName, Id, Message, @{N='InsertionText';E={ if ([string]::IsNullOrWhiteSpace($_.Message)) { ($_.Properties.Value -join ' ') } else { $null } }}, @{N='ServiceCommand';E={ if ($_.Id -eq 7045) { [string]$_.Properties[1].Value } else { $null } }} | ConvertTo-Json -Depth 2 -Compress; exit 0`,
+		`$ev | Select-Object RecordId, LogName, Level, Keywords, @{N='TimeCreated';E={$_.TimeCreated.ToString('o')}}, @{N='TimeCreatedUtc';E={$_.TimeCreated.ToUniversalTime().ToString('o')}}, ProviderName, Id, Message, @{N='InsertionText';E={ if ([string]::IsNullOrWhiteSpace($_.Message)) { ($_.Properties.Value -join ' ') } else { $null } }}, @{N='ServiceName';E={ if ($_.Id -eq 7045) { [string]$_.Properties[0].Value } else { $null } }}, @{N='ServiceCommand';E={ if ($_.Id -eq 7045) { [string]$_.Properties[1].Value } else { $null } }} | ConvertTo-Json -Depth 2 -Compress; exit 0`,
 		psscript.Quote(logName), psscript.Quote(xpath), perQueryCap)
 }
 
@@ -159,6 +159,7 @@ type winEvent struct {
 	Id             int    `json:"Id"`
 	Message        string `json:"Message"`
 	InsertionText  string `json:"InsertionText"`
+	ServiceName    string `json:"ServiceName"`    // Only for 7045: the name of the new service.
 	ServiceCommand string `json:"ServiceCommand"` // Only for 7045: the command line of the new service.
 }
 

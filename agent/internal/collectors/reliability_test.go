@@ -1,6 +1,7 @@
 package collectors
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -828,5 +829,25 @@ func TestClassifyHardwareTypeMessageSignals(t *testing.T) {
 				t.Errorf("classifyHardwareType(%q) = %q, want %q", tc.message, got, tc.want)
 			}
 		})
+	}
+}
+
+// The names in these two events are free text and must not count as a failure (#15186).
+func TestClassifyIgnoresSystemAuditEvents(t *testing.T) {
+	const scm = "Service Control Manager"
+	for _, tc := range []struct {
+		source, message string
+		id              int
+	}{
+		{scm, "A service was installed in the system. Service Name: Microsoft Exchange Transport", 7045},
+		{scm, "A service was installed in the system. Service Name: Intel Thermal Daemon", 7045},
+		{scm, "A service was installed in the system. Service Name: bugcheck reader", 7045},
+		{"Microsoft-Windows-Eventlog", "The Exchange Hardware Events log file was cleared.", 104},
+	} {
+		m := &ReliabilityMetrics{}
+		classifyEventLogEntry(m, EventLogEntry{Source: tc.source, Message: tc.message, EventID: fmt.Sprintf("%d:1", tc.id), Details: map[string]any{"eventId": tc.id}})
+		if n := len(m.CrashEvents) + len(m.ServiceFailures) + len(m.AppHangs) + len(m.HardwareErrors); n != 0 {
+			t.Errorf("%q counted %d times, want 0", tc.message, n)
+		}
 	}
 }

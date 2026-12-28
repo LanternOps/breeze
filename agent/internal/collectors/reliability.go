@@ -337,6 +337,12 @@ func classifyEventLogEntry(metrics *ReliabilityMetrics, entry EventLogEntry) {
 	src := strings.ToLower(entry.Source)
 	nid := numericEventID(entry)
 
+	// A new service or a cleared log says nothing about reliability, but its text
+	// can: "Exchange" contains "hang", and "Thermal" reads as a hardware error.
+	if windowsSystemAuditEventType(entry.Source, nid) != "" {
+		return
+	}
+
 	// ── 1. Crash ─────────────────────────────────────────────────────────────
 	switch {
 	case strings.Contains(msg, "bugcheck"), strings.Contains(msg, "blue screen"),

@@ -99,29 +99,41 @@ func withoutServiceArguments(message string, e winEvent) string {
 	safe := strings.TrimSpace(program + " " + removedServiceArguments)
 	if command == "" || !strings.Contains(message, command) {
 		// Never send a text that may still hold the arguments.
-		return "A service was installed in the system. Service File Name: " + safe
+		// The name comes first, so a cut at the end does not reach it.
+		return "A service was installed in the system. Service Name: " + truncateString(strings.TrimSpace(e.ServiceName), 256) +
+			". Service File Name: " + safe
 	}
 	return strings.ReplaceAll(message, command, safe)
 }
 
-// serviceProgram returns the program of a service command line. In doubt it
-// returns less, never an argument.
+// serviceProgram returns the program of a service command line. A quoted path is
+// kept whole only if it ends at the first program extension. Everything else is
+// cut to its first word: in doubt it returns less, never an argument.
 func serviceProgram(command string) string {
 	if quoted, ok := strings.CutPrefix(command, `"`); ok {
-		if program, _, closed := strings.Cut(quoted, `"`); closed {
+		if program, _, closed := strings.Cut(quoted, `"`); closed && isServiceProgramPath(program) {
 			return `"` + program + `"`
 		}
-		return ""
+		command = quoted
 	}
-	// An unquoted path may contain spaces: C:\Program Files\App\app.exe -k x
-	if m := unquotedServiceProgram.FindString(command); m != "" && !strings.Contains(m, " -") {
-		return strings.TrimSpace(m)
+	word := firstServiceWord.FindString(command)
+	if end := programExtension.FindStringIndex(word); end != nil {
+		word = word[:end[1]]
 	}
-	program, _, _ := strings.Cut(command, " ")
-	return program
+	return word
 }
 
-var unquotedServiceProgram = regexp.MustCompile(`(?i)^(?:[a-z]:)?[\\%][^"/:=]*?\.(?:exe|sys|com|bat|cmd)(?:\s|$)`)
+func isServiceProgramPath(path string) bool {
+	end := programExtension.FindStringIndex(path)
+	return end != nil && end[1] == len(path) && spacedServicePath.MatchString(path) && !strings.Contains(path, " -")
+}
+
+var (
+	// `C:\Program Files\` is the one place where a space is known to be part of the path.
+	firstServiceWord  = regexp.MustCompile(`(?i)^(?:\\\?\?\\|\\\\\?\\)?(?:[a-z]:)?(?:\\program files(?: \(x86\))?\\)?[^\s\pZ\pC"/:=,;]*`)
+	spacedServicePath = regexp.MustCompile(`(?i)^(?:\\\?\?\\|\\\\\?\\)?(?:[a-z]:)?[\\%][^\pC"/:=,;]*$`)
+	programExtension  = regexp.MustCompile(`(?i)\.(?:exe|sys|com|bat|cmd)\b`)
+)
 
 func isWindowsPowerEventID(eventID int) bool {
 	for _, id := range windowsPowerEventIDs {

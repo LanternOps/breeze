@@ -112,9 +112,21 @@ func TestServiceArgumentsAreNotSent(t *testing.T) {
 		{`C:\Windows\System32\svchost.exe -k secret`, `C:\Windows\System32\svchost.exe [arguments removed]`},
 		{`"C:\Program Files\App\app.exe" --token=secret`, `"C:\Program Files\App\app.exe" [arguments removed]`},
 		{`"C:\Program Files\App\app.exe"`, `"C:\Program Files\App\app.exe"`},
-		{`"C:\Program Files\App\app.exe --token=secret`, `[arguments removed]`},
-		{`C:\Program Files\My App\app.exe /p:secret`, `C:\Program Files\My App\app.exe [arguments removed]`},
-		{`C:\Program Files\My App\app.exe`, `C:\Program Files\My App\app.exe`},
+		{`"C:\Program Files\App\app.exe --token=secret`, `C:\Program Files\App\app.exe [arguments removed]`},
+		{`C:\Program Files (x86)\App\app.exe /p:secret`, `C:\Program Files (x86)\App\app.exe [arguments removed]`},
+		{`C:\Program Files\App\app.exe`, `C:\Program Files\App\app.exe`},
+		// Without quotes a space can start an argument, so less is kept.
+		{`C:\Program Files\My App\app.exe`, `C:\Program Files\My [arguments removed]`},
+		{`"C:\Program Files\My App\app.exe"`, `"C:\Program Files\My App\app.exe"`},
+		{`"C:\a\app.exe --token=secret"`, `C:\a\app.exe [arguments removed]`},
+		{`"C:\a\app.exe secret run.bat"`, `C:\a\app.exe [arguments removed]`},
+		{`"C:\a\app.exe"secret`, `"C:\a\app.exe" [arguments removed]`},
+		{`C:\jre\bin\java secret run.bat`, `C:\jre\bin\java [arguments removed]`},
+		{"C:\\a\\svc\t--token=secret", `C:\a\svc [arguments removed]`},
+		{"C:\\a\\svc\u00a0secret", `C:\a\svc [arguments removed]`},
+		{`C:\a.exe/secret`, `C:\a.exe [arguments removed]`},
+		{`C:\a.exe-secret`, `C:\a.exe [arguments removed]`},
+		{`\??\C:\Windows\System32\drivers\a.sys`, `\??\C:\Windows\System32\drivers\a.sys`},
 		{`\SystemRoot\System32\drivers\e1i68x64.sys`, `\SystemRoot\System32\drivers\e1i68x64.sys`},
 		{`%COMSPEC% /c echo secret > \\.\pipe\x`, `%COMSPEC% [arguments removed]`},
 		{`C:\tool -p secret C:\other.exe`, `C:\tool [arguments removed]`},
@@ -136,6 +148,13 @@ func TestServiceArgumentsAreNotSent(t *testing.T) {
 		if got := winEventMessage(e); strings.Contains(got, "secret") {
 			t.Errorf("arguments sent: %q", got)
 		}
+	}
+	// A long command line is cut in the text of Windows; the service name stays.
+	long := `C:\a\app.exe ` + strings.Repeat("secret ", 200)
+	cut := sanitizeWinEvents([]winEvent{{Id: 7045, ProviderName: scm, ServiceName: "My Service", ServiceCommand: long,
+		Message: "Ein Dienst wurde installiert.\r\n\r\nDienstname: My Service\r\nDateiname: " + long}})[0]
+	if got, want := winEventMessage(cut), `A service was installed in the system. Service Name: My Service. Service File Name: C:\a\app.exe [arguments removed]`; got != want {
+		t.Errorf("long command line: got %q, want %q", got, want)
 	}
 	other := winEvent{Id: 7045, ProviderName: "Other", Message: "kept as it is"}
 	if got := winEventMessage(other); got != other.Message {

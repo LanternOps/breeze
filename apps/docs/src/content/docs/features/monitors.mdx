@@ -250,7 +250,12 @@ Breeze stores these two at Warning level. Installing ordinary software can also
 install a service, so narrow a monitor for `7045` with the message field where you
 can. They need an agent released after this change; older agents do not send them.
 The arguments of the service's command line are not sent, because they can hold a
-password.
+password. Where the program path cannot be told from its arguments, only its first
+part is sent.
+
+An existing monitor for System events at Warning or higher that lists no event IDs
+starts to count these two events once the agent is updated. List the event IDs you
+want in that monitor to leave them out.
 
 ### Clears when
 
