@@ -1084,6 +1084,16 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
     expect(window.location.hash).not.toContain('sort=');
     expect(calls.at(-1)!.query.sort).toBeNull();
   });
+
+  it('after a reset the address names the sort of the list again, as it does on load', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, defaultSort: { key: 'kind', dir: 'asc' } });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(window.location.hash).toContain('sort=kind.asc');
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    fireEvent.click(screen.getByTestId('fruit-list-columns-reset'));
+    expect(window.location.hash).toContain('sort=kind.asc');
+  });
 });
 
 describe('ObjectList: a sort the host says is not usable now (sortAllowed, #14316)', () => {
@@ -1146,6 +1156,36 @@ describe('ObjectList: a sort the host says is not usable now (sortAllowed, #1431
     rerender(<ObjectList {...props} sortAllowed={() => true} />);
     await waitFor(() => expect(window.location.hash).toContain('sort=kind.desc'));
     expect(calls.at(-1)!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+  });
+
+  it('a saved sort the host cannot use gives way to the default one, and applies again once usable', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, defaultSort: { key: 'name', dir: 'asc' }, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toEqual({ key: 'name', dir: 'asc' });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(window.location.hash).toContain('sort=name.asc');
+    expect(savedSort()).toEqual({ key: 'kind', dir: 'desc' });
+    rerender(<ObjectList {...props} sortAllowed={() => true} />);
+    await waitFor(() => expect(window.location.hash).toContain('sort=kind.desc'));
+    expect(calls.at(-1)!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+  });
+
+  it('a chosen sort stays when the saved one can be used again', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#sort=name.asc');
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, defaultSort: { key: 'name', dir: 'asc' }, sortAllowed: noKind });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    rerender(<ObjectList {...props} sortAllowed={() => true} />);
+    expect(window.location.hash).toContain('sort=name.asc');
+    expect(calls.at(-1)!.query.sort).toEqual({ key: 'name', dir: 'asc' });
   });
 });
 

@@ -7,14 +7,18 @@ import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { MERGE_POLL_INTERVAL_MS, MERGE_POLL_MAX_FAILURES } from '@/components/settings/MergeOrgModal';
 import { fetchWithAuth } from '@/stores/auth';
 import { orgConfigPolicies } from '@/lib/orgLinks';
-import { ALL_CAPS, ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds, type BoardApiOptions } from './boardTestKit';
+import { ALL_CAPS, ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds, type BoardApiOptions, signInForBoard } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock, keepHashAcrossOrgSwitch: () => () => {} }));
 // The workspace (OrgSwitcher) selection and the partner's Service Management
 // mode, read through store selectors; mutate per test before rendering.
 const store = vi.hoisted(() => ({
@@ -71,6 +75,7 @@ function partlyChecked(opts: BoardApiOptions = {}) {
 }
 
 beforeEach(() => {
+  signInForBoard();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-09-13T12:00:00.000Z'));
   fetchMock.mockReset();
@@ -129,13 +134,13 @@ describe('OrganizationsBoardPage: organizations that could not be checked', () =
     expect(count('org-board-band-setupIncomplete-count')).toBe('1+');
     expect(count('org-board-band-accountMissing-count')).toBe('0+');
     expect(count('org-board-band-openTickets-count')).toBe('1+');
-    expect(count('org-board-filter-setupIncomplete-count')).toBe('1+');
-    expect(count('org-board-filter-openTickets-count')).toBe('1+');
+    // A chip says a number only when it is the whole number.
+    expect(count('org-board-filter-setupIncomplete')).toBe('Setup incomplete');
     expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('Tickets: 2+ open, 1+ SLA breached');
     expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2+ open tickets');
     // Known from the list itself.
     expect(count('org-board-band-all-count')).toBe('3');
-    expect(count('org-board-filter-trial-count')).toBe('1');
+    expect(count('org-board-filter-trial')).toBe('Trial (1)');
     expect(screen.getByTestId('org-board-band-partial')).toHaveTextContent('Numbers with a + leave them out.');
 
     api.complete();
@@ -151,7 +156,7 @@ describe('OrganizationsBoardPage: organizations that could not be checked', () =
     render(<OrganizationsBoardPage />);
     await flush();
     expect(count('org-board-band-setupIncomplete-count')).toBe('—');
-    expect(screen.queryByTestId('org-board-filter-setupIncomplete-count')).toBeNull();
+    expect(count('org-board-filter-setupIncomplete')).toBe('Setup incomplete');
   });
 
   it('a filter says how many could not be checked, with Retry', async () => {
@@ -175,9 +180,9 @@ describe('OrganizationsBoardPage: organizations that could not be checked', () =
     render(<OrganizationsBoardPage />);
     await flush();
     fireEvent.click(screen.getByTestId('org-board-filter-accountMissing'));
-    expect(screen.getByTestId('org-board-no-matches')).toHaveTextContent('None of the checked organizations match.');
+    expect(screen.getByTestId('org-board-state-no-match')).toHaveTextContent('checked organizations');
     expect(screen.getByTestId('org-board-unchecked')).toBeInTheDocument();
-    expect(screen.getByTestId('org-board-clear-filters')).toBeInTheDocument();
+    expect(screen.getByTestId('org-board-state-clear-filters')).toBeInTheDocument();
   });
 
   it('a search says so too, because contacts come from the check; Trial does not need it', async () => {
@@ -198,8 +203,8 @@ describe('OrganizationsBoardPage: organizations that could not be checked', () =
     render(<OrganizationsBoardPage />);
     await flush();
     await flush(400);
-    expect(screen.queryByTestId('org-board-no-matches')).toBeNull();
-    expect(screen.getByTestId('org-board-checking')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-board-state-no-match')).toBeNull();
+    expect(screen.getByTestId('org-board-state-loading')).toBeInTheDocument();
   });
 });
 
@@ -218,7 +223,7 @@ describe('OrganizationsBoardPage: footer and repair links', () => {
     });
     render(<OrganizationsBoardPage />);
     await flush();
-    const alpha = within(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-row-${ALPHA.id}`));
+    const alpha = within(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-table-row-${ALPHA.id}`));
     expect(alpha.getByTestId('org-board-chip-noPolicy').getAttribute('href')).toBe(orgConfigPolicies(ALPHA.id));
 
     const backup = alpha.getByTestId('org-board-chip-noBackup');
@@ -245,8 +250,9 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
     render(<OrganizationsBoardPage />);
     await flush();
     const merge = async (loser = ALPHA) => {
-      fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-more-${loser.id}`));
-      fireEvent.click(screen.getByTestId('org-board-menu-merge'));
+      fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-menu-${loser.id}`));
+      fireEvent.click(screen.getByTestId(/^org-board-action-merge-/));
+      await flush();
       fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: BETA.id } });
       await flush();
       fireEvent.change(screen.getByTestId('org-merge-confirm-input'), { target: { value: loser.name } });

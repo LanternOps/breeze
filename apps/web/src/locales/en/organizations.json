@@ -715,11 +715,9 @@
     "partnerScopeHint": "Showing one partner's organizations; totals below are for this partner only",
     "title": "Organizations",
     "description": "Every customer, what it still needs, and what is open.",
-    "loading": "Loading organizations…",
     "actions": {
       "addOrganization": "Add organization",
       "tryAgain": "Try again",
-      "clearFilters": "Clear filters",
       "openRecord": "Open record",
       "contact": "Contact {{name}}",
       "newTicket": "New ticket",
@@ -730,21 +728,17 @@
       "restore": "Restore",
       "restoring": "Restoring…"
     },
-    "rowMenu": { "label": "Actions for {{name}}" },
     "search": { "label": "Search organizations, contacts and emails" },
-    "lens": { "label": "Lens", "setup": "Setup", "account": "Account", "both": "Both" },
     "filters": {
-      "label": "Filter",
-      "all": "All",
       "setupIncomplete": "Setup incomplete",
       "accountMissing": "Account data missing",
       "openTickets": "Open tickets",
       "trial": "Trial",
       "archived": "Archived",
-      "unlinked": "Unlinked"
+      "unlinked": "Unlinked",
+      "notHere": "The organizations list cannot be filtered by this"
     },
-    "sort": { "label": "Sort", "manual": "Manual order", "name": "A to Z", "tickets": "Open tickets" },
-    "columns": { "organization": "Organization", "setup": "Setup", "account": "Account data", "tickets": "Open tickets", "actions": "Row actions", "integrations": "Integrations" },
+    "columns": { "setup": "Setup", "account": "Account data", "tickets": "Open tickets", "integrations": "Integrations", "order": "Order", "name": "Organization", "status": "Status", "devices": "Devices", "sites": "Sites", "contact": "Primary contact" },
     "band": {
       "label": "Organization readiness",
       "all": "Organizations",
@@ -778,7 +772,6 @@
       "complete": "Complete",
       "notApplicable": "Not applicable",
       "unavailable": "Unavailable",
-      "stillNeeded": "Still needed",
       "link": "{{chip}} for {{orgName}}",
       "noActiveContract": "No active contract",
       "noBackup": "No backup configured"
@@ -845,25 +838,21 @@
     },
     "reorder": {
       "handle": "Reorder {{name}}",
-      "hint": "Use the up and down arrow keys to move this organization.",
+      "hint": "Use the up and down arrow keys to move this organization, also to the next or previous page.",
       "dragToReorder": "Drag to reorder",
-      "moved": "{{name}} moved to position {{position}} of {{total}}"
+      "moved": "{{name}} moved to position {{position}} of {{total}}",
+      "notSaved": "{{name}} was not moved: the new order was not saved."
     },
     "footer": {
       "summary": "{{organizations}} active organizations · {{devices}} devices",
       "summaryWithTickets": "{{organizations}} active organizations · {{devices}} devices · {{tickets}} open tickets",
-      "manualHint": "Manual order: drag a row or use the arrow keys on its handle."
+      "manualHint": "Manual order: drag a row within its page, or use the arrow keys on its handle, also to go to another page."
     },
     "empty": {
       "title": "No organizations yet",
-      "description": "Add your first customer to start tracking setup and account data.",
-      "noMatches": "No organizations match your search or filter.",
-      "noCheckedMatches": "None of the checked organizations match."
+      "description": "Add your first customer to start tracking setup and account data."
     },
     "archived": {
-      "loading": "Loading archived organizations…",
-      "empty": "No archived organizations.",
-      "noMatches": "No archived organizations match your search.",
       "truncatedNote": "Showing the first {{count}} archived organizations. Search to narrow the list.",
       "fetchError": "Failed to load archived organizations"
     },
@@ -892,7 +881,8 @@
     "unchecked": {
       "title_one": "{{count}} organization could not be checked",
       "title_other": "{{count}} organizations could not be checked",
-      "hint": "They are not in this list, although they may belong in it."
+      "hint": "They are not in this list, although they may belong in it.",
+      "object": "checked organizations"
     },
     "mergeNotice": {
       "dismiss": "Dismiss",
