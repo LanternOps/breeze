@@ -1902,7 +1902,7 @@
           "restoreNotImplemented": "Il ripristino non è ancora disponibile, quindi non è stato ripristinato nulla."
         },
         "syncNotImplemented": "I lavori di sincronizzazione non sono ancora implementati",
-        "inOrganization": "{{organization}}: {{message}}",
+        "inOrganization": "In {{organization}}: {{message}}",
         "inAnotherOrganization": "Un'altra organizzazione: {{message}}",
         "connectionActions": {
           "sync": "Sincronizza",

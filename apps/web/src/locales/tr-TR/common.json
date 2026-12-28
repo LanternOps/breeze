@@ -1902,7 +1902,7 @@
           "restoreNotImplemented": "Geri yükleme henüz kullanılamadığı için hiçbir şey geri yüklenmedi."
         },
         "syncNotImplemented": "Senkronizasyon işleri henüz uygulanmadı",
-        "inOrganization": "{{organization}}: {{message}}",
+        "inOrganization": "{{organization}} kuruluşunda: {{message}}",
         "inAnotherOrganization": "Başka bir kuruluş: {{message}}",
         "connectionActions": {
           "sync": "Senkronize et",

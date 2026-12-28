@@ -1902,7 +1902,7 @@
           "restoreNotImplemented": "Restore is not available yet, so nothing was restored."
         },
         "syncNotImplemented": "Sync jobs are not yet implemented",
-        "inOrganization": "{{organization}}: {{message}}",
+        "inOrganization": "In {{organization}}: {{message}}",
         "inAnotherOrganization": "Another organization: {{message}}",
         "connectionActions": {
           "sync": "Sync",

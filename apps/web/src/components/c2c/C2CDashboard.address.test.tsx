@@ -508,7 +508,7 @@ describe('Cloud Backup: the wizard and what was typed in it', () => {
   });
 
   it.each([
-    ['named', [{ id: 'org-1', name: 'Alpha' }], 'Alpha: The connection "Files" was saved'],
+    ['named', [{ id: 'org-1', name: 'Alpha' }], 'In Alpha: The connection "Files" was saved'],
     ['not named when its name is not known', [], 'Another organization: The connection "Files" was saved'],
   ])('a save that ends in another organization: the first one is %s', async (_name, organizations, message) => {
     useOrgStore.setState({ organizations } as never);
@@ -542,7 +542,7 @@ describe('Cloud Backup: the wizard and what was typed in it', () => {
     scope.orgId = 'org-2';
     view.rerender(<C2CDashboard />);
     await act(async () => save.resolve(answer({ error: 'The name is taken' }, 409)));
-    expect(toasts()).toEqual([{ type: 'error', message: 'Alpha: The name is taken' }]);
+    expect(toasts()).toEqual([{ type: 'error', message: 'In Alpha: The name is taken' }]);
   });
 
   it('keeps credentials out of the address, the storage, the log and a wizard that is opened again', async () => {

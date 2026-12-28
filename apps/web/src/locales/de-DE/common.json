@@ -1902,7 +1902,7 @@
           "restoreNotImplemented": "Die Wiederherstellung ist noch nicht verfügbar, daher wurde nichts wiederhergestellt."
         },
         "syncNotImplemented": "Synchronisierungsjobs sind noch nicht implementiert",
-        "inOrganization": "{{organization}}: {{message}}",
+        "inOrganization": "In {{organization}}: {{message}}",
         "inAnotherOrganization": "Andere Organisation: {{message}}",
         "connectionActions": {
           "sync": "Synchronisieren",
