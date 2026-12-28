@@ -384,13 +384,13 @@ describe('OrgUsersTab — someone who is on the partner team (#12683)', () => {
   const NOOR = { id: 'u-noor', name: 'Noor Haddad', email: 'Noor@acme.test', status: 'active' };
   const teamReads = () => orgFetch.mock.calls.filter(([path]) => path === '/users').length;
 
-  async function refuse(code = 'PARTNER_MEMBER_USE_MOVE') {
+  async function refuse(code = 'PARTNER_MEMBER_USE_MOVE', email = 'noor@acme.test') {
     team = [{ ...NOOR, id: 'u-else', email: 'else@acme.test' }, NOOR];
     answer = () => json({ error: 'raw', code }, 409);
     show();
     await userEvent.click(await screen.findByTestId('user-list-invite'));
     await screen.findByRole('option', { name: 'Org Admin' });
-    await userEvent.type(screen.getByTestId('invite-email-input'), 'noor@acme.test');
+    await userEvent.type(screen.getByTestId('invite-email-input'), email);
     await userEvent.type(screen.getByTestId('invite-name-input'), 'Noor');
     await userEvent.selectOptions(screen.getByTestId('invite-role-select'), ROLE_ADMIN.id);
     await userEvent.click(screen.getByTestId('invite-submit'));
@@ -431,6 +431,28 @@ describe('OrgUsersTab — someone who is on the partner team (#12683)', () => {
     expect(screen.getByTestId('invite-error')).toHaveTextContent('Move to organization…');
     expect(teamReads()).toBe(0);
     expect(screen.queryByTestId('org-users-move-teammate')).toBeNull();
+  });
+
+  it('says that nobody can move themselves when the address is your own, and offers no move (#15363)', async () => {
+    await refuse(undefined, 'Me@MSP.test');
+    expect(screen.getByTestId('invite-error')).toHaveTextContent('This is your own account.');
+    expect(screen.getByTestId('invite-error')).toHaveTextContent("You can't move yourself");
+    expect(screen.getByTestId('invite-error')).not.toHaveTextContent('Move to organization…');
+    expect(teamReads()).toBe(0);
+    expect(screen.queryByTestId('org-users-move-teammate')).toBeNull();
+  });
+
+  it('knows you by id when the signed-in email is out of date (#15363)', async () => {
+    useAuthStore.setState({ user: { id: NOOR.id, email: 'old@acme.test' } as never });
+    await refuse();
+    await waitFor(() => expect(screen.getByTestId('invite-error')).toHaveTextContent('This is your own account.'));
+    expect(teamReads()).toBe(1);
+    expect(screen.queryByTestId('org-users-move-teammate')).toBeNull();
+  });
+
+  it('keeps the explanation of another refusal for your own address (#15363)', async () => {
+    await refuse('MEMBER_OF_ANOTHER_ORG', 'me@msp.test');
+    expect(screen.getByTestId('invite-error')).not.toHaveTextContent('This is your own account.');
   });
 
   it('is not offered for another refusal', async () => {
