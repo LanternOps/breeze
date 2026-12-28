@@ -4,7 +4,7 @@ import PsaConnectionForm, {
   type PsaConnectionFormValues,
   type PsaCredentialField
 } from './PsaConnectionForm';
-import PsaTicketList, { type PsaTicket } from './PsaTicketList';
+import PsaTickets from './PsaTickets';
 import PsaCompanyImport from './PsaCompanyImport';
 import PsaAlertTicketingCard from './PsaAlertTicketingCard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -15,7 +15,7 @@ import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
-import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { PageHeader } from '../shared/PageHeader';
 import { useTranslation } from 'react-i18next';
 import { Plug, Plus } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
@@ -88,16 +88,21 @@ const CREDENTIAL_FIELDS = [
 ] as const;
 
 // Map flat form values onto the server's nested {credentials, settings} payload.
-// Empty credential fields are omitted: on PATCH the server merges provided keys
-// over the stored blob, so omitting an untouched secret keeps it. Ticket sync
-// is not implemented (#9655), so no sync settings are sent (#9947).
-// The server merges settings too, so a queue that was cleared is sent as empty.
-function toConnectionPayload(values: PsaConnectionFormValues, storedQueue?: string) {
-  const credentials: Record<string, string> = {};
+// On PATCH the server merges what it is sent over what it stores, so:
+// - a blank secret is omitted, which keeps the stored one (the form says so);
+// - a stored value that the form showed and the user cleared is sent as null,
+//   which deletes it (or is refused, when the provider needs it);
+// - a queue that was cleared is sent as empty.
+// Ticket sync is not implemented (#9655), so no sync settings are sent (#9947).
+function toConnectionPayload(values: PsaConnectionFormValues, stored?: PsaConnectionDetails | null) {
+  const storedQueue = stored?.settings?.defaultQueue;
+  const credentials: Record<string, string | null> = {};
   for (const field of CREDENTIAL_FIELDS) {
     const value = values[field];
     if (typeof value === 'string' && value.trim() !== '') {
       credentials[field] = value;
+    } else if (stored?.credentials?.[field]) {
+      credentials[field] = null;
     }
   }
 
@@ -178,10 +183,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [connections, setConnections] = useState<PsaConnection[]>([]);
-  // null until a first answer: no tickets and no answer yet are different.
-  const [tickets, setTickets] = useState<PsaTicket[] | null>(null);
-  const [ticketsLoading, setTicketsLoading] = useState(true);
-  const [ticketsError, setTicketsError] = useState<LoadError | null>(null);
+  const [ticketsRefresh, setTicketsRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -240,25 +242,6 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
     }
   }, [stableT]);
 
-  const fetchTickets = useCallback(async () => {
-    setTicketsLoading(true);
-    try {
-      const response = await fetchWithAuth('/psa/tickets?limit=25');
-      const data = await response.json().catch(() => null);
-      if (response.ok && Array.isArray(data?.data)) {
-        setTickets(data.data);
-        setTicketsError(null);
-      } else {
-        setTicketsError(loadErrorFromStatus(response.ok ? 500 : response.status, data));
-      }
-    } catch (err) {
-      // The rest of the page works without the tickets; their own section says so.
-      setTicketsError(loadErrorFromThrown(err));
-    } finally {
-      setTicketsLoading(false);
-    }
-  }, []);
-
   const fetchConnectionDetails = useCallback(
     async (connectionId: string): Promise<{ details: PsaConnectionDetails } | { message?: string }> => {
       try {
@@ -275,8 +258,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
 
   useEffect(() => {
     fetchConnections();
-    fetchTickets();
-  }, [fetchConnections, fetchTickets]);
+  }, [fetchConnections]);
 
   // Counts what the user opened. The details of an Edit arrive later, and must
   // not change the target of a form that was opened since.
@@ -400,7 +382,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
 
       const base = toConnectionPayload(
         values,
-        modalMode === 'edit' ? selectedConnectionDetails?.settings?.defaultQueue : undefined
+        modalMode === 'edit' ? selectedConnectionDetails : null
       );
       // ownerScope is create-only (epic #2135) — the PATCH schema rejects it,
       // and re-homing a connection is deliberately not a supported operation.
@@ -429,7 +411,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       });
 
       await fetchConnections();
-      await fetchTickets();
+      setTicketsRefresh(n => n + 1);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -455,7 +437,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       });
 
       await fetchConnections();
-      await fetchTickets();
+      setTicketsRefresh(n => n + 1);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -515,15 +497,11 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
           headingTestId="psa-panel-heading"
         />
       ) : (
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('longTail.psa.PsaConnectionsPage.title')}</h1>
-            <p className="text-muted-foreground">
-              {t('longTail.psa.PsaConnectionsPage.subtitle')}
-            </p>
-          </div>
-          {addConnectionButton}
-        </div>
+        <PageHeader
+          title={t('longTail.psa.PsaConnectionsPage.title')}
+          description={t('longTail.psa.PsaConnectionsPage.subtitle')}
+          actions={addConnectionButton}
+        />
       )}
 
       {error && (
@@ -558,19 +536,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
           <PsaAlertTicketingCard key={c.id} connectionId={c.id} connectionName={c.name} />
         ))}
 
-      <StateRegion label={t('longTail.psa.PsaTicketList.title')}>
-        {ticketsError ? (
-          <ErrorState
-            title={t('longTail.psa.PsaTicketList.loadFailed')}
-            message={ticketsError.message}
-            busy={ticketsLoading}
-            onRetry={ticketsError.retryable ? () => void fetchTickets() : undefined}
-            testId="psa-tickets-error"
-          />
-        ) : (
-          <PsaTicketList tickets={tickets ?? []} connections={connections} loading={tickets === null} />
-        )}
-      </StateRegion>
+      <PsaTickets connections={connections} refresh={ticketsRefresh} />
 
       {(modalMode === 'add' || modalMode === 'edit') && (
         // PsaConnectionForm draws its own card, so the dialog panel stays

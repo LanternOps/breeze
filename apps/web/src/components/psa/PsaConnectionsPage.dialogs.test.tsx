@@ -46,7 +46,7 @@ beforeEach(() => {
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
     requests.push({ url, method });
-    if (url.startsWith('/psa/tickets')) return jsonResponse({ data: [] });
+    if (url.startsWith('/psa/tickets')) return jsonResponse({ data: [], pagination: { total: 0 } });
     if (method === 'GET' && url === '/psa/connections') return jsonResponse({ data: [CONNECTION] });
     if (method === 'GET' && url === '/psa/connections/c1') return jsonResponse({ data: DETAILS });
     if (method === 'POST' && url === '/psa/connections/c1/test') {
@@ -187,6 +187,54 @@ describe('PsaConnectionsPage default queue', () => {
   it('sends none when there was none', async () => {
     expect(await save(undefined, '')).toEqual({});
   });
+
+  it('does not claim that tickets are created in it', async () => {
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /add connection/i }));
+    const queue = await screen.findByLabelText(/default project or queue/i);
+    expect(queue).toHaveAccessibleDescription(/does not use it when it creates tickets/i);
+    expect(screen.queryByText(/used when creating tickets/i)).toBeNull();
+  });
+});
+
+describe('PsaConnectionsPage clears a stored value', () => {
+  const saveWith = async (change: () => void) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/psa/connections/c1' && !init?.method
+        ? jsonResponse({ data: { ...DETAILS, credentials: { ...DETAILS.credentials, email: 'old@acme.com' } } })
+        : base(input, init));
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await screen.findByDisplayValue('old@acme.com');
+    change();
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
+    return JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!.body as string).credentials;
+  };
+  const type = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
+
+  // The route deletes a key on null, and keeps what it is not sent.
+  it.each(['', '   '])('tells the server to delete a user name that was cleared to "%s"', async (blank) => {
+    const sent = await saveWith(() => type('psa-credential-username', blank));
+    expect(sent).toEqual({ baseUrl: 'https://acme.atlassian.net', username: null, email: 'old@acme.com' });
+  });
+
+  it('tells the server about a cleared address, so that it can refuse it with the reason', async () => {
+    const sent = await saveWith(() => fireEvent.change(screen.getByLabelText(/instance url/i), { target: { value: '' } }));
+    expect(sent.baseUrl).toBeNull();
+  });
+
+  it('keeps a stored secret whose field is empty, also one that was typed and cleared again', async () => {
+    const sent = await saveWith(() => {
+      type('psa-credential-apiToken', 'typed');
+      type('psa-credential-apiToken', '');
+    });
+    expect(sent).not.toHaveProperty('apiToken');
+    expect(sent).not.toHaveProperty('password');
+  });
 });
 
 describe('PsaConnectionsPage form says what it can do', () => {
@@ -257,7 +305,7 @@ describe('PsaConnectionsPage failed test hint', () => {
     fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? 'GET').toUpperCase();
-      if (url.startsWith('/psa/tickets')) return jsonResponse({ data: [] });
+      if (url.startsWith('/psa/tickets')) return jsonResponse({ data: [], pagination: { total: 0 } });
       if (method === 'GET' && url === '/psa/connections') return jsonResponse({ data: [CONNECTION] });
       if (method === 'GET' && url === '/psa/connections/c1') return jsonResponse({ data: DETAILS });
       if (method === 'POST' && url === '/psa/connections/c1/test') {

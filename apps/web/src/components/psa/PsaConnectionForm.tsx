@@ -377,10 +377,11 @@ export default function PsaConnectionForm({
             <input
               id="connection-default-queue"
               placeholder={t('longTail.psa.PsaConnectionForm.placeholders.defaultQueue')}
+              aria-describedby="connection-default-queue-help"
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               {...register('defaultQueue')}
             />
-            <p className="text-xs text-muted-foreground">
+            <p id="connection-default-queue-help" className="text-xs text-muted-foreground">
               {t('longTail.psa.PsaConnectionForm.help.defaultQueue')}
             </p>
           </div>

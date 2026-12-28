@@ -78,7 +78,7 @@ function installFetchRouter(routes: Record<string, unknown>, recorded: RecordedR
       return makeResponse(routes[key]);
     }
     if (url.startsWith('/psa/tickets')) {
-      return makeResponse({ data: [] });
+      return makeResponse({ data: [], pagination: { total: 0 } });
     }
     throw new Error(`Unexpected fetchWithAuth call: ${key}`);
   });
@@ -109,7 +109,8 @@ describe('PsaConnectionsPage alert tickets', () => {
         'GET /psa/connections': {
           data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active' }],
         },
-        'GET /psa/tickets?limit=25': {
+        'GET /psa/tickets?page=1&limit=25&includeCounts=true': {
+          pagination: { total: 1 },
           data: [{
             id: 'm-1',
             psaId: 'c-1',

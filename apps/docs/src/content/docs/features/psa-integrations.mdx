@@ -50,7 +50,7 @@ A partner-wide connection is visible to any partner-scope user — but the ticke
 
 2. Give the connection a **name** (for example, "ConnectWise — Contoso") and choose the **provider** from the dropdown. A short hint under the provider field describes the credentials that provider expects.
 
-3. Under **Connection details**, enter the **Instance URL** for your PSA platform and, optionally, a **Default queue** (the board, queue, or project that new tickets land in).
+3. Under **Connection details**, enter the **Instance URL** for your PSA platform. **Default project or queue** is optional and for your own reference: Breeze stores it but does not use it when it creates tickets. The board for ConnectWise Manage alert tickets is chosen in the [Alert tickets](#alert-tickets) card.
 
 4. Under **Credentials**, fill in the fields your provider requires — any combination of **Username**, **Password**, **API Token**, **Client ID**, and **Client Secret**. Secret fields are masked; use the eye toggle to reveal what you typed. Only the fields relevant to your provider need values.
 
@@ -70,7 +70,7 @@ A partner-wide connection is visible to any partner-scope user — but the ticke
 | Field | Used for |
 |-------|----------|
 | **Instance URL** | The base URL of your PSA platform |
-| **Default queue** | The board / queue / project new tickets are created in |
+| **Default project or queue** | A note for your own reference. Breeze does not use it when it creates tickets |
 | **Username** | Login or email for providers that authenticate with a user identity |
 | **Password** | Password for providers that authenticate with username + password |
 | **API Token** | Token-based authentication (e.g. Jira, Zendesk, Freshservice) |
@@ -102,7 +102,7 @@ The PSA tab lists every connection with its provider, name, and status. You can 
 
 | Action | What it does |
 |--------|--------------|
-| **Edit** | Open the connection to change its name or credentials, or to test it |
+| **Edit** | Open the connection to change its name or credentials, or to test it. An empty secret field keeps the stored secret; clearing another field, such as the user name, deletes the stored value, or is refused when the provider needs it |
 | **Pause / Resume** | Stop or restart new alert tickets. While a connection is paused, tickets that already exist are still updated and closed, and the connection test and company import still work. After **Resume**, alerts from the pause get their tickets if they are still open and inside the look-back window (24 hours by default). A ticket that was already waiting when you paused gets a new 24-hour window for its retries |
 | **Delete** | Remove the connection permanently |
 

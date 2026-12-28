@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { providerMeta, type PsaConnection } from './PsaConnectionList';
 import { useTranslation } from 'react-i18next';
@@ -28,7 +28,16 @@ export type PsaTicket = {
 };
 
 type PsaTicketListProps = {
+  /** One page of the tickets that `stateFilter` leaves. */
   tickets: PsaTicket[];
+  /** How many `stateFilter` leaves on all pages; without it, `tickets` is all there is. */
+  total?: number;
+  /** The way to the other pages, drawn under the table. */
+  pager?: ReactNode;
+  /** The states that have tickets; without it, those of `tickets`. */
+  states?: string[];
+  stateFilter?: string;
+  onStateFilterChange?: (state: string) => void;
   /** Resolves each ticket's `connectionId` to its provider. */
   connections?: Pick<PsaConnection, 'id' | 'provider'>[];
   timezone?: string;
@@ -77,10 +86,19 @@ const missingTicketKey = ({ createState, createAnywayUsed }: PsaTicket): string 
   }
 };
 
-export default function PsaTicketList({ tickets, connections = [], timezone, loading = false }: PsaTicketListProps) {
+export default function PsaTicketList({
+  tickets,
+  total = tickets.length,
+  pager,
+  states,
+  stateFilter = 'all',
+  onStateFilterChange,
+  connections = [],
+  timezone,
+  loading = false
+}: PsaTicketListProps) {
   const { t } = useTranslation('common');
   const [query, setQuery] = useState('');
-  const [stateFilter, setStateFilter] = useState('all');
 
   const formatDate = (value: string | null | undefined) => {
     if (!value) return t('common:states.unknown');
@@ -99,10 +117,13 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
     [connections]
   );
 
-  const stateOptions = useMemo(
-    () => Array.from(new Set(tickets.flatMap(ticket => (ticket.createState ? [ticket.createState] : [])))),
-    [tickets]
-  );
+  const stateOptions = useMemo(() => {
+    const known = new Set(states ?? tickets.flatMap(ticket => (ticket.createState ? [ticket.createState] : [])));
+    // The chosen one stays, also when its last ticket is gone.
+    if (stateFilter !== 'all') known.add(stateFilter);
+    return [...known].sort((a, b) => createStateLabel(a).localeCompare(createStateLabel(b)));
+  }, [tickets, states, stateFilter, t]);
+  const isCut = total > tickets.length;
 
   const filteredTickets = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -114,14 +135,9 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
         ticket.externalTicketNumber || ticket.raw?.externalTicketId ? ticket.title : missingTicketLabel(ticket),
         ticket.connectionId ? providerLabelByConnection.get(ticket.connectionId) : undefined
       ];
-      const matchesQuery = normalizedQuery.length === 0
-        ? true
-        : searchable.some(value => value?.toLowerCase().includes(normalizedQuery));
-      const matchesState = stateFilter === 'all' ? true : ticket.createState === stateFilter;
-
-      return matchesQuery && matchesState;
+      return normalizedQuery.length === 0 || searchable.some(value => value?.toLowerCase().includes(normalizedQuery));
     });
-  }, [tickets, query, stateFilter, providerLabelByConnection, t]);
+  }, [tickets, query, providerLabelByConnection, t]);
 
   if (loading) {
     return (
@@ -133,18 +149,22 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
   }
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="psa-tickets">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold">{t('longTail.psa.PsaTicketList.title')}</h2>
           <p className="text-sm text-muted-foreground">
-            {t('longTail.psa.PsaTicketList.ticketCount', { filtered: filteredTickets.length, total: tickets.length })}
+            {!isCut
+              ? t('longTail.psa.PsaTicketList.ticketCount', { filtered: filteredTickets.length, total })
+              : query.trim()
+                ? t('longTail.psa.PsaTicketList.ticketCountOnPage', { filtered: filteredTickets.length, shown: tickets.length })
+                : t('longTail.psa.PsaTicketList.ticketTotal', { count: total })}
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             type="search"
-            placeholder={t('longTail.psa.PsaTicketList.searchPlaceholder')}
+            placeholder={isCut ? t('longTail.psa.PsaTicketList.searchPagePlaceholder') : t('longTail.psa.PsaTicketList.searchPlaceholder')}
             value={query}
             onChange={event => setQuery(event.target.value)}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
@@ -152,7 +172,7 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
           <FilterSelect
             label={t('longTail.psa.PsaTicketList.filters.statusFilterLabel')}
             value={stateFilter}
-            onChange={event => setStateFilter(event.target.value)}
+            onChange={event => onStateFilterChange?.(event.target.value)}
             className="w-full sm:w-40"
           >
             <option value="all">{t('longTail.psa.PsaTicketList.filters.allStatuses')}</option>
@@ -165,7 +185,8 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
         </div>
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-md border">
+      <div className="mt-6 rounded-md border">
+      <div className="overflow-x-auto">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -193,9 +214,11 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
                     </div>
                     <p className="text-sm font-medium text-muted-foreground">{t('longTail.psa.PsaTicketList.empty.title')}</p>
                     <p className="text-sm text-muted-foreground">
-                      {tickets.length === 0
-                        ? t('longTail.psa.PsaTicketList.empty.noTickets')
-                        : t('longTail.psa.PsaTicketList.empty.noMatches')}
+                      {isCut
+                        ? t('longTail.psa.PsaTicketList.empty.noMatchesOnPage')
+                        : tickets.length === 0 && stateFilter === 'all'
+                          ? t('longTail.psa.PsaTicketList.empty.noTickets')
+                          : t('longTail.psa.PsaTicketList.empty.noMatches')}
                     </p>
                   </div>
                 </td>
@@ -254,6 +277,8 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
             )}
           </tbody>
         </table>
+      </div>
+      {pager}
       </div>
     </div>
   );

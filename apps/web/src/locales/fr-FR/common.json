@@ -1351,10 +1351,10 @@
           "username": "Nom d’utilisateur ou adresse e-mail"
         },
         "help": {
-          "defaultQueue": "Optionnel. Utilisé lors de la création de tickets à partir des alertes Breeze.",
+          "defaultQueue": "Facultatif, à titre indicatif uniquement. Breeze l’enregistre, mais ne l’utilise pas pour créer des tickets.",
           "providerFixed": "Le fournisseur d’une connexion enregistrée ne peut pas être modifié. Ajoutez une nouvelle connexion pour un autre fournisseur."
         },
-        "keepExisting": "(laisser vide pour continuer à exister)",
+        "keepExisting": "(laisser vide pour conserver la valeur actuelle)",
         "placeholders": {
           "apiKey": "api-key",
           "apiToken": "api-token",
@@ -1489,6 +1489,7 @@
       "PsaTicketList": {
         "empty": {
           "noMatches": "Aucun ticket ne correspond à votre recherche ou à vos filtres.",
+          "noMatchesOnPage": "Aucun ticket de cette page ne correspond à votre recherche. Les tickets des autres pages ne sont pas inclus dans la recherche.",
           "noTickets": "Aucun ticket d’alerte pour le moment. Activez les tickets d’alerte sur la connexion ConnectWise Manage associée.",
           "title": "Aucun ticket PSA"
         },
@@ -1502,7 +1503,11 @@
           "updated": "Mise à jour"
         },
         "searchPlaceholder": "Rechercher des tickets",
+        "searchPagePlaceholder": "Rechercher dans cette page",
         "ticketCount": "{{filtered}} de {{total}} tickets",
+        "ticketCountOnPage": "{{filtered}} de {{shown}} tickets sur cette page",
+        "ticketTotal_one": "{{count}} ticket",
+        "ticketTotal_other": "{{count}} tickets",
         "title": "Tickets d’alerte",
         "unlinked": "Non lié",
         "notCreated": "Non créé",
