@@ -3,7 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
 import { showToast } from '../shared/Toast';
+import { useSortedPages } from './useSortedPages';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -26,6 +29,8 @@ type Status =
   /** `error`: the list could not be read again; `apps` is what was read before. */
   | { kind: 'ready'; apps: ConnectedApp[]; error?: string };
 
+const NONE: ConnectedApp[] = [];
+
 export default function ConnectedAppsList() {
   const { t } = useTranslation('settings');
   // Revoking asks for connected_apps:manage, reading for connected_apps:read.
@@ -33,6 +38,16 @@ export default function ConnectedAppsList() {
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
   const [revoking, setRevoking] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ConnectedApp | null>(null);
+
+  const list = useSortedPages({
+    rows: status.kind === 'ready' ? status.apps : NONE,
+    testId: 'connected-apps',
+    valueOf: {
+      app: (app) => app.client_name,
+      registered: (app) => Date.parse(app.created_at),
+      used: (app) => app.last_used_at && Date.parse(app.last_used_at),
+    },
+  });
 
   const readRef = useRef(0);
   const load = useCallback(async () => {
@@ -157,20 +172,21 @@ export default function ConnectedAppsList() {
   return (
     <>
     {status.error && <div className="mb-4">{failure(status.error)}</div>}
-    <div className="overflow-x-auto rounded-md border bg-card">
+    <div className="rounded-md border bg-card">
+    <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
           <tr>
-            <th className="px-4 py-2.5 font-medium">{t('connectedAppsList.app')}</th>
-            <th className="px-4 py-2.5 font-medium">{t('connectedAppsList.registered')}</th>
-            <th className="px-4 py-2.5 font-medium">{t('connectedAppsList.lastUsed')}</th>
+            <SortableTh {...list.column('app', t('connectedAppsList.app'))} className="px-4 py-2.5" />
+            <SortableTh {...list.column('registered', t('connectedAppsList.registered'))} className="px-4 py-2.5" />
+            <SortableTh {...list.column('used', t('connectedAppsList.lastUsed'))} className="px-4 py-2.5" />
             <th className="px-4 py-2.5 text-right font-medium">
               <span className="sr-only">{t('connectedAppsList.actions')}</span>
             </th>
           </tr>
         </thead>
         <tbody className="divide-y">
-          {status.apps.map((app) => {
+          {list.pageRows.map((app) => {
             const isBusy = revoking === app.client_id;
             const toolList = toolListLabel(app.mcp_tool_list_mode);
             return (
@@ -205,6 +221,8 @@ export default function ConnectedAppsList() {
           })}
         </tbody>
       </table>
+    </div>
+    {list.pager && <ListPager {...list.pager} />}
     </div>
     <ConfirmDialog
       open={revokeTarget !== null}
