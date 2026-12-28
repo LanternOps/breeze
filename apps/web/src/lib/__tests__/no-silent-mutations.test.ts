@@ -356,6 +356,8 @@ const TARGET_GLOBS = [
   'src/components/settings/PartnerServicePrincipalsPage.tsx',
   'src/components/settings/TdSynnexSftpPanel.tsx',
   'src/lib/edr.ts',
+  // Combined threat list (#15683): commands to devices for many findings, told once by the caller.
+  'src/components/security/threats/sendFindingActions.ts',
   'src/lib/incidents.ts',
   'src/lib/intentApprovals.ts',
   'src/components/approvals/ApprovalsInbox.tsx',
