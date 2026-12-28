@@ -2939,6 +2939,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Tier 2 araçları, denetim günlüğüyle otomatik olarak yürütülür. 3. Katman araçlarının hâlâ onaylanması gerekiyor.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Eylem Planını beğenin, artı adımlar arasında canlı ekran görüntüleri ve kalıcı Durdur düğmesi.",
     "untitled": "Başlıksız",
+    "titleWithheld": "Başlık gösterilmiyor",
+    "personUnknown": "Ad kullanılamıyor",
+    "peopleLoadFailed": "Kullanıcı adları yüklenemedi.",
     "billedToPartnerKey": "Anahtarınıza faturalandırılır — yapay zeka kullanımı Breeze yapay zeka kredilerine değil, kendi Anthropic hesabınıza yansır",
     "billedToPartnerKeyViaEndpoint": "{{name}} üzerinden anahtarınıza faturalandırılır: yapay zeka kullanımı Breeze yapay zeka kredilerine değil, kendi Anthropic hesabınıza yansır",
     "creditsRemaining": "Kalan Breeze yapay zeka kredisi",
@@ -2963,6 +2966,8 @@
     "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
     "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok",
     "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir.",
+    "loadOlder": "Daha eskileri yükle",
+    "olderLoadFailed": "Daha eski konuşmalar yüklenemedi.",
     "sessionStatus": {
       "active": "Etkin",
       "closed": "Kapalı",

@@ -2939,6 +2939,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Les outils de niveau 2 s’exécutent automatiquement avec des journaux d’audit. Les outils de niveau 3 nécessitent toujours une approbation.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Comme Action Plan, plus des captures d’écran en direct entre les étapes et un bouton Stop persistant.",
     "untitled": "Sans titre",
+    "titleWithheld": "Titre non affiché",
+    "personUnknown": "Nom non disponible",
+    "peopleLoadFailed": "Impossible de charger les noms des utilisateurs.",
     "billedToPartnerKey": "Facturé sur votre clé — l'utilisation de l'IA est portée à votre propre compte Anthropic, et non aux crédits IA de Breeze",
     "billedToPartnerKeyViaEndpoint": "Facturé sur votre clé via {{name}}: l'utilisation de l'IA est portée à votre propre compte Anthropic, et non aux crédits IA de Breeze",
     "creditsRemaining": "Crédits IA Breeze restants",
@@ -2963,6 +2966,8 @@
     "selectOrgForSessions": "Les sessions sont affichées pour une organisation à la fois. Les chiffres ci-dessus les couvrent toutes.",
     "noFlaggedSessions": "Aucune session d’IA signalée",
     "sessionsTruncated": "Seules les {{count}} conversations les plus récentes sont affichées.",
+    "loadOlder": "Charger les plus anciennes",
+    "olderLoadFailed": "Impossible de charger les conversations plus anciennes.",
     "sessionStatus": {
       "active": "En cours",
       "closed": "Fermée",

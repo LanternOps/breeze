@@ -2939,6 +2939,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Tools der Stufe 2 werden automatisch mit Audit-Protokollierung ausgeführt. Werkzeuge der Stufe 3 sind weiterhin genehmigungspflichtig.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Wie ein Aktionsplan, plus Live-Screenshots zwischen den Schritten und eine dauerhafte Stopp-Schaltfläche.",
     "untitled": "Ohne Titel",
+    "titleWithheld": "Titel nicht angezeigt",
+    "personUnknown": "Name nicht verfügbar",
+    "peopleLoadFailed": "Die Namen der Benutzer konnten nicht geladen werden.",
     "billedToPartnerKey": "Abrechnung über Ihren Schlüssel — die KI-Nutzung läuft über Ihr eigenes Anthropic-Konto, nicht über Breeze-KI-Guthaben",
     "billedToPartnerKeyViaEndpoint": "Abrechnung über Ihren Schlüssel via {{name}}: die KI-Nutzung läuft über Ihr eigenes Anthropic-Konto, nicht über Breeze-KI-Guthaben",
     "creditsRemaining": "Verbleibendes Breeze-KI-Guthaben",
@@ -2963,6 +2966,8 @@
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
     "noFlaggedSessions": "Keine markierten KI-Sitzungen",
     "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt.",
+    "loadOlder": "Ältere laden",
+    "olderLoadFailed": "Die älteren Unterhaltungen konnten nicht geladen werden.",
     "sessionStatus": {
       "active": "Aktiv",
       "closed": "Geschlossen",

@@ -2939,6 +2939,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Tier 2 tools auto-execute with audit logging. Tier 3 tools still require approval.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Like Action Plan, plus live screenshots between steps and a persistent Stop button.",
     "untitled": "Untitled",
+    "titleWithheld": "Title not shown",
+    "personUnknown": "Name not available",
+    "peopleLoadFailed": "The names of the users could not be loaded.",
     "billedToPartnerKey": "Billed to your key — AI usage goes to your own Anthropic account, not Breeze AI credits",
     "billedToPartnerKeyViaEndpoint": "Billed to your key via {{name}}: AI usage goes to your own Anthropic account, not Breeze AI credits",
     "creditsRemaining": "Breeze AI credits remaining",
@@ -2963,6 +2966,8 @@
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
     "noFlaggedSessions": "No flagged AI sessions",
     "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
+    "loadOlder": "Load older",
+    "olderLoadFailed": "The older conversations could not be loaded.",
     "sessionStatus": {
       "active": "Active",
       "closed": "Closed",

@@ -2,7 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, within, waitFor, act } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const viewer = vi.hoisted(() => ({ user: { id: 'viewer', name: 'Sam Reed', permissions: [{ resource: 'users', action: 'read' }] } }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: (select: (s: typeof viewer) => unknown) => select(viewer),
+}));
 const orgState: { currentOrgId: string | null } = { currentOrgId: null };
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (select?: (state: unknown) => unknown) => {
@@ -523,5 +528,87 @@ describe('AiUsagePage says what it shows', () => {
     const { findByTestId, queryByTestId } = renderPage();
     await findByTestId('ai-usage-session-title-s49');
     expect(queryByTestId('ai-usage-sessions-truncated')).not.toBeInTheDocument();
+    expect(queryByTestId('ai-usage-sessions-more')).not.toBeInTheDocument();
+  });
+
+  /** Serves `total` conversations by `limit` and `offset`, as the route does. */
+  const servePages = (total: number, answer?: (offset: number) => Promise<Response> | undefined) =>
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/ai/usage') return Promise.resolve(jsonRes(usageBody()));
+      if (!url.startsWith('/ai/admin/sessions')) return Promise.resolve(jsonRes({ data: [] }));
+      const query = new URL(url, 'http://x').searchParams;
+      const offset = Number(query.get('offset') ?? 0);
+      return answer?.(offset) ?? Promise.resolve(jsonRes({ data: rows(total).slice(offset, offset + Number(query.get('limit'))) }));
+    });
+
+  it('loads older conversations until all of them are listed', async () => {
+    orgState.currentOrgId = 'org-9';
+    servePages(70);
+    const { findByTestId, getByTestId, queryByTestId, container } = renderPage();
+    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
+    await findByTestId('ai-usage-session-title-s69');
+    expect(getByTestId('ai-usage-session-title-s0')).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-testid^="ai-usage-session-title-"]')).toHaveLength(70);
+    expect(queryByTestId('ai-usage-sessions-truncated')).not.toBeInTheDocument();
+  });
+
+  it('lists a conversation once, also when a new one moved the others down', async () => {
+    orgState.currentOrgId = 'org-9';
+    servePages(70, (offset) => (offset > 0 ? Promise.resolve(jsonRes({ data: rows(70).slice(offset - 1, offset + 50) })) : undefined));
+    const { findByTestId, container } = renderPage();
+    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
+    await findByTestId('ai-usage-session-title-s69');
+    expect(container.querySelectorAll('[data-testid^="ai-usage-session-title-"]')).toHaveLength(70);
+  });
+
+  it('keeps the list when the older ones cannot be read, and tries again', async () => {
+    orgState.currentOrgId = 'org-9';
+    let broken = true;
+    servePages(70, (offset) => (offset > 0 && broken ? Promise.resolve(jsonRes({}, 500)) : undefined));
+    const { findByTestId, getByTestId } = renderPage();
+    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
+    expect(await findByTestId('ai-usage-sessions-more-failed')).toHaveTextContent('The older conversations could not be loaded');
+    expect(getByTestId('ai-usage-session-title-s0')).toBeInTheDocument();
+    broken = false;
+    fireEvent.click(within(getByTestId('ai-usage-sessions-more-failed')).getByRole('button'));
+    expect(await findByTestId('ai-usage-session-title-s69')).toBeInTheDocument();
+  });
+
+  it('never adds older conversations of the list shown before', async () => {
+    orgState.currentOrgId = 'org-9';
+    let release: (r: Response) => void = () => {};
+    servePages(70, (offset) => (offset > 0 ? new Promise((resolve) => { release = resolve; }) : undefined));
+    const { findByTestId, getByRole, queryByTestId } = renderPage();
+    fireEvent.click(await findByTestId('ai-usage-sessions-more'));
+    fireEvent.click(getByRole('checkbox'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => String(url).includes('flagged=true'))).toBe(true));
+    await findByTestId('ai-usage-session-title-s0');
+    await act(async () => { release(jsonRes({ data: rows(70).slice(50) })); });
+    expect(queryByTestId('ai-usage-session-title-s69')).not.toBeInTheDocument();
+  });
+
+  it('says whose conversation it is', async () => {
+    orgState.currentOrgId = 'org-9';
+    const [first] = rows(1);
+    fetchWithAuth.mockImplementation((url: string) => Promise.resolve(jsonRes(
+      url === '/ai/usage' ? usageBody()
+        : url === '/users' ? { data: [{ id: 'u1', name: 'Robin Vale' }] }
+          : { data: url.startsWith('/ai/admin/sessions') ? [
+            { ...first, id: 'a', userId: 'u1' }, { ...first, id: 'b', userId: 'viewer' }, { ...first, id: 'c', userId: 'gone' }, { ...first, id: 'd', userId: null },
+          ] : [] })));
+    const { findByTestId, findByRole } = renderPage();
+    expect(await findByRole('link', { name: 'Robin Vale' })).toHaveAttribute('href', '/settings/users#u1');
+    expect(await findByTestId('ai-usage-session-person-b')).toHaveTextContent('Sam Reed');
+    expect(await findByTestId('ai-usage-session-person-c')).toHaveTextContent('Name not available');
+    expect(await findByTestId('ai-usage-session-person-d')).toHaveTextContent('—');
+  });
+
+  it('does not call a conversation untitled when its title is held back', async () => {
+    orgState.currentOrgId = 'org-9';
+    const [first] = rows(1);
+    fetchWithAuth.mockImplementation((url: string) => Promise.resolve(jsonRes(
+      url === '/ai/usage' ? usageBody() : { data: url.startsWith('/ai/admin/sessions') ? [{ ...first, id: 'a', title: null, contentWithheld: true }] : [] })));
+    const { findByTestId } = renderPage();
+    expect(await findByTestId('ai-usage-session-title-a')).toHaveTextContent('Title not shown');
   });
 });
