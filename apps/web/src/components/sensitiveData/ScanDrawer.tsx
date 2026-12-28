@@ -29,6 +29,8 @@ export interface Scan {
     dispatch?: { error?: string };
     /** How the command ended, when the device answered. */
     commandStatus?: string;
+    /** What the device says of its own work. A scan that stopped early is still `completed`. */
+    agentSummary?: { timedOut?: boolean; partial?: boolean; errors?: Array<{ path?: string; error?: string }> } | null;
   } & Record<string, unknown>;
   createdAt: string | null;
 }
@@ -37,6 +39,9 @@ interface FoundRow { id: string; filePath: string; dataType: string; risk: strin
 
 /** The findings shown here; the findings tab has them all. */
 const SHOWN = 10;
+
+/** The unreadable places shown; one scan can report a great many. */
+const PLACES = 5;
 
 /** The codes that the server stores as the reason; any other reason is a sentence already. */
 const REASONS = ['authorization_invalid', 'device_org_changed', 'requester_authority_revoked', 'requester_out_of_scope', 'queue_expired'];
@@ -61,17 +66,47 @@ export default function ScanDrawer({ scanId, onClose }: { scanId: string; onClos
         layout="block"
         testId="sensitive-scan-read"
       >
-        {(scan) => <ScanDetail scan={scan} />}
+        {(scan) => <ScanDetail scan={scan} onRefresh={read.reload} />}
       </ReadRegion>
     </Drawer>
   );
 }
 
-function ScanDetail({ scan }: { scan: Scan }) {
+/** The places that the device could not scan, each with what it was told there. */
+function placesOf(scan: Scan) {
+  const errors = scan.summary?.agentSummary?.errors;
+  return Array.isArray(errors) ? errors.filter((one) => one?.path || one?.error) : [];
+}
+
+function UnreadPlaces({ scan }: { scan: Scan }) {
+  const { t } = useTranslation('security');
+  const places = placesOf(scan);
+  if (places.length === 0) return null;
+  return (
+    <div className="mt-2 space-y-1">
+      <p>{t('sensitiveDataScansTab.detail.unread')}</p>
+      <ul className="list-disc space-y-1 pl-5 text-xs">
+        {places.slice(0, PLACES).map(({ path, error }, index) => (
+          <li key={index}>
+            {path && <span className="break-all font-mono">{path}</span>}
+            {error && <span className="block break-words">{error}</span>}
+          </li>
+        ))}
+      </ul>
+      {places.length > PLACES && (
+        <p className="text-xs">{t('sensitiveDataScansTab.detail.moreUnread', { shown: formatNumber(PLACES), total: formatNumber(places.length) })}</p>
+      )}
+    </div>
+  );
+}
+
+function ScanDetail({ scan, onRefresh }: { scan: Scan; onRefresh: () => void }) {
   const { t } = useTranslation('security');
   const { scanStatusLabel } = useSensitiveDataLabels();
   const showOrg = useShowRowOrganization();
   const matched = scan.summary?.findings?.total;
+  const { timedOut, partial } = scan.summary?.agentSummary ?? {};
+  const incomplete = Boolean(timedOut || partial) || placesOf(scan).length > 0;
   const when = (iso: string | null) => (iso ? formatDateTime(iso) : <MissingValue reason="none" />);
   const facts: Array<[string, ReactNode]> = [
     [t('sensitiveDataScansTab.table.status'), (
@@ -96,9 +131,20 @@ function ScanDetail({ scan }: { scan: Scan }) {
       </dl>
       {scan.status === 'failed' && <FailureReason scan={scan} />}
       {(scan.status === 'queued' || scan.status === 'running') && (
-        <p className="text-sm text-muted-foreground">{t('sensitiveDataScansTab.detail.unfinished')}</p>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <p className="text-muted-foreground">{t('sensitiveDataScansTab.detail.unfinished')}</p>
+          <button type="button" onClick={onRefresh} className="inline-flex h-9 items-center rounded-md border px-3 font-medium hover:bg-muted">
+            {t('common:actions.refresh')}
+          </button>
+        </div>
       )}
-      {scan.status === 'completed' && <ScanFindings scanId={scan.id} matched={matched} />}
+      {scan.status === 'completed' && incomplete && (
+        <section className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <p className="font-semibold text-warning-ink">{t('sensitiveDataScansTab.detail.incomplete')}</p>
+          <UnreadPlaces scan={scan} />
+        </section>
+      )}
+      {scan.status === 'completed' && <ScanFindings scanId={scan.id} matched={matched} incomplete={incomplete} />}
     </div>
   );
 }
@@ -109,11 +155,12 @@ function FailureReason({ scan }: { scan: Scan }) {
   const reason = dispatch?.error;
   const text = reason
     ? REASONS.includes(reason) ? t(/* i18n-dynamic */ `sensitiveDataScansTab.detail.reasons.${reason}`) : reason
-    : commandStatus ? t('sensitiveDataScansTab.detail.reasons.device') : t('sensitiveDataScansTab.detail.reasons.none');
+    : commandStatus ? t(/* i18n-dynamic */ `sensitiveDataScansTab.detail.reasons.${placesOf(scan).length > 0 ? 'places' : 'device'}`) : t('sensitiveDataScansTab.detail.reasons.none');
   return (
     <section className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
       <h3 className="font-semibold text-destructive-ink">{t('sensitiveDataScansTab.detail.failedTitle')}</h3>
       <p className="mt-1 break-words">{text}</p>
+      <UnreadPlaces scan={scan} />
     </section>
   );
 }
@@ -122,7 +169,7 @@ function FailureReason({ scan }: { scan: Scan }) {
  * The findings whose record this scan made. A finding that was open already keeps the scan
  * that found it first, so there can be fewer than the scan matched: said below the list.
  */
-function ScanFindings({ scanId, matched }: { scanId: string; matched: number | undefined }) {
+function ScanFindings({ scanId, matched, incomplete }: { scanId: string; matched: number | undefined; /** Finding nothing is then no all-clear. */ incomplete: boolean }) {
   const { t } = useTranslation('security');
   const { riskLabel, findingStatusLabel, dataTypeLabel } = useSensitiveDataLabels();
   const read = useRead(`/sensitive-data/report?page=1&limit=${SHOWN}&scanId=${scanId}`, async (url, signal) => {
@@ -155,7 +202,7 @@ function ScanFindings({ scanId, matched }: { scanId: string; matched: number | u
               </ul>
             )}
             {rows.length === 0 && (
-              <p className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `sensitiveDataScansTab.detail.${matched ? 'nothingNew' : 'nothing'}`)}</p>
+              <p className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `sensitiveDataScansTab.detail.${matched ? 'nothingNew' : incomplete ? 'nothingSoFar' : 'nothing'}`)}</p>
             )}
             {matched !== undefined && matched > total && (
               <p className="text-sm text-muted-foreground">

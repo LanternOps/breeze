@@ -88,6 +88,8 @@ export default function FindingsTab() {
   // Another filter is another list, and it starts at page 1.
   const [pageOf, setPageOf] = useState({ filterKey, page: 1 });
   const page = pageOf.filterKey === filterKey ? pageOf.page : 1;
+  // The former filter's page is forgotten, so coming back to that filter starts at page 1 as well.
+  if (pageOf.filterKey !== filterKey) setPageOf({ filterKey, page: 1 });
   const goToPage = (next: number) => setPageOf({ filterKey, page: next });
   const listUrl = `/sensitive-data/report?${new URLSearchParams([['page', String(page)], ['limit', String(PAGE_SIZE)], ...filters])}`;
   const answer = useRead<FindingsPage>(

@@ -437,5 +437,7 @@ describe('Allowing a blocked peripheral from its event', () => {
     openAt('#activity');
     fireEvent.click(await allow());
     expect(await screen.findByText(/Only someone who manages/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(/Only someone who manages/)).toBeNull();
   });
 });

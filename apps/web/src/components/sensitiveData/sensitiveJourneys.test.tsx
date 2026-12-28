@@ -71,6 +71,22 @@ describe('Sensitive data findings', () => {
     expect(screen.getByRole('textbox', { name: 'Search the file paths on this page' })).toBeInTheDocument();
   });
 
+  it('starts at page 1 again when a filter is taken away, not on the page that was left', async () => {
+    routes['/sensitive-data/report'] = report([finding], 80);
+    openAt('#findings');
+    await screen.findByText('/home/cards.csv');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(reportReads().at(-1)!.get('page')).toBe('2'));
+    const risk = screen.getByRole('combobox', { name: 'Risk' });
+    fireEvent.change(risk, { target: { value: 'critical' } });
+    await waitFor(() => expect(reportReads().at(-1)!.get('risk')).toBe('critical'));
+    const before = reportReads().length;
+    fireEvent.change(risk, { target: { value: '' } });
+    await waitFor(() => expect(reportReads().length).toBeGreaterThan(before));
+    expect(reportReads().at(-1)!.get('risk')).toBeNull();
+    expect(reportReads().at(-1)!.get('page')).toBe('1');
+  });
+
   it('keeps the filters in the address, and drops values that the server would refuse', async () => {
     openAt('#findings&risk=critical&status=exploded&scan=nonsense');
     await screen.findByText('/home/cards.csv');
@@ -114,6 +130,38 @@ describe('Sensitive data scans', () => {
     openAt(`#scans&scan=${SCAN}`);
     const drawer = await screen.findByTestId('sensitive-scan');
     expect(await within(drawer).findByText(text)).toBeInTheDocument();
+  });
+
+  it('names the places that the device could not scan when that is why it failed', async () => {
+    const agentSummary = { errors: [{ path: 'C:/Payroll', error: 'the system cannot find the path' }] };
+    routes[`/sensitive-data/scans/${SCAN}`] = () => answer({ data: { ...scan, status: 'failed', summary: { commandStatus: 'failed', agentSummary } } });
+    openAt(`#scans&scan=${SCAN}`);
+    expect(await screen.findByText('C:/Payroll')).toBeInTheDocument();
+    expect(screen.getByText(/cannot find the path/)).toBeInTheDocument();
+    expect(screen.queryByText(/no reason/i)).toBeNull();
+  });
+
+  it.each([
+    ['stopped early', { timedOut: true, partial: true }],
+    ['could not read a folder', { errors: [{ path: 'C:/Users/x', error: 'Access is denied' }] }],
+  ])('does not call a scan that %s an all-clear', async (_name, agentSummary) => {
+    const summary = { commandStatus: 'completed', findings: { total: 0 }, agentSummary };
+    routes[`/sensitive-data/scans/${SCAN}`] = () => answer({ data: { ...scan, status: 'completed', summary } });
+    routes['/sensitive-data/report'] = () => answer({ data: [], pagination: { total: 0 } });
+    openAt(`#scans&scan=${SCAN}`);
+    expect(await screen.findByText(/did not look at everything/)).toBeInTheDocument();
+    expect(await screen.findByText(/found nothing in what it looked at/)).toBeInTheDocument();
+    expect(screen.queryByText(/found no sensitive data/)).toBeNull();
+  });
+
+  it('shows the findings of a running scan after a refresh', async () => {
+    routes[`/sensitive-data/scans/${SCAN}`] = () => answer({ data: { ...scan, status: 'running', completedAt: null, summary: {} } });
+    openAt(`#scans&scan=${SCAN}`);
+    const drawer = await screen.findByTestId('sensitive-scan');
+    await within(drawer).findByText(/has not finished/);
+    routes[`/sensitive-data/scans/${SCAN}`] = () => answer({ data: scan });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(within(drawer).queryByText(/has not finished/)).toBeNull());
   });
 
   it('asks for no findings of a scan that has not finished', async () => {

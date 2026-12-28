@@ -109,6 +109,18 @@ describe('Aiming a new policy', () => {
     expect(screen.getByRole('button', { name: 'Remove HQ' })).toBeInTheDocument();
   });
 
+  it('is not widened by a look at the policy for all organizations', async () => {
+    render(<PeripheralPolicyForm onClose={vi.fn()} />);
+    named();
+    aim('site');
+    fireEvent.click(await screen.findByRole('button', { name: 'HQ' }));
+    fireEvent.click(screen.getByTestId('peripheral-policy-owner-partner'));
+    fireEvent.click(screen.getByTestId('peripheral-policy-owner-org'));
+    save(/Create Policy/);
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0]).toMatchObject({ ownerScope: 'organization', targetType: 'site', targetIds: { siteIds: [SITE] } });
+  });
+
   it('drops the targets of another organization, and offers those of the new one', async () => {
     useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
     render(<PeripheralPolicyForm onClose={vi.fn()} />);
