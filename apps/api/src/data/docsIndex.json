@@ -9174,6 +9174,7 @@
       "Remediation Request Fields",
       "Approving or Rejecting Remediations",
       "Approvals that go stale",
+      "Undoing a fix by hand",
       "Listing Remediation Actions",
       "API Reference",
       "Baselines",
@@ -9323,7 +9324,7 @@
       {
         "heading": "Remediation Request Fields",
         "anchor": "remediation-request-fields",
-        "text": "| Field | Type | Required | Description |\n|-------|------|----------|-------------|\n| `orgId` | UUID | No | Organization ID (resolved from device if not provided) |\n| `deviceId` | UUID | Yes | Target device |\n| `baselineId` | UUID | No | Baseline to reference (resolved from latest result if not provided) |\n| `baselineResultId` | UUID | No | Specific scan result to remediate against (uses latest if not provided) |\n| `checkIds` | string[] | Yes | CIS check IDs to remediate (1-100). Must be currently failing checks |\n| `action` | string | No | `apply` (default) or `rollback` |\n| `reason` | string | No | Reason for the remediation request (max 1,000 chars) |\n\n  The requested `checkIds` must all be currently failing in the referenced baseline result. If any check ID is passing or not found in the result, the request is rejected with the list of invalid check IDs.\n\nThe response creates one remediation action per check ID, all in `pending_approval` status:\n\n```json\n{\n  \"message\": \"Created 3 CIS remediation action(s) pending approval\",\n  \"deviceId\": \"device-uuid\",\n  \"baselineId\": \"baseline-uuid\",\n  \"baselineResultId\": \"result-uuid\",\n  \"actionIds\": [\"action-uuid-1\", \"action-uuid-2\", \"action-uuid-3\"],\n  \"approvalStatus\": \"pending\"\n}\n```"
+        "text": "| Field | Type | Required | Description |\n|-------|------|----------|-------------|\n| `orgId` | UUID | No | Organization ID (resolved from device if not provided) |\n| `deviceId` | UUID | Yes | Target device |\n| `baselineId` | UUID | No | Baseline to reference (resolved from latest result if not provided) |\n| `baselineResultId` | UUID | No | Specific scan result to remediate against (uses latest if not provided) |\n| `checkIds` | string[] | Yes | CIS check IDs to remediate (1-100). Must be currently failing checks |\n| `action` | string | No | `apply` (default). `rollback` is not available and is refused, see [Undoing a fix by hand](#undoing-a-fix-by-hand) |\n| `reason` | string | No | Reason for the remediation request (max 1,000 chars) |\n\n  The requested `checkIds` must all be currently failing in the referenced baseline result. If any check ID is passing or not found in the result, the request is rejected with the list of invalid check IDs.\n\nThe response creates one remediation action per check ID, all in `pending_approval` status:\n\n```json\n{\n  \"message\": \"Created 3 CIS remediation action(s) pending approval\",\n  \"deviceId\": \"device-uuid\",\n  \"baselineId\": \"baseline-uuid\",\n  \"baselineResultId\": \"result-uuid\",\n  \"actionIds\": [\"action-uuid-1\", \"action-uuid-2\", \"action-uuid-3\"],\n  \"approvalStatus\": \"pending\"\n}\n```"
       },
       {
         "heading": "Approving or Rejecting Remediations",
@@ -9334,6 +9335,11 @@
         "heading": "Approvals that go stale",
         "anchor": "approvals-that-go-stale",
         "text": "An approved remediation is dispatched under its approver's authority. It returns to `pending_approval` (approval status `pending`) instead of running when:\n\n- the approver is no longer active or no longer holds `devices:execute`; or\n- it was approved more than 7 days ago and still has not been dispatched.\n\nSomeone with `devices:execute` and MFA must approve it again."
+      },
+      {
+        "heading": "Undoing a fix by hand",
+        "anchor": "undoing-a-fix-by-hand",
+        "text": "Breeze cannot roll back a CIS fix yet. A request with `\"action\": \"rollback\"` answers `501` with the code `CIS_ROLLBACK_NOT_AVAILABLE`, and nothing is changed. A rollback request made before this refusal was added cannot be approved: the approval answers `409` with the same code and lists the requests in `rollbackActionIds`, and nothing in that approval is applied. Reject those requests to close them. One that was already approved but not yet dispatched closes as `failed`.\n\nA finished fix keeps a rollback hint: the command or setting that a person can use on the device to undo it.\n\n1. Open **CIS Benchmarks**, then the **Remediations** tab, and expand the completed remediation. The API returns the same data as `rollbackHint`, `beforeState` and `afterState` in `GET /cis/remediations`.\n2. Compare **Before state** with the **Rollback hint**. The before state is what the device had when the fix ran. Where the hint contains a placeholder such as `<previous_value>`, take the value from the before state.\n3. Run the command or change the setting on the device, with administrator or root rights.\n4. For a Linux kernel setting (`sysctl`), also remove its line from `/etc/sysctl.d/99-cis.conf`. The hint restores the running value only, and that file applies the fix again at the next restart.\n\nThe check fails again at the next scan, because the device no longer meets it. To leave it out of the score, add it to the baseline's exclusions."
       },
       {
         "heading": "Listing Remediation Actions",
@@ -12243,6 +12249,7 @@
       "Scan paths are normalised",
       "Deep Filesystem Scan",
       "Scan strategies",
+      "Automatic scans",
       "Resumable state",
       "Scan configuration",
       "Filesystem Snapshots",
@@ -12312,6 +12319,11 @@
         "heading": "Scan strategies",
         "anchor": "scan-strategies",
         "text": "| Strategy | Behavior | When to use |\n|----------|----------|-------------|\n| `baseline` | Full recursive scan from the path, up to `maxDepth`. | First scan of a volume, or after a large change in usage. |\n| `incremental` | Scans only the \"hot directories\" that changed significantly since the last baseline. | Routine follow-ups to detect new accumulation. |\n| `auto` | The API picks `baseline` or `incremental` from the volume's scan state. | Default. |\n\nWith `auto`, the API decides in this order:\n\n1. If the normalised path is **not** one of the device's volume scan paths (a subdirectory), a `baseline` scan is always used.\n\n2. If a previous scan of this volume was interrupted and checkpoint data exists, a `baseline` scan resumes from the checkpoint.\n\n3. If no baseline has ever completed for this volume, a `baseline` scan is started.\n\n4. If the volume's disk usage has changed by more than 3% since its last baseline, a `baseline` scan is triggered.\n\n5. Otherwise, if hot directories exist from the previous scan, an `incremental` scan targets only those.\n\nScan state is keyed by **(device, scan path)**. Scanning `D:\\` no longer resets the `C:\\` baseline, pollutes its hot-directory list, or becomes the snapshot a `C:\\` preview would delete from."
+      },
+      {
+        "heading": "Automatic scans",
+        "anchor": "automatic-scans",
+        "text": "When a device reports a disk usage of 85% or more, the API queues a full `baseline` scan of the system volume by itself, with the trigger `threshold`. It does so at most once a day: a device that has had a scan of any kind in the last 24 hours gets no automatic one. A person can start a scan at any time.\n\nSelf-hosted servers can change both values on the API:\n\n| Variable | Default | Range | Description |\n|----------|---------|-------|-------------|\n| `FILESYSTEM_ANALYSIS_DISK_THRESHOLD` | `85` | 50–100 | Disk usage in percent from which automatic scans start. |\n| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` | 5–1440 | Minutes without any scan before an automatic one starts. |\n\nA value outside its range is ignored and the default applies."
       },
       {
         "heading": "Resumable state",
