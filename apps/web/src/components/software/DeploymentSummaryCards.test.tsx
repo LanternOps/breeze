@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
-vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
+const fleet = vi.hoisted(() => ({ value: { eligible: false, active: false, pending: false } }));
+vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => fleet.value }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -19,6 +20,7 @@ const asked = (url: unknown) => new URL(String(url), 'https://example.test');
 
 beforeEach(() => {
   fetchMock.mockReset();
+  fleet.value = { eligible: false, active: false, pending: false };
   window.history.replaceState(null, '', '/software#deployments');
   useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizations: [{ id: 'org-1', name: 'One' }], organizationsLoaded: true, organizationsFailure: null } as never);
   fetchMock.mockImplementation(async (url) => {
@@ -67,6 +69,19 @@ describe('the numbers above the deployments', () => {
     expect(card).toHaveTextContent('Created in the last 7 days');
     expect(card.getAttribute('href')).toBe(`/software#deployments&status=failed&from=${dayBefore(6)}`);
     expect(screen.getByTestId('deployment-summary-pending')).not.toHaveTextContent('last 7 days');
+  });
+
+  it('are not shown above the requests to several organizations: they count single deployments', async () => {
+    // One organization, and all of them in view: the list has one row for each request.
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+    fleet.value = { eligible: true, active: false, pending: true };
+    const { rerender } = render(<DeploymentSummaryCards />);
+    await act(async () => {});
+    fleet.value = { eligible: true, active: true, pending: false };
+    rerender(<DeploymentSummaryCards />);
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('deployment-summary-cards')).toBeNull();
   });
 
   it('marks the number whose deployments the list shows', async () => {

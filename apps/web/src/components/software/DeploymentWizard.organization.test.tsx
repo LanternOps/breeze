@@ -111,7 +111,7 @@ describe('Deploying with all organizations in view', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByTestId('deployment-preselect-not-found')).toHaveTextContent(
-      /^1 preselected device was left out: it was not found in this organization\.$/,
+      /^1 chosen device was left out: it was not found in this organization\.$/,
     );
     expect(screen.getByRole('button', { name: 'Remove host-here' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));

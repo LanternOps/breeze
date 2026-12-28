@@ -216,7 +216,7 @@ describe('DeploymentWizard preselect (initialDeviceIds, #2866)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     expect(await screen.findByTestId('deployment-preselect-left-out')).toHaveTextContent(
-      '2 preselected devices were left out: they are quarantined.',
+      '2 chosen devices were left out: they are quarantined.',
     );
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove host-2' })).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Remove host-3' })).not.toBeInTheDocument();
@@ -255,14 +255,14 @@ describe('DeploymentWizard preselect (initialDeviceIds, #2866)', () => {
     await waitFor(() => expect(screen.getAllByText('Huntress EDR Agent').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByTestId('deployment-preselect-left-out')).toHaveTextContent(
-      /^1 preselected device was left out: it is quarantined\.$/,
+      /^1 chosen device was left out: it is quarantined\.$/,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
     expect(screen.getByTestId('deployment-preselect-left-out')).toBeInTheDocument();
     expect(selector.value).toEqual({ type: 'devices', deviceIds: [READY] });
   });
 
-  it('says nothing when no preselected device is quarantined', async () => {
+  it('says nothing when no chosen device is quarantined', async () => {
     render(<DeploymentWizard initialCatalogId="cat-9" initialDeviceIds={['11111111-1111-4111-8111-111111111111']} />);
     await waitFor(() => expect(screen.getAllByText('Huntress EDR Agent').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));

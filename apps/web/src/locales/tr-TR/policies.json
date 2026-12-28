@@ -2378,10 +2378,10 @@
       "object": "dağıtım"
     },
     "deploymentWizard": {
-      "preselectedQuarantinedLeftOut_one": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinada.",
-      "preselectedQuarantinedLeftOut_other": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinadalar.",
-      "preselectedNotFoundLeftOut_one": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadı.",
-      "preselectedNotFoundLeftOut_other": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadılar.",
+      "chosenQuarantinedLeftOut_one": "Seçilen {{count}} cihaz dışarıda bırakıldı: karantinada.",
+      "chosenQuarantinedLeftOut_other": "Seçilen {{count}} cihaz dışarıda bırakıldı: karantinadalar.",
+      "chosenNotFoundLeftOut_one": "Seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadı.",
+      "chosenNotFoundLeftOut_other": "Seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadılar.",
       "selectSoftware": "Yazılımı Seçin",
       "selectTargets": "Hedefleri Seçin",
       "configure": "Yapılandır",
@@ -2413,7 +2413,7 @@
       "removeAllDevices": "Tümünü kaldır",
       "removeDeviceNamed": "{{name}} cihazını kaldır",
       "removeDevice": "Kaldır",
-      "notQuarantined": "Karantinada değil",
+      "canReceive": "Karantinada veya kaldırılmış değil",
       "addDevice": "Ekle",
       "addToDeployment": "Dağıtıma ekle",
       "alreadyAdded": "Seçilen cihazlar zaten dağıtımda.",

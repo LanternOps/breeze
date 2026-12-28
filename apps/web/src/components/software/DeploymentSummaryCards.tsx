@@ -17,6 +17,7 @@ import {
   parseDeploymentListView,
   type DeploymentListView,
 } from './deploymentLinks';
+import { useFleetDeploymentMode } from './fleetDeployment/useFleetDeploymentMode';
 import { useDeploymentsScope } from './useDeploymentsScope';
 
 /** What each number counts: the state as the list's filter means it. Finished ones pile up, so those are of the last days. */
@@ -58,7 +59,10 @@ async function readTotal(view: DeploymentListView): Promise<number> {
 export default function DeploymentSummaryCards({ refreshToken = 0 }: { refreshToken?: number }) {
   const { t } = useTranslation(['policies', 'common']);
   const { status, key: scopeKey } = useDeploymentsScope();
-  const ready = status === 'ready';
+  // The list of requests to several organizations has one row for each request:
+  // these numbers count single deployments, so they are not shown above it.
+  const fleet = useFleetDeploymentMode();
+  const ready = status === 'ready' && !fleet.active && !fleet.pending;
   const firstDay = dayBefore(RECENT_DAYS - 1);
   const key = `${scopeKey}|${firstDay}`;
   const [answer, setAnswer] = useState<{ key: string; totals: Record<CardStatus, number> | null; error: LoadError | null } | null>(null);

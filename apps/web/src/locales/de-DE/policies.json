@@ -2378,10 +2378,10 @@
       "object": "Bereitstellung"
     },
     "deploymentWizard": {
-      "preselectedQuarantinedLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es ist unter Quarantäne gestellt.",
-      "preselectedQuarantinedLeftOut_other": "{{count}} vorausgewählte Geräte wurden ausgelassen: Sie sind unter Quarantäne gestellt.",
-      "preselectedNotFoundLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es wurde in dieser Organisation nicht gefunden.",
-      "preselectedNotFoundLeftOut_other": "{{count}} vorausgewählte Geräte wurden ausgelassen: Sie wurden in dieser Organisation nicht gefunden.",
+      "chosenQuarantinedLeftOut_one": "{{count}} ausgewähltes Gerät wurde ausgelassen: Es ist unter Quarantäne gestellt.",
+      "chosenQuarantinedLeftOut_other": "{{count}} ausgewählte Geräte wurden ausgelassen: Sie sind unter Quarantäne gestellt.",
+      "chosenNotFoundLeftOut_one": "{{count}} ausgewähltes Gerät wurde ausgelassen: Es wurde in dieser Organisation nicht gefunden.",
+      "chosenNotFoundLeftOut_other": "{{count}} ausgewählte Geräte wurden ausgelassen: Sie wurden in dieser Organisation nicht gefunden.",
       "selectSoftware": "Wählen Sie Software",
       "selectTargets": "Wählen Sie Ziele aus",
       "configure": "Konfigurieren",
@@ -2415,7 +2415,7 @@
       "removeAllDevices": "Alle entfernen",
       "removeDeviceNamed": "{{name}} entfernen",
       "removeDevice": "Entfernen",
-      "notQuarantined": "Nicht in Quarantäne",
+      "canReceive": "Nicht in Quarantäne oder entfernt",
       "addDevice": "Hinzufügen",
       "addToDeployment": "Zur Bereitstellung hinzufügen",
       "alreadyAdded": "Die ausgewählten Geräte sind bereits in der Bereitstellung.",

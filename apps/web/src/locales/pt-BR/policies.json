@@ -2378,10 +2378,10 @@
       "object": "implantação"
     },
     "deploymentWizard": {
-      "preselectedQuarantinedLeftOut_one": "{{count}} dispositivo pré-selecionado foi deixado de fora: está em quarentena.",
-      "preselectedQuarantinedLeftOut_other": "{{count}} dispositivos pré-selecionados foram deixados de fora: estão em quarentena.",
-      "preselectedNotFoundLeftOut_one": "{{count}} dispositivo pré-selecionado foi deixado de fora: não foi encontrado nesta organização.",
-      "preselectedNotFoundLeftOut_other": "{{count}} dispositivos pré-selecionados foram deixados de fora: não foram encontrados nesta organização.",
+      "chosenQuarantinedLeftOut_one": "{{count}} dispositivo selecionado foi deixado de fora: está em quarentena.",
+      "chosenQuarantinedLeftOut_other": "{{count}} dispositivos selecionados foram deixados de fora: estão em quarentena.",
+      "chosenNotFoundLeftOut_one": "{{count}} dispositivo selecionado foi deixado de fora: não foi encontrado nesta organização.",
+      "chosenNotFoundLeftOut_other": "{{count}} dispositivos selecionados foram deixados de fora: não foram encontrados nesta organização.",
       "selectSoftware": "Selecionar Software",
       "selectTargets": "Selecionar Destinos",
       "configure": "Configurar",
@@ -2415,7 +2415,7 @@
       "removeAllDevices": "Remover todos",
       "removeDeviceNamed": "Remover {{name}}",
       "removeDevice": "Remover",
-      "notQuarantined": "Fora da quarentena",
+      "canReceive": "Nem em quarentena nem removidos",
       "addDevice": "Adicionar",
       "addToDeployment": "Adicionar à implantação",
       "alreadyAdded": "Os dispositivos selecionados já estão na implantação.",

@@ -25,6 +25,9 @@ const ORGS = [{ id: 'org-1', name: 'Acme Dental' }, { id: 'org-2', name: 'Birch 
 const ROWS = [1, 2, 3].map((n) => summary(n, n === 2 ? { displayName: 'Front desk' } : {}));
 let server: FakeServer;
 let total = 3;
+/** Status of a device when the wizard reads it by its id; online when not named. */
+let statusNow: Record<string, string>;
+let namesRead: () => Promise<void>;
 let create: () => Response | Promise<Response>;
 let targets: () => Response | Promise<Response>;
 
@@ -36,6 +39,8 @@ beforeEach(() => {
     currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: true, organizationsFailure: null, error: null, organizations: ORGS,
   } as never);
   total = 3;
+  statusNow = {};
+  namesRead = async () => {};
   create = () => json({ data: { id: 'dep-1' }, deployments: [{ id: 'dep-1' }] });
   targets = () => json({ eligibleIds: [uuid(1), uuid(2), uuid(9)], eligibleCount: 3, overCap: false, skipped: {}, deviceReportedFields: [] });
   server = serveDeviceList(
@@ -45,12 +50,14 @@ beforeEach(() => {
       const rows = ROWS.filter((row) => row.hostname.includes(search));
       return { rows, total: search ? rows.length : total };
     },
-    (url) => {
+    async (url) => {
       if (url.startsWith('/devices/options?')) {
+        // The wizard reads the chosen devices with limit=1, Advanced its own list.
+        if (url.includes('limit=1&')) await namesRead();
         const ids = new URL(url, 'https://example.test').searchParams.get('includeIds')?.split(',').filter(Boolean) ?? [];
         const data = ids.map((id) => {
           const n = Number(id.slice(-12));
-          return { id, hostname: `host-${n}`, displayName: n === 2 ? 'Front desk' : null, osType: 'windows', status: 'online', siteId: null, siteName: null };
+          return { id, hostname: `host-${n}`, displayName: n === 2 ? 'Front desk' : null, osType: 'windows', status: (url.includes('limit=1&') && statusNow[id]) || 'online', siteId: null, siteName: null };
         });
         return json({ data, page: { nextCursor: null, returned: data.length, total: data.length, hasMore: false, observedAt: '' } });
       }
@@ -98,7 +105,10 @@ describe('the wizard picks devices with the device list', () => {
     const query = server.queries.at(-1) as DeviceListQuery;
     expect(query.class).toBe('agent');
     expect(query.scope).toMatchObject({ orgIds: ['org-1'] });
-    expect(JSON.stringify(query.filter)).toContain('{"field":"status","operator":"notEquals","value":"quarantined"}');
+    for (const value of ['quarantined', 'decommissioned']) {
+      expect(JSON.stringify(query.filter)).toContain(`{"field":"status","operator":"notEquals","value":"${value}"}`);
+    }
+    expect(screen.getByTestId('deployment-devices-preset')).toHaveTextContent('Not quarantined or removed');
     expect(screen.getByTestId('deployment-devices-columns-trigger')).toBeInTheDocument();
     expect(screen.getByTestId('deployment-devices-filters')).toBeInTheDocument();
     // It would leave the wizard.
@@ -227,6 +237,87 @@ describe('the wizard picks devices with the device list', () => {
     expect(screen.queryByRole('button', { name: 'Create Deployment' })).toBeNull();
   });
 
+  it.each([
+    ['the filter', () => act(() => {
+      window.location.hash = 'deployTo.q=host-3';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    })],
+    ['the selection', () => fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))],
+    ['the chosen devices', () => fireEvent.click(within(chosen()).getByRole('button', { name: 'Remove host-3' }))],
+  ])('does not add all matching devices when %s changed before the answer', async (what, change) => {
+    total = 80;
+    let answer!: (response: Response) => void;
+    targets = () => new Promise((resolve) => { answer = resolve; });
+    await onTargets({ initialDeviceIds: [uuid(3)] });
+    await within(chosen()).findByRole('button', { name: 'Remove host-3' });
+    await selectAllMatching();
+    await add();
+    await waitFor(() => expect(answer).toBeDefined());
+    change();
+    await act(async () => answer(json({ eligibleIds: [uuid(1), uuid(2)], eligibleCount: 2, overCap: false, skipped: {}, deviceReportedFields: [] })));
+    expect(chosen()).toHaveTextContent(what === 'the chosen devices' ? '0 devices' : '1 device');
+    expect(chosen()).not.toHaveTextContent('Front desk');
+  });
+
+  it('counts on the last step exactly the devices it sends, each once and without the ones taken out', async () => {
+    total = 80;
+    targets = () => json({ eligibleIds: [uuid(1), uuid(2), uuid(2), uuid(9)], eligibleCount: 4, overCap: false, skipped: {}, deviceReportedFields: [] });
+    await onTargets({ initialDeviceIds: [uuid(1), uuid(1)] });
+    await selectAllMatching();
+    await tick('host-3');
+    await add();
+    await waitFor(() => expect(chosen()).toHaveTextContent('3 devices'));
+    expect(server.calls.find((call) => call.url === '/devices/query/targets')!.body).toMatchObject({ excluded: [`agent:${uuid(3)}`] });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    next();
+    next();
+    expect(await screen.findByTestId('deployment-review-targets')).toHaveTextContent('3 devices');
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    await waitFor(() => expect(server.calls.some((call) => call.url === '/software/deployments')).toBe(true));
+    expect((server.calls.find((call) => call.url === '/software/deployments')!.body as { targetIds: string[] }).targetIds).toEqual([uuid(1), uuid(2), uuid(9)]);
+  });
+
+  it('sends the same devices from Advanced: one that was removed does not come back', async () => {
+    await onTargets({ initialDeviceIds: [uuid(1)] });
+    fireEvent.click(await within(chosen()).findByRole('button', { name: 'Remove host-1' }));
+    await tick('Front desk');
+    await add();
+    await waitFor(() => expect(chosen()).toHaveTextContent('Front desk'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Advanced' })[0]!);
+    // Looking at another kind of target does not lose them either.
+    fireEvent.click(await screen.findByRole('button', { name: 'All Devices' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select Devices' }));
+    expect((await createAndRead()).targetIds).toEqual([uuid(2)]);
+  });
+
+  it('leaves out a device that was quarantined after the list was read, and says so', async () => {
+    statusNow = { [uuid(2)]: 'quarantined' };
+    await onTargets();
+    await tick('host-1');
+    await tick('Front desk');
+    await add();
+    expect(await screen.findByText('1 chosen device was left out: it is quarantined.')).toBeInTheDocument();
+    expect(chosen()).toHaveTextContent('1 device');
+    expect((await createAndRead()).targetIds).toEqual([uuid(1)]);
+  });
+
+  it('offers Create only once every chosen device was checked', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    namesRead = () => held;
+    statusNow = { [uuid(2)]: 'quarantined' };
+    await onTargets({ initialDeviceIds: [uuid(1), uuid(2)] });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Advanced' })[0]!);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    next();
+    next();
+    expect(await screen.findByTestId('deployment-create-button')).toBeDisabled();
+    await act(async () => release());
+    await waitFor(() => expect(screen.getByTestId('deployment-create-button')).toBeEnabled());
+    expect(screen.getByText('1 chosen device was left out: it is quarantined.')).toBeInTheDocument();
+    expect(screen.getByTestId('deployment-review-targets')).toHaveTextContent('1 device');
+  });
+
   it('keeps nothing of the former organization, nor its late answer', async () => {
     total = 80;
     let answer!: (response: Response) => void;
@@ -260,6 +351,63 @@ describe('the wizard picks devices with the device list', () => {
     expect(server.queries.at(-1)!.search).toBe('host-3');
     unmount();
     expect(window.location.hash).toBe('#catalog&search=alpha');
+  });
+});
+
+describe('while the deployment is being created', () => {
+  let answer: ((response: Response) => void) | undefined;
+  const toLastStep = async () => {
+    answer = undefined;
+    create = () => new Promise((resolve) => { answer = resolve; });
+    const unfinished = vi.fn();
+    await onTargets({ initialDeviceIds: [uuid(1)], onUnfinishedChange: unfinished });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    next();
+    next();
+    return unfinished;
+  };
+  const sent = () => server.calls.filter((call) => call.url === '/software/deployments');
+  const created = () => json({ data: { id: 'dep-1' }, deployments: [{ id: 'dep-1' }] });
+
+  it('Back waits for the answer', async () => {
+    await toLastStep();
+    fireEvent.click(await screen.findByTestId('deployment-create-button'));
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await act(async () => answer!(json({ error: 'No' }, 400)));
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+  });
+
+  it('a double click sends one request, also when the answer is slow', async () => {
+    await toLastStep();
+    const button = await screen.findByTestId('deployment-create-button');
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.click(button);
+    await act(async () => answer!(created()));
+    await screen.findByTestId('view-deployment-button');
+    expect(sent()).toHaveLength(1);
+  });
+
+  it.each([
+    ['success', created, { message: 'Deployment started', type: 'success' }],
+    ['refusal', () => json({ error: 'Not now' }, 400), expect.objectContaining({ message: 'Not now', type: 'error' })],
+  ])('a change of organization keeps the new form, and the late %s is only told', async (_name, response, toast) => {
+    const unfinished = await toLastStep();
+    fireEvent.click(await screen.findByTestId('deployment-create-button'));
+    await waitFor(() => expect(answer).toBeDefined());
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
+    await table();
+    await act(async () => answer!(response()));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(toast));
+    expect(await table()).toBeInTheDocument();
+    expect(screen.queryByTestId('view-deployment-button')).toBeNull();
+    expect(screen.queryByText('Not now')).toBeNull();
+    expect(unfinished).toHaveBeenLastCalledWith(true);
+    expect(sent()).toHaveLength(1);
   });
 });
 

@@ -45,9 +45,10 @@ import type {
 } from '@breeze/shared';
 import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
-import { ObjectList, type ListToolbarApi, type ListToolbarSelection } from '../../shared/list/ObjectList';
+import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
 import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
+import type { ListToolbarSelection } from '../../shared/list/ObjectList';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
 import { useListSetChange } from '../../shared/list/useListSetChange';
 import { completeConditionsOnly } from '../../shared/filter/completeConditionsOnly';

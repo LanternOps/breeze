@@ -6,7 +6,7 @@ import ReadFailed from "../../shared/ReadFailed";
 
 /**
  * The devices the deployment goes to, by name, whatever the list beside it is
- * filtered to. Each can be taken out here, also one that has no name any more.
+ * filtered to. Each can be taken out here.
  */
 export function ChosenDevices({ ids, result, onChange }: {
   ids: ReadonlySet<string>;
@@ -16,8 +16,6 @@ export function ChosenDevices({ ids, result, onChange }: {
 }) {
   const { t } = useTranslation(["policies", "devices"]);
   const named = result.options.filter((device) => ids.has(device.id));
-  const names = new Set(named.map((device) => device.id));
-  const unnamed = [...ids].filter((id) => !names.has(id));
   const reading = result.state === "loading" || result.state === "stale";
   return (
     <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="deployment-chosen-devices">
@@ -68,18 +66,6 @@ export function ChosenDevices({ ids, result, onChange }: {
         <div className="mt-2">
           <ReadFailed message={t("devices:deviceOptionPicker.failed")} onRetry={result.retry} testId="deployment-chosen-failed" />
         </div>
-      )}
-      {result.state === "truncated" && unnamed.length > 0 && (
-        <p role="alert" className="mt-2 text-xs text-destructive" data-testid="deployment-chosen-unresolved">
-          {t("devices:deviceOptionPicker.unresolved", { count: unnamed.length })}{" "}
-          <button
-            type="button"
-            onClick={() => onChange(new Set(names))}
-            className="font-medium underline underline-offset-4"
-          >
-            {t("policies:software.deploymentWizard.removeDevice")}
-          </button>
-        </p>
       )}
     </div>
   );

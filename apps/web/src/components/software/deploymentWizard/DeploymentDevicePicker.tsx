@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DEVICE_BULK_ACTIONS, type FilterConditionGroup } from "@breeze/shared";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
-import { writeHashKeys } from "@/lib/hashParams";
+import { parseHashGrammar, writeHashKeys } from "@/lib/hashParams";
 import { formatNumber } from "@/lib/i18n/format";
 import type { DeviceListContext } from "../../../lib/deviceList/deviceListClient";
 import type { DeviceRow } from "../../../lib/deviceList/types";
@@ -20,11 +20,21 @@ export function withoutPickerHash(hash: string): string {
   return writeHashKeys(hash, Object.fromEntries(LIST_KEYS.map((key) => [key, null])), []);
 }
 
+/** What the list is filtered to, as the address has it: at once, while the list still shows its former rows. */
+function filterInAddress(): string {
+  const { params } = parseHashGrammar(window.location.hash.replace(/^#/, ""), []);
+  return JSON.stringify(["filters", "group", "q", "class"].map((key) => params[`${HASH_PREFIX}.${key}`] ?? null));
+}
+
 const COLUMNS = ["hostname", "status", "os", "site", "lastSeen"] as const;
-// The agent of a quarantined device is refused until it is approved (#14388).
+// The agent of a quarantined device is refused until it is approved (#14388),
+// and a removed device has none. A filter on "Removed" finds nothing here.
 const CAN_RECEIVE: FilterConditionGroup = {
   operator: "AND",
-  conditions: [{ field: "status", operator: "notEquals", value: "quarantined" }],
+  conditions: [
+    { field: "status", operator: "notEquals", value: "quarantined" },
+    { field: "status", operator: "notEquals", value: "decommissioned" },
+  ],
 };
 const LIMITS = DEVICE_BULK_ACTIONS["deploy-software"];
 
@@ -52,16 +62,25 @@ export function DeploymentDevicePicker({ orgId, chosen, onAdd, onRemove, onTicke
   const context = useMemo<DeviceListContext>(() => (orgId ? { scope: "org", orgId } : { scope: "all" }), [orgId]);
   const preset = useMemo(
     // No link to Devices: it would leave the wizard.
-    () => ({ filter: CAN_RECEIVE, label: t("software.deploymentWizard.notQuarantined"), openInDevicesFilter: null }),
+    () => ({ filter: CAN_RECEIVE, label: t("software.deploymentWizard.canReceive"), openInDevicesFilter: null }),
     [t],
   );
   // A new list has no ticks: those that were added are done with.
   const [round, setRound] = useState(0);
   const callbacks = useRef({ onAdd, onRemove });
   callbacks.current = { onAdd, onRemove };
-  // The answer to "all matching" counts only for the list it was asked in.
+  // The answer to "all matching" counts only for the list, the selection and the
+  // chosen devices it was asked for; the filter is compared when it comes.
   const asked = useRef(0);
-  useEffect(() => () => { asked.current += 1; }, [orgId]);
+  useEffect(() => () => { asked.current += 1; }, [orgId, chosen]);
+  const tickedKey = useRef("");
+  const reportTicked = useCallback((selection: ListToolbarSelection | null) => {
+    // Without the total: a list that is read again has the same selection.
+    const key = selection?.mode === "matching" ? `all but ${selection.excluded.join()}` : (selection?.rowIds.join() ?? "");
+    if (key !== tickedKey.current) asked.current += 1;
+    tickedKey.current = key;
+    onTicked(selection);
+  }, [onTicked]);
 
   const seenRows = useRef(new Map<string, DeviceRow>());
   const onRowsLoaded = useCallback((rows: DeviceRow[]) => {
@@ -107,9 +126,11 @@ export function DeploymentDevicePicker({ orgId, chosen, onAdd, onRemove, onTicke
           if (targets.mode === "ids") ids = idsOf(targets.ids);
           else {
             const mine = ++asked.current;
+            const filter = filterInAddress();
+            const outdated = () => mine !== asked.current || filter !== filterInAddress();
             try {
               const answer = await resolveMatchingTargets(targets.query, targets.excluded, "deploy-software");
-              if (mine !== asked.current) return;
+              if (outdated()) return;
               if (answer.overCap) {
                 showToast({
                   type: "error",
@@ -134,7 +155,7 @@ export function DeploymentDevicePicker({ orgId, chosen, onAdd, onRemove, onTicke
               }
               ids = answer.eligibleIds;
             } catch (err) {
-              if (mine !== asked.current) return;
+              if (outdated()) return;
               showToast({ type: "error", message: err instanceof Error ? err.message : t("common:list.actionFailed") });
               return;
             }
@@ -157,7 +178,7 @@ export function DeploymentDevicePicker({ orgId, chosen, onAdd, onRemove, onTicke
       handlers={{}}
       pageActions={pageActions}
       onRowsLoaded={onRowsLoaded}
-      onSelectionChange={onTicked}
+      onSelectionChange={reportTicked}
       refreshKey={round}
       messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
       testId="deployment-devices"

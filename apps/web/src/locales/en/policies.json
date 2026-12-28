@@ -2378,10 +2378,10 @@
       "object": "deployment"
     },
     "deploymentWizard": {
-      "preselectedQuarantinedLeftOut_one": "{{count}} preselected device was left out: it is quarantined.",
-      "preselectedQuarantinedLeftOut_other": "{{count}} preselected devices were left out: they are quarantined.",
-      "preselectedNotFoundLeftOut_one": "{{count}} preselected device was left out: it was not found in this organization.",
-      "preselectedNotFoundLeftOut_other": "{{count}} preselected devices were left out: they were not found in this organization.",
+      "chosenQuarantinedLeftOut_one": "{{count}} chosen device was left out: it is quarantined.",
+      "chosenQuarantinedLeftOut_other": "{{count}} chosen devices were left out: they are quarantined.",
+      "chosenNotFoundLeftOut_one": "{{count}} chosen device was left out: it was not found in this organization.",
+      "chosenNotFoundLeftOut_other": "{{count}} chosen devices were left out: they were not found in this organization.",
       "selectSoftware": "Select Software",
       "selectTargets": "Select Targets",
       "configure": "Configure",
@@ -2415,7 +2415,7 @@
       "removeAllDevices": "Remove all",
       "removeDeviceNamed": "Remove {{name}}",
       "removeDevice": "Remove",
-      "notQuarantined": "Not quarantined",
+      "canReceive": "Not quarantined or removed",
       "addDevice": "Add",
       "addToDeployment": "Add to deployment",
       "alreadyAdded": "The selected devices are in the deployment already.",

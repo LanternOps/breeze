@@ -181,7 +181,6 @@ const createSteps = (): {
 /** Positions in createSteps(). */
 const TARGETS_STEP_INDEX = 1;
 const CONFIGURE_STEP_INDEX = 2;
-const REVIEW_STEP_INDEX = 3;
 const createScheduleOptions = () => [
   {
     id: "immediate",
@@ -423,13 +422,12 @@ function DeploymentWizardSteps({
   // matches (i.e. bypasses skip-if-already-installed). Default off (#2022).
   const [forceReinstall, setForceReinstall] = useState(false);
   const [targetMode, setTargetMode] = useState<"tree" | "advanced">("tree");
-  const [targetConfig, setTargetConfig] = useState<DeploymentTargetConfig>(
-    () => ({
-      type: "devices",
-      // Mirror the seeded selection so switching to advanced targeting keeps
-      // the carried-over devices (#2866).
-      deviceIds: initialDeviceIds ? [...initialDeviceIds] : [],
-    }),
+  // The kind of target in Advanced, with its groups or filter. The chosen devices
+  // are not kept here: both modes read and change the one set above.
+  const [advancedTarget, setAdvancedTarget] = useState<DeploymentTargetConfig>({ type: "devices" });
+  const targetConfig = useMemo<DeploymentTargetConfig>(
+    () => ({ ...advancedTarget, deviceIds: Array.from(selectedDevices) }),
+    [advancedTarget, selectedDevices],
   );
   const [advancedTargetsReady, setAdvancedTargetsReady] = useState(false);
   // The names of the chosen devices; the list to choose from reads its own rows.
@@ -437,29 +435,29 @@ function DeploymentWizardSteps({
     limit: 1,
     excludeStatus: "quarantined",
     orgId: orgScope.scope === "org" ? orgScope.orgId : undefined,
-    // The last step names every device that was chosen, in either mode.
-    includeIds:
-      targetMode === "advanced" && activeStepIndex === REVIEW_STEP_INDEX && targetConfig.type === "devices"
-        ? (targetConfig.deviceIds ?? [])
-        : Array.from(selectedDevices),
+    includeIds: Array.from(selectedDevices),
   });
-  // Preselected devices that are quarantined are taken out of the selection once
-  // their options load (#14388): the picker leaves quarantined devices out, but
-  // it still hydrates a selected id whatever its status. One line on the
-  // targets step says how many were left out. The same goes for those that the
-  // settled options do not name: of another organization, or gone. The server
-  // would leave them out without a word.
+  // Chosen devices that are quarantined are taken out once they were read by
+  // their ids (#14388): the list leaves such devices out, but one can be chosen
+  // elsewhere, or quarantined after the list was read. One line says how many
+  // were left out. The same goes for those that the settled read does not name:
+  // of another organization, or gone. The server would leave them out without a
+  // word.
   const [leftOutDeviceIds, setLeftOutDeviceIds] = useState<ReadonlySet<string>>(() => new Set());
   const [notFoundDeviceIds, setNotFoundDeviceIds] = useState<ReadonlySet<string>>(() => new Set());
+  // The devices the running read asks for: only those are judged by its answer.
+  const askedDevices = useRef<ReadonlySet<string>>(selectedDevices);
   useEffect(() => {
-    if (!initialDeviceIds?.length) return;
-    const initial = new Set(initialDeviceIds.filter((id) => selectedDevices.has(id)));
+    if (deviceOptions.state === "loading" || deviceOptions.state === "stale") askedDevices.current = selectedDevices;
     const quarantined = deviceOptions.options
-      .filter((option) => option.status === "quarantined" && initial.has(option.id))
+      .filter((option) => option.status === "quarantined" && selectedDevices.has(option.id))
       .map((option) => option.id);
     const named = new Set(deviceOptions.options.map((option) => option.id));
-    // "truncated": the read is over, and a selected id is still without a name.
-    const notFound = deviceOptions.state === "truncated" ? [...initial].filter((id) => !named.has(id)) : [];
+    // "truncated": the read is over, and an id it asked for is still without a name.
+    const notFound =
+      deviceOptions.state === "truncated"
+        ? [...selectedDevices].filter((id) => askedDevices.current.has(id) && !named.has(id))
+        : [];
     if (quarantined.length === 0 && notFound.length === 0) return;
     if (notFound.length > 0) setNotFoundDeviceIds((current) => new Set([...current, ...notFound]));
     setLeftOutDeviceIds((current) =>
@@ -471,16 +469,13 @@ function DeploymentWizardSteps({
         ? new Set([...current].filter((id) => !drop.has(id)))
         : current,
     );
-    setTargetConfig((current) =>
-      current.type === "devices" && current.deviceIds?.some((id) => drop.has(id))
-        ? { ...current, deviceIds: current.deviceIds.filter((id) => !drop.has(id)) }
-        : current,
-    );
-  }, [deviceOptions.options, deviceOptions.state, initialDeviceIds, selectedDevices]);
+  }, [deviceOptions.options, deviceOptions.state, selectedDevices]);
   // Outside one organization in the header the steps are drawn only when there is a single one.
   const onlyOrgId = useOrgStore((state) => (state.organizations.length === 1 ? state.organizations[0]!.id : null));
   const targetOrgId = orgScope.scope === "org" ? orgScope.orgId : onlyOrgId;
   // Devices and groups belong to one organization: moved to another one, none of them stays chosen.
+  const targetOrgIdRef = useRef(targetOrgId);
+  targetOrgIdRef.current = targetOrgId;
   const chosenIn = useRef(targetOrgId);
   useEffect(() => {
     if (!targetOrgId || chosenIn.current === targetOrgId) return;
@@ -488,7 +483,7 @@ function DeploymentWizardSteps({
     chosenIn.current = targetOrgId;
     if (!moved || deploymentComplete) return;
     setSelectedDevices(new Set());
-    setTargetConfig({ type: "devices", deviceIds: [] });
+    setAdvancedTarget({ type: "devices" });
     setLeftOutDeviceIds(new Set());
     setNotFoundDeviceIds(new Set());
     setActiveStepIndex((step) => Math.min(step, TARGETS_STEP_INDEX));
@@ -812,6 +807,8 @@ function DeploymentWizardSteps({
     const counts = new Map<string, number>();
     for (const deviceId of deviceIds) {
       const osType = deviceOsById.get(deviceId);
+      // Not read yet: a device just added is not judged.
+      if (osType === undefined) continue;
       const platform = methodPlatformForOs(osType);
       if (platform && servable.has(platform)) continue;
       const label = osLabel(osType);
@@ -842,19 +839,22 @@ function DeploymentWizardSteps({
         ))}
       </div>
     ) : null;
+  // One that was chosen again since is not left out any more.
+  const quarantinedCount = [...leftOutDeviceIds].filter((id) => !selectedDevices.has(id)).length;
+  const notFoundCount = [...notFoundDeviceIds].filter((id) => !selectedDevices.has(id)).length;
   const leftOutNotice = (
     <>
-      {leftOutDeviceIds.size > 0 && (
+      {quarantinedCount > 0 && (
         <p role="status" data-testid="deployment-preselect-left-out" className={LEFT_OUT_CLASS}>
-          {i18n.t("policies:software.deploymentWizard.preselectedQuarantinedLeftOut", {
-            count: leftOutDeviceIds.size,
+          {i18n.t("policies:software.deploymentWizard.chosenQuarantinedLeftOut", {
+            count: quarantinedCount,
           })}
         </p>
       )}
-      {notFoundDeviceIds.size > 0 && (
+      {notFoundCount > 0 && (
         <p role="status" data-testid="deployment-preselect-not-found" className={LEFT_OUT_CLASS}>
-          {i18n.t("policies:software.deploymentWizard.preselectedNotFoundLeftOut", {
-            count: notFoundDeviceIds.size,
+          {i18n.t("policies:software.deploymentWizard.chosenNotFoundLeftOut", {
+            count: notFoundCount,
           })}
         </p>
       )}
@@ -864,11 +864,10 @@ function DeploymentWizardSteps({
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   const handleTargetConfigChange = useCallback(
     (config: DeploymentTargetConfig) => {
-      setTargetConfig(config);
+      const { deviceIds, ...target } = config;
+      setAdvancedTarget(target);
       setTargetFilterMessage(null);
-      if (config.type === "devices" && config.deviceIds) {
-        setSelectedDevices(new Set(config.deviceIds));
-      }
+      if (config.type === "devices" && deviceIds) setSelectedDevices(new Set(deviceIds));
     },
     [],
   );
@@ -1021,9 +1020,13 @@ function DeploymentWizardSteps({
       live = false;
     };
   }, [fleetActive, activeStep, fleetOutcome, fleetBody, fleetPreviewAttempt]);
+  // Set in the same click, before the button is drawn as disabled.
+  const creatingRef = useRef(false);
+  const fleetActiveRef = useRef(fleetActive);
+  fleetActiveRef.current = fleetActive;
   const handleFleetDeploy = async () => {
     // A second submit while one is in flight (about 20 s for 500 devices) is never offered.
-    if (deploying || !fleetBody) return;
+    if (creatingRef.current || !fleetBody) return;
     // A retry from the outcome is sent as it was, so that no organization gets a
     // second request; the server says when its time has passed.
     if (!fleetOutcome && returnToPastStart()) return;
@@ -1031,6 +1034,7 @@ function DeploymentWizardSteps({
       fleetRequestRef.current = { id: randomUuid(), key: fleetBodyKey };
     }
     const requestId = fleetRequestRef.current.id;
+    creatingRef.current = true;
     setDeploying(true);
     setError(undefined);
     try {
@@ -1049,7 +1053,8 @@ function DeploymentWizardSteps({
             : i18n.t("policies:software.fleetDeployment.submit.started", { count });
         },
       });
-      setFleetOutcome({ organizations: result.organizations, warnings: result.warnings, requestId });
+      // The form moved to one organization meanwhile: it is another deployment, and the toast told of this one.
+      if (fleetActiveRef.current) setFleetOutcome({ organizations: result.organizations, warnings: result.warnings, requestId });
       if (result.warnings.length) {
         showToast({
           message: i18n.t("policies:software.deploymentWizard.savedWithNotes", { notes: result.warnings.join(" ") }),
@@ -1062,7 +1067,7 @@ function DeploymentWizardSteps({
       if (err instanceof ActionError && err.code === ERROR_CODES.FLEET_DEPLOYMENT_NOT_CREATED) {
         // Every organization failed: show each outcome and keep the request id for a retry.
         const body = err.body as Partial<FleetNotCreatedBody> | undefined;
-        if (Array.isArray(body?.organizations)) {
+        if (fleetActiveRef.current && Array.isArray(body?.organizations)) {
           setFleetOutcome({
             organizations: body.organizations,
             warnings: Array.isArray(body.warnings) ? body.warnings : [],
@@ -1078,12 +1083,13 @@ function DeploymentWizardSteps({
           : err instanceof Error
             ? err.message
             : i18n.t("policies:software.deploymentWizard.deploymentFailed");
-      setError(message);
+      if (fleetActiveRef.current) setError(message);
       // runAction toasted every other failure; it was told to stay quiet for these.
       if (!(err instanceof ActionError) || err.status === 503 || err.code === ERROR_CODES.FLEET_DEPLOYMENT_NOT_CREATED) {
         showToast({ message, type: "error" });
       }
     } finally {
+      creatingRef.current = false;
       setDeploying(false);
     }
   };
@@ -1110,6 +1116,10 @@ function DeploymentWizardSteps({
       : i18n.t("policies:software.deploymentWizard.deploymentStarted");
   };
   const handleDeploy = async () => {
+    if (creatingRef.current) return;
+    // After a change of organization the form is for another deployment: what became of this one is told by a toast.
+    const orgId = targetOrgId;
+    const formMoved = () => targetOrgIdRef.current !== orgId;
     // Never send an incomplete filter, whichever way the review step was reached.
     const targetMessage = advancedTargetFilterError("save");
     if (targetMessage) {
@@ -1131,6 +1141,7 @@ function DeploymentWizardSteps({
         maintenanceWindows.retry();
         throw new Error(i18n.t("policies:software.deploymentWizard.windowEnded"));
       }
+      creatingRef.current = true;
       setDeploying(true);
       setError(undefined);
       // Exactly one of softwareVersionId / catalogId — the API rejects both.
@@ -1220,7 +1231,7 @@ function DeploymentWizardSteps({
       // org is unmapped or the integration is disconnected — surface that.
       const failureMessage = extractDeployFailure(result);
       if (failureMessage) {
-        setError(failureMessage);
+        if (!formMoved()) setError(failureMessage);
         showToast({ message: failureMessage, type: "error" });
         return;
       }
@@ -1229,9 +1240,11 @@ function DeploymentWizardSteps({
       // reflect that split in the confirmation view and toast rather than
       // silently describing only the first half.
       const splitCount = result?.deployments?.length ?? 1;
-      setDeploymentCount(splitCount);
-      setDeploymentId(result?.id ?? "deployment-created");
-      setDeploymentComplete(true);
+      if (!formMoved()) {
+        setDeploymentCount(splitCount);
+        setDeploymentId(result?.id ?? "deployment-created");
+        setDeploymentComplete(true);
+      }
       showToast({
         message: createdMessage(splitCount),
         type: "success",
@@ -1249,7 +1262,7 @@ function DeploymentWizardSteps({
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       const msg = err instanceof Error ? err.message : "Deployment failed";
-      setError(msg);
+      if (!formMoved()) setError(msg);
       // A refusal can be about the window, so read them again: one that is gone is
       // no longer offered, and the effect above goes back to the schedule. A lost
       // request or a server fault says nothing about the window.
@@ -1259,6 +1272,7 @@ function DeploymentWizardSteps({
       if (!(err instanceof ActionError))
         showToast({ message: msg, type: "error" });
     } finally {
+      creatingRef.current = false;
       setDeploying(false);
     }
   };
@@ -1283,7 +1297,7 @@ function DeploymentWizardSteps({
     setMaintenanceWindowId("");
     setForceReinstall(false);
     setTargetMode("tree");
-    setTargetConfig({ type: "devices", deviceIds: [] });
+    setAdvancedTarget({ type: "devices" });
     // The next deployment starts with no preselection, so nothing was left out of it.
     setLeftOutDeviceIds(new Set());
     setNotFoundDeviceIds(new Set());
@@ -1917,6 +1931,11 @@ function DeploymentWizardSteps({
         </div>
       );
     }
+    // Create waits until every chosen device was read, so that none is sent that can not receive it.
+    const devicesUnchecked =
+      !fleetActive &&
+      (targetMode === "tree" || targetConfig.type === "devices") &&
+      (!deviceOptions.canSubmit || selectedDevices.size === 0);
     const chosenTargetList = chosenTarget && (
       <ChosenTargets target={chosenTarget} org={orgScope.scope === "org" ? { id: orgScope.orgId, name: orgScope.org?.name } : null} />
     );
@@ -2029,6 +2048,8 @@ function DeploymentWizardSteps({
           </div>
         )}
 
+        {leftOutNotice}
+
         <div className="space-y-4">
           {deploying && (
             <ProgressBar
@@ -2046,6 +2067,7 @@ function DeploymentWizardSteps({
             onClick={fleetActive ? () => void handleFleetDeploy() : handleDeploy}
             disabled={
               deploying ||
+              devicesUnchecked ||
               (fleetActive && (!fleetBody || fleetPreview.status !== "ready"))
             }
             className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
@@ -2153,7 +2175,7 @@ function DeploymentWizardSteps({
         <button
           type="button"
           onClick={() => setActiveStepIndex((prev) => Math.max(prev - 1, 0))}
-          disabled={activeStepIndex === 0}
+          disabled={activeStepIndex === 0 || deploying}
           className="inline-flex h-10 items-center justify-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
         >
           {i18n.t("common:actions.back")}

@@ -114,10 +114,11 @@ describe('DeploymentWizard review step', () => {
     expect(within(screen.getByTestId('deployment-review-chosen')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['pc-a', 'pc-b']);
   });
 
-  it('names devices chosen in advanced targeting, and counts those whose names are not known', async () => {
+  it('names devices chosen in advanced targeting, and leaves out those that are gone', async () => {
     serveWizard(fetchMock);
     const targets = await reviewAdvanced({ type: 'devices', deviceIds: [DEVICE_A, 'gone'] });
-    await waitFor(() => expect(targets).toHaveTextContent('The name of 1 device could not be read.'));
+    expect(await screen.findByText('1 chosen device was left out: it was not found in this organization.')).toBeInTheDocument();
+    await waitFor(() => expect(targets).toHaveTextContent('1 device'));
     expect(within(targets).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['pc-a']);
   });
 
