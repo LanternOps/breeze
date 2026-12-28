@@ -121,13 +121,13 @@ describe('what is sent', () => {
     await waitFor(() => expect(patches()).toEqual([{ description: 'patching' }]));
   });
 
-  it('only the changed end; the new duration is shown while typing', async () => {
+  it('a changed end, and the start without its hidden seconds: the duration is the one between the two times shown (#15546)', async () => {
     await open();
     expect(field('duration')).toHaveTextContent('8h 29m');
     type('end-time', '10:31');
-    expect(field('duration')).toHaveTextContent('1h 30m');
+    expect(field('duration')).toHaveTextContent('1h 31m');
     save();
-    await waitFor(() => expect(patches()).toEqual([{ description: 'patching', endedAt: '2026-06-08T10:31:00.000Z' }]));
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching', startedAt: '2026-06-08T09:00:00.000Z', endedAt: '2026-06-08T10:31:00.000Z' }]));
   });
 
   it('nothing while a field is empty: the form says so beside it', async () => {
@@ -306,7 +306,7 @@ describe('refusals', () => {
     expect(field('end-time')).toHaveValue('10:31');
     save();
     expect(await screen.findByTestId('timesheet-edit-times-problem-te-1')).toHaveTextContent('has been invoiced');
-    expect(patches()).toEqual([{ description: 'patching', endedAt: '2026-06-08T10:31:00.000Z' }]);
+    expect(patches()).toEqual([{ description: 'patching', startedAt: '2026-06-08T09:00:00.000Z', endedAt: '2026-06-08T10:31:00.000Z' }]);
     expect(showToast).not.toHaveBeenCalled();
   });
 
@@ -388,7 +388,7 @@ describe('refusals', () => {
     type('end-time', '17:30');
     save();
     await waitFor(() => expect(patches()).toHaveLength(2));
-    expect(patches()[1]).toEqual({ description: 'patching', endedAt: base.endedAt });
+    expect(patches()[1]).toEqual({ description: 'patching', startedAt: base.startedAt, endedAt: base.endedAt });
   });
 
   it('no answer after a move to another week: the message says where to look, in place of the row that is gone', async () => {

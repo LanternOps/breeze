@@ -6,7 +6,9 @@ import { clockTimeOf, instantAt, localDayOf } from './timeEntryDay';
  * those of the person's own clock, as in Log time; the timesheet lists the entry
  * under the UTC day of its start (see timeEntryDay.ts). A day and time that were
  * not changed stand for the instant the entry had, so an entry never moves
- * because its time comes twice in the night summer time ends. A typed time that
+ * because its time comes twice in the night summer time ends. The one exception:
+ * once the length changes, the start loses the seconds that the form does not show,
+ * so that the length is the one between the two times on the page (#15546). A typed time that
  * comes twice is the first of the two, or the second where the field's instant
  * was the second.
  */
@@ -22,7 +24,7 @@ export interface TimesPlan {
   /** Whole minutes as the server counts them; null while there is no length. */
   minutes: number | null;
   problem: TimesProblem | null;
-  /** Only what the person changed, and what has to be sent again. Empty while there is a problem. */
+  /** What the person changed, the start without its seconds, and what has to be sent again. Empty while there is a problem. */
   changed: Partial<EntryTimes>;
 }
 
@@ -62,20 +64,24 @@ function instantOf(day: string, clock: string, original: string): { at: Date; re
 export function planTimes(from: EntryTimes, draft: TimesDraft, now: Date = new Date(), resend: ReadonlyArray<keyof EntryTimes> = []): TimesPlan {
   const startOf = instantOf(draft.startDay, draft.startClock, from.startedAt);
   const endOf = instantOf(draft.endDay, draft.endClock, from.endedAt);
-  const start = startOf.at;
+  let start = startOf.at;
   const end = endOf.at;
   if (!start || !end) {
     const problem: TimesProblem = startOf.reason ? { field: 'start', reason: startOf.reason } : { field: 'end', reason: endOf.reason ?? 'missing' };
     return { start, end, minutes: null, problem, changed: {} };
   }
   const before = { startedAt: new Date(from.startedAt), endedAt: new Date(from.endedAt) };
-  const startChanged = start.getTime() !== before.startedAt.getTime();
   const endChanged = end.getTime() !== before.endedAt.getTime();
+  const startTyped = start.getTime() !== before.startedAt.getTime();
+  if (end.getTime() - start.getTime() !== before.endedAt.getTime() - before.startedAt.getTime()) {
+    start = new Date(Math.floor(start.getTime() / MINUTE) * MINUTE);
+  }
+  const startChanged = start.getTime() !== before.startedAt.getTime();
   const length = end.getTime() - start.getTime();
 
   let problem: TimesProblem | null = null;
   // The start first: a mistyped year is that, not an end before the start.
-  const startProblem = startChanged ? timeEntryStartProblem(start, now) : null;
+  const startProblem = startTyped ? timeEntryStartProblem(start, now) : null;
   if (startProblem) problem = { field: 'start', reason: startProblem.code };
   else if ((startChanged || endChanged) && length <= 0) problem = { field: 'end', reason: 'endNotAfterStart' };
   // As in Log time, which allows for no difference between clocks here.

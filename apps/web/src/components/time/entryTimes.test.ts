@@ -44,6 +44,20 @@ describe.each([
   });
 });
 
+describe('the length is the one between the two times shown (#15546)', () => {
+  inZone('UTC');
+  const from = { startedAt: '2026-06-08T01:28:37.400Z', endedAt: '2026-06-08T01:40:05.000Z' };
+  it.each([['01:50', 22], ['02:13', 45], ['01:29', 1]])('a typed end of %s', (endClock, minutes) => {
+    expect(plan({ endClock }, from)).toMatchObject({ minutes, problem: null, changed: { startedAt: '2026-06-08T01:28:00.000Z' } });
+  });
+  it('a typed start: the seconds of the end do not count', () => {
+    expect(plan({ startClock: '01:20' }, from)).toMatchObject({ minutes: 20, changed: { startedAt: '2026-06-08T01:20:00.000Z' } });
+  });
+  it('an end typed as the minute of the start is no length', () => {
+    expect(plan({ endClock: '01:28' }, from).problem).toEqual({ field: 'end', reason: 'endNotAfterStart' });
+  });
+});
+
 describe('west of UTC, in the evening', () => {
   inZone('America/Denver');
   it('18:00 is 18:00 in Denver', () => {
@@ -96,8 +110,9 @@ describe('the nights of a clock change (Denver)', () => {
     expect(timesDraftOf(from)).toMatchObject({ startClock: '01:15', endClock: '01:45' });
     expect(plan({}, from)).toMatchObject({ changed: {}, problem: null, minutes: 29 });
     const longer = plan({ endClock: '02:30' }, from);
-    expect(longer).toMatchObject({ changed: { endedAt: '2026-11-01T09:30:00.000Z' }, problem: null, minutes: 74 });
-    expect(longer.start!.toISOString()).toBe(from.startedAt);
+    expect(longer).toMatchObject({ problem: null, minutes: 75 });
+    // Still the second 01:15, without its seconds.
+    expect(longer.changed).toEqual({ startedAt: '2026-11-01T08:15:00.000Z', endedAt: '2026-11-01T09:30:00.000Z' });
   });
 });
 
