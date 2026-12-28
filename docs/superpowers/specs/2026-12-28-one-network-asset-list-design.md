@@ -8,7 +8,7 @@ related: "The shared list (web-ui/2026-12-11-shared-list-component-spec.md), whi
 
 # One list of network assets, for all organizations
 
-**Verified** means the author read the code at `origin/main` `56ea2f8bf7`. Everything in section 3 is verified unless it
+**Verified** means the author read the code at `origin/main` `95106b2c70`. Everything in section 3 is verified unless it
 says **assumed**. Nothing was run: no browser, no measurements. Paths under `components/`, `lib/` and `hooks/` are in
 `apps/web/src/`. Paths under `routes/`, `services/` and `db/` are in `apps/api/src/`.
 
@@ -32,7 +32,6 @@ says **assumed**. Nothing was run: no browser, no measurements. Paths under `com
 3. **Check monitoring.** "Where has SNMP collection stopped?" See every such asset with its customer and site, and open
    the settings from the row.
 4. **Order toner.** "Which printers run out soon?" Sort by run-out date, then filter by site.
-
 
 ## 3. What exists today
 
