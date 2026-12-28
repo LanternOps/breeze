@@ -1195,6 +1195,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/hypervBackupMethod.ts#loggedDowngradedOrgs': LOG_DEDUPE,
   'apps/api/src/services/inboundEmail/fixtureNumbering.ts#internalNumberCounter': { kind: 'per-process-ok', reason: 'test-fixture counter with a random per-process base to avoid collisions across processes' },
   'apps/api/src/services/inboundEmailQueue.ts#queue': BULLMQ_QUEUE,
+  'apps/api/src/services/installerBuilder.ts#fetchBackoffs': { kind: 'per-process-ok', reason: 'pause after a failed installer fetch from GitHub, one entry per file; each process pauses only its own fetches, so N processes make at most N attempts per pause' },
   'apps/api/src/services/installerBuilder.ts#macosPkgWarmTimer': TIMER_HANDLE,
   'apps/api/src/services/installerBuilder.ts#regularMsiWarmTimer': TIMER_HANDLE,
   'apps/api/src/services/installerBuilder.ts#setInterval@armMacosPkgWarmer': { kind: 'per-process-ok', reason: 're-warms this process\'s own installer template cache; with N processes N upstream fetches per interval' },
