@@ -357,13 +357,15 @@ Network Proxy lets you access web-based admin UIs on an agent's local network wi
 
 1. Go to **Devices & Assets → Network** and open the discovered device's detail page.
 
-2. Find the open port for the service you want to reach (80, 443, 8080, and similar web ports are detected automatically) and click **Open Web UI** on that port.
+2. Click **Open Web UI** at the top of the page, or on a port in the **Open ports** list. Breeze offers this only for the web pages that the network scan found. If the scan found none, or has not looked for them yet, the page says so. Lists that show the asset, such as the discovered assets list, have the same button on its row; a list that does not know the pages tells you after you click.
 
-3. In the **Proxy to `ip:port`** popover, pick the agent to proxy **through**. This defaults to the agent that discovered the device on its network — not any device you've linked to this asset for identity purposes, since bridging traffic through the identity-linked device would be a loopback. Choose a different online agent if needed, set the scheme, and check **Allow self-signed certificate** up front if you already know the target uses one (common for printers, iLO/IPMI, and switches).
+3. In the **Proxy to `ip:port`** popover, check the port and protocol, for example **443 · HTTPS**. If the device has more than one page, choose one. A port that the scan has not checked for a web page says so, and there you can change the protocol. Then pick the agent to proxy **through**. This defaults to the agent that discovered the device on its network — not any device you've linked to this asset for identity purposes, since bridging traffic through the identity-linked device would be a loopback. Choose a different online agent if needed. If the scan saw a self-signed certificate, the popover says so: check **Allow self-signed certificate** to connect (common for printers, iLO/IPMI, and switches). If the device was last seen more than a day ago, the popover shows when.
 
 4. Click **Connect**. The LAN device's web UI opens in a new tab.
 
 </Steps>
+
+For a web page on a port that the scan does not cover, click **Other port** at the top of the device page and enter the port and protocol yourself.
 
 <Aside type="note">
   If the target device uses a self-signed certificate and you didn't check the box up front, the request fails with an untrusted-certificate error and the session shows a **Reconnect allowing self-signed certificate** button in place. Clicking it opens a fresh session to the same target with certificate verification skipped — it does not change any persistent trust settings, and it only applies to that session.

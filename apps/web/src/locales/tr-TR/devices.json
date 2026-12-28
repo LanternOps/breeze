@@ -3536,6 +3536,14 @@
     "notConfigured": "Yapılandırılmadı",
     "notLinked": "Henüz yönetilen bir cihaza bağlanmadı.",
     "openWebUi": "Web kullanıcı arayüzünü aç",
+    "webPages": {
+      "none": "Bu cihazda web sayfası bulunamadı",
+      "unchecked": "Bu cihazda henüz web sayfası aranmadı",
+      "notConfirmed": "Tarama, bu bağlantı noktasında bir web sayfasının yanıt verip vermediğini denetlemedi.",
+      "selfSigned": "Bu cihaz kendinden imzalı bir sertifika kullanıyor. Bağlanmak için aşağıdaki kutuyu işaretleyin.",
+      "otherPort": "Başka bağlantı noktası",
+      "otherPortHint": "Taramanın kapsamadığı bir bağlantı noktasında web sayfası aç"
+    },
     "ports": {
       "insecure": "Şifrelenmemiş",
       "insecureHint": "Bu hizmet kimlik bilgilerini düz metin olarak gönderir. Mümkünse cihazda devre dışı bırakın.",

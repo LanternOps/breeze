@@ -1,4 +1,5 @@
-// Per-port "Open Web UI" popover: pick a bridge agent, scheme, and optional
+// "Open Web UI" popover: pick one of the pages that the scan found (or, on the
+// device page only, type another port), a bridge agent and an optional
 // self-signed allowance, then POST /tunnels/proxy-connect and open the result
 // in a new tab. Owns its own focus-trap/outside-click/escape wiring since
 // it's the one control on this page complex enough to need it.
@@ -13,7 +14,11 @@ import { buildRemoteProxyPageUrl } from '@/lib/remoteTunnelUrls';
 import { useClickOutside } from '../../../hooks/useClickOutside';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
 import HelpTooltip from '../../shared/HelpTooltip';
+import { formatLastSeen } from '@/lib/formatTime';
+import type { WebPage } from '@breeze/shared';
 import { defaultSchemeForPort } from '../../discovery/portCatalog';
+import { formatTimestamp } from './format';
+import { isOldSighting } from './lastSeen';
 import type { DeviceOption } from './types';
 
 /** The small trigger, shared with the row button that loads the asset first. */
@@ -21,7 +26,7 @@ export const WEB_UI_PILL_CLASS =
   'inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
 
 const PANEL_WIDTH = 288; // w-72
-const PANEL_HEIGHT = 360;
+const PANEL_HEIGHT = 420;
 const EDGE = 8;
 
 /** Where the panel of a `row` trigger goes in the viewport: below it, or above it when there is more room there. */
@@ -33,13 +38,18 @@ function panelStyle(trigger: DOMRect): CSSProperties {
     : { left, top: trigger.bottom + 4 };
 }
 
+const pageKey = (page: WebPage) => `${page.port}/${page.scheme}`;
+const pageLabel = (port: number, scheme: WebPage['scheme']) => `${port} · ${scheme.toUpperCase()}`;
+
 // Bridge default is `suggestedBridgeDeviceId` (the discovering agent) — NEVER
 // `linkedDeviceId` (identity link), which would be a loopback.
 export function ProxyConnectPopover({
   assetId,
   assetIp,
-  port: initialPort,
-  service,
+  pages,
+  port: uncheckedPort,
+  lastSeenAt,
+  timezone,
   suggestedBridgeDeviceId,
   devices,
   devicesError,
@@ -51,8 +61,13 @@ export function ProxyConnectPopover({
 }: {
   assetId: string;
   assetIp: string;
-  port: number;
-  service?: string;
+  /** The found pages to choose from (`findWebPages`). Not for `other`, which has a port field instead. */
+  pages?: readonly WebPage[];
+  /** In place of `pages`: one port that no scan has looked at. */
+  port?: number;
+  /** When the device was last seen; shown at Connect once it is more than a day ago. */
+  lastSeenAt?: string | null;
+  timezone?: string;
   suggestedBridgeDeviceId: string | null;
   devices: DeviceOption[];
   // True when the most recent bridge-device fetch failed — distinct from a
@@ -64,12 +79,13 @@ export function ProxyConnectPopover({
   // tell screen reader users the web UI opened in a new tab, since that
   // outcome is otherwise silent (no visible page change to announce it).
   onAnnounce: (message: string) => void;
-  // 'pill' — icon-only trigger on an open-port chip, port fixed.
-  // 'header' — labeled page-level action, port editable. This is the entry
-  // point that survives when the scan recorded no (web) ports at all.
-  // 'row' — the small trigger on a list row, port editable. Its panel is placed
-  // in the viewport, because a list table scrolls and would cut it off.
-  variant?: 'pill' | 'header' | 'row';
+  // 'pill' — the small trigger on an open port's row.
+  // 'header' — labeled page-level action, for the pages the scan found.
+  // 'other' — the quieter page-level action beside it, with an empty port
+  // field, for a port that the scan does not cover.
+  // 'row' — the small trigger on a list row. Its panel is placed in the
+  // viewport, because a list table scrolls and would cut it off.
+  variant?: 'pill' | 'header' | 'other' | 'row';
   // Open on mount: the press that asked for the panel came before its data.
   defaultOpen?: boolean;
   // Opens the panel each time it goes up: a press outside this component, e.g. in a row menu.
@@ -80,19 +96,26 @@ export function ProxyConnectPopover({
   useEffect(() => {
     if (openRequest > 0) setOpen(true);
   }, [openRequest]);
-  const portEditable = variant !== 'pill';
-  const [port, setPort] = useState(initialPort);
-  const [portText, setPortText] = useState(String(initialPort));
-  // Only reseed from `initialPort` while the popover is closed — otherwise a
-  // prop change reaching the open header popover (e.g. the default web port
-  // shifting after a background asset refresh) would clobber whatever custom
-  // port the operator is actively typing.
+  const portTyped = variant === 'other';
+  // The pages as they were when the panel opened: a background refresh must
+  // not change the choice under the operator's hands.
+  const choices = useRef<readonly WebPage[]>([]);
+  if (!open || choices.current.length === 0) {
+    choices.current = pages
+      ?? (uncheckedPort === undefined ? [] : [{ port: uncheckedPort, scheme: defaultSchemeForPort(uncheckedPort), confirmed: false }]);
+  }
+  const [picked, setPicked] = useState<string | null>(null);
+  const [portText, setPortText] = useState('');
   useEffect(() => {
-    if (!open) {
-      setPort(initialPort);
-      setPortText(String(initialPort));
-    }
-  }, [initialPort, open]);
+    if (open) return;
+    setPicked(null);
+    setPortText('');
+  }, [open]);
+  const page = portTyped
+    ? undefined
+    : choices.current.find((p) => pageKey(p) === picked) ?? choices.current[0];
+  const hasPageChoice = !portTyped && choices.current.length > 1;
+  const port = page?.port ?? Number(portText);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -110,8 +133,8 @@ export function ProxyConnectPopover({
       window.removeEventListener('resize', place);
     };
   }, [open, variant]);
-  // The control "move focus on open" targets first: the port input for the
-  // header variant, else the bridge picker (select or combobox input) — NOT
+  // The control "move focus on open" targets first: the page or port
+  // field when there is one, else the bridge picker (select or combobox input) — NOT
   // just "whatever's first in the DOM", since the "through agent" field's
   // HelpTooltip button sits ahead of it there. Only used for that; the
   // Tab-trap below still walks every real focusable, HelpTooltip included.
@@ -119,12 +142,16 @@ export function ProxyConnectPopover({
   useClickOutside(open, containerRef, () => setOpen(false));
   useEscapeClose(open, () => setOpen(false));
 
-  // Stable per-instance ids (this component renders once per open port plus
-  // once for the header's always-on entry point, so assetId+variant+port
+  // Stable per-instance ids (this component renders once per web port plus
+  // twice in the header, so assetId+variant+port
   // keeps them unique — the same scheme the scheme/bridge-combobox ids below
   // already use).
-  const titleId = `proxy-popover-title-${assetId}-${variant}-${initialPort}`;
-  const popoverId = `proxy-popover-${assetId}-${variant}-${initialPort}`;
+  const idSuffix = `${assetId}-${variant}${variant === 'pill' ? `-${choices.current[0]?.port}` : ''}`;
+  const titleId = `proxy-popover-title-${idSuffix}`;
+  const popoverId = `proxy-popover-${idSuffix}`;
+  const portFieldId = `proxy-port-${idSuffix}`;
+  const selfSignedId = `proxy-self-signed-${idSuffix}`;
+  const lastSeenId = `proxy-last-seen-${idSuffix}`;
 
   // Every focusable control inside the open panel, in DOM order — reused for
   // both "move focus in on open" and the Tab-trap below so the two can never
@@ -139,8 +166,8 @@ export function ProxyConnectPopover({
     );
   }, []);
 
-  // Move focus into the popover when it opens (the port input for the header
-  // variant, else the bridge picker — whichever is first in the DOM); restore
+  // Move focus into the popover when it opens (the page or port field when
+  // there is one, else the bridge picker); restore
   // it to the trigger on every close path EXCEPT one: when focus already left
   // the popover on its own (see the focusout handler below), restoring here
   // would fight the user's own Tab navigation by yanking focus back in.
@@ -250,13 +277,18 @@ export function ProxyConnectPopover({
     setBridgeSearchText(selected ? labelFor(selected) : '');
   }, [deviceId, onlineDevices, labelFor]);
 
-  const [scheme, setScheme] = useState<'http' | 'https'>(() => defaultSchemeForPort(port, service));
-  useEffect(() => {
-    // The scanned service label only describes the scanned port; once the
-    // operator types a different port, derive the scheme from the number alone.
-    setScheme(defaultSchemeForPort(port, port === initialPort ? service : undefined));
-  }, [port, initialPort, service]);
+  // The scan says which scheme a confirmed page speaks. Any other scheme is a
+  // guess from the port number, which the operator can change.
+  const schemeEditable = !page?.confirmed;
+  const knownScheme = page?.scheme ?? defaultSchemeForPort(port);
+  const [pickedScheme, setPickedScheme] = useState<'http' | 'https' | null>(null);
+  const scheme = pickedScheme ?? knownScheme;
   const [skipTlsVerify, setSkipTlsVerify] = useState(false);
+  // Both answers were given for one page; they do not carry over to another.
+  useEffect(() => {
+    setPickedScheme(null);
+    setSkipTlsVerify(false);
+  }, [port, knownScheme]);
   const [connecting, setConnecting] = useState(false);
   // A failed connect leaves the popover open, but Chrome has already dropped
   // focus to <body> (a disabled button can't hold it). Once Connect re-enables,
@@ -336,7 +368,20 @@ export function ProxyConnectPopover({
 
   return (
     <div className="relative inline-block" ref={containerRef}>
-      {variant === 'header' ? (
+      {portTyped ? (
+        <button
+          type="button"
+          ref={triggerRef}
+          data-testid="network-detail-other-port"
+          title={t('networkDeviceDetailPage.webPages.otherPortHint')}
+          aria-expanded={open}
+          aria-controls={popoverId}
+          onClick={() => setOpen((o) => !o)}
+          className="inline-flex h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {t('networkDeviceDetailPage.webPages.otherPort')}
+        </button>
+      ) : variant === 'header' ? (
         <button
           type="button"
           ref={triggerRef}
@@ -353,7 +398,7 @@ export function ProxyConnectPopover({
         <button
           type="button"
           ref={triggerRef}
-          data-testid={variant === 'row' ? `network-row-open-web-ui-${assetId}` : `network-detail-port-proxy-${port}`}
+          data-testid={variant === 'row' ? `network-row-open-web-ui-${assetId}` : `network-detail-port-proxy-${choices.current[0]?.port}`}
           title={t('networkDeviceDetailPage.openWebUi')}
           aria-expanded={open}
           aria-controls={popoverId}
@@ -372,46 +417,74 @@ export function ProxyConnectPopover({
           tabIndex={-1}
           style={fixedStyle}
           className={`z-30 w-72 rounded-md border bg-popover p-3 text-left shadow-lg ${
-            variant === 'row' ? 'fixed' : `absolute top-full mt-1 ${variant === 'header' ? 'right-0' : 'left-0'}`
+            variant === 'row' ? 'fixed' : `absolute top-full mt-1 ${variant === 'pill' ? 'left-0' : 'right-0'}`
           }`}
           role="dialog"
           aria-modal="false"
           aria-labelledby={titleId}
-          data-testid={portEditable ? 'network-detail-proxy-popover' : `network-detail-proxy-popover-${port}`}
+          data-testid={variant === 'pill' ? `network-detail-proxy-popover-${choices.current[0]?.port}` : 'network-detail-proxy-popover'}
         >
           <div id={titleId} className="mb-2 text-sm font-semibold">
             {t('discovery:proxyConnect.title', { target: `${assetIp}:${portValid ? port : '…'}` })}
           </div>
 
-          {portEditable && (
-            <div className="mb-2">
-              <label htmlFor={`proxy-port-${assetId}`} className="text-xs font-medium text-muted-foreground">
-                {t('networkDeviceDetailPage.proxyPort')}
-              </label>
-              <input
-                id={`proxy-port-${assetId}`}
-                ref={primaryControlRef as React.Ref<HTMLInputElement>}
-                type="number"
-                min={1}
-                max={65535}
-                inputMode="numeric"
-                data-testid="proxy-popover-port"
-                value={portText}
-                aria-invalid={!portValid}
-                aria-describedby={portValid ? undefined : `proxy-port-error-${assetId}`}
-                onChange={(e) => {
-                  setPortText(e.target.value);
-                  setPort(Number(e.target.value));
-                }}
-                className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs font-mono [appearance:textfield] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              />
-              {!portValid && (
-                <p id={`proxy-port-error-${assetId}`} className="mt-1 text-xs text-destructive" data-testid="proxy-popover-port-error">
-                  {t('networkDeviceDetailPage.proxyPortInvalid')}
-                </p>
-              )}
-            </div>
-          )}
+          <div className="mb-2">
+            {portTyped ? (
+              <>
+                <label htmlFor={portFieldId} className="text-xs font-medium text-muted-foreground">
+                  {t('networkDeviceDetailPage.proxyPort')}
+                </label>
+                <input
+                  id={portFieldId}
+                  ref={primaryControlRef as React.Ref<HTMLInputElement>}
+                  type="number"
+                  min={1}
+                  max={65535}
+                  inputMode="numeric"
+                  data-testid="proxy-popover-port"
+                  value={portText}
+                  // An empty field is not wrong yet; Connect waits for a port.
+                  aria-invalid={portText !== '' && !portValid}
+                  aria-describedby={portText === '' || portValid ? undefined : `${portFieldId}-error`}
+                  onChange={(e) => setPortText(e.target.value)}
+                  className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs font-mono [appearance:textfield] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                />
+                {portText !== '' && !portValid && (
+                  <p id={`${portFieldId}-error`} className="mt-1 text-xs text-destructive" data-testid="proxy-popover-port-error">
+                    {t('networkDeviceDetailPage.proxyPortInvalid')}
+                  </p>
+                )}
+              </>
+            ) : hasPageChoice ? (
+              <>
+                <label htmlFor={portFieldId} className="text-xs font-medium text-muted-foreground">
+                  {t('networkDeviceDetailPage.proxyPort')}
+                </label>
+                <select
+                  id={portFieldId}
+                  ref={primaryControlRef as React.Ref<HTMLSelectElement>}
+                  data-testid="proxy-popover-page-select"
+                  value={page ? pageKey(page) : ''}
+                  onChange={(e) => setPicked(e.target.value)}
+                  className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs font-mono focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {choices.current.map((p) => (
+                    <option key={pageKey(p)} value={pageKey(p)}>{pageLabel(p.port, p === page ? scheme : p.scheme)}</option>
+                  ))}
+                </select>
+              </>
+            ) : page && (
+              <p className="text-xs text-muted-foreground">
+                {t('networkDeviceDetailPage.proxyPort')}{' '}
+                <span className="font-mono text-foreground" data-testid="proxy-popover-page">{pageLabel(page.port, scheme)}</span>
+              </p>
+            )}
+            {page && !page.confirmed && (
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="proxy-popover-not-checked">
+                {t('networkDeviceDetailPage.webPages.notConfirmed')}
+              </p>
+            )}
+          </div>
 
           {devicesError ? (
             <div className="space-y-1.5">
@@ -442,8 +515,8 @@ export function ProxyConnectPopover({
                 {useBridgeCombobox ? (
                   <>
                     <input
-                      list={`proxy-bridge-devices-${assetId}-${variant}-${initialPort}`}
-                      ref={portEditable ? undefined : (primaryControlRef as React.Ref<HTMLInputElement>)}
+                      list={`proxy-bridge-devices-${idSuffix}`}
+                      ref={portTyped || hasPageChoice ? undefined : (primaryControlRef as React.Ref<HTMLInputElement>)}
                       data-testid="proxy-popover-bridge-select"
                       value={bridgeSearchText}
                       aria-invalid={!matchBridgeDevice(bridgeSearchText)}
@@ -458,7 +531,7 @@ export function ProxyConnectPopover({
                       }}
                       className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     />
-                    <datalist id={`proxy-bridge-devices-${assetId}-${variant}-${initialPort}`}>
+                    <datalist id={`proxy-bridge-devices-${idSuffix}`}>
                       {onlineDevices.map((d) => (
                         <option key={d.id} value={labelFor(d)} />
                       ))}
@@ -466,7 +539,7 @@ export function ProxyConnectPopover({
                   </>
                 ) : (
                   <select
-                    ref={portEditable ? undefined : (primaryControlRef as React.Ref<HTMLSelectElement>)}
+                    ref={portTyped || hasPageChoice ? undefined : (primaryControlRef as React.Ref<HTMLSelectElement>)}
                     data-testid="proxy-popover-bridge-select"
                     value={deviceId}
                     onChange={(e) => setDeviceId(e.target.value)}
@@ -486,35 +559,43 @@ export function ProxyConnectPopover({
                 )}
               </div>
 
-              <div>
-                <label
-                  htmlFor={`proxy-scheme-${assetId}-${variant}-${initialPort}`}
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  {t('discovery:proxyConnect.scheme')}
-                </label>
-                <select
-                  id={`proxy-scheme-${assetId}-${variant}-${initialPort}`}
-                  data-testid="proxy-popover-scheme-select"
-                  value={scheme}
-                  onChange={(e) => {
-                    const next = e.target.value as 'http' | 'https';
-                    setScheme(next);
-                    if (next !== 'https') setSkipTlsVerify(false);
-                  }}
-                  className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="http">HTTP</option>
-                  <option value="https">HTTPS</option>
-                </select>
-              </div>
+              {schemeEditable && (
+                <div>
+                  <label
+                    htmlFor={`proxy-scheme-${idSuffix}`}
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    {t('discovery:proxyConnect.scheme')}
+                  </label>
+                  <select
+                    id={`proxy-scheme-${idSuffix}`}
+                    data-testid="proxy-popover-scheme-select"
+                    value={scheme}
+                    onChange={(e) => {
+                      const next = e.target.value as 'http' | 'https';
+                      setPickedScheme(next);
+                      if (next !== 'https') setSkipTlsVerify(false);
+                    }}
+                    className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="http">HTTP</option>
+                    <option value="https">HTTPS</option>
+                  </select>
+                </div>
+              )}
 
               {scheme === 'https' && (
                 <div>
+                  {page?.tls === 'untrusted' && (
+                    <p id={selfSignedId} className="mb-1 text-xs text-warning-ink" data-testid="proxy-popover-self-signed">
+                      {t('networkDeviceDetailPage.webPages.selfSigned')}
+                    </p>
+                  )}
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <input
                       type="checkbox"
                       checked={skipTlsVerify}
+                      aria-describedby={page?.tls === 'untrusted' ? selfSignedId : undefined}
                       onChange={(e) => setSkipTlsVerify(e.target.checked)}
                       data-testid="proxy-popover-allow-self-signed"
                       className="focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -527,9 +608,20 @@ export function ProxyConnectPopover({
                 </div>
               )}
 
+              {isOldSighting(lastSeenAt) && (
+                <p
+                  id={lastSeenId}
+                  className="text-xs text-warning-ink"
+                  title={formatTimestamp(lastSeenAt, timezone)}
+                  data-testid="proxy-popover-last-seen"
+                >
+                  {t('deviceListV2.multiboot.lastSeen', { time: formatLastSeen(lastSeenAt, timezone) })}
+                </p>
+              )}
               <button
                 type="button"
                 ref={connectRef}
+                aria-describedby={isOldSighting(lastSeenAt) ? lastSeenId : undefined}
                 data-testid="proxy-popover-connect"
                 onClick={() => void handleConnect()}
                 disabled={connecting || !deviceId || !portValid}

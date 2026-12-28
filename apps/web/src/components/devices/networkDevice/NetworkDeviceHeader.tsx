@@ -4,6 +4,7 @@
 
 import { Settings, MapPin, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { WebPages } from '@breeze/shared';
 import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
 import { typeConfig, approvalStatusConfig } from '../../discovery/DiscoveredAssetList';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
@@ -23,7 +24,8 @@ export function NetworkDeviceHeader({
   approvalMeta,
   approvalLabel,
   TypeIcon,
-  defaultWebPort,
+  webPages,
+  lastSeenAt,
   suggestedBridgeDeviceId,
   devices,
   devicesError,
@@ -43,7 +45,8 @@ export function NetworkDeviceHeader({
   approvalMeta?: (typeof approvalStatusConfig)[keyof typeof approvalStatusConfig];
   approvalLabel: string;
   TypeIcon: LucideIcon;
-  defaultWebPort?: { port: number; service?: string };
+  webPages: WebPages;
+  lastSeenAt: string | null;
   suggestedBridgeDeviceId: string | null;
   devices: DeviceOption[];
   devicesError: boolean;
@@ -53,6 +56,10 @@ export function NetworkDeviceHeader({
 }) {
   const { t } = useTranslation('devices');
   const reach = formatReachability(reachability, t as TFn, timezone);
+  const proxy = {
+    assetId: asset.id, assetIp: asset.ip, lastSeenAt, timezone,
+    suggestedBridgeDeviceId, devices, devicesError, onRetryDevices, onAnnounce,
+  };
   const TONE_CLASSES: Record<ReachabilityTone, string> = {
     success: 'bg-success/15 text-success border-success/30',
     destructive: 'bg-destructive/15 text-destructive border-destructive/30',
@@ -136,19 +143,17 @@ export function NetworkDeviceHeader({
         {/* The device page owns this asset now (spec §10, D7): Settings is the
             one way in, and the old "Manage in Discovery" hand-off is gone —
             Discovery links HERE, not the other way round. */}
-        <div className="flex items-center gap-2">
-          <ProxyConnectPopover
-            variant="header"
-            assetId={asset.id}
-            assetIp={asset.ip}
-            port={defaultWebPort?.port ?? 443}
-            service={defaultWebPort?.service}
-            suggestedBridgeDeviceId={suggestedBridgeDeviceId}
-            devices={devices}
-            devicesError={devicesError}
-            onRetryDevices={onRetryDevices}
-            onAnnounce={onAnnounce}
-          />
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          {webPages.state === 'found' ? (
+            <ProxyConnectPopover variant="header" pages={webPages.pages} {...proxy} />
+          ) : (
+            <p className="text-sm text-muted-foreground" data-testid="network-detail-no-web-page">
+              {webPages.state === 'none'
+                ? t('networkDeviceDetailPage.webPages.none')
+                : t('networkDeviceDetailPage.webPages.unchecked')}
+            </p>
+          )}
+          <ProxyConnectPopover variant="other" {...proxy} />
           <button
             type="button"
             data-testid="network-detail-settings"

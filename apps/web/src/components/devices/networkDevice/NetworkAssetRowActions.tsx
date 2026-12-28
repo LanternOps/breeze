@@ -1,12 +1,14 @@
 // The standard actions of a network asset on a row or card of any list of them
 // (ui-coherence rule 3): its own web page as the one inline action, then the row
-// menu. The menu holds what the asset's record offers and a list can offer too,
+// menu. A list that knows the asset's web pages offers that action only when
+// there is one. The menu holds what the asset's record offers and a list can offer too,
 // with the record's requests, toasts and question. Deleting an asset stays on
 // the record, where its name is typed in first. A change or the web page is only
 // offered to a person whom its route accepts, and not before that is known.
 
 import { useRef, useState, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { WebPage } from '@breeze/shared';
 import type { DiscoveredAssetApprovalStatus } from '../../discovery/DiscoveredAssetList';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -23,8 +25,10 @@ const MENU_TRIGGER =
   'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground';
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
-export function NetworkAssetRowActions({ asset, snmp, approvalStatus, onViewDetails, onChanged }: {
+export function NetworkAssetRowActions({ asset, webPages, snmp, approvalStatus, onViewDetails, onChanged }: {
   asset: { id: string; name: string; ipAddress: string | null };
+  /** The pages the scan found. Left out by lists that do not carry them: the button then finds out on a press. */
+  webPages?: readonly WebPage[];
   /** What the list knows of the asset's SNMP polling; without it the menu has no pause, resume or disable. */
   snmp?: { configured: boolean; isActive: boolean };
   /** Left out by lists that do not show the approval; the menu then has no approve or dismiss. */
@@ -39,7 +43,8 @@ export function NetworkAssetRowActions({ asset, snmp, approvalStatus, onViewDeta
   const { can } = usePermissions();
   // As the routes ask: PATCH …/snmp, …/approve and …/dismiss; POST /tunnels/proxy-connect.
   const mayChange = can('devices', 'write');
-  const webUiOffered = asset.ipAddress !== null && asset.ipAddress !== '' && can('devices', 'execute') && can('remote', 'access');
+  const webUiOffered = asset.ipAddress !== null && asset.ipAddress !== '' && webPages?.length !== 0
+    && can('devices', 'execute') && can('remote', 'access');
   const root = useRef<HTMLDivElement>(null);
   const webUi = useRef<WebUiHandle>(null);
   const inFlight = useRef(false);

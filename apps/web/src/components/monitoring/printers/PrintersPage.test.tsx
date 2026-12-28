@@ -731,7 +731,7 @@ describe('PrintersPage — Open Web UI', () => {
     wire(() => Promise.resolve(res({ data: ASSET })));
     await userEvent.click(await openButton());
     expect(await screen.findByTestId('network-detail-proxy-popover')).toBeInTheDocument();
-    expect(screen.getByTestId('proxy-popover-port')).toHaveValue(80);
+    expect(screen.getByTestId('proxy-popover-page')).toHaveTextContent('80 · HTTP');
     expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveValue('dev-2');
     expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/devices?siteId=${SITE_HQ}`);
     await userEvent.click(screen.getByTestId('proxy-popover-connect'));
@@ -756,7 +756,7 @@ describe('PrintersPage — Open Web UI', () => {
   it('puts the keyboard in the panel, and back on the button on Escape', async () => {
     wire(() => Promise.resolve(res({ data: ASSET })));
     await userEvent.click(await openButton());
-    expect(await screen.findByTestId('proxy-popover-port')).toHaveFocus();
+    expect(await screen.findByTestId('proxy-popover-bridge-select')).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
     expect(await openButton()).toHaveFocus();

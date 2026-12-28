@@ -3536,6 +3536,14 @@
     "notConfigured": "Nicht konfiguriert",
     "notLinked": "Noch nicht mit einem verwalteten Gerät verknüpft.",
     "openWebUi": "Web-UI öffnen",
+    "webPages": {
+      "none": "Auf diesem Gerät wurde keine Webseite gefunden",
+      "unchecked": "Dieses Gerät wurde noch nicht auf Webseiten geprüft",
+      "notConfirmed": "Der Scan hat nicht geprüft, ob auf diesem Port eine Webseite antwortet.",
+      "selfSigned": "Dieses Gerät verwendet ein selbstsigniertes Zertifikat. Aktivieren Sie zum Verbinden das Kontrollkästchen unten.",
+      "otherPort": "Anderer Port",
+      "otherPortHint": "Webseite auf einem Port öffnen, den der Scan nicht abdeckt"
+    },
     "ports": {
       "insecure": "Unverschlüsselt",
       "insecureHint": "Dieser Dienst überträgt Anmeldedaten im Klartext. Deaktivieren Sie ihn nach Möglichkeit auf dem Gerät.",

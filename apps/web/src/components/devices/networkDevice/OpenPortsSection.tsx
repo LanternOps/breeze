@@ -6,6 +6,7 @@
 // "Show all" on every tab round-trip.
 
 import type { RefObject } from 'react';
+import type { WebPage } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { describePort } from '../../discovery/portCatalog';
 import type { OpenPortEntry } from '../../discovery/DiscoveredAssetList';
@@ -21,6 +22,9 @@ const PORTS_VISIBLE_LIMIT = 12;
 export function OpenPortsSection({
   sectionRef,
   openPorts,
+  webPages,
+  lastSeenAt,
+  timezone,
   assetId,
   assetIp,
   suggestedBridgeDeviceId,
@@ -33,6 +37,10 @@ export function OpenPortsSection({
 }: {
   sectionRef?: RefObject<HTMLDivElement | null>;
   openPorts: OpenPortEntry[];
+  /** The pages the scan found: only their ports get an Open button. */
+  webPages: readonly WebPage[];
+  lastSeenAt: string | null;
+  timezone: string;
   assetId: string;
   assetIp: string;
   suggestedBridgeDeviceId: string | null;
@@ -66,6 +74,7 @@ export function OpenPortsSection({
           <div className="divide-y divide-border">
             {visiblePorts.map((p, index) => {
               const info = describePort(p.port, p.service);
+              const page = webPages.find((w) => w.port === p.port);
               const kindLabelKey = PORT_KIND_LABEL_KEYS[info.kind];
               const kindLabel = kindLabelKey ? t(/* i18n-dynamic */ kindLabelKey) : '';
               return (
@@ -87,12 +96,13 @@ export function OpenPortsSection({
                       </p>
                     )}
                   </div>
-                  {info.kind === 'web' ? (
+                  {page ? (
                     <ProxyConnectPopover
                       assetId={assetId}
                       assetIp={assetIp}
-                      port={p.port}
-                      service={p.service}
+                      pages={[page]}
+                      lastSeenAt={lastSeenAt}
+                      timezone={timezone}
                       suggestedBridgeDeviceId={suggestedBridgeDeviceId}
                       devices={devices}
                       devicesError={devicesError}

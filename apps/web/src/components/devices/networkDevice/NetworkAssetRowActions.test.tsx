@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NetworkAssetRowActions, assetNameWithAddress } from './NetworkAssetRowActions';
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
+import { navigateTo } from '@/lib/navigation';
 
 type Grant = { resource: string; action: string };
 const account = vi.hoisted(() => ({ user: undefined as { permissions?: { resource: string; action: string }[] } | undefined }));
@@ -16,6 +17,7 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: (select: (state: unknown) => unknown) => select(account),
 }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const res = (payload: unknown, status = 200): Response =>
@@ -73,8 +75,9 @@ describe('NetworkAssetRowActions', () => {
     render(<NetworkAssetRowActions asset={ASSET} />);
     await openMenu();
     await userEvent.click(screen.getByTestId('network-row-web-ui-a1'));
-    expect(await screen.findByTestId('proxy-popover-port')).toHaveValue(80);
-    expect(screen.getByTestId('proxy-popover-port')).toHaveFocus();
+    expect(await screen.findByTestId('proxy-popover-page')).toHaveTextContent('80 · HTTP');
+    expect(screen.queryByTestId('proxy-popover-port')).toBeNull();
+    expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
     const reads = fetchMock.mock.calls.length;
@@ -82,6 +85,32 @@ describe('NetworkAssetRowActions', () => {
     await userEvent.click(screen.getByTestId('network-row-web-ui-a1'));
     expect(await screen.findByTestId('network-detail-proxy-popover')).toBeInTheDocument();
     expect(fetchMock.mock.calls.length).toBe(reads);
+  });
+
+  it('offers the web page only when the list knows of one', async () => {
+    const { rerender } = render(<NetworkAssetRowActions asset={ASSET} webPages={[{ port: 80, scheme: 'http', confirmed: false }]} />);
+    expect(screen.getByTestId('network-row-open-web-ui-a1')).toBeInTheDocument();
+    rerender(<NetworkAssetRowActions asset={ASSET} webPages={[]} />);
+    expect(screen.queryByTestId('network-row-open-web-ui-a1')).toBeNull();
+    await openMenu();
+    expect(itemIds()).toEqual(['network-row-open-a1', 'network-row-settings-a1']);
+  });
+
+  it.each([
+    ['none was found', [{ port: 443, service: 'https', web: null }], 'No web page was found on this device'],
+    ['none was looked for', null, 'This device was not checked for web pages yet'],
+  ])('says after the press that %s, with a way to the device page, and opens no panel', async (_what, openPorts, message) => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve(res({ data: url === '/discovery/assets/a1' ? { ...RECORD, openPorts } : [] })));
+    render(<NetworkAssetRowActions asset={ASSET} />);
+    await userEvent.click(screen.getByTestId('network-row-open-web-ui-a1'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    const toast = vi.mocked(showToast).mock.calls[0]![0];
+    expect(toast).toMatchObject({ type: 'info', message, action: { label: 'Open device page' } });
+    toast.action!.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/devices/network/a1');
+    expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
+    expect(screen.getByTestId('network-row-open-web-ui-a1')).toHaveAttribute('aria-disabled', 'false');
+    expect(screen.getByTestId('network-row-open-web-ui-a1')).toHaveFocus();
   });
 
   it('pauses and resumes at once, with the requests of the record', async () => {

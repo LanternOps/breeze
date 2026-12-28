@@ -16,6 +16,7 @@ import {
   type DiscoveredAssetLinkSource,
   type DiscoveredAssetTypeSource,
 } from './networkTypes';
+import { findWebPages, type WebPages } from '@breeze/shared';
 import { asList } from '@/lib/asList';
 import { ipInSubnet, parseProfileSubnets, type SubnetCidr } from './topologySubnets';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -61,6 +62,7 @@ export type DiscoveredAsset = {
   lastSeen?: string;
   reachability?: AssetReachability | null;
   openPorts?: OpenPortEntry[];
+  webPages?: WebPages;
   osFingerprint?: string;
   snmpData?: Record<string, string>;
   responseTimeMs?: number | null;
@@ -184,6 +186,7 @@ export function mapAsset(asset: ApiDiscoveryAsset): DiscoveredAsset {
     // Only a sighting: the time the record was changed or made is not one.
     lastSeen: asset.lastSeenAt ?? undefined,
     openPorts: normalizeOpenPorts(asset.openPorts),
+    webPages: findWebPages(asset.openPorts),
     osFingerprint: normalizeOsFingerprint(asset.osFingerprint) ?? undefined,
     snmpData: asset.snmpData ?? undefined,
     responseTimeMs: asset.responseTimeMs ?? null,
@@ -571,6 +574,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
   const renderActions = (asset: DiscoveredAsset) => (
     <NetworkAssetRowActions
       asset={{ id: asset.id, name: asset.label || asset.hostname || asset.ip, ipAddress: asset.ip === '—' ? null : asset.ip }}
+      webPages={asset.webPages?.pages}
       approvalStatus={asset.approvalStatus}
       onViewDetails={() => setSelectedAsset(toDetail(asset))}
       onChanged={() => refetchAssets.current()}

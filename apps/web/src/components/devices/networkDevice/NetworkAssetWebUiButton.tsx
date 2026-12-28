@@ -1,40 +1,50 @@
 // "Open Web UI" on a row of a list of network assets. A row does not carry the
-// asset's ports or the agent that found it, so the first press reads the asset
-// as its record does, and then opens the record's own panel.
+// agent that found the asset, and often not its web pages, so the first press
+// reads the asset as its record does, and then opens the record's own panel, or
+// says that the asset has no page.
 
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject, type SyntheticEvent } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { showToast } from '../../shared/Toast';
-import { isWebPort, sortPorts } from '../../discovery/portCatalog';
+import { navigateTo } from '@/lib/navigation';
+import type { WebPages } from '@breeze/shared';
+import { latestSighting } from './lastSeen';
+import { resolveAssetTimezone } from './reachabilityCopy';
 import { ProxyConnectPopover, WEB_UI_PILL_CLASS } from './ProxyConnectPopover';
 import { useNetworkAsset } from './useNetworkAsset';
 
 type Phase = 'idle' | 'loading' | 'ready';
 
-function LoadedWebUi({ assetId, openRequest, onReady, onFailed }: {
+function LoadedWebUi({ assetId, openRequest, onReady, onNoPage, onFailed }: {
   assetId: string;
   openRequest: number;
   /** Tells whether the user still waits at the button: only then the panel opens, since it takes the keyboard. */
   onReady: () => boolean;
+  /** The asset was read and has no page to open. */
+  onNoPage: (state: WebPages['state']) => void;
   onFailed: (message: string) => void;
 }) {
   const { asset, extras, error, liveMessage, announce, devices, devicesError, devicesLoaded, fetchDevices } = useNetworkAsset(assetId);
   // Not before the agents answered: until then the panel would say that none is online.
   const [ready, setReady] = useState<{ open: boolean } | null>(null);
-  const callbacks = useRef({ onReady, onFailed });
-  callbacks.current = { onReady, onFailed };
+  const callbacks = useRef({ onReady, onNoPage, onFailed });
+  callbacks.current = { onReady, onNoPage, onFailed };
+  const web = asset?.webPages;
+  const hasPage = web?.state === 'found';
 
   useEffect(() => {
     if (error) callbacks.current.onFailed(error);
   }, [error]);
   useEffect(() => {
-    if (ready || !asset || !(devicesLoaded || devicesError)) return;
+    if (!ready && web && !hasPage) callbacks.current.onNoPage(web.state);
+  }, [ready, web, hasPage]);
+  useEffect(() => {
+    if (ready || !hasPage || !(devicesLoaded || devicesError)) return;
     setReady({ open: callbacks.current.onReady() });
-  }, [ready, asset, devicesLoaded, devicesError]);
+  }, [ready, hasPage, devicesLoaded, devicesError]);
 
   if (!asset || !ready) return null;
-  const webPort = sortPorts(asset.openPorts ?? []).find((p) => isWebPort(p.port, p.service));
   return (
     <>
       <ProxyConnectPopover
@@ -43,8 +53,9 @@ function LoadedWebUi({ assetId, openRequest, onReady, onFailed }: {
         openRequest={openRequest}
         assetId={asset.id}
         assetIp={asset.ip}
-        port={webPort?.port ?? 443}
-        service={webPort?.service}
+        pages={web?.pages}
+        lastSeenAt={latestSighting(asset.lastSeen, extras.reachability ?? null)}
+        timezone={resolveAssetTimezone(extras.siteTimezone)}
         suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
         devices={devices}
         devicesError={devicesError}
@@ -103,6 +114,18 @@ export function NetworkAssetWebUiButton({ assetId, handle, within }: {
             setPhase('ready');
             const active = document.activeElement;
             return !active || active === document.body || (within ?? root).current?.contains(active) === true;
+          }}
+          onNoPage={(state) => {
+            showToast({
+              type: 'info',
+              message: state === 'none' ? t('networkDeviceDetailPage.webPages.none') : t('networkDeviceDetailPage.webPages.unchecked'),
+              action: {
+                label: t('discovery:assetDetailModal.peek.openDevicePage'),
+                onClick: () => void navigateTo(`/devices/network/${assetId}`),
+              },
+              duration: 10_000,
+            });
+            setPhase('idle');
           }}
           onFailed={(message) => {
             showToast({ type: 'error', message });

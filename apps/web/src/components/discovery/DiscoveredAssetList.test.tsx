@@ -170,6 +170,7 @@ describe('DiscoveredAssetList — settings hand-off and hook-routed triage (W04)
     ...apiAsset,
     id: 'asset-7',
     approvalStatus: 'pending',
+    openPorts: [{ port: 443, service: 'https' }],
   };
 
   beforeEach(() => {
@@ -199,6 +200,18 @@ describe('DiscoveredAssetList — settings hand-off and hook-routed triage (W04)
     await openMenu();
     fireEvent.click(screen.getByTestId('network-row-details-asset-7'));
     expect(await screen.findByTestId('asset-modal-open-device-page')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['no web server answered', [{ port: 443, service: 'https', web: null }]],
+    ['no port is open', []],
+    ['the ports were not scanned', null],
+  ])('offers no web page when %s', async (_why, openPorts) => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...listAsset, openPorts }] }));
+    render(<DiscoveredAssetList />);
+    await openMenu();
+    expect(screen.queryByTestId('network-row-web-ui-asset-7')).toBeNull();
+    expect(screen.queryByTestId('network-row-open-web-ui-asset-7')).toBeNull();
   });
 
   it('offers no web page for an asset without an address', async () => {
