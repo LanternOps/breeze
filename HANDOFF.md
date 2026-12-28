@@ -40,7 +40,7 @@
 
 None was fixed on `main` already.
 
-## Checks
+## Checks (round 1; for the current state see Round 2)
 
 | Check | Result |
 |---|---|
@@ -99,10 +99,46 @@ None.
 - **Billing fields are locked while a save runs**, because the answer replaces them.
 - **Gmail disconnect** does not say what happens to replies on existing tickets, because that was not verified.
 
+## Round 2
+
+After the independent review of `9404788dcd`. Same branch, same PR, not merged. Fix commit `801ab6bede`, then merges of `main`; head `17c11a13a0`. `@strix-security review` was posted again after the last push.
+
+| # | Point | Result |
+|---|---|---|
+| 1 | stored card fee of 0 % | fixed: the typed text is used only when it stands for the stored value and is not empty. 0 shows as 0 with the caption of an own value, for the partner and an organization, loaded and after typing and saving, and can be cleared to inherit |
+| 2 | decimal comma | fixed: a text field with `inputMode="decimal"` that takes a point or a comma. Text that is no number is refused at the field and never stored as "inherit" |
+| 3 | steps changed by a colleague | fixed for move, rename and delete: after a 400, 404 or 409 the page reads the steps again and says what happened. The new text of a deleted step goes to the field for a new step. If nothing changed, or the list cannot be read, the reason of the server is shown |
+| 4 | shared percent formatter | fixed: `formatPercent` for both percentages |
+| 5 | controls follow the permissions of their routes | fixed for the controls named: routing rules (create, edit, reorder, switch) and the Microsoft 365 mailbox (Re-test, Disconnect), with the reason |
+
+| Check | Result |
+|---|---|
+| New tests on the old code | red for the intended reason: ticketing 27, billing 32, catalog 14, deliverable templates 13, after the first review 4, after the second 18 |
+| `npx vitest run src/components/settings`, with `main` merged | 4476 passed (270 files) |
+| `npx vitest run src/components/billing src/components/shared src/lib/__tests__ src/lib/i18n src/locales`, with `main` merged | 5210 passed, 1 todo, 1 failed: the overlay baseline list, which still held a merge conflict |
+| The conflict resolved: `src/lib/__tests__`, `src/lib/i18n`, `src/locales` and the test files of round 2 | 2247 passed, 1 todo (123 files) |
+| `npx astro check`, with `main` merged | 0 errors, 0 warnings |
+| `pnpm pre-pr` (contracts, ESLint on changed files, type checks) | 59 passed, 0 failed, 0 skipped |
+
+- Of the 18 red tests, 2 are existing ones that now expect text instead of a number in the fee field.
+- A merge conflict in `no-fixed-inset-overlay.txt` was resolved by dropping both lines: each side had removed one of them.
+- `InheritedField` in `components/shared` got an optional `inputMode`, because point 2 needs it. Nothing else uses it.
+- `e2e-tests/tests/autopay-processing-fees.spec.ts` needs no change (it fills `3`). It was not run.
+- Docs: no name of a control changed.
+
+**Not verified in round 2:** no browser; Playwright not run; the complete suites are left to CI, whose result was not awaited. No reviewer subagent was run on this round.
+
+**Decisions for the owner, round 2**
+
+- The PR now has 2,830 changed lines without locales, above the 2,500 at which the brief says to stop adding. Only the five points were added.
+- Percentages follow the user's language for numbers, so the fee reads "2,50 %" for a German user. The field itself shows a stored value with a point until something is typed.
+
+**Look at in a browser, round 2:** `/settings/billing`, Payments, with a stored fee of 0 % and typing `1,5`; `/settings/ticketing#templates` in two windows, delete a step in one and move a step in the other; `#routing` as a user who can only read tickets.
+
 ## Release note
 
 Settings for ticketing, billing, catalog and deliverable templates now ask before they delete something or drop unsaved text, and say what each action did. You can restore archived billing profiles and work types, rename and reorder checklist steps, choose whether a Pax8 import is taxable, and enter the card fee as a percentage.
 
 ## One private note for the orchestrator
 
-One private note for the orchestrator: look at `apps/web/src/components/settings/TicketRoutingTab.tsx`.
+One private note for the orchestrator: look at `apps/web/src/components/settings/M365MailboxCard.tsx`, `GmailMailboxCard.tsx` and `InboundFallbackAssigneeEditor.tsx` in the same folder.
