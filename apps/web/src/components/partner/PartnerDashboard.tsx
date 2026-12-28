@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Building2, FileBarChart2, Laptop, Search, ShieldCheck } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
@@ -29,21 +29,31 @@ function renderByCurrency(groups: { code: string; amount: number }[]): string {
   return groups.map((group) => formatMoney(group.amount, group.code)).join(' + ');
 }
 
-/** A link to a list over every organization: an organization in the header is left first, or the list would show only its rows. */
+/**
+ * The way to a list over every organization. While the header names one, the
+ * address alone would open that organization's rows, in a new tab too: then it is
+ * a button, which leaves the organization first.
+ */
 function EveryOrganizationLink({ href, className, testId, children }: {
   href: string;
   className: string;
-  testId?: string;
+  testId: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation('common');
   const headerOrgId = useOrgStore((state) => state.currentOrgId);
-  const onClick = (event: MouseEvent) => {
-    if (!headerOrgId || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    void applyOrgSwitch(null, t('layout.org.toast.showingAll'), href);
-  };
-  return <a href={href} className={className} data-testid={testId} onClick={onClick}>{children}</a>;
+  if (!headerOrgId) return <a href={href} className={className} data-testid={testId}>{children}</a>;
+  return (
+    <button
+      type="button"
+      className={className}
+      data-testid={testId}
+      title={t('longTail.partner.PartnerDashboard.leavesOrganization')}
+      onClick={() => void applyOrgSwitch(null, t('layout.org.toast.showingAll'), href)}
+    >
+      {children}
+    </button>
+  );
 }
 
 /** One value with its name: the name on the left, the value on the right, at every width. */
@@ -74,7 +84,7 @@ export default function PartnerDashboard() {
     try {
       setLoading(true);
       setError(undefined);
-      const response = await fetchWithAuth('/partner/dashboard');
+      const response = await fetchWithAuth('/partner/dashboard', { skipOrgIdInjection: true });
       if (!response.ok) throw new Error(stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
       setPayload(await response.json());
     } catch (err) {
@@ -121,7 +131,7 @@ export default function PartnerDashboard() {
       actions={
         <>
           {canReadAlerts && (
-            <EveryOrganizationLink href={`/alerts${OPEN_ALERTS_HASH}`} className={HEADER_LINK}>
+            <EveryOrganizationLink href={`/alerts${OPEN_ALERTS_HASH}`} className={HEADER_LINK} testId="partner-view-open-alerts">
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
               {t('longTail.partner.PartnerDashboard.viewOpenAlerts')}
             </EveryOrganizationLink>

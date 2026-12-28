@@ -2962,6 +2962,7 @@
         "description": "Yönettiğiniz kuruluşların cihazları, açık uyarıları, güvenlik puanı ve faturalandırması.",
         "manageOrganizations": "Kuruluşları yönet",
         "viewOpenAlerts": "Açık uyarıları görüntüle",
+        "leavesOrganization": "Üst bilgideki kuruluştan çıkar ve tüm kuruluşları gösterir.",
         "openReports": "Raporları aç",
         "organizations": "Kuruluşlar",
         "organizationCount": "{{filtered}} / {{total}} kuruluş",

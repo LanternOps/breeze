@@ -156,16 +156,40 @@ describe('the ways to the lists on /partner', () => {
     expect(within(await card(ORG_B)).queryByRole('link', { name: /Show the devices/ })).toBeNull();
   });
 
-  it('over all organizations leave the organization of the header first', async () => {
+  it('over all organizations are links while the header names no organization', async () => {
+    serve();
+    render(<PartnerDashboard />);
+    await card(ORG_A);
+    expect(screen.getByTestId('partner-total-organizations')).toHaveAttribute('href', '/organizations');
+    expect(screen.getByTestId('partner-total-devices')).toHaveAttribute('href', '/devices#class=agent');
+    expect(parseAlertsHash(new URL(screen.getByTestId('partner-total-alerts-link').getAttribute('href')!, 'http://x').hash).filter).not.toBeNull();
+  });
+
+  it.each([
+    ['partner-total-devices', '/devices#class=agent'],
+    ['partner-total-alerts-link', '/alerts#'],
+    ['partner-view-open-alerts', '/alerts#'],
+  ])('%s leaves the organization of the header and offers no address that a new tab opens with fewer rows', async (testId, address) => {
     useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never);
     serve();
     render(<PartnerDashboard />);
     await card(ORG_A);
-    fireEvent.click(screen.getByTestId('partner-total-devices'));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices#class=agent', expect.anything()));
+    const control = screen.getByTestId(testId);
+    expect(control.tagName).toBe('BUTTON');
+    expect(control.closest('a')).toBeNull();
+    expect(control).toHaveAttribute('title', 'Leaves the organization in the header and shows all organizations.');
+    fireEvent.click(control);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(expect.stringContaining(address), expect.anything()));
     expect(useOrgStore.getState()).toMatchObject({ currentOrgId: null, allOrgs: true });
-    expect(screen.getByTestId('partner-total-organizations')).toHaveAttribute('href', '/organizations');
-    expect(parseAlertsHash(new URL(screen.getByTestId('partner-total-alerts-link').getAttribute('href')!, 'http://x').hash).filter).not.toBeNull();
+  });
+
+  it('are read for every organization, whatever the header names', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never);
+    serve();
+    render(<PartnerDashboard />);
+    await card(ORG_A);
+    const read = vi.mocked(fetchWithAuth).mock.calls.find(([url]) => url === '/partner/dashboard');
+    expect(read![1]).toMatchObject({ skipOrgIdInjection: true });
   });
 
   it('say that alerts are not available to a reader without that permission, and offer no way to them', async () => {
@@ -242,5 +266,45 @@ describe('the devices on /partner', () => {
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
     await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.some(([url]) =>
       String(url).startsWith('/scripts?') && String(url).includes(`orgId=${ORG_A}`))).toBe(true));
+  });
+
+  it('runs a script on every matching device: also one that no page showed, and not the unticked one', async () => {
+    const unseen = uuid(77);
+    const targetReads: Array<{ countOnly?: boolean; excluded?: string[] }> = [];
+    serveDeviceList(
+      vi.mocked(fetchWithAuth),
+      () => ({ rows: [summary(1, { orgId: ORG_A }), summary(2, { orgId: ORG_A })], total: 60 }),
+      (url, body) => {
+        if (url.startsWith('/partner/dashboard')) return json({ data: CUSTOMERS });
+        if (url.startsWith('/scripts?')) {
+          return json({ data: [{ id: 's1', name: 'Cleanup', language: 'powershell', osTypes: ['windows'], category: 'General' }], pagination: { page: 1, limit: 100, total: 1 } });
+        }
+        if (url === '/scripts/s1/execute') {
+          return json({ targets: (body as { deviceIds: string[] }).deviceIds.map((id) => ({ requestedDeviceId: id, admission: 'admitted', executionId: id })) }, 201);
+        }
+        if (url === '/devices/query/targets') {
+          targetReads.push(body as (typeof targetReads)[number]);
+          return (body as { countOnly?: boolean }).countOnly
+            ? json({ counts: { 'run-script': { eligible: 2, overCap: false, blockReason: null } } })
+            : json({ eligibleIds: [uuid(1), unseen], eligibleCount: 2, maxTargets: 500, overCap: false, blockReason: null, skipped: {}, deviceReportedFields: [] });
+        }
+        return json({ data: [] });
+      },
+    );
+    render(<PartnerDashboard />);
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(2)}`));
+    const run = await screen.findByTestId(`${LIST}-bulk-action-run-script`);
+    await waitFor(() => expect(run).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(run);
+    fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
+    fireEvent.click(await screen.findByTestId('script-picker-row-s1'));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+    const sent = () => vi.mocked(fetchWithAuth).mock.calls.find(([url]) => url === '/scripts/s1/execute');
+    await waitFor(() => expect(sent()).toBeDefined());
+    expect(JSON.parse(String(sent()![1]!.body)).deviceIds).toEqual([uuid(1), unseen]);
+    expect(targetReads.find((read) => !read.countOnly)!.excluded).toEqual([`agent:${uuid(2)}`]);
   });
 });

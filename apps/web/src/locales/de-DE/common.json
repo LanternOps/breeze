@@ -2962,6 +2962,7 @@
         "description": "Geräte, offene Warnungen, Sicherheitsbewertung und Abrechnung der von Ihnen verwalteten Organisationen.",
         "manageOrganizations": "Organisationen verwalten",
         "viewOpenAlerts": "Offene Warnungen anzeigen",
+        "leavesOrganization": "Verlässt die Organisation in der Kopfzeile und zeigt alle Organisationen.",
         "openReports": "Berichte öffnen",
         "organizations": "Organisationen",
         "organizationCount": "{{filtered}} von {{total}} Organisationen",

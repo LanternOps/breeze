@@ -2962,6 +2962,7 @@
         "description": "Devices, open alerts, security score and billing of the organizations you manage.",
         "manageOrganizations": "Manage organizations",
         "viewOpenAlerts": "View open alerts",
+        "leavesOrganization": "Leaves the organization in the header and shows all organizations.",
         "openReports": "Open reports",
         "organizations": "Organizations",
         "organizationCount": "{{filtered}} of {{total}} organizations",

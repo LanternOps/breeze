@@ -2962,6 +2962,7 @@
         "description": "Dispositivi, avvisi aperti, punteggio di sicurezza e fatturazione delle organizzazioni che gestisci.",
         "manageOrganizations": "Gestisci organizzazioni",
         "viewOpenAlerts": "Visualizza avvisi aperti",
+        "leavesOrganization": "Lascia l’organizzazione dell’intestazione e mostra tutte le organizzazioni.",
         "openReports": "Apri i report",
         "organizations": "Organizzazioni",
         "organizationCount": "{{filtered}} di {{total}} organizzazioni",

@@ -2962,6 +2962,7 @@
         "description": "Dispositivos, alertas abertos, pontuação de segurança e faturamento das organizações que você gerencia.",
         "manageOrganizations": "Gerenciar organizações",
         "viewOpenAlerts": "Ver alertas abertos",
+        "leavesOrganization": "Sai da organização do cabeçalho e mostra todas as organizações.",
         "openReports": "Abrir relatórios",
         "organizations": "Organizações",
         "organizationCount": "{{filtered}} de {{total}} organizações",

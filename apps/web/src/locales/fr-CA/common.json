@@ -2962,6 +2962,7 @@
         "description": "Appareils, alertes ouvertes, score de sécurité et facturation des organisations que vous gérez.",
         "manageOrganizations": "Gérer les organisations",
         "viewOpenAlerts": "Voir les alertes ouvertes",
+        "leavesOrganization": "Quitte l’organisation de l’en-tête et affiche toutes les organisations.",
         "openReports": "Ouvrir les rapports",
         "organizations": "Organisations",
         "organizationCount": "{{filtered}} sur {{total}} organisations",

@@ -2962,6 +2962,7 @@
         "description": "Dispositivos, alertas abiertas, puntuación de seguridad y facturación de las organizaciones que administra.",
         "manageOrganizations": "Administrar organizaciones",
         "viewOpenAlerts": "Ver alertas abiertas",
+        "leavesOrganization": "Sale de la organización del encabezado y muestra todas las organizaciones.",
         "openReports": "Abrir informes",
         "organizations": "Organizaciones",
         "organizationCount": "{{filtered}} de {{total}} organizaciones",
