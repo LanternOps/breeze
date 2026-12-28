@@ -17,6 +17,21 @@ describe('runUpgradePreflight with an unreachable database', () => {
     expect(report.historyNote).toMatch(/could not read breeze_version_history: connect ECONNREFUSED/);
     expect(exitCode).toBe(1);
   }, 20_000); // the refusal itself takes milliseconds; the time goes to the first, cold import of the db module
+
+  // postgres() 4 accepts a malformed URL and fails on the first query. An
+  // out-of-range port does so without the DNS lookup 'not a url' would make.
+  it('returns the broad report for a malformed DATABASE_URL', async () => {
+    const logger = { log: () => {}, warn: () => {} };
+    const { report, exitCode } = await runUpgradePreflight({
+      databaseUrl: 'postgres://breeze:breeze@127.0.0.1:99999/breeze',
+      currentVersion: '0.116.0',
+      logger,
+      strict: true,
+    });
+    expect(report.historyKnown).toBe(false);
+    expect(report.historyNote).toMatch(/could not read breeze_version_history: Port should be >= 0 and < 65536/);
+    expect(exitCode).toBe(1);
+  });
 });
 
 describe('strictRequested', () => {
