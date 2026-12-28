@@ -1,6 +1,6 @@
 ---
 title: Open threats in one place
-status: Draft, waiting for the owner questions in §10
+status: approved (owner, 2026-12-28; decisions in §10); plan docs/superpowers/plans/2026-12-28-open-threats-in-one-place.md
 date: 2026-12-28
 issues: "#14971 (this spec)"
 ---
@@ -201,7 +201,7 @@ Four states, one mapping in `packages/shared`, used by the SQL and the web. The 
   "Already quarantined", "This device needs a newer agent to restore").
 - **The framework:** its actions appear by themselves when an adapter declares one, because the server fills `actions[]`.
 - **With the EDR flag off** the rows of all sources but Breeze are read-only: no provider action and no "Create incident". The vendor link and the link to an
-  incident that exists stay (Q5). The switch is a setting of the web, so the web applies it.
+  incident that exists stay (decision 5). The switch is a setting of the web, so the web applies it.
 - **Several rows:** the bar shows an action when at least one ticked row can take it, with the count ("Quarantine 3 of 5"). It acts on ticked rows
   only; they stay ticked over pages. There is no "select all matching" at first. The shared list offers it whenever rows can be ticked, so part 4 gives it a switch.
 - **Sending:** Breeze rows go one by one. SentinelOne rows go per organization in groups of at most 200 ids, the most its route takes, one group after the other.
@@ -334,14 +334,14 @@ parts edit `security.json` at once. Paths starting `threats/` mean `components/s
 | **7. Drawer** | 5 | `threats/FindingDrawer.tsx`, `ThreatDetail.tsx`, `ThreatRulePanel.tsx`, `locales/*/threatDrawer.json` | 450 |
 | **8. Provider strip on the overview** | – | `EdrSummaryPanel.tsx`, new `EdrProviderStrip.tsx`, `locales/*/edrOverview.json` | 400 |
 | **9a. Address and navigation** | 5, 6, 7 | `pages/security/{threats,vulnerabilities}.astro`, `threats/findingLinks.ts`, `Sidebar.tsx`, `lib/palettePages.ts`, `no-orphan-pages.txt`, `dashboardLinks.ts`, `docsMapping.ts`, `locales/*/{common,pages}.json`, `components/security/index.ts`; deletes the old Threats page | 350 |
-| **9b. EDR page** | 8, 9a, Q3 | `pages/security/edr.astro`, new `EdrRedirect.tsx`, `EdrSummaryPanel.tsx` (links), `Sidebar.tsx`, `lib/paletteIndex.ts`, `docsMapping.ts`, `featureMaturity.contract.test.ts`, `components/security/index.ts`; deletes the EDR page's files | 250 |
+| **9b. EDR page** | 8, 9a | `pages/security/edr.astro`, new `EdrRedirect.tsx`, `EdrSummaryPanel.tsx` (links), `Sidebar.tsx`, `lib/paletteIndex.ts`, `docsMapping.ts`, `featureMaturity.contract.test.ts`, `components/security/index.ts`; deletes the EDR page's files | 250 |
 | **10. IOC Scans** | 9b | `SecurityScansPage.tsx`, `FleetScans.tsx`, `scansHash.ts`, `ThreatDetail.tsx`, `components/security/index.ts`; deletes the tab's files | 350 |
 | **11. Security Response** | 9a | `components/incidents/IncidentsPage.tsx`, `locales/*/incidentsPage.json` | 300 |
 | **12. Device record** | 6, 7 | `DeviceSecurityTab.tsx`, `DeviceEdrPanel.tsx`, `DeviceEdrGenericSection.tsx`, `threats/DeviceThreats.tsx`, `locales/*/devices.json` | 600 |
 | **13. Documentation** | all | `apps/docs` pages for security, EDR, incidents, environment; glossary and paths in `docs/agents/ui-coherence.md`; unused keys in `security.json` | 350 |
 
 **At the same time:** 1 and 8; then 2a and 4; then 2b; then 3a. **These API parts ship in a release first.** Then 3b; then 5; then 6 and 7; then 9a and 12; then 9b and 11;
-then 10; then 13. If Q3 is still open, part 10 follows 9a and part 9b waits. A file named in two parts is never in two parts that run together.
+then 10; then 13. A file named in two parts is never in two parts that run together.
 3b and 5 are in the same release, because the link back needs the list.
 
 **Between the parts nothing is lost.** Part 5 puts the new list at the old address, where the page is already known. The EDR page stays until part 9b, when all
@@ -397,13 +397,15 @@ Every web part: its unit tests, the five states (loading, empty, no match, no ac
   GravityZone quarantine items; SentinelOne rows hold none, so they say "Work on it in SentinelOne" without a link. Links must be `https`, as in the feed.
 - Line counts in §6 are estimates from the size of today's files.
 
-## 10. Owner questions
+## 10. Decisions
 
-| # | Question | Recommendation | If nobody answers |
-|---|---|---|---|
-| **Q1** | Does "open" include contained (quarantined) findings? | No. One click shows them | No |
-| **Q2** | May the page move to `/security/threats`, with the old address as a redirect? | Yes. `/security/vulnerabilities` is easily mixed up with the Vulnerabilities page | Yes |
-| **Q3** | May the EDR page go entirely, with its provider numbers on the Security overview? | Yes. Keeping it keeps the question "which page?" | The EDR page stays as it is; every other part goes ahead |
-| **Q4** | With the EDR switch off, does the list show stored provider findings? | Yes. They exist only where somebody connected a provider, and Security Response shows them today | Yes |
-| **Q5** | With the EDR switch off, are the actions on them offered? | No. The rows are for reading; who wants to act turns the switch on | No |
-| **Q6** | May the dashboard's threat number count all sources? It can rise on the day of the update | Yes, with a release note. The score stays as it is | Yes |
+Decided by the owner on 2026-12-28.
+
+| # | Decision | Why |
+|---|---|---|
+| **1** | "Open" does not include contained (quarantined) findings | One click shows them |
+| **2** | The page moves to `/security/threats`; the old address is a redirect | `/security/vulnerabilities` is easily mixed up with the Vulnerabilities page |
+| **3** | The EDR page goes entirely; its provider numbers move to the Security overview | Keeping it keeps the question "which page?" |
+| **4** | With the EDR switch off, the list still shows stored provider findings | They exist only where somebody connected a provider, and Security Response shows them today |
+| **5** | With the EDR switch off, the actions on them are not offered | The rows are for reading; who wants to act turns the switch on |
+| **6** | The dashboard's threat number counts all sources, with a release note. It can rise on the day of the update | The score stays as it is |
