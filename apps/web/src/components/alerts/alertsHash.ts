@@ -139,14 +139,14 @@ export function withAlertId(hash: string, alertId: string): string {
 /**
  * What of the hash means the same in another organization (no leading `#`), or
  * null: the site, whose organization is then named beside it, and the alert's
- * own conditions. Devices and device groups belong to the organization being
- * left. A filter that cannot be read, or whose device conditions cannot be
+ * own conditions but its organization. Devices and device groups belong to the
+ * organization being left. A filter that cannot be read, or whose device conditions cannot be
  * told apart, is kept as it is, so the list goes on holding.
  */
 export function hashAcrossOrgSwitch(hash: string): string | null {
   const { filter, unreadableFilter } = parseListHash(hash, LIST_HASH);
   const own = withDevicePart(filter, null);
-  const conditions = own?.conditions.filter((c) => isGroup(c) || c.field !== 'deviceId') ?? [];
+  const conditions = own?.conditions.filter((c) => isGroup(c) || !['deviceId', 'orgId'].includes(c.field)) ?? [];
   const kept = unreadableFilter ?? encodeListFilter({ operator: 'AND', conditions });
   const site = readSite(hash);
   return writeHashKeys('', { filters: kept ? [kept] : null, site: site ? [site] : null }, NO_TABS).replace(/^#/, '') || null;

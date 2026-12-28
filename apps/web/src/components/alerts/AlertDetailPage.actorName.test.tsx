@@ -10,6 +10,12 @@ vi.mock('../remediation/RemediationSuggestionsPanel', () => ({
 
 const fetchWithAuth = vi.fn();
 
+const held = vi.hoisted(() => ({ permissions: null as string[] | null, users: [] as string[] }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => held.permissions === null || held.permissions.includes(`${r}:${a}`) }),
+  hasPermission: () => true,
+}));
+
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
@@ -54,6 +60,7 @@ const baseAlert: RawAlert = {
 
 function mockFetch(alert: RawAlert) {
   fetchWithAuth.mockImplementation((url: string) => {
+    if (url === '/users') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ data: held.users.map((id) => ({ id })) }) });
     if (url.endsWith('/tickets')) {
       return Promise.resolve({
         ok: true,
@@ -75,6 +82,8 @@ function renderPage(alert: RawAlert) {
 }
 
 beforeEach(() => {
+  held.permissions = null;
+  held.users = [ACK_USER_ID, RESOLVE_USER_ID];
   fetchWithAuth.mockReset();
   useOrgStore.setState({ serviceManagementMode: 'native' });
 });
@@ -127,6 +136,41 @@ describe('AlertDetailPage — acknowledged/resolved actor (#3966)', () => {
   });
 });
 
+describe('AlertDetailPage — the people are links', () => {
+  const both = {
+    ...baseAlert, status: 'resolved', resolvedAt: '2026-08-24T18:00:00Z',
+    acknowledgedBy: ACK_USER_ID, acknowledgedByName: 'Breeze Admin', resolvedBy: RESOLVE_USER_ID, resolvedByName: 'Dana Tech',
+  };
+
+  it('opens the user from their name', async () => {
+    held.permissions = ['alerts:read', 'users:read'];
+    renderPage(both);
+    expect(await screen.findByRole('link', { name: 'Breeze Admin' })).toHaveAttribute('href', `/settings/users#${ACK_USER_ID}`);
+    expect(screen.getByRole('link', { name: 'Dana Tech' })).toHaveAttribute('href', `/settings/users#${RESOLVE_USER_ID}`);
+  });
+
+  it('shows the plain name of a person who is not among the users the reader can open', async () => {
+    held.permissions = ['alerts:read', 'users:read'];
+    held.users = [RESOLVE_USER_ID];
+    renderPage(both);
+    await screen.findByRole('link', { name: 'Dana Tech' });
+    expect(screen.getByText('Breeze Admin')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Breeze Admin' })).toBeNull();
+  });
+
+  it('is plain text for a reader who may not open users, and for a user who is gone', async () => {
+    held.permissions = ['alerts:read'];
+    const { unmount } = renderPage(both);
+    await screen.findByText('Breeze Admin');
+    expect(screen.queryByRole('link', { name: 'Breeze Admin' })).toBeNull();
+    unmount();
+    held.permissions = ['alerts:read', 'users:read'];
+    renderPage({ ...both, acknowledgedByName: null });
+    await screen.findByText('Unknown user');
+    expect(screen.queryByRole('link', { name: 'Unknown user' })).toBeNull();
+  });
+});
+
 describe('AlertDetailPage — resolution reason (#13577)', () => {
   const resolved = { ...baseAlert, status: 'resolved', resolvedAt: '2026-08-24T18:00:00Z' };
 
@@ -167,11 +211,3 @@ describe('AlertDetailPage — Service Management mode gate (#5075 W04)', () => {
     expect(screen.queryByTestId('alert-create-ticket')).toBeNull();
   });
 });
-
-// #7215: write actions are now gated on the caller's permissions. These suites
-// exercise the actions themselves, so grant everything; the role-aware
-// behaviour is covered in the *.permissions.test.tsx suites.
-vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
-  hasPermission: () => true,
-}));
