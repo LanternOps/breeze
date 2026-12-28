@@ -2760,6 +2760,7 @@
       "you": "Tu",
       "requesterLoading": "Caricamento del nome...",
       "requesterUnnamed": "Altro utente (nome non disponibile)",
+      "ownRequest": "Un'altra persona deve approvare la tua richiesta.",
       "namesLoading": "Caricamento dei nomi dei dispositivi...",
       "unnamedDevices_one": "{{count}} altro dispositivo il cui nome non può essere mostrato",
       "unnamedDevices_other": "{{count}} altri dispositivi i cui nomi non possono essere mostrati"

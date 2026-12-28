@@ -2760,6 +2760,7 @@
       "you": "You",
       "requesterLoading": "Loading the name...",
       "requesterUnnamed": "Another user (name not available)",
+      "ownRequest": "Somebody else has to approve your request.",
       "namesLoading": "Loading device names...",
       "unnamedDevices_one": "{{count}} more device whose name cannot be shown",
       "unnamedDevices_other": "{{count}} more devices whose names cannot be shown"

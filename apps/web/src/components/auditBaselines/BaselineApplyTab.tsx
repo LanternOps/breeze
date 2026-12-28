@@ -15,7 +15,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import type { Baseline } from './BaselineFormModal';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
@@ -126,6 +126,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   const applyUnsupported = !!baseline && baseline.osType !== 'windows';
   // An unknown permission list is left to the server.
   const { permissions, can } = usePermissions();
+  const ownId = useAuthStore((state) => state.user?.id);
   const mayApply = permissions === undefined || can('devices', 'write');
 
   // The requests of one organization and baseline; why they could not be read is
@@ -729,7 +730,12 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
       <div className="flex items-center justify-end gap-1">
         {approval.status === 'pending' && (
           <>
-            {!baselineMismatch && (
+            {!baselineMismatch && approval.requestedBy === ownId && (
+              <span data-testid={`apply-request-own-${approval.id}`} className="max-w-40 whitespace-normal text-left text-xs text-muted-foreground">
+                {t('auditBaselinesBaselineApplyTab.parties.ownRequest')}
+              </span>
+            )}
+            {!baselineMismatch && approval.requestedBy !== ownId && (
               <button
                 type="button"
                 onClick={() => handleDecision(approval, 'approved')}
