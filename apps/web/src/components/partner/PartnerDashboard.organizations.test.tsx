@@ -9,6 +9,7 @@ import { parseAlertsHash } from '../alerts/alertsHash';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -306,5 +307,70 @@ describe('the devices on /partner', () => {
     await waitFor(() => expect(sent()).toBeDefined());
     expect(JSON.parse(String(sent()![1]!.body)).deviceIds).toEqual([uuid(1), unseen]);
     expect(targetReads.find((read) => !read.countOnly)!.excluded).toEqual([`agent:${uuid(2)}`]);
+  });
+});
+
+describe('the search and the order of the organizations are in the address (SF3)', () => {
+  const search = () => screen.findByRole('searchbox', { name: 'Search organizations' });
+  // The first one on the page: the device list below has its own.
+  const order = () => screen.getAllByRole('combobox', { name: 'Sort by' })[0]!;
+  // The device list writes its own page size as well.
+  const address = () => {
+    const keys = new URLSearchParams(window.location.hash.slice(1));
+    keys.delete('devices.size');
+    return Object.fromEntries(keys);
+  };
+  const names = () => screen.getAllByTestId(/^partner-organization-/).map((el) => within(el).getAllByRole('link')[0]!.textContent);
+
+  it('a reload shows the same search and the same order', async () => {
+    serve();
+    const first = render(<PartnerDashboard />);
+    fireEvent.change(await search(), { target: { value: 'org' } });
+    fireEvent.change(order(), { target: { value: 'securityScore' } });
+    first.unmount();
+
+    render(<PartnerDashboard />);
+    expect(await search()).toHaveValue('org');
+    expect(order()).toHaveValue('securityScore');
+    expect(names()).toEqual(['Alpha Org', 'Beta Org']);
+  });
+
+  it('a link narrows the cards, and Back to another address follows it', async () => {
+    serve();
+    window.history.replaceState(null, '', '/partner#q=beta');
+    render(<PartnerDashboard />);
+    expect(await search()).toHaveValue('beta');
+    expect(names()).toEqual(['Beta Org']);
+    window.location.hash = 'q=alpha';
+    await waitFor(() => expect(names()).toEqual(['Alpha Org']));
+  });
+
+  it('leaves the address of the device list below alone, and its own defaults out', async () => {
+    serve();
+    window.history.replaceState(null, '', '/partner#devices.q=host&devices.sort=hostname.desc');
+    render(<PartnerDashboard />);
+    fireEvent.change(await search(), { target: { value: 'a, b & c' } });
+    expect(await search()).toHaveValue('a, b & c');
+    expect(address()).toEqual({ 'devices.q': 'host', 'devices.sort': 'hostname.desc', q: 'a, b & c' });
+    fireEvent.change(await search(), { target: { value: '' } });
+    fireEvent.change(order(), { target: { value: 'devices' } });
+    fireEvent.change(order(), { target: { value: 'name' } });
+    expect(address()).toEqual({ 'devices.q': 'host', 'devices.sort': 'hostname.desc' });
+  });
+
+  it('ignores an order the page does not have', async () => {
+    serve();
+    window.history.replaceState(null, '', '/partner#sort=health');
+    render(<PartnerDashboard />);
+    await search();
+    expect(order()).toHaveValue('name');
+  });
+
+  it('keeps the view across an organization switch: the page shows every organization either way', async () => {
+    serve();
+    window.history.replaceState(null, '', '/partner#q=beta&sort=devices');
+    render(<PartnerDashboard />);
+    await search();
+    expect(orgSwitchKeptHash()).toMatch(/^q=beta&sort=devices/);
   });
 });
