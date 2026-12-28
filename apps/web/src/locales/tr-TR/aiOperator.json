@@ -173,6 +173,9 @@
     "empty": "Henüz yapay zekâ görevi yok.",
     "emptyHint": "Kitaplıktan, bir talepten, bir kişiden veya bir uyarıdan başlattığınız görevler burada görünür.",
     "allStates": "Tüm durumlar",
+    "waitingAny": "Bekleyen veya beklemeyen",
+    "waitingPerson": "Bir kişi bekleniyor",
+    "search": "Görevleri amaca veya hedefe göre ara",
     "loadMore": "Daha fazla yükle",
     "loadMoreFailed": "Daha fazla görev yüklenemedi.",
     "refreshFailed": "Görevler güncellenemedi. Liste, {{time}} itibarıyla durumlarını gösteriyor."

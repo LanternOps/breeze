@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { taskCheckpointSchema, TASK_CHECKPOINT_VERSION } from './aiOperator';
+import { AI_OPERATOR_WAIT_REASONS } from '../types/aiOperator';
+import { OPERATOR_TASK_SEARCH_MAX, operatorTaskListQuerySchema, taskCheckpointSchema, TASK_CHECKPOINT_VERSION } from './aiOperator';
 import * as checkpointArms from './aiOperator';
 
 const DEVICE = '00000000-0000-4000-8000-000000000001';
@@ -290,5 +291,36 @@ describe('checkpoint arms (R2a Task 2): identity_onboarding', () => {
       expect(twice).toEqual(once);
       expect(ns.isIdentityOnboardingCheckpoint(twice)).toBe(true);
     }
+  });
+});
+
+describe('operatorTaskListQuerySchema: wait reason and search', () => {
+  const parse = (query: Record<string, unknown>) => operatorTaskListQuerySchema.safeParse(query);
+
+  it('leaves a query without them as it was', () => {
+    expect(operatorTaskListQuerySchema.parse({ state: 'waiting' })).toEqual({ limit: 25, state: 'waiting' });
+  });
+
+  it('takes one reason, a comma list and a repeated key, each reason once', () => {
+    for (const reason of AI_OPERATOR_WAIT_REASONS) expect(parse({ waitReason: reason }).data?.waitReason).toEqual([reason]);
+    expect(parse({ waitReason: 'approval,information' }).data?.waitReason).toEqual(['approval', 'information']);
+    expect(parse({ waitReason: ['approval', 'information,approval'] }).data?.waitReason).toEqual(['approval', 'information']);
+  });
+
+  it.each(['', ',', 'approval,', 'bogus', 'approval,bogus', 'APPROVAL'])('refuses %j as a reason', (waitReason) => {
+    expect(parse({ waitReason }).success).toBe(false);
+  });
+
+  it('trims a search, and one of spaces only asks for nothing', () => {
+    expect(parse({ search: '  spooler ' }).data?.search).toBe('spooler');
+    expect(parse({ search: '   ' }).data?.search).toBeUndefined();
+    expect(parse({ search: '' }).data?.search).toBeUndefined();
+  });
+
+  it('refuses a search that is too long, repeated or holds a character the database has no text for', () => {
+    expect(parse({ search: 'x'.repeat(OPERATOR_TASK_SEARCH_MAX) }).success).toBe(true);
+    expect(parse({ search: 'x'.repeat(OPERATOR_TASK_SEARCH_MAX + 1) }).success).toBe(false);
+    expect(parse({ search: ['a', 'b'] }).success).toBe(false);
+    expect(parse({ search: 'a\u0000b' }).success).toBe(false);
   });
 });

@@ -92,14 +92,14 @@ describe('OperatorTaskList rows', () => {
     const first = await screen.findByTestId('operator-task-list-item-t1');
     expect(within(first).getByRole('link', { name: 'WKS-042' })).toHaveAttribute('href', '/devices/d1');
     expect(within(first).getByRole('link', { name: 'Helpdesk' })).toHaveAttribute('href', '/settings/ai-agents#agent=a');
-    expect(first).toHaveTextContent('Waiting on: Approval');
+    expect(first).toHaveTextContent('Waiting for: Approval');
     // Links beside each other, never one inside the other.
     expect(first.querySelector('a a')).toBeNull();
 
     const second = screen.getByTestId('operator-task-list-item-t2');
     expect(second).toHaveTextContent('Dana Example');
     expect(within(second).queryByRole('link', { name: 'Dana Example' })).not.toBeInTheDocument();
-    expect(second).not.toHaveTextContent('Waiting on');
+    expect(second).not.toHaveTextContent('Waiting for');
   });
 });
 
@@ -181,6 +181,110 @@ describe('OperatorTaskList state filter', () => {
     await screen.findByTestId('operator-task-list-row-t1');
     await act(async () => answer(json({ data: [item('t2')], nextCursor: null })));
     expect(screen.queryByTestId('operator-task-list-row-t2')).not.toBeInTheDocument();
+  });
+});
+
+describe('OperatorTaskList waiting and search', () => {
+  const lastUrl = () => new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://x').searchParams;
+  const asked = () => Object.fromEntries(lastUrl());
+  const waiting = () => screen.getByRole('combobox', { name: 'Waiting for' });
+  const search = () => screen.getByRole('textbox', { name: 'Search tasks by objective or target' });
+  const type = (text: string) => {
+    fireEvent.change(search(), { target: { value: text } });
+    fireEvent.keyDown(search(), { key: 'Enter' });
+  };
+
+  it('offers what a person must act on as one choice, then each reason', async () => {
+    fetchMock.mockResolvedValue(json({ data: [item('t1')], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await screen.findByTestId('operator-task-list-row-t1');
+    expect(asked()).toEqual({ limit: '25' });
+    expect(within(waiting()).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Waiting or not', 'Waiting for a person', 'Waiting for: Approval', 'Waiting for: Information', 'Waiting for: Execution',
+      'Waiting for: Device', 'Waiting for: Maintenance window', 'Waiting for: Verification window',
+    ]);
+    fireEvent.change(waiting(), { target: { value: 'person' } });
+    await waitFor(() => expect(asked()).toEqual({ limit: '25', waitReason: 'approval,information' }));
+    expect(window.location.hash).toBe('#waiting=person');
+    fireEvent.change(waiting(), { target: { value: 'device' } });
+    await waitFor(() => expect(asked()).toEqual({ limit: '25', waitReason: 'device' }));
+    fireEvent.change(waiting(), { target: { value: '' } });
+    await waitFor(() => expect(asked()).toEqual({ limit: '25' }));
+    expect(window.location.hash).toBe('');
+  });
+
+  it('searches on the server, keeps the text in the address beside the rest, and starts at the first page', async () => {
+    window.location.hash = '#tab=tasks&state=waiting';
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: 'CUR1' }));
+    render(<OperatorTaskList />);
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t2')], nextCursor: 'CUR2' }));
+    fireEvent.click(await screen.findByTestId('operator-task-list-more'));
+    await screen.findByTestId('operator-task-list-row-t2');
+
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t3')], nextCursor: 'CUR3' }));
+    type('print spooler ');
+    await screen.findByTestId('operator-task-list-row-t3');
+    expect(asked()).toEqual({ limit: '25', state: 'waiting', search: 'print spooler' });
+    expect(screen.queryByTestId('operator-task-list-row-t1')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('#tab=tasks&state=waiting&q=print%20spooler%20');
+    // What was typed stays as it was typed.
+    expect(search()).toHaveValue('print spooler ');
+
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t4')], nextCursor: null }));
+    fireEvent.click(screen.getByTestId('operator-task-list-more'));
+    await screen.findByTestId('operator-task-list-row-t4');
+    expect(asked()).toEqual({ limit: '25', cursor: 'CUR3', state: 'waiting', search: 'print spooler' });
+  });
+
+  it('opens with what a link names, and leaves out what the server would refuse', async () => {
+    fetchMock.mockResolvedValue(json({ data: [], nextCursor: null }));
+    window.location.hash = '#waiting=information&q=Dana%20Example';
+    const { unmount } = render(<OperatorTaskList />);
+    await waitFor(() => expect(asked()).toEqual({ limit: '25', waitReason: 'information', search: 'Dana Example' }));
+    expect(waiting()).toHaveValue('information');
+    expect(search()).toHaveValue('Dana Example');
+    unmount();
+    window.location.hash = `#waiting=nonsense&q=%00${'x'.repeat(250)}`;
+    render(<OperatorTaskList />);
+    await waitFor(() => expect(asked()).toEqual({ limit: '25', search: 'x'.repeat(200) }));
+    expect(waiting()).toHaveValue('');
+  });
+
+  it('a search of spaces only is none', async () => {
+    window.location.hash = '#q=%20%20';
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    expect(await screen.findByTestId('operator-task-list-empty')).toBeInTheDocument();
+    expect(asked()).toEqual({ limit: '25' });
+  });
+
+  it('a live update asks for the same tasks', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      window.location.hash = '#waiting=person&q=spooler';
+      fetchMock.mockImplementation(async () => json({ data: [item('t1')], nextCursor: null }));
+      render(<OperatorTaskList />);
+      await screen.findByTestId('operator-task-list-row-t1');
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+      const urls = fetchMock.mock.calls.map(([url]) => String(url));
+      expect(urls.length).toBeGreaterThan(1);
+      expect(new Set(urls)).toEqual(new Set(['/ai/operator/tasks?limit=25&waitReason=approval%2Cinformation&search=spooler']));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['#waiting=approval', '#q=nothing'])('says that no task matches %s, and shows all again', async (hash) => {
+    window.location.hash = hash;
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const clear = await screen.findByTestId('operator-task-list-no-match-clear-filters');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    fireEvent.click(clear);
+    await screen.findByTestId('operator-task-list-row-t1');
+    expect(asked()).toEqual({ limit: '25' });
+    expect(window.location.hash).toBe('');
+    expect(search()).toHaveValue('');
   });
 });
 

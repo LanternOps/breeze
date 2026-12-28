@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AI_OPERATOR_TASK_STATES } from '../types/aiOperator';
+import { AI_OPERATOR_TASK_STATES, AI_OPERATOR_WAIT_REASONS } from '../types/aiOperator';
 import { identityOffboardingInputSchema } from './aiOperatorIdentity';
 import { identityOnboardingInputSchema } from './aiOperatorOnboarding';
 
@@ -41,6 +41,19 @@ export type ActionIntentTaskContext = z.infer<typeof actionIntentTaskContextSche
 
 // ---- W07 (#5254): read-side list query ----
 
+/** The longest search `GET /ai/operator/tasks` takes. */
+export const OPERATOR_TASK_SEARCH_MAX = 200;
+
+/** `?waitReason=approval,information` (a comma list; a repeated key works too), each reason once. */
+const waitReasonListSchema = z.preprocess(
+  (raw) => {
+    if (raw === undefined) return undefined;
+    const parts = (Array.isArray(raw) ? raw : [raw]).flatMap((v) => (typeof v === 'string' ? v.split(',') : [v]));
+    return [...new Set(parts)];
+  },
+  z.array(z.enum(AI_OPERATOR_WAIT_REASONS)).min(1).optional(),
+);
+
 /**
  * Query validator for `GET /ai/operator/tasks` (#5205 W07). Mirrors the
  * shape of the org-wide `GET /ai/agents/runs` query
@@ -49,6 +62,9 @@ export type ActionIntentTaskContext = z.infer<typeof actionIntentTaskContextSche
  * single-org `orgId` filter the web's `fetchWithAuth` injects when the org
  * switcher has one org selected (#10112 — the route enforces it against the
  * caller's accessible orgs; it narrows, never widens).
+ *
+ * `waitReason` finds unfinished tasks that wait for one of the reasons named;
+ * `search` looks in the objective and the name of the target.
  */
 export const operatorTaskListQuerySchema = z.object({
   cursor: z.string().optional(),
@@ -56,6 +72,12 @@ export const operatorTaskListQuerySchema = z.object({
   deviceId: z.string().guid().optional(),
   orgId: z.string().guid().optional(),
   state: z.enum(AI_OPERATOR_TASK_STATES).optional(),
+  waitReason: waitReasonListSchema,
+  search: z.string().trim().max(OPERATOR_TASK_SEARCH_MAX)
+    // Postgres has no text with this character.
+    .refine((text) => !text.includes('\u0000'), 'Search holds a character that cannot be searched for')
+    .transform((text) => text || undefined)
+    .optional(),
 });
 export type OperatorTaskListQuery = z.infer<typeof operatorTaskListQuerySchema>;
 

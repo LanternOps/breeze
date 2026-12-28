@@ -8,13 +8,14 @@
  * Runs on the CALLER's db context (RLS applies) with the explicit org
  * predicate (`auth.orgCondition`) beside it.
  */
-import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type {
   AiOperatorPlanApprovalDto,
   AiOperatorPlanEffectDto,
   AiOperatorTaskState,
   AiOperatorTaskDto,
   AiOperatorTaskListItemDto,
+  AiOperatorWaitReason,
   CreatedAccountView,
 } from '@breeze/shared';
 import { db } from '../../db';
@@ -33,6 +34,7 @@ import {
   wispGrants,
 } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
+import { escapeLike } from '../../utils/sql';
 import { runSiteScopeCondition } from '../aiAgentRunSiteScope';
 import { listCreatedAccountsForTask } from './credentialHandover';
 import { IDENTITY_ONBOARDING_WORKFLOW_KEY } from './recipes/identityOnboarding';
@@ -54,6 +56,7 @@ import {
   encodeOperatorTasksCursor,
   operatorTasksCursorFromRow,
 } from './operatorTasksListCursor';
+import { TERMINAL_TASK_STATES } from './taskTransitions';
 
 const TASK_ROW_COLUMNS = {
   id: aiOperatorTasks.id,
@@ -126,6 +129,13 @@ export interface OperatorTaskListQuery {
    * the caller's own `orgCondition` still applies, so this can only narrow.
    */
   orgId?: string;
+  /**
+   * Tasks that wait for one of these. A finished task can still carry the
+   * reason it last waited for; it waits for nothing, so it never matches.
+   */
+  waitReasons?: readonly AiOperatorWaitReason[];
+  /** Text in the objective or the name of the target, in either case; `%`, `_` and `\` are plain characters. */
+  search?: string;
 }
 
 export type OperatorTaskListResult =
@@ -134,7 +144,7 @@ export type OperatorTaskListResult =
 
 /** `GET /ai/operator/tasks`: the org-wide keyset-paginated list (newest-created first). */
 export async function listOperatorTasks(auth: AuthContext, params: OperatorTaskListQuery): Promise<OperatorTaskListResult> {
-  const { cursorToken, limit, deviceId, state, orgId } = params;
+  const { cursorToken, limit, deviceId, state, orgId, waitReasons, search } = params;
 
   const cursor = decodeOperatorTasksCursor(cursorToken);
   if (cursorToken && !cursor) {
@@ -148,6 +158,16 @@ export async function listOperatorTasks(auth: AuthContext, params: OperatorTaskL
   if (orgId) conditions.push(eq(aiOperatorTasks.orgId, orgId));
   if (deviceId) conditions.push(eq(aiOperatorTasks.deviceId, deviceId));
   if (state) conditions.push(eq(aiOperatorTasks.state, state));
+  if (waitReasons) {
+    conditions.push(
+      inArray(aiOperatorTasks.waitReason, [...waitReasons]),
+      notInArray(aiOperatorTasks.state, [...TERMINAL_TASK_STATES]),
+    );
+  }
+  if (search) {
+    const pattern = `%${escapeLike(search)}%`;
+    conditions.push(or(ilike(aiOperatorTasks.objective, pattern), ilike(aiOperatorTasks.targetLabel, pattern)));
+  }
   if (cursor) conditions.push(buildOperatorTasksKeysetPredicate(cursor));
 
   // Peek one extra row past `limit` to detect "is there a next page" —
