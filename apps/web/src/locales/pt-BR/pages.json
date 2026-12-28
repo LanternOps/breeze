@@ -49,7 +49,7 @@
     "jobsDetail": "Editar job",
     "jobs": "Jobs",
     "jobsNew": "Novo job",
-    "backup": "Backup",
+    "backup": "Backup de Dispositivos",
     "billingInvoices": "Faturas",
     "billingInvoicesDetail": "Fatura",
     "billingQuotes": "Orçamentos",
@@ -342,7 +342,6 @@
     "description": "Identidade fiscal e endereço de cobrança usados nas faturas desta organização."
   },
   "alertsCorrelationsPage": {
-    "heading": "Correlações de alertas",
     "description": "Revise incidentes de alertas agrupados, evidências compartilhadas e RCA sob demanda."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Este recurso está em beta. Ele funciona, mas pode mudar e não foi testado em todas as configurações."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Entrega"
   }
 }

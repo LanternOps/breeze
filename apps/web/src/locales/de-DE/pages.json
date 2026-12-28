@@ -49,7 +49,7 @@
     "jobsDetail": "Auftrag bearbeiten",
     "jobs": "Aufträge",
     "jobsNew": "Neuer Auftrag",
-    "backup": "Backup",
+    "backup": "Gerätesicherung",
     "billingInvoices": "Rechnungen",
     "billingInvoicesDetail": "Rechnung",
     "billingQuotes": "Angebote",
@@ -342,7 +342,6 @@
     "description": "Steuerliche Identität und Rechnungsadresse für die Rechnungen dieser Organisation."
   },
   "alertsCorrelationsPage": {
-    "heading": "Warnmeldungskorrelationen",
     "description": "Prüfen Sie gruppierte Warnmeldungsvorfälle, gemeinsame Nachweise und RCA auf Abruf."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Diese Funktion befindet sich in der Beta-Phase. Sie funktioniert, kann sich aber noch ändern und wurde nicht in jeder Konfiguration getestet."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Zustellung"
   }
 }

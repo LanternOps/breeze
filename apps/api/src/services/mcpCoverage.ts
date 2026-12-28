@@ -676,6 +676,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'monitoringAssetMetrics.ts': { tools: ['get_snmp_metrics'] }, // W09 (#6779): bucketed history (action history)
   'monitoringPrinters.ts': { exempt: 'tool_in_later_wave', note: 'Printer supplies fleet and usage reads (#13018); no AI tool in this step (spec §3).' },
   'monitors.ts': { tools: ['query_monitors', 'manage_monitors'] },
+  'navCounts.ts': { exempt: 'internal_plumbing', note: 'The two capped numbers in the web menu; manage_alerts and manage_tickets read the same records in full.' },
   'networkBaselines.ts': { tools: ['configure_network_baseline'] },
   'networkChanges.ts': { tools: ['get_network_changes', 'acknowledge_network_device'] },
   'networkKnownGuests.ts': { tools: ['manage_known_guests'] }, // W09 (#6779): partner-wide list / add / delete; agent-human-only

@@ -134,7 +134,7 @@ function fakeRegistry() {
     disable: vi.fn(),
     attach: vi.fn(),
     recordInitializationFailure: vi.fn(),
-    attachedWorkers: vi.fn(() => []),
+    report: vi.fn(),
     snapshot: vi.fn(() => ({})),
     requiredConsumersRunnable: vi.fn(() => false),
   };

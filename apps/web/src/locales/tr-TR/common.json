@@ -21,6 +21,12 @@
     "pendingApprovals": "{{count}} bekleyen onay",
     "pendingApprovals_one": "{{count}} bekleyen onay",
     "pendingApprovals_other": "{{count}} bekleyen onay",
+    "activeAlerts": "{{shown}} etkin uyarı",
+    "activeAlerts_one": "{{shown}} etkin uyarı",
+    "activeAlerts_other": "{{shown}} etkin uyarı",
+    "myOpenTickets": "Size atanmış {{shown}} açık bilet",
+    "myOpenTickets_one": "Size atanmış {{shown}} açık bilet",
+    "myOpenTickets_other": "Size atanmış {{shown}} açık bilet",
     "tickets": "Biletler",
     "incidents": "Güvenlik Müdahalesi",
     "remoteAccess": "Uzaktan Erişim",
@@ -972,7 +978,9 @@
       "pinSaveFailed": "Sabitlenen sayfalar kaydedilemedi",
       "containsCurrentPage": "Geçerli sayfayı içerir",
       "pinHint": "Sabitlemek için aşağıdaki bir sayfanın üzerine gelin.",
-      "approvalsUnknown": "Onaylar kontrol edilemedi"
+      "approvalsUnknown": "Onaylar kontrol edilemedi",
+      "alertsUnknown": "Uyarılar kontrol edilemedi",
+      "ticketsUnknown": "Biletler kontrol edilemedi"
     },
     "orgRequired": {
       "title": "Bir kuruluş seçin",

@@ -92,6 +92,12 @@ export interface WorkerRegistration {
 
 export interface StartWorkersHooks {
   onResult: (name: string, ok: boolean, err?: unknown) => void;
+  /**
+   * Ends the process in the normal way, so that its supervisor starts a new
+   * one. Called when a recurring job cannot be registered again
+   * (`jobSchedulerLoss.ts`). Only a process that serves nothing else passes it.
+   */
+  endProcess?: () => void;
 }
 
 /**
@@ -1797,7 +1803,7 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     placement: 'global',
     load: async () => {
       const m = await import('../jobs/retiredQueues');
-      return { init: m.initializeRetiredQueueCleanup };
+      return { init: m.initializeRetiredQueueCleanup, shutdown: m.shutdownRetiredQueueCleanup };
     },
   },
   {
@@ -2516,15 +2522,24 @@ export async function startRegisteredWorkers(
   role: BreezeRole,
   hooks: StartWorkersHooks,
 ): Promise<void> {
-  // #13592: armed before any init, so losing the sentinel later means losing the
-  // schedulers those inits register. A failure here never gates boot.
+  // #13592: before any init, so that every schedule the inits register is recorded
+  // and losing the sentinel later means losing them. A failure here never gates boot.
   try {
-    schedulerLossDetector = (await import('./jobSchedulerLoss')).armJobSchedulerLossDetector();
+    const { recordSchedules } = await import('./jobScheduleRecord');
+    const { armJobSchedulerLossDetector } = await import('./jobSchedulerLoss');
+    schedulerLossDetector = armJobSchedulerLossDetector(recordSchedules(), hooks.endProcess);
   } catch (error) {
     console.error('[workerRegistry] Job scheduler loss detection did not start:', error);
+    (await import('./sentry')).captureException(error);
   }
-  await runEntries(selectWorkers(role), hooks);
-  schedulerLossDetector?.start();
+  let failed = false;
+  await runEntries(selectWorkers(role), {
+    onResult: (name, ok, error) => {
+      failed ||= !ok;
+      hooks.onResult(name, ok, error);
+    },
+  });
+  schedulerLossDetector?.start(failed);
 }
 
 async function runRedisIndependentEntries(
