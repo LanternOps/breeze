@@ -880,7 +880,7 @@
       "failing": "Sorgulama başarısız oluyor",
       "noAgent": "Hiçbir ajan erişemiyor",
       "noTemplate": "SNMP şablonu yok",
-      "assetMoved": "Cihaz taşındı",
+      "assetMoved": "Yazıcı taşındı",
       "neverPolled": "Henüz sorgulanmadı"
     },
     "supply": {
@@ -889,6 +889,7 @@
       "spaceLeft": "%{{percent}} boş alan",
       "level": "{{label}}: %{{percent}} kaldı"
     },
+    "asOf": "{{date}} itibarıyla",
     "flags": {
       "lowToner": "Toner az",
       "noToner": "Toner bitti"
@@ -913,7 +914,11 @@
       "noMatch": "Bu filtrelerle eşleşen yazıcı yok",
       "runsOutUnknown": "Hangi yazıcıların 14 gün içinde tükeneceği bilinmiyor"
     },
-    "truncated": "İlk {{count}} yazıcı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
+    "truncated": "İlk {{count}} yazıcı gösteriliyor ve yukarıdaki sayılar yalnızca bunları kapsıyor.",
+    "narrow": {
+      "orgOrSite": "Tümünü görmek için bir kuruluş veya konum seçin.",
+      "site": "Tümünü görmek için bir konum seçin."
+    },
     "error": "Yazıcılar yüklenemedi",
     "errors": {
       "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
@@ -957,13 +962,17 @@
       },
       "coverage": "{{days}} günün {{covered}} günü",
       "partial": "Okumalar {{date}} tarihinde başlıyor",
+      "withoutReadings_one": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyor.",
+      "withoutReadings_other": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyorlar.",
+      "withoutReadings_many": "{{count}} yazıcının bu dönemde okuması yok ve listede yer almıyorlar.",
       "break": {
         "reset": "Sayaç {{date}} tarihinde sıfırlandı",
         "implausibleJump": "Sayaç {{date}} tarihinde sıçradı, sayılmadı"
       },
       "empty": "Bu dönemde okuma yok",
-      "truncated": "Bu raporun bir kısmı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
-      "error": "Kullanım raporu yüklenemedi"
+      "truncated": "Bu raporun bir kısmı gösteriliyor.",
+      "error": "Kullanım raporu yüklenemedi",
+      "tooLarge": "Bu rapor çok büyük. Daha kısa bir dönem seçin (en fazla 366 gün) veya raporu tek bir kuruluş ya da konumla sınırlayın."
     },
     "csv": {
       "organization": "Kuruluş",
@@ -987,6 +996,6 @@
       "replaced": "Değiştirilen sarf malzemeleri",
       "notes": "Sayaç notları"
     },
-    "estimatesMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tahmini gösterilmiyor. Azalan sarf malzemeleri yalnızca seviyelerine göre sayılır. Tahminleri görmek için bir kuruluş veya site seçin."
+    "estimatesMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tahmini gösterilmiyor. Azalan sarf malzemeleri yalnızca seviyelerine göre sayılır."
   }
 }

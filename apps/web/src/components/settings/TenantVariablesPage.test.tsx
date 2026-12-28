@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TenantVariablesPage from './TenantVariablesPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   // applyOrgId is a pure URL-building helper (no network/state) — keep the
@@ -64,6 +64,7 @@ const SECRET_VAR = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } } as never);
   scopeState.isPartnerScope = true;
   scopeState.orgId = 'org-a';
   fetchMock.mockImplementation(async (input, init) => {

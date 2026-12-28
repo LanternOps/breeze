@@ -880,7 +880,7 @@
       "failing": "El sondeo está fallando",
       "noAgent": "Ningún agente puede alcanzarla",
       "noTemplate": "Sin plantilla SNMP",
-      "assetMoved": "El dispositivo se movió",
+      "assetMoved": "La impresora se movió",
       "neverPolled": "Aún no se ha sondeado"
     },
     "supply": {
@@ -889,6 +889,7 @@
       "spaceLeft": "{{percent}} % de espacio libre",
       "level": "{{label}}: queda {{percent}} %"
     },
+    "asOf": "Al {{date}}",
     "flags": {
       "lowToner": "Tóner bajo",
       "noToner": "Sin tóner"
@@ -913,7 +914,11 @@
       "noMatch": "Ninguna impresora coincide con estos filtros",
       "runsOutUnknown": "No se sabe qué impresoras se agotan en 14 días"
     },
-    "truncated": "Se muestran las primeras {{count}} impresoras. Elige una organización para ver el resto.",
+    "truncated": "Se muestran las primeras {{count}} impresoras, y las cifras de arriba cuentan solo estas.",
+    "narrow": {
+      "orgOrSite": "Elige una organización o un sitio para ver todo.",
+      "site": "Elige un sitio para ver todo."
+    },
     "error": "No se pudieron cargar las impresoras",
     "errors": {
       "forbidden": "No tienes acceso a las impresoras en este alcance."
@@ -957,13 +962,17 @@
       },
       "coverage": "{{covered}} de {{days}} días",
       "partial": "Las lecturas comienzan el {{date}}",
+      "withoutReadings_one": "{{count}} impresora no tiene lecturas en este período y no aparece en la lista.",
+      "withoutReadings_other": "{{count}} impresoras no tienen lecturas en este período y no aparecen en la lista.",
+      "withoutReadings_many": "{{count}} de impresoras no tienen lecturas en este período y no aparecen en la lista.",
       "break": {
         "reset": "Contador reiniciado el {{date}}",
         "implausibleJump": "El contador saltó el {{date}}, no se contó"
       },
       "empty": "No hay lecturas en este período",
-      "truncated": "Se muestra parte de este informe. Elige una organización para ver el resto.",
-      "error": "No se pudo cargar el informe de uso"
+      "truncated": "Se muestra parte de este informe.",
+      "error": "No se pudo cargar el informe de uso",
+      "tooLarge": "Este informe es demasiado grande. Elige un período más corto (366 días como máximo) o limítalo a una organización o un sitio."
     },
     "csv": {
       "organization": "Organización",
@@ -987,6 +996,6 @@
       "replaced": "Consumibles reemplazados",
       "notes": "Notas del contador"
     },
-    "estimatesMissing": "El historial de suministros es demasiado largo para leerlo, por lo que no se muestra ninguna estimación de agotamiento. Los suministros bajos se cuentan solo por su nivel. Elija una organización o un sitio para ver las estimaciones."
+    "estimatesMissing": "El historial de suministros es demasiado largo para leerlo, por lo que no se muestra ninguna estimación de agotamiento. Los suministros bajos se cuentan solo por su nivel."
   }
 }
