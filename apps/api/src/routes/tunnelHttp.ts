@@ -24,6 +24,7 @@ import {
   runTunnelRequestGates, signTunnelCookie, upstreamHeaderValue, verifyTunnelCookie,
 } from './tunnelHttpCore';
 import { isNullBodyStatus, isPassedPathModeDeviceResponseHeader, parseDeviceSetCookie } from './tunnelDeviceResponse';
+import { isMainPageRequest, tunnelFailureCsp, tunnelFailureResponse } from './tunnelTargetFailure';
 
 // Re-exported: tunnels.ts and tunnelHttp.test.ts import these from here.
 export {
@@ -164,6 +165,8 @@ const DEVICE_COOKIE_PREFIX = 'bzdev_';
 // (null origin — can't read app cookies/storage or reach the parent) while still
 // letting the device's own scripts/forms run, and forbid third-party framing.
 const PROXY_RESPONSE_CSP = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'";
+/** Our own failure page: the same rules, and it may load and run nothing. */
+const FAILURE_PAGE_CSP = tunnelFailureCsp(PROXY_RESPONSE_CSP);
 
 /**
  * Rebuild a Cookie header containing only the device's own (prefixed) cookies,
@@ -352,10 +355,13 @@ function privateCacheControl(value: string | null): string {
 // success path already sets the same value explicitly (it needs to construct
 // its own `Response` object to attach the rewritten body) — `next()` runs
 // first there too, so this is a harmless no-op overwrite with the same value,
-// not a conflict.
+// not a conflict. The one other policy that stays is that of our own failure
+// page, which is this one made stricter; a device's CSP is never passed on.
 tunnelHttpRoutes.use('*', async (c, next) => {
   await next();
-  c.res.headers.set('content-security-policy', PROXY_RESPONSE_CSP);
+  if (c.res.headers.get('content-security-policy') !== FAILURE_PAGE_CSP) {
+    c.res.headers.set('content-security-policy', PROXY_RESPONSE_CSP);
+  }
   // The path token is a credential (see authenticateByPathToken) and every
   // proxied URL carries it — never let it ride out in a Referer header.
   c.res.headers.set('referrer-policy', 'no-referrer');
@@ -561,10 +567,14 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
     bodyB64 = buf.toString('base64');
   }
 
-  const outcome = await dispatchTunnelHttpRequest(tunnelId, session, { method, path, headers, bodyB64 });
+  const mainPage = isMainPageRequest(method, (name) => c.req.header(name));
+  const outcome = await dispatchTunnelHttpRequest(tunnelId, session, {
+    method, path, headers, bodyB64, mainPage, signal: c.req.raw.signal,
+  });
   if (!outcome.ok) {
     recordTunnelHttpOutcome('path', 'dispatch_failed');
-    return c.text(outcome.message, outcome.status);
+    console.warn(`[tunnel-http] dispatch failed tunnel=${tunnelId} reason=${outcome.reason}`);
+    return tunnelFailureResponse(outcome, { mainPage, frameRules: PROXY_RESPONSE_CSP });
   }
 
   const upstream = outcome.upstream;

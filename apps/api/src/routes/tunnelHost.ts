@@ -32,6 +32,7 @@ import {
 } from './tunnelHttpCore';
 import { TUNNEL_ENTER_PATH, admitTunnelHostRequest, isReservedTunnelPath } from './tunnelHostAdmission';
 import { isNullBodyStatus } from './tunnelDeviceResponse';
+import { isMainPageRequest, tunnelFailureResponse } from './tunnelTargetFailure';
 import {
   TUNNEL_FRAME_COOKIE, TUNNEL_TAB_COOKIE, buildHostModeResponseHeaders, buildHostModeUpstreamHeaders, hostModeCsp,
 } from './tunnelHostHeaders';
@@ -256,6 +257,7 @@ tunnelHostRoutes.all('*', async (c) => {
     recordTunnelHttpOutcome('host', 'client_aborted');
     return c.body(null, CLIENT_CLOSED_REQUEST);
   }
+  const mainPage = isMainPageRequest(c.req.method, (name) => c.req.header(name));
   let outcome: TunnelDispatchOutcome;
   try {
     // All gates and budgets passed: the one point for the activity bump.
@@ -267,6 +269,8 @@ tunnelHostRoutes.all('*', async (c) => {
       path: url.pathname + url.search,
       headers: buildHostModeUpstreamHeaders(c.req.header(), { tunnelOrigin, targetOrigin }),
       bodyB64,
+      mainPage,
+      signal,
     });
   } finally {
     slot.release();
@@ -274,7 +278,7 @@ tunnelHostRoutes.all('*', async (c) => {
   if (!outcome.ok) {
     recordTunnelHttpOutcome('host', 'dispatch_failed');
     console.warn(`[tunnel-host] dispatch failed tunnel=${tunnelId} reason=${outcome.reason}`);
-    return c.text(outcome.message, outcome.status);
+    return tunnelFailureResponse(outcome, { mainPage, frameRules: hostModeCsp(config.frameAncestor) });
   }
 
   const { upstream } = outcome;

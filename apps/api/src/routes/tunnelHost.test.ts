@@ -704,3 +704,45 @@ describe('budgets and metrics', () => {
     expect(metricMock.mock.calls.every((c) => c[0] === 'host')).toBe(true);
   });
 });
+
+describe('a page the device did not answer', () => {
+  const RAW = 'Get "http://192.168.1.50:80/": dial tcp 192.168.1.50:80: connect: connection refused';
+  const MESSAGE = 'The device refused the connection. Nothing is listening on this port.';
+
+  it.each(['iframe', 'document'])('a %s gets a static page under the host-mode frame rules, and the code is stored', async (dest) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cookie = await enter(dest === 'document' ? 'tab' : 'frame');
+    capturedUpdates = [];
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: RAW });
+    const res = await req('/', sameOrigin(cookie, { 'sec-fetch-dest': dest }));
+    expect(res.status).toBe(502);
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const csp = res.headers.get('content-security-policy')!;
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain(`frame-ancestors ${ANCESTOR} 'self'`);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    const html = await res.text();
+    expect(html).toContain(MESSAGE);
+    expect(html).not.toMatch(/<script|192\.168/);
+    expect(capturedUpdates).toContainEqual({ errorMessage: 'target_refused' });
+    expect(warn).toHaveBeenCalledWith(`[tunnel-host] dispatch failed tunnel=${TUNNEL_ID} reason=target_refused`);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('192.168');
+    warn.mockRestore();
+  });
+
+  it('a part of a page keeps plain text, and nothing is stored', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cookie = await enter();
+    capturedUpdates = [];
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: RAW });
+    const res = await req('/logo.png', sameOrigin(cookie, { 'sec-fetch-dest': 'image' }));
+    expect(res.status).toBe(502);
+    expect(res.headers.get('content-type')).toMatch(/^text\/plain/);
+    expectBaseHeaders(res);
+    expect(await res.text()).toBe(MESSAGE);
+    expect(capturedUpdates.filter((u) => 'errorMessage' in u)).toEqual([]);
+    warn.mockRestore();
+  });
+});

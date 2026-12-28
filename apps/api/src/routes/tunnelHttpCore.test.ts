@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
-const { whereMock, rereadRows, selectWhereMock } = vi.hoisted(() => ({
+const { whereMock, rereadRows, selectWhereMock, setMock } = vi.hoisted(() => ({
+  setMock: vi.fn(),
   whereMock: vi.fn(() => ({ returning: vi.fn(async () => [{ id: 'x' }]) })),
   rereadRows: { value: [] as unknown[] },
   selectWhereMock: vi.fn(),
 }));
 vi.mock('../db', () => ({
   db: {
-    update: vi.fn(() => ({ set: vi.fn(() => ({ where: whereMock })) })),
+    update: vi.fn(() => ({ set: vi.fn((values: unknown) => { setMock(values); return { where: whereMock }; }) })),
     select: vi.fn(() => ({ from: vi.fn(() => ({ innerJoin: vi.fn(() => ({ where: vi.fn((cond: unknown) => {
       selectWhereMock(cond);
       return { limit: vi.fn(async () => rereadRows.value) };
@@ -16,7 +17,7 @@ vi.mock('../db', () => ({
   },
   withSystemDbAccessContext: vi.fn(async (fn: () => unknown) => fn()),
 }));
-vi.mock('../db/schema', () => ({ tunnelSessions: { id: 'ts.id', status: 'ts.status' }, devices: {} }));
+vi.mock('../db/schema', () => ({ tunnelSessions: { id: 'ts.id', status: 'ts.status', errorMessage: 'ts.error' }, devices: {} }));
 vi.mock('drizzle-orm', async (importActual) => {
   const actual = await importActual<typeof import('drizzle-orm')>();
   return {
@@ -24,12 +25,18 @@ vi.mock('drizzle-orm', async (importActual) => {
     eq: vi.fn((...a: unknown[]) => ({ op: 'eq', a })),
     inArray: vi.fn((...a: unknown[]) => ({ op: 'inArray', a })),
     and: vi.fn((...a: unknown[]) => ({ op: 'and', a })),
+    or: vi.fn((...a: unknown[]) => ({ op: 'or', a })),
+    isNull: vi.fn((...a: unknown[]) => ({ op: 'isNull', a })),
   };
 });
 vi.mock('./agentWs', () => ({ isAgentConnected: vi.fn(() => true) }));
 const { sendCommandMock } = vi.hoisted(() => ({ sendCommandMock: vi.fn() }));
 vi.mock('../services/agentCommandAwait', () => ({ sendCommandToAgentAwaitResult: sendCommandMock }));
 const moved = vi.hoisted(() => ({ end: vi.fn(async () => undefined), note: vi.fn() }));
+const { captureMock } = vi.hoisted(() => ({ captureMock: vi.fn() }));
+vi.mock('../services/sentry', async (importActual) => ({
+  ...(await importActual<typeof import('../services/sentry')>()), captureException: captureMock,
+}));
 vi.mock('./tunnelHttpSessions', () => ({ endMovedHttpTunnels: moved.end, noteHttpTunnelServed: moved.note }));
 vi.mock('../services/agentPresence', () => ({ readAgentPresence: vi.fn(async () => null) }));
 vi.mock('../services/remoteAccessPolicy', () => ({ checkRemoteAccess: vi.fn() }));
@@ -50,6 +57,8 @@ import {
   verifyTunnelCookie,
 } from './tunnelHttpCore';
 
+import { TUNNEL_TARGET_CODES } from './tunnelTargetFailure';
+import { withSystemDbAccessContext } from '../db';
 import { authorizeRemoteSessionContinuation } from '../services/remoteWsAuthorization';
 import { PERMISSIONS } from '../services/permissions';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
@@ -217,7 +226,7 @@ describe('the agent of a proxied page moves (#13656 W3b)', () => {
     try {
       expect(await gate()).toEqual({ ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' });
       sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'agent offline' });
-      expect(await dispatchTunnelHttpRequest(TUNNEL_ID, passed.session, request)).toMatchObject({ status: 502, reason: 'agent_error' });
+      expect(await dispatchTunnelHttpRequest(TUNNEL_ID, passed.session, request)).toMatchObject({ status: 502, reason: 'agent_offline' });
       expect(moved.end).not.toHaveBeenCalled();
     } finally {
       agentReturnedHere('agent-1');
@@ -272,5 +281,117 @@ describe('the agent of a proxied page moves (#13656 W3b)', () => {
     vi.mocked(isAgentConnected).mockReturnValue(false);
     expect(await gate()).toEqual({ ok: false, status: 502, message: 'Bridge agent offline', reason: 'agent_offline' });
     expect(moved.end).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the device did is kept for the main page only', () => {
+  const session = {
+    agentId: 'agent-1', deviceId: 'dev-1', deviceStatus: 'online', deviceSiteId: null, targetHost: '192.168.1.50',
+    targetPort: 443, scheme: 'https', skipTlsVerify: false, orgId: 'org-1', type: 'proxy', createdAt: new Date(),
+    startedAt: null, lastActivityAt: null,
+  } as ReachableTunnel;
+  const page = { method: 'GET', path: '/', headers: {}, bodyB64: '', mainPage: true };
+  const refused = { status: 'failed', error: 'Get "https://192.168.1.50:443/": dial tcp 192.168.1.50:443: connect: connection refused' };
+  const answered = { status: 'completed', stdout: JSON.stringify({ status: 500, headers: {}, bodyB64: '' }) };
+  const storedReason = (errorMessage: string | null) => {
+    rereadRows.value = [{ session: { status: 'active', errorMessage }, device: {} }];
+  };
+  const dispatch = (request: Parameters<typeof dispatchTunnelHttpRequest>[2] = page) =>
+    dispatchTunnelHttpRequest(TUNNEL_ID, session, request);
+  const written = () => (whereMock.mock.calls as unknown as Array<[unknown]>)[0]![0];
+
+  beforeEach(() => {
+    setMock.mockClear();
+    whereMock.mockClear();
+    captureMock.mockClear();
+    sendCommandMock.mockReset();
+    storedReason(null);
+    vi.mocked(withSystemDbAccessContext).mockClear();
+  });
+
+  it('stores the code and leaves the status, over an empty value or another code, while the row is connectable', async () => {
+    sendCommandMock.mockResolvedValueOnce(refused);
+    await expect(dispatch()).resolves.toEqual({
+      ok: false, status: 502, reason: 'target_refused', message: 'The device refused the connection. Nothing is listening on this port.',
+    });
+    expect(setMock.mock.calls).toEqual([[{ errorMessage: 'target_refused' }]]);
+    expect(written()).toEqual({ op: 'and', a: [
+      { op: 'eq', a: ['ts.id', TUNNEL_ID] },
+      { op: 'inArray', a: ['ts.status', [...CONNECTABLE_TUNNEL_STATUSES]] },
+      { op: 'or', a: [
+        { op: 'isNull', a: ['ts.error'] },
+        { op: 'inArray', a: ['ts.error', TUNNEL_TARGET_CODES.filter((code) => code !== 'target_refused')] },
+      ] },
+    ] });
+    // The allowlist, the re-read and this write each have a system context.
+    expect(withSystemDbAccessContext).toHaveBeenCalledTimes(3);
+  });
+
+  it('writes nothing when the row says so already', async () => {
+    storedReason('target_refused');
+    sendCommandMock.mockResolvedValueOnce(refused);
+    await dispatch();
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for a part of a page, or once nobody waits for the page', async () => {
+    sendCommandMock.mockResolvedValue(refused);
+    await dispatch({ ...page, mainPage: false });
+    const gone = new AbortController();
+    gone.abort();
+    await dispatch({ ...page, signal: gone.signal });
+    storedReason('target_refused');
+    sendCommandMock.mockResolvedValue(answered);
+    await dispatch({ ...page, mainPage: false });
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['timeout waiting for agent command result', 504, 'agent_timeout'],
+    ['agent offline', 502, 'agent_offline'],
+    ['agent command result unavailable', 502, 'agent_error'],
+    ['boom', 502, 'agent_error'],
+  ])('"%s" is about the agent: %i, and nothing is stored', async (error, status, reason) => {
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error });
+    await expect(dispatch()).resolves.toMatchObject({ ok: false, status, reason });
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('an answer of any status clears a code, and only a code', async () => {
+    storedReason('target_timeout');
+    sendCommandMock.mockResolvedValue(answered);
+    await expect(dispatch()).resolves.toMatchObject({ ok: true });
+    expect(setMock.mock.calls).toEqual([[{ errorMessage: null }]]);
+    expect(written()).toEqual({ op: 'and', a: [
+      { op: 'eq', a: ['ts.id', TUNNEL_ID] },
+      { op: 'inArray', a: ['ts.status', [...CONNECTABLE_TUNNEL_STATUSES]] },
+      { op: 'inArray', a: ['ts.error', [...TUNNEL_TARGET_CODES]] },
+    ] });
+    setMock.mockClear();
+    for (const other of [null, 'something else']) {
+      storedReason(other);
+      await dispatch();
+    }
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('an untrusted certificate still ends the session, for any request', async () => {
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'tls_cert_untrusted' });
+    await expect(dispatch({ ...page, mainPage: false })).resolves.toMatchObject({ status: 502, reason: 'tls_cert_untrusted' });
+    expect(setMock.mock.calls).toEqual([[{ status: 'failed', errorMessage: 'tls_cert_untrusted', endedAt: expect.any(Date) }]]);
+  });
+
+  it('the person gets the answer also when it could not be stored', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    whereMock.mockImplementationOnce(() => { throw new Error('update tunnel_sessions … 192.168.1.50'); });
+    sendCommandMock.mockResolvedValueOnce(refused);
+    await expect(dispatch()).resolves.toMatchObject({ reason: 'target_refused' });
+    storedReason('target_refused');
+    whereMock.mockImplementationOnce(() => { throw new Error('update tunnel_sessions … 192.168.1.50'); });
+    sendCommandMock.mockResolvedValueOnce(answered);
+    await expect(dispatch()).resolves.toMatchObject({ ok: true });
+    expect(captureMock).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(quiet.mock.calls)).not.toContain('192.168.1.50');
+    quiet.mockRestore();
   });
 });

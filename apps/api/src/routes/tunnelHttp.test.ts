@@ -1861,3 +1861,60 @@ describe('path mode passes only the device response headers a browser uses for t
     expect(deviceCookies[0]).toMatch(/^bzdev_SESSIONID=s1; HttpOnly; Path=/);
   });
 });
+
+describe('a page the device did not answer', () => {
+  const RAW = 'Get "http://192.168.1.50:80/": context deadline exceeded';
+  const MESSAGE = 'The device did not answer the connection.';
+  const FRAME_RULES = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'";
+
+  it.each([
+    ['a frame', { 'sec-fetch-dest': 'iframe' }],
+    ['a browser that sends no Sec-Fetch-Dest', { accept: 'text/html,*/*;q=0.8' }],
+  ])('%s gets a static page under the path-mode frame rules, and the code is stored', async (_name, headers) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    capturedSessionUpdates = [];
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: RAW });
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie, ...headers } });
+    expect(res.status).toBe(504);
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const csp = res.headers.get('content-security-policy')!;
+    expect(csp).toContain("default-src 'none'");
+    expect(csp.endsWith(`; ${FRAME_RULES}`)).toBe(true);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    const html = await res.text();
+    expect(html).toContain(MESSAGE);
+    expect(html).not.toMatch(/<script|192\.168/);
+    expect(capturedSessionUpdates).toContainEqual({ errorMessage: 'target_timeout' });
+    expect(warn).toHaveBeenCalledWith(`[tunnel-http] dispatch failed tunnel=${TUNNEL_ID} reason=target_timeout`);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('192.168');
+    warn.mockRestore();
+  });
+
+  it('a part of a page keeps plain text, and nothing is stored', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    capturedSessionUpdates = [];
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: RAW });
+    const res = await app.request(`${TOKEN_BASE}/app.js`, { headers: { cookie, 'sec-fetch-dest': 'script' } });
+    expect(res.status).toBe(504);
+    expect(res.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(res.headers.get('content-security-policy')).toBe(FRAME_RULES);
+    expect(await res.text()).toBe(MESSAGE);
+    expect(capturedSessionUpdates.filter((u) => 'errorMessage' in u)).toEqual([]);
+    warn.mockRestore();
+  });
+
+  it('a device cannot choose the policy of its own page', async () => {
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    sendCommandMock.mockResolvedValueOnce(okAgentResult({ headers: {
+      'content-type': ['text/html'], 'content-security-policy': [`default-src 'none'; ${FRAME_RULES}`],
+    } }));
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie, 'sec-fetch-dest': 'iframe' } });
+    expect(res.headers.get('content-security-policy')).toBe(FRAME_RULES);
+  });
+});

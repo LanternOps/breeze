@@ -9,7 +9,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { randomUUID } from 'crypto';
 import { brotliDecompress, gunzip, inflate } from 'node:zlib';
 import { promisify } from 'node:util';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { tunnelSessions, devices } from '../db/schema';
 import { sendCommandToAgentAwaitResult } from '../services/agentCommandAwait';
@@ -24,7 +24,12 @@ import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { getSignKey, getVerifyKey, buildHeader } from '../services/jwt';
 import { authorizeRemoteSessionContinuation } from '../services/remoteWsAuthorization';
 import { PERMISSIONS } from '../services/permissions';
+import { captureException } from '../services/sentry';
 import type { TunnelCookieContext } from '../config/tunnelOrigin';
+import {
+  TUNNEL_TARGET_CODES, classifyTunnelFailure, isTunnelTargetCode, tunnelFailureReply,
+  type TunnelFailureCode, type TunnelTargetCode,
+} from './tunnelTargetFailure';
 
 export const HTTP_REQUEST_TIMEOUT_MS = 25_000;
 export const HTTP_TUNNEL_COOKIE_TTL_SECONDS = 300;
@@ -320,7 +325,36 @@ export interface UpstreamHttpResponse {
 export type TunnelDispatchOutcome =
   | { ok: true; upstream: UpstreamHttpResponse }
   | { ok: false; status: 409 | 502 | 504; message: string;
-      reason: 'agent_moved' | 'timeout' | 'tls_cert_untrusted' | 'agent_error' | 'malformed_response' | 'tunnel_closed' };
+      reason: TunnelFailureCode | 'agent_moved' | 'tls_cert_untrusted' | 'malformed_response' | 'tunnel_closed' };
+
+/**
+ * Keep what the device did to a main page on the session row, where the app
+ * page around it reads it; null: the device answered one. The session stays as
+ * it is, so the person can try again in it. Only over an empty value or
+ * another of these codes, and only while the row is connectable: how a session
+ * ended is never overwritten.
+ *
+ * A failure here is reported and goes no further: the person still gets the
+ * page, or the message, that the request itself had.
+ */
+async function noteMainPageOutcome(tunnelId: string, stored: string | null, code: TunnelTargetCode | null): Promise<void> {
+  if (code === null ? !isTunnelTargetCode(stored) : stored === code) return;
+  const replaceable = code === null
+    ? inArray(tunnelSessions.errorMessage, [...TUNNEL_TARGET_CODES])
+    : or(isNull(tunnelSessions.errorMessage), inArray(tunnelSessions.errorMessage, TUNNEL_TARGET_CODES.filter((c) => c !== code)));
+  try {
+    // System context for the reason given at `tls_cert_untrusted` below.
+    await withSystemDbAccessContext(async () => {
+      await db.update(tunnelSessions)
+        .set({ errorMessage: code })
+        .where(and(eq(tunnelSessions.id, tunnelId), inArray(tunnelSessions.status, [...CONNECTABLE_TUNNEL_STATUSES]), replaceable));
+    });
+  } catch (err) {
+    // The name only: a database error's message holds the statement.
+    console.error(`[tunnel-http] could not store ${code ?? 'the cleared state'} tunnel=${tunnelId}: ${err instanceof Error ? err.name : typeof err}`);
+    captureException(err);
+  }
+}
 
 /**
  * Allowlist lookup + http_request dispatch + error mapping. Callers MUST obtain
@@ -330,7 +364,13 @@ export type TunnelDispatchOutcome =
 export async function dispatchTunnelHttpRequest(
   tunnelId: string,
   session: ReachableTunnel,
-  request: { method: string; path: string; headers: Record<string, string[]>; bodyB64: string },
+  request: {
+    method: string; path: string; headers: Record<string, string[]>; bodyB64: string;
+    /** The request opens a page (`isMainPageRequest`): its outcome is kept on the session row. */
+    mainPage?: boolean;
+    /** Aborts when the browser leaves. A page nobody waits for any more says nothing about the next one. */
+    signal?: AbortSignal;
+  },
 ): Promise<TunnelDispatchOutcome> {
   // These routes have no request-scoped DB context. The session lookup
   // established trusted org/device/site values under a bounded system read;
@@ -385,9 +425,6 @@ export async function dispatchTunnelHttpRequest(
     const err = awaitResult.error ?? '';
     if (apiSlotsConfigured() && err === AGENT_MOVED_REASON) return AGENT_MOVED;
     if (err === TUNNEL_CLOSED_ERROR) return { ok: false, status: 502, message: 'Tunnel closed', reason: 'tunnel_closed' };
-    if (/timeout/i.test(err)) {
-      return { ok: false, status: 504, message: 'Upstream timeout', reason: 'timeout' };
-    }
     if (err === 'tls_cert_untrusted') {
       // Surface via the session row so ProxyTunnelPage's existing poll renders
       // the "recreate with self-signed allowed" banner. A cert failure on load
@@ -404,15 +441,22 @@ export async function dispatchTunnelHttpRequest(
       });
       return { ok: false, status: 502, message: 'Untrusted upstream certificate', reason: 'tls_cert_untrusted' };
     }
-    return { ok: false, status: 502, message: 'Bridge agent error', reason: 'agent_error' };
+    const code = classifyTunnelFailure(err);
+    if (request.mainPage && isTunnelTargetCode(code) && !request.signal?.aborted) {
+      await noteMainPageOutcome(tunnelId, current.session.errorMessage, code);
+    }
+    return { ok: false, ...tunnelFailureReply(code), reason: code };
   }
 
   // Parse the agent's structured HTTP response (carried in stdout).
+  let upstream: UpstreamHttpResponse;
   try {
-    return { ok: true, upstream: JSON.parse(awaitResult.stdout ?? '') as UpstreamHttpResponse };
+    upstream = JSON.parse(awaitResult.stdout ?? '') as UpstreamHttpResponse;
   } catch {
     return { ok: false, status: 502, message: 'Malformed upstream response', reason: 'malformed_response' };
   }
+  if (request.mainPage) await noteMainPageOutcome(tunnelId, current.session.errorMessage, null);
+  return { ok: true, upstream };
 }
 
 /**
