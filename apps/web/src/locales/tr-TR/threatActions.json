@@ -44,5 +44,6 @@
       "effect": "Orada dosyaları kimse açamaz ve bunlara ihtiyaç duyan programlar çalışmaz olur."
     },
     "leftOut": "Bu, seçili {{selected}} tehditten {{count}} tanesi içindir. Diğerleri dışarıda kalır."
-  }
+  },
+  "openVendor": "Sağlayıcıda aç"
 }

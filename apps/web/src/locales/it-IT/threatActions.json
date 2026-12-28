@@ -44,5 +44,6 @@
       "effect": "Lì nessuno può aprire i file, e i programmi che ne hanno bisogno smettono di funzionare."
     },
     "leftOut": "Riguarda {{count}} delle {{selected}} minacce selezionate. Le altre restano escluse."
-  }
+  },
+  "openVendor": "Apri dal fornitore"
 }

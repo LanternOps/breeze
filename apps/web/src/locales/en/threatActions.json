@@ -44,5 +44,6 @@
       "effect": "Nobody can open the files there, and programs that need them stop working."
     },
     "leftOut": "This is for {{count}} of the {{selected}} selected threats. The others are left out."
-  }
+  },
+  "openVendor": "Open in vendor"
 }
