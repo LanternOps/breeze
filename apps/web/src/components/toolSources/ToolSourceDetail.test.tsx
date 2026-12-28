@@ -23,10 +23,11 @@ const api = vi.hoisted(() => ({
   updateToolSource: vi.fn(),
 }));
 vi.mock('./api', () => api);
+const viewer = vi.hoisted(() => ({ user: { canManagePartnerWide: true, permissions: [] as Array<{ resource: string; action: string }> } }));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: { canManagePartnerWide: boolean } }) => unknown) =>
-    selector({ user: { canManagePartnerWide: true } }),
+  useAuthStore: (selector: (s: typeof viewer) => unknown) => selector(viewer),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: unknown[] }) => unknown) =>
@@ -74,6 +75,23 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('ToolSourceDetail', () => {
+  it.each([
+    ['may change every organization', true, null, true],
+    ['may not change a partner-wide source', false, null, false],
+    ['may change the source of an organization', false, 'org-1', true],
+  ])('offers to select tools to a person who %s: %s', async (_who, partnerWide, orgId, offered) => {
+    viewer.user = { canManagePartnerWide: partnerWide, permissions: [{ resource: 'tool_sources', action: 'write' }] };
+    api.getToolSource.mockResolvedValue(source({ orgId }));
+    api.listSourceTools.mockResolvedValue([{
+      id: 't-1', sourceId: 's-1', name: 'get', qualifiedName: 'hudu__get', description: '', annotations: {}, proposedTier: 1, tier: 1,
+      enabled: false, reviewNeeded: false, removedAt: null, lastError: null,
+    }]);
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-row-t-1');
+    expect(screen.queryByTestId('tool-row-t-1-select') !== null).toBe(offered);
+    viewer.user = { canManagePartnerWide: true, permissions: [] };
+  });
+
   it('warns without polling when re-discovery was not queued', async () => {
     api.discoverToolSource.mockResolvedValueOnce({ warning: 'discovery_not_queued' });
     render(<ToolSourceDetail sourceId="s-1" />);

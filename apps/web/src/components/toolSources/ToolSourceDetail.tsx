@@ -24,6 +24,7 @@ import { DiscoveredToolsTable } from './DiscoveredToolsTable';
 import { discoveryEnded } from './discoveryEnded';
 import { ToolSourceForm } from './ToolSourceForm';
 import { ToolTestDrawer } from './ToolTestDrawer';
+import { useMayChangeToolSource } from './useToolSourceActions';
 import { StatusChip, formatDiscoveredAt } from './statusChip';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
@@ -38,6 +39,7 @@ import { usePageItemName } from '../layout/usePageItemName';
 export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   const { t } = useTranslation('toolSources');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  const mayChange = useMayChangeToolSource();
   const [source, setSource] = useState<ToolSourceDto | null>(null);
   const [tools, setTools] = useState<ToolSourceToolDto[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -248,6 +250,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
           sourceId={sourceId}
           kind={source.kind}
           tools={tools}
+          canChange={mayChange(source)}
           onChanged={() => void load()}
           onTest={(tool) => setTesting(tool)}
         />
