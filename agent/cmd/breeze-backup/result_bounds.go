@@ -759,6 +759,7 @@ func reduceToScalars(stdout string, limit deliveryLimit) (string, bool) {
 			}
 		}
 	}
+	keepManifestFormat(kept, obj["metadata"])
 	// A pathological scalar (e.g. a megabyte-long snapshot id) would keep this
 	// tier over budget; bound every retained string.
 	//
@@ -782,6 +783,18 @@ func reduceToScalars(stdout string, limit deliveryLimit) (string, bool) {
 			strings.Join(containers, ", "), limit.describe())))
 	}
 	return encodeStdoutObject(kept, stdout), true
+}
+
+// keepManifestFormat puts back the one container the server cannot do without:
+// the marker that the snapshot's manifest is stored in parts. Without it the
+// server could hand the snapshot to a device that cannot read that format.
+func keepManifestFormat(kept map[string]json.RawMessage, metadata json.RawMessage) {
+	var m struct {
+		ManifestFormatVersion int `json:"manifestFormatVersion"`
+	}
+	if json.Unmarshal(metadata, &m) == nil && m.ManifestFormatVersion == 4 {
+		kept["metadata"] = json.RawMessage(`{"manifestFormatVersion":4}`)
+	}
 }
 
 // oversizeFailureResult replaces a result whose body cannot be summarised (a

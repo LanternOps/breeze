@@ -2,6 +2,7 @@ package backup
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -93,7 +94,28 @@ func TestAutoSliceDecline(t *testing.T) {
 			var j *BackupJob
 			var err error
 			if mode == "projected cap" {
-				j, err = m.runWithPass(t.Context(), nil, &streamRun{result: streamResult{limits: manifestLimits{capBytes: 1}}})
+				// Only the entries of a comparing part also name their root, so a
+				// limit between both estimates refuses the part alone.
+				files, err := m.collectBackupFiles()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var ordinary, part int64
+				for _, f := range files {
+					for _, seed := range []bool{false, true} {
+						n, err := projectedEntryBytes(path.Join(snapshotRootDir, brokeredIssuedID), f, seed)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if seed {
+							part += n
+						} else {
+							ordinary += n
+						}
+					}
+				}
+				limits := manifestLimits{capBytes: (ordinary + part) / 2 * 10 / 11, logicalSize: func(int64) int64 { return 1 }}
+				j, err = m.runWithPass(t.Context(), nil, &streamRun{result: streamResult{limits: limits}})
 			} else {
 				j, err = m.RunBackupContext(t.Context(), nil)
 			}
@@ -154,10 +176,17 @@ func TestAutoSliceDeclineClosedManifest(t *testing.T) {
 			t.Errorf("intermediate delivery: %+v %v", j.SeedDecline, err)
 		}
 	}}
-	run.result.limits.logicalSize = func(int64) int64 { measured++; p.remaining.Store(20); return (1 << 31) + 1 }
+	run.result.limits.logicalSize = func(int64) int64 {
+		measured++
+		p.remaining.Store(20)
+		if measured > 1 {
+			return 1 << 31 // the ordinary backup fits
+		}
+		return (1 << 31) + 1
+	}
 	j, err := m.runWithPass(t.Context(), nil, run)
 	got := autoManifest(t, s, j, err)
-	if delivered != 1 || measured != 1 || j.SeedDecline == nil || j.SeedResult.Fit || got.CoverageKind != "" || len(got.Files) != 3 || p.puts.Load() != 2 {
+	if delivered != 1 || measured != 2 || j.SeedDecline == nil || j.SeedResult.Fit || got.CoverageKind != "" || len(got.Files) != 3 || p.puts.Load() != 2 {
 		t.Fatalf("delivery %d measured %d puts %d result %+v", delivered, measured, p.puts.Load(), j.SeedResult)
 	}
 }

@@ -320,6 +320,8 @@ type Snapshot struct {
 	Coverage            *SeedCoverage `json:"coverage,omitempty"`
 
 	SeedExcludeFingerprint string `json:"seedExcludeFingerprint,omitempty"`
+
+	segmented bool // the stored manifest is a format 4 root
 }
 
 // SnapshotFile captures metadata for a backed up file.
@@ -766,6 +768,7 @@ type createSnapshotOptions struct {
 	layoutManifest        *layout.Manifest
 	junctions             []SnapshotJunction
 	onWarning             func(string)
+	limits                manifestLimits
 }
 
 // withRunWarning receives non-fatal run warnings raised mid-pass (the window
@@ -938,6 +941,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	}
 	stagingDir := options.uploadStagingDir
 	rec := newControlRecorder(journal)
+	rec.limits = options.limits
 	snapshot.PublishedObjects = rec.objects
 	if prevSnapshot != nil {
 		snapshot.FormatVersion = 2
@@ -1549,7 +1553,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				"filesUploaded", recovery.uploaded,
 				"error", pubErr.Error(),
 			)
-			return snapshot, errors.Join(detail, pubErr)
+			return failedPartialManifest(snapshot, detail, pubErr)
 		}
 		log.Warn("published a PARTIAL manifest for the aborted run; it restores the files that landed before the source snapshot went away",
 			"snapshotId", snapshot.ID,
@@ -1928,6 +1932,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			// snapshot isn't restorable, so there's nothing to keep going for.
 			return abortStopped()
 		}
+		if manifestLimitOf(err) != nil {
+			return nil, err
+		}
 		return snapshot, err
 	}
 
@@ -2035,6 +2042,7 @@ func readPublishedManifest(ctx context.Context, provider providers.BackupProvide
 	if err != nil {
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read resume manifest %s: %w", manifestKey, err)
 	}
+	snapshot.segmented = src.Format == "v4"
 	return &snapshot, root, nil
 }
 
@@ -2088,6 +2096,9 @@ func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvi
 			return PublishedObject{}, manifestErr
 		}
 		defer func() { _ = os.Remove(manifestPath) }()
+		if obj, segmented, err := publishWrittenManifest(ctx, provider, stagingDir, rec, snapshot, manifestPath); segmented || err != nil {
+			return obj, err
+		}
 	}
 
 	obj, err := publishControlObject(ctx, provider, stagingDir, rec, AttestationRoleManifest, snapshot.ID, manifestPath, prepared...)
@@ -3123,7 +3134,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			}
 		}()
 	}
-	finish := func() error {
+	segmented := false
+	finish := func() (err error) {
 		snapshot.UploadFailures = errs
 		if ordinary {
 			snapshot.SecurityDescriptors = sdTbl.encoded()
@@ -3141,10 +3153,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		if err := manifest.Close(); err != nil {
 			return err
 		}
-		if !ordinary {
-			if err := result.limits.check(int64(manifest.written)); err != nil {
-				return err
-			}
+		if segmented, err = result.limits.choose(provider, int64(manifest.written)); err != nil {
+			return err
 		}
 		if err := checkManifestPath(filepath.Join(workspace.path, "manifest"), manifest.identity); err != nil {
 			return err
@@ -3170,6 +3180,12 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		expected := providers.UploadDigest{SHA256: hex.EncodeToString(written.Sum(nil)), Size: int64(manifest.written)}
 		// Only the probe is used by the private temp copy.
 		staging := fileSpool{free: sortSpace(workspace.free)}
+		if segmented {
+			// Cut the pinned spool itself. A second whole copy is not needed.
+			_, err := segmentPublisher{provider: provider, stagingDir: stagingDir, rec: rec, free: staging.free, limits: result.limits,
+				beforeRoot: func() { result.publishing = true }}.publish(ctx, snapshot, result.reader, expected, sink.count)
+			return err
+		}
 		return staging.withManifestUpload(ctx, result.reader, expected, func(upload *manifestUpload) error {
 			result.publishing = true
 			_, err := publishSnapshotManifest(ctx, provider, stagingDir, rec, snapshot, upload)

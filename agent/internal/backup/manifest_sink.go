@@ -211,6 +211,7 @@ func (r *streamRun) adopt(ctx context.Context, src *manifestsource.ManifestSourc
 	if sink.length > int64(budget) {
 		r.spill()
 	}
+	snap.segmented = src.Format == "v4"
 	index := manifestIndex{reader: r.result.reader, offset: sink.offset, length: sink.length, count: sink.count}
 	if snap.Files == nil && sink.count == 0 {
 		index.reader = strings.NewReader("null")

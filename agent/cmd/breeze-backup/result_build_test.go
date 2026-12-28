@@ -182,7 +182,7 @@ func TestRunResultPartial(t *testing.T) {
 func TestRunResultSpilled(t *testing.T) {
 	const note = "snapshot file index not sent with the result (200000 entries): the result exceeded the in-memory file list bound; the server reads it from the snapshot manifest"
 	pattern := regexp.MustCompile(`snapshot file index (?:omitted|not sent with the result) \((\d{1,15}) entries\): the result exceeded the [^;,]{0,128}(?:, so per-file restore browsing is unavailable for this snapshot|; the server reads it from the snapshot manifest)`)
-	for _, tier := range []int{2, 3, 4} {
+	for _, tier := range []int{1, 2, 3, 4} {
 		t.Run(fmt.Sprint(tier), func(t *testing.T) {
 			snap := &backup.Snapshot{ID: "snap"}
 			if tier == 3 {
@@ -202,11 +202,8 @@ func TestRunResultSpilled(t *testing.T) {
 			if err := json.Unmarshal([]byte(b.result.Stdout), &body); err != nil {
 				t.Fatal(err)
 			}
-			// Spilled results have no metadata today. W08b2 owes contracts rule
-			// 4.1a: metadata.manifestFormatVersion must survive tiers 1–3,
-			// so reduceToScalars will have to retain the marker.
 			if body.Metadata != nil {
-				t.Error("unexpected metadata in spilled result")
+				t.Error("unexpected metadata without a segmented manifest")
 			}
 			if _, exists := body.Snapshot["files"]; exists || pattern.FindString(body.Warning) != note || !strings.Contains(body.Warning, " || bounded: "+note) {
 				t.Error("unexpected files key or missing spill note")
@@ -215,6 +212,54 @@ func TestRunResultSpilled(t *testing.T) {
 				t.Errorf("wrong tier: %s", b.notes)
 			}
 		})
+	}
+}
+
+// The server must learn from every result that reports a snapshot that its
+// manifest is stored in parts, however far the result had to shrink.
+func TestRunResultKeepsManifestFormat(t *testing.T) {
+	const marker = `{"manifestFormatVersion":4}`
+	long := strings.Repeat("x", serverResultBudget)
+	for name, tc := range map[string]struct {
+		job   backup.BackupJob
+		index resultFileIndex
+		note  string
+	}{
+		"fits":                {index: memoryResultIndex{size: 2}},
+		"files omitted":       {index: summaryIndex{false}, note: "entries"},
+		"spilled":             {index: summaryIndex{true}},
+		"bulk fields omitted": {job: backup.BackupJob{VSSMetadata: &vss.VSSMetadata{Warnings: []string{long}}}, index: summaryIndex{true}, note: "vssMetadata"},
+		"scalars only":        {job: backup.BackupJob{Snapshot: &backup.Snapshot{Junctions: []backup.SnapshotJunction{{SourcePath: long}}}}, index: summaryIndex{true}, note: "summary scalars"},
+	} {
+		for _, seed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/seed=%t", name, seed), func(t *testing.T) {
+				job := tc.job
+				if job.Snapshot == nil {
+					job.Snapshot = &backup.Snapshot{}
+				}
+				job.Snapshot.ID = "snap"
+				job.Metadata = map[string]any{"manifestFormatVersion": 4}
+				if seed {
+					job.SeedResult = &backup.SeedResult{Fit: true, Block: &backup.SeedBlock{AutoSlice: true}}
+				}
+				b := (runBuilder{}).buildBackupRunResult(&job, nil, tc.index)
+				var body struct {
+					Metadata json.RawMessage
+					Snapshot struct{ ID string }
+				}
+				if err := json.Unmarshal([]byte(b.result.Stdout), &body); err != nil {
+					t.Fatal(err)
+				}
+				if string(body.Metadata) != marker || body.Snapshot.ID != "snap" || !strings.Contains(b.notes, tc.note) || (tc.note == "") != (b.notes == "") {
+					t.Fatalf("marker %s, snapshot %q, notes %s", body.Metadata, body.Snapshot.ID, b.notes)
+				}
+			})
+		}
+	}
+	// Tier 3 restores the marker only, never other containers under that key.
+	out, ok := reduceToScalars(`{"metadata":{"manifestFormatVersion":3,"other":"x"},"snapshot":{"id":"s"}}`, limitServerResult)
+	if !ok || strings.Contains(out, `"metadata":`) {
+		t.Fatal(out)
 	}
 }
 

@@ -41,40 +41,64 @@ type vector struct {
 
 func vectorHash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
+// segmentVector stores doc with the production writer. alter then damages the
+// parts and rebuilds the root around them, so only the damage is wrong.
 func segmentVector(t *testing.T, name, doc string, entries, cut int, alter func([]byte) []byte) vector {
 	t.Helper()
 	raw := []byte(doc)
 	v := vector{Name: name, Logical: raw, Parts: []vectorPart{}, Expect: map[string]any{"ok": true, "entries": float64(entries), "decodedSha256": vectorHash(raw)}}
-	if cut == 0 {
-		cut = 32 << 20
-	} else {
+	if cut != 0 {
 		v.Limits = map[string]int64{"partDecodedBytes": int64(cut)}
 	}
-	var parts []string
-	for i, start := 0, 0; start < len(raw); i, start = i+1, start+cut {
-		chunk := raw[start:min(start+cut, len(raw))]
-		var buf bytes.Buffer
-		gz, err := gzip.NewWriterLevel(&buf, 6)
-		if err != nil {
-			t.Fatal(err)
-		}
-		gz.Header = gzip.Header{}
-		if _, err := gz.Write(chunk); err != nil {
-			t.Fatal(err)
-		}
-		if err := gz.Close(); err != nil {
-			t.Fatal(err)
-		}
-		stored := buf.Bytes()
+	var head struct{ ID string }
+	if err := json.Unmarshal(raw, &head); err != nil {
+		t.Fatal(err)
+	}
+	store := publishSegmented(t, head.ID, raw, entries, int64(cut))
+	v.Root = store["snapshots/"+head.ID+"/manifest.json"]
+	var root manifestRoot
+	if err := json.Unmarshal(v.Root, &root); err != nil {
+		t.Fatal(err)
+	}
+	for i := range root.Files.Parts {
+		p := &root.Files.Parts[i]
+		stored := store[p.key(head.ID)]
 		if alter != nil {
 			stored = alter(stored)
+			p.Bytes, p.SHA256 = int64(len(stored)), vectorHash(stored)
 		}
-		sum := vectorHash(stored)
-		v.Parts = append(v.Parts, vectorPart{fmt.Sprintf("snapshots/s1/manifest-parts/%06d-%s.bin", i, sum), stored})
-		parts = append(parts, fmt.Sprintf(`{"ordinal":%d,"bytes":%d,"decodedBytes":%d,"sha256":"%s"}`, i, len(stored), len(chunk), sum))
+		v.Parts = append(v.Parts, vectorPart{p.key(head.ID), stored})
 	}
-	v.Root = fmt.Appendf(nil, "{\"id\":\"s1\",\"formatVersion\":4,\"files\":{\"encoding\":\"gzip-snapshot-json-v1\",\"entries\":%d,\"decodedBytes\":%d,\"decodedSha256\":\"%s\",\"parts\":[%s]}}\n", entries, len(raw), vectorHash(raw), strings.Join(parts, ","))
+	if alter != nil {
+		var err error
+		if v.Root, err = root.encode(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return v
+}
+
+func publishSegmented(t *testing.T, id string, raw []byte, entries int, cut int64) vectorStore {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), "manifest")
+	if err := os.WriteFile(name, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, f)
+	store := vectorStore{}
+	snapshot := &Snapshot{ID: id}
+	obj, err := segmentPublisher{provider: store, limits: manifestLimits{partBytes: cut}}.publish(t.Context(), snapshot, f, digestBytes(raw), entries)
+	if err != nil || !snapshot.segmented {
+		t.Fatal(err)
+	}
+	if root := digestBytes(store[obj.Key]); obj.Role != AttestationRoleManifest || obj.SHA256 != root.SHA256 || obj.Size != root.Size {
+		t.Fatalf("recorded %+v", obj)
+	}
+	return store
 }
 
 func makeVectors(t *testing.T) []vector {
@@ -352,11 +376,11 @@ func (v vector) store() vectorStore {
 	return s
 }
 
-func TestSingleManifestGolden(t *testing.T) { checkManifestReaders(t, false) }
+func TestSingleManifestGolden(t *testing.T) { checkManifestReaders(t, committedVectors(t), false) }
 
-func checkManifestReaders(t *testing.T, segmented bool) {
+func checkManifestReaders(t *testing.T, vectors []vector, segmented bool) {
 	t.Helper()
-	for _, v := range committedVectors(t) {
+	for _, v := range vectors {
 		if v.Name != "duplicate" && v.Name != "one" {
 			continue
 		}
@@ -390,7 +414,11 @@ func checkManifestReaders(t *testing.T, segmented bool) {
 				t.Fatalf("list %+v %v", list, err)
 			}
 			resume, digest, err := fetchPublishedManifestWithDigest(t.Context(), store, "snapshots/s1")
-			if err != nil || !reflect.DeepEqual(resume, &want) || digest != root {
+			if err != nil || resume.segmented != segmented {
+				t.Fatal("wrong recorded format", err)
+			}
+			resume.segmented = false
+			if !reflect.DeepEqual(resume, &want) || digest != root {
 				t.Fatalf("resume %+v %v %v", resume, digest, err)
 			}
 			report, err := VerifyIntegrity(store, "s1")
@@ -473,7 +501,11 @@ func TestManifestV4Vectors(t *testing.T) {
 	}
 }
 
-func TestSegmentedReaders(t *testing.T) { checkManifestReaders(t, true) }
+func TestSegmentedReaders(t *testing.T) { checkManifestReaders(t, committedVectors(t), true) }
+
+// Every reader sees the same entries in a manifest the writer cut as in its
+// single-object twin.
+func TestWrittenManifestReaders(t *testing.T) { checkManifestReaders(t, makeVectors(t), true) }
 
 func TestMissingSegmentFailsClosed(t *testing.T) {
 	v := committedVector(t, "one")

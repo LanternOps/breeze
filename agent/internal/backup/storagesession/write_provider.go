@@ -1624,6 +1624,12 @@ func (p *WriteProvider) DigestStorageIdentity() string {
 // earlier helper's signed upload.
 func (p *WriteProvider) CanHead() bool { return hasCapability(p.desc.Capabilities, "head") }
 
+// CanWriteManifestSegments reports whether the server accepts a manifest
+// stored in parts. A session without it stays valid for smaller backups.
+func (p *WriteProvider) CanWriteManifestSegments() bool {
+	return hasCapability(p.desc.Capabilities, CapabilityManifestSegments)
+}
+
 // DigestCapable describes the broker only. EnableDigests is a separate,
 // explicit step after the destination has proved each kind of upload.
 func (p *WriteProvider) DigestCapable() bool {

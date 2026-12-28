@@ -21,6 +21,11 @@ import (
 // private staging tree and the server's promoted base survive a restart.
 type seriesServer struct {
 	limits                    manifestLimits
+	segments                  bool // the session offers manifest_segments_v1
+	plain                     bool // no seed block, whatever the mode
+	losePart                  int  // lose the acknowledgement of this manifest part
+	onPart                    func(context.Context, int) error
+	ctx                       context.Context // nil uses the test's
 	seedNow                   func() time.Time
 	mountStat, nameStat       func(string) (os.FileInfo, error)
 	readDir                   func(*os.File, int) ([]os.DirEntry, error)
@@ -42,6 +47,7 @@ type seriesServer struct {
 	promoted                  map[int]string
 	baseCount                 int64
 	writes                    map[string]int
+	partWrites                map[string]int
 }
 
 func newSeriesServer(t *testing.T, n int) *seriesServer {
@@ -54,7 +60,7 @@ func newSeriesServer(t *testing.T, n int) *seriesServer {
 	id := "0b7f3c2e-5a1d-4c8e-9f60-000000000001"
 	return &seriesServer{
 		root: root, stage: privateStreamStage(t, t.TempDir()), store: newMockProvider(),
-		promoted: map[int]string{}, writes: map[string]int{},
+		promoted: map[int]string{}, writes: map[string]int{}, partWrites: map[string]int{},
 		next: SeedBlock{ProtocolVersion: 1, SeriesID: &id, Ordinal: 1, SliceKind: "seed",
 			LayoutFingerprint: "layout", FilterFingerprint: "filter",
 			SliceMaxSeconds: 3600, StopPublishSeconds: 900, LowWaterFraction: 0.1, ReserveSeconds: 7200},
@@ -71,6 +77,8 @@ type seriesWriter struct {
 	timed        bool
 	deadline     bool
 	pace         time.Duration
+	part         func(context.Context, int) error
+	parts        int
 }
 
 type seriesReceiptKey struct{}
@@ -87,6 +95,14 @@ func (p *seriesWriter) CheckDigests(_ context.Context, keys []string, expected f
 		matches[k] = ok && int64(len(data)) == size && tier == "A" && digestBytes(data).SHA256 == hash
 	}
 	return matches, nil
+}
+
+// Only manifest parts may be read back whole. Files are proved by HEAD.
+func (p *seriesWriter) StoredObjectDigest(ctx context.Context, key string) (providers.UploadDigest, error) {
+	if strings.Contains(key, "/manifest-parts/") {
+		return p.fakeIssuer.StoredObjectDigest(ctx, key)
+	}
+	return p.checkpointSession.StoredObjectDigest(ctx, key)
 }
 
 func (p *seriesWriter) TimeUntilDeadline() time.Duration { return time.Until(p.until) }
@@ -126,6 +142,12 @@ func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) 
 	if fn, ok := ctx.Value(seriesReceiptKey{}).(func(string, string)); ok && err == nil {
 		fn("A", d.SHA256)
 	}
+	if err == nil && strings.Contains(key, "/manifest-parts/") && p.part != nil {
+		p.parts++
+		if err := p.part(ctx, p.parts); err != nil {
+			return providers.UploadDigest{}, err
+		}
+	}
 	if err == nil && p.capture != nil && path.Base(key) == snapshotManifestKey {
 		if err := p.capture(); err != nil {
 			return d, err
@@ -147,11 +169,23 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	s.attempts++
 	id := fmt.Sprintf("snapshot-20261128T101500Z-%024x", s.attempts)
 	issuer := newFakeIssuer(id)
-	issuer.backing = s.store
+	issuer.backing, issuer.segments = s.store, s.segments
 	p := &seriesWriter{checkpointSession: &checkpointSession{digestIssuer: &digestIssuer{fakeIssuer: issuer, t: t, identity: "series-store", single: "A"}}, until: time.Now().Add(24 * time.Hour)}
 	p.remaining.Store(limit)
+	p.part = s.onPart
+	if s.losePart > 0 {
+		p.part = func(_ context.Context, n int) error {
+			if n == s.losePart {
+				return errTestSessionGone
+			}
+			return nil
+		}
+	}
 	b := s.next
 	ctx := t.Context()
+	if s.ctx != nil {
+		ctx = s.ctx
+	}
 	switch mode {
 	case "deadline":
 		p.deadline = true
@@ -232,7 +266,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att
 	m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: &b}
-	if mode == "ordinary" {
+	if mode == "ordinary" || s.plain {
 		m.config.Seed.Block = nil
 	}
 	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
@@ -246,6 +280,9 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 		}
 		if path.Base(key) == snapshotManifestKey {
 			s.writes[key]++
+		}
+		if strings.Contains(key, "/manifest-parts/") {
+			s.partWrites[key]++
 		}
 	}
 	return job, err
@@ -287,7 +324,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	assertObjectsMatchStorage(t, s.store, statement)
 	att := attestationOfStored(t, s.store, id)
 	var wire Snapshot
-	if err := json.Unmarshal(s.store.files[att.ManifestKey], &wire); err != nil {
+	if err := json.Unmarshal(storedLogical(t, s.store, id), &wire); err != nil {
 		t.Fatal(err)
 	}
 	if len(wire.Files) == 0 || wire.BaseSnapshotID != s.base || wire.ID != id || wire.CoverageKind != kind || wire.Coverage == nil ||
@@ -373,7 +410,7 @@ func (s *seriesServer) once(t *testing.T, n int) {
 			continue
 		}
 		var snapshot Snapshot
-		if err := json.Unmarshal(s.store.files[k], &snapshot); err != nil || snapshot.Coverage == nil {
+		if err := json.Unmarshal(storedLogical(t, s.store, path.Base(path.Dir(k))), &snapshot); err != nil || snapshot.Coverage == nil {
 			t.Fatalf("missing checkpoint %s: %v", k, err)
 		}
 		ordinal := snapshot.Coverage.Ordinal

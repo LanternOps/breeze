@@ -955,3 +955,15 @@ func TestWriterWaitDeadline(t *testing.T) {
 		}
 	})
 }
+
+func TestManifestSegmentsCapabilityIsOptional(t *testing.T) {
+	for _, offered := range []bool{false, true} {
+		p := &WriteProvider{sessionControl: &sessionControl{desc: &Descriptor{Capabilities: []string{"resolve_batch", "put"}}}}
+		if offered {
+			p.desc.Capabilities = append(p.desc.Capabilities, "manifest_segments_v1")
+		}
+		if p.CanWriteManifestSegments() != offered {
+			t.Fatal(offered)
+		}
+	}
+}
