@@ -14,6 +14,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import C2CDashboard from './C2CDashboard';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { answer, CONFIG, CONNECTION, deferred, findCell, item, itemParams, JOB, openTab } from './c2cTestApi';
@@ -334,5 +335,42 @@ describe('Cloud Backup: typed text is not lost without a question', () => {
     expect((screen.getByLabelText('Client Secret') as HTMLInputElement).value).toBe('pw');
     fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     expect(wizard()).toBeNull();
+  });
+
+  it('keeps a new wizard open when the save of one that was left with Back ends', async () => {
+    const save = deferred<Response>();
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, options) => (options?.method === 'POST' ? save.promise : read(input, options)));
+    render(<C2CDashboard />);
+    await findCell('Head office mail');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Connection' }));
+    fireEvent.click(screen.getByRole('button', { name: /Google/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(screen.getByLabelText('Display Name'), { target: { value: 'Files' } });
+    fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: 'id' } });
+    fireEvent.change(screen.getByLabelText('Client Secret'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Connection' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(true));
+    await goTo('#jobs');
+    await act(async () => void fireEvent.click(screen.getByTestId('settings-discard-confirm')));
+    await screen.findByTestId('c2c-jobs-list');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Connection' }));
+    await act(async () => save.resolve(answer({ id: 'conn-9' }, 201)));
+    expect(screen.getByRole('dialog', { name: 'Add Cloud Connection' })).toBeTruthy();
+  });
+
+  it('asks before a switch of the organization drops the form, only when something was entered', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const form = await openForm();
+    expect(confirmLeave()).toBe(true);
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Files' } });
+    expect(confirmLeave()).toBe(false);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Files');
+    ask.mockRestore();
   });
 });
