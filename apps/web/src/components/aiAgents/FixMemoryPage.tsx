@@ -5,7 +5,10 @@ import { BookCheck } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
-import { useHashTab } from '@/lib/useHashState';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
+import { useListUrlState } from '@/lib/useListUrlState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { formatPercent } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -15,12 +18,20 @@ import { EntityLink } from '../shared/EntityLink';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { NoMatchState } from '../shared/states/NoMatchState';
+import { formatOsLabel } from '../devices/formatOsLabel';
+import { OrgNameLink } from './OrgNameLink';
 
 const TABS = ['fixes', 'steps'] as const;
 const TAB_PREFIX = 'fix-memory-tab-';
 const PAGE_SIZE = 50;
-const CONDITION_DEBOUNCE_MS = 300;
-const FILTER_ALL = '';
+// Hash keys of the filters, with the values the route takes.
+const FILTERS = {
+  osType: ['windows', 'macos', 'linux'],
+  status: ['active', 'demoted', 'retired'],
+  scope: ['all_clients', 'this_client'],
+} as const;
 
 type FixStatus = 'active' | 'demoted' | 'retired';
 type FixScope = 'all_clients' | 'this_client';
@@ -54,7 +65,19 @@ interface ReviewedSteps {
   reviewedAt: string;
 }
 
+type Tab = (typeof TABS)[number];
 type RetireTarget = { kind: 'fix' | 'steps'; id: string };
+
+/** `hash` with another tab in front; the filters behind it stay. The first tab needs no name. */
+function hashForTab(hash: string, tab: Tab): string {
+  const { tab: current } = parseHashGrammar(hash, TABS);
+  const kept = writeHashKeys(hash, {}, TABS).replace(/^#/, '').split('&').slice(current ? 1 : 0).filter(Boolean);
+  const next = [...(tab === 'fixes' ? [] : [tab]), ...kept].join('&');
+  return next ? `#${next}` : '';
+}
+
+/** A select's value, or undefined for its "any" entry. */
+const pick = <T extends string>(values: readonly T[], value: string): T | undefined => values.find((v) => v === value);
 
 const selectClass = 'h-9 rounded-md border bg-background px-2 text-sm';
 const thClass = 'px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
@@ -72,14 +95,18 @@ export default function FixMemoryPage() {
   const { t } = useTranslation('common');
   const stableT = useStableT(t);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
-  const [tab, setTab] = useHashTab(TABS, 'fixes');
+  const [tab, setTab] = useHashState<Tab>('fixes', (hash) => (parseHashGrammar(hash, TABS).tab as Tab | null) ?? undefined);
+  const selectTab = (next: Tab) => {
+    replaceUrl(window.location.pathname + window.location.search + hashForTab(window.location.hash, next));
+    setTab(next);
+  };
 
-  // Filters are transient component state (not URL state).
-  const [osType, setOsType] = useState(FILTER_ALL);
-  const [status, setStatus] = useState(FILTER_ALL);
-  const [scope, setScope] = useState(FILTER_ALL);
-  const [conditionInput, setConditionInput] = useState('');
-  const [condition, setCondition] = useState('');
+  // Every loaded row is on the page, so there is no page number to start over for another organization.
+  const view = useListUrlState({ tabs: TABS, filters: FILTERS, scope: null });
+  const { ready } = view;
+  const { osType, status, scope } = view.filters;
+  const condition = view.search.trim();
+  const filtered = Boolean(osType || status || scope || condition);
 
   const [rows, setRows] = useState<FixMemoryRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -96,11 +123,6 @@ export default function FixMemoryPage() {
 
   const [retireTarget, setRetireTarget] = useState<RetireTarget | null>(null);
   const [retiring, setRetiring] = useState(false);
-
-  useEffect(() => {
-    const handle = setTimeout(() => setCondition(conditionInput.trim()), CONDITION_DEBOUNCE_MS);
-    return () => clearTimeout(handle);
-  }, [conditionInput]);
 
   const buildQuery = useCallback((offset: number) => {
     const params = new URLSearchParams();
@@ -137,9 +159,9 @@ export default function FixMemoryPage() {
   }, [buildQuery]);
 
   useEffect(() => {
-    if (tab !== 'fixes') return;
+    if (!ready || tab !== 'fixes') return;
     void fetchPage(0);
-  }, [tab, fetchPage, reloadKey]);
+  }, [ready, tab, fetchPage, reloadKey]);
 
   useEffect(() => {
     if (tab !== 'steps') return;
@@ -224,7 +246,7 @@ export default function FixMemoryPage() {
       <OverflowTabs
         tabs={tabs}
         activeTab={tab}
-        onTabChange={(id) => setTab(id as (typeof TABS)[number])}
+        onTabChange={(id) => selectTab(id as Tab)}
         ariaLabel={t('fixMemoryPage.title')}
         testIdPrefix={TAB_PREFIX}
       />
@@ -232,32 +254,26 @@ export default function FixMemoryPage() {
       {tab === 'fixes' && (
         <div role="tabpanel" id={overflowPanelId('fixes', TAB_PREFIX)} aria-labelledby={overflowTabId('fixes', TAB_PREFIX)} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label={t('fixMemoryPage.filters.os')} data-testid="fix-memory-filter-os" className={selectClass} value={osType} onChange={(e) => setOsType(e.target.value)}>
+            <select aria-label={t('fixMemoryPage.filters.os')} data-testid="fix-memory-filter-os" className={selectClass} value={osType ?? ''} onChange={(e) => view.setFilter('osType', pick(FILTERS.osType, e.target.value))}>
               <option value="">{t('fixMemoryPage.filters.anyOs')}</option>
               <option value="windows">Windows</option>
               <option value="macos">macOS</option>
               <option value="linux">Linux</option>
             </select>
-            <select aria-label={t('fixMemoryPage.filters.status')} data-testid="fix-memory-filter-status" className={selectClass} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select aria-label={t('fixMemoryPage.filters.status')} data-testid="fix-memory-filter-status" className={selectClass} value={status ?? ''} onChange={(e) => view.setFilter('status', pick(FILTERS.status, e.target.value))}>
               <option value="">{t('fixMemoryPage.filters.anyStatus')}</option>
               <option value="active">{t('fixMemoryPage.status.active')}</option>
               <option value="demoted">{t('fixMemoryPage.status.demoted')}</option>
               <option value="retired">{t('fixMemoryPage.status.retired')}</option>
             </select>
-            <select aria-label={t('fixMemoryPage.filters.scope')} data-testid="fix-memory-filter-scope" className={selectClass} value={scope} onChange={(e) => setScope(e.target.value)}>
+            <select aria-label={t('fixMemoryPage.filters.scope')} data-testid="fix-memory-filter-scope" className={selectClass} value={scope ?? ''} onChange={(e) => view.setFilter('scope', pick(FILTERS.scope, e.target.value))}>
               <option value="">{t('fixMemoryPage.filters.anyScope')}</option>
               <option value="all_clients">{t('fixMemoryPage.scope.everyClient')}</option>
               <option value="this_client">{t('fixMemoryPage.scope.oneClient')}</option>
             </select>
-            <input
-              type="search"
-              data-testid="fix-memory-filter-condition"
-              aria-label={t('fixMemoryPage.filters.condition')}
-              placeholder={t('fixMemoryPage.filters.condition')}
-              className="h-9 min-w-[14rem] rounded-md border bg-background px-3 text-sm"
-              value={conditionInput}
-              onChange={(e) => setConditionInput(e.target.value)}
-            />
+            <div className="flex h-9 min-w-[14rem] items-center rounded-md border bg-background px-3">
+              <SearchBox value={view.search} onChange={view.setSearch} scope={t('fixMemoryPage.filters.condition')} testId="fix-memory-filter-condition" />
+            </div>
           </div>
 
           {loadError ? (
@@ -265,6 +281,8 @@ export default function FixMemoryPage() {
               <span>{t('fixMemoryPage.errors.loadFailed')}</span>
               {retryButton('fix-memory-retry')}
             </div>
+          ) : rows.length === 0 && !loading && filtered ? (
+            <NoMatchState size="sm" object={t('stateParts.objects.fixes')} onClearFilters={view.clear} testId="fix-memory-no-match" />
           ) : rows.length === 0 && !loading ? (
             <EmptyState size="sm" headingLevel={2} testId="fix-memory-empty" icon={<BookCheck className="h-5 w-5" />} title={t('fixMemoryPage.empty')} />
           ) : (
@@ -291,8 +309,11 @@ export default function FixMemoryPage() {
                         <td className="px-3 py-2 font-medium">{r.scriptId ? <EntityLink kind="script" id={r.scriptId} name={r.label} /> : r.label}</td>
                         <td className="px-3 py-2 tabular-nums">{`${r.verified}/${r.attempts}`}</td>
                         <td className="px-3 py-2 tabular-nums">{formatPercent(r.successRate, { maximumFractionDigits: 0 })}</td>
-                        <td className="px-3 py-2">{scopeLabel(r.scope)}</td>
-                        <td className="px-3 py-2 capitalize">{r.osType ?? '—'}</td>
+                        <td className="px-3 py-2">
+                          {scopeLabel(r.scope)}
+                          {r.scope === 'this_client' && r.orgId && <div className="text-xs"><OrgNameLink orgId={r.orgId} hideUnknown /></div>}
+                        </td>
+                        <td className="px-3 py-2">{r.osType ? formatOsLabel(r.osType, null) : '—'}</td>
                         <td className="px-3 py-2 font-mono text-xs">{r.condition ?? t('fixMemoryPage.signature', { prefix: r.signatureKeyPrefix })}</td>
                         <td className="px-3 py-2">{fmtDate(r.lastVerifiedAt)}</td>
                         <td className="px-3 py-2">
@@ -353,7 +374,7 @@ export default function FixMemoryPage() {
                     <div>
                       <p className="font-medium">{s.title}</p>
                       <p className="text-xs text-muted-foreground">
-                        {[s.osType, fmtDate(s.reviewedAt)].filter(Boolean).join(' · ')}
+                        {[s.osType && formatOsLabel(s.osType, null), fmtDate(s.reviewedAt)].filter(Boolean).join(' · ')}
                       </p>
                     </div>
                     {canManagePartnerWide && (

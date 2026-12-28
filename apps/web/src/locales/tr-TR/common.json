@@ -3559,6 +3559,7 @@
       "backupJobs": "yedekleme işleri",
       "monitors": "monitörler",
       "flows": "akışlar",
+      "fixes": "düzeltmeler",
       "applications": "uygulamalar",
       "alerts": "uyarılar",
       "deviceGroups": "cihaz grupları"

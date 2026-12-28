@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FixMemoryPage from './FixMemoryPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 
 const authState = vi.hoisted(() => ({ canManagePartnerWide: true as boolean | undefined }));
 vi.mock('../../stores/auth', () => ({
@@ -148,5 +149,63 @@ describe('FixMemoryPage', () => {
     const panel = screen.getByRole('tabpanel');
     expect(panel).toHaveAttribute('aria-labelledby', 'fix-memory-tab-steps');
     expect(screen.getByTestId('fix-memory-tab-steps')).toHaveAttribute('aria-controls', panel.id);
+  });
+
+  it('keeps the filters and the search in the address, also behind the other tab', async () => {
+    f.mockResolvedValue(json({ data: [row], total: 1 }));
+    render(<FixMemoryPage />);
+    await screen.findByTestId('fix-memory-row-m-1');
+    fireEvent.change(screen.getByTestId('fix-memory-filter-status'), { target: { value: 'demoted' } });
+    fireEvent.change(screen.getByTestId('fix-memory-filter-condition'), { target: { value: 'disk' } });
+    await waitFor(() => expect(window.location.hash).toBe('#q=disk&status=demoted'));
+    fireEvent.click(screen.getByTestId('fix-memory-tab-steps'));
+    expect(window.location.hash).toBe('#steps&q=disk&status=demoted');
+    fireEvent.click(screen.getByTestId('fix-memory-tab-fixes'));
+    expect(window.location.hash).toBe('#q=disk&status=demoted');
+    expect(screen.getByTestId('fix-memory-filter-status')).toHaveValue('demoted');
+  });
+
+  it('a shared link opens with its filters, and never asks for the unfiltered list first', async () => {
+    window.location.hash = '#osType=linux&scope=this_client&q=disk';
+    f.mockResolvedValue(json({ data: [orgRow], total: 1 }));
+    render(<FixMemoryPage />);
+    await screen.findByTestId('fix-memory-row-m-2');
+    expect(screen.getByTestId('fix-memory-filter-os')).toHaveValue('linux');
+    expect(screen.getByTestId('fix-memory-filter-scope')).toHaveValue('this_client');
+    expect(screen.getByTestId('fix-memory-filter-condition')).toHaveValue('disk');
+    expect(f.mock.calls.map(([url]) => String(url))).toEqual([
+      '/fix-memory?osType=linux&scope=this_client&condition=disk&limit=50&offset=0',
+    ]);
+  });
+
+  it('says that nothing matches the filters, not that no fix is remembered, and clears them', async () => {
+    window.location.hash = '#status=demoted';
+    f.mockImplementation(async (url) => (String(url).includes('status=') ? json({ data: [], total: 0 }) : json({ data: [row], total: 1 })));
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-memory-no-match')).toHaveTextContent('No fixes match');
+    expect(screen.queryByTestId('fix-memory-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('fix-memory-no-match-clear-filters'));
+    expect(await screen.findByTestId('fix-memory-row-m-1')).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('names and links the organization of a fix that is for one client only', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Example Dental' } as Organization] });
+    f.mockResolvedValue(json({ data: [row, orgRow], total: 2 }));
+    render(<FixMemoryPage />);
+    const link = within(await screen.findByTestId('fix-memory-row-m-2')).getByRole('link', { name: 'Example Dental' });
+    expect(link).toHaveAttribute('href', '/organizations/org-1');
+    expect(within(screen.getByTestId('fix-memory-row-m-1')).queryByTestId('org-record-link')).toBeNull();
+  });
+
+  it('writes operating systems by their names', async () => {
+    f.mockResolvedValue(json({ data: [{ ...row, osType: 'macos' }], total: 1 }));
+    const { unmount } = render(<FixMemoryPage />);
+    expect(within(await screen.findByTestId('fix-memory-row-m-1')).getByText('macOS')).toBeTruthy();
+    unmount();
+    window.location.hash = '#steps';
+    f.mockResolvedValue(json({ data: [{ id: 'fi-1', title: 'Clear print queue', steps: ['a'], osType: 'macos', reviewedAt: '2026-11-01T00:00:00Z' }] }));
+    render(<FixMemoryPage />);
+    expect(await screen.findByTestId('fix-steps-row-fi-1')).toHaveTextContent('macOS');
   });
 });

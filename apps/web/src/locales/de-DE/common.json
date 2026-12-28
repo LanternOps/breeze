@@ -3559,6 +3559,7 @@
       "backupJobs": "Backup-Jobs",
       "monitors": "Monitore",
       "flows": "Abläufe",
+      "fixes": "Fixes",
       "applications": "Anwendungen",
       "alerts": "Warnungen",
       "deviceGroups": "Gerätegruppen"
