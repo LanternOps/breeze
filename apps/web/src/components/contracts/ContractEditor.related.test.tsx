@@ -55,6 +55,8 @@ describe('ContractEditor — related contracts (#9303)', () => {
     render(<ContractEditor detail={relatedDetail('draft', [overlappingSibling])} onChanged={vi.fn()} />);
     const notice = await screen.findByTestId('contract-related-notice');
     expect(within(notice).getByTestId('contract-related-link-ct-hand')).toHaveAttribute('href', '/contracts/ct-hand');
+    // The column may be narrower than its tables, which scroll on their own.
+    expect(notice.parentElement).toHaveClass('min-w-0');
   });
 
   it('renders no notice without siblings', async () => {
